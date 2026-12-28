@@ -240,6 +240,7 @@ export function completionOutcome(row, result) {
     'commit',
     'diffStat',
     'reviewFiles',
+    'repairModel',
     'pushed',
     'committed',
     'pullRequest',

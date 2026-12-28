@@ -21,7 +21,10 @@ and a destructive command.
 
 Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary doctor`
 to check namespace support. Providers run in a writable export of the parent commit.
-The checkout and host files outside scratch are mounted read-only, and processes
+After setup, checks in the export can read Git history at the reviewed commit. The
+export has a private read-only index, branches and tags from the checkout, and no
+remote credentials. The [limits on file project history](security.md#file-remotes)
+still apply. The checkout and host files outside scratch are mounted read-only, and processes
 outside the sandbox cannot be signaled from it. Managed accounts use a private
 [copy of their login files](#logins-that-jobs-share) in scratch. Temporary files and
 the npm cache stay in scratch. See [review dependencies](design/project-sources.md)

@@ -85,6 +85,141 @@ it('rejects alias pairs for review and standing approval', () => {
   }
 });
 
+/** @param {string} model - Sole model in the worker's usage
+ * @returns {{model:string, repairModel:string}} Executor evidence */
+const reported = model => ({ model, repairModel: model });
+
+for (const [
+  scenario,
+  repairModels,
+  writer,
+  reviewer,
+  allowed,
+] of /** @type {const} */ ([
+  [
+    'equivalent tags',
+    ['ollama:qwen3:latest', 'ollama:qwen3:8b'],
+    reported('qwen3:latest'),
+    reported('qwen3:8b'),
+    false,
+  ],
+  [
+    'same reported model',
+    ['claude:sonnet', 'claude:opus'],
+    reported('claude-opus-4-6'),
+    reported('claude-opus-4-6'),
+    false,
+  ],
+  [
+    'reviewer mismatch',
+    ['claude:sonnet', 'claude:opus'],
+    reported('claude-sonnet-4-6'),
+    reported('claude-haiku-4-5'),
+    false,
+  ],
+  [
+    'conflicting completion evidence',
+    ['claude', 'codex'],
+    reported('claude-sonnet-4-6'),
+    { model: 'gpt-5.4', repairModel: 'gpt-5.4-mini' },
+    false,
+  ],
+  [
+    'writer fallback',
+    ['claude', 'codex'],
+    { model: 'claude-sonnet-4-6' },
+    reported('gpt-5.4'),
+    false,
+  ],
+  [
+    'reviewer fallback',
+    ['claude', 'codex'],
+    reported('claude-sonnet-4-6'),
+    { model: 'gpt-5.4' },
+    false,
+  ],
+  [
+    'distinct releases',
+    ['claude:sonnet', 'claude:opus'],
+    reported('claude-sonnet-4-6'),
+    reported('claude-opus-4-6'),
+    true,
+  ],
+])) {
+  it(`requires independent execution identities for standing repair approval (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, add, run, step, finish, moved, head } = await setup(t, {
+      approvalMode: 'standing',
+      autoLandAfterRepair: true,
+      requireLightweightReview: true,
+      checks: [['npm', 'test']],
+      repairModels,
+    });
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+    await add();
+    await run('branch', '-f', 'main', moved);
+    await step();
+    const hunk = {
+      path: 'a',
+      before: '',
+      after: '',
+      main: 'one',
+      incoming: 'two',
+    };
+    const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
+    await finish('INTEGRATED', { baseCommit: moved, committed: false, replay });
+    const start = await step();
+    assert.ok(start.repair?.active, start.reason);
+    await finish('["one two"]', writer);
+    const applying = await step();
+    assert.ok(applying.integration, applying.reason);
+    await finish('INTEGRATED', {
+      baseCommit: moved,
+      commit: head,
+      committed: true,
+      pushed: true,
+      commits: 1,
+      mergeBranch: 'candidate',
+      replay: {
+        ...replay,
+        hunks: [{ ...hunk, resolution: 'one two' }],
+        comparison: 'combined',
+        equivalent: false,
+      },
+    });
+    let entry = await step();
+    if (entry.repair?.review) {
+      await finish('APPROVED', reviewer);
+      entry = await step();
+    }
+    if (allowed) {
+      entry = await step();
+      assert.equal(entry.state, 'checking', entry.reason);
+      await finish('', { baseCommit: head, mergeReport: ['ok'] });
+      entry = await step();
+      assert.equal(entry.state, 'landing', entry.reason);
+    } else {
+      assert.equal(entry.state, 'failed', entry.reason);
+      assert.match(String(entry.reason), /model|worker/i);
+    }
+    assert.ok(entry.repair);
+    assert.equal(vetted(entry.repair, head), allowed);
+    if (allowed) {
+      const repair = entry.repair;
+      const [attempt] = repair.attempts;
+      assert.equal(vetted({ ...repair, reviewModel: undefined }, head), false);
+      const legacy = { ...attempt, reported: undefined };
+      assert.equal(vetted({ ...repair, attempts: [legacy] }, head), false);
+      const prefix = {
+        ...repair,
+        prefix: ['saved'],
+        attempts: [legacy, attempt],
+      };
+      assert.equal(vetted(prefix, head), false);
+    }
+  });
+}
+
 /** @param {TestServices} t - Test clock and services
  * @param {Awaited<ReturnType<typeof setup>>} repo - Active train
  * @param {string} scenario - Expected outcome
@@ -113,7 +248,10 @@ async function reviewRepair(t, { step, finish }, scenario) {
       assert.match(String(stopped.reason), /review.*retry integration/i);
       return false;
     }
-    await finish('APPROVED', {});
+    await finish(
+      'APPROVED',
+      reported(timeout ? 'gpt-5.4' : 'claude-sonnet-4-6')
+    );
     await step();
   }
   return true;
@@ -198,7 +336,7 @@ for (const scenario of [
       return;
     }
     assert.equal(next.repair?.attempts[1].target, repairModels[1], next.reason);
-    await finish('["one two"]', {});
+    await finish('["one two"]', reported(timeout ? 'gpt-5.4-mini' : 'gpt-5.4'));
     const applying = await step();
     const job = await t.services.jobs.get(String(applying.integration));
     assert.deepEqual(job.metadata.answers, ['one two'], applying.reason);
@@ -310,6 +448,7 @@ it('limits standing grants to vetted repairs', () => {
       review: 'review',
       reviewer: 'codex',
       reviewIdentity: 'codex',
+      reviewModel: 'gpt-5.4',
       stage: 'verified',
       attempts: [],
       report: { files: [], intent: '', hunks: [], equivalent },
@@ -326,6 +465,8 @@ it('limits standing grants to vetted repairs', () => {
   assert.ok(work.repair);
   work.repair.attempts.push({
     target: 'codex',
+    effective: 'codex',
+    reported: 'gpt-5.4',
     id: 'worker',
     status: 'proposed',
     tokens: 10,
@@ -340,6 +481,8 @@ it('limits standing grants to vetted repairs', () => {
   work.repair.reviewer = 'claude';
   assert.equal(granted(policy, work), false);
   work.repair.reviewIdentity = 'claude';
+  assert.equal(granted(policy, work), false);
+  work.repair.reviewModel = 'claude-sonnet-4-6';
   assert.equal(granted(policy, work), true);
 });
 
@@ -459,7 +602,7 @@ it('defers a rejected speculative repair until its predecessor changes', async (
   await finish('INTEGRATED', { baseCommit: head, committed: false, replay });
   await finish('', { baseCommit: head, mergeReport: ['ok'] });
   await step(id);
-  await finish('["one two"]', {});
+  await finish('["one two"]', reported('claude-sonnet-4-6'));
   await step(id);
   await finish('INTEGRATED', {
     baseCommit: head,

@@ -4,15 +4,25 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Checks in writable review exports can read Git history at the reviewed commit after
+  setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
+- Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
+  violations of recorded decisions on the first pass, and leave missing tests for existing base
+  defects in the report. Update the primary first so it recognizes the new finding classes.
 - The merge queue selects a separate model for conflict review. Include at least two models
-  in an explicit repair list. Aliases of the same model cannot review each other. A review
-  waiting for a slot stops after 15 minutes. Update the primary first and retry parked repairs.
+  in an explicit repair list. Review requires single-model usage from each worker. Aliases
+  and local tags cannot prove independence. A review waiting for a slot stops after 15
+  minutes. Update the primary first, then workers, and retry repairs missing usage evidence.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
 - Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
   on desktop and phone layouts.
+- The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
+  how to configure a base branch with no required checks. Update the primary first.
+- Review loop rounds scroll inside the job card and show up to four findings per round,
+  with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 
 ## 0.1.1 (2026-12-27)
 

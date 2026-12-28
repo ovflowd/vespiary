@@ -1,6 +1,8 @@
 /** @import {Finding} from './contract.mjs' */
 
+const correctness = new Set(['wrong-result', 'decision-violation']);
 const releaseClasses = new Set([
+  ...correctness,
   'access-control',
   'data-loss',
   'draft-loss',
@@ -52,6 +54,12 @@ export function classify(item, first, prior) {
     return result(false, 'concurrent-actors');
   }
   if (first) {
+    if (item.class === 'test-gap' && origin === 'pre-existing-in-branch') {
+      return result(false, 'missing-coverage');
+    }
+    if (correctness.has(item.class)) {
+      return result(true, 'release-correctness');
+    }
     return result(item.blocking, 'full-review');
   }
   if (carried(item, prior)) {

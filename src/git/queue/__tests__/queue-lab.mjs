@@ -158,6 +158,19 @@ const createIntegrator = ({ work, root, env }, hooks) => {
   return integrate;
 };
 
+/** @param {Job} job - Simulated worker
+ * @returns {object} Single-model usage for repair workers */
+function repairUsage(job) {
+  if (!job.metadata.hunkOnly) {
+    return {};
+  }
+  let model = job.model === 'haiku' ? 'claude-haiku-4-5' : 'claude-sonnet-4-6';
+  if (job.provider === 'codex') {
+    model = 'gpt-5.4';
+  }
+  return { model, repairModel: model };
+}
+
 /** Lease and complete checks, integrations and reviews, optionally holding workers.
  * @param {TestServices} t - Fixture
  * @param {string} source - Repository URL
@@ -214,7 +227,11 @@ const createWorkers = (
     }
     await queue.complete(job.id, job.leaseToken, {
       resultSummary: text,
-      metadata: { mergeSource: digest(source), ...metadata },
+      metadata: {
+        mergeSource: digest(source),
+        ...metadata,
+        ...repairUsage(job),
+      },
     });
   }
   /** @type {(Job & {leaseToken:string})[]} */

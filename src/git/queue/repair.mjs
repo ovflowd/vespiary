@@ -16,6 +16,8 @@ import {
   fingerprint,
   repairWorker,
   requireReviewer,
+  recordApproval,
+  reportedModel,
   targets,
   vetted,
 } from './repair-policy.mjs';
@@ -111,6 +113,7 @@ export async function retryRepair(request, reason) {
   delete r.review;
   delete r.reviewer;
   delete r.reviewIdentity;
+  delete r.reviewModel;
   delete r.approved;
   delete r.verified;
   delete e.checks;
@@ -167,8 +170,7 @@ export async function response(request, job, integration) {
     usage.outputTokens <= 4096;
   if (r.review === job.id) {
     if (valid && text === 'APPROVED') {
-      r.reviewIdentity = target;
-      r.approved = integration.metadata.commit;
+      recordApproval(r, job, target, integration.metadata.commit);
       return;
     }
     return retryRepair(request, refusal(r, { valid, text }));
@@ -268,12 +270,13 @@ export async function verifyRepair(ctx, e) {
     reason: r.report.equivalent ? 'equivalent patch' : reviewReason,
   };
   r.stage = 'verified';
+  const { review, reviewIdentity, reviewModel } = r;
   await ctx.services.audit.record({
     actor: MERGE_QUEUE_ACTOR.by,
     via: MERGE_QUEUE_ACTOR.by,
     action: 'merge.approval',
     target: e.id,
-    data: { ...r.verified, review: r.review, reviewIdentity: r.reviewIdentity },
+    data: { ...r.verified, review, reviewIdentity, reviewModel },
   });
 }
 
@@ -291,6 +294,7 @@ async function replacements(request, job, r, { valid, usage, text, target }) {
     throw conflict('Missing repair attempt');
   }
   attempt.effective = target;
+  attempt.reported = reportedModel(job);
   attempt.tokens = usage.inputTokens + usage.outputTokens;
   attempt.duration =
     (job.finishedAt ?? ctx.clock.now()) - (job.startedAt ?? job.createdAt);

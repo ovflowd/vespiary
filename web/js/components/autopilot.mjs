@@ -247,6 +247,20 @@ function LoopActions({
   ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
 /**
+ * @param {{job:any,pilot:any}} props - Work item and its review loop
+ * @returns {Markup} The scrollable review round history.
+ */
+const RoundHistory = ({ job, pilot }) =>
+  html`<div
+    class="review-history"
+    role="region"
+    aria-label="Review round history"
+    tabindex="0"
+  >
+    <${ReviewRounds} commitRoot=${job.commitRoot} pilot=${pilot} job=${job} />
+  </div>`;
+
+/**
  * @param {{job:any,pilot:any,reload:()=>void,approval?:any,active:boolean,change:(action:string)=>Promise<void>}} props - Review series
  * @returns {Markup} Markup for the card.
  */
@@ -296,7 +310,7 @@ function Loop({ job, pilot, active, change, reload, approval }) {
         onFocus=${() => setOpen(true)}
       >
         <span class="sr-only">${loopLabel(pilot)}</span>
-        ${open && html`<div class="review-history"><${ReviewRounds} commitRoot=${job.commitRoot} pilot=${pilot} job=${job} /></div>`}
+        ${open && html`<${RoundHistory} job=${job} pilot=${pilot} />`}
       </div>`
     }
   <//>`;

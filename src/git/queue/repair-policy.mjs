@@ -1,5 +1,6 @@
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
+import lists from '#providers/model-lists.json' with { type: 'json' };
 import { roleProblem } from '#providers/roles.mjs';
 
 import { digest } from './policy.mjs';
@@ -140,88 +141,99 @@ export function checkWorker(job, project, settings) {
   }
 }
 
-/**
- * Accounts and nodes can resolve an alias differently. Compare the whole
- * family for floating Claude names and treat defaults as wildcards. Routed
- * names can also reach the same model through another provider.
- * @param {string} target - Configured provider and optional model
- * @returns {{provider:string, name:string, family?:string, unknown?:boolean}}
- * The most specific identity the target guarantees
- */
+/** Local tags and arbitrary routes have no verified runtime digest. Only
+ * compare releases whose provider and canonical name we recognize.
+ * @param {string} target - Provider and optional model
+ * @returns {string|undefined} Release, family alias or provider default */
 function identity(target) {
-  const [provider, ...parts] = target.toLowerCase().split(':');
-  const name = (parts.join(':').split('/').at(-1) ?? '')
-    .replace(/(?:\[1m\]|:latest)$/, '')
+  const [provider, ...parts] = target.split(':');
+  const name = parts
+    .join(':')
+    .toLowerCase()
+    .replace(/\[1m\]$/, '')
     .replace(/-\d{4}-?\d{2}-?\d{2}$/, '');
-  const claude =
-    /^(?:claude-)?(sonnet|opus|haiku|fable)(?:-(\d+(?:[.-]\d+)?))?$/.exec(name);
-  if (claude) {
-    const [, family, version] = claude;
-    return {
-      provider: 'claude',
-      family,
-      name: version ? `${family}-${version.replace('.', '-')}` : family,
-    };
+  if (provider === 'claude') {
+    const id = name.replace(/^claude-/, '').replace('.', '-');
+    if (
+      !parts.length ||
+      ['sonnet', 'opus', 'haiku', 'fable'].includes(id) ||
+      lists.claude.includes(`claude-${id}`)
+    ) {
+      return `claude:${id}`;
+    }
   }
-  if (/^gpt-\d/.test(name)) {
-    return { provider: 'codex', name };
+  if (provider === 'codex' && (!parts.length || lists.openai.includes(name))) {
+    return `codex:${name}`;
   }
-  if (['copilot', 'opencode', 'perplexity'].includes(provider)) {
-    return { provider: '*', name, unknown: true };
+  if (provider === 'grok' && (!parts.length || lists.grok.includes(name))) {
+    return `grok:${name}`;
   }
-  return {
-    provider,
-    name,
-    unknown: !name || provider === 'claude' || provider === 'codex',
-  };
 }
 
-/** @param {string} first - Worker target
- * @param {string} second - Worker target
- * @returns {boolean} Whether the choices are provably separate */
-function independent(first, second) {
-  const left = identity(first);
-  const right = identity(second);
-  if (
-    left.provider === '*' ||
-    right.provider === '*' ||
-    (left.name && left.name === right.name)
-  ) {
-    return false;
+/** @param {string} selected - Node selection
+ * @param {string} [reported] - Model from usage
+ * @returns {string|undefined} A release consistent with the selection */
+function execution(selected, reported) {
+  const choice = identity(selected);
+  const actual = reported && identity(`${selected.split(':')[0]}:${reported}`);
+  if (!choice || !actual || !/\d/.test(actual)) {
+    return;
   }
-  if (left.unknown || right.unknown) {
-    return left.provider !== right.provider;
-  }
+  return covers(choice, actual) ? actual : undefined;
+}
+
+/** @param {string} choice - Canonical selection
+ * @param {string} other - Canonical selection or release
+ * @returns {boolean} Whether a default, family or exact name includes it */
+function covers(choice, other) {
   return (
-    !left.family ||
-    left.family !== right.family ||
-    (left.name !== left.family && right.name !== right.family)
+    choice === other ||
+    (choice.endsWith(':') && other.startsWith(choice)) ||
+    (/^claude:[a-z]+$/.test(choice) && other.startsWith(`${choice}-`))
   );
 }
 
 /** Saved rebase answers can include earlier proposals. An invalid reply
  * supplies no answers, while an unavailable worker cannot take the review.
  * @param {Repair} repair - Current replay
- * @param {string} [effective] - Actual review worker when checking evidence
+ * @param {string} [effective] - Selected reviewer when checking approval
+ * @param {string} [reported] - Reviewer's model from usage
  * @returns {string|undefined} First eligible target in the configured order */
 export function reviewTarget(
   { models, attempts, prefix, reviewer },
-  effective
+  effective,
+  reported
 ) {
   const writers = prefix?.length
     ? attempts.filter(a => a.status !== 'invalid' && a.status !== 'unavailable')
     : attempts.slice(-1);
+  const actual = effective && execution(effective, reported);
   return models.find(target => {
-    if (effective && (target !== reviewer || !matches(target, effective))) {
+    const choice = identity(target);
+    if (
+      !choice ||
+      (effective &&
+        (target !== reviewer || !matches(target, effective) || !actual))
+    ) {
       return false;
     }
     return (
       !attempts.some(a => a.status === 'unavailable' && a.target === target) &&
-      writers.every(
-        writer =>
-          independent(target, writer.target) &&
-          independent(effective ?? target, writer.effective ?? writer.target)
-      )
+      writers.every(writer => {
+        const requested = identity(writer.target);
+        const selected = writer.effective;
+        if (
+          !requested ||
+          !selected ||
+          !matches(writer.target, selected) ||
+          covers(choice, requested) ||
+          covers(requested, choice)
+        ) {
+          return false;
+        }
+        const release = execution(selected, writer.reported);
+        return release && release !== actual && !covers(choice, release);
+      })
     );
   });
 }
@@ -232,7 +244,7 @@ export function requireReviewer(r) {
   const target = reviewTarget(r);
   if (!target) {
     throw conflict(
-      'No eligible review model. Add another repair model and retry integration'
+      'No eligible review model. Check usage reports and select two distinct supported repair models, then retry integration'
     );
   }
   return target;
@@ -255,7 +267,8 @@ export function vetted(repair, candidate) {
     repair.review &&
     repair.reviewer &&
     repair.reviewIdentity &&
-    repair.reviewer === reviewTarget(repair, repair.reviewIdentity)
+    repair.reviewer ===
+      reviewTarget(repair, repair.reviewIdentity, repair.reviewModel)
   );
 }
 
@@ -277,9 +290,7 @@ export function repairWorker(e, job) {
   }
   const effective = effectiveTarget(job);
   const target =
-    r.review === job.id
-      ? checkedReviewer(r, job, effective)
-      : r.attempts.at(-1)?.target;
+    r.review === job.id ? checkedReviewer(r, job) : r.attempts.at(-1)?.target;
   if (!target || target !== job.metadata.target || !matchesTarget(job)) {
     throw conflict('Repair worker changed. Retry integration');
   }
@@ -288,13 +299,37 @@ export function repairWorker(e, job) {
 
 /** @param {Repair} r - Current repair
  * @param {Job} job - Finished review
- * @param {string} effective - Actual worker target
  * @returns {string|undefined} Pinned model if still eligible */
-function checkedReviewer(r, job, effective) {
+function checkedReviewer(r, job) {
   if (job.state === 'cancelled') {
     throw conflict(
       'Lightweight review cancelled or timed out. Check model availability and retry integration'
     );
   }
-  return reviewTarget(r, effective);
+  return r.reviewer;
+}
+
+/** @param {Job} job - Completed worker
+ * @returns {string|undefined} Single model confirmed by the executor */
+export function reportedModel({ metadata }) {
+  return typeof metadata.model === 'string' &&
+    metadata.model === metadata.repairModel
+    ? metadata.model
+    : undefined;
+}
+
+/** @param {Repair} repair - Current replay
+ * @param {Job} job - Completed review
+ * @param {string} target - Selected worker
+ * @param {string} commit - Reviewed candidate */
+export function recordApproval(repair, job, target, commit) {
+  const model = reportedModel(job);
+  if (!reviewTarget(repair, target, model)) {
+    throw conflict(
+      'Unverified review model. Check model usage and retry integration'
+    );
+  }
+  repair.reviewModel = model;
+  repair.reviewIdentity = target;
+  repair.approved = commit;
 }

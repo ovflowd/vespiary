@@ -207,7 +207,14 @@ missing command by exit code 126 or 127, and by the messages of `make`, `node --
 Yarn, which exit with another code. With other tools that hide the exit code, such as `npx`, it is
 a normal failure.
 
-Set `waitForRequiredCI` for GitHub.com protected status checks.
+Set `waitForRequiredCI` to require GitHub checks even when a person approves the candidate.
+The queue combines required status checks from classic branch protection and all active rulesets
+that apply to the base branch. If a rule specifies a GitHub App, that app must report the check.
+If either source cannot be read, the queue cannot confirm that CI passed.
+
+If classic checks are disabled and no ruleset names a check, add a required status check
+to a ruleset or classic protection for that branch. To allow a person to land without required CI,
+turn off `waitForRequiredCI`. A standing approval always needs at least one required check.
 
 ### Place in the job queue
 
@@ -438,8 +445,12 @@ order starts with a configured local Ollama worker, then inexpensive Codex and C
 models with available accounts, then the original worker. Each distinct target gets
 one attempt, up to four by default. The queue picks the first distinct review model
 from the same list, skipping unavailable workers. Include at least two independent
-models for agent repairs. Claude family aliases count with their releases, and an
-omitted Ollama tag counts as `latest`. If no reviewer is eligible, the entry stops.
+models for agent repairs. Each writer and reviewer must report a single model in
+usage that matches the selection. The queue recognizes versioned Claude, Codex
+and Grok models in its catalogue. Claude family aliases count with their releases.
+Local tags such as Ollama's `latest` and `8b` can name the same model. Without a
+runtime digest they cannot prove independence. If the queue cannot verify the
+models, select supported models that report usage and retry integration.
 Set an explicit order to control cost and disclosure.
 
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
@@ -532,9 +543,9 @@ the commit that is pushed, whether or not `waitForRequiredCI` is set. For a batc
 tip. The queue reads the checks again right before the push. This needs:
 
 - a GitHub.com or GitHub Enterprise Server repository with a connection that can read branch
-  protection, check runs and statuses,
-- a protected target branch whose rule names at least one required status check (the queue does not
-  read repository rulesets), and
+  protection, branch rules, check runs and statuses,
+- a target branch with at least one required status check in classic protection or an active
+  ruleset, and
 - workflows that run on the branches that hold the candidates: `vespiary/*`, `vespiary-*`, or a
   job's own branch when the queue lands it as it is.
 
@@ -616,11 +627,11 @@ candidate SHA. Repointing the integration branch cannot substitute another commi
   with the verified candidate as source. The remote must still have the expected old SHA
   when it locks the ref. A concurrent update after advertisement also fails that test.
 - For GitHub.com HTTPS grants and a single-parent squash, the ref API receives the
-  candidate and `force: false` when branch protection prevents force pushes and deletion
-  and applies to administrators. Otherwise, or if the leader cannot read the protection, it
-  uses the explicit Git lease. Any competing forward change then puts the candidate off the new
-  history. Fast-forward alone does not detect a rewind or an intermediate commit in a longer range, so
-  multi-commit updates use the explicit Git lease.
+  candidate and `force: false` when classic branch protection prevents force pushes and
+  deletion and applies to administrators. If only rulesets apply or the leader cannot verify
+  these protections, it uses the explicit Git lease. Any competing forward change then puts
+  the candidate off the new history. Fast-forward alone does not detect a rewind or an
+  intermediate commit in a longer range, so multi-commit updates use the explicit Git lease.
 
 After every update attempt the leader reads the base back. Automatic confirmation
 requires that the tip equals the candidate, even when Git reports an error or the reply

@@ -43,7 +43,7 @@ for (const mode of /** @type {const} */ (['mount', 'shared'])) {
     assert.equal(open.stdout, 'connected\nconnected\n', open.stderr);
     const closed = await runCommand(
       'bwrap',
-      restrictWrites([], argv, mode, hidden)
+      restrictWrites([], argv, mode, { hidden })
     );
     assert.equal(closed.stdout, 'ENOENT\nENOENT\n', closed.stderr);
   });
