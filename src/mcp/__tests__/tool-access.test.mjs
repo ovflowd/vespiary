@@ -155,6 +155,7 @@ describe('MCP server', () => {
         'audit_list',
         'merge_queue_settings',
         'merge_queue_manage',
+        'notification_settings',
         'git_policy',
         'git_cleanup',
       ].toSorted()

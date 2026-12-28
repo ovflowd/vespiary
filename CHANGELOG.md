@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- The merge queue no longer asks again when selected GitHub checks delay an individually
+  approved landing. If an earlier version asked again, **Keep parked** stops the landing.
+
 - Replacing a merge queue grant reconsiders selected landings under the new grant. Covered
   candidates can land without a manual retry.
 - When a landing grant is off or expired, project settings and the merge queue now explain
@@ -86,6 +89,27 @@ All notable changes to Vespiary are listed here.
 - Review loop rounds scroll inside the job card and show up to four findings per round,
   with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 - The dashboard shows reasoning effort on a separate line in the model tooltip.
+- With `keep`, the merge queue can land a fix with its approved history after an earlier
+  entry was removed. The fix follows replacements of that entry’s prerequisites and takes its place
+  for waiting jobs. Earlier refusals and approvals still count when jobs enter the queue out of
+  creation order. Fresh autopilot reviews cover the whole change even for fixes queued before
+  the upgrade. Update the primary first.
+  Request a fresh review for a fix reviewed only against the previous round.
+- **Settings → Messaging → Notifications** controls chat delivery by category, channel and
+  destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
+  follow the instance time zone. New configurations send only notices needing attention.
+  Existing presets keep their previous coverage. Run `vespiary messaging progress attention`
+  to switch. Update the primary and all potential leaders before saving new schedules so an
+  older leader cannot send delayed notices early. Long digests split across messages and resume
+  where they stopped even after a switch to immediate delivery. Delayed DMs can use another
+  eligible channel. Daily items stay due across quiet hours.
+  Progress digests keep their own hourly limit, including after delivery resumes.
+  Held approvals recheck owner and decision permissions before delivery.
+  A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
+- Chat messages share one layout: a header per category, the same state words, a `To do:` line
+  when you have to act and times in the instance time zone. The orchestrator's notes and mentions
+  have their own `messages` category, and they and personal inbox subscriptions follow your
+  notification rules, intervals and quiet hours.
 
 ## 0.1.1 (2026-12-27)
 

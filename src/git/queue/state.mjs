@@ -344,6 +344,15 @@ async function ownerDecision(ctx, job, review, enrolling) {
   let root = job;
   if (job.autopilot && job.autopilot.root !== job.id) {
     root = await ctx.services.jobs.get(job.autopilot.root);
+    if (
+      job.createdBy === 'review-autopilot' &&
+      (!root.metadata.baseCommit ||
+        review.metadata.reviewBase !== root.metadata.baseCommit)
+    ) {
+      throw conflict(
+        'Review the complete fix from the original base before landing'
+      );
+    }
   }
   const pilot = root.autopilot;
   if (!pilot) {
@@ -353,18 +362,17 @@ async function ownerDecision(ctx, job, review, enrolling) {
   if (fresh) {
     return;
   }
+  if (pilot.status !== 'approved') {
+    throw conflict(
+      `The review loop is ${pilot.status}. Check the current round before adding ${job.id}.`
+    );
+  }
   if (
-    pilot.status !== 'approved' ||
     pilot.approvedSha !== m.commit ||
     pilot.workId !== job.id ||
     pilot.reviewId !== review.id ||
     review.metadata.reviewCommit !== m.commit
   ) {
-    if (pilot.status !== 'approved') {
-      throw conflict(
-        `The review loop is ${pilot.status}. Check the current round before adding ${job.id}.`
-      );
-    }
     throw conflict(
       `The loop approved a different round, review or commit. Request a fresh review of ${job.id}.`
     );

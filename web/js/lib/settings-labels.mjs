@@ -169,7 +169,7 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   swarm: 'Worker agents: provider, concurrency, retries and review.',
   providers: 'How Vespiary runs each agent’s program.',
   messaging:
-    'Chat-wide behaviour: progress, approvals, attachments, voice notes, rate limits.',
+    'Choose what reaches chat and manage approvals, attachments, voice notes and rate limits.',
   dashboard: 'Passkeys, the addresses it is opened from and sessions.',
   executor: 'How jobs are launched and how their commits are authored.',
   gitPolicy: 'How work is delivered and landed, branch retention and hooks.',

@@ -6,6 +6,7 @@ import { effortLevels } from '#config/effort.mjs';
 
 import {
   display,
+  modelChoice,
   modelEffort,
   modelGroups,
   prettyModelName,
@@ -171,5 +172,29 @@ it('collapses native 1M variants and preserves provider namespaces', () => {
   assert.deepEqual(
     modelGroups(other, '', '')[0].models.map(m => m.name),
     names
+  );
+});
+
+it('caps unlisted extended Claude selections and defaults at the configured window', () => {
+  const name = 'claude-sonnet-4-6';
+  const id = `${name}[1m]`;
+  const list = {
+    provider: 'claude',
+    efforts: [],
+    extendedContext: 200000,
+    models: [
+      { name: 'sonnet', resolvedModel: name, context: 200000 },
+      { name: 'sonnet[1m]', resolvedModel: name, context: 200000 },
+    ],
+  };
+  const rows = modelGroups(list, id, '')[0].models;
+  assert.deepEqual(
+    rows.map(row => [row.name, row.context]),
+    [[id, 200000]]
+  );
+  assert.equal(modelChoice(list, 'private[1m]').context, 200000);
+  assert.equal(
+    modelChoice({ ...list, extendedContext: undefined }, id).context,
+    1000000
   );
 });

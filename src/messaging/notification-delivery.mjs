@@ -20,21 +20,15 @@ import {
 import { BODY_LIMITS } from './format.mjs';
 import { identityOn } from './model.mjs';
 import { enqueueInternal, internalNotifySchema } from './outbox.mjs';
+import { due, frequencyFor, quiet, silent } from './schedule.mjs';
+import { marked } from './style.mjs';
 import { channelsWithWeb } from './web-chat.mjs';
 
 /** @import {ChannelRuntime, HubDeps} from './types.d.ts' */
 /** @import {DispatchDm} from './direct-message.d.ts' */
 /** @import {Person} from '#services/types.d.ts' */
 
-/**
- * Equal times disable quiet hours. All three values use the same UTC unit.
- * @param {number} start - First quiet hour
- * @param {number} end - First audible hour
- * @param {number} hour - Current UTC hour
- * @returns {boolean} Whether muted
- */
-export const quiet = (start, end, hour) =>
-  start > end ? hour >= start || hour < end : hour >= start && hour < end;
+export { quiet };
 
 const platforms = /** @type {const} */ (['web', 'telegram', 'discord']);
 
@@ -130,6 +124,72 @@ const privateRuntime = async ({ services, hub }, person, channel) => {
   return verified ? runtime : null;
 };
 
+/** @param {{kind:string,severity:string,activity?:string}} row - Inbox entry
+ * @returns {'approvals'|'questions'|'usage'|'failed'|'finished'|'errors'|'warnings'|'progress'|'info'} Its chat category
+ */
+export const inboxCategory = ({ kind, severity, activity }) => {
+  if (kind === 'approval') {
+    return 'approvals';
+  }
+  if (kind === 'request') {
+    return 'questions';
+  }
+  if (activity === 'usage' || kind === 'usage') {
+    return 'usage';
+  }
+  if (activity === 'finished') {
+    return 'finished';
+  }
+  if (kind === 'job') {
+    return 'failed';
+  }
+  if (severity === 'critical') {
+    return 'errors';
+  }
+  if (severity === 'warning') {
+    return 'warnings';
+  }
+  return kind === 'activity' ? 'progress' : 'info';
+};
+
+/**
+ * The chat schedule holds for a subscription too: a category set to never is
+ * left out, an interval or daily rule holds entries back until one of them is
+ * due, and nothing goes out in the instance's quiet hours.
+ *
+ * @template {{kind:string,severity:string,activity?:string,at:number}} T
+ * @param {HubDeps} deps - Settings and time
+ * @param {string} channel - Channel id
+ * @param {T[]} rows - Entries the person chose and has not had
+ * @returns {T[]} Those that may go out now
+ */
+const scheduled = (deps, channel, rows) => {
+  if (silent(deps)) {
+    return [];
+  }
+  const settings = deps.hub.messagingSettings();
+  const ruled = rows.map(row => {
+    const category = inboxCategory(row);
+    const frequency = frequencyFor(settings, { category }, channel, false);
+    return { row, category, frequency };
+  });
+  const open = new Set(
+    ruled
+      .filter(
+        ({ row, category, frequency }) =>
+          frequency !== 'never' &&
+          (frequency === 'immediate' ||
+            due(deps, {
+              frequency,
+              createdAt: row.at,
+              message: { category },
+            }))
+      )
+      .map(item => item.frequency)
+  );
+  return ruled.flatMap(item => (open.has(item.frequency) ? [item.row] : []));
+};
+
 /** Apply quiet hours and category restrictions independently.
  * @param {ReturnType<typeof deliverySchema.parse>} prefs - Stored UTC preferences
  * @param {number} now - Delivery instant
@@ -137,7 +197,7 @@ const privateRuntime = async ({ services, hub }, person, channel) => {
  */
 export const deliveryFilter = (prefs, now) => {
   const date = new Date(now);
-  const silent = quiet(
+  const muted = quiet(
     prefs.start * 60 + (prefs.startMinute ?? 0),
     prefs.end * 60 + (prefs.endMinute ?? 0),
     date.getUTCHours() * 60 + date.getUTCMinutes()
@@ -148,9 +208,9 @@ export const deliveryFilter = (prefs, now) => {
       return false;
     }
     if (row.severity === 'critical') {
-      return !silent || prefs.allowCritical === true;
+      return !muted || prefs.allowCritical === true;
     }
-    return !silent && !prefs.onlyCritical?.some(kind => kind === category);
+    return !muted && !prefs.onlyCritical?.some(kind => kind === category);
   };
 };
 
@@ -222,14 +282,21 @@ const digestDispatch = (deps, prepared, allowedNow) =>
  * @returns {ReturnType<typeof dmOn>} The send outcome
  */
 const sendBatch = (deps, prepared, { text, keys, prefs, pending }) => {
-  const message = internalNotifySchema.parse({
-    kind: 'info',
-    text,
-    dm: true,
-    notificationKeys: prepared.channel === 'web' ? keys : undefined,
-  });
-  const dispatch = digestDispatch(deps, prepared, () =>
-    pending.every(deliveryFilter(prefs, deps.clock.now()))
+  const message = {
+    ...internalNotifySchema.parse({
+      kind: 'info',
+      text,
+      dm: true,
+      notificationKeys: prepared.channel === 'web' ? keys : undefined,
+    }),
+    digest: true,
+    inbox: true,
+  };
+  const dispatch = digestDispatch(
+    deps,
+    prepared,
+    () =>
+      !silent(deps) && pending.every(deliveryFilter(prefs, deps.clock.now()))
   );
   return dmOn(deps, prepared.runtime, prepared.person, {
     ...message,
@@ -269,14 +336,20 @@ const deliverPerson = async (deps, personId) => {
     const { items, projectIds } = await inboxOf(services, person, now);
     const eligible = deliveryFilter(prefs, now);
     const seen = new Set(previous);
-    const unsent = items
-      .filter(row => !row.read && eligible(row) && !seen.has(row.key))
-      .slice(0, 10);
+    const chosen = items.filter(
+      row => !row.read && eligible(row) && !seen.has(row.key)
+    );
+    const unsent = scheduled(deps, runtime.id, chosen).slice(0, 10);
     if (!unsent.length) {
       continue;
     }
     const { text, count } = digestBatch(
-      unsent.map(digestLine),
+      // The dashboard rebuilds its copy from the entries themselves.
+      unsent.map(row =>
+        channel === 'web'
+          ? digestLine(row)
+          : marked(inboxCategory(row), digestLine(row))
+      ),
       Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
     );
     const pending = unsent.slice(0, count);

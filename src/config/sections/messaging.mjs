@@ -50,14 +50,48 @@ const channelsSchema = z
     { message: 'channel ids must be unique' }
   );
 
-const progressSchema = z
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM (24 h)');
+const frequency = z
+  .string()
+  .regex(
+    /^(?:inherit|immediate|daily|never|(?:[1-9]\d{0,2}|1[0-3]\d{2}|14[0-3]\d|1440)m)$/,
+    'Use immediate, 1m to 1440m, daily, never or inherit'
+  )
+  .optional();
+
+const rules = z.strictObject({
+  approvals: frequency,
+  questions: frequency,
+  errors: frequency,
+  warnings: frequency,
+  info: frequency,
+  finished: frequency,
+  failed: frequency,
+  progress: frequency,
+  usage: frequency,
+  brief: frequency,
+  messages: frequency,
+});
+
+export const notificationSettings = z.strictObject({
+  defaults: rules.optional(),
+  channels: z
+    .record(
+      slug,
+      z.strictObject({ dm: rules.optional(), group: rules.optional() })
+    )
+    .optional(),
+  quietStart: time.optional(),
+  quietEnd: time.optional(),
+  reminderMinutes: positiveInt.max(43200).optional(),
+});
+
+export const progressSchema = z
   .strictObject({
-    level: z.enum(['quiet', 'normal', 'verbose']).default('normal'),
-    dailyBrief: z
-      .string()
-      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM (24 h)')
-      .nullable()
-      .default('11:00'),
+    level: z
+      .enum(['attention', 'quiet', 'normal', 'verbose'])
+      .default('attention'),
+    dailyBrief: time.nullable().default('11:00'),
   })
   .prefault({});
 
@@ -100,6 +134,7 @@ const voiceSchema = z
 export const messagingSchema = z
   .strictObject({
     channels: channelsSchema,
+    notifications: notificationSettings.optional(),
     progress: progressSchema,
     approvals: approvalsSchema,
     attachments: attachmentsSchema,

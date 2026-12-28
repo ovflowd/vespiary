@@ -192,6 +192,13 @@ export const catalogue = (provider, configured, reports, complete = false) => {
 };
 
 /**
+ * @param {{env:Record<string,string>}} settings - Claude settings
+ * @returns {number} Effective window for an extended Claude id
+ */
+export const extendedContext = settings =>
+  settings.env.CLAUDE_CODE_DISABLE_1M_CONTEXT === '1' ? 200000 : 1000000;
+
+/**
  * The catalogue as its provider's settings let it run: a level they set on
  * every run is not the CLI's default any more.
  *
@@ -209,13 +216,10 @@ export const configuredCatalogue = (
 ) => {
   const { models, complete } = listing;
   const rows = catalogue(provider, configured, models, complete);
-  const disableLong =
-    provider === 'claude' &&
-    settings.env.CLAUDE_CODE_DISABLE_1M_CONTEXT === '1';
   const override = setsOwnEffort(provider, settings);
   for (const row of rows) {
-    if (disableLong && row.context === 1000000) {
-      row.context = 200000;
+    if (provider === 'claude' && row.context === 1000000) {
+      row.context = extendedContext(settings);
     }
     if (override) {
       delete row.defaultEffort;

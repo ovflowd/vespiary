@@ -1,37 +1,45 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
 import {
   OUTBOX_NAMESPACE,
   OUTBOX_RETRY_MS,
   OUTBOX_TTL_MS,
 } from './constants.mjs';
-import { internalNotifySchema } from './outbox.mjs';
+import { internalNotifySchema, scheduleSchema } from './outbox.mjs';
 import { createSharedRunner } from './task-runners.mjs';
+
+/** @import { Hub } from './hub.mjs' */
+/** @import { Batch, Pending } from './schedule.mjs' */
 
 const RECOVERY = 'messaging-outbox-recovery';
 
 /** @import { Logger } from 'pino' */
+/** @import { OutboxEntry } from './outbox-entry.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
  * @import {
  *   Clock,
  *   DeliveryResult,
  *   OutboundMessage,
- *   OutboxEntry,
  * } from './types.d.ts'
  */
 
 /**
  * @typedef {object} DrainDeps
  * @property {Services} services - Outbox storage
+ * @property {Hub} hub - Schedule and brief
  * @property {Clock} clock - Time source
  * @property {Logger} log - Logger
  * @property {() => Promise<boolean>} leading - Whether this node still leads
  * @property
- * {(message: OutboundMessage, done: Set<string>) => Promise<DeliveryResult>}
+ * {(message: OutboundMessage, done: Set<string>, batch: Batch) => Promise<DeliveryResult>}
  * deliver - Delivers a message
+ * @property {(items:Pending[])=>Promise<void>} flush - Deliver due digests
  */
 
 /**
- * Tells whether an entry is a day old, after which it is dropped undelivered.
+ * A digest may wait a day plus quiet hours before its first attempt.
+ * Give delayed deliveries an extra two days, including DST changes.
  *
  * @param {DrainDeps} deps - Logger
  * @param {OutboxEntry} entry - The entry
@@ -39,13 +47,13 @@ const RECOVERY = 'messaging-outbox-recovery';
  * @returns {boolean} True to drop it
  */
 const expired = ({ log }, entry, now) => {
-  if (now - entry.createdAt <= OUTBOX_TTL_MS) {
+  if (now - entry.createdAt <= OUTBOX_TTL_MS * (entry.deferred ? 3 : 1)) {
     return false;
   }
 
   log.warn(
     { kind: entry.message.kind, attempts: entry.attempts },
-    'undeliverable message dropped after 24 h'
+    'undeliverable message expired'
   );
 
   return true;
@@ -89,9 +97,9 @@ const finishEntry = async (services, key, entry, done) => {
  * @param {DrainDeps} deps - Drain dependencies
  * @param {string} key - The entry's key
  * @param {OutboxEntry} entry - The entry
- * @returns {Promise<void>}
+ * @param {{items:Pending[],finish:(()=>Promise<void>)[]}} pass - Deferred deliveries
  */
-const drainEntry = async (deps, key, entry) => {
+const drainEntry = async (deps, key, entry, pass) => {
   const { services, clock } = deps;
   const now = clock.now();
   const done = new Set(entry.done);
@@ -106,37 +114,55 @@ const drainEntry = async (deps, key, entry) => {
     return;
   }
 
+  const before = pass.items.length;
+  const batch = {
+    items: pass.items,
+    createdAt: entry.createdAt,
+    held: entry.held,
+  };
   const result = await deps.deliver(
-    { ...entry.message, groupText: entry.groupText },
-    done
+    { ...entry.message, ...entry.schedule, groupText: entry.groupText },
+    done,
+    batch
   );
 
-  if (result.obsolete) {
-    await services.kv.delete(OUTBOX_NAMESPACE, key);
-
-    return;
-  }
-
-  if (!result.pending) {
-    const leading = await deps.leading();
-    if (leading) {
-      await finishEntry(services, key, entry, done);
+  const delayed = pass.items.length > before;
+  /** Persist successful targets only after the combined sends finish. */
+  const finish = async () => {
+    if (result.obsolete) {
+      await services.kv.delete(OUTBOX_NAMESPACE, key);
 
       return;
     }
-  }
 
-  await services.kv.set(
-    OUTBOX_NAMESPACE,
-    key,
-    {
-      ...entry,
-      done: [...done],
-      attempts: entry.attempts + 1,
-      retryAt: result.retryAt ?? now + OUTBOX_RETRY_MS,
-    },
-    { encrypt: true }
-  );
+    if (!result.pending) {
+      const leading = await deps.leading();
+      if (leading) {
+        await finishEntry(services, key, entry, done);
+
+        return;
+      }
+    }
+
+    await services.kv.set(
+      OUTBOX_NAMESPACE,
+      key,
+      {
+        ...entry,
+        held: batch.held,
+        deferred: entry.deferred || delayed,
+        done: [...done],
+        attempts: entry.attempts + 1,
+        retryAt: result.retryAt ?? now + OUTBOX_RETRY_MS,
+      },
+      { encrypt: true }
+    );
+  };
+  if (delayed) {
+    pass.finish.push(finish);
+  } else {
+    await finish();
+  }
 };
 
 /**
@@ -179,6 +205,8 @@ const drainOnce = async deps => {
   const { services, leading } = deps;
   const keys = await services.kv.keys(OUTBOX_NAMESPACE);
 
+  /** @type {{items:Pending[],finish:(()=>Promise<void>)[]}} */
+  const pass = { items: [], finish: [] };
   for (const key of keys) {
     const lead = await leading();
 
@@ -202,8 +230,10 @@ const drainOnce = async deps => {
       continue;
     }
     const parsed = internalNotifySchema.safeParse(entry?.message);
+    const schedule = scheduleSchema.safeParse(entry?.schedule);
     if (
       !parsed.success ||
+      !schedule.success ||
       !Array.isArray(entry.done) ||
       !Number.isFinite(entry.createdAt)
     ) {
@@ -216,10 +246,20 @@ const drainOnce = async deps => {
       await services.kv.set(RECOVERY, key, 'audience');
       continue;
     }
-    await drainEntry(deps, key, {
-      ...entry,
-      message: normalizeAudience(message),
-    });
+    await drainEntry(
+      deps,
+      key,
+      {
+        ...entry,
+        message: normalizeAudience(message),
+        schedule: schedule.data,
+      },
+      pass
+    );
+  }
+  await deps.flush(pass.items);
+  for (const finish of pass.finish) {
+    await finish();
   }
 };
 
@@ -230,5 +270,19 @@ const drainOnce = async deps => {
  * @param {DrainDeps} deps - Drain dependencies
  * @returns {{ run: () => Promise<void>, idle: () => Promise<void> }} The drain
  */
-export const createOutboxDrain = deps =>
-  createSharedRunner(() => drainOnce(deps));
+export const createOutboxDrain = deps => {
+  let checked = -1;
+  return createSharedRunner(async () => {
+    // When daily items and the overview are both enabled, collect the
+    // overview in this pass even if the brief timer has not ticked yet.
+    const minute = Math.floor(deps.clock.now() / MINUTE_MS);
+    if (minute !== checked && deps.hub.messagingSettings().notifications) {
+      checked = minute;
+      const leading = await deps.leading();
+      if (leading) {
+        await deps.hub.sendBrief();
+      }
+    }
+    await drainOnce(deps);
+  });
+};

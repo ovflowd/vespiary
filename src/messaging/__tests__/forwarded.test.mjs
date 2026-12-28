@@ -552,9 +552,10 @@ describe('words the sender did not write', () => {
       ['what is new?', 'agent'],
     ]) {
       for (const fields of [{ text }, { text, forward_date: 1 }]) {
-        const { request } = await requestFrom(() =>
+        const { request, posted } = await requestFrom(() =>
           receive(telegram(fields), PHONES.carol)
         );
+        assert.equal(Boolean(posted.data.forwarded), 'forward_date' in fields);
         assert.equal(request.waitingOn, queue, text);
       }
     }

@@ -12,8 +12,14 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { requiredCheckReader } from '../../required-reader.mjs';
 import { control } from '../control.mjs';
-import { assertMayDismissLanding } from '../landing-decision.mjs';
+import {
+  assertMayDismissLanding,
+  fileDecision,
+  landingDecision,
+} from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
+import { replaced } from '../range-approval.mjs';
+import { tidy } from '../retention.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { completeQueuedJob } from './queue-fixture.mjs';
 import { activateGrant, entriesOf, lab, submitAll } from './queue-lab.mjs';
@@ -254,6 +260,69 @@ const github = async repo => {
 };
 
 for (const driver of DRIVERS) {
+  for (const names of [['one'], ['one', 'two']]) {
+    it(`respects individual approval while selected checks wait (batch size ${names.length}) on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t, names, {
+        approvalMode: 'per-entry',
+        checks: [['npm', 'test']],
+        requiredChecks: ['test'],
+        batchSize: names.length,
+        batchWaitSeconds: 0,
+      });
+      const before = await main(repo);
+      await passes(repo, 12);
+      const [request] = await openRequests(repo);
+      for (const name of names) {
+        await approve(repo, ADA, name);
+      }
+      await passes(repo, 1);
+      const selected = await entry(repo);
+      assert.equal(selected.state, 'landing');
+      repo.hooks.required = async () => false;
+      await passes(repo, 1);
+      t.clock.advance(31 * MINUTE_MS);
+      await passes(repo, 2);
+      const pending = await open(repo);
+      assert.equal(pending, 0);
+      const held = await main(repo);
+      assert.equal(held, before);
+
+      await assert.rejects(
+        fileDecision(
+          repo.ctx,
+          { ...request.detail, title: request.title },
+          {
+            by: 'token:orchestrator',
+          }
+        ),
+        /already authorized/
+      );
+
+      // Older leaders could leave a second request alongside a direct approval.
+      const old = await readLane(repo.ctx, repo.p);
+      const lane = structuredClone(old);
+      const last = lane.entries.at(-1);
+      assert.ok(last?.approved);
+      const pendingEntry = { ...last, approved: undefined };
+      await landingDecision(repo.ctx, lane, pendingEntry);
+      assert.ok(pendingEntry.decisionRef);
+      last.decisionRef = pendingEntry.decisionRef;
+      await saveLane(repo.ctx, old, lane);
+      await choose(repo, 'ada', PARK, names.at(-1));
+      repo.hooks.required = async () => true;
+      await passes(repo, 3);
+      const parked = await entry(repo, names.at(-1));
+      assert.equal(parked.approved, undefined);
+      const unchanged = await main(repo);
+      assert.equal(unchanged, before);
+      await approve(repo, ADA, names.at(-1));
+      await passes(repo, 3);
+      const landed = await main(repo);
+      assert.equal(landed, parked.candidate);
+    });
+  }
+
   it(`lands independent work past an unanswered request on ${driver}`, async () => {
     await using t = await createTestServices({ driver });
     const repo = await queued(t, ['one', 'two', 'three'], {
@@ -923,6 +992,46 @@ for (const driver of DRIVERS) {
         });
       });
     }
+
+    for (const renew of [false, true]) {
+      it(`reconsiders a selected batch when the grant is ${renew ? 'renewed later' : 'replaced by another owner'}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t, ['one', 'two'], { batchSize: 2 });
+        await addOwner(t, 'bea');
+        repo.hooks.required = async () => false;
+        await passes(repo);
+        await approve(repo, ADA, 'one');
+        repo.hooks.required = async () => true;
+        for (let i = 0; i < 12; i++) {
+          const first = await entry(repo);
+          if (first.state === 'landing') {
+            break;
+          }
+          await passes(repo, 1);
+        }
+        const selected = await entry(repo, 'two');
+        assert.equal(selected.actor, ADA);
+        if (renew) {
+          t.clock.advance(1000);
+        }
+        await control(
+          repo.ctx,
+          { action: 'grant', id: repo.p.id },
+          renew ? ADA : 'person:bea',
+          true
+        );
+        for (const name of ['one', 'two']) {
+          const reset = await entry(repo, name);
+          assert.equal(reset.state, 'needs decision');
+          assert.equal(reset.actor, undefined);
+          assert.equal(reset.approved, name === 'one' ? ADA : undefined);
+        }
+        await passes(repo);
+        const last = await entry(repo, 'two');
+        assert.equal(last.state, renew ? 'needs decision' : 'landed');
+      });
+    }
+
     it('lands a batch once its tip passed', async () => {
       await using t = await createTestServices({ driver });
       const repo = await queued(t, ['one', 'two'], { batchSize: 2 });
@@ -1188,6 +1297,103 @@ for (const driver of DRIVERS) {
       });
       await assertMayDismissLanding(repo.ctx, request, 'person:grace');
     });
+
+    for (const scenario of [
+      'refusal',
+      'history',
+      'revoked',
+      'retention',
+      'cycle',
+    ]) {
+      it(`follows replacements enrolled out of creation order (${scenario})`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await longWait(t, ['one'], { mergeMethod: 'keep' });
+        const { ctx, p, work, commit, submit, review } = repo;
+        const first = await entry(repo);
+        const target = await main(repo);
+        if (scenario === 'refusal') {
+          await choose(repo, 'operator', PARK);
+        }
+        await control(ctx, { action: 'remove', id: first.id }, ADA, true);
+        // Create the eventual winner first, but enroll its sibling first.
+        await work('switch', '-qC', 'winner', first.head);
+        await commit('winner', { winner: 'winner\n' });
+        const winner = await submit(first.head, first.id);
+        await work('switch', '-qC', 'sibling', first.head);
+        await commit('sibling', { sibling: 'sibling\n' });
+        const sibling = await submit(first.head, first.id);
+        await review(sibling);
+        await control(ctx, { action: 'remove', id: sibling.id }, ADA, true);
+        await review(winner);
+        await work('switch', '-q', 'winner');
+        if (scenario === 'refusal') {
+          await work('merge', '-q', '--no-edit', target);
+        }
+        await commit('last', { last: 'last\n' });
+        const last = await submit(
+          scenario === 'refusal' ? target : winner.head,
+          winner.id
+        );
+        await review(last);
+        repo.checks.pass = true;
+        if (scenario === 'retention' || scenario === 'cycle') {
+          const lane = await readLane(ctx, p);
+          const tip = lane.entries.find(row => row.id === last.id);
+          assert.ok(tip);
+          if (scenario === 'cycle') {
+            tip.supersededBy = first.id;
+            assert.deepEqual(
+              replaced(lane, tip).map(row => row.id),
+              [winner.id, sibling.id, first.id]
+            );
+          } else {
+            t.clock.advance(2 * 24 * 60 * MINUTE_MS);
+            await tidy(ctx, p, lane, { historyDays: 1, staleDays: 1 });
+            assert.deepEqual(
+              new Set(lane.entries.map(row => row.id)),
+              new Set([first.id, sibling.id, winner.id, last.id])
+            );
+          }
+          return;
+        }
+        if (scenario === 'refusal') {
+          await passes(repo);
+          const rows = await entriesOf(repo);
+          const parked = rows.get(last.id);
+          assert.equal(parked?.state, 'needs decision');
+          assert.match(String(parked.reason), /answered without approving it/);
+        } else {
+          const result = await repo.drain(last.id, {
+            async authorize() {
+              if (scenario === 'revoked') {
+                const approval = await repo.jobs.latestReview(first.id);
+                assert.ok(approval);
+                await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+                  JSON.stringify({
+                    ...approval.metadata,
+                    verdict: 'CHANGES REQUESTED',
+                  }),
+                  approval.id,
+                ]);
+              }
+            },
+          });
+          if (scenario === 'history') {
+            assert.equal(result.entry.state, 'landed', result.entry.reason);
+            const parents = await repo.run('show', '-s', '--format=%P', 'main');
+            assert.equal(parents, `${target} ${last.head}`);
+            return;
+          }
+          assert.equal(result.entry.state, 'failed');
+          assert.match(
+            String(result.entry.reason),
+            /earlier approval in the reviewed range/
+          );
+        }
+        const after = await main(repo);
+        assert.equal(after, target);
+      });
+    }
 
     it('does not land a newer round of work a person said no to', async () => {
       await using t = await createTestServices({ driver });

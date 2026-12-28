@@ -110,8 +110,13 @@ export const grantStanding = async (
 
 /** @param {Entry} entry - Tested candidate
  * @returns {boolean} Whether a person approved exactly this base and candidate */
-const byPerson = ({ approved, approvedBase, approvedHead, base, candidate }) =>
-  Boolean(approved && approvedBase === base && approvedHead === candidate);
+export const byPerson = ({
+  approved,
+  approvedBase,
+  approvedHead,
+  base,
+  candidate,
+}) => Boolean(approved && approvedBase === base && approvedHead === candidate);
 
 /** Select landings again under the new grant, keeping their test evidence.
  * @param {Lane} lane - Queue with the replacement grant */
@@ -351,7 +356,7 @@ async function holdChecks(
     item.reason = reason;
     if (refused) {
       item.unproven = item.candidate;
-    } else if (item.checksWait?.candidate !== candidate) {
+    } else if (named && item.checksWait?.candidate !== candidate) {
       item.checksWait = { candidate, since: now };
     }
   }

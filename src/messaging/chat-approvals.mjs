@@ -297,7 +297,6 @@ const applyAnswer = async (deps, answered, target, approve) => {
     await replyTo(deps, answered, fallback, {
       ...options,
       kind: approve ? 'approved' : 'rejected',
-      header: true,
     });
   }
 

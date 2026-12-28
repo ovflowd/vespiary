@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
+import { invalid, isVespiaryError } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { parseInput } from '#core/validation.mjs';
 
@@ -10,14 +10,14 @@ import {
   HTTPS_USERNAMES,
   REFRESH_BEFORE_MS,
 } from './constants.mjs';
-import { credentialWait } from './credential-wait.mjs';
+import { credentialWait, needsCredential } from './credential-wait.mjs';
 import {
   apiBase,
   installationBase,
   installationRepository,
   webBase,
 } from './hosts.mjs';
-import { expectOk, hostRequest } from './http.mjs';
+import { canAskAgain, expectOk, hostRequest } from './http.mjs';
 import { mintInstallationToken } from './minting.mjs';
 
 /** @import { RepositoryTarget } from './hosts.mjs' */
@@ -85,6 +85,19 @@ const SIGNED_OUT = new Set([
 ]);
 
 /**
+ * Mark only temporary host failures while acquiring a transport credential.
+ * @param {unknown} error - Host or configuration failure
+ * @returns {never} Rethrows permanent refusals unchanged
+ */
+const acquisitionFailed = error => {
+  if (isVespiaryError(error) && !needsCredential(error) && canAskAgain(error)) {
+    // Keep HostHttpError and its retry headers for the CI observer.
+    Object.assign(error, credentialWait(error.message));
+  }
+  throw error;
+};
+
+/**
  * @param {HostResponse} response - Answer to a refresh
  * @returns {any} The new tokens
  */
@@ -131,16 +144,21 @@ const refreshed = async (deps, account, secret) => {
       ? '/oauth/token'
       : '/login/oauth/access_token';
   const url = webBase(account) + path;
-  const response = await hostRequest(deps.host.fetch, url, {
-    method: 'POST',
-    form: {
-      grant_type: 'refresh_token',
-      refresh_token: secret.refreshToken,
-      client_id: account.clientId,
-      ...(secret.clientSecret ? { client_secret: secret.clientSecret } : {}),
-    },
-  });
-  const body = refreshedTokens(response);
+  let body;
+  try {
+    const response = await hostRequest(deps.host.fetch, url, {
+      method: 'POST',
+      form: {
+        grant_type: 'refresh_token',
+        refresh_token: secret.refreshToken,
+        client_id: account.clientId,
+        ...(secret.clientSecret ? { client_secret: secret.clientSecret } : {}),
+      },
+    });
+    body = refreshedTokens(response);
+  } catch (error) {
+    acquisitionFailed(error);
+  }
 
   const next = {
     accessToken: body.access_token,
@@ -238,7 +256,7 @@ export const httpsToken = async (deps, account, scope = {}) => {
         jobPush: scope.jobPush,
         permissions: { ...(scope.permissions ?? APP_TRANSPORT_PERMISSIONS) },
       }
-    );
+    ).catch(acquisitionFailed);
 
     return { apiHost: deps.host, ...minted, minted: true };
   }
