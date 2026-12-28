@@ -1,6 +1,7 @@
 import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
+import { branchWarning } from '#services/work-base.mjs';
 
 import { NoRequiredChecks } from '../required-ci.mjs';
 import {
@@ -128,12 +129,16 @@ const landingFacts = async (ctx, lane, entry, key) => {
  * The decision for the currently tested head and base.
  */
 const approvalFor = async (ctx, lane, entry, key) => {
+  const project = await ctx.services.projects.get(lane.project);
+  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
+  const warning = branchWarning(bases.get(entry.id), lane.base);
   if (entry.decisionRef) {
     const { approvals } = ctx.services;
     const stored = await approvals.get(entry.decisionRef);
     const outdated =
       stored.state === 'pending' &&
-      decisionDetail(stored).landing?.change === undefined;
+      (decisionDetail(stored).landing?.change === undefined ||
+        (warning && !decisionDetail(stored).context.startsWith(warning)));
     if (outdated) {
       await approvals.cancel(stored.id, MERGE_QUEUE_ACTOR);
     } else if (stored.state !== 'expired') {
@@ -148,7 +153,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,

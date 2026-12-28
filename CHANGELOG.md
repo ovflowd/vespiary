@@ -4,6 +4,12 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
+  branch. Work for an unknown or unserved branch stays reviewed without a landing alert.
+  Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
+  and need individual landing approval when their branch differs or is unknown. Update the
+  primary first, then the remaining nodes before they can take over the queue.
+
 - The merge queue tries harder to land conflicting work. A rebase with several conflicting
   commits no longer runs out of repair attempts, repair models see why the target changed and
   why the last answer was refused, a moving target allows five times as many rebuilds, and a

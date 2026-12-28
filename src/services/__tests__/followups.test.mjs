@@ -1148,3 +1148,21 @@ for (const driver of DRIVERS) {
     assert.equal(t.eventsOf('alert').length, 1);
   });
 }
+
+it('starts a review follow-up on the branch that received the review', async () => {
+  await using t = await createTestServices();
+  const { projects, followups, jobs } = t.services;
+  await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.test/owner/demo.git',
+    defaultBranch: 'main',
+    providerOverrides: { review: converge },
+  });
+  const id = await reviewed(t, [outside('follow')]);
+  await t.store.run("UPDATE jobs SET base_ref='integration' WHERE id=?", [id]);
+  const [record] = await listed(t);
+  const { jobId } = await followups.queueJob(all, [record.id], by);
+  const job = await jobs.get(jobId);
+  assert.equal(job.baseRef, 'integration');
+});

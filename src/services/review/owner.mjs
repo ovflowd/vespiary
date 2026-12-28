@@ -7,11 +7,11 @@ import { fromJson } from '#store/columns.mjs';
 
 import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
-import { setValue } from '../kv.mjs';
-import { latestRound } from '../merge-policy.mjs';
+import { latestRound, requestEnrollment } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
+import { workBases } from '../work-base.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import {
   latestPinnedReview,
@@ -20,7 +20,7 @@ import {
   queueTriage,
 } from './dispatch.mjs';
 import { fileRemaining } from './followup-filing.mjs';
-import { enrollOnApproval, policyFor } from './policy.mjs';
+import { policyFor } from './policy.mjs';
 import { summary } from './prompts.mjs';
 import { decisionDetails } from './rounds.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
@@ -158,7 +158,12 @@ export async function assertOwnerChoice(deps, approval, decision) {
   }
   if (choice === 'land' && actions.land) {
     await landingHead(project, work, latestRound.bind(null, deps));
-    const lane = await readLane({ services: deps }, project, undefined, {
+    const bases = await workBases(deps, project, [work.id]);
+    const base = bases.get(work.id);
+    if (!base) {
+      throw conflict('Cannot determine the branch this work was built for');
+    }
+    const lane = await readLane({ services: deps }, project, base, {
       autopilot: true,
     });
     assertIdle(lane.entries);
@@ -296,7 +301,7 @@ async function applyStandingApproval(ctx, approval, rule, action) {
  * @param {Job} job - Latest reviewer
  * @param {string} [owner] - Explicit SHA-bound owner decision */
 export async function approve(ctx, job, owner) {
-  const { data, work, policy, deps } = ctx;
+  const { data, work } = ctx;
   const head = work.metadata.commit;
   await fileRemaining(ctx);
   data.approvedSha = head;
@@ -304,21 +309,11 @@ export async function approve(ctx, job, owner) {
     data.ownerDecision = owner;
     data.followUps = [...new Set(data.history.flatMap(round => round.minors))];
   }
-  if (
-    data.history.at(-1)?.verdict === 'APPROVED' &&
-    enrollOnApproval(policy, owner)
-  ) {
-    await setValue(deps, {
-      namespace: 'merge.reviews',
-      key: `${job.finishedAt}-${job.id}`,
-      value: {
-        project: work.projectId,
-        id: work.id,
-        head,
-        review: job.id,
-        autopilot: true,
-      },
-    });
+  const outside = await requestEnrollment(ctx, job, owner);
+  if (outside) {
+    data.reason = outside;
+    await save(ctx, 'approved');
+    return;
   }
   const reason = data.triagedBy
     ? 'Automatically approved after independent release triage. '

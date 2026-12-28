@@ -66,6 +66,10 @@ const wantsFix = (entry, policy) => {
 export async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
   if (wantsFix(entry, policy) && fixesOf(lane, entry) < fixLimit(policy)) {
+    const bases = await ctx.services.jobs.workBases(p, [entry.id]);
+    if (bases.get(entry.id) !== lane.base) {
+      return;
+    }
     await control(
       ctx,
       { action: 'fix', id: entry.id, base: lane.base },

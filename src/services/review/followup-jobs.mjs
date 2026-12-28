@@ -8,6 +8,7 @@ import { createAuditService } from '../audit.mjs';
 import { ACTIVE_STATES } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
+import { workBases } from '../work-base.mjs';
 import {
   audiences,
   openCondition,
@@ -108,16 +109,34 @@ async function assertQuotable({ store }, items) {
 /** Queue one job for open records and claim them, in the caller's transaction.
  * The job carries the same personal marker as the reviews it quotes.
  * @param {Deps} deps - Services
- * @param {Followup[]} items - Open follow-ups of one project
+ * @param {Followup[]} selected - Open follow-ups of one project
  * @param {Actor} actor - Who queues it
- * @param {JobOptions & {enqueue:Enqueue}} options - Queue entry point and a person's decision
+ * @param {JobOptions & {enqueue:Enqueue,automatic?:boolean}} options - Queue entry point and selection
  * @returns {Promise<{ jobId: string, count: number }>} The queued job and how
  * many records it claimed. */
-async function claim(deps, items, actor, { note, enqueue }) {
+async function claim(deps, selected, actor, { note, enqueue, automatic }) {
+  let items = selected;
   await assertQuotable(deps, items);
+  const project = await deps.projects.get(items[0].projectId);
+  /** @type {string|undefined} */
+  let baseRef;
+  if (project.sourceKind === 'git') {
+    const bases = await workBases(
+      deps,
+      project,
+      items.map(item => item.workId)
+    );
+    baseRef = bases.get(items[0].workId);
+    const same = items.filter(item => bases.get(item.workId) === baseRef);
+    if (!baseRef || (!automatic && same.length !== items.length)) {
+      throw conflict('Select follow-ups from one known base branch');
+    }
+    items = same;
+  }
   const job = await enqueue(
     {
       project: items[0].projectId,
+      baseRef,
       title: jobTitle(items),
       prompt: jobPrompt(items, note),
       mode: 'rw',
@@ -318,7 +337,10 @@ export const makeCleanUp = (deps, enqueue, find) => {
     if (!items.length) {
       throw conflict(`Nothing to clean up in ${project.name}`);
     }
-    const queued = await claim(deps, related(items), actor, options);
+    const queued = await claim(deps, related(items), actor, {
+      ...options,
+      automatic: true,
+    });
     await setValue(deps, {
       namespace: CLEAN_UPS,
       key: project.id,

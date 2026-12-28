@@ -483,7 +483,11 @@ it('reads an answered request without options as turned down, unless it expired'
     const ctx = {
       clock: { now: () => 0 },
       services: {
-        jobs: { independentReview: async () => true },
+        projects: { get: async () => ({ id: 'demo', defaultBranch: 'main' }) },
+        jobs: {
+          workBases: async () => new Map([[entry.id, 'main']]),
+          independentReview: async () => true,
+        },
         approvals: { list: async () => [request] },
       },
       requiredChecks: async () => async () => true,

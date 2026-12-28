@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ReviewActions, ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons/action-button.mjs';
 import { ChildList } from '../components/child-list.mjs';
+import { confirmAction } from '../components/dialog.mjs';
 import { Disclosure } from '../components/disclosure.mjs';
 import { SelectField } from '../components/fields/select-field.mjs';
 import { JobActions } from '../components/job-actions.mjs';
@@ -205,6 +206,7 @@ const Overview = ({ job, reload, tab, setTab }) => {
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
+      <${QueueNote} job=${job} />
       <${RefusalNotice} reason=${job.refused} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       <div class="job-details-layout">
@@ -316,6 +318,23 @@ export const JobPage = ({ id }) => {
   />`;
 };
 
+/** @param {{job:any}} props - Job or review outside autopilot
+ * @returns {Markup} Branch information for manual work */
+const QueueNote = ({ job }) =>
+  job.queueTarget?.reason && !job.autopilot?.reason
+    ? html`<p>${job.queueTarget.reason}</p>`
+    : null;
+
+/** @param {any} job - Work
+ * @returns {boolean} Whether a person can change its queue membership */
+const canQueue = job =>
+  isAdmin() &&
+  job.kind === 'agent' &&
+  job.state === 'succeeded' &&
+  job.metadata?.pushed &&
+  job.bases.length &&
+  !['landing', 'landed', 'landed-equivalent'].includes(job.merge?.state);
+
 /**
  * @param {{reason?:string}} props - Why the merge queue did not take approved work
  * @returns {any} Markup for the notice, or nothing.
@@ -333,21 +352,32 @@ const RefusalNotice = ({ reason }) =>
  */
 function MergeAction({ job }) {
   const [target, setTarget] = useState('');
-  if (
-    !isAdmin() ||
-    job.kind !== 'agent' ||
-    job.state !== 'succeeded' ||
-    !job.metadata?.pushed ||
-    !job.bases.length ||
-    ['landing', 'landed', 'landed-equivalent'].includes(job.merge?.state)
-  ) {
+  if (!canQueue(job)) {
     return null;
   }
+  const builtFor = job.queueTarget?.base;
   const base =
-    job.merge?.target ?? (job.bases.includes(target) ? target : job.bases[0]);
+    job.merge?.target ??
+    [target, builtFor].find(name => job.bases.includes(name)) ??
+    job.bases[0];
   /** Apply the action to the displayed branch. */
   const change = async () => {
+    const mismatch = !job.merge && job.queueTarget && builtFor !== base;
+    if (mismatch) {
+      const source = builtFor
+        ? `Built for ${builtFor}.`
+        : 'The original branch is unknown.';
+      const confirmed = await confirmAction({
+        title: `Add to the queue for ${base}?`,
+        body: `${source} Landing on ${base} requires a person to approve this candidate.`,
+        confirmLabel: 'Add to merge queue',
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
     await api.post('/merge-queue', {
+      ...(mismatch && { confirmBase: true }),
       action: job.merge ? 'remove' : 'add',
       id: job.id,
       base,

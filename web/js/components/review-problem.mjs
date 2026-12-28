@@ -83,8 +83,8 @@ ${parts.map((part, i) => (i % 2 ? html`<code>${node?.id === part ? node.name : p
  */
 export function ReviewProblem({ job, owner, publish, reload }) {
   const { reason, status: phase } = job.autopilot;
-  // The card already says why it stopped.
-  if (!reason || phase === 'stopped') {
+  // The review card already explains these outcomes.
+  if (!reason || phase === 'stopped' || phase === 'approved') {
     return null;
   }
   if (publish) {

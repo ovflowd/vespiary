@@ -103,12 +103,28 @@ review id and exact approved commit. Its read-only reviewer must use the
 the old decision. Only a successful read-only review with an APPROVED verdict for that
 commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
 Integration, checks, signatures and landing authorization still apply.
-Autopilot requests enrollment on the first base by default. To keep it manual, set
+Autopilot requests enrollment only for the branch the job was built for. This is the job's
+`--base-ref`, or the project default if omitted. A fix or follow-up inherits the original
+branch. For work stacked on a job branch or commit, Vespiary follows the earlier jobs in the
+same project. Each served branch has its own automatic enrollment switch. If the branch is
+unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
+There is no landing alert and no need to port the work.
+When selecting review follow-ups for one job, choose work from one known branch.
+Automatic clean-up groups follow-ups by branch.
+
+To keep enrollment manual, set
 `review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
 the lane to manual. You can also request reviews manually.
 
 Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
-the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
+the queue to add newly approved work for that branch by itself. To add work to another
+branch, read the warning and confirm the target. On the CLI repeat the add with
+`--base <branch> --confirm-base`. For the API and `merge_queue_add`, supply `base` and
+`confirmBase: true`. This only adds the work. A person must still approve the tested
+candidate. Existing entries stay in their queues and show the same warning. A standing
+grant cannot land work built for another branch or work whose branch is unknown.
+
+Agents can use `merge_queue_add` to
 add, reorder or remove work in their project. Explicit removal requires confirmation.
 When a person approves an MCP removal, Vespiary removes that exact entry as part of the decision.
 The request cannot remove a newer review, even if the commit is unchanged. If the entry changed,

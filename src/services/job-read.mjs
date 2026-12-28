@@ -38,11 +38,12 @@ export const get = async ({ store }, id) => {
       [row.review_root, row.project_id]
     );
     if (root) {
-      Object.assign(
-        job.autopilot,
-        seriesSummary(fromJson(root.review_data, {})),
-        { status: root.review_status }
-      );
+      const data = fromJson(root.review_data, {});
+      Object.assign(job.autopilot, seriesSummary(data), {
+        status: root.review_status,
+        ...(root.review_status === 'approved' &&
+          data.reason && { reason: data.reason }),
+      });
     }
   }
   await annotate({ store }, [job], true);

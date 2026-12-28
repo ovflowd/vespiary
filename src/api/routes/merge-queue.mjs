@@ -69,11 +69,10 @@ export const MERGE_ROUTES = [
         }
       }
 
-      return queues.map((queue, i) => ({
+      return queues.map(queue => ({
         ...queue,
-        // Approved work goes to the first branch of its project.
         refused: refused.filter(
-          r => i === queues.findIndex(other => other.project === r.project)
+          r => queue.project === r.project && queue.base === r.base
         ),
         entries: queue.entries.map(entry => {
           const landing = views.get(queue.key + entry.id);
@@ -122,12 +121,27 @@ export const MERGE_ROUTES = [
 /**
  * @param {ModuleContext} ctx - Daemon
  * @param {Awaited<ReturnType<typeof lanes>>} queues - Every queue
- * @returns {ReturnType<ModuleContext['services']['jobs']['refusals']>} Approved
+ * @returns {Promise<(Awaited<ReturnType<ModuleContext['services']['jobs']['refusals']>>[number] & {base?:string})[]>} Approved
  * work outside the queues, which must not hide them if it fails
  */
 async function readRefusals(ctx, queues) {
   try {
-    return await ctx.services.jobs.refusals(queues);
+    const refused = await ctx.services.jobs.refusals(queues);
+    const result = [];
+    for (const [id, items] of Map.groupBy(refused, item => item.project)) {
+      if (!queues.some(queue => queue.project === id)) {
+        continue;
+      }
+      const project = await ctx.services.projects.get(id);
+      const bases = await ctx.services.jobs.workBases(
+        project,
+        items.map(item => item.id)
+      );
+      for (const item of items) {
+        result.push({ ...item, base: bases.get(item.id) });
+      }
+    }
+    return result;
   } catch (err) {
     ctx.log.warn({ err }, 'Could not read why the merge queue refused work');
     return [];

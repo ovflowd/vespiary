@@ -8,6 +8,8 @@ does, the CLI does too. `vespiary <command> --help` lists every subcommand and f
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
 each waiting entry and why work is blocked. It also shows which entries land together and
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
+To queue work for a different branch after reading the warning, repeat
+`vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
