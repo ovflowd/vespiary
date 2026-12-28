@@ -481,7 +481,10 @@ it('reads an answered request without options as turned down, unless it expired'
     const request = { state, detail: { landing: { base: 'main' } } };
     const ctx = {
       clock: { now: () => 0 },
-      services: { approvals: { list: async () => [request] } },
+      services: {
+        jobs: { independentReview: async () => true },
+        approvals: { list: async () => [request] },
+      },
       requiredChecks: async () => async () => true,
     };
     const work = { lane: { base: 'main', entries: [entry] }, entry };

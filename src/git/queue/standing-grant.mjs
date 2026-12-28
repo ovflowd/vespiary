@@ -9,6 +9,7 @@ import { landingTip, landingUnits } from './batch.mjs';
 import { holdsRight, NEEDS_OWNER } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
+import { origins } from './repair-origin.mjs';
 import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
 
@@ -23,13 +24,25 @@ import { failureText } from './summary.mjs';
  * @param {Lane} lane - Its queue
  * @param {{actor:string,hours?:number}} command - Who gives it, and for how long */
 export const grantStanding = async (ctx, p, lane, { actor, hours }) => {
-  const { approvalMode, approvalHours } = await policyFor(ctx, p);
+  const { approvalMode, approvalHours, checks } = await policyFor(ctx, p);
   if (approvalMode !== 'standing') {
     throw conflict('Select standing approval in merge queue settings first');
   }
   const held = await holdsRight(ctx, lane, actor);
   if (!held) {
     throw forbidden(NEEDS_OWNER);
+  }
+  if (!checks.length) {
+    await ctx.services.eventsLog.append('alert', {
+      subject: { kind: 'project', id: p.id },
+      data: {
+        kind: 'merge.no-local-checks',
+        projectId: p.id,
+        level: 'warn',
+        alertTitle: 'No local merge checks selected',
+        text: `${p.name}/${lane.base} has standing approval with no local checks. Configure merge queue checks or rely on required host checks alone.`,
+      },
+    });
   }
   const since = ctx.clock.now();
   const length = Math.min(hours ?? approvalHours, approvalHours);
@@ -145,11 +158,16 @@ const turnedDown = async ({ services }, { base }, { id }) => {
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Protected branch
  * @param {Entry[]} granted - Work that would land on the standing approval
- * @returns {Promise<boolean>} Whether somebody turned one of them down, which
- * ends the standing approval for that work */
-const refuseTurnedDown = async (ctx, lane, granted) => {
+ * @returns {Promise<boolean>} Whether the history of a review or decision
+ * requires personal approval */
+const refuseHistory = async (ctx, lane, granted) => {
   let found = false;
   for (const item of granted) {
+    const required = await needsReviewDecision(ctx, lane, item);
+    if (required) {
+      found = true;
+      continue;
+    }
     // A newer round or a repair of work somebody turned down still holds it.
     for (const part of [item, ...replaced(lane, item)]) {
       const refused = await turnedDown(ctx, lane, part);
@@ -164,6 +182,31 @@ const refuseTurnedDown = async (ctx, lane, granted) => {
   }
   return found;
 };
+
+/** Check every review a grant relies on, including work inside a repair.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested work
+ * @returns {Promise<boolean>} Whether a personal decision is required */
+export async function needsReviewDecision(ctx, lane, entry) {
+  if (byPerson(entry)) {
+    return false;
+  }
+  const parts = new Set([entry, ...carried(lane, entry)]);
+  for (const part of parts) {
+    const independent = await ctx.services.jobs.independentReview(part);
+    if (!independent) {
+      entry.unproven = entry.candidate;
+      entry.reason =
+        'The standing approval does not apply. Review the history and approve this candidate in the merge queue.';
+      return true;
+    }
+    for (const origin of origins(lane, part)) {
+      parts.add(origin);
+    }
+  }
+  return false;
+}
 
 /** A standing approval lands only a commit that passed the required checks of
  * the host, whatever `waitForRequiredCI` says: for a batch the tip, which is
@@ -190,8 +233,8 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
     }
     return false;
   }
-  const turned = await refuseTurnedDown(ctx, lane, granted);
-  if (turned) {
+  const refusedByHistory = await refuseHistory(ctx, lane, granted);
+  if (refusedByHistory) {
     return true;
   }
   const { candidate = '' } = landingTip(lane, entry);
