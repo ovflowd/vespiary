@@ -481,6 +481,56 @@ export const Details = {
   },
 };
 
+const PARENT = {
+  ...JOB,
+  id: 'j_01ma29xsncq7zacrbqwq91',
+  title: 'Review totals',
+};
+const SOURCE = { ...JOB, id: 'j_01ma29xsncq7zacrbqwq92', title: 'Fix totals' };
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const RelatedJobActionsInDetails = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path === `/jobs/${PARENT.id}`) {
+        return PARENT;
+      }
+      if (path === `/jobs/${SOURCE.id}`) {
+        return SOURCE;
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class=${storyLayout.narrowFrame}>
+      <${JobDetailsCard}
+        job=${{
+          ...JOB,
+          kind: 'review',
+          parentId: PARENT.id,
+          metadata: { ...JOB.metadata, rerunOf: SOURCE.id },
+        }}
+        project=${PROJECT}
+        nodeName="hive-east"
+        accounts=${[{ id: JOB.accountId, label: 'team', provider: 'codex' }]}
+      />
+    </div>`,
+  play: async ({ canvas }) => {
+    for (const related of [PARENT, SOURCE]) {
+      const link = canvas.getByRole('link', { name: related.id });
+      const button = await canvas.findByRole('button', {
+        name: `Run again: ${related.title}`,
+      });
+      const value = link.getBoundingClientRect();
+      const action = button.getBoundingClientRect();
+      await expect(action.left).toBeGreaterThanOrEqual(value.right);
+      await expect(action.top).toBeLessThan(value.bottom);
+      await expect(action.bottom).toBeGreaterThan(value.top);
+    }
+  },
+};
+
 /** @type {StoryObj<typeof JobHeader>} */
 export const LocalBranch = {
   render: () => {

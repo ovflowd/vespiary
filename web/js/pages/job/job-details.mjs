@@ -254,12 +254,15 @@ export const JobDetailsCard = ({
       <${Entry} term="Project"
         ><${ProjectLink} project=${project} fallback=${job.projectId}
       /><//>
-      <${Entry} term="Kind">
-        ${sentenceCase(job.kind)}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a><${RelatedRunAgain} key=${job.parentId} id=${job.parentId} />` : null}
+      <${Entry} term="Kind" class=${job.parentId ? 'job-source' : undefined}>
+        <span>
+          ${sentenceCase(job.kind)}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a>` : null}
+        </span>
+        ${job.parentId && html`<${RelatedRunAgain} key=${job.parentId} id=${job.parentId} />`}
       <//>
       ${
         job.metadata?.rerunOf
-          ? html`<${Entry} term="Rerun of"
+          ? html`<${Entry} term="Rerun of" class="job-source"
               ><a href=${href(jobPath(job.metadata.rerunOf))}
                 ><code>${job.metadata.rerunOf}</code></a
               ><${RelatedRunAgain}

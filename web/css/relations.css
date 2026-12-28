@@ -314,6 +314,15 @@ dialog.job-relations {
   }
 }
 
+.job-source {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.job-source > :first-child {
+  min-width: 0;
+}
+
 .job-details-layout {
   container: job-details / inline-size;
 }
