@@ -99,34 +99,37 @@ const agentAccess = async (ctx, request, jobId) => {
 };
 
 /**
+ * @typedef {{ requestId: string, jobId: string, replayUntil?: number,
+ * agentTokenId?: string }} StoredLeaseRequest
+ */
+
+/**
  * Revokes the agent token a lost lease response carried, when the same
  * request is repeated for the same job: it is useless to the node.
  *
  * @param {ModuleContext} ctx - The module context
- * @param {{ nodeId: string, requestId: string, jobId: string }} retry - The
+ * @param {{ nodeId: string, requestId?: string, jobId: string }} retry - The
  * node, the repeated request id and the job leased again
- * @returns {Promise<void>}
+ * @returns {Promise<StoredLeaseRequest | undefined>} The matching request
  */
 const revokeLostToken = async (ctx, { nodeId, requestId, jobId }) => {
-  const stored = await ctx.services.kv.get(LEASE_REQUESTS, nodeId);
-  const last =
-    /** @type {{ requestId: string, jobId: string, agentTokenId?: string } | undefined} */ (
-      stored
-    );
-  const lost =
-    last?.requestId === requestId && last.jobId === jobId
-      ? last.agentTokenId
-      : undefined;
-
-  if (!lost) {
-    return;
+  if (!requestId) {
+    return undefined;
+  }
+  /** @type {StoredLeaseRequest | undefined} */
+  const last = await ctx.services.kv.get(LEASE_REQUESTS, nodeId);
+  if (last?.requestId !== requestId || last.jobId !== jobId) {
+    return undefined;
   }
 
-  try {
-    await ctx.services.tokens.revoke(lost);
-  } catch {
-    // Already revoked or expired: nothing to clean up.
+  if (last.agentTokenId) {
+    try {
+      await ctx.services.tokens.revoke(last.agentTokenId);
+    } catch {
+      // Already revoked or expired: nothing to clean up.
+    }
   }
+  return last;
 };
 
 /**
@@ -296,16 +299,13 @@ const leaseJob = async (ctx, request) => {
   const project = await services.projects.get(job.projectId);
   const { requestId } = body;
 
-  if (requestId) {
-    await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });
-  }
-
+  const last = await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });
   const agent = await agentAccess(ctx, request, job.id);
 
-  if (requestId) {
-    await services.kv.set(LEASE_REQUESTS, nodeId, {
-      requestId,
-      jobId: job.id,
+  if (last) {
+    // Keep the original replay deadline without overwriting a newer lease.
+    await services.kv.compareAndSet(LEASE_REQUESTS, nodeId, last, {
+      ...last,
       agentTokenId: agent.id,
     });
   }
