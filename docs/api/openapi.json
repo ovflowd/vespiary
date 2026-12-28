@@ -1958,7 +1958,7 @@
           "Queue"
         ],
         "summary": "Queue a job",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `parentId` or `metadata`.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `cpu`, `parentId` or `metadata`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2145,6 +2145,23 @@
                       "minLength": 1,
                       "maxLength": 64
                     }
+                  },
+                  "cpu": {
+                    "type": "object",
+                    "properties": {
+                      "cores": {
+                        "type": "number",
+                        "minimum": 0.01,
+                        "maximum": 9999.99,
+                        "multipleOf": 0.01
+                      },
+                      "affinity": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "pattern": "^\\d{1,5}(-\\d{1,5})?(,\\d{1,5}(-\\d{1,5})?)*$"
+                      }
+                    },
+                    "additionalProperties": false
                   },
                   "gpu": {
                     "type": "boolean"
@@ -2578,7 +2595,7 @@
         ],
         "deprecated": true,
         "summary": "Queue a finished job again as a new job (deprecated, use run-again)",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nCopies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` uses Automatic unless an account is specified.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nCopies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, CPU settings, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; `metadata.rerunOf` names the original. It keeps a branch the original asked for, but not the `vespiary/<id>` (or `vespiary-<id>`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool `job_rerun` uses Automatic unless an account is specified.\n\nA job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A job held for such an approval that was never granted can be rerun only by an admin.",
         "parameters": [
           {
             "name": "id",
@@ -3994,7 +4011,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it, and the text names that node, the cause and the next step. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. For readers other than job-scoped agents, a stored 500-character `resultSummary` can include one extra character when the report continues. Read the full Markdown with `GET /jobs/{id}/result`. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, CPU readback and whether a queued job is waiting for memory. `resources.cpu` compares the node-capped cores and requested affinity with `actualCores` and `actualAffinity` at launch. Null means unverified unless `unlimited` confirms no quota. With `inherited`, the CPU list comes from the parent. Older workers omit readback. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it, and the text names that node, the cause and the next step. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. For readers other than job-scoped agents, a stored 500-character `resultSummary` can include one extra character when the report continues. Read the full Markdown with `GET /jobs/{id}/result`. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -8611,6 +8628,19 @@
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 4194304
+                          },
+                          "cpuCores": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0.01,
+                                "maximum": 9999.99,
+                                "multipleOf": 0.01
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           },
                           "cpuQuota": {
                             "default": null,
@@ -17740,6 +17770,114 @@
         ]
       }
     },
+    "/api/v1/messaging/web/conversations": {
+      "post": {
+        "operationId": "changeWebChatConversation",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Create, rename, clear or delete your dashboard conversation",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nReturns the conversation id to open. A conversation made without a title is named after its first message, and an unused one is returned instead of making another. A person can keep 100 (409 beyond). Clearing keeps the title. Neither clearing nor deleting cancels requests. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "create"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "rename"
+                      },
+                      "conversationId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "conversationId",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "clear",
+                          "delete"
+                        ]
+                      },
+                      "conversationId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "conversationId"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "ask"
+      }
+    },
     "/api/v1/messaging/web/messages": {
       "get": {
         "operationId": "listWebChatMessages",
@@ -17747,8 +17885,18 @@
           "Chat"
         ],
         "summary": "Read your dashboard chat",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nOnly conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. A message has `receivedAt` once the orchestrator got it. `waiting` is the answer still owed, or null: its `requestId`, when it was sent as `since`, whether it was `delivered` to the orchestrator, and after a minute the `cause` of the delay (`stopped`, `login`, `setup`, `failed`, `prompt`, `limit`, `stale`, `busy` or `owner`). Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nReturns your conversations and unread counts with the selected conversation (the oldest by default). Only conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. A message has `receivedAt` once the orchestrator got it. `waiting` is the answer still owed, or null: its `requestId`, when it was sent as `since`, whether it was `delivered` to the orchestrator, and after a minute the `cause` of the delay (`stopped`, `login`, `setup`, `failed`, `prompt`, `limit`, `stale`, `busy` or `owner`). Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "parameters": [
+          {
+            "name": "conversationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
           {
             "name": "before",
             "in": "query",
@@ -17817,6 +17965,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "conversationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
                   "text": {
                     "default": "",
                     "type": "string",
@@ -17877,6 +18030,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "conversationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
                   "messageId": {
                     "type": "integer",
                     "minimum": 0,
@@ -22291,6 +22449,40 @@
                   "smoke": {
                     "type": "boolean"
                   },
+                  "cpu": {
+                    "type": "object",
+                    "properties": {
+                      "free": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "defaultCores": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": 0.01,
+                            "maximum": 9999.99,
+                            "multipleOf": 0.01
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "ceiling": {
+                        "type": "number",
+                        "minimum": 0.01,
+                        "maximum": 9999.99,
+                        "multipleOf": 0.01
+                      }
+                    },
+                    "required": [
+                      "free",
+                      "defaultCores",
+                      "ceiling"
+                    ],
+                    "additionalProperties": false
+                  },
                   "memory": {
                     "type": "object",
                     "properties": {
@@ -22668,6 +22860,66 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "cpu": {
+                        "type": "object",
+                        "properties": {
+                          "cores": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "minimum": 0.01,
+                                "maximum": 9999.99,
+                                "multipleOf": 0.01
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "affinity": {
+                            "type": "string",
+                            "maxLength": 256,
+                            "pattern": "^\\d{1,5}(-\\d{1,5})?(,\\d{1,5}(-\\d{1,5})?)*$"
+                          },
+                          "unlimited": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "inherited": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "actualCores": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "actualAffinity": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 8192,
+                                "pattern": "^[0-9,-]+$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "cores",
+                          "actualCores",
+                          "actualAffinity"
+                        ],
+                        "additionalProperties": false
                       },
                       "state": {
                         "type": "string",

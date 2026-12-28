@@ -417,6 +417,12 @@ export const INVITE_CODE_BYTES = 24;
  */
 export const SESSION_MAX_AGE_MS = 30 * DAY_MS;
 
+/** Dashboard chat conversations one person may keep. */
+export const MAX_CONVERSATIONS = 100;
+
+/** The longest name a conversation takes from its first message. */
+export const CONVERSATION_NAME_CHARS = 60;
+
 /**
  * Open requests one caller (`accountRef`) may have at a time, so a looping
  * agent cannot flood the orchestrator.
@@ -441,7 +447,8 @@ export const RANK_STEP = 1024;
 export const MIN_RANK_GAP = 1e-6;
 /** Queued jobs one lease tries to claim, in scheduling order. */
 export const LEASE_CANDIDATES = 50;
-/** How long a node leases other jobs past one that does not fit in its memory. */
+/** How long a node leases other jobs past one whose memory or CPU cores do not
+ * fit. */
 export const MEMORY_PASS_MS = 15 * MINUTE_MS;
 export const LEASE_TTL_MS = 5 * MINUTE_MS;
 export const BACKOFF_BASE_MS = 30_000;

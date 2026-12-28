@@ -120,6 +120,7 @@ export const REST_ROUTES = {
   'GET /api/v1/messaging/web/messages': 'read',
   'POST /api/v1/messaging/web/messages': 'read',
   'POST /api/v1/messaging/web/read': 'read',
+  'POST /api/v1/messaging/web/conversations': 'read',
   'PUT /api/v1/messaging/web/uploads': 'read',
   'DELETE /api/v1/messaging/web/uploads/:id': 'read',
   'GET /api/v1/messaging/web/uploads/:id': 'read',

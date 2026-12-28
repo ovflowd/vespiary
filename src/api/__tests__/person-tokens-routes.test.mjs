@@ -40,6 +40,7 @@ const SESSION_ONLY = {
     'GET /api/v1/messaging/web/messages',
     'POST /api/v1/messaging/web/messages',
     'POST /api/v1/messaging/web/read',
+    'POST /api/v1/messaging/web/conversations',
     'GET /api/v1/messaging/web/commands',
     'GET /api/v1/messaging/web/uploads/:id',
     'PUT /api/v1/messaging/web/uploads',

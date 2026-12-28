@@ -27,6 +27,7 @@ import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
 import { Composer } from '../chat/composer.mjs';
 import { FileChip } from '../chat/file-chip.mjs';
+import { ChatLog } from '../chat/log.mjs';
 import { ChatMessageItem } from '../chat/message.mjs';
 import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
 import { Announcer, ThreadItems } from '../chat/thread.mjs';
@@ -226,6 +227,7 @@ export default {
   component: ChatPanel,
   subcomponents: {
     Composer,
+    ChatLog,
     FileChip,
     ChatMessageItem,
     ChatDock,

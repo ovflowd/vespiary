@@ -280,11 +280,14 @@ export const undeliveredReplies = async ({ store }, options = {}) => {
  * `since` but not `sentAt`.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ personId: string, channelId: string }} chat - Whose, and where
+ * @param {{ personId: string, channelId: string, conversationId?:string }} chat - Whose, and where
  * @returns {Promise<{ id: string, waitingOn: 'agent' | 'human', since: number, sentAt: number, deliveredAt: number | null } | null>}
  * The request it became, or null when nothing is owed
  */
-export const owedInChat = async ({ store }, { personId, channelId }) => {
+export const owedInChat = async (
+  { store },
+  { personId, channelId, conversationId }
+) => {
   const row = await store.get(
     `SELECT id, waiting_on, updated_at, wake_at,
        COALESCE((SELECT MAX(m.created_at) FROM web_chat_messages m
@@ -294,8 +297,11 @@ export const owedInChat = async ({ store }, { personId, channelId }) => {
      FROM requests
      WHERE source = 'chat' AND person_id = ? AND channel_id = ?
        AND status = 'open' AND waiting_on IN ('agent', 'human')
+       ${conversationId ? `AND EXISTS (SELECT 1 FROM web_chat_messages m WHERE m.person_id=requests.person_id AND m.request_id=requests.id AND m.direction='in' AND m.cleared<>1 AND m.conversation_id=?)` : ''}
      ORDER BY CASE waiting_on WHEN 'agent' THEN 0 ELSE 1 END, id LIMIT 1`,
-    [personId, channelId]
+    conversationId
+      ? [personId, channelId, conversationId]
+      : [personId, channelId]
   );
 
   return row

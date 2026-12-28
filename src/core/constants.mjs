@@ -83,6 +83,7 @@ export const EVENT_TYPES = Object.freeze([
   'job.review',
   'job.leased',
   'job.started',
+  'job.limits',
   'job.progress',
   'job.succeeded',
   'job.failed',
@@ -154,6 +155,7 @@ export const ID_PREFIX = Object.freeze({
   fileRemote: 'fr',
   sourceWrite: 'sw',
   webUpload: 'wu',
+  conversation: 'wc',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */

@@ -319,6 +319,7 @@ export const submitChatReply = async (
     dispatch,
     to,
     chatId: direct ? message.chatId : null,
+    sourceMessageId: message.messageId,
     text: body,
   });
 };

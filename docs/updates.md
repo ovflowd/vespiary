@@ -468,6 +468,9 @@ permissions counts when you update again; everybody else is back in their groups
 until you update again, also after an automatic rollback. For what must work in 0.3 too, keep its
 older token, or make one on the server with `vespiary tokens create --role`.
 
+An older version shows your dashboard conversations as one thread, with an empty bubble for each
+message you cleared. They are apart again when you update.
+
 Let running jobs end before you go back: 0.3 pushes the commits their agents made without a
 signature, which a host that requires signed commits refuses.
 
