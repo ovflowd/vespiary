@@ -29,12 +29,17 @@ The daemon applies the first matching rule.
 | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------- |
 | Finding is out of scope                                                                                                                      | Follow-up                                            | `out-of-scope`              |
 | Finding requires concurrent actors, such as two tabs or a concurrent refresh and save                                                        | Follow-up                                            | `concurrent-actors`         |
+| First review, missing test coverage alone (`test-gap` with origin `pre-existing-in-branch`)                                                  | Follow-up                                            | `missing-coverage`          |
+| First review, wrong result or violation of a recorded decision                                                                               | Block even when the reviewer marked it non-blocking  | `release-correctness`       |
 | First review                                                                                                                                 | Use the reviewer's blocker flag across the full diff | `full-review`               |
 | Previous blocker remains, identified by fingerprint, or reported as previous in the same file with the symbol or class of a previous blocker | Block                                                | `previous-unfixed`          |
 | Finding was introduced by the fix                                                                                                            | Block                                                | `introduced-by-fix`         |
-| Access control, data loss, draft loss, upgrade breakage, crash or wedge, or failing check with a reproduction and demonstrated reachability  | Block                                                | `reproduced-release-class`  |
+| Release class with a reproduction and demonstrated reachability                                                                              | Block                                                | `reproduced-release-class`  |
 | One of those classes with critical or high severity in an ordinary single-user flow                                                          | Block                                                | `high-impact-ordinary-flow` |
 | Other findings                                                                                                                               | Follow-up                                            | `below-release-bar`         |
+
+Release classes cover access control, data or draft loss, upgrade breakage,
+crashes or hangs, failing checks, wrong results and violations of recorded decisions.
 
 After the first review, a new finding blocks only when the fix introduced it,
 or it is a release class that is reproduced or has critical or high severity in
@@ -103,17 +108,28 @@ Missing diff data or insufficient evidence makes the report incomplete.
 Use single-line file names and symbols so a fix can cite each sweep site.
 Every finding contains the following fields.
 
-| Field          | Value                                                                                                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`           | Lowercase hex SHA-256 of UTF-8 compact `JSON.stringify([location.file, location.symbol, class])`                                                                                     |
-| `class`        | `access-control`, `data-loss`, `draft-loss`, `stale-write`, `lease-retry-race`, `upgrade-break`, `crash-wedge`, `failing-check`, `logic`, `ux-polish`, `docs`, `test-gap` or `other` |
-| `severity`     | `critical`, `high`, `medium` or `low`                                                                                                                                                |
-| `origin`       | `previous-unfixed`, `introduced-by-fix`, `pre-existing-in-branch` or `out-of-scope`                                                                                                  |
-| `reachable`    | `ordinary single-user flow`, `multi-actor race`, `admin-only` or `theoretical`                                                                                                       |
-| `blocking`     | JSON boolean for the reviewer's release decision                                                                                                                                     |
-| `reproduction` | Steps, a test path or null when unavailable                                                                                                                                          |
-| `location`     | Object with repo-relative `file`, stable `symbol`, stable subsystem `component` and positive integer `line`                                                                          |
-| `suggestion`   | How to resolve the finding                                                                                                                                                           |
+| Field          | Value                                                                                                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | Lowercase hex SHA-256 of UTF-8 compact `JSON.stringify([location.file, location.symbol, class])`                                                                                                                           |
+| `class`        | `access-control`, `data-loss`, `draft-loss`, `stale-write`, `lease-retry-race`, `upgrade-break`, `crash-wedge`, `failing-check`, `wrong-result`, `decision-violation`, `logic`, `ux-polish`, `docs`, `test-gap` or `other` |
+| `severity`     | `critical`, `high`, `medium` or `low`                                                                                                                                                                                      |
+| `origin`       | `previous-unfixed`, `introduced-by-fix`, `pre-existing-in-branch` or `out-of-scope`                                                                                                                                        |
+| `reachable`    | `ordinary single-user flow`, `multi-actor race`, `admin-only` or `theoretical`                                                                                                                                             |
+| `blocking`     | JSON boolean for the reviewer's release decision                                                                                                                                                                           |
+| `reproduction` | Steps, a test path or null when unavailable                                                                                                                                                                                |
+| `location`     | Object with repo-relative `file`, stable `symbol`, stable subsystem `component` and positive integer `line`                                                                                                                |
+| `suggestion`   | How to resolve the finding                                                                                                                                                                                                 |
+
+For a wrong result, use `wrong-result` and give the expected and actual output.
+For a violation of a recorded decision, use `decision-violation` and cite the decision.
+Mark both as blocking when in scope. The daemon uses the class and does not infer
+either from the wording of a `logic` finding.
+
+Use `out-of-scope` and `blocking: false` for a defect already present on the
+target base and for missing tests for that defect. Use `pre-existing-in-branch`
+for work introduced on this branch before the current fix. Reserve `test-gap`
+for missing coverage alone. Report a regression under its own class even if it
+also lacks a test.
 
 Use stable symbols and component names across rounds. Line numbers may change.
 Report every finding and use an empty array after completing a review with no

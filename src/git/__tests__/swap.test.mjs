@@ -54,6 +54,39 @@ it('sends only the pinned SHA and a non-forcing GitHub update', async () => {
   await swap({ env: {} }, target('github.com'), host.fetch);
   assert.deepEqual(host.calls[1].body, { sha: head, force: false });
 });
+it('keeps the exact lease when only rulesets forbid rewinds and deletion', async () => {
+  await using t = await createTestServices();
+  const repo = await repository(t.paths.home);
+  const pair = {
+    ...target('github.com'),
+    expected: repo.base,
+    head: repo.head,
+  };
+  const host = createFakeHost({
+    'GET https://api.github.com/repos/org/repo/branches/main/protection': {
+      status: 404,
+      body: { message: 'Branch not protected' },
+    },
+    'GET https://api.github.com/repos/org/repo/rules/branches/main': {
+      body: [{ type: 'non_fast_forward' }, { type: 'deletion' }],
+    },
+  });
+  await repo.run('branch', '-f', 'main', repo.moved);
+  const result = await swap(
+    {
+      cwd: fileURLToPath(repo.source),
+      env: {
+        PATH: process.env.PATH ?? '',
+        ...gitConfigEnv([[`url.${repo.source}.insteadOf`, pair.source]]),
+      },
+    },
+    pair,
+    host.fetch
+  );
+  assert.equal(result.refused, true, result.status);
+  assert.ok(host.calls.every(call => call.method === 'GET'));
+});
+
 for (const name of ['github.com', 'gitlab.com']) {
   it(`leaves the decision to the exact lease if ${name} does not answer`, async () => {
     await using t = await createTestServices();

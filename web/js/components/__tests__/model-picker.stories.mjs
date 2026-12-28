@@ -124,16 +124,18 @@ export const DefaultOfTheLastRun = {
     </div>`,
   play: async ({ canvas }) => {
     await canvas.findByRole('button', {
-      name: 'ac_home Claude Code default (Sonnet 5.6)',
+      name: 'ac_home Claude Code default (Claude Sonnet 5.6)',
     });
     const trigger = canvas.getByRole('button', {
-      name: 'any account Claude Code default (Opus 5.6)',
+      name: 'any account Claude Code default (Claude Opus 5.6)',
     });
     await expect(trigger).toHaveAccessibleDescription('As in its last run');
     await userEvent.click(trigger);
     const panel = within(canvas.getByRole('dialog'));
     await expect(
-      panel.getByRole('button', { name: 'Claude Code default (Opus 5.6)' })
+      panel.getByRole('button', {
+        name: 'Claude Code default (Claude Opus 5.6)',
+      })
     ).toBeVisible();
     await expect(panel.getByText('As in its last run')).toBeVisible();
   },
@@ -795,5 +797,49 @@ export const EnqueueRequiresModel = {
     });
     await userEvent.click(model);
     await expect(submit).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const QueuedAlias = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => ({
+      provider: 'claude',
+      efforts: [],
+      models: path.endsWith('/models?account=acc_work')
+        ? [
+            {
+              name: 'sonnet',
+              resolvedModel: 'claude-sonnet-5',
+              context: 1000000,
+            },
+            {
+              name: 'claude-sonnet-5',
+              label: 'Claude Sonnet 5',
+              context: 1000000,
+            },
+          ]
+        : [],
+    }));
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${JobModelButton}
+      job=${{ state: 'queued', title: 'Review', provider: 'claude', accountId: 'acc_work', model: 'sonnet' }}
+    />`,
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: /Model of Review · Claude Sonnet 5/,
+    });
+    await userEvent.click(button);
+    const panel = within(canvas.getByRole('dialog'));
+    const control = await panel.findByRole('button', {
+      name: 'Claude Sonnet 5',
+    });
+    await userEvent.click(control);
+    await expect(panel.getAllByRole('option')).toHaveLength(2);
+    await expect(
+      panel.getByRole('option', { selected: true })
+    ).toHaveAccessibleName('Claude Sonnet 5 1M');
   },
 };

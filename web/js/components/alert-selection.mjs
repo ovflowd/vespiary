@@ -8,7 +8,7 @@ import { confirmAction } from './dialog.mjs';
 /** Checkboxes are for owners only, since dismissing is all a selection does.
  * @param {AlertGroup[]} rows - Rows shown
  * @param {(ids:number[])=>Promise<void>} [dismiss] - Closes alerts, for who may
- * @returns {{ bar: any; check: (group: AlertGroup) => any; clear: () => void }} The check, clear and bar.
+ * @returns {{ active: boolean; bar: Markup; check: (group: AlertGroup) => Markup; clear: () => void }} The check, clear and bar.
  */
 export function useDismissal(rows, dismiss) {
   const bulk = useBulk(
@@ -25,7 +25,7 @@ export function useDismissal(rows, dismiss) {
   const check = group =>
     dismiss && !group.resolved ? bulk.check(group) : null;
   if (!dismiss) {
-    return { bar: null, check, clear: bulk.clear };
+    return { active: false, bar: null, check, clear: bulk.clear };
   }
 
   /** Close every occurrence shown in the selected groups, including legacy
@@ -44,5 +44,5 @@ export function useDismissal(rows, dismiss) {
     bulk.clear();
   };
   const bar = bulk.bar([{ label: 'Dismiss for everyone', icon: 'check', run }]);
-  return { bar, check, clear: bulk.clear };
+  return { active: bulk.active, bar, check, clear: bulk.clear };
 }

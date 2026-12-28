@@ -98,6 +98,27 @@ it('requires one outcome per blocker and refuses missing evidence', () => {
   }
 });
 
+it('requires filled evidence for each fix, dispute and ruling', () => {
+  for (const status of ['fixed', 'disputed', 'dismissed', 'upheld']) {
+    const ruling = ['dismissed', 'upheld'].includes(status);
+    for (const detail of [
+      'round trips %s',
+      'reads ${input} from ${file}',
+      'test name',
+      'evidence',
+    ]) {
+      assert.equal(
+        outcomes(`B1 ${status}: ${detail}`, ['B1'], ruling),
+        undefined
+      );
+    }
+    const detail = 'tests/format.mjs checks literal `%s` and `${name}`';
+    assert.deepEqual(outcomes(`B1 ${status}: ${detail}`, ['B1'], ruling), [
+      { id: 'B1', status, detail },
+    ]);
+  }
+});
+
 it('generates one fix prefix for a legacy work title', async () => {
   await using t = await createTestServices();
   await setup(t, {}, 'topic', { title: 'Fix: Fix: Normalize paths' });

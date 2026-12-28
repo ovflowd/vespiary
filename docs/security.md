@@ -927,7 +927,10 @@ Beyond the gate:
   commit, run by its setup or by the reviewer's checks, cannot signal or debug a process outside,
   connect to the sockets of the system bus, a user's service manager, tmux, the signer or Vespiary,
   or write files outside the review's folder, which is deleted afterwards. Setup cannot reach the
-  reviewer's CLI, its home, its settings or its instructions. A review is evidence and not a border:
+  reviewer's CLI, its home, its settings or its instructions. After setup, Vespiary removes
+  repositories from the reviewer's Git search path and supplies a private, read-only Git
+  directory for checks. It reads objects from the same checkout without copying its Git
+  settings or hooks. A review is evidence and not a border:
   let a person decide about landing where that matters.
 - **On Kubernetes**, the chart's NetworkPolicy blocks the cloud metadata endpoints, which hand out
   the node's credentials. Everything else stays reachable unless you set
@@ -971,6 +974,10 @@ the daemon's group. If `vespiary-agent` doesn't exist yet, it prints the `userad
 keep running as the daemon's user until you create the user and run the install again
 ([deployment/bare-metal.md](deployment/bare-metal.md#the-service)). Once the agent user is set, the
 node leases no jobs until the launcher answers as that user and the daemon runs with `UMask=0007`.
+
+The agent user can traverse the daemon's home and `jobs` but cannot list them (mode `0710`).
+On Linux, tools that open each parent of `$TMPDIR` for reading can get `EACCES` even though
+scratch is writable. Vespiary uses `O_PATH` for these directory lookups.
 
 Jobs can then reach their own directory, worktree and scratch, the shared clones, the signing helper
 and a [copy](providers.md#logins-that-jobs-share) of just their account's CLI login files. They

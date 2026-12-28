@@ -145,6 +145,7 @@
     border-bottom: 1px solid var(--border);
   }
   .merge-table tr:has(> .select-cell) {
+    position: relative;
     grid-template-columns: 2.25rem [body] minmax(0, 1fr) [end];
   }
   .merge-table tbody tr:not(:where(dialog *)) {
@@ -161,9 +162,12 @@
   .merge-table td:not(:where(dialog *)) {
     padding-block: 0.15rem;
   }
-  .merge-table .select-cell {
-    grid-column: 1;
-    grid-row: 1 / span 3;
+  .merge-table tbody .select-cell {
+    position: absolute;
+    grid-column: 1 / body;
+    inset-inline-start: 0;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
     width: auto;
   }
   .merge-table thead .select-cell {

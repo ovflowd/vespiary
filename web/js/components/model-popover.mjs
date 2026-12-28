@@ -3,7 +3,11 @@ import { useState, useLayoutEffect, useRef } from 'preact/hooks';
 import { defaultModel, emptyModel } from '../lib/default-model.mjs';
 import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { prettyModelName, useListing } from '../lib/model-choices.mjs';
+import {
+  modelChoice,
+  prettyModelName,
+  useListing,
+} from '../lib/model-choices.mjs';
 import { useProviderModels } from '../lib/provider-models.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
@@ -21,7 +25,7 @@ import { usePlacement, Tooltip } from './tooltip.mjs';
 /** @import { RefObject } from 'preact' */
 /** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import {Markup} from '../types.d.ts' */
-/** @import {Catalogue} from '../lib/model-choices.mjs' */
+/** @import {Catalogue,Choice} from '../lib/model-choices.mjs' */
 /** @import {DefaultsOf} from '../lib/default-model.mjs' */
 /** @typedef {{model:string|null,effort:string|null}} Selection */
 /** @import {useProviderStatus,ProviderTarget} from '../lib/provider-hosts.mjs' */
@@ -213,7 +217,7 @@ const useSave = (props, finish) => {
 /**
  * Bind the popover to an immediate save or a parent form draft.
  * @param {PickerProps} props - Selected target
- * @returns {{ id: string; open: boolean; toggle: Dispatch<StateUpdater<boolean>>; reload: Dispatch<StateUpdater<number>>; refresh: number; listing: { levels: string[]; disabled: Record<string, string>; defaultLevel: string; chosen: boolean; index: number } & { named: string } & { list?: Catalogue; loading: boolean; given: ReturnType<DefaultsOf>; stands: string }; unset: { label: string; short: string; hint: string }; anchor: RefObject<HTMLButtonElement | null>; panel: RefObject<HTMLDivElement | null>; modelButton: RefObject<HTMLButtonElement | null>; dropdown: RefObject<HTMLDivElement | null>; menu: string | null; showMenu: Dispatch<StateUpdater<string | null>>; close: () => void; run: (action: () => void | Promise<void>, message?: string) => Promise<void>; busy: boolean; notice: string; preview: string | null; previewLevel: Dispatch<StateUpdater<string | null>>; clear: () => void; change: (model: string, next: string) => Promise<void>; select: (id: string, needsModel?: boolean) => Promise<void> }} The save, bindings, open and toggle.
+ * @returns {{ id: string; open: boolean; toggle: Dispatch<StateUpdater<boolean>>; reload: Dispatch<StateUpdater<number>>; refresh: number; listing: { levels: string[]; disabled: Record<string, string>; defaultLevel: string; chosen: boolean; index: number } & { named: string } & { list?: Catalogue; loading: boolean; given: ReturnType<DefaultsOf>; stands: string }; selected:Choice; unset: { label: string; short: string; hint: string; context?:string|number|null }; anchor: RefObject<HTMLButtonElement | null>; panel: RefObject<HTMLDivElement | null>; modelButton: RefObject<HTMLButtonElement | null>; dropdown: RefObject<HTMLDivElement | null>; menu: string | null; showMenu: Dispatch<StateUpdater<string | null>>; close: () => void; run: (action: () => void | Promise<void>, message?: string) => Promise<void>; busy: boolean; notice: string; preview: string | null; previewLevel: Dispatch<StateUpdater<string | null>>; clear: () => void; change: (model: string, next: string) => Promise<void>; select: (id: string, needsModel?: boolean) => Promise<void> }} The save, bindings, open and toggle.
  */
 const usePicker = props => {
   const [open, toggle] = useState(false);
@@ -228,7 +232,14 @@ const usePicker = props => {
   const { provider, inherited, accountId } = props;
   const runs = provider || inherited || '';
   const known =
-    useProviderModels(props.value || props.providerOnly ? '' : runs) ?? null;
+    useProviderModels(
+      props.catalogue ||
+        props.providerOnly ||
+        (props.value && runs !== 'claude')
+        ? ''
+        : runs,
+      accountId
+    ) ?? null;
   const listing = useListing({
     ...props,
     known,
@@ -245,11 +256,16 @@ const usePicker = props => {
        */
       (catalogue, defaults) => emptyModel(catalogue, { defaults, accountId }),
   });
-  const unset = defaultModel(runs, listing.list ?? known, {
-    defaults: listing.given,
-    accountId,
-    inherited: !provider,
-  });
+  const info = listing.list ?? known;
+  const empty = emptyModel(info, { defaults: listing.given, accountId });
+  const unset = {
+    ...defaultModel(runs, info, {
+      defaults: listing.given,
+      accountId,
+      inherited: !provider,
+    }),
+    context: modelChoice(info, empty).context,
+  };
   const bindings = usePanel(open, () => {
     toggle(false);
     save.clear();
@@ -264,6 +280,7 @@ const usePicker = props => {
     reload: props.refreshCatalogue ?? reload,
     refresh,
     listing,
+    selected: modelChoice(info, props.value),
     unset,
   };
 };
@@ -287,11 +304,16 @@ const trigger = (props, picker) => {
   } = props;
   const { anchor, open, id, close, toggle, unset } = picker;
   const providerName = provider ? providerLabel(provider) : 'Swarm default';
-  const selected = value ? prettyModelName(provider, value) : unset.label;
+  const selected = value
+    ? (picker.selected.resolvedModel && picker.selected.label) ||
+      prettyModelName(provider, value)
+    : unset.label;
   const name = props.providerOnly ? providerName : selected;
   let title = providerName;
   if (!props.providerOnly) {
-    title = value ? `${title} · ${shortModel(value)}` : unset.hint || title;
+    title = value
+      ? `${title} · ${shortModel(value, picker.selected.label)}`
+      : unset.hint || title;
   }
   const content =
     props.triggerContent ??

@@ -156,7 +156,7 @@ export const ManyModels = {
     await expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
     const latest = within(canvas.getByRole('group', { name: 'Latest' }));
     const current = latest.getByRole('option', { selected: true });
-    await expect(current).toHaveTextContent('1M');
+    await expect(current).toHaveTextContent('1.05M');
     await expect(current).toHaveTextContent('For complex coding tasks');
     await expect(current).not.toHaveTextContent('low/medium/high');
     await expect(canvas.getByRole('group', { name: 'Older' })).toBeVisible();
@@ -310,5 +310,59 @@ export const LimitedEffort = {
     range.focus();
     await userEvent.keyboard('{ArrowRight}');
     await expect(range).toHaveAttribute('aria-valuetext', 'High');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ResolvedAliases = {
+  render: () =>
+    html`<${ModelPicker}
+      provider="claude"
+      value="opus[1m]"
+      catalogue=${{
+        efforts: [],
+        defaults: { cliModel: 'claude-sonnet-5' },
+        models: [
+          { name: 'opus', resolvedModel: 'claude-opus-5-5' },
+          { name: 'opus[1m]', resolvedModel: 'claude-opus-5-5' },
+          {
+            name: 'claude-opus-5-5',
+            label: 'Claude Opus 5.5',
+            context: 1000000,
+          },
+          { name: 'claude-opus-5', label: 'Claude Opus 5', context: 1000000 },
+          {
+            name: 'claude-sonnet-5',
+            label: 'Claude Sonnet 5',
+            context: 1000000,
+          },
+          {
+            name: 'claude-sonnet-4-6',
+            label: 'Claude Sonnet 4.6',
+            context: 200000,
+          },
+          { name: 'sonnet[1m]', resolvedModel: 'claude-sonnet-4-6' },
+          { name: 'haiku' },
+        ],
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getAllByRole('option')).toHaveLength(6);
+    await expect(
+      canvas.getByRole('option', {
+        name: 'Claude Code default (Claude Sonnet 5) 1M',
+      })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('option', { selected: true })
+    ).toHaveAccessibleName('Claude Opus 5.5 1M');
+    await expect(
+      canvas.getByRole('option', { name: 'Claude Sonnet 4.6 200k' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('option', { name: 'Claude Sonnet 4.6 1M' })
+    ).toBeVisible();
   },
 };

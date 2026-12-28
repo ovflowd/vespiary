@@ -18,7 +18,7 @@ import { ActionsCell } from './row-actions.mjs';
 import { TruncatedText, workTitle } from './truncated-text.mjs';
 import { Badge, severityTone } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
-import { ACTIONS_COLUMN, DataTable } from './ui/data-table.mjs';
+import { ACTIONS_COLUMN, DataTable, SELECT_COLUMN } from './ui/data-table.mjs';
 import { Time } from './ui/time.mjs';
 
 /** @import { LiveEvent, Markup } from '../types.d.ts' */
@@ -155,28 +155,26 @@ const groupLabel = ({ events, title }, bulk) =>
     : title;
 
 /**
- * @param {{group:AlertGroup,names:Names,wake:Wake,check?:Markup}} props - A single disclosure
+ * @param {{group:AlertGroup,names:Names,wake:Wake,active:boolean,check?:Markup}} props - A single disclosure
  * @returns {Markup} Markup for the truncated text, or no content when hidden.
  */
-const Row = ({ group, names, wake, check }) => {
+const Row = ({ group, names, wake, active, check }) => {
   const { events, severity, ready, resolved, stale } = group;
   const [event] = events;
   const [open, toggle] = useState(false);
   const many = events.length > 1;
   const bulk = ready && many;
   const label = groupLabel(group, bulk);
-  return html`<tr class=${resolved ? 'resolving' : ''}>
-      <td>
-        <div class="alert-line">
-          ${check}
-          <${Badge}
-            icon=${icons.get(severity) ?? 'alert'}
-            tone=${severityTone(severity)}
-            >${severity}<//
-          >
-        </div>
+  return html`<tr class=${resolved ? 'alert-row resolving' : 'alert-row'}>
+      ${active && html`<td class="select-cell">${check}</td>`}
+      <td class="alert-severity">
+        <${Badge}
+          icon=${icons.get(severity) ?? 'alert'}
+          tone=${severityTone(severity)}
+          >${severity}<//
+        >
       </td>
-      <td>
+      <td class="alert-summary">
         <div class="alert-line">
           <${TruncatedText} composite text=${label}
             ><button
@@ -192,15 +190,15 @@ const Row = ({ group, names, wake, check }) => {
           ${bulk ? null : html`<${Reference} event=${event} names=${names} /><${Revision} sha=${event.data.sha} />`}
         </div>
       </td>
-      <td class="small muted"><${Time} at=${event.at} /></td>
+      <td class="alert-time small muted"><${Time} at=${event.at} /></td>
       <${ActionsCell}>
         <${Action} group=${group} bulk=${bulk} wake=${wake} />
       <//>
     </tr>
     ${
       open
-        ? html`<tr>
-            <td colspan="4">
+        ? html`<tr class="alert-detail-row">
+            <td colspan=${active ? 5 : 4}>
               <div class="alert-details">
                 ${events.map(
                   e =>
@@ -370,7 +368,7 @@ export const Alerts = ({
   const fading = useFading(events, groups);
   const history = filter === 'History';
   const visible = groups.filter(g => shows(filter, g, fading));
-  const { bar, check, clear } = useDismissal(
+  const { active, bar, check, clear } = useDismissal(
     visible.filter(g => !g.resolved),
     full ? dismiss : undefined
   );
@@ -387,7 +385,9 @@ export const Alerts = ({
   >
     ${bar}${
       visible.length > 0 &&
-      html`<${Rows} ...${{ visible, full, history, check, names, wake }} />`
+      html`<${Rows}
+        ...${{ visible, full, history, active, check, names, wake }}
+      />`
     }${!visible.length && emptyAlerts(filter, query, full ? reset : undefined)}
     ${!full && html`<footer class="card-more"><a href=${href('/alerts')}>View all alerts</a></footer>`}
     ${history && historyFooter} ${dialog}
@@ -412,16 +412,16 @@ export const Alerts = ({
     : list;
 };
 
-/** @param {{visible:AlertGroup[],full:boolean,history:boolean,check:(group:AlertGroup)=>Markup,names:Names,wake:Wake}} props - Filtered alerts
+/** @param {{visible:AlertGroup[],full:boolean,history:boolean,active:boolean,check:(group:AlertGroup)=>Markup,names:Names,wake:Wake}} props - Filtered alerts
  * @returns {Markup} Alerts table or short overview */
-function Rows({ visible, full, history, check, names, wake }) {
+function Rows({ visible, full, history, active, check, names, wake }) {
   return full
     ? html`<${DataTable}
         class=${history ? 'table-wrap alert-table history' : 'table-wrap alert-table'}
         caption="Alerts"
-        columns=${['Severity', 'Alert', 'When', ACTIONS_COLUMN]}
+        columns=${[active ? SELECT_COLUMN : null, { label: 'Severity', class: 'alert-severity' }, 'Alert', { label: 'When', class: 'alert-time' }, ACTIONS_COLUMN]}
       >
-        ${visible.map(group => html`<${Row} check=${check(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
+        ${visible.map(group => html`<${Row} active=${active} check=${check(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
       <//>`
     : html`<ul class="alert-list">
         ${visible.slice(0, PREVIEWS).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}

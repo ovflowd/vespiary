@@ -85,6 +85,7 @@ describe('local models', () => {
         name: 'qwen3-coder:30b',
         size: 18_600_000_000,
         detail: '30.5B Q4_K_M',
+        context: '256K',
         configured: true,
       },
     ]);

@@ -61,6 +61,7 @@ export function usePoolActions(pools, items, kindOf, reload) {
   ];
   const bulk = useListActions(pools.map(row), commands, reload, items.map(row));
   return {
+    active: bulk.active,
     bar: bulk.bar,
     /** @param {any} pool - Pool record
      * @returns {ReturnType<typeof bulk.check>} Pool checkbox */
@@ -99,6 +100,7 @@ export function useSlotActions({ pool, kind, reload }) {
     reload
   );
   return {
+    active: bulk.active,
     bar: bulk.bar,
     /** @param {any} slot - Instance
      * @returns {ReturnType<typeof bulk.check>} Slot checkbox */

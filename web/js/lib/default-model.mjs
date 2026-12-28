@@ -5,7 +5,12 @@
  */
 
 import { providerLabel } from './format.mjs';
-import { ID_EXTRAS, modelRow, prettyModelName } from './model-choices.mjs';
+import {
+  ID_EXTRAS,
+  modelChoice,
+  modelRow,
+  prettyModelName,
+} from './model-choices.mjs';
 
 /** @import { Catalogue } from './model-choices.mjs' */
 
@@ -191,14 +196,14 @@ export const jobDefaults = (job, swarm, overrides) => known => {
  * @param {string} provider - Provider id
  * @param {string} id - Model id
  * @param {Catalogue | null | undefined} known - The provider's models
+ * @param {boolean} [full] - Include the family prefix in a picker
  * @returns {string} e.g. `Opus 5.6`
  */
-const nameOf = (provider, id, known) => {
-  const listed = known?.models.find(model => model.name === id)?.label;
+const nameOf = (provider, id, known, full = false) => {
+  const listed = modelChoice(known, id).label;
 
-  return (
-    listed || prettyModelName(provider, id.replace(ID_EXTRAS, ''))
-  ).replace(/^Claude /u, '');
+  const name = listed || prettyModelName(provider, id.replace(ID_EXTRAS, ''));
+  return full ? name : name.replace(/^Claude /u, '');
 };
 
 /** Tells a provider default somebody saved from what its CLI picks. */
@@ -250,7 +255,11 @@ const lastRun = (known, { accountId, session }) => {
 export const emptyModel = (known, choice = {}) => {
   const set = choice.defaults?.model;
 
-  return (set ? set.value : lastRun(known, choice)?.model) ?? '';
+  return (
+    (set
+      ? set.value
+      : (known?.defaults?.cliModel ?? lastRun(known, choice)?.model)) ?? ''
+  );
 };
 
 /**
@@ -272,15 +281,16 @@ export const defaultModel = (provider, known, choice = {}) => {
   const cli = provider ? providerLabel(provider) : '';
   const saved = inherited && set?.level === 'Provider' ? 'Swarm' : set?.level;
   const level = saved ?? (cli || 'CLI');
-  const hint = hintOf(cli, set, Boolean(run));
+  const hint = hintOf(cli, set, Boolean(run && !known?.defaults?.cliModel));
   if (!model) {
     return { label: `${level} default`, short: `${level} default`, hint };
   }
 
-  const name = nameOf(provider, model, known);
+  const full = nameOf(provider, model, known, true);
+  const name = full.replace(/^Claude /u, '');
 
   return {
-    label: `${level} default (${name})`,
+    label: `${level} default (${full})`,
     short: `Default (${name.replace(/^GPT[- ]/u, '')})`,
     hint,
   };

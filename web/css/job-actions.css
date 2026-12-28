@@ -177,7 +177,9 @@
   }
   .jobs-table .job-row > .select-cell {
     position: absolute;
-    inset: 0.75rem auto auto 0.75rem;
+    inset-inline-start: 0.75rem;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
   }
   .jobs-table .job-row > .job-title {
     flex: 1 1 0;

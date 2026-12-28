@@ -313,6 +313,44 @@ const withJobs = count => ({
   })),
 });
 
+const threeJobs = {
+  ...withJobs(3),
+  max: 35 * gib,
+  used: 2.2 * gib,
+  reserved: 8.7 * gib,
+  enforcedMax: 35 * gib,
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const ThreeJobs = {
+  args: { pool: threeJobs },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const NarrowLegend = {
+  ...ThreeJobs,
+  parameters: { layout: 'fullscreen' },
+  render: args =>
+    html`<div style="max-inline-size: 398px">
+      <${CapacityPanel} ...${args} />
+    </div>`,
+  play: async ({ canvas }) => {
+    const legend = canvas.getByRole('group', { name: 'Memory legend' });
+    const items = within(legend);
+    const first = items.getByText('Job 1');
+    const free = items.getByText('Free');
+    await expect(free.getBoundingClientRect().top).toBeGreaterThan(
+      first.getBoundingClientRect().top
+    );
+    await expect(free.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      legend.getBoundingClientRect().bottom
+    );
+    await expect(legend.scrollHeight).toBe(legend.clientHeight);
+    await expect(getComputedStyle(legend).overflowY).toBe('visible');
+    await expect(items.queryByRole('button')).toBeNull();
+  },
+};
+
 const reading = signal(withJobs(1));
 
 /** @returns {Markup} The card as new readings arrive */
@@ -329,14 +367,14 @@ export const FortyJobs = {
     const trigger = canvas.getByRole('button', { name: 'Memory by job' });
     const height = card.getBoundingClientRect().height;
     await userEvent.click(trigger);
+    await expect(card.getBoundingClientRect().height).toBe(height);
     const dialog = canvas.getByRole('dialog', { name: 'Memory by job' });
     const details = within(dialog);
     const list = details.getByRole('list', { name: 'Running jobs' });
 
     for (const count of [1, 4, 40]) {
-      reading.value = withJobs(count);
+      reading.value = { ...withJobs(count), used: 4.5 * gib };
       await waitFor(() => expect(list.children).toHaveLength(count));
-      await expect(card.getBoundingClientRect().height).toBe(height);
       await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
       await expect(list.scrollHeight > list.clientHeight).toBe(count === 40);
     }
@@ -349,24 +387,39 @@ export const FortyJobs = {
     await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       list.getBoundingClientRect().bottom
     );
-    const legend = canvas.getByRole('group', { name: 'Memory legend' });
-    await expect(legend.scrollHeight).toBeGreaterThan(legend.clientHeight);
     const swatch = details.getByText('40', {
       selector: '.pool-index [data-colour]',
     });
     const colour = swatch.getAttribute('data-colour');
     await expect(colour).toBeTruthy();
-    await expect(within(legend).getByText('Job 40')).toHaveAttribute(
-      'data-colour',
-      colour
-    );
     await expect(
       canvas.getByRole('img', { name: 'Job 40' }).closest('td')
     ).toHaveAttribute('data-colour', colour);
 
     await userEvent.click(close);
     await expect(trigger).toHaveFocus();
-    await userEvent.click(trigger);
+    const legend = canvas.getByRole('group', { name: 'Memory legend' });
+    const items = within(legend);
+    const more = items.getByRole('button', { name: '+37 more' });
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(items.queryByText('Job 4')).toBeNull();
+    for (const label of ['Other usage', 'Reserved', 'Free']) {
+      await expect(items.getByText(label)).toBeVisible();
+    }
+    await expect(legend.scrollHeight).toBe(legend.clientHeight);
+    more.focus();
+    await userEvent.keyboard('{Enter}');
+    const less = items.getByRole('button', { name: 'Show less' });
+    await expect(less).toHaveFocus();
+    await expect(less).toHaveAttribute('aria-expanded', 'true');
+    await expect(items.getByText('Job 40')).toHaveAttribute(
+      'data-colour',
+      colour
+    );
+    await expect(legend.scrollHeight).toBe(legend.clientHeight);
+    await userEvent.keyboard('{Enter}');
+    await expect(more).toHaveFocus();
+    await expect(items.queryByText('Job 40')).toBeNull();
   },
 };
 

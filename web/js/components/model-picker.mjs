@@ -189,9 +189,12 @@ const useJobLabel = job => {
   const model = (finished && job.metadata?.model) || job.model || '';
   // A queued job has every default of the settings, so only the CLI's is left.
   // What a finished one ran on is its own to report.
-  const known = useProviderModels(model || finished ? '' : job.provider);
+  const known = useProviderModels(
+    model || finished ? '' : job.provider,
+    job.accountId
+  );
   const unset = defaultModel(job.provider, known, { accountId: job.accountId });
-  const name = useModelName(job.provider, model) || unset.short;
+  const name = useModelName(job.provider, model, job.accountId) || unset.short;
   const label = [name, job.effort].filter(Boolean).join(' ');
   const detail = [
     job.provider,

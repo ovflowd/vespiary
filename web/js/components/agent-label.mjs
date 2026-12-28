@@ -1,6 +1,7 @@
 import { defaultModel, orchestratorDefaults } from '../lib/default-model.mjs';
 import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { modelChoice } from '../lib/model-choices.mjs';
 import { useProviderModels } from '../lib/provider-models.mjs';
 import { useCopy } from '../lib/use-copy.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
@@ -34,24 +35,25 @@ export const shortModel = (id, label) => {
 /** Resolve the catalogue name once per provider and session.
  * @param {string} provider - Provider id
  * @param {string} model - Stored id
+ * @param {string|null} [accountId] - Pinned account
  * @returns {string} Resolve the catalogue name once per provider and session.
  */
-export const useModelName = (provider, model) => {
-  const known = useProviderModels(model ? provider : '');
-  return shortModel(
-    model,
-    known?.models.find(item => item.name === model)?.label
-  );
+export const useModelName = (provider, model, accountId) => {
+  const known = useProviderModels(model ? provider : '', accountId);
+  const row = modelChoice(known, model);
+  return row.resolvedModel && row.label
+    ? row.label
+    : shortModel(model, row.label);
 };
 
 /**
  * Keep the full id available even while the catalogue is loading.
- * @param {{provider:string, model:string, effort?:string|null, icon:Markup, detail:string}} props - Selected model and tooltip
+ * @param {{provider:string, model:string, accountId?:string|null, effort?:string|null, icon:Markup, detail:string}} props - Selected model and tooltip
  * @returns {Markup} Copy control
  */
-const Model = ({ provider, model, effort, detail, icon }) => {
+const Model = ({ provider, model, accountId, effort, detail, icon }) => {
   const [copied, copy] = useCopy(model);
-  const name = useModelName(provider, model);
+  const name = useModelName(provider, model, accountId);
   return html`<${TruncatedText}
     composite
     text=${copied ? 'Copied' : name}
@@ -77,7 +79,7 @@ const Model = ({ provider, model, effort, detail, icon }) => {
  * @returns {Markup} The label
  */
 const DefaultModel = ({ agent: { provider, accountId }, icon, detail }) => {
-  const known = useProviderModels(provider);
+  const known = useProviderModels(provider, accountId);
   const { short, hint } = defaultModel(provider, known, {
     defaults: orchestratorDefaults(known),
     session: { accountId },
@@ -141,6 +143,7 @@ export const AgentIcon = ({ agent, labelled, decorative }) => {
     return html`<${Model}
       key=${key}
       provider=${provider}
+      accountId=${accountId}
       model=${model}
       effort=${effort}
       icon=${icon}

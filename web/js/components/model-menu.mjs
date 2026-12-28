@@ -1,7 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
-import { modelEffort, modelGroups } from '../lib/model-choices.mjs';
+import {
+  modelChoice,
+  modelEffort,
+  modelGroups,
+} from '../lib/model-choices.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
 import { Icon } from './icons.mjs';
@@ -14,7 +18,7 @@ import { TruncatedText } from './truncated-text.mjs';
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue, Choice} from '../lib/model-choices.mjs' */
 /** @import {Picker, PickerProps} from './model-popover.mjs' */
-/** @typedef {{list?:Catalogue,value:string,unset:{label:string,hint:string},choose:(id:string)=>void,refresh:()=>void,initial:string}} MenuProps */
+/** @typedef {{list?:Catalogue,value:string,unset:{label:string,hint:string,context?:number|string|null},choose:(id:string)=>void,refresh:()=>void,initial:string}} MenuProps */
 
 /**
  * Focus search once the nested popover has entered the top layer.
@@ -35,20 +39,25 @@ export const useModelDropdown = modelButton => {
 };
 
 /**
- * @param {number} tokens - Context window
+ * @param {number|string} tokens - Context window
  * @returns {string} Compact token count
  */
-const contextSize = tokens =>
-  tokens >= 1000000
-    ? `${Math.round(tokens / 1000000)}M`
-    : `${Math.round(tokens / 1000)}k`;
+const contextSize = tokens => {
+  if (typeof tokens === 'string') {
+    return tokens;
+  }
+  return tokens >= 1000000 ? `${tokens / 1000000}M` : `${tokens / 1000}k`;
+};
 
 /**
  * @param {{model:Choice,id:string,selected:boolean,active:boolean,preferred:boolean,choose:(id:string)=>void}} props - Model and keyboard state
  * @returns {Markup} Listbox option
  */
 const Option = ({ model, id, selected, active, preferred, choose }) =>
-  html`<${TruncatedText} composite text=${model.description ?? ''}
+  html`<${TruncatedText}
+    composite
+    text=${model.description ?? ''}
+    detail=${model.context ? undefined : 'Context window unknown'}
     ><button
       type="button"
       class="model-option"
@@ -63,7 +72,9 @@ const Option = ({ model, id, selected, active, preferred, choose }) =>
     >
       <span>
         ${preferred && '★ '}${model.label || model.name}
-        ${model.context ? html`<small class="model-context">${contextSize(model.context)}</small>` : null}
+        <small class="model-context" aria-hidden=${!model.context}
+          >${model.context ? contextSize(model.context) : '?'}</small
+        >
         ${model.description && html`<small class="model-description truncate">${model.description}</small>`}
         ${model.disabledReason && html`<small>${model.disabledReason}</small>`}
       </span>
@@ -180,7 +191,7 @@ export const ModelMenu = props => {
       id=${state.ids.get(model.name)}
       selected=${model.name === value}
       active=${model.name === state.active}
-      preferred=${list?.preferredModels?.includes(model.name)}
+      preferred=${model.aliases?.some(name => list?.preferredModels?.includes(name))}
       choose=${choose}
     />`;
   if (custom) {
@@ -204,7 +215,7 @@ export const ModelMenu = props => {
       onKeyDown=${state.key}
     />
     <div role="listbox" aria-label="Models" id=${state.id}>
-      ${option({ name: '', label: unset.label })}
+      ${option({ name: '', label: unset.label, context: unset.context })}
       <div class="model-results">
         ${state.groups.map(
           group =>
@@ -246,7 +257,7 @@ export const ModelControl = ({ props, picker }) => {
   const { menu, showMenu, busy, change, unset } = picker;
   const { list } = picker.listing;
   const { value } = props;
-  const label = list?.models.find(model => model.name === value)?.label;
+  const label = modelChoice(list, value).label;
   const name = value ? label || value : unset.label;
   const disabled = busy || props.pending;
   /** @param {KeyboardEvent} event - Type directly from the focused name */
