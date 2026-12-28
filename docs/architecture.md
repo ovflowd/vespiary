@@ -96,7 +96,7 @@ got. Where it cannot open at all, the page follows the same routes as server-sen
 ```mermaid
 stateDiagram-v2
   [*] --> queued: enqueue
-  queued --> leased: lease (node, token, 60 s)
+  queued --> leased: lease (node, token, 5 min)
   leased --> running: agent started
   running --> succeeded
   running --> failed: not retryable
@@ -131,8 +131,11 @@ lost connection uses up the attempt of its jobs. The review loop does not replac
 up its free retries.
 
 The token stops a node that lost its lease from writing, and the executor stops it from running the
-job. When it cannot renew a lease for 47 seconds, it stops the agent, before the 60-second lease
-runs out. On start, it stops anything left from jobs this node no longer holds. With [reattaching
+job. The primary waits one full lease period after startup before reclaiming overdue jobs.
+Each lease and renewal carries its duration. The executor counts from when it sent the request
+and starts stopping the agent 13 seconds before the five minutes run out. With an older primary
+that sends no duration, it assumes 60 seconds. Older nodes still stop after 47 seconds.
+On start, the executor stops anything left from jobs this node no longer holds. With [reattaching
 after a restart](#jobs), no job is lost and no job runs on two nodes at once.
 
 ## Jobs

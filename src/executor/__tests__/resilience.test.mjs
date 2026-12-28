@@ -14,6 +14,7 @@ import {
 } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { readJson } from '#core/fs.mjs';
+import { LEASE_TTL_MS } from '#services/constants.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -41,8 +42,6 @@ const {
   isAlive,
   waitForState,
 } = await import('#test/executor.mjs');
-
-const LEASE_TTL_MS = 60_000;
 
 /** What doctor says when the node has to join again. */
 const REFUSED_TOKEN =

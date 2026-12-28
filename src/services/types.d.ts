@@ -122,7 +122,7 @@ export interface ServiceDeps extends TransactorDeps {
 }
 
 export interface QueueOptions {
-  /** How long a lease lasts without a heartbeat (default 60 s). */
+  /** How long a lease lasts without a heartbeat (default 5 min). */
   leaseTtlMs?: number;
   /** The delay before a retryable failure is picked up again. */
   backoffMs?: (attempt: number) => number;
@@ -335,6 +335,7 @@ export interface QueueDeps extends ServiceDeps {
   accounts: AccountsService;
   settings: SettingsService;
   projects: ProjectsService;
+  startedAt: number;
   leaseTtlMs: number;
   backoffMs: (attempt: number) => number;
 }

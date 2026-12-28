@@ -77,6 +77,37 @@ for (const driver of DRIVERS) {
         labels,
       });
 
+    it('allows a full lease period after startup for overdue jobs to reconnect', async () => {
+      const { queue } = t.services;
+      await enqueue();
+      const { id } = await start('n1');
+      await t.store.run('UPDATE jobs SET lease_expires_at = ? WHERE id = ?', [
+        t.clock.now() - 1,
+        id,
+      ]);
+      t.clock.advance(LEASE_MS - 1);
+      const early = await queue.reclaimExpired();
+      assert.deepEqual(early.requeued, []);
+      t.clock.advance(1);
+      const due = await queue.reclaimExpired();
+      assert.deepEqual(due.requeued, [id]);
+    });
+
+    it('renews a delayed lease replay for the full duration it promises', async () => {
+      const { queue } = t.services;
+      await enqueue();
+      const request = { nodeId: 'n1', requestId: 'lost-answer' };
+      const first = await queue.lease(request);
+      assert.ok(first);
+      t.clock.advance(LEASE_MS - 1);
+      const replay = await queue.lease(request);
+      assert.equal(replay?.leaseToken, first.leaseToken);
+      assert.equal(replay.leaseTtlMs, LEASE_MS);
+      t.clock.advance(LEASE_MS - 1);
+      const early = await queue.reclaimExpired();
+      assert.deepEqual(early.requeued, []);
+    });
+
     it('keeps the only attempt, and ends a job that brings its nodes down', async () => {
       await enqueue();
       for (const node of ['n1', 'n2', 'n3']) {

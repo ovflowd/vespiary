@@ -34,16 +34,16 @@ const { createSatelliteAgent } = await import('../satellite.mjs');
 const FAKE_CLAUDE = fileURLToPath(import.meta.resolve('#test/fake-claude.mjs'));
 const skip = await requiresSshd();
 
-/** As in production, where a node stops a job 47 s after its last renewal. */
+/** Use production heartbeat and shutdown timings. */
 const TIMINGS = {
   heartbeatMs: 15_000,
   monitorMs: 1000,
   cancelGraceMs: 10_000,
-  leaseTtlMs: 60_000,
 };
 
-/** Longer than the primary needs to notice that the line is dead. */
-const FREEZE_MS = 20_000;
+const FREEZE_MS = 120_000;
+/** Give the primary time to notice the dead line before advancing both clocks. */
+const DETECT_MS = 20_000;
 
 describe('a job on a node that cannot open its primary', { skip }, () => {
   const resources = new AsyncDisposableStack();
@@ -158,7 +158,7 @@ describe('a job on a node that cannot open its primary', { skip }, () => {
     assert.equal(said?.data.text, 'halfway there');
   });
 
-  it('goes on while the line is frozen for 20 seconds', async t => {
+  it('goes on while the line is frozen for two minutes', async t => {
     await node.services.settings.update('providers', {
       claude: { env: { FAKE_CLAUDE: 'hangs' } },
     });
@@ -172,8 +172,19 @@ describe('a job on a node that cannot open its primary', { skip }, () => {
 
     machine.freeze();
     const frozen = Date.now();
-    await sleep(FREEZE_MS);
-    machine.thaw();
+    try {
+      await sleep(DETECT_MS);
+      node.clock.advance(FREEZE_MS);
+      const clock = primary.daemon.ctx.clock;
+      const now = clock.now.bind(clock);
+      t.mock.method(clock, 'now', () => now() + FREEZE_MS - DETECT_MS);
+      await executor.check();
+      await primary.services.queue.reclaimExpired();
+      const { jobs } = await executor.status();
+      assert.equal(jobs[0]?.stopping, null);
+    } finally {
+      machine.thaw();
+    }
 
     await waitUntil(
       async () => {

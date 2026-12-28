@@ -51,7 +51,7 @@ const ofThisAttempt = (file, item) =>
 /**
  * A job as this node tracks it, from its leased job and state.
  *
- * @param {Clock} clock - The daemon's clock: the lease counts as renewed now
+ * @param {Clock} clock - Fallback for jobs without a local send time
  * @param {ExecJob} job - The leased job
  * @param {JobState} state - Its executor state
  * @returns {TrackedJob} The tracked job
@@ -65,7 +65,7 @@ export const newTrackedJob = (clock, job, state) => ({
   signalled: false,
   finishing: false,
   settled: false,
-  renewedAt: clock.now(),
+  renewedAt: job.leaseSentAt ?? clock.now(),
   killTimer: null,
 });
 

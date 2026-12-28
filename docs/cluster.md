@@ -476,8 +476,9 @@ go that way.
 - **It comes back by itself** when the primary or the machine restarts, or the line breaks. The
   primary notices a dead line after 15 seconds and tries again for as long as the node is there, at
   least every 20 seconds plus the 10 that a try may take. The node follows within 15 seconds. Jobs go
-  on during a short break. A node stops a job 47 seconds after it last renewed its lease, which it does
-  every 15 seconds.
+  on during a short break. A node renews each job's five-minute lease every 15 seconds and starts
+  stopping the job after 4 minutes 47 seconds without a renewal. Until both sides are updated,
+  the node still stops after 47 seconds.
 - **It tries rarely when only you can mend it.** After four tries in a row that the machine refused, or
   that found another SSH key there, the primary waits ten minutes before each next one, so that the
   machine does not ban its address. Running the command again tries at once.

@@ -93,7 +93,7 @@ const leaseCalls = (primary, serves) => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @returns {Promise<{ leaseExpiresAt: number }>} The new lease expiry
+   * @returns {Promise<{ leaseExpiresAt: number, leaseTtlMs?: number }>} The new lease expiry
    */
   heartbeat: (id, leaseToken) =>
     primary.request('POST', '/cluster/heartbeat', leaseBody(id, leaseToken), {

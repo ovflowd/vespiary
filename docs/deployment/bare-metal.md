@@ -586,10 +586,10 @@ Upgrade the primary or shared-store members of a [cluster](../cluster.md) before
 Update the primary first so it recognizes the fields in satellite requests.
 
 The satellites drain first because their jobs outlive a short absence of the primary, not a long
-one. A satellite that can't renew a job's lease for 47 seconds stops the job
-([architecture.md](../architecture.md#the-queue)), and the job runs again from the start. A primary
-back within seconds, as after `systemctl restart`, costs nothing; one that reboots or is rebuilt
-costs every job the satellites run. A drain is kept in the primary's store, so it survives the
+one. A satellite starts stopping a job after 4 minutes 47 seconds without a lease renewal,
+or 47 seconds if either side still uses one-minute leases
+([architecture.md](../architecture.md#the-queue)). A longer outage can cost every running job.
+A drain is kept in the primary's store, so it survives the
 primary's restart and the satellite's next join. The primary refuses a drained node's lease
 requests itself, and each satellite keeps the primary's last answer while the primary is away.
 

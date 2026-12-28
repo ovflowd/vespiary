@@ -443,7 +443,7 @@ export const MIN_RANK_GAP = 1e-6;
 export const LEASE_CANDIDATES = 50;
 /** How long a node leases other jobs past one that does not fit in its memory. */
 export const MEMORY_PASS_MS = 15 * MINUTE_MS;
-export const LEASE_TTL_MS = MINUTE_MS;
+export const LEASE_TTL_MS = 5 * MINUTE_MS;
 export const BACKOFF_BASE_MS = 30_000;
 export const BACKOFF_MAX_MS = 15 * MINUTE_MS;
 /**
