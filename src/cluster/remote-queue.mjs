@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
+import { BODY_LIMIT } from '#api/constants.mjs';
 import { unavailable } from '#core/errors.mjs';
+import { withoutReports } from '#executor/check-report.mjs';
 
 import {
   ACCOUNT_USE_FEATURE,
@@ -21,6 +23,7 @@ import { termsOffer, recordHeldTerms } from './lease-terms.mjs';
 import { addedChecks, withOwnRules } from './primary-rules.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
+/** @import { CheckRun } from '#executor/check-report.mjs' */
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
 /** @import { Job, JobResult, NodeInfo } from '#services/types.d.ts' */
 /**
@@ -37,6 +40,29 @@ import { createPrimaryClient } from './primary.mjs';
  * } from './types.d.ts'
  */
 
+/** @param {Record<string, unknown>} body - A request to the primary
+ * @returns {Record<string, unknown>} The request, without test reports when the
+ * primary would refuse it for its size */
+const fitted = body => {
+  if (Buffer.byteLength(JSON.stringify(body)) <= BODY_LIMIT) {
+    return body;
+  }
+  const { checkRuns, metadata } =
+    /** @type {{ checkRuns?: CheckRun[], metadata?: { checkRuns?: CheckRun[] } }} */ (
+      body
+    );
+  return {
+    ...body,
+    ...(checkRuns && { checkRuns: withoutReports(checkRuns) }),
+    ...(metadata?.checkRuns && {
+      metadata: {
+        ...metadata,
+        checkRuns: withoutReports(metadata.checkRuns),
+      },
+    }),
+  };
+};
+
 /**
  * The body of a fenced call on a leased job.
  *
@@ -45,11 +71,8 @@ import { createPrimaryClient } from './primary.mjs';
  * @param {object} [extra] - More fields for the call
  * @returns {Record<string, unknown>} The request body
  */
-const leaseBody = (jobId, leaseToken, extra = {}) => ({
-  jobId,
-  leaseToken,
-  ...extra,
-});
+const leaseBody = (jobId, leaseToken, extra = {}) =>
+  fitted({ jobId, leaseToken, ...extra });
 
 /**
  * A recorder that sends one row to a cluster collection on the primary.

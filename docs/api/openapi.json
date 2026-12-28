@@ -23031,6 +23031,70 @@
                             ]
                           }
                         },
+                        "compact": {
+                          "type": "object",
+                          "properties": {
+                            "count": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50000
+                            },
+                            "failed": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 50000
+                            },
+                            "all": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
+                            "ran": {
+                              "type": "string",
+                              "maxLength": 400000,
+                              "pattern": "^[A-Za-z0-9_-]*$"
+                            },
+                            "skipped": {
+                              "type": "string",
+                              "maxLength": 400000,
+                              "pattern": "^[A-Za-z0-9_-]*$"
+                            },
+                            "failures": {
+                              "maxItems": 50000,
+                              "type": "array",
+                              "items": {
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z0-9_-]{85}[AQgw]$"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 400
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 300
+                                  }
+                                ],
+                                "items": false,
+                                "minItems": 3,
+                                "maxItems": 3
+                              }
+                            }
+                          },
+                          "required": [
+                            "count",
+                            "failed",
+                            "all",
+                            "ran",
+                            "skipped",
+                            "failures"
+                          ],
+                          "additionalProperties": false
+                        },
                         "oversize": {
                           "type": "boolean"
                         },

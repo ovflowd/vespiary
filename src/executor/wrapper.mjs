@@ -519,7 +519,10 @@ export const runExecWrapper = async options => {
   } finally {
     const safe = run.mask.maskRecord(status);
     const signed = signStatus(safe, options.statusKey);
-    await writeJsonAtomic(files.status, signed, { mode });
+    // Indenting thousands of failure fields can exceed the status budget.
+    await writeFileAtomic(files.status, `${JSON.stringify(signed)}\n`, {
+      mode,
+    });
   }
   return ended.exit.code ?? 1;
 };

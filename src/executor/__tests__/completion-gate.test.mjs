@@ -18,6 +18,7 @@ import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 
+import { XML_LIMIT } from '../check-evidence.mjs';
 import { checkNote } from '../check-report.mjs';
 import { gateSpec, requirements } from '../completion-gate.mjs';
 import { LAUNCH_FILE } from '../constants.mjs';
@@ -625,6 +626,7 @@ for (const [list, enabled, own] of /** @type {const} */ ([
     assert.equal(commands, own ? `${list}\nown\n` : `${list}\n`);
     assert.equal(done.metadata.gatePassed, true);
     assert.equal(done.metadata.gateChecks, list);
+    assert.equal(done.metadata.gateCommit, done.metadata.commit);
     const { id } = await h.services.queue.enqueue(
       {
         project: 'demo',
@@ -941,10 +943,12 @@ it('records a flaky Node test on the job and tells the reviewer', async t => {
 // Expressions of the check, which prints the report.
 const ONE = `'<testsuite><testcase file="a" name="one"/></testsuite>'`;
 const CUT = `'<testsuite>'`;
-const HUGE = `'<testsuite>' + ' '.repeat(5 << 20) + '</testsuite>'`;
+const EMPTY = `'<testsuite>' + ' '.repeat(5 << 20) + '</testsuite>'`;
+const HUGE = `'<testsuite>' + ' '.repeat(${XML_LIMIT}) + '</testsuite>'`;
 for (const [why, target, candidate, expected] of /** @type {const} */ ([
   ['passes as before without a target report', CUT, ONE, 'succeeded'],
   ['stops on a cut-off report of the change', ONE, CUT, 'failed'],
+  ['stops on an empty report within the XML limit', ONE, EMPTY, 'failed'],
   ['passes as before when a report is too big', ONE, HUGE, 'succeeded'],
 ])) {
   it(why, async t => {
