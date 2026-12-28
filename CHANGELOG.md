@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Standing approvals now require an independent review and a clear review history. Approve
+  other candidates individually in the merge queue. A new grant warns when no local checks
+  are selected. Update the primary first.
+
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and

@@ -102,6 +102,92 @@ export async function latestReview({ store }, id) {
   }
   return job;
 }
+
+/** A standing grant needs a current review commissioned independently and
+ * a clear history for both the published commit and the work it continues.
+ * @param {ServiceDeps} deps - Job store
+ * @param {{id:string,head:string,review:string}} entry - Reviewed work
+ * @returns {Promise<boolean>} Whether this review can stand on its own */
+export async function independentReview(deps, { id, head, review }) {
+  // The daemon queues check repair reviews as merge-queue. A review
+  // attached to a loop later keeps its original creator.
+  const latest = await latestReview(deps, id);
+  if (
+    !latest ||
+    latest.id !== review ||
+    latest.state !== 'succeeded' ||
+    latest.metadata.verdict !== 'APPROVED' ||
+    latest.metadata.reviewedSha !== head ||
+    !(
+      latest.createdBy === 'review-autopilot' ||
+      latest.createdBy === 'merge-queue' ||
+      /^person:[^:]+$/.test(latest.createdBy)
+    )
+  ) {
+    return false;
+  }
+  return clearHistory(deps.store, latest, id, head);
+}
+
+/** @param {ServiceDeps['store']} store - Job store
+ * @param {Job} latest - Current review
+ * @param {string} id - Reviewed work
+ * @param {string} head - Published commit
+ * @returns {Promise<boolean>} Whether earlier reviews allow standing approval */
+async function clearHistory(store, latest, id, head) {
+  const work = await store.get(
+    `SELECT j.branch, j.created_by, COALESCE(j.review_series_id,j.id) AS series,
+            COALESCE(j.review_root,j.id) AS root, r.review_data
+       FROM jobs j LEFT JOIN jobs r ON r.id=COALESCE(j.review_root,j.id)
+      WHERE j.id=? AND j.project_id=?`,
+    [id, latest.projectId]
+  );
+  if (
+    !work ||
+    (latest.createdBy === 'merge-queue' && work.created_by !== 'merge-queue')
+  ) {
+    return false;
+  }
+  const { history = [] } = fromJson(work.review_data, {});
+  const requested = 'CHANGES REQUESTED';
+  if (
+    history.some(
+      (/** @type {{verdict:string}} */ round) => round.verdict === requested
+    )
+  ) {
+    return false;
+  }
+  // Older rounds can share only the branch name. A separate submission
+  // of the same head can have an entirely different series.
+  const branch = work.branch?.replace(/-r\d+$/, '') ?? null;
+  const round =
+    store.driver === 'postgres'
+      ? "regexp_replace(w.branch, '-r[0-9]+$', '') = ?"
+      : "(w.branch = ? OR (w.branch GLOB '*[0-9]' AND rtrim(w.branch, '0123456789') = ?))";
+  const prior = await store.get(
+    `SELECT v.id FROM jobs v LEFT JOIN jobs w ON w.id=v.parent_id
+      WHERE v.project_id=? AND v.kind='review' AND v.state='succeeded'
+        AND v.created_by <> 'review-triage' AND v.metadata ->> 'verdict' = ?
+        AND (v.parent_id IN (?, ?, ?) OR v.review_series_id=? OR v.review_root=?
+          OR v.metadata ->> 'reviewedSha' = ? OR w.metadata ->> 'commit' = ?
+          OR ${round}) LIMIT 1`,
+    [
+      latest.projectId,
+      requested,
+      id,
+      work.series,
+      work.root,
+      work.series,
+      work.root,
+      head,
+      head,
+      branch,
+      ...(store.driver === 'postgres' ? [] : [branch && `${branch}-r`]),
+    ]
+  );
+  return !prior;
+}
+
 /** @param {ServiceDeps['store']} store - Job store
  * @param {z.output<typeof enqueueSchema>} data - Validated job */
 export async function pinReview(store, data) {

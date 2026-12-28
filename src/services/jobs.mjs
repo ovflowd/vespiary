@@ -37,7 +37,11 @@ import {
   jobDigest,
   removeSchema,
 } from './job-set.mjs';
-import { latestReview, latestRound } from './merge-policy.mjs';
+import {
+  independentReview,
+  latestReview,
+  latestRound,
+} from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
 import { clampLimit } from './pagination.mjs';
 import { refusals } from './refusals.mjs';
@@ -415,7 +419,7 @@ const removeOne = async (deps, id, actor) => {
  * typeof setStack, mergeLabels: typeof mergeLabels, refusals: typeof
  * refusals, projectsOf: typeof projectsOf, branchHistory: typeof
  * branchHistory, continuedWork: typeof continuedWork, reviewContext: typeof
- * reviewContext, latestReview: typeof latestReview, latestRound: typeof
+ * reviewContext, independentReview: typeof independentReview, latestReview: typeof latestReview, latestRound: typeof
  * latestRound, list: typeof list, notices: typeof notices, count: typeof count,
  * page: typeof page, counts: typeof counts, files: typeof files, readOutput:
  * typeof readOutput, readFile: typeof readFile, readResult: typeof readResult,
@@ -438,6 +442,7 @@ export const createJobsService = (deps, { projects }) =>
       branchHistory,
       continuedWork,
       reviewContext,
+      independentReview,
       latestReview,
       latestRound,
       list,

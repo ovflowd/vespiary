@@ -14,6 +14,7 @@ import { control } from '../control.mjs';
 import { assertMayDismissLanding } from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
+import { completeQueuedJob } from './queue-fixture.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
 
 /** @import { FakeRoute } from '#test/fake-git-host.mjs' */
@@ -253,6 +254,90 @@ const github = async repo => {
 
 for (const driver of DRIVERS) {
   describe(`The right behind a landing (${driver})`, () => {
+    for (const [label, by, prior] of /** @type {const} */ ([
+      ['delegated review', 'orchestrator', false],
+      ['service review', 'token:review', false],
+      ['worker review', 'agent:worker', false],
+      ['review history', 'person:operator', true],
+    ])) {
+      it(`requests a candidate decision for ${label}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await lab(t, { checks: [['true']] });
+        const before = await main(repo);
+        await repo.commit('one', { one: 'one' });
+        const item = await repo.submit(before);
+        if (prior) {
+          await repo.review(item, 'CHANGES REQUESTED\nBLOCKER: Broken save');
+          const previous = await repo.jobs.latestReview(item.id);
+          assert.equal(previous?.metadata.verdict, 'CHANGES REQUESTED');
+        }
+        await repo.queue.enqueue(
+          {
+            project: repo.p.id,
+            title: 'Review',
+            prompt: 'Review',
+            kind: 'review',
+            parentId: item.id,
+          },
+          { by }
+        );
+        await completeQueuedJob(repo.queue, repo.source)('APPROVED', {
+          baseCommit: item.head,
+        });
+        await control(repo.ctx, { action: 'add', id: item.id }, 'owner', true);
+        const work = { ...repo, ids: { one: item.id } };
+        await passes(repo);
+        const stopped = await entry(work);
+        assert.equal(stopped.state, 'needs decision');
+        assert.ok(stopped.decisionRef);
+        const after = await main(repo);
+        assert.equal(after, before);
+        await approve(work, 'person:operator');
+        await passes(repo);
+        const done = await entry(work);
+        assert.equal(done.state, 'landed', done.reason);
+      });
+    }
+
+    it('checks the published head again before updating the target', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      const before = await main(repo);
+      const { head } = await entry(repo);
+      const finish = completeQueuedJob(repo.queue, repo.source);
+      const input = { project: repo.p.id, title: 'Work', prompt: 'Work' };
+      const actor = { by: ADA };
+      const other = await repo.queue.enqueue(input, actor);
+      await finish('Done', { commit: head, pushed: true });
+      repo.hooks.authorize = async () => {
+        repo.hooks.authorize = undefined;
+        await repo.queue.enqueue(
+          { ...input, kind: 'review', parentId: other.id },
+          actor
+        );
+        await finish('CHANGES REQUESTED\nBLOCKER: Broken save', {
+          baseCommit: head,
+        });
+      };
+      await passes(repo);
+      assert.equal(repo.hooks.authorize, undefined);
+      const after = await main(repo);
+      assert.equal(after, before);
+      const stopped = await entry(repo);
+      assert.equal(stopped.state, 'needs decision');
+      assert.ok(stopped.decisionRef);
+    });
+
+    it('warns when a grant has no local checks', async () => {
+      await using t = await createTestServices({ driver });
+      await lab(t, { checks: [] });
+      const alert = t
+        .eventsOf('alert')
+        .find(e => e.data.kind === 'merge.no-local-checks');
+      assert.equal(alert?.data.level, 'warn');
+      assert.match(String(alert.data.text), /no local checks/);
+    });
+
     for (const [how, lose] of losses) {
       it(`ends the standing approval of a giver who is ${how}`, async () => {
         await using t = await createTestServices({ driver });
