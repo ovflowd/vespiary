@@ -68,25 +68,38 @@ async function step(store, project, row) {
   if (ref.startsWith('refs/') || ref === 'HEAD') {
     return {};
   }
-  return namedBase(store, project, row.id, ref);
+  return namedBase(store, project, row, ref);
 }
 
 /** A custom work branch has no embedded job id. Only earlier work in
  * this repository can have supplied the checkout.
  * @param {ServiceDeps['store']} store - Job history
  * @param {Project} project - Repository
- * @param {string} id - Job built on the ref
+ * @param {Row} row - Job built on the ref
  * @param {string} ref - Normalized name
  * @returns {Promise<{from?:string,base?:string}>} A branch or a unique source */
-async function namedBase(store, project, id, ref) {
+async function namedBase(store, project, row, ref) {
+  // A former output branch can become the project default.
+  if (ref === project.defaultBranch) {
+    return { base: ref };
+  }
   const sources = await store.all(
-    "SELECT id FROM jobs WHERE project_id=? AND branch=? AND id<? AND kind='agent' AND mode='rw' AND state='succeeded' LIMIT 2",
-    [project.id, ref, id]
+    "SELECT id, metadata ->> 'commit' AS tip FROM jobs WHERE project_id=? AND branch=? AND id<? AND kind='agent' AND mode='rw' AND state='succeeded' LIMIT 2",
+    [project.id, ref, row.id]
   );
   if (!sources.length) {
     return { base: ref };
   }
-  return sources.length === 1 ? { from: sources[0].id } : {};
+  // A queued stack has no checkout yet. Once built, the name alone
+  // cannot prove ancestry, especially if the default changed again.
+  if (
+    sources.length !== 1 ||
+    (row.state === 'succeeded' &&
+      (!revision.test(row.base_commit) || row.base_commit !== sources[0].tip))
+  ) {
+    return {};
+  }
+  return { from: sources[0].id };
 }
 
 /** @typedef {{base?:string,sources:string[]}} Evidence */
@@ -144,7 +157,8 @@ export async function workBases({ store }, project, ids) {
     for (let i = 0; i < keys.length; i += DELETE_CHUNK) {
       const chunk = keys.slice(i, i + DELETE_CHUNK);
       const jobs = await store.all(
-        `SELECT id,kind,base_ref,parent_id,review_root,created_by,metadata ->> 'mergeHead' AS merge_head,
+        `SELECT id,kind,state,base_ref,metadata ->> 'baseCommit' AS base_commit,
+        parent_id,review_root,created_by,metadata ->> 'mergeHead' AS merge_head,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='followUpOf' LIMIT 1) AS follow_up,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='fixOf' LIMIT 1) AS fix,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='rerunOf' LIMIT 1) AS rerun

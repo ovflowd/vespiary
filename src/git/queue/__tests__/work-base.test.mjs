@@ -195,6 +195,14 @@ it('resolves a legacy stack on a named work branch through a commit', async () =
   const bases = await jobs.workBases(p, [stacked.id, top.id]);
   assert.equal(bases.get(stacked.id), 'integration');
   assert.equal(bases.get(top.id), 'integration');
+  await finish('done', {
+    baseCommit: 'c'.repeat(40),
+    commit: 'd'.repeat(40),
+    mergeBranch: `vespiary/${top.id}`,
+    pushed: true,
+  });
+  const completed = await jobs.workBases(p, [top.id]);
+  assert.equal(completed.get(top.id), 'integration');
 });
 
 for (const [kind, ref, expected] of /** @type {const} */ ([
@@ -257,5 +265,76 @@ for (const [kind, ref, expected] of /** @type {const} */ ([
       const needs = await needsReviewDecision(ctx, lane, entry);
       assert.equal(needs, lane.base !== expected, lane.base);
     }
+  });
+}
+
+for (const [current, baseCommit] of /** @type {const} */ ([
+  ['develop', 'd'.repeat(40)],
+  ['main', 'd'.repeat(40)],
+  ['main', undefined],
+])) {
+  it(`keeps a promoted default off the historical job's lane (${current}, ${baseCommit ? 'distinct' : 'missing'} checkout)`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, finish, input, actor } = await enrollment(t, false);
+    const { projects, queue, jobs } = t.services;
+    await projects.update(p.id, {
+      providerOverrides: {
+        jobBranchPatterns: ['develop'],
+        review: { enabled: false },
+      },
+    });
+    const earlier = await queue.enqueue({ ...input, branch: 'develop' }, actor);
+    assert.equal(earlier.baseRef, 'main');
+    await finish('done', {
+      commit: 'b'.repeat(40),
+      mergeBranch: 'develop',
+      pushed: true,
+    });
+    await projects.update(p.id, {
+      defaultBranch: 'develop',
+      providerOverrides: {
+        land: { enabled: true, baseBranches: ['main', 'develop'] },
+        review: { enabled: false },
+      },
+    });
+    const work = await queue.enqueue(input, actor);
+    assert.equal(work.baseRef, 'develop');
+    const commit = 'c'.repeat(40);
+    await finish('done', {
+      baseCommit,
+      commit,
+      pushed: true,
+      mergeBranch: `vespiary/${work.id}`,
+    });
+    const project = await projects.update(p.id, { defaultBranch: current });
+    await queue.enqueue(
+      { ...input, parentId: work.id, kind: 'review' },
+      { by: 'person:reviewer' }
+    );
+    const review = await finish('APPROVED', { baseCommit: commit });
+    await discover(ctx);
+    const bases = await jobs.workBases(project, [work.id]);
+    const queues = await lanes(ctx);
+    const main = await readLane(ctx, project, 'main');
+    const needs = await needsReviewDecision(ctx, main, {
+      id: work.id,
+      head: commit,
+      review: review.id,
+      reviewedAt: t.clock.now(),
+      priority: 0,
+      depends: [],
+      state: 'needs decision',
+      candidate: commit,
+    });
+    assert.deepEqual(
+      {
+        base: bases.get(work.id),
+        enrolled: queues.flatMap(l => l.entries.map(() => l.base)),
+        needs,
+      },
+      current === 'develop'
+        ? { base: 'develop', enrolled: ['develop'], needs: true }
+        : { base: undefined, enrolled: [], needs: true }
+    );
   });
 }

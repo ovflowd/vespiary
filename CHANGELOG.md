@@ -5,7 +5,8 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
-  branch. Missing or conflicting base records leave the branch unknown. Automatic clean-up
+  branch. If a custom job branch becomes the project default, new work on that default
+  stays on it. Missing or conflicting base records leave the branch unknown. Automatic clean-up
   leaves those follow-ups open and continues with work on known branches. Work for an
   unknown or unserved branch stays reviewed without a landing alert.
   Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
