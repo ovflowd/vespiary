@@ -45,11 +45,13 @@ const revokeAllSessions = async () => {
 export const SessionsPanel = ({ personId } = {}) => {
   const sessions = useResource(
     signal => api.get('/auth/sessions', { signal }),
-    []
+    [],
+    { events: ['changed.person', 'changed.auth'], intervalMs: 60_000 }
   );
   const credentials = useResource(
     signal => api.get('/auth/passkeys', { signal }),
-    []
+    [],
+    { events: ['changed.person', 'changed.auth'], intervalMs: 60_000 }
   );
   /** @type {any[]} */
   const list = (sessions.data?.sessions ?? []).filter(

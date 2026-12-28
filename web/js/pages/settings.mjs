@@ -79,7 +79,10 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
   const entry = useResource(
     () => (exists ? loadSection(current) : Promise.resolve(undefined)),
     [current, exists],
-    { events: ['settings.changed'] }
+    {
+      events: ['settings.changed'],
+      intervalMs: current === 'swarm' ? 60_000 : undefined,
+    }
   );
   const here = matches?.sections.get(current);
   const tabs = useSectionTabs({

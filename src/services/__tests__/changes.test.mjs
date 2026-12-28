@@ -98,6 +98,37 @@ for (const driver of DRIVERS) {
       assert.deepEqual(t.eventsOf(SIGNAL), []);
     });
 
+    it('signals only areas followed by the dashboard', async () => {
+      const areas = [
+        'person',
+        'auth',
+        'token',
+        'memory',
+        'standing-approval',
+        'node',
+      ];
+      for (const area of areas) {
+        await change(t.services, `${area}.update`);
+      }
+      await t.services.eventsLog.changed('unknown');
+      assert.deepEqual(areasOf(t), areas);
+    });
+
+    it('signals tokens the daemon issues and ends without an audit entry', async () => {
+      const { tokens } = t.services;
+      const scope = 'job:j_example';
+      await tokens.create({ label: 'worker', role: 'agent', scope });
+      await tokens.revokeScope(scope);
+      await tokens.revokeScope(scope);
+      const runner = await tokens.create({
+        label: 'runner',
+        role: 'runner',
+        scope: 'runner:rn_example',
+      });
+      await tokens.revoke(runner.id);
+      assert.deepEqual(areasOf(t), ['token', 'token', 'token', 'token']);
+    });
+
     it('names accounts for a changed secret, which may be the credential of one', async () => {
       for (const action of ['secret.rotate', 'secret.delete']) {
         await change(t.services, action);

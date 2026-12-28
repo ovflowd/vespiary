@@ -313,7 +313,15 @@ function useRuleEditor(reload) {
  * @returns {Markup} The rule registry and editing form for standing approvals
  */
 export function StandingApprovals() {
-  const resource = useResource(loadRules, []);
+  const resource = useResource(loadRules, [], {
+    events: [
+      'changed.standing-approval',
+      'changed.project',
+      'ci.updated',
+      'settings.changed',
+    ],
+    intervalMs: 60_000,
+  });
   const { edit, version, dirty, done, select, revoke } = useRuleEditor(
     resource.reload
   );

@@ -432,7 +432,10 @@ export const PeoplePanel = ({
 }) => {
   const admin = isAdmin();
   const manages = mayEverywhere('manage');
-  const people = useResource(signal => api.get('/people', { signal }), []);
+  const people = useResource(signal => api.get('/people', { signal }), [], {
+    events: ['changed.person', 'changed.auth', 'changed.project'],
+    intervalMs: 60_000,
+  });
   const { access, reload } = useAccess(people, admin);
   useNameLookup(reload);
   const { forms, dialogs, actions, invite, add } = usePeopleDialogs(reload);

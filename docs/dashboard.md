@@ -6,6 +6,12 @@ pick one. Use the terminal button in a page, card or dialog header to open
 **CLI commands** and copy a command ([cli.md](cli.md#the-dashboard-in-commands)). A status badge with a dotted underline has more to
 say: hover over it or tap it. The keyboard reaches those that report a problem.
 
+People, Profile, Security, Memory, standing approvals, capacity settings and waiting files
+refresh when someone makes a change in another tab or from the CLI. You can keep typing in
+an open form. These views also check once a minute while visible for changes such as an
+expired token. Recent gate decisions come from a file and refresh on that minute check.
+The dashboard checks overall status every 30 seconds.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
   <img src="assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, a review loop, node capacity and live activity">

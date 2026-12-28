@@ -308,6 +308,7 @@ export const CLUSTER_EVENTS = ['node.*', 'leader.changed', 'job.*'];
 
 /** Live events after which GET /status is fetched again. */
 export const STATUS_EVENTS = [
+  'changed.account',
   'ci.updated',
   'job.*',
   'queue.*',

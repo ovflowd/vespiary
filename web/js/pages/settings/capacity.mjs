@@ -62,7 +62,10 @@ const resetHistory = async () => {
  * }}} Editable capacity values, save controls, and executor settings
  */
 const useCapacitySettings = entry => {
-  const executor = useResource(() => loadSection('executor'), []);
+  const executor = useResource(() => loadSection('executor'), [], {
+    events: ['settings.changed'],
+    intervalMs: 60_000,
+  });
   const [edits, setEdits] = useState(
     /** @type {Record<string, string|boolean>} */ ({})
   );

@@ -7,10 +7,16 @@ import { setValue } from './kv.mjs';
 /** The areas an open page follows; audited actions start with their name. */
 export const CHANGE_AREAS = Object.freeze([
   'account',
+  'auth',
   'catalog',
   'integration',
+  'memory',
   'models',
+  'node',
+  'person',
   'project',
+  'standing-approval',
+  'token',
   'updates',
   'usage',
 ]);
@@ -91,8 +97,13 @@ const emitUsage = (deps, change) => {
  * another one
  * @returns {void}
  */
-export const emitChange = (deps, change) =>
-  change.area === 'usage' ? emitUsage(deps, change) : send(deps, change);
+export const emitChange = (deps, change) => {
+  if (change.area === 'usage') {
+    emitUsage(deps, change);
+  } else if (CHANGE_AREAS.includes(change.area)) {
+    send(deps, change);
+  }
+};
 
 /**
  * Leaves a mark for the other members of a cluster (`emitRemoteChanges`). The

@@ -108,6 +108,8 @@ export interface NodeShare {
 }
 
 export interface ShareState {
+  /** Notify the local dashboard when a file starts waiting. */
+  onHold?(): Promise<void>;
   options: FileShareOptions;
   config: FilesConfig;
   platform: NodeJS.Platform;

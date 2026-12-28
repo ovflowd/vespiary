@@ -242,7 +242,8 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
   const manages = mayEverywhere('manage');
   const defaults = useResource(
     async () => (manages ? loadSection('swarm') : null),
-    [manages]
+    [manages],
+    { events: ['settings.changed'], intervalMs: 60_000 }
   );
 
   const bulk = useListActions(
