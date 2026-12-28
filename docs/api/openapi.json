@@ -8121,14 +8121,197 @@
                           "additionalProperties": false
                         }
                       },
+                      "notifications": {
+                        "type": "object",
+                        "properties": {
+                          "defaults": {
+                            "type": "object",
+                            "properties": {
+                              "approvals": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "questions": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "errors": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "warnings": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "info": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "finished": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "failed": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "progress": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "usage": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "brief": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              },
+                              "messages": {
+                                "type": "string",
+                                "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "channels": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                            },
+                            "additionalProperties": {
+                              "type": "object",
+                              "properties": {
+                                "dm": {
+                                  "type": "object",
+                                  "properties": {
+                                    "approvals": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "questions": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "errors": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "warnings": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "info": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "finished": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "failed": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "progress": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "usage": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "brief": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "messages": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "group": {
+                                  "type": "object",
+                                  "properties": {
+                                    "approvals": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "questions": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "errors": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "warnings": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "info": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "finished": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "failed": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "progress": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "usage": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "brief": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    },
+                                    "messages": {
+                                      "type": "string",
+                                      "pattern": "^(?:inherit|immediate|daily|never|(?:[1-9]\\d{0,2}|1[0-3]\\d{2}|14[0-3]\\d|1440)m)$"
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "quietStart": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "quietEnd": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "reminderMinutes": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 43200
+                          }
+                        },
+                        "additionalProperties": false
+                      },
                       "progress": {
                         "default": {},
                         "type": "object",
                         "properties": {
                           "level": {
-                            "default": "normal",
+                            "default": "attention",
                             "type": "string",
                             "enum": [
+                              "attention",
                               "quiet",
                               "normal",
                               "verbose"

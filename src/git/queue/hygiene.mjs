@@ -2,7 +2,7 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation, waitingEntry } from './edit-entry.mjs';
 import { missingOrConflict } from './errors.mjs';
-import { replaced } from './range-approval.mjs';
+import { currentReplacement, replaced } from './range-approval.mjs';
 import { assertOrigins } from './repair-origin.mjs';
 import { includesCommit } from './reviewed-range.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
@@ -114,14 +114,50 @@ const replace = (lane, old, next) => {
   }
   retire(old, `Replaced by ${next.id}`);
   old.state = 'superseded';
+  redirect(lane, old, next);
+};
+
+/** @param {Lane} lane - Project queue
+ * @param {Entry} old - Prior approval
+ * @param {Entry} next - Live replacement */
+function redirect(lane, old, next) {
+  // Removed and retired entries missed redirects while they were inactive.
+  const inherited = old.depends.map(
+    id => currentReplacement(lane, id)?.id ?? id
+  );
   old.supersededBy = next.id;
-  next.depends = [...new Set([...next.depends, ...old.depends])].filter(
+  next.depends = [...new Set([...next.depends, ...inherited])].filter(
     id => id !== old.id && id !== next.id
   );
   for (const item of lane.entries.filter(live)) {
     item.depends = item.depends.map(id => (id === old.id ? next.id : id));
   }
-};
+}
+
+/** Keep removal history intact. Only publish the proposed links together
+ * once every dependency can follow the live replacement without a cycle.
+ * @param {Lane} lane - Project queue
+ * @param {Entry[]} removed - Approvals contributing to the proven range
+ * @param {Entry} next - Live replacement
+ * @returns {boolean} Whether the redirects are safe */
+export function linkRemoved(lane, removed, next) {
+  if (!removed.length) {
+    return true;
+  }
+  const entries = lane.entries.map(e => ({ ...e }));
+  const proposed = { ...lane, entries };
+  const replacement = entries[lane.entries.indexOf(next)];
+  for (const old of removed) {
+    redirect(proposed, entries[lane.entries.indexOf(old)], replacement);
+  }
+  if (cycleBlocked(proposed).length) {
+    return false;
+  }
+  for (const [index, copy] of entries.entries()) {
+    Object.assign(lane.entries[index], copy);
+  }
+  return true;
+}
 
 /** Work that is still approved must not disappear with its repair. It returns
  * to the queue with the attempts it already used.

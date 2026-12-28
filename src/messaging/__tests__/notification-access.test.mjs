@@ -273,7 +273,11 @@ it('distinguishes omitted recipients from empty live and snapshotted selections'
   ])) {
     await t.test(label, async () => {
       await using fixture = new AsyncDisposableStack();
-      const harness = await createHarness({ people: false });
+      // Enable general announcements so the test isolates recipient selection.
+      const harness = await createHarness({
+        people: false,
+        messaging: { progress: { level: 'normal' } },
+      });
       fixture.defer(() => harness.stop());
       await harness.services.people.create({
         name: 'Owner',

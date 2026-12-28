@@ -104,13 +104,16 @@ the old decision. Only a successful read-only review with an APPROVED verdict fo
 commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
 Integration, checks, signatures and landing authorization still apply.
 Autopilot requests enrollment only for the branch the job was built for. This is the job's
-`--base-ref`, or the project default if omitted. A fix or follow-up inherits the original
-branch. For work stacked on a job branch or commit, Vespiary follows the earlier jobs in the
-same project. Each served branch has its own automatic enrollment switch. If the branch is
+`--base-ref`, or the project default recorded when the job was queued. A missing base stays
+unknown even if the project later gets a default. A fix or follow-up inherits the original
+branch. If its recorded checkout and the original branch disagree, the branch is unknown.
+A branch named `origin/main` is distinct from `main`. For work stacked on a job branch
+or commit, Vespiary follows the earlier jobs in the same project.
+Each served branch has its own automatic enrollment switch. If the branch is
 unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
 There is no landing alert and no need to port the work.
 When selecting review follow-ups for one job, choose work from one known branch.
-Automatic clean-up groups follow-ups by branch.
+Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
 
 To keep enrollment manual, set
 `review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
@@ -193,8 +196,15 @@ to it in **History**. This happens without a removal request. The replacement st
 checks and landing authorization. Matching titles or a job's claim to be a rerun are insufficient.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
+Removing an entry stops it from landing on its own. A fix that continues that exact job
+and commit can still use its approval while the queue has the record. When it does,
+the fix inherits the removed entry's prerequisites and follows any replacements they
+received while it was out of the queue. Jobs that depended on the removed
+entry now wait for the fix. With `keep`, the approved commits can land together even if
+the earlier one never reached the target.
 Commits between two reviews never join the range. The queue checks those approvals again
-right before the push.
+right before the push. Even if jobs enter the queue out of creation order, the queue
+keeps their replacement history and honors an earlier **Keep parked** decision.
 
 Dependencies must already be queued and must land first. If the reviewed head
 contains the base, the reviewed range starts at or below it and any required

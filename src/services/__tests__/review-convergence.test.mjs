@@ -413,7 +413,7 @@ it('keeps strict on a legacy approved chain that a manual review reopens', async
 
 for (const convergence of /** @type {const} */ (['strict', 'converge'])) {
   for (const unreviewed of /** @type {const} */ (['work', 'fix', 'report'])) {
-    it(`starts at the last completed review when the ${unreviewed} before it had none (${convergence})`, async () => {
+    it(`reviews from the original base when the ${unreviewed} before it had none (${convergence})`, async () => {
       await using t = await createTestServices();
       const { reviews, jobs, queue, approvals } = t.services;
       const start = 'd'.repeat(40);
@@ -461,9 +461,8 @@ for (const convergence of /** @type {const} */ (['strict', 'converge'])) {
       const saved = await jobs.get(root.id);
       assert.equal(saved.autopilot?.status, 'reviewing');
       assert.equal(review.metadata.reviewCommit, last);
-      const base = unreviewed === 'work' ? start : head;
-      assert.equal(review.metadata.reviewBase, base);
-      assert.ok(review.prompt.includes(` at ${last} against ${base}.`));
+      assert.equal(review.metadata.reviewBase, start);
+      assert.ok(review.prompt.includes(` at ${last} against ${start}.`));
     });
   }
 }

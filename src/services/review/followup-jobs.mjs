@@ -106,17 +106,13 @@ async function assertQuotable({ store }, items) {
   }
 }
 
-/** Queue one job for open records and claim them, in the caller's transaction.
- * The job carries the same personal marker as the reviews it quotes.
+/** Choose a branch before applying the batch limit to related findings.
  * @param {Deps} deps - Services
- * @param {Followup[]} selected - Open follow-ups of one project
- * @param {Actor} actor - Who queues it
- * @param {JobOptions & {enqueue:Enqueue,automatic?:boolean}} options - Queue entry point and selection
- * @returns {Promise<{ jobId: string, count: number }>} The queued job and how
- * many records it claimed. */
-async function claim(deps, selected, actor, { note, enqueue, automatic }) {
+ * @param {Followup[]} selected - Open records
+ * @param {boolean} automatic - Whether cleanup can choose a subset
+ * @returns {Promise<{items:Followup[],baseRef?:string}>} One checkout */
+async function selection(deps, selected, automatic) {
   let items = selected;
-  await assertQuotable(deps, items);
   const project = await deps.projects.get(items[0].projectId);
   /** @type {string|undefined} */
   let baseRef;
@@ -126,13 +122,40 @@ async function claim(deps, selected, actor, { note, enqueue, automatic }) {
       project,
       items.map(item => item.workId)
     );
+    if (automatic) {
+      items = related(
+        items.filter(item => bases.has(item.workId)),
+        bases
+      );
+      if (!items.length) {
+        throw conflict('No follow-ups with a known base branch to clean up');
+      }
+    }
     baseRef = bases.get(items[0].workId);
-    const same = items.filter(item => bases.get(item.workId) === baseRef);
-    if (!baseRef || (!automatic && same.length !== items.length)) {
+    if (!baseRef || items.some(item => bases.get(item.workId) !== baseRef)) {
       throw conflict('Select follow-ups from one known base branch');
     }
-    items = same;
+  } else if (automatic) {
+    items = related(items);
   }
+  return { items, baseRef };
+}
+
+/** Queue one job for open records and claim them, in the caller's transaction.
+ * The job carries the same personal marker as the reviews it quotes.
+ * @param {Deps} deps - Services
+ * @param {Followup[]} selected - Open follow-ups of one project
+ * @param {Actor} actor - Who queues it
+ * @param {JobOptions & {enqueue:Enqueue,automatic?:boolean}} options - Queue entry point and selection
+ * @returns {Promise<{ jobId: string, count: number }>} The queued job and how
+ * many records it claimed. */
+async function claim(deps, selected, actor, { note, enqueue, automatic }) {
+  const { items, baseRef } = await selection(
+    deps,
+    selected,
+    Boolean(automatic)
+  );
+  await assertQuotable(deps, items);
   const job = await enqueue(
     {
       project: items[0].projectId,
@@ -227,15 +250,20 @@ const rank = item => severities.indexOf(item.finding.severity);
 /** Pick the most severe follow-up nobody tried yet and those closest to it.
  * Private ones get a job of their own, so its marker hides nothing else.
  * @param {Followup[]} items - Open follow-ups of one project
+ * @param {Map<string,string>} [bases] - Known Git branches
  * @returns {Followup[]} One job's worth */
-export function related(items) {
+export function related(items, bases) {
   const ordered = items.toSorted(
     (a, b) =>
       a.tries - b.tries || rank(a) - rank(b) || a.createdAt - b.createdAt
   );
   const [first] = ordered;
   return ordered
-    .filter(item => item.privateContext === first.privateContext)
+    .filter(
+      item =>
+        item.privateContext === first.privateContext &&
+        bases?.get(item.workId) === bases?.get(first.workId)
+    )
     .map(item => ({ item, near: closeness(first.finding, item.finding) }))
     .filter(({ near }) => near > 0)
     .toSorted((a, b) => b.near - a.near)
@@ -337,7 +365,7 @@ export const makeCleanUp = (deps, enqueue, find) => {
     if (!items.length) {
       throw conflict(`Nothing to clean up in ${project.name}`);
     }
-    const queued = await claim(deps, related(items), actor, {
+    const queued = await claim(deps, items, actor, {
       ...options,
       automatic: true,
     });

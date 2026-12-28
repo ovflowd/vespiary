@@ -175,14 +175,15 @@ async function childSpec(ctx, kind) {
     }
   }
   if (triage) {
-    return { target, prompt: triagePrompt(data.history, reviewBase(work)) };
+    return {
+      target,
+      prompt: triagePrompt(data.history, reviewBase(work, ctx.root)),
+    };
   }
-  const prompt = reviewPrompt(
-    work,
-    policy,
-    data.history,
-    Boolean(data.contractFailures)
-  );
+  const prompt = reviewPrompt(work, policy, data.history, {
+    repair: Boolean(data.contractFailures),
+    root: ctx.root,
+  });
   if (policy.convergence === 'strict') {
     return { target, prompt };
   }

@@ -7,7 +7,7 @@ import { branchWarning } from '#services/work-base.mjs';
 import { ownPart } from '../contributors.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { holdsRight, NEEDS_OWNER } from './landing-approval.mjs';
+import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
@@ -48,6 +48,13 @@ export const grantStanding = async (ctx, p, lane, { actor, hours }) => {
   }
   const since = ctx.clock.now();
   const length = Math.min(hours ?? approvalHours, approvalHours);
+  // The next pass must select the actor under the new window. A batch
+  // waits together, retaining each member's own personal approval.
+  for (const entry of lane.entries) {
+    if (entry.state === 'landing' && !byPerson(entry)) {
+      takeBack(lane, entry);
+    }
+  }
   lane.grant = { actor, since, until: since + length * 3600000 };
 };
 

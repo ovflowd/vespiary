@@ -203,6 +203,9 @@ The rest are groups of subcommands:
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
+  Use `messaging progress attention` for actionable notices and
+  `config set messaging.notifications.channels.wa.dm.finished 30m` for a half-hourly digest
+  on the channel named `wa`. See [notification settings](messaging.md#what-vespiary-sends).
   Use `messaging set <id> groupMessages approvals,progress,alerts,brief` with any of those kinds.
   Everyone in the group will see the selected summaries. Use `none` to return to private delivery.
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`

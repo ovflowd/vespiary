@@ -9,6 +9,7 @@ import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createMessagingModule } from '../index.mjs';
+import { bare } from './delivery-helpers.mjs';
 
 /** @import { AddressInfo } from 'node:net' */
 
@@ -133,7 +134,7 @@ it('takes from Telegram only the words and the bare answers of the sender', asyn
     const before = api.sent.length;
     api.say(fields);
     await waitUntil(() => api.sent.length > before);
-    assert.match(api.sent.at(-1).text, answer);
+    assert.match(bare(api.sent.at(-1).text), answer);
     const { state } = await services.approvals.get(ref);
     assert.equal(state, 'pending');
   };

@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { mkdir, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -147,6 +148,19 @@ const attachHistory = async ({ git, repo, from, objects }, root, commit) => {
 };
 
 /**
+ * Git's update-ref accepts C-quoted bytes. Git forbids tabs and newlines
+ * in names, so split the listing as Latin-1 (one character per byte) and
+ * escape bytes that would change on the way through UTF-8 stdin.
+ * @param {string} name - Raw ref bytes as Latin-1
+ * @returns {string} An ASCII argument for update-ref
+ */
+const quotedRef = name =>
+  `"${name.replaceAll(
+    /["\\\x80-\xff]/gu,
+    byte => `\\${byte.charCodeAt(0).toString(8).padStart(3, '0')}`
+  )}"`;
+
+/**
  * Spool Git's listing to disk and create direct refs in bounded batches.
  * @param {ReturnType<typeof exportGit>} git - Sandboxed Git
  * @param {string} repo - Private repository
@@ -170,20 +184,32 @@ const copyRefs = async (git, repo, from) => {
     const local = ['-C', repo];
     const update = [...local, 'update-ref', '--stdin'];
     const batch = [];
-    for await (const line of file.readLines({ autoClose: false })) {
+    for await (const line of file.readLines({
+      autoClose: false,
+      encoding: 'latin1',
+    })) {
       const [ref, id, symbolic] = line.split('\t');
       if (symbolic) {
+        const bytes = Buffer.from(ref, 'latin1');
+        if (!isUtf8(bytes) || !isUtf8(Buffer.from(symbolic, 'latin1'))) {
+          // A non-UTF-8 name cannot travel through Node's argv.
+          await git(update, {
+            input: `symref-create ${quotedRef(ref)} ${quotedRef(symbolic)}\n`,
+          });
+          continue;
+        }
         // The symref atom follows chains. Read the immediate target.
+        const name = bytes.toString();
         const target = await git([
           ...from,
           'symbolic-ref',
           '--no-recurse',
           '--',
-          ref,
+          name,
         ]);
-        await git([...local, 'symbolic-ref', '--', ref, target]);
+        await git([...local, 'symbolic-ref', '--', name, target]);
       } else {
-        batch.push(`create ${ref} ${id}\n`);
+        batch.push(`create ${quotedRef(ref)} ${id}\n`);
         if (batch.length === 4096) {
           await git(update, { input: batch.join('') });
           batch.length = 0;
@@ -298,9 +324,14 @@ const exportGit = (scratch, path) => {
         : runToFile(boxed.command, boxed.args, { ...options, outFile });
     const result = await running;
     if (result.code !== 0) {
-      throw new Error(
-        `review export requires working bubblewrap isolation: ${commandFailure(result)}`
-      );
+      const isolation =
+        result.errorCode === 'ENOENT' ||
+        result.errorCode === 'EACCES' ||
+        result.stderr.startsWith('bwrap:');
+      const reason = isolation
+        ? 'review export requires working bubblewrap isolation'
+        : 'review export Git command failed';
+      throw new Error(`${reason}: ${commandFailure(result)}`);
     }
     return result.stdout.replace(/\n$/, '');
   };

@@ -1,4 +1,4 @@
-import { branchName, jobBranch } from '#git/branches/work-target.mjs';
+import { jobBranch } from '#git/branches/work-target.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { DELETE_CHUNK } from './constants.mjs';
@@ -21,8 +21,14 @@ async function sourceOf(store, project, row, ref) {
   if (below) {
     return below;
   }
-  if (row.parent_id || row.rerun) {
-    return row.rerun ?? row.parent_id;
+  if (row.rerun) {
+    const source = await store.get(
+      "SELECT id FROM jobs WHERE project_id=? AND id=? AND metadata ->> 'baseCommit'=?",
+      [project, row.rerun, ref.toLowerCase()]
+    );
+    if (source) {
+      return source.id;
+    }
   }
   const rows = await store.all(
     "SELECT id FROM jobs WHERE project_id=? AND kind='agent' AND mode='rw' AND id<? AND state='succeeded' AND metadata ->> 'commit'=? LIMIT 2",
@@ -31,23 +37,26 @@ async function sourceOf(store, project, row, ref) {
   return rows.length === 1 ? rows[0].id : undefined;
 }
 
-/** A review or fix continues its source even if the checkout is a temporary
- * candidate on the landing branch.
+/** Reviews and queue repairs pin a temporary candidate. Other jobs must
+ * account for their recorded checkout even when they continue earlier work.
  * @param {ServiceDeps['store']} store - Job history
  * @param {Project} project - Repository
  * @param {Row} row - Current hop
  * @returns {Promise<{from?:string,base?:string}>} Next job or terminal branch */
 async function step(store, project, row) {
-  if (row.kind === 'review' || row.review_root) {
+  if (
+    row.kind === 'review' ||
+    (row.created_by === 'merge-queue' &&
+      row.merge_head &&
+      revision.test(row.base_ref))
+  ) {
     return { from: row.parent_id ?? row.review_root };
   }
-  if (row.continues) {
-    return { from: row.continues };
+  if (!row.base_ref) {
+    return {};
   }
-  if (!row.base_ref && row.parent_id) {
-    return { from: row.parent_id };
-  }
-  const ref = branchName(row.base_ref ?? project.defaultBranch ?? '');
+  // The executor tries a literal remote branch named origin/foo first.
+  const ref = row.base_ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
   if (
     revision.test(ref) ||
     jobBranch.test(ref) ||
@@ -70,9 +79,6 @@ async function step(store, project, row) {
  * @param {string} ref - Normalized name
  * @returns {Promise<{from?:string,base?:string}>} A branch or a unique source */
 async function namedBase(store, project, id, ref) {
-  if (ref === project.defaultBranch) {
-    return { base: ref };
-  }
   const sources = await store.all(
     "SELECT id FROM jobs WHERE project_id=? AND branch=? AND id<? AND kind='agent' AND mode='rw' AND state='succeeded' LIMIT 2",
     [project.id, ref, id]
@@ -83,6 +89,44 @@ async function namedBase(store, project, id, ref) {
   return sources.length === 1 ? { from: sources[0].id } : {};
 }
 
+/** @typedef {{base?:string,sources:string[]}} Evidence */
+
+/** @param {Map<string,Evidence>} evidence - Recorded branches and dependencies
+ * @param {string[]} ids - Requested jobs
+ * @returns {Map<string,string>} Only unambiguous branches */
+function agreedBases(evidence, ids) {
+  /** @type {Map<string,string|undefined>} */
+  const resolved = new Map();
+  /** A cycle, missing source or disagreement leaves the whole chain unknown.
+   * @param {string} id - Job in this project
+   * @returns {string|undefined} Branch supported by all evidence */
+  function resolve(id) {
+    const item = evidence.get(id);
+    if (!item || resolved.has(id)) {
+      return resolved.get(id);
+    }
+    resolved.set(id, undefined);
+    let branch = item.base;
+    for (const source of item.sources) {
+      const other = resolve(source);
+      if (!other || (branch && branch !== other)) {
+        return;
+      }
+      branch = other;
+    }
+    resolved.set(id, branch);
+    return branch;
+  }
+  const bases = new Map();
+  for (const id of ids) {
+    const branch = resolve(id);
+    if (branch) {
+      bases.set(id, branch);
+    }
+  }
+  return bases;
+}
+
 /** Resolve from stored work, never from a review's pinned SHA or a caller's
  * targetBranch metadata. Batch the common case of displaying a whole queue.
  * @param {Pick<ServiceDeps,'store'>} deps - Job history
@@ -90,44 +134,42 @@ async function namedBase(store, project, id, ref) {
  * @param {string[]} ids - Work or reviews
  * @returns {Promise<Map<string,string>>} Known branches only */
 export async function workBases({ store }, project, ids) {
-  const bases = new Map();
-  const pending = new Map(ids.map(id => [id, id]));
-  const seen = new Set();
+  /** @type {Map<string,Evidence>} */
+  const evidence = new Map();
+  const pending = new Set(ids);
+  const seen = new Set(ids);
   while (pending.size) {
-    const keys = [...new Set(pending.values())];
-    const rows = new Map();
+    const keys = [...pending];
+    pending.clear();
     for (let i = 0; i < keys.length; i += DELETE_CHUNK) {
       const chunk = keys.slice(i, i + DELETE_CHUNK);
       const jobs = await store.all(
-        `SELECT id,kind,base_ref,parent_id,review_root,
-        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation IN ('followUpOf','fixOf') LIMIT 1) AS continues,
+        `SELECT id,kind,base_ref,parent_id,review_root,created_by,metadata ->> 'mergeHead' AS merge_head,
+        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='followUpOf' LIMIT 1) AS follow_up,
+        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='fixOf' LIMIT 1) AS fix,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='rerunOf' LIMIT 1) AS rerun
         FROM jobs WHERE project_id=? AND id IN ${sqlList(chunk)}`,
         [project.id, ...chunk]
       );
       for (const row of jobs) {
-        rows.set(row.id, row);
-      }
-    }
-    const current = new Map(pending);
-    pending.clear();
-    for (const [id, key] of current) {
-      const row = rows.get(key);
-      const hop = JSON.stringify([id, key]);
-      if (!row || seen.has(hop)) {
-        continue;
-      }
-      seen.add(hop);
-      const { from, base } = await step(store, project, row);
-      if (from) {
-        pending.set(id, from);
-      }
-      if (base) {
-        bases.set(id, base);
+        const { from, base } = await step(store, project, row);
+        if (!from && !base) {
+          continue;
+        }
+        const sources = [
+          ...new Set(
+            [from, row.follow_up, row.fix, row.review_root].filter(Boolean)
+          ),
+        ];
+        evidence.set(row.id, { base, sources });
+        for (const source of sources.filter(id => !seen.has(id))) {
+          seen.add(source);
+          pending.add(source);
+        }
       }
     }
   }
-  return bases;
+  return agreedBases(evidence, ids);
 }
 
 /** @param {string|undefined} base - Resolved branch

@@ -485,6 +485,17 @@ describe('messaging', () => {
       'not-a-chat',
     ]);
     assert.match(badGroup, /group/);
+    await ok(['messaging', 'progress', 'attention']);
+    await ok([
+      'config',
+      'set',
+      'messaging.notifications.channels.telegram.dm.finished',
+      '45m',
+    ]);
+    const cadence = await setting(
+      'messaging.notifications.channels.telegram.dm.finished'
+    );
+    assert.equal(cadence, '45m');
     await ok(['messaging', 'progress', 'verbose', '--brief', 'off']);
     await ok(['messaging', 'approvals', '--timeout', '15m', '--in-dm', 'on']);
     await ok([

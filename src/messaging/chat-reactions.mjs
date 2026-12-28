@@ -129,7 +129,7 @@ export const handleReaction = async (deps, runtime, raw) => {
 
   if (refused !== null) {
     if (refused) {
-      await deps.hub.notifyNow({ ...target, kind: 'info', text: refused });
+      await deps.hub.notifyNow({ ...target, kind: 'reply', text: refused });
     }
 
     return;

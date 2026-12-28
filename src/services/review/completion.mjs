@@ -351,10 +351,27 @@ async function startWork(deps, row, result) {
  * branch can also disappear without invalidating the review.
  * @param {ServiceDeps} deps - Transaction
  * @param {Row} root - Series
- * @param {string} branch - Ref that moved or disappeared
- * @param {string|null} head - Its commit, or null once it is deleted
+ * @param {{branch:string,head:string|null}} observed - Ref and its current tip
+ * @param {{metadata:Record<string,unknown>,approvedSha?:string}} work - Current work
  * @returns {Promise<boolean>} Whether this observation is expected */
-async function expectedObservation({ store }, root, branch, head) {
+async function expectedObservation(
+  { store },
+  root,
+  { branch, head },
+  { metadata: current, approvedSha }
+) {
+  // A retry reads the starting branch before it can record leftBehindTip.
+  if (
+    root.review_status === 'approved' &&
+    current.pushed === false &&
+    current.commit === approvedSha &&
+    current.fixBranch === branch &&
+    head !== null &&
+    current.fixCommit === head
+  ) {
+    return true;
+  }
+
   const rounds = await store.all(
     "SELECT branch, metadata FROM jobs WHERE (id=? OR review_root=?) AND mode='rw'",
     [root.id, root.id]
@@ -397,7 +414,12 @@ export async function dismiss(deps, project, branch, head) {
     if (metadata.pushed !== true && !data.approvedSha) {
       continue;
     }
-    const expected = await expectedObservation(deps, row, branch, head);
+    const expected = await expectedObservation(
+      deps,
+      row,
+      { branch, head },
+      { metadata, approvedSha: data.approvedSha }
+    );
     if (!expected && (data.approvedSha ?? metadata.commit) !== head) {
       if (data.workId && metadata.commit) {
         await cancelReviews(deps, project, data.workId, metadata.commit);

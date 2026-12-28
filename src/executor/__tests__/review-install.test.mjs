@@ -355,6 +355,58 @@ it('gives checks the reviewed history and index after discarding setup Git setti
   );
 });
 
+/** @param {string} root - Repository
+ * @param {number} byte - Raw tag suffix
+ * @returns {Buffer} Loose tag path */
+const tagPath = (root, byte) =>
+  Buffer.concat([
+    Buffer.from(join(root, '.git', 'refs', 'tags', 'ver-')),
+    Buffer.from([byte]),
+  ]);
+
+for (const missing of [false, true]) {
+  it(
+    missing
+      ? 'reports a Git transfer error for a ref with no object'
+      : 'preserves distinct non-UTF-8 tags in review history',
+    async t => {
+      const source = await createSourceRepo();
+      t.after(() => rm(source, { recursive: true, force: true }));
+      const commit = git(source, ['rev-parse', 'HEAD']);
+      const tags = [0xfe, 0xff];
+      for (const byte of tags) {
+        const path = tagPath(source, byte);
+        await writeFile(path, `${missing ? 'a'.repeat(40) : commit}\n`);
+      }
+      await using temp = await mkdtempDisposable(join(tmpdir(), 'export-'));
+      const scratch = temp.path;
+      const cwd = join(scratch, 'export');
+      await mkdir(cwd);
+      const path = await fakeReviewPath(scratch);
+      await materialize(source, commit, scratch, path);
+      const transfer = settleExport(
+        /** @type {WrapperRun} */ (
+          /** @type {unknown} */ ({
+            files: { scratch },
+            env: { PATH: path },
+            spec: { cwd, review: { root: source, commit, instructions: [] } },
+          })
+        )
+      );
+      if (missing) {
+        await assert.rejects(transfer, /review export Git command failed/);
+        return;
+      }
+      await transfer;
+      for (const byte of tags) {
+        const ref = tagPath(join(scratch, 'index'), byte);
+        const value = await readFile(ref, 'utf8');
+        assert.equal(value.trim(), commit);
+      }
+    }
+  );
+}
+
 it('exports refs whose listing exceeds the command output limit', async t => {
   const source = await createSourceRepo();
   t.after(() => rm(source, { recursive: true, force: true }));

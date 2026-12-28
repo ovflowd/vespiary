@@ -6,6 +6,7 @@ import { createTestServices } from '#test/services.mjs';
 import { control } from '../control.mjs';
 import { discover } from '../enrollment.mjs';
 import { lanes } from '../merge.mjs';
+import { needsReviewDecision } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { enrollment } from './merge-helpers.mjs';
 
@@ -53,7 +54,14 @@ for (const fix of [false, true]) {
   });
 }
 
-for (const ref of ['origin/next', null, 'stack', 'commit', 'unknown']) {
+for (const ref of [
+  'origin/next',
+  'refs/remotes/origin/next',
+  null,
+  'stack',
+  'commit',
+  'unknown',
+]) {
   it(`routes automatic pickup by work base (${ref})`, async () => {
     await using t = await createTestServices();
     const { ctx, p, work, head, finish, input, actor } = await enrollment(
@@ -90,7 +98,7 @@ for (const ref of ['origin/next', null, 'stack', 'commit', 'unknown']) {
     const queues = await lanes(ctx);
     assert.deepEqual(
       queues.flatMap(l => l.entries.map(() => l.base)),
-      ref === 'unknown' ? [] : [ref ? 'next' : 'main']
+      ref === 'unknown' || ref === 'origin/next' ? [] : [ref ? 'next' : 'main']
     );
   });
 }
@@ -188,3 +196,66 @@ it('resolves a legacy stack on a named work branch through a commit', async () =
   assert.equal(bases.get(stacked.id), 'integration');
   assert.equal(bases.get(top.id), 'integration');
 });
+
+for (const [kind, ref, expected] of /** @type {const} */ ([
+  ['follow-up', 'main', undefined],
+  ['fix', 'main', undefined],
+  ['fix', 'next', 'next'],
+  ['follow-up', 'next', 'next'],
+  ['missing', null, undefined],
+  ['literal', 'origin/main', 'origin/main'],
+  ['fix', 'refs/tags/v1', undefined],
+  ['fix', 'd'.repeat(40), undefined],
+])) {
+  it(`requires consistent branch evidence for enrollment and standing approval (${kind}, ${ref})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, finish, input, actor } = await enrollment(t, false);
+    const { queue, projects } = t.services;
+    await projects.update(p.id, {
+      providerOverrides: {
+        land: { enabled: true, baseBranches: ['main', 'next', 'origin/main'] },
+        review: { enabled: false },
+      },
+    });
+    await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [work.id]);
+    const relation =
+      kind === 'follow-up'
+        ? { followUpOf: work.id }
+        : { baseRef: ref, parentId: kind === 'fix' ? work.id : undefined };
+    const child = await queue.enqueue({ ...input, ...relation }, actor);
+    await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [ref, child.id]);
+    const commit = 'c'.repeat(40);
+    await finish('done', {
+      commit,
+      pushed: true,
+      mergeBranch: `vespiary/${child.id}`,
+    });
+    await queue.enqueue(
+      { ...input, parentId: child.id, kind: 'review' },
+      { by: 'person:reviewer' }
+    );
+    const review = await finish('APPROVED', { baseCommit: commit });
+    await discover(ctx);
+    const queues = await lanes(ctx);
+    assert.deepEqual(
+      queues.flatMap(l => l.entries.map(() => l.base)),
+      expected ? [expected] : []
+    );
+    const project = await projects.get(p.id);
+    for (const { base } of queues) {
+      const lane = await readLane(ctx, project, base);
+      const entry = {
+        id: child.id,
+        head: commit,
+        review: review.id,
+        reviewedAt: t.clock.now(),
+        priority: 0,
+        depends: [],
+        state: /** @type {const} */ ('needs decision'),
+        candidate: commit,
+      };
+      const needs = await needsReviewDecision(ctx, lane, entry);
+      assert.equal(needs, lane.base !== expected, lane.base);
+    }
+  });
+}

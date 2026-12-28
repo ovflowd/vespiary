@@ -119,6 +119,36 @@ const landingFacts = async (ctx, lane, entry, key) => {
   return { key, base: lane.base, commits, change: comparison(page, commits) };
 };
 
+/** The displayed warning can be redacted. Compare its version and branch
+ * identities independently of the text stored for a person.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<{warning?:string,marker?:{version:number,branches:string}}>} Warning and identity */
+async function landingWarning(ctx, lane, entry) {
+  const project = await ctx.services.projects.get(lane.project);
+  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
+  const source = bases.get(entry.id);
+  const warning = branchWarning(source, lane.base);
+  const marker = warning
+    ? { version: 1, branches: digest(JSON.stringify([source, lane.base])) }
+    : undefined;
+  return { warning, marker };
+}
+
+/** @param {Approval} approval - Stored request
+ * @param {Awaited<ReturnType<typeof landingWarning>>} current - Current warning
+ * @returns {boolean} Whether the pending request needs replacement */
+function outdated(approval, { marker }) {
+  const previous = decisionDetail(approval).landing;
+  return (
+    approval.state === 'pending' &&
+    (previous?.change === undefined ||
+      previous.branchWarning?.version !== marker?.version ||
+      previous.branchWarning?.branches !== marker?.branches)
+  );
+}
+
 /** The stored decision, or a new one if nobody answered it in time. One that
  * waits since before decisions named the page of the change is asked again.
  * @param {ModuleContext} ctx - Daemon
@@ -129,17 +159,12 @@ const landingFacts = async (ctx, lane, entry, key) => {
  * The decision for the currently tested head and base.
  */
 const approvalFor = async (ctx, lane, entry, key) => {
-  const project = await ctx.services.projects.get(lane.project);
-  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
-  const warning = branchWarning(bases.get(entry.id), lane.base);
+  const current = await landingWarning(ctx, lane, entry);
+  const { warning, marker } = current;
   if (entry.decisionRef) {
     const { approvals } = ctx.services;
     const stored = await approvals.get(entry.decisionRef);
-    const outdated =
-      stored.state === 'pending' &&
-      (decisionDetail(stored).landing?.change === undefined ||
-        (warning && !decisionDetail(stored).context.startsWith(warning)));
-    if (outdated) {
+    if (outdated(stored, current)) {
       await approvals.cancel(stored.id, MERGE_QUEUE_ACTOR);
     } else if (stored.state !== 'expired') {
       return stored;
@@ -176,7 +201,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
     {
       by: entry.requester ?? 'merge-queue',
       key: `land:${key}`,
-      landing: { ...landing, quoted: false },
+      landing: { ...landing, quoted: false, branchWarning: marker },
     }
   );
 };
@@ -310,10 +335,10 @@ export async function waitingForPerson(ctx, lane, leader) {
       return false;
     }
     const answer = await ctx.services.approvals.get(entry.decisionRef);
+    const current = await landingWarning(ctx, lane, entry);
     if (
       answer.state === 'expired' ||
-      (answer.state === 'pending' &&
-        decisionDetail(answer).landing?.change === undefined) ||
+      outdated(answer, current) ||
       authorizedBy(answer, binding(lane, entry))
     ) {
       return false;

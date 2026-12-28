@@ -5,9 +5,12 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
-  branch. Work for an unknown or unserved branch stays reviewed without a landing alert.
+  branch. Missing or conflicting base records leave the branch unknown. Automatic clean-up
+  leaves those follow-ups open and continues with work on known branches. Work for an
+  unknown or unserved branch stays reviewed without a landing alert.
   Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
-  and need individual landing approval when their branch differs or is unknown. Update the
+  and need individual landing approval when their branch differs or is unknown. A pending
+  request with an older branch warning is replaced once. Update the
   primary first, then the remaining nodes before they can take over the queue.
 
 - The merge queue tries harder to land conflicting work. A rebase with several conflicting
@@ -83,6 +86,27 @@ All notable changes to Vespiary are listed here.
 - Review loop rounds scroll inside the job card and show up to four findings per round,
   with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 - The dashboard shows reasoning effort on a separate line in the model tooltip.
+- With `keep`, the merge queue can land a fix with its approved history after an earlier
+  entry was removed. The fix follows replacements of that entry’s prerequisites and takes its place
+  for waiting jobs. Earlier refusals and approvals still count when jobs enter the queue out of
+  creation order. Fresh autopilot reviews cover the whole change even for fixes queued before
+  the upgrade. Update the primary first.
+  Request a fresh review for a fix reviewed only against the previous round.
+- **Settings → Messaging → Notifications** controls chat delivery by category, channel and
+  destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
+  follow the instance time zone. New configurations send only notices needing attention.
+  Existing presets keep their previous coverage. Run `vespiary messaging progress attention`
+  to switch. Update the primary and all potential leaders before saving new schedules so an
+  older leader cannot send delayed notices early. Long digests split across messages and resume
+  where they stopped even after a switch to immediate delivery. Delayed DMs can use another
+  eligible channel. Daily items stay due across quiet hours.
+  Progress digests keep their own hourly limit, including after delivery resumes.
+  Held approvals recheck owner and decision permissions before delivery.
+  A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
+- Chat messages share one layout: a header per category, the same state words, a `To do:` line
+  when you have to act and times in the instance time zone. The orchestrator's notes and mentions
+  have their own `messages` category, and they and personal inbox subscriptions follow your
+  notification rules, intervals and quiet hours.
 
 ## 0.1.1 (2026-12-27)
 

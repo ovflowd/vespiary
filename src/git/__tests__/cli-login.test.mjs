@@ -346,6 +346,45 @@ describe('git sign-in with gh or glab', () => {
     }
   });
 
+  for (const field of ['expires_in', 'expires_in_seconds']) {
+    it(`expires the shared glab token immediately when ${field} is zero`, async t => {
+      await using db = await createTestServices();
+      const { services } = db;
+      const home = await makeHome({ token: 'glpat-oauth-token' });
+      const devices = flows(services, home);
+      t.after(async () => {
+        devices.stop();
+        await rm(home, { recursive: true, force: true });
+      });
+      const start = await devices.start('admin', {
+        label: 'lab',
+        host: 'gitlab.com',
+        hostType: 'gitlab',
+        method: 'cli',
+      });
+      const done = await settle(devices, start.id);
+      assert.equal(done.state, 'done', done.detail);
+      const account = await services.git.getAccount('lab');
+      const host = {
+        home,
+        nodeId: 'alpha',
+        now: () => NOW,
+        glab: FAKE_CLI,
+        fetch: async () => Response.json({ resource_owner_id: 1, [field]: 0 }),
+      };
+      await assert.rejects(
+        httpsToken({ services, host }, account),
+        needsCredential
+      );
+      const current = await services.git.getAccount('lab');
+      assert.equal(current.expiresAt, NOW);
+      await assert.rejects(
+        httpsToken({ services, host: { ...host, nodeId: 'beta' } }, current),
+        needsCredential
+      );
+    });
+  }
+
   it('shares a timed refresh until expiry and fences the old owner after a move', async () => {
     await using t = await createTestServices();
     const { services } = t;

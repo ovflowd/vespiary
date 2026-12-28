@@ -250,6 +250,11 @@ export const submitChatReply = async (
   { runtime, message, body, options }
 ) => {
   const { platform } = runtime;
+  /**
+   * @param {string} text - A line of Vespiary's own
+   * @returns {string} It, as every reply looks
+   */
+  const formatted = text => deps.hub.format(runtime, { kind: 'reply', text });
   if (!platform) {
     throw unavailable('Messaging delivery is interrupted');
   }
@@ -259,7 +264,9 @@ export const submitChatReply = async (
   const privateReply = options.private || scoped;
   if (!direct && (!privateReply || !runtime.config.dm || !person)) {
     await platform.sendGroup({
-      text: privateReply ? 'Open a private chat for this answer.' : body,
+      text: privateReply
+        ? formatted('Open a private chat for this answer.')
+        : body,
       replyTo: message.messageId,
     });
     return;
@@ -269,7 +276,7 @@ export const submitChatReply = async (
   }
   if (!direct && !options.private) {
     await platform.sendGroup({
-      text: 'This answer is private.',
+      text: formatted('This answer is private.'),
       replyTo: message.messageId,
     });
   }
@@ -351,8 +358,7 @@ export const dmOn = async (deps, runtime, person, { dispatch, ...message }) => {
     return 'skip';
   }
 
-  const plain = message.kind === 'info' && !message.title;
-  const text = deps.hub.format(runtime, { ...message, header: !plain });
+  const text = deps.hub.format(runtime, message);
   let sent;
 
   try {

@@ -47,7 +47,7 @@ const utc = (hour, minute = 0) => Date.UTC(2026, 11, 12, hour, minute);
 
 describe('progress reporter', () => {
   it('batches job events at the normal level and leaves out the chatty ones', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     await emit(h, 'job.queued', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAA1',
       title: 'Queued thing',
@@ -83,17 +83,17 @@ describe('progress reporter', () => {
     const [batch] = privateNotices(h);
     assert.ok(batch);
     assert.match(batch.text, /^⏳|Progress/);
-    assert.match(batch.text, /Done `AAAAB2` Fix the login\n/);
+    assert.match(batch.text, /✅ Done: job `AAAAB2` Fix the login\n/);
     assert.match(
       batch.text,
-      /⚠️ Done `AAAAD4` Signed change, branch not pushed: certificate not trusted\. Work saved on node n1\n/
+      /✅ Done, branch not pushed: job `AAAAD4` Signed change: certificate not trusted\. Work saved on node n1\n/
     );
     assert.match(
       batch.text,
-      /⚠️ Done `AAAAF6` Older node, branch not pushed\n/
+      /✅ Done, branch not pushed: job `AAAAF6` Older node\n/
     );
     assert.match(batch.text, /Local change .*keeps branches local/);
-    assert.match(batch.text, /Failed `AAAAC3` Broken: exit 1/);
+    assert.match(batch.text, /❌ Failed: job `AAAAC3` Broken: exit 1/);
     assert.doesNotMatch(batch.text, /Queued thing|dummy123/);
     assert.equal(privateNotices(h).length, 1);
   });
@@ -143,7 +143,7 @@ describe('progress reporter', () => {
     assert.match(privateNotices(h)[0]?.text ?? '', /Bearer \[redacted\]/);
     assert.match(
       privateNotices(h)[0]?.text ?? '',
-      /Queued `AAAAA1` Queued thing/
+      /Queued: job `AAAAA1` Queued thing/
     );
 
     await h.services.settings.update('messaging', {
@@ -162,7 +162,10 @@ describe('progress reporter', () => {
     await h.hub.progress.idle();
     await h.hub.progress.flush();
     const last = privateNotices(h).at(-1)?.text ?? '';
-    assert.match(last, /needs a human: `AAAAC3` stuck/);
+    assert.match(
+      last,
+      /Parked after its last attempt: job `AAAAC3` stuck\nTo do: retry or cancel it\./
+    );
     assert.doesNotMatch(last, /quietly done/);
   });
 
@@ -216,11 +219,13 @@ describe('progress reporter', () => {
     assert.match(text, /Orchestrator second failed/);
     assert.match(text, /Orchestrator second stale/);
     assert.match(text, /Orchestrator second restarted/);
-    assert.match(text, /request `AAAAH9` handed from second to main/);
+    assert.match(text, /Handed over: request `AAAAH9` from second to main/);
   });
 
   it('notes updates lost to the rate limit', async () => {
-    h = await createHarness({ messaging: { rateLimit: { perHour: 1 } } });
+    h = await createHarness({
+      messaging: { progress: { level: 'normal' }, rateLimit: { perHour: 1 } },
+    });
     await emit(h, 'job.succeeded', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB2',
       title: 'one',
@@ -258,7 +263,7 @@ describe('progress reporter', () => {
     await h.settle();
     const alerts = privateNotices(h);
     assert.equal(alerts.length, 1);
-    assert.match(alerts[0]?.text ?? '', /Alert: disk/);
+    assert.match(alerts[0]?.text ?? '', /^⛔ \*Error\*\nDisk 95% full/);
     assert.doesNotMatch(alerts[0]?.text ?? '', /dummy123/);
     assert.equal(alerts[0]?.to, PHONES.alice);
     assert.ok(
@@ -270,7 +275,9 @@ describe('progress reporter', () => {
 
   for (const estimated of [true, false]) {
     it(`refreshes ${estimated ? 'estimated' : 'reported'} usage resets without repeating chat warnings`, async () => {
-      const harness = await createHarness();
+      const harness = await createHarness({
+        messaging: { progress: { level: 'normal' } },
+      });
       h = harness;
       /**
        * @param {number} usedPercent - Observed account usage
@@ -370,7 +377,7 @@ describe('progress reporter', () => {
   });
 
   it('reminds about requests waiting for a human, at most every 15 minutes', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     const chat = await h.services.requests.post({
       text: 'help me',
       source: 'chat',
@@ -401,7 +408,7 @@ describe('progress reporter', () => {
   });
 
   it('never reminds an owner of a message they sent themselves', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     const { requests } = h.services;
     const people = await h.services.people.list();
     const alice = people.find(person => person.name === 'Alice');
@@ -512,7 +519,7 @@ describe('daily brief', () => {
     });
     assert.match(
       text,
-      /\*\*Disk\*\* box 82% \(⚠️ janitor in pressure mode\), spare 40%/
+      /\*\*Disk\*\* box 82% \(janitor in pressure mode\), spare 40%/
     );
     assert.match(text, /\*\*Orchestrator\*\* working/);
     assert.match(text, /0 running, 1 queued, 0 parked/);
@@ -562,7 +569,10 @@ describe('daily brief', () => {
       now: h.clock.now(),
       timezone: 'UTC',
     });
-    assert.match(text, /⚠️ \*\*The orchestrator is waiting on a sign-in\*\*/);
+    assert.match(
+      text,
+      /\*\*The orchestrator is waiting on a sign-in\.\*\*\nTo do: check it with `vespiary orchestrator status`\./
+    );
   });
 
   it('is sent once per day by the scheduler', async () => {
@@ -581,7 +591,7 @@ describe('daily brief', () => {
 });
 
 it('preserves operational instructions in broadcasts', async () => {
-  h = await createHarness();
+  h = await createHarness({ messaging: { progress: { level: 'normal' } } });
   for (const instruction of [
     'prompt options',
     'needs_setup attach',
