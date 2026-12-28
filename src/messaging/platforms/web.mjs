@@ -151,6 +151,7 @@ export class WebPlatform extends PlatformBase {
     const stored = await dispatch(() =>
       this.#chat.append({
         personId: message.to,
+        sourceMessageId: message.sourceMessageId,
         direction: 'out',
         kind: webKind(message.kind),
         text:

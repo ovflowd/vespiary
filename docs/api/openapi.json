@@ -17740,6 +17740,115 @@
         ]
       }
     },
+    "/api/v1/messaging/web/conversations": {
+      "post": {
+        "operationId": "changeWebChatConversation",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Create, rename, clear or delete your dashboard conversation",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nReturns the conversation id to open. Clearing keeps the title. Neither clearing nor deleting cancels requests. Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "create"
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "rename"
+                      },
+                      "conversationId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "conversationId",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "clear",
+                          "delete"
+                        ]
+                      },
+                      "conversationId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "conversationId"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "ask"
+      }
+    },
     "/api/v1/messaging/web/messages": {
       "get": {
         "operationId": "listWebChatMessages",
@@ -17747,8 +17856,18 @@
           "Chat"
         ],
         "summary": "Read your dashboard chat",
-        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nOnly conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. A message has `receivedAt` once the orchestrator got it. `waiting` is the answer still owed, or null: its `requestId`, when it was sent as `since`, whether it was `delivered` to the orchestrator, and after a minute the `cause` of the delay (`stopped`, `login`, `setup`, `failed`, `prompt`, `limit`, `stale`, `busy` or `owner`). Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
+        "description": "A dashboard session only, whose person may `ask` or `request`; tokens and the socket are refused.\n\nReturns your conversations and unread counts with the selected conversation (the original by default). Only conversation messages and request-linked progress appear here. Alerts and reminders are in the notification center. Returns the newest messages, those before `before`, or those after `after`, oldest first, with the last one read and how many answers came since. A message has `receivedAt` once the orchestrator got it. `waiting` is the answer still owed, or null: its `requestId`, when it was sent as `since`, whether it was `delivered` to the orchestrator, and after a minute the `cause` of the delay (`stopped`, `login`, `setup`, `failed`, `prompt`, `limit`, `stale`, `busy` or `owner`). Runs on the cluster leader, which holds the chat and its files; another node answers 503, and so does the leader while the chat is off (`details.reason` is `off`).",
         "parameters": [
+          {
+            "name": "conversationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
           {
             "name": "before",
             "in": "query",
@@ -17817,6 +17936,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "conversationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
                   "text": {
                     "default": "",
                     "type": "string",
@@ -17877,6 +18001,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "conversationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
                   "messageId": {
                     "type": "integer",
                     "minimum": 0,

@@ -71,6 +71,7 @@ const BROWSER_ONLY = new Set([
   'GET /messaging/web/messages',
   'POST /messaging/web/messages',
   'POST /messaging/web/read',
+  'POST /messaging/web/conversations',
   'PUT /messaging/web/uploads',
   'DELETE /messaging/web/uploads/x',
 ]);

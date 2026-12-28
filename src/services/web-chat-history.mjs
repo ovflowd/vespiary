@@ -80,7 +80,7 @@ const legacyJobReply = driver => `(required_permission IS NULL
     OR text = 'Nothing queued to clear.'))`;
 
 /** @typedef {'all'|'conversation'|'notifications'} View */
-const conversation = `(kind = 'text' AND (direction = 'in'
+export const conversation = `(kind = 'text' AND (direction = 'in'
   OR COALESCE(request_id, '') <> ''
   OR (notification_kind IS NULL AND text NOT LIKE 'ℹ️ **%**%'))
   OR (kind = 'progress' AND COALESCE(request_id, '') <> ''))`;
@@ -290,7 +290,7 @@ const digestLines = async (deps, person, lines) => {
 const visibility = async (deps, personId, view = 'all') => {
   const person = await deps.people.get(personId, { idOnly: true });
   const { projects, actions, owner, roles } = historyGrants(person);
-  const conditions = ['person_id = ?'];
+  const conditions = ['person_id = ?', 'cleared = 0'];
   const params = [personId];
   if (
     !listensTo(person, { chatKind: 'dm', channelId: 'web' }) ||
@@ -349,13 +349,20 @@ const visibility = async (deps, personId, view = 'all') => {
  *
  * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
- * @param {{ after?: number, before?:number, limit?: number, view?:View }} [page] - Where to start, and
+ * @param {{ after?: number, before?:number, limit?: number, conversationId?:string, view?:View }} [page] - Where to start, and
  * how many
  * @returns {Promise<WebChatMessage[]>} The messages
  */
 export const list = async (deps, personId, page = {}) => {
   const { store } = deps;
-  const { sql, params, lines } = await visibility(deps, personId, page.view);
+  const visible = await visibility(deps, personId, page.view);
+  const { params, lines } = visible;
+  const sql = page.conversationId
+    ? `${visible.sql} AND conversation_id = ?`
+    : visible.sql;
+  if (page.conversationId) {
+    params.push(page.conversationId);
+  }
   const limit = Math.min(page.limit ?? PAGE_LIMIT, PAGE_LIMIT);
 
   if (page.after !== undefined) {
@@ -385,24 +392,42 @@ export const list = async (deps, personId, page = {}) => {
  * @param {ChatDeps} deps - The store
  * @param {string} personId - Whose thread
  * @param {View} [view] - Section of the transcript
- * @returns {Promise<{ readId: number, unread: number }>} The last message
+ * @param {string} [conversationId] - Selected conversation
+ * @returns {Promise<{ readId: number, unread: number, counts?: Record<string,number> }>} The last message
  * read, and the answers since
  */
-export const readState = async (deps, personId, view = 'all') => {
+export const readState = async (
+  deps,
+  personId,
+  view = 'all',
+  conversationId
+) => {
   const { store } = deps;
   const { sql, params } = await visibility(deps, personId, view);
   const read = await store.get(
-    'SELECT read_id FROM web_chat_reads WHERE person_id = ?',
-    [personId]
+    !conversationId || conversationId === 'main'
+      ? 'SELECT read_id FROM web_chat_reads WHERE person_id = ?'
+      : 'SELECT read_id FROM web_chat_conversations WHERE person_id=? AND id=?',
+    !conversationId || conversationId === 'main'
+      ? [personId]
+      : [personId, conversationId]
   );
   const readId = read ? Number(read.read_id) : 0;
-  const count = await store.get(
-    `SELECT COUNT(*) AS n FROM web_chat_messages
-     WHERE ${sql} AND direction = 'out' AND id > ?`,
-    [...params, readId]
+  const rows = await store.all(
+    `SELECT conversation_id, COUNT(*) AS n FROM web_chat_messages
+     WHERE ${sql} AND direction = 'out' AND id > COALESCE(
+       CASE WHEN conversation_id='main' THEN
+         (SELECT read_id FROM web_chat_reads WHERE person_id=?)
+       ELSE (SELECT c.read_id FROM web_chat_conversations c WHERE c.person_id=? AND c.id=web_chat_messages.conversation_id) END,0)
+     GROUP BY conversation_id`,
+    [...params, personId, personId]
   );
-
-  return { readId, unread: Number(count?.n ?? 0) };
+  const counts = Object.fromEntries(
+    rows.map(row => [String(row.conversation_id), Number(row.n)])
+  );
+  return conversationId
+    ? { readId, unread: counts[conversationId] ?? 0, counts }
+    : { readId, unread: counts.main ?? 0 };
 };
 
 /**
@@ -432,4 +457,26 @@ export const notices = async (deps, personId) => {
     read: Boolean(row.notification_read),
     at: Number(row.created_at),
   }));
+};
+
+/**
+ * A follow-up may quote only a visible, unscoped answer from this chat.
+ * @param {ChatDeps} deps - Services
+ * @param {string} personId - Sender
+ * @param {string} messageId - Inbound message
+ * @returns {Promise<{at:number,text:string}|null>} Previous answer
+ */
+export const chatContext = async (deps, personId, messageId) => {
+  const { sql, params } = await visibility(deps, personId, 'conversation');
+  const row = await deps.store.get(
+    `SELECT created_at,text,project_id FROM web_chat_messages
+ WHERE ${sql} AND direction='out' AND kind='text' AND request_id IS NOT NULL AND id<?
+ AND conversation_id=(SELECT conversation_id FROM web_chat_messages
+ WHERE person_id=? AND id=? AND direction='in' AND cleared=0)
+ ORDER BY id DESC LIMIT 1`,
+    [...params, messageId, personId, messageId]
+  );
+  return row && row.project_id === null
+    ? { at: Number(row.created_at), text: String(row.text) }
+    : null;
 };

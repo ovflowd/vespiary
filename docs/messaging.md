@@ -339,13 +339,13 @@ default) sets how long it keeps messages and files. Its channel id is `web`: a c
 saved with that id before keeps running, and the dashboard chat stays off until that channel is
 renamed.
 
-Each person signed in to the dashboard has one thread with the orchestrator, opened with the chat
-button or Ctrl+Shift+. (⌘⇧. on a Mac). It works like a direct message: the same checks, commands
+Open your private conversations with the chat button or Ctrl+Shift+. (⌘⇧. on a Mac). It works like a direct message: the same checks, commands
 and requests as above. You need a dashboard session and `ask` or `request`. If your permissions
 restrict chats or channels, they must allow direct messages on `web`. A message becomes a
 request, and the answer comes back to the thread, with a link to the request. Dashboard chat refuses typed
-approval decisions. The thread has no separate conversations: the orchestrator gets
-the last answer it sent as context, as in any direct message.
+approval decisions. Only the signed-in person can list or read their conversations. A follow-up can
+include the last recent, unscoped answer from that conversation. All conversations use the same
+orchestrator. See [Chat](dashboard.md#chat) for switching and clearing conversations.
 
 **Received** appears once the orchestrator itself has your message. If no answer comes within a
 minute, the thread says the reply is delayed and why: the orchestrator is stopped, blocked, paused by

@@ -1,5 +1,6 @@
 import { validate } from '#api/validation.mjs';
 import { forbidden, invalid, VespiaryError } from '#core/errors.mjs';
+import { selectedChat } from '#services/web-chat-conversations.mjs';
 
 import { chatWait } from '../chat-wait.mjs';
 import { commandsFor } from '../commands.mjs';
@@ -7,7 +8,12 @@ import { WEB_CHANNEL_ID, WEB_MESSAGES_PER_HOUR } from '../constants.mjs';
 import { notifyMentions } from '../mentions.mjs';
 import { isTrusted } from '../model.mjs';
 import { inboundOf } from '../web-chat.mjs';
-import { webMessageBody, webMessagesQuery, webReadBody } from './schemas.mjs';
+import {
+  webConversationBody,
+  webMessageBody,
+  webMessagesQuery,
+  webReadBody,
+} from './schemas.mjs';
 import { FILES_REFUSED } from './upload-admission.mjs';
 import { chatPerson, requireChatSession, webPlatform } from './web-session.mjs';
 import { deleteUpload, getUpload } from './web-uploads.mjs';
@@ -31,15 +37,22 @@ const listMessages = async (ctx, request) => {
 
   webPlatform(ctx);
 
+  const conversations = await ctx.services.webChat.conversations(person.id);
+  const conversationId = selectedChat(conversations, query.conversationId);
   const messages = await ctx.services.webChat.list(person.id, {
     ...query,
+    conversationId,
     view: 'conversation',
   });
-  const read = await ctx.services.webChat.readState(person.id, 'conversation');
+  const read = await ctx.services.webChat.readState(
+    person.id,
+    'conversation',
+    conversationId
+  );
 
-  const waiting = await chatWait(ctx, person);
+  const waiting = await chatWait(ctx, person, conversationId);
 
-  return { messages, ...read, waiting };
+  return { messages, ...read, waiting, conversations, conversationId };
 };
 
 /**
@@ -95,6 +108,7 @@ const postMessage = async (ctx, request, reply) => {
   const { message, uploads } = await ctx.services.webChat.post({
     personId: person.id,
     text,
+    conversationId: body.conversationId,
     uploadIds: [...new Set(body.uploads)],
   });
 
@@ -122,15 +136,23 @@ const postMessage = async (ctx, request, reply) => {
  * @returns {Promise<object>} The read state afterwards
  */
 const markRead = async (ctx, request) => {
-  const { messageId } = validate(webReadBody, request.body, 'body');
+  const { messageId, conversationId } = validate(
+    webReadBody,
+    request.body,
+    'body'
+  );
   const person = await chatPerson(ctx, request);
 
   const platform = webPlatform(ctx);
 
-  await ctx.services.webChat.markRead(person.id, messageId);
+  const selected = await ctx.services.webChat.markRead(
+    person.id,
+    messageId,
+    conversationId
+  );
   platform.announce(person.id);
 
-  return ctx.services.webChat.readState(person.id, 'conversation');
+  return ctx.services.webChat.readState(person.id, 'conversation', selected);
 };
 
 /**
@@ -154,6 +176,27 @@ const listCommands = async (ctx, request) => {
  * @type {RouteSpec<MessagingRouteContext>[]}
  */
 export const WEB_CHAT_ROUTES = [
+  {
+    method: 'POST',
+    url: '/messaging/web/conversations',
+    preHandler: requireChatSession,
+    /** Edit only the signed-in person’s conversations.
+     * @param {MessagingRouteContext} ctx - Services
+     * @param {FastifyRequest} request - Edit
+     * @returns {Promise<{id:string}>} Chat to show
+     */
+    handler: async (ctx, request) => {
+      const person = await chatPerson(ctx, request);
+      const platform = webPlatform(ctx);
+      const body = validate(webConversationBody, request.body, 'body');
+      const result = await ctx.services.webChat.changeConversation(
+        person.id,
+        body
+      );
+      platform.announce(person.id);
+      return result;
+    },
+  },
   {
     method: 'GET',
     url: '/messaging/web/messages',

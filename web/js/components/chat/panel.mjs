@@ -18,6 +18,9 @@ import {
   WIDTH_KEY,
 } from '../../lib/chat/preferences.mjs';
 import {
+  conversationId,
+  conversationVersion,
+  unreadCounts,
   chatCanAttach,
   chatCommands,
   chatDraft,
@@ -43,6 +46,7 @@ import { SkeletonRow } from '../skeleton.mjs';
 import { Empty } from '../ui/empty.mjs';
 import { ErrorNotice } from '../ui/error-notice.mjs';
 import { Composer } from './composer.mjs';
+import { ConversationControls } from './conversations.mjs';
 import {
   useNarrow,
   useDockTransition,
@@ -235,37 +239,49 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
  * @returns {ReturnType<typeof usePrepend> | null} Top sentinel state
  */
 const useHistory = (list, { history, messages }) => {
+  const version = conversationVersion.value;
   const [resume, setResume] = useState(/** @type {string|null} */ (''));
   const next =
     history && resume !== null && messages.length
       ? resume || String(messages[0]?.id)
       : null;
-  const paging = usePrepend(list, 'chat', next, async (id, signal, pages) => {
-    const page = await readMore(
-      id,
-      signal,
-      async position => {
-        const params = new URLSearchParams({ limit: '50' });
-        if (position) {
-          params.set('before', position);
-        }
-        const result = await api.get(`/messaging/web/messages?${params}`, {
-          signal,
-        });
-        const items = /** @type {typeof messages} */ (result.messages);
-        const before = items.length === 50 ? String(items[0]?.id) : null;
-        return { items, next: before };
-      },
-      { seen: new Set(messages.map(message => message.id)), budget: pages }
-    );
-    return {
-      count: page.items.length,
-      /** Preserves any newer copy already received. */ insert: () => {
-        setResume(page.next && page.items.length ? '' : page.next);
-        chatMessages.value = mergeMessages(page.items, chatMessages.value);
-      },
-    };
-  });
+  const paging = usePrepend(
+    list,
+    `chat${version}`,
+    next,
+    async (id, signal, pages) => {
+      const page = await readMore(
+        id,
+        signal,
+        async position => {
+          const params = new URLSearchParams({ limit: '50' });
+          if (conversationId.peek()) {
+            params.set('conversationId', conversationId.peek());
+          }
+          if (position) {
+            params.set('before', position);
+          }
+          const result = await api.get(`/messaging/web/messages?${params}`, {
+            signal,
+          });
+          const items = /** @type {typeof messages} */ (result.messages);
+          const before = items.length === 50 ? String(items[0]?.id) : null;
+          return { items, next: before };
+        },
+        { seen: new Set(messages.map(message => message.id)), budget: pages }
+      );
+      return {
+        count: page.items.length,
+        /** Preserves any newer copy already received. */ insert: () => {
+          if (version !== conversationVersion.peek()) {
+            return;
+          }
+          setResume(page.next && page.items.length ? '' : page.next);
+          chatMessages.value = mergeMessages(page.items, chatMessages.value);
+        },
+      };
+    }
+  );
   return history && messages.length ? paging : null;
 };
 
@@ -284,7 +300,7 @@ export const ChatPanel = props => {
   const drop = useDropZone(adder);
 
   const paging = useHistory(list, { ...props, messages });
-  const waiting = props.waiting ?? null;
+  const { waiting = null } = props;
   useStickToBottom(
     list,
     messages.length + (waiting ? 0.25 : 0) + (waiting?.cause ? 0.25 : 0)
@@ -296,6 +312,7 @@ export const ChatPanel = props => {
     ...${drop.on}
   >
     ${props.dialog ? null : html`<${ChatHeader} onClose=${props.onClose} />`}
+    <${ConversationControls} visible=${props.history} />
     <${ChatState}
       loading=${props.loading ?? false}
       error=${props.error ?? null}
@@ -407,6 +424,7 @@ export const ChatDock = () => {
 
   const panel = html`<${ChatPanel}
     history
+    key=${conversationVersion.value}
     messages=${chatMessages.value}
     waiting=${chatWaiting.value}
     loading=${chatLoading.value}
@@ -444,7 +462,10 @@ export const ChatDock = () => {
  * @returns {Markup} The button
  */
 export const ChatButton = ({ class: extra }) => {
-  const unread = chatUnread.value;
+  const unread = Object.entries(unreadCounts.value).reduce(
+    (sum, [id, n]) => (id === conversationId.value ? sum : sum + n),
+    chatUnread.value
+  );
   const open = chatOpen.value;
   const count = unread > UNREAD_CAP ? `${UNREAD_CAP}+` : String(unread);
   const label = unread > 0 ? `Chat, ${count} unread` : 'Chat';

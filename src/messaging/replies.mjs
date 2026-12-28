@@ -87,6 +87,9 @@ const sendDirect = async (deps, target, reply) => {
     requestId: reply.requestId,
   });
 
+  if (runtime.id === WEB_CHANNEL_ID) {
+    return sent;
+  }
   await services.kv.set(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`, {
     at: clock.now(),
     kind: 'info',

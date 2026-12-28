@@ -1,6 +1,11 @@
 import { api, ApiError } from '../api.mjs';
 import { sentence } from '../format.mjs';
 import {
+  conversations,
+  conversationId,
+  conversationVersion,
+  unreadCounts,
+  clearChatDraft,
   chatError,
   chatGeneration,
   chatLoading,
@@ -169,13 +174,21 @@ export const readWhenReady = async read => {
  * One page of the thread.
  *
  * @param {number | undefined} after - Only what came after this message
- * @returns {Promise<{ messages: ChatMessage[], readId: number, unread: number, waiting?: ChatWait | null }>}
+ * @returns {Promise<{ messages: ChatMessage[], conversations?:{id:string,title:string}[],conversationId?:string,counts?:Record<string,number>,readId: number, unread: number, waiting?: ChatWait | null }>}
  * The page
  */
-const readPage = after =>
-  after === undefined
-    ? api.get('/messaging/web/messages')
-    : api.get(`/messaging/web/messages?after=${after}`);
+const readPage = after => {
+  const params = new URLSearchParams();
+  if (after !== undefined) {
+    params.set('after', String(after));
+  }
+  if (conversationId.peek()) {
+    params.set('conversationId', conversationId.peek());
+  }
+  return params.size
+    ? api.get(`/messaging/web/messages?${params}`)
+    : api.get('/messaging/web/messages');
+};
 
 /** Numbers the reads, so an answer that arrives late is not taken as current. */
 let reads = 0;
@@ -190,9 +203,17 @@ let newestRead = 0;
  */
 export const loadChat = async after => {
   const generation = chatGeneration;
+  const version = conversationVersion.peek();
   const first = chatMessages.value.length === 0 && after === undefined;
   reads += 1;
   const turn = reads;
+  /** A different person, conversation or newer page supersedes this one.
+   * @returns {boolean} Whether to discard the result
+   */
+  const stale = () =>
+    generation !== chatGeneration ||
+    version !== conversationVersion.peek() ||
+    turn < newestRead;
 
   if (first) {
     chatLoading.value = true;
@@ -201,27 +222,39 @@ export const loadChat = async after => {
   try {
     const answer = await readWhenReady(() => readPage(after));
 
-    if (generation !== chatGeneration) {
+    if (stale()) {
       return;
     }
+    if (answer.conversationId && answer.conversations) {
+      conversations.value = answer.conversations;
+      conversationId.value = answer.conversationId;
+    }
+    unreadCounts.value = answer.counts ?? {};
     chatMessages.value =
       after === undefined
         ? answer.messages
         : mergeMessages(chatMessages.value, answer.messages);
     chatReadId.value = Math.max(chatReadId.value, answer.readId);
-    if (turn > newestRead) {
-      newestRead = turn;
-      serverUnread.value = answer.unread;
-      chatWaiting.value = answer.waiting ?? null;
-    }
+
+    newestRead = turn;
+    serverUnread.value = answer.unread;
+    chatWaiting.value = answer.waiting ?? null;
     chatError.value = null;
   } catch (error) {
-    if (generation !== chatGeneration) {
+    if (stale()) {
+      return;
+    }
+    if (
+      error instanceof ApiError &&
+      error.status === 404 &&
+      conversationId.peek()
+    ) {
+      await switchChat('');
       return;
     }
     chatError.value = /** @type {Error} */ (error);
   } finally {
-    if (generation === chatGeneration) {
+    if (!stale()) {
       chatLoading.value = false;
     }
   }
@@ -236,9 +269,14 @@ export const loadChat = async after => {
  */
 export const sendChat = async (text, uploads) => {
   const generation = chatGeneration;
-  const answer = await api.post('/messaging/web/messages', { text, uploads });
+  const version = conversationVersion.peek();
+  const answer = await api.post('/messaging/web/messages', {
+    text,
+    uploads,
+    conversationId: conversationId.peek() || undefined,
+  });
 
-  if (generation === chatGeneration) {
+  if (generation === chatGeneration && version === conversationVersion.peek()) {
     chatMessages.value = mergeMessages(chatMessages.value, [answer.message]);
   }
 };
@@ -296,7 +334,10 @@ export const markChatRead = async () => {
   serverUnread.value = 0;
 
   try {
-    const answer = await api.post('/messaging/web/read', { messageId: newest });
+    const answer = await api.post('/messaging/web/read', {
+      messageId: newest,
+      conversationId: conversationId.peek() || undefined,
+    });
     if (generation === chatGeneration && chatReadId.peek() === newest) {
       serverUnread.value = answer.unread;
     }
@@ -314,3 +355,21 @@ export const markChatRead = async () => {
 export const failureText = error =>
   rateLimitText(error) ??
   (sentence(/** @type {Error} */ (error)?.message ?? '') || 'Failed.');
+
+/**
+ * Start a fresh page and invalidate pending reads, including after a clear.
+ * @param {string} id - Selected conversation
+ * @returns {Promise<void>}
+ */
+export const switchChat = async id => {
+  conversationVersion.value += 1;
+  if (id !== conversationId.peek()) {
+    clearChatDraft();
+  }
+  conversationId.value = id;
+  chatMessages.value = [];
+  chatReadId.value = 0;
+  chatWaiting.value = null;
+  serverUnread.value = null;
+  await loadChat();
+};

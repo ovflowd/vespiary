@@ -65,6 +65,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '084_landing_rules',
   '085_confirming_passkey',
   '086_approval_project',
+  '087_chat_conversations',
 ]);
 
 const TABLES = [
@@ -340,6 +341,33 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('keeps existing chat and its read position in the original conversation', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const index = MIGRATIONS.findIndex(
+        m => m.id === '087_chat_conversations'
+      );
+      await migrate(store, { migrations: MIGRATIONS.slice(0, index) });
+      await store.run(
+        "INSERT INTO people (id,name,roles,identities,created_at) VALUES ('p','Pat','[]','{}',1)"
+      );
+      await store.run(
+        `INSERT INTO web_chat_messages (person_id,direction,kind,text,parts,created_at)
+         VALUES ('p','in','text','Before upgrade','[]',1)`
+      );
+      await store.run(
+        "INSERT INTO web_chat_reads (person_id,read_id,updated_at) VALUES ('p',1,1)"
+      );
+      await migrate(store);
+      const row = await store.get(
+        `SELECT conversation_id, text, read_id FROM web_chat_messages
+         JOIN web_chat_reads USING (person_id) WHERE cleared = 0`
+      );
+      assert.equal(row?.conversation_id, 'main');
+      assert.equal(row?.text, 'Before upgrade');
+      assert.equal(Number(row?.read_id), 1);
+    });
+
     it('adds CI to a database already on main', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
@@ -355,7 +383,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '086_approval_project');
+      assert.equal(applied.at(-1), '087_chat_conversations');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -442,7 +470,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '086_approval_project']
+        ['030_audit_publication', '087_chat_conversations']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -533,7 +561,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '086_approval_project');
+          assert.equal(applied.at(-1), '087_chat_conversations');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

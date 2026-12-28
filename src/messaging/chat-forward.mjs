@@ -185,11 +185,10 @@ const collectAttachments = async (deps, sent) => {
  * @param {Sent} sent - Channel and sender
  * @returns {Promise<string>} The context paragraph, or '' when there is none
  */
-const dmContext = async ({ services, clock }, { runtime, person }) => {
-  const last = await services.kv.get(
-    DM_CONTEXT_NAMESPACE,
-    `${runtime.id}:${person.id}`
-  );
+const dmContext = async ({ services, clock }, { runtime, person, message }) => {
+  const last = await (runtime.id === WEB_CHANNEL_ID
+    ? services.webChat.chatContext(person.id, message.messageId)
+    : services.kv.get(DM_CONTEXT_NAMESPACE, `${runtime.id}:${person.id}`));
 
   if (!last?.text || clock.now() - Number(last.at) > DM_CONTEXT_MS) {
     return '';

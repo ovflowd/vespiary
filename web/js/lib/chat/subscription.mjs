@@ -70,8 +70,12 @@ export const followChat = () => {
     if (generation !== chatGeneration) {
       return;
     }
-    // Without a message only the read state changed, as in another tab.
-    const messageId = Number(event.data?.messageId ?? Infinity);
+    // A clear or deletion in another tab can remove earlier messages.
+    if (!event.data?.messageId) {
+      void loadChat();
+      return;
+    }
+    const messageId = Number(event.data.messageId);
     const from = Math.max(0, Math.min(lastId(), messageId - 1));
 
     void loadChat(from);

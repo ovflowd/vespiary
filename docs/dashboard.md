@@ -69,8 +69,13 @@ change with daylight saving time. You can let critical alerts through during qui
 
 The chat button, at the foot of the sidebar or in the top bar on a phone, opens a panel beside the
 page where you talk to the orchestrator: Ctrl+Shift+. (⌘⇧. on a Mac) opens and closes it, and Escape
-closes it. Its badge counts the answers you have not read. Answers are formatted text, an approval
-notice shows the approval with its buttons, and a leading `/` lists the commands you may run. Owners,
+closes it. Its badge counts unread answers across your conversations. Use **New chat** to name a
+conversation and **Conversation** to switch. **Rename** changes the selected name. **Clear** removes
+its messages and keeps the name. **Delete** removes the conversation. Both ask you to confirm.
+Requests, jobs and inbox notifications stay in place. Clearing chat is separate from the owner’s
+`/clear` command, which acts on the queue.
+
+Answers are formatted text and a leading `/` lists the commands you may run. Owners,
 approvers and people whose group may approve can attach files with Attach, drag and drop, or paste,
 including screenshots.
 Pasting more than 1,000 UTF-16 code units (an emoji such as 😀 counts as two) or 20 lines creates a

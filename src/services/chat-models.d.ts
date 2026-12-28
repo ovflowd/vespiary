@@ -31,6 +31,8 @@ export interface NotificationVisibility {
   requiredProjects?: string[];
 }
 export interface WebChatMessageInput extends NotificationVisibility {
+  conversationId?: string;
+  sourceMessageId?: string;
   personId: string;
   direction: 'in' | 'out';
   kind: WebChatKind;

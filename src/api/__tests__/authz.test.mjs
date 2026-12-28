@@ -227,6 +227,7 @@ const ACTIONS = {
   'GET /api/v1/messaging/web/messages': 'ask',
   'POST /api/v1/messaging/web/messages': 'ask',
   'POST /api/v1/messaging/web/read': 'ask',
+  'POST /api/v1/messaging/web/conversations': 'ask',
   'GET /api/v1/messaging/web/commands': 'ask',
   'GET /api/v1/messaging/web/uploads/:id': 'ask',
   'PUT /api/v1/messaging/web/uploads': 'ask',

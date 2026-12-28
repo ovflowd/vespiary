@@ -44,8 +44,17 @@ export const groupBody = z.strictObject({
   group: z.string().trim().min(1).max(300).nullable(),
 });
 
+const conversationId = z.string().min(1).max(64);
+const title = z.string().trim().min(1).max(80);
+export const webConversationBody = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('create'), title }),
+  z.strictObject({ action: z.literal('rename'), conversationId, title }),
+  z.strictObject({ action: z.enum(['clear', 'delete']), conversationId }),
+]);
+
 export const webMessagesQuery = z
   .strictObject({
+    conversationId: conversationId.optional(),
     before: z.coerce.number().int().positive().optional(),
     after: z.coerce.number().int().min(0).optional(),
     limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -56,6 +65,7 @@ export const webMessagesQuery = z
   );
 
 export const webMessageBody = z.strictObject({
+  conversationId: conversationId.optional(),
   text: z.string().max(WEB_MESSAGE_CHARS).default(''),
   uploads: z
     .array(z.string().min(1).max(64))
@@ -64,6 +74,7 @@ export const webMessageBody = z.strictObject({
 });
 
 export const webReadBody = z.strictObject({
+  conversationId: conversationId.optional(),
   messageId: z.number().int().min(0),
 });
 

@@ -26,6 +26,7 @@ import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { authState } from '../../lib/session.mjs';
 import { status } from '../../lib/status.mjs';
 import { Composer } from '../chat/composer.mjs';
+import { ConversationControls } from '../chat/conversations.mjs';
 import { FileChip } from '../chat/file-chip.mjs';
 import { ChatMessageItem } from '../chat/message.mjs';
 import { ChatButton, ChatDock, ChatPanel } from '../chat/panel.mjs';
@@ -226,6 +227,7 @@ export default {
   component: ChatPanel,
   subcomponents: {
     Composer,
+    ConversationControls,
     FileChip,
     ChatMessageItem,
     ChatDock,
@@ -1177,5 +1179,55 @@ export const FailedAndCancelledPaste = {
     );
     await expect(canvas.queryByText('slow.txt')).toBeNull();
     await expect(canvas.getByText('failed.txt')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const Conversations = {
+  parameters: { layout: 'fullscreen' },
+  beforeEach: async () => {
+    resetChat();
+    const get = api.get;
+    api.get = /** @type {typeof api.get} */ (
+      async (/** @type {string} */ url) => {
+        if (!url.startsWith('/messaging/web/messages')) {
+          throw new Error(`Unexpected chat request: ${url}`);
+        }
+        const second = String(url).includes('conversationId=second');
+        return {
+          conversations: [
+            { id: 'main', title: 'Deploy' },
+            { id: 'second', title: 'Release planning' },
+          ],
+          conversationId: second ? 'second' : 'main',
+          messages: second ? [] : CONVERSATION,
+          readId: 4,
+          unread: 0,
+        };
+      }
+    );
+    await loadChat();
+    return () => {
+      api.get = get;
+      resetChat();
+    };
+  },
+  render: args =>
+    html`<aside class="chat-dock" aria-label="Chat">
+      <${ChatPanel} ...${args} history messages=${chatMessages.value} />
+    </aside>`,
+  play: async ({ canvas }) => {
+    const picker = canvas.getByRole('combobox', { name: 'Conversation' });
+    for (const name of ['New chat', 'Rename', 'Clear', 'Delete']) {
+      await expect(canvas.getByRole('button', { name })).toBeVisible();
+    }
+    await userEvent.selectOptions(picker, 'second');
+    await canvas.findByText('Ask the orchestrator');
+    await userEvent.selectOptions(picker, 'main');
+    await canvas.findByText('/status');
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+    await canvas.findByText(/Messages will disappear/);
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    await canvas.findByText('/status');
   },
 };
