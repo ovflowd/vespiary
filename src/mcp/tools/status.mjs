@@ -173,7 +173,12 @@ export const statusTools = [
         throw invalid('since must be a duration like 24h, an ISO date or ms');
       }
 
-      const rows = await call.services.usage.summary({ by: args.by, since });
+      const projectIds = await readScope(call.services, call.auth);
+      const rows = await call.services.usage.summary({
+        projectIds,
+        by: args.by,
+        since,
+      });
       const lines = rows.map(
         row =>
           `- ${row.key ?? '(none)'}: ${usageLine(row)} (${row.records} records)`

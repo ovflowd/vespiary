@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
+import { assertInGroup } from '#api/auth/guard.mjs';
 import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { bearerChallenge, issuerOf } from '#api/auth/oauth/site.mjs';
-import { isPersonToken } from '#api/auth/rights.mjs';
-import { isProjectLimited } from '#api/auth/scope/visibility.mjs';
+import { isPerson, rightsOf } from '#api/auth/rights.mjs';
 import { MCP_ROLES } from '#api/constants.mjs';
 import {
   forbidden,
@@ -82,9 +82,7 @@ const socketCaller = (request, auth) => {
 };
 
 /**
- * Throws unless the caller may use MCP. A person who is limited to some
- * projects may not: its tools read every project. A person's token only reads
- * here, whatever its list says, as no tool names a permission yet.
+ * Throws unless the caller may use MCP.
  *
  * @param {FastifyRequest} request - The request
  * @returns {Auth} The caller
@@ -100,15 +98,7 @@ const mcpCaller = request => {
     throw forbidden(`role ${auth.role} cannot use MCP`);
   }
 
-  if (isProjectLimited(auth)) {
-    throw forbidden(
-      `${auth.personName ?? 'this person'} is limited to some projects, and MCP reads all of them`
-    );
-  }
-
-  if (isPersonToken(auth)) {
-    return { ...auth, role: 'observer' };
-  }
+  assertInGroup(auth);
 
   return auth.via === 'socket' ? socketCaller(request, auth) : auth;
 };
@@ -123,6 +113,15 @@ const mcpCaller = request => {
  * @returns {string} The owner
  */
 const ownerOf = auth => {
+  // The SDK server captures auth at initialization. Reconnect if the
+  // person, access token or effective grants change, even within one role.
+  if (isPerson(auth)) {
+    return JSON.stringify([
+      auth.tokenId ?? auth.sessionKey,
+      auth.personId,
+      rightsOf(auth),
+    ]);
+  }
   if (auth.scope?.startsWith(OAUTH_SCOPE_PREFIX)) {
     return auth.scope;
   }
@@ -146,7 +145,10 @@ const ownerOf = auth => {
  * @returns {boolean} True when it gets a session
  */
 const wantsSession = (auth, body) => {
-  if (!(/** @type {readonly Role[]} */ (SESSION_ROLES).includes(auth.role))) {
+  if (
+    !isPerson(auth) &&
+    !(/** @type {readonly Role[]} */ (SESSION_ROLES).includes(auth.role))
+  ) {
     return false;
   }
 

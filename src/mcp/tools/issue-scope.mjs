@@ -1,4 +1,4 @@
-import { readScope } from '#api/auth/scope/visibility.mjs';
+import { readScope, visibleRequest } from '#api/auth/scope/visibility.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import {
@@ -27,7 +27,7 @@ export const issueSender = async (call, id) => {
     throw forbidden('An issue action requires a verified open request');
   }
   const { services, auth } = call;
-  const request = await services.requests.get(id);
+  const request = await visibleRequest(services, auth, id);
   if (
     !request.personId ||
     request.status !== 'open' ||

@@ -7,6 +7,7 @@ All notable changes to Vespiary are listed here.
 ### Changed
 
 - Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
+- Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.
 
 - New built-in groups: **Admin**, **Developer**, **Write** and **SRE**, and **Owner** can now be
   held for some projects only. Nobody is moved into them, and nobody's rights change. Their

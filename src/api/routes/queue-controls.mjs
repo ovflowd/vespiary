@@ -37,12 +37,12 @@ export const cancelBody = z.strictObject({
  * Throws unless the caller may clear what is named: who operates that project,
  * or every project for all of them.
  *
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
  * @param {string | undefined} name - The project, none for all
  * @returns {Promise<void>}
  */
-const assertMayClear = async (ctx, request, name) => {
+export const assertMayClear = async (ctx, request, name) => {
   const auth = authOf(request);
 
   if (!isPerson(auth) || auth.role === 'admin') {

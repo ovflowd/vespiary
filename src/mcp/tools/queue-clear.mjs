@@ -1,9 +1,15 @@
 import { z } from 'zod';
 
+import { assertMayClear } from '#api/routes/queue-controls.mjs';
 import { QUEUE_CLEAR_KIND } from '#services/constants.mjs';
 
 import { audit } from './audit.mjs';
-import { approvedJobs, confirmInput, elicitConfirmation } from './confirm.mjs';
+import {
+  approvedJobs,
+  confirmInput,
+  confirmsOwn,
+  elicitConfirmation,
+} from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { approvalFor, onceApproved } from './gate.mjs';
 import { approvalWait, confirmationRef } from './input-schemas.mjs';
@@ -74,6 +80,7 @@ export const queueClearTool = defineTool({
    * @returns {Promise<ToolResult>} The text and structured result
    */
   async run(args, call) {
+    await assertMayClear(call.ctx, call, args.project);
     let project = null;
     if (args.project) {
       project = await call.services.projects.get(args.project);
@@ -88,7 +95,13 @@ export const queueClearTool = defineTool({
       : ' across all projects';
     const summary = `Clear the queue: cancel ${snapshot.count} ${args.state} job(s)${scope}`;
 
+    let own = false;
+
     if (!args.approval_ref && call.elicit) {
+      own = await confirmsOwn(call, filter);
+    }
+
+    if (own) {
       const confirmed = await elicitConfirmation(call, {
         tool: 'queue_clear',
         target: filter.projectId,

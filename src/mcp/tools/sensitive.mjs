@@ -1,26 +1,37 @@
-import { assertConfirmed } from '#access/sensitive.mjs';
-import { projectAction, settingsAction } from '#api/sensitive-words.mjs';
+import { assertMayIn, holdsEverywhere, isPerson } from '#api/auth/rights.mjs';
+import { visibleProject } from '#api/auth/scope/visibility.mjs';
+import { confirmedChange } from '#api/routes/projects.mjs';
+import { confirmedWrite } from '#api/routes/settings.mjs';
+import { forbidden } from '#core/errors.mjs';
 
-/** @import { Project, SettingsChange } from '#services/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
 
 /**
- * The check inside a write of settings by a tool. A full-power token passes,
- * and so does the CLI on the server. A browser's session reaches the tools
- * too, and must not get around the passkey the dashboard asks for.
- *
- * @param {ToolCall} call - The caller
- * @returns {(changes: SettingsChange[]) => Promise<void>} The check
+ * Check the target before showing a preview or requesting confirmation.
+ * @param {ToolCall} call - Caller
+ * @param {string|undefined} name - Project, or global defaults
+ * @param {boolean} write - Whether the call changes settings
+ * @returns {Promise<Project|undefined>} The project, when named
  */
-export const confirmedSettings = call => changes =>
-  assertConfirmed(call.ctx, call.auth, settingsAction(changes));
+export const settingsProject = async ({ services, auth }, name, write) => {
+  if (name) {
+    const project = await visibleProject(services, auth, name);
+    if (write) {
+      assertMayIn(auth, 'manage', project);
+    }
+    return project;
+  }
+  if (write && isPerson(auth) && !holdsEverywhere(auth, 'manage')) {
+    throw forbidden('Only managers of every project can change defaults');
+  }
+  return undefined;
+};
 
-/**
- * The same check inside a write of a project.
- *
- * @param {ToolCall} call - The caller
- * @returns {(project: Project, changes: Record<string, unknown>) => Promise<void>}
- * The check
- */
-export const confirmedProject = call => (project, changes) =>
-  assertConfirmed(call.ctx, call.auth, projectAction(project, changes));
+/** @param {ToolCall} call - Caller
+ * @returns {ReturnType<typeof confirmedWrite>} The HTTP settings check */
+export const confirmedSettings = call => confirmedWrite(call.ctx, call);
+
+/** @param {ToolCall} call - Caller
+ * @returns {ReturnType<typeof confirmedChange>} The HTTP project check */
+export const confirmedProject = call => confirmedChange(call.ctx, call.auth);

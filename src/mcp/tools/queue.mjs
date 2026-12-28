@@ -1,5 +1,17 @@
 import { z } from 'zod';
 
+import { isPerson } from '#api/auth/rights.mjs';
+import {
+  listProjectScope,
+  readScope,
+  withVisibleParents,
+} from '#api/auth/scope/visibility.mjs';
+import {
+  assertMayChangeJob,
+  QUEUE_RUNNERS,
+  mutationResult,
+} from '#api/routes/queue-again.mjs';
+import { assertPersonMayEnqueue } from '#api/routes/queue-enqueue.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
 import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
 import { prioritySchema } from '#services/input-schemas.mjs';
@@ -140,13 +152,20 @@ export const queueTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      const { jobs, ...counts } = await call.services.queue.page({
+      const projectIds = await listProjectScope(
+        call.services,
+        call.auth,
+        args.project
+      );
+      const { jobs: listed, ...counts } = await call.services.queue.page({
+        projectIds,
         after: args.after,
         limit: args.limit,
         state: args.state,
         project: args.project,
         q: args.search,
       });
+      const jobs = await withVisibleParents(call.services, call.auth, listed);
       const names = await projectNames(call.services);
       const lines = jobs.map(job => jobLine(job, names));
 
@@ -176,33 +195,39 @@ export const queueTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      const input = {
+        project: args.project,
+        links: args.links,
+        title: args.title,
+        prompt: args.prompt,
+        kind: args.kind,
+        parentId: args.parent_id,
+        accountId: args.account_id,
+        accountFailover: args.account_failover,
+        provider: args.provider,
+        model: args.model,
+        effort: args.effort,
+        mode: args.mode,
+        baseRef: args.base_ref,
+        branch: args.branch,
+        labels: args.labels,
+        gpu: args.gpu,
+        nodeAffinity: args.node_affinity,
+        priority: args.priority,
+        maxAttempts: args.max_attempts,
+      };
+      if (isPerson(call.auth) && call.auth.role !== 'admin') {
+        await assertPersonMayEnqueue(call.ctx, call.auth, input);
+        delete input.accountId;
+        delete input.accountFailover;
+      }
       const actor = await authorizeEnqueue(call, args);
-
       const { job, approvalRef } = await enqueueWatched(
         call.services,
-        {
-          project: args.project,
-          links: args.links,
-          title: args.title,
-          prompt: args.prompt,
-          kind: args.kind,
-          parentId: args.parent_id,
-          accountId: args.account_id,
-          accountFailover: args.account_failover,
-          provider: args.provider,
-          model: args.model,
-          effort: args.effort,
-          mode: args.mode,
-          baseRef: args.base_ref,
-          branch: args.branch,
-          labels: args.labels,
-          gpu: args.gpu,
-          nodeAffinity: args.node_affinity,
-          priority: args.priority,
-          maxAttempts: args.max_attempts,
-        },
+        input,
         actor
       );
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'queue.enqueue', job.id, {
         title: job.title,
         projectId: job.projectId,
@@ -215,13 +240,13 @@ export const queueTools = [
         return result(
           `Parked ${job.id}: ${job.title}. A remote runner's request is open, so the job waits for a human to ` +
             `approve ${approvalRef}; it is queued once approved and cancelled if denied.`,
-          { job: jobSummary(job), approvalRef }
+          { job: jobSummary(shown), approvalRef }
         );
       }
 
       return result(
         `Queued ${job.id}: ${job.title} (${job.provider}, priority ${job.priority}).`,
-        { job: jobSummary(job) }
+        { job: jobSummary(shown) }
       );
     },
   }),
@@ -249,6 +274,7 @@ export const queueTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
       const summary = await jobAction(call, 'Cancel', args.id);
       const { projectId } = await call.services.jobs.get(args.id);
 
@@ -270,11 +296,12 @@ export const queueTools = [
             by: call.actor.by,
             reason: args.reason,
           });
+          const shown = await mutationResult(call.ctx, call, job);
           await audit(call, 'job.cancel', job.id, {
             reason: args.reason ?? null,
           });
 
-          return result(`Cancelled ${job.id}.`, { job: jobSummary(job) });
+          return result(`Cancelled ${job.id}.`, { job: jobSummary(shown) });
         },
       });
     },
@@ -300,11 +327,13 @@ export const queueTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
       const job = await call.services.queue.move(args.id, args.to, call.actor);
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.move', job.id, { to: args.to });
 
       return result(`Moved ${job.id} ${args.to} (priority ${job.priority}).`, {
-        job: jobSummary(job),
+        job: jobSummary(shown),
       });
     },
   }),
@@ -325,15 +354,17 @@ export const queueTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
       const job = await call.services.queue.setPriority(
         args.id,
         args.priority,
         call.actor
       );
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.priority', job.id, { priority: args.priority });
 
       return result(`${job.id} now has priority ${job.priority}.`, {
-        job: jobSummary(job),
+        job: jobSummary(shown),
       });
     },
   }),
@@ -389,7 +420,12 @@ export const queueTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      const jobs = await call.services.jobs.unacked({ limit: args.limit });
+      const projectIds = await readScope(call.services, call.auth);
+      const listed = await call.services.jobs.unacked({
+        projectIds,
+        limit: args.limit,
+      });
+      const jobs = await withVisibleParents(call.services, call.auth, listed);
       const names = await projectNames(call.services);
       const lines = jobs.map(job => {
         const summary = job.resultSummary

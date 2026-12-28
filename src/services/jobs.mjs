@@ -4,7 +4,7 @@ import { cutText } from '#core/text.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
-import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
+import { forUpdate, inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
 import {
   DELETE_CHUNK,
@@ -194,10 +194,15 @@ const progress = async (deps, id, text, actor) => {
  * until they are), newest first.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ limit?: number }} [options] - How many at most
+ * @param {{ limit?: number,projectIds?:string[]|null }} [options] - How many and where
  * @returns {Promise<Job[]>} The jobs
  */
 const unacked = async ({ store }, options = {}) => {
+  const { where, params } = whereClause([
+    [`state IN ${sqlList(FINISHED_STATES)}`, ...FINISHED_STATES],
+    ['finished_at IS NOT NULL'],
+    inProjects('project_id', options.projectIds),
+  ]);
   const acked =
     store.driver === 'postgres'
       ? "metadata ->> 'ackedAt'"
@@ -206,10 +211,10 @@ const unacked = async ({ store }, options = {}) => {
   // acknowledged: pick by id, and read only the others.
   const rows = await store.all(
     `SELECT * FROM jobs WHERE id IN (
-       SELECT id FROM jobs WHERE state IN ${sqlList(FINISHED_STATES)} AND finished_at IS NOT NULL
+       SELECT id FROM jobs ${where}
        ORDER BY finished_at DESC LIMIT ${UNACKED_SCAN_LIMIT}
      ) AND ${acked} IS NULL ORDER BY finished_at DESC LIMIT ?`,
-    [...FINISHED_STATES, clampLimit(options.limit)]
+    [...params, clampLimit(options.limit)]
   );
 
   return rows.map(toJob);

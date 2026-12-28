@@ -49,7 +49,7 @@ import { landingView } from './landing-view.mjs';
 export const ownsQueue = auth => auth.via !== 'token';
 
 /** Who may look at a queue and change it at all. */
-const OPERATORS = /** @type {const} */ (['steer', 'operate', 'manage']);
+export const OPERATORS = /** @type {const} */ (['steer', 'operate', 'manage']);
 
 /** The commands that keep a queue running, besides those anybody may give. */
 const RUNS = new Set([
@@ -72,7 +72,7 @@ const LANDS = new Set(['approve', 'grant', 'reconcile', 'withdraw-rejection']);
  * @param {QueueLane[]} queues - Every queue
  * @returns {QueueLane[]} All of them for an owner
  */
-const operated = (auth, queues) =>
+export const operated = (auth, queues) =>
   auth.role === 'admin'
     ? queues
     : queues.filter(queue =>
@@ -89,14 +89,14 @@ const operated = (auth, queues) =>
  * says whether the queue takes it as an owner's. A token is none. Who may land
  * is asked apart (`assertLandingConfirmed`).
  *
- * @param {RouteContext} ctx - Daemon
+ * @param {Pick<RouteContext,'services'>} ctx - Daemon
  * @param {Auth} auth - The caller
  * @param {output<typeof controls>} input - The command
  * @returns {Promise<{ project?: { id: string, name: string }, owner: boolean }>}
  * The project, none for an owner of Vespiary, and whether it is an owner's
  * command
  */
-const assertMayCommand = async (ctx, auth, { action, id }) => {
+export const assertMayCommand = async (ctx, auth, { action, id }) => {
   // An owner passes every check here, and what does not exist is for the
   // queue to say, after the passkey.
   if (auth.role === 'admin') {

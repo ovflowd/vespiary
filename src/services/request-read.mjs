@@ -139,10 +139,20 @@ export const list = async (deps, query = {}, scope = null) => {
  * @param {ServiceDeps} deps - The store
  * @param {HumanRequest['waitingOn']} [waitingOn] - Queue
  * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
+ * @param {string} [personId] - Only requests by this person
  * @returns {Promise<HumanRequest[]>} The requests with their replies
  */
-export const listOpen = async (deps, waitingOn, scope = null) => {
-  const { where, params } = requestFilter({ status: 'open', waitingOn });
+export const listOpen = async (
+  deps,
+  waitingOn,
+  scope = null,
+  personId = undefined
+) => {
+  const { where, params } = requestFilter({
+    status: 'open',
+    waitingOn,
+    personId,
+  });
   const rows = await deps.store.all(
     `SELECT * FROM requests ${where} ORDER BY priority DESC, created_at ASC LIMIT 1000`,
     params

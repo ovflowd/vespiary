@@ -30,6 +30,7 @@ import { idParams, validate } from '../validation.mjs';
 import { followupScope } from './followups.mjs';
 import { confirmLoosening, ownerLoosening } from './landing-confirm.mjs';
 
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -198,12 +199,12 @@ const assertMayChange = (auth, before, changes) => {
  * The check inside a change of a project: what is for owners needs a fresh
  * passkey, compared with the project as it is then.
  *
- * @param {RouteContext} ctx - The route context
+ * @param {ModuleContext} ctx - The route context
  * @param {Auth} auth - The caller
  * @returns {(before: Project, changes: Record<string, unknown>) => Promise<void>}
  * The check
  */
-const confirmedChange = (ctx, auth) => async (before, changes) => {
+export const confirmedChange = (ctx, auth) => async (before, changes) => {
   assertMayChange(auth, before, changes);
   await assertConfirmed(ctx, auth, projectAction(before, changes));
 };

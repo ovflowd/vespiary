@@ -9,10 +9,13 @@ import { audit } from './audit.mjs';
 import { confirmIfPerson, confirmInput } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { result } from './result.mjs';
-import { confirmedProject, confirmedSettings } from './sensitive.mjs';
+import {
+  settingsProject,
+  confirmedProject,
+  confirmedSettings,
+} from './sensitive.mjs';
 
 /** @import { ToolResult } from '../types.d.ts' */
-/** @import { Project } from '#services/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
 const gitPolicyInput = z.strictObject({
@@ -41,13 +44,13 @@ export const gitPolicyTools = [
      * @returns {Promise<ToolResult>} The current policy or the confirmation needed to change it.
      */
     async run(args, call) {
-      const { services, actor } = call;
-      /** @type {Project | undefined} */
-      let project;
-      if (args.project) {
-        project = await services.projects.get(args.project);
-      }
-      const id = project?.id ?? null;
+      const { services } = call;
+      let project = await settingsProject(
+        call,
+        args.project,
+        Boolean(args.set)
+      );
+
       /**
        * Apply only after approval and return the effective policy.
        * @returns {Promise<ToolResult>} The stored policy after applying the patch.
@@ -67,7 +70,7 @@ export const gitPolicyTools = [
             );
           } else {
             await services.settings.update('gitPolicy', args.set, {
-              by: actor.by,
+              by: call.actor.by,
               check: confirmedSettings(call),
             });
           }
@@ -94,12 +97,12 @@ export const gitPolicyTools = [
           },
         }).length > 0;
       return confirmIfPerson(call, {
-        projectId: id,
+        projectId: project?.id,
         owner,
         tool: 'git_policy',
-        target: id,
+        target: project?.id ?? null,
         summary: `Change Git policy for ${project?.name ?? 'all projects'} to ${JSON.stringify(args.set)}`,
-        args: { id, set: args.set },
+        args: { id: project?.id ?? null, set: args.set },
         ref: args.approval_ref,
         waitSec: args.wait_sec,
         act,
@@ -125,7 +128,9 @@ export const gitPolicyTools = [
      * @returns {Promise<ToolResult>} The lockfile update result or its confirmation requirement.
      */
     async run(args, call) {
-      const { project, confirm } = args;
+      const { confirm } = args;
+      const target = await settingsProject(call, args.project, true);
+      const project = target?.id ?? args.project;
       const ctx = { ...call.ctx, host: hostDeps(call.ctx) };
       const plan = await cleanup(ctx, { project }, call.actor.by);
       if (!confirm) {
@@ -134,7 +139,7 @@ export const gitPolicyTools = [
       if (plan.confirm !== confirm || !plan.remove) {
         return result('Plan changed. Review the new preview.', plan);
       }
-      const { id } = await call.services.projects.get(project);
+      const id = project;
       return confirmIfPerson(call, {
         projectId: id,
         tool: 'git_cleanup',

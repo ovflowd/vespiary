@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { TOOLS } from '#mcp/server.mjs';
+import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call as callTool, connect, toolNames } from '#test/mcp-client.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 import { ADMIN_ROUTES } from './fixtures/roles/admin.mjs';
 import { REST_ROUTES } from './fixtures/roles/rest.mjs';
+import { TOOL_ROUTES } from './fixtures/roles/tools.mjs';
 import { WORK_ROUTES } from './fixtures/roles/work.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -118,6 +122,8 @@ let host = 0;
 
 /** @type {Map<string, () => Promise<Record<string, string>>>} */
 const sessions = new Map();
+/** @type {Map<string,string>} */
+const people = new Map();
 
 /**
  * Adds a person with a passkey.
@@ -135,6 +141,7 @@ const addPersona = async ({ name, group, everywhere }) => {
           groups: [{ group, projects: everywhere ? null : ['alpha'] }],
         }),
   });
+  people.set(name, id);
   await d.services.webSessions.addCredential({
     id: `cred-${name}`,
     userLabel: name,
@@ -351,4 +358,63 @@ describe('what each role may call', () => {
     assert.ok(calls > 4000, `only ${calls} calls were made`);
     assert.deepEqual(wrong, [], 'routes that let in otherwise than classed');
   });
+});
+
+it('lists exactly the personal MCP tools allowed by each HTTP route for every role', async () => {
+  const rows = Object.entries(TOOL_ROUTES).flatMap(([key, names]) => {
+    const route = ROUTES[key.replace(' /', ' /api/v1/')];
+    const needs = typeof route === 'string' ? route : (route?.needs ?? key);
+    assert.ok(route || ['owner', 'none'].includes(key), key);
+    // Queue clear also accepts a single project, checked in the handler.
+    return names.split(' ').map(name => ({
+      name,
+      needs: name === 'queue_clear' ? 'operate@P' : needs,
+    }));
+  });
+  assert.deepEqual(
+    rows.map(row => row.name).toSorted(),
+    TOOLS.map(tool => tool.name).toSorted()
+  );
+  const wrong = [];
+  for (const persona of PERSONAS) {
+    const permissions = TOKEN_PERMISSIONS.filter(action =>
+      action === 'owner'
+        ? allows(persona, 'owner', 'alpha')
+        : TABLE[persona.group].includes(action)
+    );
+    const { token } = await d.services.tokens.createFor({
+      personId: people.get(persona.name) ?? assert.fail(),
+      label: 'desk',
+      permissions,
+    });
+    const client = await connect(d.url, token);
+    const names = await toolNames(client);
+    for (const place of /** @type {const} */ (['alpha', 'bravo'])) {
+      const { job: id, approval: ref } = await makeThings(place);
+      const inputs = {
+        job_get: { id },
+        queue_cancel: { id },
+        queue_park: { id },
+        queue_clear: { project: place },
+        queue_enqueue: { project: place, title: 'Queued by MCP', prompt: 'p' },
+        approval_deny: { ref },
+      };
+      for (const [name, args] of Object.entries(inputs)) {
+        const row = rows.find(entry => entry.name === name) ?? assert.fail();
+        const expected = allows(persona, row.needs, place);
+        const result = await callTool(client, name, args);
+        if (result.isError === expected) {
+          wrong.push(`${persona.name} ${name} ${place} ${result.text}`);
+        }
+      }
+    }
+    await client.close();
+    for (const { name, needs } of rows) {
+      const expected = allows(persona, needs, 'alpha');
+      if (names.includes(name) !== expected) {
+        wrong.push(`${persona.name} ${name}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
 });

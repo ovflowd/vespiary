@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { readScope } from '#api/auth/scope/visibility.mjs';
 import { invalid } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
 import { enqueueNotification } from '#messaging/outbox.mjs';
@@ -56,16 +57,19 @@ export const peopleTools = [
      */
     async run(_args, call) {
       const projects = await call.services.projects.list();
-      const view = projects.map(project => ({
-        id: project.id,
-        name: project.name,
-        sourceKind: project.sourceKind,
-        source: redactUrl(project.source),
-        defaultBranch: project.defaultBranch,
-        pushBranches: project.pushBranches,
-        jobBranchPatterns: projectJobBranches(project),
-        labels: project.labels,
-      }));
+      const scope = await readScope(call.services, call.auth);
+      const view = projects
+        .filter(p => !scope || scope.includes(p.id))
+        .map(project => ({
+          id: project.id,
+          name: project.name,
+          sourceKind: project.sourceKind,
+          source: redactUrl(project.source),
+          defaultBranch: project.defaultBranch,
+          pushBranches: project.pushBranches,
+          jobBranchPatterns: projectJobBranches(project),
+          labels: project.labels,
+        }));
       const lines = view.map(
         project =>
           `- ${project.name} (${project.sourceKind} ${project.source}, branch ${project.defaultBranch ?? 'default'}` +

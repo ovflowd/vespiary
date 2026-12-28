@@ -1,3 +1,6 @@
+import { isPerson } from '#api/auth/rights.mjs';
+import { visibleRequest } from '#api/auth/scope/visibility.mjs';
+import { enqueueActor } from '#api/routes/queue-links.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { seesProject } from '#services/read-scope.mjs';
 
@@ -7,6 +10,7 @@ import {
   assertNoUnauthorizedAsk,
 } from './request-checks.mjs';
 
+/** @import { Actor } from '#services/types.d.ts' */
 /** @import { HumanRequest } from '../../services/request-types.d.ts' */
 /** @import {ToolCall} from '../types.d.ts' */
 
@@ -14,25 +18,27 @@ import {
  * Check request permissions and attribute personal context to the requester.
  * @param {ToolCall} call - Authenticated MCP caller
  * @param {{project:string,request_id?:string,links?:{issues:string[]}}} args - Job request
- * @returns
- * {Promise<{ personId: string;
- * tokenId: undefined;
- * referenceScope: string[] | null;
- * issueRequestId: string;
- * authorizeIssueDelivery: boolean;
- * by: string;
- * principal?: string;
- * } | { personId: string | null | undefined;
- * tokenId: string | undefined;
- * askedFor: string | undefined;
- * issueRequestId: string | undefined;
- * authorizeIssueDelivery: boolean;
- * by: string;
- * principal?: string;
- * }>}
+ * @returns {Promise<Actor>}
  * The queue actor and any issue scope inherited from the request.
  */
 export async function authorizeEnqueue(call, args) {
+  const id = args.request_id;
+  if (isPerson(call.auth)) {
+    if (id) {
+      await visibleRequest(call.services, call.auth, id);
+      await assertMayRequest(call, id, args.project);
+    }
+    return enqueueActor(call.ctx, call, call.auth, args);
+  }
+  return authorizeAgent(call, args);
+}
+
+/** Check the sender whose request the agent is acting on.
+ * @param {ToolCall} call - Agent or older client
+ * @param {{project:string,request_id?:string,links?:{issues:string[]}}} args - Job request
+ * @returns {Promise<Actor>} The queue actor
+ */
+async function authorizeAgent(call, args) {
   const { project, request_id: id } = args;
   if (args.links?.issues.length) {
     const sender = await issueSender(call, id);

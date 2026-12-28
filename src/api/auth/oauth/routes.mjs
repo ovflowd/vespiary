@@ -3,6 +3,7 @@ import { BASIC_AUTH_PREFIX } from '#api/constants.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { notFound } from '#core/errors.mjs';
+import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
 
 import { requireAdmin } from '../guard.mjs';
 import {
@@ -65,7 +66,7 @@ const serverMetadata = issuer => ({
   code_challenge_methods_supported: ['S256'],
   token_endpoint_auth_methods_supported: CLIENT_AUTH_METHODS,
   revocation_endpoint_auth_methods_supported: CLIENT_AUTH_METHODS,
-  scopes_supported: OAUTH_ROLES,
+  scopes_supported: [...OAUTH_ROLES, ...TOKEN_PERMISSIONS],
   authorization_response_iss_parameter_supported: true,
   service_documentation: OAUTH_DOCS_URL,
 });
@@ -79,7 +80,7 @@ const serverMetadata = issuer => ({
 const resourceMetadata = issuer => ({
   resource: resourceOf(issuer),
   authorization_servers: [issuer],
-  scopes_supported: OAUTH_ROLES,
+  scopes_supported: [...OAUTH_ROLES, ...TOKEN_PERMISSIONS],
   bearer_methods_supported: ['header'],
   resource_name: 'Vespiary',
   resource_documentation: OAUTH_DOCS_URL,
@@ -166,7 +167,7 @@ const token = async ({ ctx, store }, request) => {
       via: 'oauth',
       action: 'oauth.token',
       target: client.id,
-      data: { client: client.name, role: tokens.scope },
+      data: { client: client.name, scope: tokens.scope },
     });
 
     return tokens;

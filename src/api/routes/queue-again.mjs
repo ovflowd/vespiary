@@ -24,8 +24,8 @@ export const QUEUE_RUNNERS = /** @type {const} */ (['queue', 'operate']);
  * person it acts as may be limited to some projects, and a job out of them is
  * answered as a missing one.
  *
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
  * @param {string} id - The job id
  * @param {Permission | Permission[]} [permission] - What lets them, or several
  * of which one is enough
@@ -51,8 +51,8 @@ export const assertMayChangeJob = async (
 
 /**
  * A queue action can return a job whose parent belongs to another project.
- * @param {RouteContext} ctx - Services
- * @param {FastifyRequest} request - Caller
+ * @param {Pick<RouteContext,'services'>} ctx - Services
+ * @param {Pick<FastifyRequest,'auth'>} request - Caller
  * @param {Job} job - Updated job
  * @returns {Promise<Job>}
  * The updated job with its parent reference scoped to the caller.
@@ -65,7 +65,7 @@ export const mutationResult = async (ctx, request, job) => {
 };
 
 /**
- * @param {FastifyRequest} request - Queue request
+ * @param {Pick<FastifyRequest,'auth'>} request - Queue request
  * @returns {boolean} Whether the caller may override the provider account.
  */
 export function mayChangeAccount(request) {
@@ -73,7 +73,7 @@ export function mayChangeAccount(request) {
   return !isPerson(auth) || auth.role === 'admin';
 }
 
-/** @param {FastifyRequest} request - Queue request
+/** @param {Pick<FastifyRequest,'auth'>} request - Queue request
  * @param {{accountId?:string|null,accountFailover?:boolean}} body - Override
  */
 export function checkAccount(request, body) {

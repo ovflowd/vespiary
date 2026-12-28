@@ -151,12 +151,17 @@ export const list = async ({ store }, query = {}) => {
  * Approvals still pending and not yet expired, oldest first.
  *
  * @param {ServiceDeps} deps - The store and clock
+ * @param {string[]|null} [projectIds] - Visible projects
  * @returns {Promise<Approval[]>} The approvals
  */
-export const pending = async ({ store, clock }) => {
+export const pending = async ({ store, clock }, projectIds) => {
+  const { where, params } = whereClause([
+    ["state = 'pending' AND expires_at > ?", clock.now()],
+    approvalInProjects(projectIds),
+  ]);
   const rows = await store.all(
-    "SELECT * FROM approvals WHERE state = 'pending' AND expires_at > ? ORDER BY created_at ASC",
-    [clock.now()]
+    `SELECT * FROM approvals ${where} ORDER BY created_at ASC`,
+    params
   );
 
   return rows.map(toApproval);

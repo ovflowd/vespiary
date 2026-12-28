@@ -45,13 +45,13 @@ const OWNER_FIELDS = /** @type {const} */ ([
  * Throws unless somebody who is not an owner may queue this job: in one of
  * their projects, and with none of `OWNER_FIELDS`.
  *
- * @param {RouteContext} ctx - The route context
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
  * @param {Auth} auth - The caller, who acts as a person and is no admin
  * @param {Record<string, unknown>} body - The job
  * @returns {Promise<void>}
  * @throws {VespiaryError} `E_FORBIDDEN` when it may not
  */
-const assertPersonMayEnqueue = async (ctx, auth, body) => {
+export const assertPersonMayEnqueue = async (ctx, auth, body) => {
   const owners = OWNER_FIELDS.filter(field => !isUnset(body[field]));
 
   if (owners.length > 0) {

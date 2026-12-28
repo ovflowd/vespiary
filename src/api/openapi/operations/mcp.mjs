@@ -57,9 +57,9 @@ const MCP_SERVER = [
     tag: 'MCP',
     summary: 'Send a message to the MCP server',
     description:
-      "Streamable HTTP: each POST carries one JSON-RPC message. Most calls are stateless and get their answer as JSON from any node. An `initialize` from an `operator` or `admin` client that can answer a form elicitation opens a session on the node it reached instead: its id comes back in `Mcp-Session-Id`, its answers stream as server-sent events so a destructive step can be confirmed on the call's own stream, and `DELETE /mcp` with the id ends it. A POST that carries only notifications or responses, such as the `notifications/initialized` every client sends, gets a 202 with no body. The tools a caller sees depend on its role; the MCP guide lists them. Without a token, the 401's `WWW-Authenticate` header names the OAuth protected resource metadata.",
+      "Streamable HTTP: each POST carries one JSON-RPC message. Most calls are stateless and get their answer as JSON from any node. An `initialize` from a personal, `operator` or `admin` client that can answer a form elicitation opens a session on the node it reached instead: its id comes back in `Mcp-Session-Id`, its answers stream as server-sent events so a destructive step can be confirmed on the call's own stream, and `DELETE /mcp` with the id ends it. A POST that carries only notifications or responses, such as the `notifications/initialized` every client sends, gets a 202 with no body. The tools a caller sees depend on its permissions and projects. The MCP guide lists them. Without a token, the 401's `WWW-Authenticate` header names the OAuth protected resource metadata.",
     roles: MCP,
-    projects: 'whole',
+    projects: 'scoped',
     headers: [
       {
         name: 'Mcp-Session-Id',
@@ -78,7 +78,7 @@ const MCP_SERVER = [
     id: 'listMcpClients',
     tag: 'MCP',
     summary: 'List the MCP clients signed in with OAuth',
-    description: `With their redirect URIs and the roles their sign-ins were granted. At most ${MAX_CLIENTS} are kept; a client that registered but never got a token is forgotten a day later.`,
+    description: `With their redirect URIs and the permissions or older roles their sign-ins were granted. At most ${MAX_CLIENTS} are kept; a client that registered but never got a token is forgotten a day later.`,
     roles: ADMIN,
   },
   {
@@ -141,7 +141,7 @@ const OAUTH = [
     tag: 'OAuth',
     summary: 'Show the consent page',
     description:
-      'Where a client sends the browser: with a passkey session, the page where a person picks the role and approves; when its passkey was used more than ten minutes ago, a page that asks to use it first; without a session, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.',
+      'Where a client sends the browser: with a passkey session, the page where a person chooses permissions and approves; when its passkey was used more than ten minutes ago, a page that asks to use it first; without a session, a page that asks to sign in to the dashboard first. A request it cannot answer (no PKCE, another response type or resource) gets a 400 page, never a redirect to the client. The answer goes back to the client with a code, which only it can redeem.',
     roles: PUBLIC,
     query: authorizeQuery,
     status: [200, 400],

@@ -18,6 +18,7 @@ import { settingsAction } from '../sensitive-words.mjs';
 import { validate } from '../validation.mjs';
 import { ownerLoosening } from './landing-confirm.mjs';
 
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { SettingsChange } from '#services/types.d.ts' */
@@ -225,11 +226,11 @@ const writes = mode => (ctx, request) => {
  * The check inside a write of settings: the old and new values are compared
  * there, so nothing slips in between.
  *
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
+ * @param {ModuleContext} ctx - The route context
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
  * @returns {(changes: SettingsChange[]) => Promise<void>} The check
  */
-const confirmedWrite = (ctx, request) => async changes => {
+export const confirmedWrite = (ctx, request) => async changes => {
   const auth = authOf(request);
 
   assertMayChange(auth, changes);

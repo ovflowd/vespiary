@@ -73,7 +73,7 @@ const callerNow = async (services, auth) => {
  * @param {readonly string[] | null} scope - The projects it was given
  * @returns {Promise<boolean>} True while it is
  */
-const accessUnchanged = async (services, auth, scope) => {
+export const accessUnchanged = async (services, auth, scope) => {
   if (auth.via === 'socket') {
     return true;
   }

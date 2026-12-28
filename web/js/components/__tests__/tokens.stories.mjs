@@ -140,7 +140,7 @@ export const Everybodys = {
     // Not the revoked one, which needs nothing any more.
     await expect(nobody).toHaveLength(2);
     await expect(nobody[0]).toHaveTextContent(
-      /stops working with .* sign in instead/
+      /stops working with .* Make a new one .* revoke this one/
     );
   },
 };
@@ -216,7 +216,9 @@ export const CreateAsMember = {
     ).toBe(false);
     await expect(dialog.queryByRole('checkbox', { name: /owner/ })).toBeNull();
     await expect(
-      dialog.getByText(/only reads what you can read, .* MCP clients can only/s)
+      dialog.getByText(
+        /only reads what you can read, .* MCP clients follow this list/s
+      )
     ).toBeVisible();
     await userEvent.type(
       dialog.getByRole('textbox', { name: 'What is it for?' }),
@@ -249,7 +251,7 @@ export const CreateAsOwner = {
       dialog.getByRole('textbox', { name: 'What is it for?' }),
       'laptop'
     );
-    const reads = dialog.getByText(/MCP clients can only read/);
+    const reads = dialog.getByText(/MCP clients follow this list/);
     await expect(reads).toHaveTextContent(/not the owners' pages/);
     await userEvent.click(full);
     await expect(reads).toHaveTextContent(/It also reads what you can read/);

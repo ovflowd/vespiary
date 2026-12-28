@@ -1,11 +1,14 @@
 import { hash } from 'node:crypto';
 
+import { isGranted } from '#access/groups.mjs';
+import { can } from '#access/index.mjs';
+import { isPerson, principalOf } from '#api/auth/rights.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict } from '#core/errors.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
 import { audit } from './audit.mjs';
-import { approvalFor, onceApproved } from './gate.mjs';
+import { approvalFor, assertStillAllowed, onceApproved } from './gate.mjs';
 import { approvalWait, confirmationRef } from './input-schemas.mjs';
 import { result } from './result.mjs';
 
@@ -63,13 +66,40 @@ const CONFIRM_SCHEMA = {
 
 /**
  * Whether a caller's destructive calls need confirming: people's own clients
- * (operator and admin tokens). Vespiary's agents keep their own flows.
+ * (including personal tokens). Vespiary's agents keep their own flows.
  *
  * @param {Pick<Auth, 'role'>} auth - The caller
- * @returns {boolean} True for operator and admin callers
+ * @returns {boolean} True for people’s clients
  */
 export const confirmsDestructive = auth =>
-  auth.role === 'operator' || auth.role === 'admin';
+  auth.role === 'operator' || auth.role === 'admin' || auth.role === 'observer';
+
+/**
+ * Whether the client's own yes counts. A person's client confirms only what
+ * that person could decide as the approval the call would file instead.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {{ projectId?: string | null, owner?: boolean }} action - What it
+ * acts on, and whether it takes an owner
+ * @returns {Promise<boolean>} True when it does
+ */
+export const confirmsOwn = async ({ auth, services }, { projectId, owner }) => {
+  if (!isPerson(auth)) {
+    return true;
+  }
+  const person = principalOf(auth);
+
+  if (owner) {
+    return can(person, 'instance.owner');
+  }
+  let project = null;
+
+  if (projectId) {
+    project = await services.projects.get(projectId);
+  }
+
+  return isGranted(person, 'manage', project);
+};
 
 /**
  * Sorts an object's keys at every level, so equal arguments hash equally.
@@ -147,6 +177,9 @@ export const elicitConfirmation = async (call, { tool, target, summary }) => {
     { tool, summary }
   );
 
+  if (confirmed) {
+    await assertStillAllowed(call);
+  }
   return confirmed;
 };
 
@@ -190,15 +223,19 @@ export const approvedJobs = expected => {
  */
 export const confirmThen = async (call, action) => {
   if (!action.ownerOnly && !action.ref && call.elicit) {
-    const confirmed = await elicitConfirmation(call, action);
+    const own = await confirmsOwn(call, action);
 
-    if (!confirmed) {
-      return result(`Not done: "${action.summary}" was not confirmed.`, {
-        status: 'declined',
-      });
+    if (own) {
+      const confirmed = await elicitConfirmation(call, action);
+
+      if (!confirmed) {
+        return result(`Not done: "${action.summary}" was not confirmed.`, {
+          status: 'declined',
+        });
+      }
+
+      return action.act(action.snapshot?.expected);
     }
-
-    return action.act(action.snapshot?.expected);
   }
 
   // What became a change for owners since it was asked needs one of theirs.
