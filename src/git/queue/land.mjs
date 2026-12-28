@@ -23,7 +23,11 @@ import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
-import { approver, holdGranted } from './standing-grant.mjs';
+import {
+  approver,
+  holdGranted,
+  needsReviewDecision,
+} from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
 
@@ -121,6 +125,11 @@ async function authorize(ctx, project, lane, { entry, options }) {
     throw new SettingsChanged();
   }
   for (const item of landingUnits(lane, entry)) {
+    const required = await needsReviewDecision(ctx, lane, item);
+    if (required) {
+      takeBack(lane, entry);
+      throw new ApprovalEnded();
+    }
     await assertStands(ctx, lane, item);
   }
 }

@@ -12,6 +12,10 @@ All notable changes to Vespiary are listed here.
 - A request posted by an admin over the CLI, API or MCP waits on the orchestrator, which can
   also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
   Nodes can update in either order.
+- Standing approvals now require an independent review and a clear review history. Approve
+  other candidates individually in the merge queue. Earlier requests for changes count even
+  on legacy reports or after deleting a review. A new grant warns when no local checks
+  are selected. Update the primary first.
 
 - Review checks can open exports from repositories with many refs. Exported symbolic refs
   retain their targets, including the remote's default branch. Nodes can update in either order.

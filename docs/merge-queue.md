@@ -546,6 +546,11 @@ To authorize a time window instead, select standing approval in settings,
 then grant it in **Approvals → Merge queue**. It never covers work that its owner queued or wrote.
 Only work reviewed during the window
 qualifies, and earlier approved work that lands with it needs a review from that window too.
+The daemon or a signed-in person must have queued each review. If a review requested
+changes on the same commit or in the same series, approve the tested candidate individually.
+The queue checks this again before pushing. If no local checks are selected, the grant
+raises a warning in Alerts. Required checks on GitHub still apply.
+
 Revoke the grant there or with `vespiary merge-queue revoke demo`.
 
 Without your approval of a candidate, it lands only when GitHub's required checks passed on exactly

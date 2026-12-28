@@ -9,7 +9,14 @@ import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane } from '../state.mjs';
 import { entriesOf, filesAt, lab, settle, submitAll } from './queue-lab.mjs';
-import { failed, policy, repairs, script, workers } from './repair-lab.mjs';
+import {
+  approveReplacement,
+  failed,
+  policy,
+  repairs,
+  script,
+  workers,
+} from './repair-lab.mjs';
 
 for (const mergeMethod of ['squash', 'rebase', 'keep']) {
   it(`lands a reviewed repair as the approved commit while other work goes on (${mergeMethod})`, async () => {
@@ -144,6 +151,7 @@ it('starts over from the approved change after a rejected repair', async () => {
       ? 'CHANGES REQUESTED\nBLOCKER: a test was skipped'
       : 'APPROVED';
   await submitAll(repo, ['bad']);
+  await approveReplacement(repo);
   await settle(repo);
   const [first, second] = await repairs(repo);
   assert.equal(first.baseRef, second.baseRef);

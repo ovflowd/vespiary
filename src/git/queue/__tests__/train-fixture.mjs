@@ -63,7 +63,7 @@ const setup = async (t, policy = {}) => {
     });
     await queue.enqueue(
       { ...input, kind: 'review', parentId: work.id, mode: 'ro' },
-      actor
+      { by: 'person:operator' }
     );
     await finish('APPROVED', { baseCommit: commit });
     await control(ctx, { action: 'add', id: work.id, depends }, 'owner', true);
