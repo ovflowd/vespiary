@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { setup } from '#test/review.mjs';
+import { by, finish, head, setup } from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -360,6 +360,43 @@ for (const driver of DRIVERS) {
       now = await outcomes(t);
       assert.equal(now[unsaved], 'Branch saved');
       assert.equal(now[cleanup], null);
+    });
+
+    it('closes a stuck publication alert only when its work is pushed', async () => {
+      await using t = await createTestServices({ driver });
+      const { jobs, queue } = t.services;
+      const root = await setup(t, {}, 'root', {
+        checkout: { commit: head, pushed: true },
+      });
+      const work = await queue.enqueue(
+        {
+          project: root.projectId,
+          title: 'Fix round',
+          prompt: 'fix',
+          branch: 'fix',
+        },
+        by
+      );
+      await finish(t, 'done', { commit: head, pushed: false });
+      const status = 'stuck';
+      const reason = 'Could not publish fix after two retries.';
+      const workId = work.id;
+      await t.store.run(
+        'UPDATE jobs SET review_status = ?, review_data = ? WHERE id = ?',
+        [status, JSON.stringify({ workId, reason }), root.id]
+      );
+      const about = { kind: 'job', id: root.id };
+      const alert = await raise(t, 'review.autopilot', about, {
+        status,
+        workId,
+        text: reason,
+      });
+      let seen = await outcomes(t);
+      assert.equal(seen[alert], null);
+      const saved = await jobs.get(work.id);
+      await jobs.recordPush(saved, null);
+      seen = await outcomes(t);
+      assert.equal(seen[alert], 'Branch saved');
     });
 
     it('closes a conflict alert once the review loop continued in another job', async () => {

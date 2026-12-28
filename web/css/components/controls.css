@@ -24,6 +24,21 @@
   --control-padding: 1rem;
   --control-icon: 1.25rem;
 }
+@media (max-width: 900px), (pointer: coarse) {
+  /* Keep the controls beside an icon button at the same height. */
+  .control-row:not([data-size='large']):has(
+      > :is(button, .button).icon:not(.copy-compact, .cli-button),
+      > :is(.row-actions, .split-button) > button.icon
+    ) {
+    --control-height: var(--control-touch);
+  }
+}
+@media (601px <= width <= 900px), (min-width: 601px) and (pointer: coarse) {
+  /* The CLI trigger is hidden at narrower widths. */
+  .control-row:not([data-size='large']):has(> .cli-button) {
+    --control-height: var(--control-touch);
+  }
+}
 .filter-chips {
   align-items: center;
 }

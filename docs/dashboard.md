@@ -211,6 +211,10 @@ project or runner pool is gone. The alert that the orchestrator does not start c
 lasts a minute, or someone starts or stops it. The daemon checks after each event that can end an
 alert, and every minute. **History** says why each one is over.
 
+For a stuck review loop, saving the failed push closes its publication alert. A later manual
+review that returns a valid verdict for the same work and commit closes the reviewer infrastructure
+alert. These recoveries leave the original loop in the job history.
+
 Repeats of an alert share one row with a count. Expand the title to see each time, review rounds or
 branches ready to land. Select a short commit hash’s copy button to copy the full hash. **Wake**
 opens the orchestrator nudge dialog.
