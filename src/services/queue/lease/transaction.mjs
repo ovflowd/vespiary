@@ -15,7 +15,7 @@ import { schedulingMetadata } from '../metadata.mjs';
 import { recordOffer } from '../node-holds.mjs';
 import { parkBlocked } from '../relations.mjs';
 import { reviewStopped } from '../review-stop.mjs';
-import { jobSubject } from '../rows.mjs';
+import { jobSubject, lockJob } from '../rows.mjs';
 import { claimSignedCandidate } from '../signed-candidate.mjs';
 import { gpuFull } from './candidates.mjs';
 import { claimFirst } from './claim.mjs';
@@ -183,15 +183,18 @@ const claimWithRoom = async (deps, request, { node, now, hooked }) => {
 /** Retries that spend no attempt, and a person's Retry, leave no other trace.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Claimed job */
-const countFixRun = async ({ store }, row) => {
-  const metadata = schedulingMetadata(row);
-  if (metadata.mergeFix) {
-    metadata.mergeRuns = (Number(metadata.mergeRuns) || 0) + 1;
-    await store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
-      toJson(metadata),
-      row.id,
-    ]);
+const countFixRun = async (deps, row) => {
+  if (!schedulingMetadata(row).mergeFix) {
+    return;
   }
+  // The claim may have recorded a provider fallback since the first read.
+  const claimed = await lockJob(deps, row.id);
+  const metadata = schedulingMetadata(claimed);
+  metadata.mergeRuns = (Number(metadata.mergeRuns) || 0) + 1;
+  await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+    toJson(metadata),
+    row.id,
+  ]);
 };
 
 /**
