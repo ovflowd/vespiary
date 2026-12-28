@@ -6,6 +6,13 @@ pick one. Use the terminal button in a page, card or dialog header to open
 **CLI commands** and copy a command ([cli.md](cli.md#the-dashboard-in-commands)). A status badge with a dotted underline has more to
 say: hover over it or tap it. The keyboard reaches those that report a problem.
 
+People, Profile, Security, Memory, standing approvals, capacity settings and waiting files
+refresh when someone makes a change in another tab or from the CLI. You can keep typing in
+an open form, and capacity settings ask which value to keep if the same one changed elsewhere.
+These views also check once a minute while visible for changes such as an expired token. Recent
+gate decisions come from a file and refresh on that minute check.
+The dashboard checks overall status every 30 seconds.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
   <img src="assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, a review loop, node capacity and live activity">
@@ -69,10 +76,18 @@ change with daylight saving time. You can let critical alerts through during qui
 
 The chat button, at the foot of the sidebar or in the top bar on a phone, opens a panel beside the
 page where you talk to the orchestrator: Ctrl+Shift+. (⌘⇧. on a Mac) opens and closes it, and Escape
-closes it. Its badge counts the answers you have not read. Answers are formatted text, an approval
-notice shows the approval with its buttons, and a leading `/` lists the commands you may run. Owners,
-approvers and people whose group may approve can attach files with Attach, drag and drop, or paste,
-including screenshots.
+closes it. Its badge counts unread answers across your conversations.
+
+**New chat** starts a conversation, named after its first message, and the list beside it switches
+between them. You can keep 100. **Clear** removes the messages and keeps the name. **Rename** and
+**Delete** are in the menu. Clear and Delete ask you to confirm. Requests, their text and files,
+jobs and inbox notifications stay in place, and the orchestrator still knows what you asked. An
+answer to a message you cleared no longer shows in chat. The owner's `/clear` command is something
+else: it acts on the queue.
+
+Answers are formatted text and a leading `/` lists the commands you may run. Owners, approvers and
+people whose group may approve can attach files with Attach, drag and drop, or paste, including
+screenshots.
 Pasting more than 1,000 UTF-16 code units (an emoji such as 😀 counts as two) or 20 lines creates a
 removable `.txt` attachment. Preview it and choose **Edit in message** to insert the text at the cursor.
 Drag the panel's edge, or focus it and use the arrow keys, to resize it. On a narrow screen it
@@ -285,8 +300,10 @@ A repository listing alone cannot verify the token’s write access. The Project
 automatic pushing is off.
 
 For Claude Code and Codex jobs, **Output** shows a live transcript. Expand a command to see its
-output or **Reasoning** to read the agent's notes. **Raw** shows the original log, which may contain
-credentials that the transcript masks.
+output or **Reasoning** to read the agent's notes. Expanded shell commands have syntax highlighting.
+Unified diffs in command output, plain agent output and job reports show additions in green and
+removals in red. Code blocks over 12,000 characters are shown without highlighting. **Raw** shows
+the original log, which may contain credentials that the transcript masks.
 
 ## Tasks
 
@@ -866,6 +883,11 @@ The drawings and their motion are decoration: they move for a few seconds when a
 stop. With reduced motion turned on in the system, they stay still.
 
 ## People and passkeys
+
+Owners can open **Manage groups** to see [permission groups](messaging.md#groups).
+Choose **New group** to start with read access or copy a built-in group and review the
+permissions that carry over. Changes to a custom group apply immediately to all members.
+Remove everyone from a group before deleting it.
 
 Every passkey belongs to a person, and the People page shows each person's passkeys, when each was
 last used, and their open invites. The person's roles decide what a passkey may do

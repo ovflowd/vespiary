@@ -214,15 +214,42 @@ describe('what waits for the person on a node', () => {
     assert.equal(rejected.body.hold.kind, 'drop');
   });
 
+  it('signals a drop on the receiving node before any primary audit', async () => {
+    const files = createNodeFiles(d.daemon.ctx);
+    const stage = files.stageBytes(Buffer.from('notes'));
+    if (!supportsAnchoredWalk()) {
+      await assert.rejects(stage, { code: 'E_FORBIDDEN' });
+      return;
+    }
+    const staged = await stage;
+    const areas = /** @type {unknown[]} */ ([]);
+    const stop = d.daemon.ctx.events.on('data.changed', ({ data }) => {
+      areas.push(data.area);
+    });
+    await files.put(
+      nodeId,
+      { root: 'inbox', name: 'notes.txt', sha256: staged.sha256 },
+      BY
+    );
+    stop();
+    assert.deepEqual(areas, ['node']);
+  });
+
   it('asks the person on the node before anyone approves a fetch', async () => {
     const args = { node: nodeId, root: 'docs', path: 'plan.md' };
+    const areas = /** @type {unknown[]} */ ([]);
+    const stop = d.daemon.ctx.events.on('data.changed', ({ data }) => {
+      areas.push(data.area);
+    });
     const first = await run(d, 'node_fetch', args);
+    stop();
     if (!supportsAnchoredWalk()) {
       assert.deepEqual(first, { code: 'E_FORBIDDEN' });
       return;
     }
 
     assert.equal(first.code, 'E_CONFLICT');
+    assert.deepEqual(areas, ['node']);
     const pending = await d.services.approvals.list({ state: 'pending' });
 
     assert.equal(pending.length, 0, 'nobody on the primary was asked yet');

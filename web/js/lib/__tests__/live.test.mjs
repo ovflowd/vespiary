@@ -260,6 +260,13 @@ const signIn = () => {
 };
 
 describe('trackStatus', () => {
+  it('refreshes for account changes within a second', () => {
+    const loads = signIn();
+    latest().send('data.changed', { area: 'account' });
+    pass(1000);
+    assert.equal(loads(), 1);
+  });
+
   it('loads after the quiet time that follows one event', () => {
     const loads = signIn();
     latest().send();

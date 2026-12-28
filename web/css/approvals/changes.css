@@ -125,6 +125,7 @@ dialog.wide.full {
   flex-direction: column;
 }
 .changes-files > summary {
+  margin-inline: 0;
   padding: 0.5rem 0.75rem;
 }
 .changes-files > .disclosure-body {

@@ -266,6 +266,7 @@ export const holdDrop = async (state, drop) => {
   await source.close();
 
   await state.holding.run('hold', () => keepDrop(state, drop));
+  await state.onHold?.();
 
   return {
     root: drop.root.name,
@@ -334,6 +335,7 @@ export const requireAllowedFetch = async (state, file) => {
       at: now,
       allowedUntil: null,
     });
+    await state.onHold?.();
   }
 
   throw conflict(

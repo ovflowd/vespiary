@@ -5,6 +5,7 @@ import { redactText } from '../lib/redact.mjs';
 import { countWords } from './count-label.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Markdown } from './markdown.mjs';
+import { diffStart, useHighlightedCode } from './markdown/code.mjs';
 import { inlineReferences } from './reference-inline.mjs';
 import { Snippet } from './snippet.mjs';
 import { Badge } from './ui/badge.mjs';
@@ -35,11 +36,23 @@ const withoutSetup = text => {
 };
 
 /**
+ * Highlights a unified diff, also one that a warning comes before.
+ * @param {{text:string,highlight:boolean}} props - Redacted terminal text
+ * @returns {Markup} The same text
+ */
+const DiffText = ({ text, highlight }) => {
+  const start = highlight ? diffStart(text) : -1;
+  const diff = start < 0 ? '' : text.slice(start);
+  const colored = useHighlightedCode(diff, diff && 'diff');
+  return html`${diff ? text.slice(0, start) : text}${colored ?? diff}`;
+};
+
+/**
  * Measure wrapping too, since even a single path can fill the preview.
- * @param {{output:string,stderr?:string}} props - Redacted terminal text
+ * @param {{output:string,stderr?:string,highlight:boolean}} props - Redacted terminal text
  * @returns {Markup} Output with an optional expansion control
  */
-const Output = ({ output, stderr = '' }) => {
+const Output = ({ output, stderr = '', highlight }) => {
   const [all, setAll] = useState(false);
   const [clipped, setClipped] = useState(false);
   const ref = useRef(/** @type {HTMLPreElement|null} */ (null));
@@ -61,16 +74,19 @@ const Output = ({ output, stderr = '' }) => {
   const more = clipped || output.length > PREVIEW;
   const text = all ? output : output.slice(0, PREVIEW);
   const error = stderr ? output.lastIndexOf(stderr) : -1;
+  const stdout = error < 0 ? text : text.slice(0, error);
   const lines = more ? output.replace(/\n$/u, '').split('\n').length : 0;
-  const content =
-    error < 0
-      ? text
-      : html`${text.slice(0, error)}<span class="command-error"
-            >${text.slice(error, error + stderr.length)}</span
-          >${text.slice(error + stderr.length)}`;
+  const errorContent =
+    error >= 0 &&
+    html`<span class="command-error"
+        >${text.slice(error, error + stderr.length)}</span
+      ><${DiffText}
+        text=${text.slice(error + stderr.length)}
+        highlight=${highlight}
+      />`;
   return html`<div class="command-output">
     <pre ref=${ref} class=${classes(all && 'full', more && !all && 'faded')}>
-${content}</pre>
+<${DiffText} text=${stdout} highlight=${highlight} />${errorContent}</pre>
     ${
       more &&
       html`<button
@@ -90,6 +106,7 @@ ${content}</pre>
  * @returns {Markup} Expandable command
  */
 const Command = ({ row }) => {
+  const [expanded, setExpanded] = useState(false);
   const text = redactText(row.text);
   const command = withoutSetup(text);
   const success = row.status === 'exit 0' ? 'ok' : 'neutral';
@@ -98,9 +115,27 @@ const Command = ({ row }) => {
     ${command !== text.trimStart() && html`<${Badge}>Env<//>`}
     <${Badge} tone=${tone}>${row.status}<//>
     ${row.duration !== undefined && html`<span class="muted small">${row.duration} ms</span>`}`;
-  return html`<${Disclosure} class="command" label=${label}>
-    <${Snippet} text=${text} compact label="Copy command" />
-    ${row.output && html`<${Output} output=${row.output} stderr=${row.stderr} />`}
+  return html`<${Disclosure}
+    class="command"
+    label=${label}
+    onToggle=${
+      /**
+       * Highlights the command while its details are visible.
+       * @param {Event & {currentTarget: HTMLDetailsElement}} event - The disclosure
+       * @returns {void}
+       */
+      event => {
+        setExpanded(event.currentTarget.open);
+      }
+    }
+  >
+    <${Snippet}
+      text=${text}
+      compact
+      label="Copy command"
+      language=${expanded ? 'bash' : undefined}
+    />
+    ${row.output && html`<${Output} output=${row.output} stderr=${row.stderr} highlight=${expanded} />`}
   <//>`;
 };
 

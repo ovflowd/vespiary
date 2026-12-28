@@ -47,12 +47,13 @@ const languages = new Set([
 /**
  * Maps highlight.js tokens to fixed span classes without inserting its HTML.
  * @param {any[]} children - Highlight.js token tree
+ * @param {(text: string) => Markup} [inline] - Shows the text of a token
  * @returns {any[]} Text and syntax spans
  */
-const syntax = children =>
+const syntax = (children, inline = text => text) =>
   children.map(child => {
     if (typeof child === 'string') {
-      return child;
+      return inline(child);
     }
     const scope = /^[\w.-]+$/.test(child.scope ?? '')
       ? child.scope.split('.')[0]
@@ -60,7 +61,7 @@ const syntax = children =>
     return h(
       'span',
       { class: scope && `hljs-${scope}` },
-      syntax(child.children)
+      syntax(child.children, inline)
     );
   });
 
@@ -123,19 +124,32 @@ const highlightCode = async (text, language, signal) => {
   }
 };
 
+const DIFF = String.raw`^(?:diff --git |--- [^\n]+\n\+\+\+ |@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)`;
+
 /**
- * Keeps a fence readable while its optional grammar is loading.
- * @param {{ text: string, language?: string, wrap?: boolean, tools?: boolean }} props - Code and display options
- * @returns {Markup} The code. Unless `tools` is off,
- * it has its controls and is a stop for the keyboard, to scroll it
+ * Recognizes unified diffs by their headers. Arbitrary output can contain
+ * lines starting with plus or minus without being a diff.
+ * @param {string} text - Job output or report
+ * @returns {'diff' | undefined} Its grammar, if recognized
  */
-export const CodeBlock = ({
-  text,
-  language = '',
-  wrap = false,
-  tools = true,
-}) => {
-  const [wrapLines, setWrapLines] = useState(wrap);
+export const diffLanguage = text =>
+  new RegExp(DIFF, 'u').test(text) ? 'diff' : undefined;
+
+/**
+ * Finds a diff that other output, such as a warning, comes before.
+ * @param {string} text - Command output
+ * @returns {number} Where it starts, or -1
+ */
+export const diffStart = text => text.search(new RegExp(DIFF, 'mu'));
+
+/**
+ * Highlights a code fragment with the same limits and worker as fenced code.
+ * @param {string} text - Visible source
+ * @param {string} [language] - Grammar name or alias
+ * @param {(text: string) => Markup} [inline] - Shows the text of a token
+ * @returns {Markup} Syntax spans, or null until highlighting succeeds
+ */
+export const useHighlightedCode = (text, language = '', inline) => {
   const [result, setResult] = useState(
     /** @type {{ text: string, language: string, nodes: any[] } | null} */ (
       null
@@ -157,7 +171,7 @@ export const CodeBlock = ({
       try {
         const tokens = await highlightCode(text, canonical, signal);
         if (tokens && !signal.aborted) {
-          setResult({ text, language, nodes: syntax(tokens) });
+          setResult({ text, language, nodes: syntax(tokens, inline) });
         }
       } catch {
         // Code is already visible while its optional grammar is unavailable.
@@ -166,6 +180,36 @@ export const CodeBlock = ({
     void load();
     return () => controller.abort();
   }, [text, language, canonical]);
+
+  return result?.text === text && result.language === language
+    ? result.nodes
+    : null;
+};
+
+/**
+ * Highlights inline code within the caller's existing layout.
+ * @param {{text: string, language: string, fallback?: Markup, inline?: (text: string) => Markup}} props - Source,
+ * grammar, readable content while the worker runs and how to show the text of
+ * a token, such as with links
+ * @returns {Markup} Escaped text or syntax spans
+ */
+export const HighlightedCode = ({ text, language, fallback = text, inline }) =>
+  useHighlightedCode(text, language, inline) ?? fallback;
+
+/**
+ * Keeps a fence readable while its optional grammar is loading.
+ * @param {{ text: string, language?: string, wrap?: boolean, tools?: boolean }} props - Code and display options
+ * @returns {Markup} The code. Unless `tools` is off,
+ * it has its controls and is a stop for the keyboard, to scroll it
+ */
+export const CodeBlock = ({
+  text,
+  language = '',
+  wrap = false,
+  tools = true,
+}) => {
+  const [wrapLines, setWrapLines] = useState(wrap);
+  const highlighted = useHighlightedCode(text, language);
 
   return html`<div class="md-code">
     ${
@@ -188,6 +232,6 @@ export const CodeBlock = ({
       tabindex=${tools ? 0 : undefined}
       aria-label="Code"
       class=${classes(wrapLines && 'md-wrap')}
-    ><code>${result?.text === text && result.language === language ? result.nodes : text}</code></pre>
+    ><code>${highlighted ?? text}</code></pre>
   </div>`;
 };

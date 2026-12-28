@@ -71,6 +71,7 @@ const BROWSER_ONLY = new Set([
   'GET /messaging/web/messages',
   'POST /messaging/web/messages',
   'POST /messaging/web/read',
+  'POST /messaging/web/conversations',
   'PUT /messaging/web/uploads',
   'DELETE /messaging/web/uploads/x',
 ]);
@@ -1226,6 +1227,46 @@ describe('CLI parity with the dashboard', () => {
       await gitRoutes();
       await integrationRoutes();
       await run(['people', 'roles'], { check: true });
+      const blank = await json(['groups', 'add', 'Guests']);
+      assert.deepEqual(blank.permissions, []);
+      const copy = await json(['groups', 'add', 'Helpers', '--from', 'write']);
+      assert.deepEqual(copy.permissions, ['ask', 'request', 'queue']);
+      const renamed = await json(['groups', 'set', copy.id, '--name', 'Staff']);
+      assert.equal(renamed.name, 'Staff');
+      assert.deepEqual(renamed.permissions, copy.permissions);
+      const changed = await json([
+        'groups',
+        'set',
+        copy.id,
+        '--permissions',
+        'queue,approve',
+      ]);
+      assert.deepEqual(changed.permissions, ['approve', 'queue']);
+      const listed = await run(['groups', 'ls'], { check: true });
+      assert.match(listed.stdout, /Staff.*approve, queue/);
+      const cleared = await json([
+        'groups',
+        'set',
+        copy.id,
+        '--permissions',
+        'none',
+      ]);
+      assert.deepEqual(cleared.permissions, []);
+      const invalidCopy = await run([
+        'groups',
+        'add',
+        'Clone',
+        '--from',
+        blank.id,
+      ]);
+      assert.notEqual(invalidCopy.code, 0);
+      const fixed = await run(['groups', 'set', 'read', '--name', 'Other']);
+      assert.notEqual(fixed.code, 0);
+      await run(['groups', 'rm', copy.id, '--yes'], { check: true });
+      const remaining = await json(['groups', 'ls']);
+      assert.ok(
+        !remaining.groups.some((/** @type {any} */ item) => item.id === copy.id)
+      );
       await run(['projects', 'members', 'demo'], { check: true });
       await run(['people', 'groups', 'alice', 'triage', '--project', 'demo'], {
         check: true,

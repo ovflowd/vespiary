@@ -1041,3 +1041,33 @@ export const CheckRuns = {
     await expect(canvas.getByText(/345 ms.*exit.*1/)).toBeVisible();
   },
 };
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const DiffReport = {
+  render: () =>
+    html`<${ResultBody}
+      text=${'diff --git a/total.js b/total.js\n--- a/total.js\n+++ b/total.js\n@@ -1 +1 @@\n-round(lines)\n+round(total)'}
+    />`,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      expect(canvasElement.querySelector('.hljs-addition')).toHaveTextContent(
+        '+round(total)'
+      );
+      expect(canvasElement.querySelector('.hljs-deletion')).toHaveTextContent(
+        '-round(lines)'
+      );
+    });
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const DifferentCpuLimits = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{ ...JOB, resources: { cpu: { cores: 3.5, actualCores: 2, affinity: '0-3', actualAffinity: null } } }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('3.5 requested · 2 measured')).toBeVisible();
+    await expect(canvas.getByText('0-3 requested · Unverified')).toBeVisible();
+  },
+};

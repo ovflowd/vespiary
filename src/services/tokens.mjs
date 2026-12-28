@@ -306,6 +306,9 @@ const get = async ({ store }, id) => {
   return toToken(row);
 };
 
+const REVOKE = 'UPDATE api_tokens SET revoked = 1 WHERE';
+const REVOKE_SCOPE = `${REVOKE} scope = ? AND revoked = 0`;
+
 /**
  * Marks a token revoked; verification refuses it from then on.
  *
@@ -313,16 +316,14 @@ const get = async ({ store }, id) => {
  * @param {string} id - The token id
  * @returns {Promise<void>}
  */
-const revoke = async ({ store, events }, id) => {
-  const result = await store.run(
-    'UPDATE api_tokens SET revoked = 1 WHERE id = ?',
-    [id]
-  );
+const revoke = async ({ store, events, tx }, id) => {
+  const result = await store.run(`${REVOKE} id = ?`, [id]);
 
   if (result.changes === 0) {
     throw notFound(`token ${id} not found`);
   }
   events.revoke(`token:${id}`);
+  await tx.changed('token');
 };
 
 /**
@@ -332,14 +333,14 @@ const revoke = async ({ store, events }, id) => {
  * @param {string} scope - The scope
  * @returns {Promise<number>} How many tokens were revoked
  */
-const revokeScope = async ({ store, events }, scope) => {
-  const result = await store.run(
-    'UPDATE api_tokens SET revoked = 1 WHERE scope = ? AND revoked = 0',
-    [scope]
-  );
+const revokeScope = async ({ store, events, tx }, scope) => {
+  const { changes } = await store.run(REVOKE_SCOPE, [scope]);
 
   events.revoke(`scope:${scope}`);
-  return result.changes;
+  if (changes > 0) {
+    await tx.changed('token');
+  }
+  return changes;
 };
 
 /**
@@ -436,7 +437,7 @@ export const revokeAudited = async (deps, rows, why) => {
 
   // One by one: a list of ids could pass sqlite's limit of bound values.
   for (const row of rows) {
-    await store.run('UPDATE api_tokens SET revoked = 1 WHERE id = ?', [row.id]);
+    await store.run(`${REVOKE} id = ?`, [row.id]);
   }
 
   for (const row of rows) {

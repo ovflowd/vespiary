@@ -36,7 +36,7 @@ const schema = {
 
 /**
  * Serves versioned settings and dispatches the same live events as a save.
- * @returns {{ restore(): void; saved: () => { value: { maxAttempts: number; maxConcurrentJobs: number; memory: { maxTotal: string; reserveForHost: string; auto: boolean; pressureAvg10: number; loadPerCpu: number } }; version: number; swarmRead: number } }} Serves versioned settings and dispatches the same live events as a save.
+ * @returns {{ restore(): void; store: (patch: any) => void; saved: () => { value: { maxAttempts: number; maxConcurrentJobs: number; memory: { maxTotal: string; reserveForHost: string; auto: boolean; pressureAvg10: number; loadPerCpu: number } }; version: number; swarmRead: number } }} Serves versioned settings and dispatches the same live events as a save.
  */
 const mockSettings = () => {
   const realFetch = globalThis.fetch;
@@ -47,6 +47,20 @@ const mockSettings = () => {
   let swarmRead = 0;
   api.stream = () => /** @type {EventSource} */ (events);
   connectLive();
+  /** @param {any} patch - Changes that any tab saves */
+  const store = patch => {
+    value = {
+      ...value,
+      ...patch,
+      memory: { ...value.memory, ...patch.memory },
+    };
+    version += 1;
+    events.dispatchEvent(
+      new MessageEvent('settings.changed', {
+        data: '{"type":"settings.changed"}',
+      })
+    );
+  };
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     if (url.endsWith('/settings/schema')) {
@@ -76,21 +90,11 @@ const mockSettings = () => {
         { status: 409 }
       );
     }
-    const patch = JSON.parse(String(init.body));
-    value = {
-      ...value,
-      ...patch,
-      memory: { ...value.memory, ...patch.memory },
-    };
-    version += 1;
-    events.dispatchEvent(
-      new MessageEvent('settings.changed', {
-        data: '{"type":"settings.changed"}',
-      })
-    );
+    store(JSON.parse(String(init.body)));
     return Response.json({ value, version });
   };
   return {
+    store,
     /** Stop the mocks once the story unmounts. */
     restore() {
       disconnectLive();
@@ -166,5 +170,38 @@ export const InterleavedSaves = {
       maxAttempts: 5,
       memory: { maxTotal: '60%' },
     });
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const ChangedElsewhere = {
+  play: async ({ canvas }) => {
+    const maximum = await canvas.findByRole('textbox', {
+      name: 'Memory for all jobs',
+    });
+    const [, save] = canvas.getAllByRole('button', { name: 'Save' });
+    await userEvent.clear(maximum);
+    await userEvent.type(maximum, '50%');
+    settings.store({ memory: { maxTotal: '80%' } });
+    await canvas.findByText('Operator 2');
+    await expect(maximum).toHaveValue('50%');
+    await userEvent.click(save);
+    await expect(settings.saved().value.memory.maxTotal).toBe('80%');
+    await canvas.findByText(/^Memory for all jobs changed elsewhere/);
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const KeepMine = {
+  play: async context => {
+    await ChangedElsewhere.play?.(context);
+    const { canvas } = context;
+    const [, save] = canvas.getAllByRole('button', { name: 'Save' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Keep mine' }));
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(settings.saved().value.memory.maxTotal).toBe('50%')
+    );
+    await waitFor(() => expect(save).toBeDisabled());
   },
 };

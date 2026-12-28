@@ -75,7 +75,7 @@ export const digestOf = (secret, personal = false) =>
  * @returns {Promise<{ id: string, token: string, label: string, expiresAt: number | null }>}
  * The token, which nobody can read again, and when it ends
  */
-export const insertToken = async ({ store, clock }, token) => {
+export const insertToken = async ({ store, clock, tx }, token) => {
   const { label, role, ttl, scope, ownerId, personId, permissions } = token;
   const id = newId(ID_PREFIX.token);
   const secret = randomToken(TOKEN_SECRET_BYTES);
@@ -99,6 +99,7 @@ export const insertToken = async ({ store, clock }, token) => {
     ]
   );
 
+  await tx.changed('token');
   return { id, token: `${TOKEN_PREFIX}_${id}_${secret}`, label, expiresAt };
 };
 

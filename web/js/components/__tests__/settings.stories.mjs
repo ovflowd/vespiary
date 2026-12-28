@@ -543,7 +543,7 @@ const resetPending = (section, { label, edit, defaultValue }, kept) => {
         name: 'Reset to defaults',
       });
       const [saveButton] = canvas.getAllByRole('button', { name: 'Save' });
-      const discard = canvas.getByRole('button', { name: 'Discard' });
+      const [discard] = canvas.getAllByRole('button', { name: 'Discard' });
       await userEvent.clear(field);
       await userEvent.type(field, edit);
       await expect(saveButton).toBeEnabled();

@@ -418,7 +418,8 @@ const useTokens = (all, personId) => {
       all
         ? api.get('/tokens?all=1', { signal })
         : api.get('/tokens', { signal }),
-    [all]
+    [all],
+    { events: ['changed.token', 'changed.person'], intervalMs: 60_000 }
   );
   const list = /** @type {any[]} */ (tokens.data?.tokens ?? []).filter(
     token => (all || !expired(token)) && (!personId || isOwn(token, personId))

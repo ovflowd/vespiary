@@ -173,8 +173,19 @@ read, and Vespiary ignores what they write. That switches somebody off for a whi
 them.
 
 Groups of your own hold any of `ask`, `request`, `approve` and `queue`, or none for somebody who may
-only look. Their names cannot be those of the groups and roles above. An owner makes them over the
-[API](api.md#people):
+only look. Their names cannot be those of the groups and roles above. An owner can create them on
+**People → Manage groups**, with `vespiary groups` or over the [API](api.md#people).
+Copying a built-in group takes only the permissions listed here. In particular, a copy of
+Developer with `approve` for every project can approve server actions too.
+
+| Command             | Who can use it               | Effect                                                                                                 |
+| ------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `groups ls`         | Read access to every project | List names, ids and permissions                                                                        |
+| `groups add <name>` | Owner                        | Start with read access, use `--permissions ask,queue` or copy with `--from write`                      |
+| `groups set <id>`   | Owner                        | Rename with `--name`, replace permissions with `--permissions` or clear them with `--permissions none` |
+| `groups rm <id>`    | Owner                        | Delete a custom group once all members have left                                                       |
+
+For example, to make a group over the API:
 
 ```sh
 curl --unix-socket "$VESPIARY_HOME/run/vespiary.sock" -H 'content-type: application/json' \
@@ -335,17 +346,18 @@ channel that is down or switched off.
 Besides the chat apps, the dashboard has a chat of its own, listed first under Integrations → Chat
 as **Dashboard chat**. It is built in: there is nothing to connect, no group and no secret, and it
 can't be removed. `messaging.web.enabled` turns it off and `messaging.web.retentionDays` (90 by
-default) sets how long it keeps messages and files. Its channel id is `web`: a chat app channel
-saved with that id before keeps running, and the dashboard chat stays off until that channel is
-renamed.
+default) sets how long it keeps messages, files and conversations without messages. Its channel id
+is `web`: a chat app channel saved with that id before keeps running, and the dashboard chat stays
+off until that channel is renamed.
 
-Each person signed in to the dashboard has one thread with the orchestrator, opened with the chat
-button or Ctrl+Shift+. (⌘⇧. on a Mac). It works like a direct message: the same checks, commands
-and requests as above. You need a dashboard session and `ask` or `request`. If your permissions
-restrict chats or channels, they must allow direct messages on `web`. A message becomes a
-request, and the answer comes back to the thread, with a link to the request. Dashboard chat refuses typed
-approval decisions. The thread has no separate conversations: the orchestrator gets
-the last answer it sent as context, as in any direct message.
+Each person signed in to the dashboard has their own conversations with the orchestrator, opened
+with the chat button or Ctrl+Shift+. (⌘⇧. on a Mac). They work like a direct message: the same
+checks, commands and requests as above. You need a dashboard session and `ask` or `request`. If your
+permissions restrict chats or channels, they must allow direct messages on `web`. A message becomes
+a request, and the answer comes back to the thread, with a link to the request. Dashboard chat
+refuses typed approval decisions. Only the signed-in person can list or read their conversations. A
+follow-up can include the last recent, unscoped answer from that conversation. All conversations use
+the same orchestrator. See [Chat](dashboard.md#chat) for switching and clearing conversations.
 
 **Received** appears once the orchestrator itself has your message. If no answer comes within a
 minute, the thread says the reply is delayed and why: the orchestrator is stopped, blocked, paused by

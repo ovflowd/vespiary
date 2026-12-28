@@ -18,6 +18,7 @@ import { Notice } from './notice.mjs';
 import { PersonActions } from './people/actions.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
 import { PersonGit } from './people/git.mjs';
+import { GroupList } from './people/groups.mjs';
 import { ProfileIdentities } from './people/identities.mjs';
 import { useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
@@ -283,10 +284,28 @@ const emptyPeople = term =>
       >`;
 
 /**
+ * Search the directory or open the owner's group list.
+ * @param {{search:string, reload:()=>Promise<void>}} props - Search query and refresh action
+ * @returns {Markup} Directory controls
+ */
+const PeopleFilters = ({ search, reload }) => {
+  const [open, setOpen] = useState(false);
+  return html`<${FilterBar}>
+      <${SearchField}
+        label="Search people"
+        value=${search}
+        onChange=${(/** @type {string} */ next) => setQuery({ q: next, page: null })}
+      />
+      ${isAdmin() && html`<button type="button" aria-expanded=${open} onClick=${() => setOpen(!open)}>Manage groups</button>`}
+    <//>
+    ${isAdmin() && open && html`<${GroupList} reloadPeople=${reload} />`}`;
+};
+
+/**
  * The people, each as a card, or a note when there is nobody.
  *
  * @param
- * {{ people: { data?: any, loading: boolean }, access: Access | null | undefined, actions: CardActions, platforms: string[] | null, selected?:string|null, compact?: boolean, preferences?:Markup }}
+ * {{ people: { data?: any, loading: boolean, reload: () => Promise<void> }, access: Access | null | undefined, actions: CardActions, platforms: string[] | null, selected?:string|null, compact?: boolean, preferences?:Markup }}
  * props - The people as loaded, everyone's passkeys and invites, the cards'
  * actions, and whether to stack the cards; the signed-in person's card says
  * so
@@ -314,12 +333,7 @@ const PeopleList = ({
 
   return html`${
       !compact && !selected
-        ? html`<${FilterBar}
-            ><${SearchField}
-              label="Search people"
-              value=${search}
-              onChange=${(/** @type {string} */ next) => setQuery({ q: next, page: null })}
-          /><//>`
+        ? html`<${PeopleFilters} search=${search} reload=${people.reload} />`
         : null
     }
     <${Loaded}
@@ -432,7 +446,15 @@ export const PeoplePanel = ({
 }) => {
   const admin = isAdmin();
   const manages = mayEverywhere('manage');
-  const people = useResource(signal => api.get('/people', { signal }), []);
+  const people = useResource(signal => api.get('/people', { signal }), [], {
+    events: [
+      'changed.person',
+      'changed.group',
+      'changed.auth',
+      'changed.project',
+    ],
+    intervalMs: 60_000,
+  });
   const { access, reload } = useAccess(people, admin);
   useNameLookup(reload);
   const { forms, dialogs, actions, invite, add } = usePeopleDialogs(reload);

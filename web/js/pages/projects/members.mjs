@@ -94,7 +94,8 @@ const Newcomer = ({ members, value, onChange }) => {
   const people = useResource(
     signal =>
       limited ? Promise.resolve(null) : api.get('/people', { signal }),
-    [limited]
+    [limited],
+    { events: ['changed.person'], intervalMs: 60_000 }
   );
 
   if (limited || people.error) {
@@ -241,7 +242,11 @@ export const Members = ({ project }) => {
       api.get(`/projects/${encodeURIComponent(project.id)}/members`, {
         signal,
       }),
-    [project.id]
+    [project.id],
+    {
+      events: ['changed.person', 'changed.group', 'changed.project'],
+      intervalMs: 60_000,
+    }
   );
   // Undefined shows the list, null adds somebody.
   const [member, setMember] = useState(

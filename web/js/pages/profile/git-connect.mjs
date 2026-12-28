@@ -95,7 +95,8 @@ const startSignIn = async ({ label, host, hostType }) => {
 const OwnPasskeys = () => {
   const { data } = useResource(
     signal => api.get('/auth/profile', { signal }),
-    []
+    [],
+    { events: ['changed.person', 'changed.auth'], intervalMs: 60_000 }
   );
   /** @type {any[]} */
   const passkeys = data?.passkeys ?? [];

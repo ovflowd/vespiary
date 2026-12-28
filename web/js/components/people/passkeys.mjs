@@ -76,7 +76,8 @@ export const accessOf = (access, person) => {
 export const useAccess = (people, owner = true) => {
   const access = useResource(
     signal => (owner ? loadAccess(signal) : Promise.resolve(undefined)),
-    [owner]
+    [owner],
+    { events: ['changed.person', 'changed.auth'], intervalMs: 60_000 }
   );
   /** Reloads the people, their passkeys and invites. */
   const reload = async () => {

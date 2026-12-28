@@ -78,7 +78,11 @@ const OwnerProfile = ({ id }) => {
 const MemberProfile = ({ sessions }) => {
   const { data, error, reload } = useResource(
     signal => api.get('/auth/profile', { signal }),
-    []
+    [],
+    {
+      events: ['changed.person', 'changed.group', 'changed.auth'],
+      intervalMs: 60_000,
+    }
   );
   if (error) {
     return html`<${ErrorNotice} error=${error} retry=${reload} />`;

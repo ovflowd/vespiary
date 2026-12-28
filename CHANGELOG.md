@@ -10,6 +10,13 @@ All notable changes to Vespiary are listed here.
   keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
 - Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.
 - Reviews assign finding IDs, refresh known conflicts, switch providers after declines and verify test fixes automatically. Update the primary before workers.
+- Owners can create, copy from built-ins, edit and delete custom groups on People or with `vespiary groups`. Update nodes in any order.
+- People, Profile, Security, Memory, standing approvals, capacity and waiting files now follow changes made elsewhere. Update the primary first.
+- Job output and reports highlight shell commands and unified diffs, with additions in green and removals in red.
+- Set CPU cores and affinity per job or project and see measured limits. Jobs without a limit start and run as before. Update the primary first, then workers and their system units.
+  Projects ignore legacy `cpu` values that do not match the new settings. A job that times out during preparation releases its CPU reservation.
+- Job pushes and landings no longer use the name of a person who connected a Git account, unless it is their job or the project's profile. Satellites still push unchecked. Squashes keep the reviewed author. Update the primary first, then workers.
+- Dashboard chat now keeps separate private conversations you can name, switch, clear or delete. Update the primary first.
 - Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
 - Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.
 
