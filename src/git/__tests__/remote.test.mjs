@@ -29,6 +29,23 @@ describe('git remotes', () => {
     );
   });
 
+  it('recognises the GitHub web and SSH aliases as the same repository', () => {
+    for (const source of [
+      'https://www.github.com/Acme/Web.git',
+      'ssh://git@ssh.github.com:443/Acme/Web.git',
+      'git@ssh.github.com:Acme/Web.git',
+    ]) {
+      assert.equal(repositoryOf(source), 'github.com/acme/web');
+      const repo = parseRemote(source);
+      assert.ok(repo);
+      assert.equal(repoWebUrl(repo), 'https://github.com/Acme/Web');
+    }
+    assert.equal(
+      repositoryOf('https://www.github.com.example.org/acme/web'),
+      'www.github.com.example.org/acme/web'
+    );
+  });
+
   it('finds the host and path of every source form', () => {
     assert.deepEqual(parseRemote('git@github.com:acme/web.git'), {
       host: 'github.com',

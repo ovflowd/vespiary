@@ -545,8 +545,8 @@ permissions and versions before installing. Use **Add hub** for a custom index. 
 to see installed hubs, follow their web links and review [signature settings](skills.md).
 A skill has a **Files** tab: its files as a tree, beside or above the source of the one you pick with
 the mouse or the arrow keys and Enter. On a phone the tree folds away. While a skill waits for your
-approval, the **Install** card above the tabs shows every file to its end, right above the button
-that approves it. Read them before you approve: **Overview** shows the README if there
+approval, the **Install** card above the tabs uses the same file browser above the approval
+button. Select and read each file before approving. **Overview** shows the README if there
 is one, and formats the text, which hides notes such as `[//]: # (note)` that an agent reads.
 In both places a character that does not show, such as one that reverses the text after it, appears
 as `�`, as in a [command to approve](security.md#approvals). **Copy code** copies it as `�` too.

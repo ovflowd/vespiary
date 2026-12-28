@@ -9,7 +9,7 @@ import {
   prepareCandidate,
 } from './candidate-placement.mjs';
 import { assertSigned } from './candidate-signature.mjs';
-import { carriedApprovals } from './carried-approvals.mjs';
+import { carriedApprovals, checkedAgain } from './carried-approvals.mjs';
 import { startChecks } from './check-jobs.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
@@ -68,8 +68,8 @@ export async function integrate(ctx, p, work, source) {
   }
   await git(['init', '--bare', '--quiet'], options);
   await git(['fetch', '--no-tags', '--', p.source, base, e.head], options);
-  const approvals = await carriedApprovals(options, base, e, policy);
-  e.approvals = approvals;
+  const checked = checkedAgain.bind(null, ctx, p, lane.base, policy);
+  e.approvals = await carriedApprovals(options, base, e, checked);
   e.repairs = await heldRepairs(ctx, options, lane, { entry: e, source });
   // A fast-forward lands every commit above the target, so the reviewed diff
   // must start at or below it.

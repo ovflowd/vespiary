@@ -6,6 +6,7 @@ import { SelectField } from '../../components/fields/select-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { changeFilter } from '../../components/marketplace.mjs';
 import { Notice } from '../../components/notice.mjs';
+import { SkillBrowser } from '../../components/skill-browser.mjs';
 import { SkillFiles } from '../../components/skill-files.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { html } from '../../lib/html.mjs';
@@ -129,11 +130,14 @@ const PinApproval = ({ item, initial, apply }) => {
     return null;
   }
   const server = item.category === 'servers';
+  const files = item.files ?? {};
+  // The browser opens on SKILL.md; without one, no file may stay unseen.
+  const Files = Object.hasOwn(files, 'SKILL.md') ? SkillBrowser : SkillFiles;
   return html`<strong
       >Untrusted content. Review instructions, access and scope before
       approval.</strong
     >
-    ${server ? html`<pre>${visibleText(JSON.stringify(declaration(item, initial), null, 2))}</pre>` : html`<${SkillFiles} files=${item.files ?? {}} />`}
+    ${server ? html`<pre>${visibleText(JSON.stringify(declaration(item, initial), null, 2))}</pre>` : html`<${Files} files=${files} />`}
     <div class="row control-row">
       <${ActionButton}
         class="primary"

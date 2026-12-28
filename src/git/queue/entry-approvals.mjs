@@ -33,7 +33,8 @@ export const givenOn = (entry, { base, candidate, review }) =>
  * @param {Entry} entry - Queue entry
  * @param {Approval} approval - One of its approvals
  * @returns {boolean} Whether it is about the work the entry holds */
-const carries = (entry, { terms, review, head, fork }) =>
+const carries = (entry, { terms, review, head, fork, commitOnly }) =>
+  !commitOnly &&
   Boolean(terms) &&
   !entry.repair &&
   review === entry.review &&

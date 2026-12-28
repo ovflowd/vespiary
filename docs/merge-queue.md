@@ -269,9 +269,17 @@ else, with a file on each case or its suite, a name and a failure message when a
 If a script writes the report to a file and prints it, delete that file first, or a run that
 crashes prints the old one. Run `node` directly or with `npm test --silent`, because npm
 prints a header. Node also has to report its final totals. Keep progress output on stderr.
-Reports are limited to 4 MiB of XML per command and 400,000 bytes of stored comparison
-evidence per job, which is about 1,500 test results, counting the target run, the final run
-and a retry.
+Each command can print up to 16 MiB of XML with up to 50,000 test cases. The job keeps
+up to 950,000 bytes of comparison evidence across commands and attempts. That fits a target,
+a final run and a retry of 30,000 tests with 300 typical failures each. Long failure names
+or paths leave less room. A report that exceeds a limit is discarded in full. A node also drops
+the reports of a result that does not fit one request to the primary.
+
+Vespiary keeps full SHA-256 fingerprints of each failure's identity and message. To check
+which tests ran or were skipped, it keeps 48 bits per identity. It rejects duplicate keys
+within a report and checks a full digest of all identities when the sets of keys match.
+When the suite changes, a collision across runs could still hide a replaced test. The
+comparison relies on the runner and node to report results honestly.
 
 If the target has no readable report, or a report is too big to keep, the check is judged
 by its exit code and output as without a reader. The same goes for nodes on an older version.
@@ -592,7 +600,7 @@ project or its repository. A number above the number of people who can approve i
 raising it while a cluster member runs an older release.
 
 Releases up to 0.1.0 ignore both settings and land on one approval of another person. So do the
-0.3.0 release candidates, which are older than 0.1.0 because the version numbers started again. Set
+original 0.3.0 release candidates through 0.3.0-rc.12, published before version numbering restarted. Set
 the number back to 1 before you return to one of these. A member on such a release that joins or
 comes back later is not kept out: the other members raise an alert, and while it leads, work that
 needs more approvals lands on one.
@@ -669,8 +677,11 @@ Approvals given before and after the target moved count together. They stay only
 what they were given for:
 
 - Something checks the new candidate: the project has a command in `checks`, or
-  `waitForRequiredCI` is on. With neither, an approval holds only on the target it was given on, and
-  the queue asks again.
+  `waitForRequiredCI` is on and the target's protection names a required check. If the queue
+  cannot establish either, an approval holds only on the target it was given on, and the queue
+  asks again. A decision for one commit stays limited to it even if CI becomes available later.
+  When CI is the only check, the queue verifies that protection still names checks both when
+  it tests the rebuilt candidate and just before it lands.
 - Git applied the reviewed change on its own. If an agent or a regenerate command had to write any
   part of the new candidate, or an agent repaired a failed check, the approvals are gone and the
   queue asks about the new commit. An approval of such a commit holds for that commit only.

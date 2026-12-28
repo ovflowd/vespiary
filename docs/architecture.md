@@ -523,7 +523,8 @@ that ended because every provider waits counts as paused until the first limit r
 A job that fails on a usage limit puts its account on a cooldown until the reset, or for an hour
 when the notice gives no reset. The job goes back to the queue without using up an attempt; after
 20 such requeues they count like any other failure, so a job whose own output mentions a usage
-limit cannot loop. The next attempt goes to another account of the provider by
+limit cannot loop. An unpinned job, including a review, can switch providers in
+`swarm.fallbacks` order. Otherwise the next attempt goes to another account of the provider by
 [weight](providers.md#account-weights). While all of them are cooling down, the queue holds that
 provider's jobs (and jobs pinned to a cooling account) instead of running them to fail. The queue
 page and `vespiary status` say when the first limit resets, the job page and `vespiary queue show`

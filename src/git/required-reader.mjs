@@ -12,7 +12,7 @@ import { requiredContexts } from './required-ci.mjs';
  * @param {Project} project - Repository
  * @param {string} base - Protected branch
  * @param {HostDeps} [host] - Reaches GitHub
- * @returns {Promise<(sha:string,named?:boolean)=>Promise<boolean>>} Required checks reader
+ * @returns {Promise<(sha:string,named?:boolean|'configured')=>Promise<boolean>>} Required checks reader
  */
 export const requiredCheckReader = async (
   ctx,
@@ -24,3 +24,12 @@ export const requiredCheckReader = async (
   return (sha, named) =>
     requiredContexts(path => get(`/${path}`), base, sha, named);
 };
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned remote
+ * @param {string} base - Protected branch
+ * @returns {Promise<(sha: string, named?: boolean|'configured') => Promise<boolean>>}
+ * The check reader scoped to the selected project and base.
+ */
+export const checkReader = (ctx, project, base) =>
+  (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);

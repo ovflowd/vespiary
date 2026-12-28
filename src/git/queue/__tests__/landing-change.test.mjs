@@ -57,6 +57,7 @@ for (const [source, host, url] of [
   ['https://github.com/acme/web', 'GitHub', GITHUB],
   ['https://github.com/acme/web.git', 'GitHub', GITHUB],
   ['https://GitHub.com/acme/web.git/', 'GitHub', GITHUB],
+  ['https://www.github.com/acme/web.git', 'GitHub', GITHUB],
   ['git@github.com:acme/web.git', 'GitHub', GITHUB],
   ['ssh://git@github.com/acme/web.git', 'GitHub', GITHUB],
   ['ssh://git@github.com:22/acme/web.git', 'GitHub', GITHUB],

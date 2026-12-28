@@ -285,7 +285,7 @@ export async function lab(t, policy) {
         async () =>
         async (
           /** @type {string} */ sha,
-          /** @type {boolean|undefined} */ named
+          /** @type {boolean|'configured'|undefined} */ named
         ) =>
           hooks.required?.(sha, named) ?? true,
     })

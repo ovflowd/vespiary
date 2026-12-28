@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { landingView } from '#api/routes/landing-view.mjs';
-import { VERSION } from '#core/version.mjs';
 import * as migration from '#store/migrations/084_landing_rules.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -842,17 +841,17 @@ for (const driver of DRIVERS) {
         id: 'old',
         name: 'old',
         role: 'standalone',
-        version: '0.3.0-rc.11',
+        version: '0.3.0-rc.12',
       });
       await assert.rejects(set(t, { minApprovals: 2 }), {
         code: 'E_INVALID',
-        message: /^old runs Vespiary 0\.3\.0-rc\.11/,
+        message: /^old runs Vespiary 0\.3\.0-rc\.12/,
       });
       await t.services.nodes.register({
         id: 'old',
         name: 'old',
         role: 'standalone',
-        version: VERSION,
+        version: '0.3.0-rc.13',
       });
       await set(t, { minApprovals: 2 });
     });

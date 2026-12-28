@@ -63,20 +63,25 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
- * @param {boolean} [named] - For a standing approval: refuse a rule that names
- * no check, because nothing would have passed, and count results the host did
- * not all list as not passed
- * @returns {Promise<boolean>} Whether each required check passed
+ * @param {boolean|'configured'} [named] - For a standing approval, require named
+ * checks and complete results. With 'configured', only look for named checks.
+ * @returns {Promise<boolean>} Whether checks passed or are configured
  */
 export async function requiredContexts(get, base, sha, named = false) {
   const required = await get(
     `branches/${encodeURIComponent(base)}/protection/required_status_checks`
   );
+  const rule = requirements.parse(required);
+  if (named === 'configured') {
+    return rule.checks.length > 0;
+  }
   const checks = await get(`commits/${sha}/check-runs?per_page=100`);
   const status = await get(`commits/${sha}/status?per_page=100`);
-  const rule = requirements.parse(required);
   if (named && !rule.checks.length) {
-    throw conflict(`The protection of ${base} names no required check`);
+    throw conflict(
+      `The protection of ${base} names no required check`,
+      'no-required-checks'
+    );
   }
   const latest = runs.parse(checks);
   const legacy = statuses.parse(status);
