@@ -7,6 +7,7 @@ All notable changes to Vespiary are listed here.
 ### Changed
 
 - Set CPU cores and affinity per job or project and see measured limits. Update the primary first, then workers and their system units.
+  Projects ignore legacy `cpu` values that do not match the new settings. A job that times out during preparation releases its CPU reservation.
 
 - Jobs survive short outages with five-minute leases. Update the primary first, then the nodes.
 - Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.

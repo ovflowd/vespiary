@@ -11,6 +11,7 @@ import { newTrackedJob } from '#executor/job-files.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { heartbeat, monitor } from '#executor/monitor.mjs';
 import { createRuntime } from '#executor/runtime.mjs';
+import { START_LIMIT_MS, watchStarts } from '#executor/stall.mjs';
 import { freshState } from '#executor/state.mjs';
 import { createExecutorHarness } from '#test/executor.mjs';
 import { createProject } from '#test/services.mjs';
@@ -90,43 +91,62 @@ it('keeps agent details in deferred and running capacity rows', async () => {
   }
 });
 
-it('takes other jobs while the preparation of one it gave back goes on', async () => {
-  await using harness = await createExecutorHarness();
-  const project = await createProject(harness.services);
-  await harness.services.queue.enqueue(
-    { title: 'Stuck', project: project.id, prompt: 'x' },
-    { by: 'test' }
-  );
-  const job = await harness.services.queue.lease({ nodeId: 'n1' });
-  assert.ok(job);
-  const runtime = createRuntime(
-    harness.ctx,
-    {
-      getSlice: async () => null,
-      sampleSlice: async () => [null, null, null],
-      sampleCapacityHost: async () => ({
-        memory: { total: 32 * gib, available: 24 * gib },
-        psi: 0,
-        cpus: 8,
-        load: 0,
-      }),
-    },
-    { release() {} }
-  );
-  const item = newTrackedJob(harness.clock, job, freshState(job));
-  runtime.tracked.set(job.id, item);
-  const starting = await updatePool(runtime, 3);
-  assert.equal(starting.reason, 'Job starting');
+for (const cores of [1.5, 2]) {
+  it(`takes other jobs after the watchdog returns a preparation lease (${cores} cores)`, async () => {
+    await using harness = await createExecutorHarness();
+    const project = await createProject(harness.services);
+    const { queue } = harness.services;
+    const input = { project: project.id, prompt: 'x', cpu: { cores } };
+    await queue.enqueue({ ...input, title: 'Stuck' }, { by: 'test' });
+    const job = await queue.lease({ nodeId: 'n1' });
+    assert.ok(job);
+    const next = await queue.enqueue(
+      { ...input, title: 'Next', priority: 1 },
+      { by: 'test' }
+    );
+    const runtime = createRuntime(
+      harness.ctx,
+      {
+        getSlice: async () => null,
+        sampleSlice: async () => [null, null, null],
+        sampleCapacityHost: async () => ({
+          memory: { total: 32 * gib, available: 24 * gib },
+          psi: 0,
+          cpus: 2,
+          load: 0,
+        }),
+      },
+      { release() {} }
+    );
+    const item = newTrackedJob(harness.clock, job, freshState(job));
+    runtime.tracked.set(job.id, item);
+    const starting = await updatePool(runtime, 3);
+    assert.equal(starting.reason, 'Job starting');
 
-  item.stopping = 'lost';
-  const given = await updatePool(runtime, 3);
-  assert.equal(given.reason, null);
+    assert.equal(starting.offered.free, 2 - cores);
+    await watchStarts(runtime, harness.clock.now());
+    harness.clock.advance(START_LIMIT_MS + 1);
+    await watchStarts(runtime, harness.clock.now());
+    assert.equal(item.stopping, 'lost');
+    const given = await updatePool(runtime, 3);
+    assert.equal(given.reason, null);
+    const lease = await queue.lease({ nodeId: 'n1', cpu: given.offered });
+    assert.equal(lease?.id, next.id);
+    assert.equal(given.offered.free, 2);
 
-  // Its next lease waits until that preparation ends.
-  runtime.deferred.set(job.id, job);
-  const waiting = await updatePool(runtime, 3);
-  assert.equal(waiting.reason, null);
-});
+    // Its next lease waits until that preparation ends.
+    runtime.deferred.set(job.id, job);
+    const waiting = await updatePool(runtime, 3);
+    assert.equal(waiting.reason, null);
+    assert.equal(waiting.offered.free, 2 - cores);
+
+    // A wrapper can be launching even before its pid arrives.
+    runtime.deferred.clear();
+    item.state.phase = 'launched';
+    const stopping = await updatePool(runtime, 3);
+    assert.equal(stopping.offered.free, 2 - cores);
+  });
+}
 
 it('admits more light jobs under the same pool cap', () => {
   const light = {

@@ -268,6 +268,11 @@ const startPrepared = async (runtime, item, prepared) => {
       branch: prepared.workspace.branch,
     });
   }
+  // Check for a stop after the last await in preparation. The pool releases
+  // a stopped preparation's CPU reservation before cleanup finishes.
+  if (!item.stopping) {
+    await assertServer(runtime, job.provider);
+  }
   if (item.stopping) {
     runtime.log.info(
       { jobId: item.id, reason: item.stopping },
@@ -278,8 +283,6 @@ const startPrepared = async (runtime, item, prepared) => {
     return null;
   }
 
-  // Preparing takes long enough for the server to change.
-  await assertServer(runtime, job.provider);
   item.state.launcher = launcher;
   item.state.phase = 'launched';
   item.state.launchedAt = runtime.ctx.clock.now();

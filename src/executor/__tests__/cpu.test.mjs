@@ -95,6 +95,38 @@ for (const driver of DRIVERS) {
     );
     assert.equal(repair.metadata.cpu.cores, 3);
   });
+  it(`opens and updates projects with legacy CPU overrides (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { projects } = t.services;
+    const { id } = await projects.create({
+      name: 'legacy',
+      sourceKind: 'path',
+      source: '/srv/demo',
+    });
+    const policy = { protectedBranches: ['main'] };
+    for (const cpu of [null, 'fast', { cores: 2, custom: true }]) {
+      await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+        JSON.stringify({ ...policy, cpu }),
+        id,
+      ]);
+      const listed = await projects.list();
+      assert.deepEqual(
+        listed.find(row => row.id === id)?.providerOverrides,
+        policy
+      );
+      const opened = await projects.get(id);
+      assert.deepEqual(opened.providerOverrides, policy);
+      await assert.rejects(
+        projects.update(id, { providerOverrides: { ...policy, cpu } })
+      );
+      const replacement = { ...policy, cpu: { cores: 1 } };
+      const updated = await projects.update(id, {
+        providerOverrides: replacement,
+      });
+      assert.deepEqual(updated.providerOverrides, replacement);
+    }
+  });
+
   it(`rejects invalid affinities and quotas (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     for (const cpu of [

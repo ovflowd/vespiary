@@ -204,6 +204,13 @@ export function storedOverrides(raw, includeLegacyCi = false) {
     return parsed;
   }
   const value = storedProjectReview({ ...parsed });
+  // Before CPU limits, projects could store arbitrary data under this key.
+  if (
+    value.cpu !== undefined &&
+    !projectCpuSchema.safeParse(value.cpu).success
+  ) {
+    delete value.cpu;
+  }
   if (!includeLegacyCi && isLegacyCi(value.ci)) {
     delete value.ci;
   }

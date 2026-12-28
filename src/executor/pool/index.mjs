@@ -273,7 +273,15 @@ export const setPoolReason = (runtime, reason) => {
  * @returns {Array<{reservedCores?:number|null,metadata?:Record<string,unknown>}>} Jobs consuming a CPU reservation */
 function leasedJobs(runtime) {
   return [
-    ...runtime.tracked.values().map(item => item.state.job),
+    ...runtime.tracked
+      .values()
+      .filter(
+        item =>
+          item.state.phase !== 'preparing' ||
+          !item.stopping ||
+          item.pid !== null
+      )
+      .map(item => item.state.job),
     ...runtime.deferred.values(),
   ];
 }
