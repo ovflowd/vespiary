@@ -21,6 +21,7 @@ import { group } from './summary.mjs';
 import { settingsChanged, underTerms } from './terms.mjs';
 
 /** @import { Project, Job, Services } from '#services/types.d.ts' */
+/** @import { LaneContext } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Lane, Entry, Enrollment } from './types.d.ts' */
 
@@ -36,7 +37,7 @@ const workersOf = entries =>
     )
     .filter(id => id !== undefined);
 
-/** @param {ModuleContext} ctx - Daemon
+/** @param {LaneContext} ctx - Daemon
  * @param {Lane[]} old - Stored queues
  * @param {Lane} next - Queue that replaces them */
 export async function dismissWorkers(ctx, old, next) {
@@ -59,7 +60,7 @@ export const requestsOf = ({ entries }) =>
 
 /** A request about an earlier candidate can only be refused, so it must not
  * stay open with a link to that candidate.
- * @param {ModuleContext} ctx - Daemon
+ * @param {LaneContext} ctx - Daemon
  * @param {Set<string>} refs - Requests that no entry needs */
 export async function withdrawRequests({ services: { approvals } }, refs) {
   for (const ref of refs) {
@@ -113,7 +114,7 @@ const asking = e =>
 
 /** Someone approved the work in the queue itself, or its candidate is gone. The
  * request about it would only offer an answer that fails.
- * @param {ModuleContext} ctx - Daemon
+ * @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Stored queue
  * @param {Lane} next - Queue that replaces it */
 const closeRequests = async ({ services: { approvals } }, old, next) => {
@@ -142,7 +143,7 @@ const closeRequests = async ({ services: { approvals } }, old, next) => {
   }
 };
 
-/** @param {ModuleContext} ctx - Daemon
+/** @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Snapshot
  * @param {Lane} next - Updated copy */
 export async function saveLane(ctx, old, next) {
@@ -190,6 +191,14 @@ export async function saveLane(ctx, old, next) {
       throw conflict('Queue changed');
     }
     await dismissWorkers(ctx, [stored ?? old], next);
+    const replaced = new Set(
+      old.entries.filter(e => e.state === 'superseded').map(e => e.id)
+    );
+    for (const e of next.entries) {
+      if (e.state === 'superseded' && !replaced.has(e.id)) {
+        await ctx.services.queue.cancelReviews(next.project, e.id, e.head);
+      }
+    }
     await withdrawRequests(
       ctx,
       requestsOf(stored ?? old).difference(requestsOf(next))
@@ -233,15 +242,31 @@ export async function landingHead(p, job, latestRound) {
   if (
     job.projectId !== p.id ||
     job.kind !== 'agent' ||
-    job.state !== 'succeeded' ||
-    m.pushed !== true ||
+    job.state !== 'succeeded'
+  ) {
+    throw conflict(
+      `Expected successful work in this project. Check job ${job.id} (${job.kind}, ${job.state}).`
+    );
+  }
+  if (m.pushed !== true) {
+    throw conflict(
+      `Expected pushed work from this remote. Check the push result for ${job.id}.`
+    );
+  }
+  if (
     !z
       .string()
       .regex(/^[a-f0-9]{40}$/)
-      .safeParse(m.commit).success ||
-    m.mergeSource !== digest(p.source)
+      .safeParse(m.commit).success
   ) {
-    throw conflict('Expected pushed work from this remote');
+    throw conflict(
+      `Missing or invalid pushed commit for ${job.id}. Check the job result.`
+    );
+  }
+  if (m.mergeSource !== digest(p.source)) {
+    throw conflict(
+      `Cannot verify the remote for ${job.id}. Check the project's Git source and run the job again.`
+    );
   }
   const latest = await latestRound(job);
   if (latest.id !== job.id) {
@@ -323,7 +348,14 @@ async function ownerDecision(ctx, job, review, enrolling) {
     pilot.reviewId !== review.id ||
     review.metadata.reviewCommit !== m.commit
   ) {
-    throw conflict('Review loop has no current approval for this head');
+    if (pilot.status !== 'approved') {
+      throw conflict(
+        `The review loop is ${pilot.status}. Check the current round before adding ${job.id}.`
+      );
+    }
+    throw conflict(
+      `The loop approved a different round, review or commit. Request a fresh review of ${job.id}.`
+    );
   }
   if (enrolling) {
     const policy = await reviewPolicyFor(ctx.services.settings, enrolling);

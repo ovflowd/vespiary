@@ -70,6 +70,7 @@ export interface ApprovalDecision {
 }
 
 export interface ApprovalsDeps extends ServiceDeps, Pick<Services, 'kv'> {
+  removeEntry: (approval: import('./types.d.ts').Approval) => Promise<void>;
   verifyTerms: (id: string, person: string, since: number) => Promise<boolean>;
   queue: BoundOperations<{
     cancel: typeof import('./queue/control.mjs').cancel;
