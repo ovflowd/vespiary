@@ -8,6 +8,7 @@ import { createProject, createTestServices } from '#test/services.mjs';
 it('keeps failed review attempts on one terminal infrastructure alert', async () => {
   await using t = await createTestServices();
   const work = await setup(t);
+  await t.services.settings.update('swarm', { fallbacks: ['claude', 'grok'] });
   await t.services.reviews.tick();
   for (const delay of [15000, 30000, 0]) {
     await finish(t, 'I cannot review this.');

@@ -564,3 +564,30 @@ for (const append of [true, false]) {
     }
   });
 }
+
+for (const removed of [false, true]) {
+  it(`tells whether a test-only fix kept every test (removed ${removed})`, async t => {
+    const { source, manager } = await setup(t);
+    const repo = project(source);
+    await writeFile(join(source, 'save.test.mjs'), 'case\n');
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'test']);
+    const fixCommit = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['branch', 'topic']);
+    const task = job('j_kept', {
+      title: 'repair',
+      metadata: { fixBranch: 'topic', fixCommit },
+    });
+    const workspace = await manager.prepare(task, repo);
+    const test = join(workspace.root, 'save.test.mjs');
+    await (removed ? rm(test) : writeFile(test, 'repair\n'));
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(result.error, null);
+    assert.equal(result.testsOnlyFix, true);
+    assert.equal(result.testsKept, !removed);
+  });
+}

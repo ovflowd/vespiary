@@ -362,7 +362,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
   const checked = required.commands.length + required.prePush.length > 0;
   const continues = continuesWork(job, workspace);
   const resume =
-    checked || continues
+    checked || continues || reviewExport
       ? adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
           .args
       : [];
@@ -376,7 +376,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     endpoint,
     gate,
     invocation,
-    resume: continues ? resume : [],
+    resume: continues || reviewExport ? resume : [],
     completionGate,
   };
 };
@@ -445,6 +445,7 @@ export const prepare = async (runtime, item) => {
     comparison: comparisonFor({ ...resolved, job }, required.commands, all),
     invocation,
     gate: completionGate,
+    reviewResume: reviewExport ? resume : undefined,
     prePush: required.prePush,
     workspace,
     setup,
@@ -463,7 +464,7 @@ export const prepare = async (runtime, item) => {
   });
 
   const launchEnv = { ...env, ...gpuEnv(gpu) };
-  if (resume.length) {
+  if (!reviewExport && resume.length) {
     item.continuation = { env: launchEnv, spec, args: resume };
   }
   return { env: launchEnv, account, workspace };

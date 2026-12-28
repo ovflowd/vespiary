@@ -12,7 +12,8 @@ text verdict and owner escalation rules described below.
 Open **Projects → Edit → Review**. The project inherits `swarm.review.enabled` (on),
 `swarm.review.maxRounds` (7, range 1–20) and `swarm.review.provider` (the swarm provider
 unless set). Choose a provider, model and reasoning effort separately for reviews and
-fixes. Fixes use the normal worker defaults unless you override them.
+fixes. Fixes use the normal worker defaults unless you override them. You can
+choose a smaller model for fixes, including those for failing tests.
 
 The Review panel saves `providerOverrides.review`. From the CLI, include any other existing
 overrides when replacing this object. For example, on a project with no other overrides run
@@ -117,12 +118,16 @@ node. It stops after two refused attempts, but keeps trying every five minutes w
 Git login is expired or the host is down. Retained worktrees stay intact. For unpushed
 work, use the fix job's recorded commit on its execution node. No job gets additional
 credentials. Automatic reviews prefer eligible subscription logins to metered API keys and
-retain usage-limit failover.
+use the same `swarm.fallbacks` as other jobs at a usage limit. Pinned accounts
+wait for their login. The review round shows the model reported by the executor
+when known, alongside the provider. The review job shows the fallback reason.
 
 A dispute sends the previous report and evidence to a fresh read-only reviewer. The
 daemon prefers a different configured provider or model when available. That reviewer
 verifies the fix and must rule on each dispute. The tie-break counts as a review round.
-A missing ruling, refusal, timeout or malformed verdict gets one retry.
+A refusal requires a fresh review by another provider. If none is available,
+the loop stops as stuck. A timeout, missing ruling or malformed verdict can
+get up to two retries. See [review recovery](review-convergence.md#completion-checks-and-moving-bases).
 
 ## Automatic extensions
 
@@ -152,7 +157,7 @@ A fresh manual review can approve the current pushed commit after a loop stops o
 waits for manual fixes.
 
 A blocker that survives two claimed fixes triggers an owner decision before another fix, with
-related sites grouped by root cause. Two failed reviews or blockers at a limit without an automatic
+related sites grouped by root cause. Blockers at a limit without an automatic
 extension also put the item in **needs owner**. The decision request appears in Approvals and the
 notification center’s **Needs attention** section, and goes by private message to the people who may
 answer it. Check the blocker trend, recommendation and report. The daemon applies the owner's answer

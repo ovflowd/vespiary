@@ -75,12 +75,13 @@ it('recovers missing review evidence from the pinned diff on the leader', async 
   }
 });
 
-it('repairs missing inspection evidence and files a downgraded finding against the pinned head', async () => {
+it('replaces a review missing inspection evidence and files a downgraded finding against the pinned head', async () => {
   await using t = await createTestServices();
   const root = await setup(t, { convergence: 'converge' });
   const { reviews, queue, jobs, followups } = t.services;
+  await t.services.settings.update('swarm', { fallbacks: ['claude'] });
   await reviews.tick();
-  await finish(
+  const incomplete = await finish(
     t,
     block('vespiary-review', {
       version: 1,
@@ -93,7 +94,8 @@ it('repairs missing inspection evidence and files a downgraded finding against t
   await awaitRetry(t, 15000);
   const [repair] = await queue.list();
   assert.match(repair.prompt, /inspected/);
-  assert.match(repair.prompt, /missing or invalid structured findings block/);
+  assert.notEqual(repair.provider, incomplete.provider);
+  assert.match(repair.prompt, /R00 full review/);
   await finish(t, report(head, [finding()]));
   await reviews.tick();
   const [fix] = await queue.list();

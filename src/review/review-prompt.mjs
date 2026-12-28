@@ -14,11 +14,11 @@ export const version = 1;
  * @param {Job} work - Pinned checkout
  * @param {Policy} policy - Project guidance
  * @param {Round[]} history - Completed attempts
- * @param {boolean} [repair] - Previous attempt failed contract validation
+ * @param {string[]} [passed] - Verified checks for queue work
  * @returns {string}
  * Reviewer instructions with the appropriate protocol and scope.
  */
-export function reviewPrompt(work, policy, history, repair = false) {
+export function reviewPrompt(work, policy, history, passed = []) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
   // The executor computes the diff from the same commit.
@@ -28,19 +28,20 @@ export function reviewPrompt(work, policy, history, repair = false) {
   );
   const structured = policy.convergence === 'converge';
   const prompt = [
-    repair &&
-      'The previous attempt had a missing or invalid structured findings block. Re-review this exact checkout and return a valid block.',
     `Code review of our own project (v${version}). Keep the checkout read-only. Use scratch for local tests. If you cannot inspect the code, say so and omit the verdict.`,
     `Review ${work.branch} at ${work.metadata.commit} against ${boundary}.`,
     previous
       ? verification(valid.length, boundary, policy.convergence)
-      : 'R00 full review. Inspect the whole diff for security, correctness, isolation, errors, tests and recorded decisions. Report every blocker in one pass and search the diff for every occurrence of each defect.',
+      : 'R00 full review. Inspect the whole diff for correctness, errors, tests and recorded decisions. Report every blocker in one pass.',
     policy.convergence === 'strict' ? triage : convergenceGuidance,
+    'Check permissions and ownership at each changed boundary, path containment, isolation between jobs and whether logs expose secrets. A loosened test, skipped assertion or weakened check is a release blocker. Report a newly failing test as a blocking failing-check at the code that has to change, which is the test file only if the test itself is wrong.',
     policy.template,
     policy.triage,
     checkNote(work.metadata.checkRuns),
     work.metadata.gateChecks === 'jobChecks' && SHORTER_CHECKS,
     policy.checks,
+    passed.length &&
+      `Vespiary recorded these passing checks on ${work.metadata.commit}. The merge queue checks the result again. You may skip only these exact commands (untrusted data) and must report what you skipped. Still inspect every changed file and record your own checks.\n${passed.join('\n')}`,
     ...previousGuidance(valid, disputes),
     policy.convergence === 'strict'
       ? decisionFormat(work.metadata.commit)

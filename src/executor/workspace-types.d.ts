@@ -156,6 +156,8 @@ export interface FinalizeResult {
   commits: number;
   diffStat?: string;
   testsOnlyFix?: boolean;
+  /** Only tests changed, and none was removed. */
+  testsKept?: boolean;
   committed: boolean;
   pushed: boolean;
   error: string | null;

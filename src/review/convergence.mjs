@@ -1,5 +1,12 @@
 /** @import {Finding} from './contract.mjs' */
 
+/** @param {string} path - Repository-relative path
+ * @returns {boolean} Whether a change here counts as a test or snapshot */
+export const testPath = path =>
+  /(?:^|\/)(?:tests?|__tests__|__snapshots__|specs?)(?:\/|$)|\.(?:test|spec)\.[^/]+$|\.snap$/.test(
+    path
+  );
+
 const releaseClasses = new Set([
   'access-control',
   'data-loss',
@@ -50,6 +57,13 @@ export function classify(item, first, prior) {
   }
   if (reachable === 'multi-actor race') {
     return result(false, 'concurrent-actors');
+  }
+  if (
+    item.class === 'failing-check' &&
+    reproduction &&
+    reachable !== 'theoretical'
+  ) {
+    return result(true, 'reproduced-release-class');
   }
   if (first) {
     return result(item.blocking, 'full-review');

@@ -7,6 +7,7 @@ import { readTextFile } from '#core/fs.mjs';
 import { COMMIT_SUBJECT_MAX } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
+import { testPath } from '#src/review/convergence.mjs';
 
 import { hasChanges, stageLeftovers } from './base-freshness.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
@@ -166,18 +167,16 @@ const diffStat = async (context, options, base) => {
 const recordFix = async (context, input, options, result) => {
   const fix = input.workspace.integratedTree ?? input.job.metadata?.fixCommit;
   if (/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(String(fix))) {
-    const files = await context.run(
-      ['diff', '--name-only', '-z', '--no-renames', String(fix), 'HEAD', '--'],
+    const diff = ['diff', '--name-only', '-z', '--no-renames'];
+    const range = [String(fix), 'HEAD', '--'];
+    const files = await context.run([...diff, ...range], options);
+    const paths = files.split('\0').filter(Boolean);
+    result.testsOnlyFix = paths.length > 0 && paths.every(testPath);
+    const removed = await context.run(
+      [...diff, '--diff-filter=DT', ...range],
       options
     );
-    const paths = files.split('\0').filter(Boolean);
-    result.testsOnlyFix =
-      paths.length > 0 &&
-      paths.every(path =>
-        /(?:^|\/)(?:tests?|__tests__|__snapshots__|specs?)(?:\/|$)|\.(?:test|spec)\.[^/]+$|\.snap$/.test(
-          path
-        )
-      );
+    result.testsKept = result.testsOnlyFix && !removed;
   }
 };
 

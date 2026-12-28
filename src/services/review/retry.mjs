@@ -1,3 +1,5 @@
+import { reportProblem } from '#src/review/contract.mjs';
+
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
 import { reviewStage } from './dispatch.mjs';
@@ -12,9 +14,10 @@ import { retireParked, save } from './state.mjs';
  * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
  * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage
+ * @param {string} [triage] - Independent report
  * @returns {Promise<void>} Settles once the retry or the stuck state is stored.
  */
-export async function failedReview(ctx, job, round) {
+export async function failedReview(ctx, job, round, triage) {
   const { data, deps } = ctx;
   if (data.retryAt) {
     delete data.retryAt;
@@ -24,20 +27,10 @@ export async function failedReview(ctx, job, round) {
   const key = round ? 'failures' : 'triageFailures';
   const failures = (data[key] ?? 0) + 1;
   data[key] = failures;
-  if (round) {
-    data.history.push({
-      reviewId: job.id,
-      workId: round.workId,
-      head: round.head,
-      verdict: 'review failed',
-      reviewedSha: null,
-      reviewFailure: round.reviewFailure,
-      blockers: [],
-      minors: [],
-    });
-    if (job.state === 'succeeded') {
-      data.contractFailures = (data.contractFailures ?? 0) + 1;
-    }
+  const incomplete = recordFailure(ctx, job, round, triage);
+  if (job.error?.startsWith('Review format correction changed') || incomplete) {
+    delete data.triageId;
+    return save(ctx, 'stuck', failureReason(job, round));
   }
   const spent = spentRetries(job, failures);
   if (spent) {
@@ -107,4 +100,47 @@ function failureReason(job, round) {
   return round?.reviewFailure
     ? `Invalid review output. ${round.reviewFailure}`
     : (job.error ?? 'Invalid review output.');
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Job} job - Failed attempt
+ * @param {Round|undefined} round - Ordinary review
+ * @param {string|undefined} triage - Independent report
+ * @returns {boolean} Whether the inspection is incomplete */
+function recordFailure({ data, work }, job, round, triage) {
+  const problem =
+    job.state === 'succeeded' &&
+    reportProblem(
+      round?.report ?? triage ?? '',
+      work.metadata.commit,
+      job.metadata.reviewFiles,
+      !round
+    );
+  const refused = problem === 'declined';
+  if (round) {
+    data.history.push({
+      ...(job.state === 'succeeded' && {
+        refused,
+        provider: round.provider,
+        model: round.model,
+      }),
+      reviewId: job.id,
+      workId: round.workId,
+      head: round.head,
+      verdict: 'review failed',
+      reviewedSha: null,
+      reviewFailure: round.reviewFailure,
+      blockers: [],
+      minors: [],
+    });
+    if (job.state === 'succeeded') {
+      data.contractFailures = (data.contractFailures ?? 0) + 1;
+    }
+  } else if (refused) {
+    const previous = data.history.at(-1);
+    if (previous) {
+      (previous.declinedTriage ??= []).push(job.provider);
+    }
+  }
+  return problem === 'incomplete';
 }

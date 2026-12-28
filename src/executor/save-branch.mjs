@@ -324,6 +324,7 @@ const branchMetadata = ({ state }, git) => ({
   commits: git.commits,
   diffStat: git.diffStat,
   testsOnlyFix: git.testsOnlyFix ?? false,
+  testsKept: git.testsKept ?? false,
   replay: git.replay,
   committed: git.committed,
   pushed: git.pushed,

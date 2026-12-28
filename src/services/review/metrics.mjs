@@ -50,7 +50,7 @@ export function seriesMetrics(data) {
 /** @param {Deps} deps - Services
  * @param {readonly string[]|null} projects - Visible projects
  * @returns {Promise<{ paused: boolean, items: any[], stuck: number, converging:
- * number, roundsToApproval: number[], blockersPerRound: number[], approvalRate:
+ * number, roundsToApproval: number[], blockersPerRound: number[], refusedPer100:number|null, approvalRate:
  * number | null }>} Every series with totals across them. */
 export async function reviewMetrics(deps, projects) {
   const { review } = await deps.settings.get('swarm');
@@ -63,8 +63,16 @@ export async function reviewMetrics(deps, projects) {
     `SELECT id, project_id, title, review_status, review_data FROM jobs ${where} ORDER BY updated_at DESC,id`,
     params
   );
+  let reports = 0;
+  let refused = 0;
   const items = rows.map(row => {
     const data = /** @type {Series} */ (fromJson(row.review_data, {}));
+    for (const round of data.history ?? []) {
+      reports += Number(
+        Boolean(round.reviewedSha) || round.refused !== undefined
+      );
+      refused += Number(round.refused === true);
+    }
     return {
       id: String(row.id),
       projectId: String(row.project_id),
@@ -100,6 +108,7 @@ export async function reviewMetrics(deps, projects) {
     ).length,
     roundsToApproval: approvals.map(item => item.counts.length),
     blockersPerRound: items.flatMap(item => item.counts),
+    refusedPer100: reports ? (100 * refused) / reports : null,
     approvalRate: reviewed.length ? approvals.length / reviewed.length : null,
   };
 }

@@ -10,7 +10,10 @@ The card's **All review loops** link opens the full list.
 The daemon gives each reviewed work item the original job ID as its chain ID.
 The first review covers the whole branch. Later reviews verify prior blockers
 and inspect the fix diff. Every completed round records the policy, checkout,
-findings and effective verdict.
+findings and effective verdict. The review metrics endpoint, `GET /api/v1/review/metrics`,
+reports `refusedPer100` for visible projects. It counts refusals and missing inspection
+evidence per 100 finished review reports, excluding runner failures and independent
+triage. It returns `null` without reports. Older failed attempts lack this classification.
 
 Converge is the default. Use `vespiary config set swarm.review.convergence strict`
 to apply the [strict verdict and blocker rules](review-prompt.md) to new work items. Set
@@ -25,6 +28,7 @@ The daemon applies the first matching rule.
 | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------- |
 | Finding is out of scope                                                                                                                      | Follow-up                                            | `out-of-scope`              |
 | Finding requires concurrent actors, such as two tabs or a concurrent refresh and save                                                        | Follow-up                                            | `concurrent-actors`         |
+| Reproducible failing check with demonstrated reachability                                                                                    | Block                                                | `reproduced-release-class`  |
 | First review                                                                                                                                 | Use the reviewer's blocker flag across the full diff | `full-review`               |
 | Previous blocker remains, identified by fingerprint, or reported as previous in the same file with the symbol or class of a previous blocker | Block                                                | `previous-unfixed`          |
 | Finding was introduced by the fix                                                                                                            | Block                                                | `introduced-by-fix`         |
@@ -101,7 +105,6 @@ Every finding contains the following fields.
 
 | Field          | Value                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`           | Lowercase hex SHA-256 of UTF-8 compact `JSON.stringify([location.file, location.symbol, class])`                                                                                     |
 | `class`        | `access-control`, `data-loss`, `draft-loss`, `stale-write`, `lease-retry-race`, `upgrade-break`, `crash-wedge`, `failing-check`, `logic`, `ux-polish`, `docs`, `test-gap` or `other` |
 | `severity`     | `critical`, `high`, `medium` or `low`                                                                                                                                                |
 | `origin`       | `previous-unfixed`, `introduced-by-fix`, `pre-existing-in-branch` or `out-of-scope`                                                                                                  |
@@ -111,12 +114,17 @@ Every finding contains the following fields.
 | `location`     | Object with repo-relative `file`, stable `symbol`, stable subsystem `component` and positive integer `line`                                                                          |
 | `suggestion`   | How to resolve the finding                                                                                                                                                           |
 
-Use stable symbols and component names across rounds. Line numbers may change.
+Vespiary computes each finding ID from the file, symbol and class and ignores any
+ID in the report. Duplicate sites with the same class are invalid. Triage still
+answers by ID. Use stable symbols and component names across rounds. Line numbers may change.
 Report every finding and use an empty array after completing a review with no
 findings. Set `status` to `complete` only after inspecting the code and
 finishing the review. Use `incomplete` if you cannot finish. Triage uses the
 same completion status. Keep the report within 64 KiB and its JSON within
-56 KiB. Missing, invalid and wrong-head review reports follow the retry schedule below.
+56 KiB. If the JSON is complete and matches the checkout and changed paths, a
+reviewer with session support gets one turn to correct a `json` fence tag or
+missing closing fence. Vespiary rejects a correction that changes any other text.
+An incomplete inspection cannot be corrected this way.
 
 ## Follow-ups
 
@@ -283,16 +291,31 @@ error from the active job and keeps the reason in its event history.
 Jobs never push to the target itself. Integration jobs follow the
 [merge queue's own rules](merge-queue.md#failure-handling).
 
-A review starts with the same check. It keeps the pinned commit, and its diff has only the
+For pushed work that joins the merge queue automatically, the prompt names any
+checks the reviewer may skip. Only commands the executor recorded as passing on
+the reviewed commit qualify. The reviewer still inspects the diff, reports skips
+and supplies inspection evidence. The queue checks the integrated result.
+
+When the finished job already lists conflicts with the target, the daemon
+requests a base refresh before starting a review. If the refresh still has
+conflicts or automatic fixes are off, the loop blocks.
+
+A review starts with the same base check. It keeps the pinned commit, and its diff has only the
 work's own changes: what the target gained later is left out, and so is what a fix took in
 from the target between two rounds. Real conflicts trigger a branch refresh when automatic
 fixes are enabled. The refresh merges the target without rewriting commits and hands
 conflicts to the author. The refreshed branch must pass the gate before review. That review
 covers everything since the last completed one, not only the resolved conflicts.
 
-Failed reviewer jobs and invalid review output get two retries, with delays of 15 and
-30 seconds. Exhaustion raises one infrastructure alert and leaves the series stuck.
-Only valid reviews spend rounds. A fix limited to tests or snapshots calls for owner
-review. In convergence mode the first blocking review beyond the soft limit asks
+Failed reviewer jobs and invalid output can get up to two fresh attempts after
+15 and 30 seconds. A decline or missing inspection evidence requires another
+provider. Explicitly incomplete reports, insufficient diff coverage, changed
+corrections and exhausted retries leave the series stuck.
+
+Only valid reviews spend rounds. A reproducible new test failure triggers the
+usual automatic fix within those limits. If every blocker is in a test, a fix
+limited to tests or snapshots that removes none goes straight to verification
+after the usual fix report checks. Other test-only fixes require an owner
+decision. A loosened test is a release blocker. In convergence mode the first blocking review beyond the soft limit asks
 for an owner decision with a blocker summary and recommended action. Existing
 round grants and strict-mode round limits still apply.
