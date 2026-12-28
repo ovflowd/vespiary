@@ -6,6 +6,8 @@ All notable changes to Vespiary are listed here.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
+- Merge queue actions stay clear of commit links and badges. Conflict repair details align
+  with the work metadata, and the Child link's hint opens below it.
 
 ## 0.1.2 (2026-12-28)
 

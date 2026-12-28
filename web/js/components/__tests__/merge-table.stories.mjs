@@ -302,7 +302,7 @@ export const RetryAllFailed = bulk(
 const partly = [
   entry('j_partly', 'failed', {
     reason: 'Reviewed changes conflict with target',
-    overlap: { files: 14, contained: 12 },
+    overlap: { files: 127, contained: 103 },
     tries: { used: 9, limit: 9 },
   }),
 ];
@@ -311,7 +311,9 @@ export const MostlyLanded = tab(
   partly,
   async ({ canvas, canvasElement }) => {
     await expect(
-      canvas.getByText(/^Mostly on main: 12 of 14 files/)
+      canvas.getByText(
+        'Mostly on main: 103 of 127 files. Remove it if nothing is missing.'
+      )
     ).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: /^Remove Refresh the navigation/ })
@@ -341,6 +343,73 @@ export const Waiting = tab('waiting', all, async ({ canvas }) => {
   await expect(canvas.getByRole('link', { name: 'View review' })).toBeVisible();
 });
 export const Landing = tab('landing');
+export const RepairedAwaitingApproval = tab(
+  '',
+  [
+    entry('j_repaired', 'needs decision', {
+      title: 'Refresh the project navigation',
+      priority: 2,
+      parentId: 'j_parent',
+      candidate: '26dab488'.repeat(5),
+      change: landingChange,
+      ci: { state: 'none' },
+      repair: { stage: 'verified', attempts: [], report: {} },
+    }),
+  ],
+  async ({ canvas }) => {
+    const approve = canvas.getByRole('button', { name: /^Approve Land/ });
+    const actions = approve.closest('td');
+    const commit = canvas.getByText('No CI checks').closest('td');
+    const bounds = actions?.getBoundingClientRect();
+    const commitBounds = commit?.getBoundingClientRect();
+    if (!bounds || !commitBounds) {
+      throw new Error('Missing merge queue cells');
+    }
+
+    for (const control of [
+      approve,
+      canvas.getByRole('button', { name: /^Remove Refresh/ }),
+      canvas.getByRole('button', { name: /^Actions for/ }),
+    ]) {
+      const box = control.getBoundingClientRect();
+      await expect(
+        box.left,
+        control.getAttribute('aria-label') ?? ''
+      ).toBeGreaterThanOrEqual(bounds.left);
+      await expect(box.right).toBeLessThanOrEqual(bounds.right);
+      await expect(
+        box.left >= commitBounds.right || box.top >= commitBounds.bottom
+      ).toBe(true);
+    }
+    for (const value of [
+      canvas.getByText('e17ca23'),
+      canvas.getByRole('link', { name: 'View on GitHub' }),
+      canvas.getByText('Review: Approved'),
+      canvas.getByText('No CI checks'),
+    ]) {
+      await expect(value.getBoundingClientRect().right).toBeLessThanOrEqual(
+        commitBounds.right
+      );
+    }
+
+    const place = canvas.getByText('#1').getBoundingClientRect();
+    const repair = canvas.getByRole('button', {
+      name: 'Conflict repair · resolved',
+    });
+    const text = document.createRange();
+    text.selectNodeContents(repair);
+    await expect(text.getBoundingClientRect().left).toBeCloseTo(place.left, 0);
+
+    await userEvent.hover(canvas.getByRole('link', { name: 'Child' }));
+    const parent = await canvas.findByRole('tooltip');
+    await expect(parent).toHaveTextContent('Open parent job');
+    await expect(parent.getBoundingClientRect().top).toBeGreaterThan(
+      place.bottom
+    );
+    await userEvent.keyboard('{Escape}');
+  }
+);
+
 export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   await expect(canvas.queryByText(/VespiaryError/)).toBeNull();
   const reasons = within(canvasElement).getAllByText(/./, {
