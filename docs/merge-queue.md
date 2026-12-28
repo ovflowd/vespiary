@@ -158,8 +158,14 @@ the original message and the tested commits.
 An entry gets one fix job, and Retry is refused until that job fails or is cancelled. If the fix
 goes on in another round or its review runs, the row links to that job instead. To try the
 fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue starts
-fix jobs by itself. It also does so when work conflicts after the target moved. It stops after
+fix jobs by itself for any failure. Without it, the queue still starts one when it cannot resolve
+a conflict, unless `parkStoppedConflicts` is on or `conflicts` is off. A review that refuses a
+result which no repair wrote is not such a case, and the entry stays for a person. It stops after
 `maxRepairAttempts` fixes (default 4, at least 1) of the same work. You can still queue another.
+
+A fix starts on the current target and is told where the approved change is and what stopped it.
+It runs with the review settings' fix model if one is set, else with the model of the original job,
+at the priority of that job. Its result needs its own review, like any other work.
 
 History lists the newest departures first. It says whether work landed, was already on
 the target, was replaced or was removed, and an earlier failure moves to the status details.
@@ -237,7 +243,8 @@ and the position the Queue page shows:
 2. Check jobs are next. While other jobs wait, each node gives them every second turn at most, so
    they cannot keep its slots.
 
-Repairs of failed checks, their reviews and queued fixes are work of an agent and keep their normal
+Repairs of failed checks, their reviews and the fixes that the queue starts itself take turns with
+other work like check jobs do, whatever their priority. A fix that a person queues keeps its normal
 place. No job of a person, a token or an agent can get one of these places. Nothing stops a running
 job, so an integration still waits for a free slot.
 
@@ -453,16 +460,37 @@ with a second name (hard links). It puts a new file with the same mode in place 
 
 An empty model list inherits `swarm.mergeQueue.repair.models`. Otherwise the default
 order starts with a configured local Ollama worker, then inexpensive Codex and Claude
-models with available accounts, then the original worker. Each distinct target gets
-one attempt, up to four by default. Set an explicit order to control cost and disclosure.
+models with available accounts, then the first preferred model of each, then the original
+worker. Up to `maxRepairAttempts` answers are judged, four by default, each by the next model
+of the list. The last attempt goes to the last model, so list the strongest one last. Once
+the list ends, its last model gets the remaining attempts. A model that could not run costs
+no attempt, and neither does an answer that let a rebase get to its next conflicting commit.
+If the whole result is refused, the next attempt starts again from the first conflict.
+If no model could run at all, the queue tries again shortly. The queue picks the first distinct review model
+from the same list, skipping unavailable workers. Include at least two independent
+models for agent repairs. Each writer and reviewer must report a single model in
+usage that matches the selection. The Haiku helper of Claude Code is set aside only
+where the selection names a Sonnet, Opus or Fable model, and the reviewer must still
+differ from it. A model that Vespiary fills in for cost records does not count. While lightweight review is on,
+the queue skips listed models that could never pass it, such as Ollama, opencode,
+Copilot and Grok ones. An answer whose model usage does not confirm goes to the next
+model, and a reviewer that fails or is not confirmed is replaced by another. Failed
+attempts still count after a rebuild on a moved target. The queue
+recognizes versioned Claude and Codex models in its catalogue. Claude family aliases count
+with their releases.
+Local tags such as Ollama's `latest` and `8b` can name the same model. Without a
+runtime digest they cannot prove independence. If the queue cannot verify the
+models, select supported models that report usage and retry integration.
+Set an explicit order to control cost and disclosure.
 
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
-lines, commit messages and a diff summary. The executor accepts ordered replacements
+lines, commit messages, a diff summary, the messages of the target's commits to the
+conflicting files and, after a refused attempt, why it was refused. The executor accepts ordered replacements
 only inside conflict boundaries. It rejects a replacement that restores a line the
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
-start and to answer, then the next model takes over. The lightweight review waits for a free slot
-as long as it takes. Replies over 16,000 characters or 4,096 reported output tokens fail
-verification.
+start and to answer, then the next model takes over. If the lightweight reviewer waits more
+than 15 minutes for a slot, check model availability and retry integration.
+Replies over 16,000 characters or 32,000 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
 commit lands. Unless lightweight review is disabled, a result that differs or had a conflict
@@ -471,14 +499,20 @@ later changes of the target and the result for each of these files. Configured c
 the target and the candidate as usual. The audit links the original review to the tested SHA.
 
 `autoLandAfterRepair` allows an existing standing grant to apply by default to
-equivalent patches and to the exact commit the lightweight review approved. With that
-review disabled, other repairs need a decision. Set `autoLandAfterRepair` to false to
+equivalent patches without conflicts and to the exact commit the lightweight review
+approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
+
+A standing grant takes the result of a queue fix job, or of its later rounds, only if
+`autoLandAfterRepair` is on, the project has `checks` and usage shows that the reviewer
+ran another model than each job that wrote it. A job that ran more than once, was
+retried or was run again is not confirmed. Otherwise a person decides.
 Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **Conflict in N files** or **Conflict repair** on a row for the diff or pending hunks,
 models, duration and usage. Rejected proposals and check regressions can advance to the next model.
-Unsupported conflicts or exhausted attempts park the entry for owner inspection. **Retry**
+Unsupported conflicts or exhausted attempts stop the repair, and the queue starts a fix job
+as described above. With `parkStoppedConflicts` the entry parks for an owner instead. **Retry**
 appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
@@ -546,6 +580,11 @@ To authorize a time window instead, select standing approval in settings,
 then grant it in **Approvals → Merge queue**. It never covers work that its owner queued or wrote.
 Only work reviewed during the window
 qualifies, and earlier approved work that lands with it needs a review from that window too.
+The daemon or a signed-in person must have queued each review. If a review requested
+changes on the same commit or in the same series, approve the tested candidate individually.
+The queue checks this again before pushing. If no local checks are selected, the grant
+raises a warning in Alerts. Required checks on GitHub still apply.
+
 Revoke the grant there or with `vespiary merge-queue revoke demo`.
 
 Without your approval of a candidate, it lands only when GitHub's required checks passed on exactly
@@ -725,7 +764,8 @@ integration and checks, even when the changed files do not overlap. The executor
 uses Git directly without launching an agent. Retries back off from five seconds to two minutes
 while the base moves. After a second move the entry goes behind other waiting
 work and takes the lowest priority among it. Target changes and rewritten or
-missing candidates each have a separate `maxRetries` budget (default 3). After a
+missing candidates each have a separate `maxRetries` budget (default 3). A moved target allows
+five rebuilds for each of those retries, as the work is not at fault. After a
 write attempt, automatic retry requires an explicit stale Git lease rejection or
 GitHub non-fast-forward refusal (HTTP 422) and a read-back different from both the
 old base and the candidate.

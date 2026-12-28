@@ -16,6 +16,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Leave empty for the project’s default branch. Reviewed work goes to the first one.',
   'mergeQueue.approvalMode':
     'Standing: an owner allows landing for some hours on the Approvals page.',
+  'mergeQueue.parkStoppedConflicts':
+    'Off, the queue starts one fix job by itself when it cannot repair a conflict. The fix gets its own review.',
   'mergeQueue.batchSize':
     'Entries that share one run of the checks and land together. 1 turns batches off.',
   'mergeQueue.batchWaitSeconds':

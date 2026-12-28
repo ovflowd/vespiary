@@ -4,6 +4,7 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { pushesBranches } from '../project-model.mjs';
 import { holdsOnlyCopy } from '../queue/job-node.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { policyFor } from './policy.mjs';
@@ -21,17 +22,21 @@ const loginRetryMs = 300000;
 
 /**
  * @param {Context} ctx - Current work
- * @returns {boolean} Whether an unpushed result must be published first.
+ * @returns {Promise<boolean>} Whether an unpushed result must be published first.
  */
-export function needsPublication({ root, work, project }) {
-  return (
-    publicationStages.includes(root.autopilot?.status ?? '') &&
-    project.pushBranches &&
-    work.metadata.pushSkipped !== 'project-disabled' &&
-    work.state === 'succeeded' &&
-    work.metadata.pushed === false &&
-    Boolean(work.pushError || work.metadata.commits)
-  );
+export async function needsPublication({ deps, root, work, project }) {
+  if (
+    !publicationStages.includes(root.autopilot?.status ?? '') ||
+    work.metadata.pushSkipped === 'project-disabled' ||
+    work.pushSkipped === 'project-disabled' ||
+    work.state !== 'succeeded' ||
+    work.metadata.pushed !== false ||
+    !(work.pushError || work.metadata.commits)
+  ) {
+    return false;
+  }
+  const node = await nodeState(deps, work.leaseNode);
+  return pushesBranches(project, node.role ?? 'standalone');
 }
 
 /** @param {Context} ctx - Current work
@@ -74,12 +79,11 @@ async function claim(deps, id, { reachable, pass }) {
   const data = fromJson(row.review_data, {});
   const ctx = await publicationContext(deps, root, data);
   const { work, policy } = ctx;
-  if (
-    !policy.enabled ||
-    policy.paused ||
-    !reachable(work.leaseNode) ||
-    !needsPublication(ctx)
-  ) {
+  if (!policy.enabled || policy.paused || !reachable(work.leaseNode)) {
+    return;
+  }
+  const needed = await needsPublication(ctx);
+  if (!needed) {
     return;
   }
   const previous = lastAttempt(ctx);

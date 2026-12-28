@@ -103,6 +103,11 @@ export const landPolicy = z.strictObject({
   failedRetentionHours: z.int().min(0).max(8760).default(72),
   historyDays: z.int().min(1).max(3650).default(30),
   queueFixOnFailure: z.boolean().default(false),
+  // Optional for the same reason as `jobChecks`. Unset means off.
+  parkStoppedConflicts: z.preprocess(
+    value => value ?? undefined,
+    z.boolean().optional()
+  ),
 });
 export const mergeQueueSchema = landPolicy
   .extend({

@@ -198,6 +198,7 @@ const queueSettings = {
   failedRetentionHours: [1, false],
   historyDays: [5, false],
   queueFixOnFailure: [true, false],
+  parkStoppedConflicts: [true, false],
 };
 
 /** The same for the review settings of a project. A round limit counts only
@@ -481,7 +482,10 @@ it('reads an answered request without options as turned down, unless it expired'
     const request = { state, detail: { landing: { base: 'main' } } };
     const ctx = {
       clock: { now: () => 0 },
-      services: { approvals: { list: async () => [request] } },
+      services: {
+        jobs: { independentReview: async () => true },
+        approvals: { list: async () => [request] },
+      },
       requiredChecks: async () => async () => true,
     };
     const work = { lane: { base: 'main', entries: [entry] }, entry };
@@ -493,7 +497,11 @@ it('reads an answered request without options as turned down, unless it expired'
       /** @type {Parameters<typeof holdGranted>[2]} */ (
         /** @type {unknown} */ (work)
       ),
-      { approvalMode: 'standing', autoLandAfterRepair: true }
+      {
+        approvalMode: 'standing',
+        autoLandAfterRepair: true,
+        checks: [['npm', 'test']],
+      }
     );
     assert.equal(waits, held, state);
   }

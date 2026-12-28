@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError } from '#core/scrub.mjs';
 import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
+import { hunkJob } from '#git/queue/repair-policy.mjs';
 import { mainModel } from '#providers/usage.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
@@ -148,7 +149,14 @@ const releaseGit = async (runtime, item) => {
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
 const recordMetadata = (item, status, metadata) => {
-  item.state.model = mainModel(status.usage) ?? item.state.model;
+  const reported = mainModel(status.usage);
+  // Usage names the selected model when the agent reports none.
+  metadata.reportedModel = status.reportedModel ?? undefined;
+  metadata.reportedModels = status.reportedModels;
+  if (hunkJob(item.state.job)) {
+    metadata.repairModel = metadata.reportedModel;
+  }
+  item.state.model = reported ?? item.state.model;
   metadata.model = item.state.model;
   if (item.state.job.kind === 'review') {
     metadata.reviewFiles = item.state.workspace?.reviewFiles ?? null;

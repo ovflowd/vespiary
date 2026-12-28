@@ -18,14 +18,16 @@ const AFTER_WORK = 3;
 /**
  * Where a job stands before its priority. Only the merge queue itself queues
  * as `merge-queue`, so the metadata of anybody else's job counts for nothing.
- * The queue's agent work, such as a repair of failed checks, is ordinary work.
+ * A repair or fix that the queue starts takes turns with other work like a
+ * check, so it does not wait behind every job of a higher priority.
  *
  * @param {number} check - The place of a check
  * @returns {string} SQL for both databases
  */
 const place = check => `CASE WHEN jobs.created_by <> 'merge-queue' THEN ${WORK}
   WHEN COALESCE(jobs.metadata ->> 'deterministic', jobs.metadata ->> 'hunkOnly') IS NOT NULL THEN ${MERGE}
-  WHEN jobs.metadata ->> 'checks' IS NOT NULL THEN ${check} ELSE ${WORK} END`;
+  WHEN COALESCE(jobs.metadata ->> 'checks', jobs.metadata ->> 'repairFrom', jobs.metadata ->> 'queueRepair') IS NOT NULL THEN ${check}
+  ELSE ${WORK} END`;
 
 /** The place of a job, to select with its row. */
 export const PLACE = place(CHECK);

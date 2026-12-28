@@ -12,12 +12,16 @@ import {
   passing,
 } from './failure-cause.mjs';
 import { digest } from './policy.mjs';
+import { failedAttempts } from './repair-policy.mjs';
 import { failureText } from './summary.mjs';
 
 /** @import { QueueWork } from './land.mjs' */
 /** @import {Lane,Entry} from './merge.mjs' */
 /** @import {policyFor} from './policy.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
+
+/** Rebuilds on a moved target for each retry that `maxRetries` allows. */
+export const TARGET_RETRIES = 5;
 
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Stale work
@@ -31,6 +35,7 @@ function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
     rebases: e.rebases,
     credentials: e.credentials,
     transportRetries: e.transportRetries,
+    repairSpent: failedAttempts(e.repair) ?? e.repairSpent,
     cause,
     reason,
     attempt: count + 1,
@@ -61,7 +66,10 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
   }
   const counter = candidate ? 'retries' : 'rebases';
   const count = (e[counter] ?? 0) + 1;
-  const limit = policy.maxRetries;
+  // Work that waits for a moving target is not at fault, so it gets longer.
+  const limit = candidate
+    ? policy.maxRetries
+    : policy.maxRetries * TARGET_RETRIES;
   const delay = Math.min(120000, 5000 * 2 ** (count - 1));
   const start = e.started ?? now;
   if (count > limit) {

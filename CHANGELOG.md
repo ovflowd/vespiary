@@ -4,6 +4,24 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Review autopilot retries failed Git pushes on members and satellites even when the project
+  leaves branch pushing off. Once the push succeeds, another node can run the review.
+- The merge queue tries harder to land conflicting work. A rebase with several conflicting
+  commits no longer runs out of repair attempts, repair models see why the target changed and
+  why the last answer was refused, a moving target allows five times as many rebuilds, and a
+  conflict that repair gives up on gets one fix job with its own review. Set
+  `parkStoppedConflicts` to keep such entries for an owner. Under a standing grant, such a fix
+  lands only with checks, `autoLandAfterRepair` on and a reviewer that usage shows to be another
+  model. A fix that ran again needs a decision. Repair skips models that could never pass
+  the lightweight review. The queue's fix and check repair
+  agents no longer wait behind other jobs. Update all nodes, as an older node sends repair
+  models less context.
+- The merge queue selects a separate model for conflict review. Include at least two models
+  in an explicit repair list. Review requires single-model usage from each worker. The model
+  must come from that usage: one that Vespiary fills in for cost records does not count.
+  Aliases and local tags cannot prove independence. A review waiting for a slot stops after
+  15 minutes. Update the primary first, then workers, and retry repairs missing usage
+  evidence.
 - Every approval can be dismissed: chat takes `dismiss <ref>`, and the job review row and node
   file list have **Dismiss** too. Questions of jobs that ended are withdrawn by themselves.
   Cards say what each choice does.
@@ -12,6 +30,10 @@ All notable changes to Vespiary are listed here.
 - A request posted by an admin over the CLI, API or MCP waits on the orchestrator, which can
   also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
   Nodes can update in either order.
+- Standing approvals now require an independent review and a clear review history. Approve
+  other candidates individually in the merge queue. Earlier requests for changes count even
+  on legacy reports or after deleting a review. A new grant warns when no local checks
+  are selected. Update the primary first.
 
 - Review checks can open exports from repositories with many refs. Exported symbolic refs
   retain their targets, including the remote's default branch. Nodes can update in either order.

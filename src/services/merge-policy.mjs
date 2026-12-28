@@ -14,8 +14,9 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
-import { parseReview, toJob } from './job-model.mjs';
+import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
+import { clearHistory, readReview } from './merge-history.mjs';
 import { reviewPolicy } from './review/policy.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
@@ -74,34 +75,35 @@ export async function latestReview({ store }, id) {
        finished_at DESC NULLS FIRST, id DESC LIMIT 1`,
     [id]
   );
-  if (!row) {
-    return null;
-  }
-  const job = toJob(row);
-  // Legacy reviews may lack verdicts or pins. Even numbered approvals
-  // may have been parsed before an upgrade while enrollment was pending.
-  if (
-    job.state === 'succeeded' &&
-    !(row.review_root && job.metadata.classifiedReview === true) &&
-    (job.metadata.verdict === 'APPROVED' ||
-      Number(row.review_attempt) === 0 ||
-      job.metadata.reviewCommit === undefined)
-  ) {
-    const evidence = await store.get(
-      `SELECT jobs.metadata, job_results.text FROM jobs
-       LEFT JOIN job_results ON job_results.job_id = ? WHERE jobs.id = ?`,
-      [job.id, id]
-    );
-    const parsed = parseReview(
-      { ...row, reviewFiles: job.metadata.reviewFiles },
-      evidence?.text ?? job.resultSummary ?? '',
-      fromJson(evidence?.metadata, {}).commit,
-      job.metadata.baseCommit
-    );
-    Object.assign(job.metadata, parsed);
-  }
-  return job;
+  return row ? readReview(store, row) : null;
 }
+
+/** A standing grant needs a current review commissioned independently and
+ * a clear history for both the published commit and the work it continues.
+ * @param {ServiceDeps} deps - Job store
+ * @param {{id:string,head:string,review:string}} entry - Reviewed work
+ * @returns {Promise<boolean>} Whether this review can stand on its own */
+export async function independentReview(deps, { id, head, review }) {
+  // The daemon queues check repair reviews as merge-queue. A review
+  // attached to a loop later keeps its original creator.
+  const latest = await latestReview(deps, id);
+  if (
+    !latest ||
+    latest.id !== review ||
+    latest.state !== 'succeeded' ||
+    latest.metadata.verdict !== 'APPROVED' ||
+    latest.metadata.reviewedSha !== head ||
+    !(
+      latest.createdBy === 'review-autopilot' ||
+      latest.createdBy === 'merge-queue' ||
+      /^person:[^:]+$/.test(latest.createdBy)
+    )
+  ) {
+    return false;
+  }
+  return clearHistory(deps.store, latest, id, head);
+}
+
 /** @param {ServiceDeps['store']} store - Job store
  * @param {z.output<typeof enqueueSchema>} data - Validated job */
 export async function pinReview(store, data) {

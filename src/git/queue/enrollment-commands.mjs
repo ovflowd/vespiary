@@ -9,7 +9,7 @@ import { sourceBranch } from './state.mjs';
 /** @param {Entry[]} entries - Queue
  * @param {Job} job - Reviewed work
  * @param {Job} review - Latest verdict
- * @param {z.infer<typeof controls> & {requester:string,people:string[]}} input - Ordering, and everyone who had a part in the work */
+ * @param {z.infer<typeof controls> & {requester:string,people:string[],mergeFix?:Entry['mergeFix']}} input - Ordering, and everyone who had a part in the work */
 export function addReviewed(entries, job, review, input) {
   const { id } = job;
   const { previous, depends } = enrollmentOptions(
@@ -37,6 +37,7 @@ export function addReviewed(entries, job, review, input) {
     depends,
     priority: input.priority ?? previous?.priority ?? 0,
     state: 'waiting',
+    mergeFix: input.mergeFix,
     ...inherited,
   });
 }

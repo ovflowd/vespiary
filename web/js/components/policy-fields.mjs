@@ -256,7 +256,7 @@ const Toggle = ({ label, checked, onChange }) =>
     role="switch"
     class="policy-toggle"
     aria-label=${label}
-    aria-checked=${checked}
+    aria-checked=${Boolean(checked)}
     onClick=${() => onChange(!checked)}
   ></button>`;
 

@@ -77,7 +77,8 @@ async function advance(ctx) {
     }
     return;
   }
-  if (needsPublication(ctx)) {
+  const publish = await needsPublication(ctx);
+  if (publish) {
     return waitForPublication(ctx);
   }
   if (!data.reviewId) {

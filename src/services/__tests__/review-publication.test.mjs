@@ -48,39 +48,47 @@ it('leaves a finished fix without a commit to the owner', async () => {
   assert.equal(autopilot?.status, 'fix failed');
 });
 
-it('strict review retries a failed push before scheduling on another node', async () => {
-  await using t = await createTestServices();
-  const { projects, queue, reviews, jobs } = t.services;
-  const project = await projects.create({
-    name: 'strict',
-    sourceKind: 'git',
-    source: 'https://example.org/org/repo.git',
-    pushBranches: true,
-    providerOverrides: { review: { convergence: 'strict' } },
+for (const role of /** @type {const} */ ([
+  'standalone',
+  'member',
+  'satellite',
+])) {
+  it(`strict review retries a failed push before scheduling on another node (${role})`, async () => {
+    await using t = await createTestServices();
+    const { projects, queue, reviews, jobs, nodes } = t.services;
+    await nodes.register({ id: 'node', name: 'worker', role, version: '0' });
+    const project = await projects.create({
+      name: 'strict',
+      sourceKind: 'git',
+      source: 'https://example.org/org/repo.git',
+      ...(role === 'standalone' ? { pushBranches: true } : {}),
+      providerOverrides: { review: { convergence: 'strict' } },
+    });
+    const work = await queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit', priority: 7 },
+      by
+    );
+    await finish(t, 'saved', {
+      commit: head,
+      commits: 1,
+      pushed: false,
+      pushSkipped: null,
+      gitError: 'host unavailable',
+    });
+    await reviews.tick();
+    const pending = await queue.list({ state: 'queued' });
+    assert.equal(pending.length, 0);
+    await reviews.recoverPushes('node', async id => {
+      assert.equal(id, work.id);
+      const saved = await jobs.get(id);
+      return jobs.recordPush(saved, null);
+    });
+    await reviews.tick();
+    const review = await queue.lease({ nodeId: 'other' });
+    assert.equal(review?.metadata.reviewCommit, head);
+    assert.equal(review?.priority, 7);
   });
-  const work = await queue.enqueue(
-    { project: project.id, title: 'work', prompt: 'edit', priority: 7 },
-    by
-  );
-  await finish(t, 'saved', {
-    commit: head,
-    commits: 1,
-    pushed: false,
-    gitError: 'host unavailable',
-  });
-  await reviews.tick();
-  const pending = await queue.list({ state: 'queued' });
-  assert.equal(pending.length, 0);
-  await reviews.recoverPushes('node', async id => {
-    assert.equal(id, work.id);
-    const saved = await jobs.get(id);
-    return jobs.recordPush(saved, null);
-  });
-  await reviews.tick();
-  const review = await queue.lease({ nodeId: 'other' });
-  assert.equal(review?.metadata.reviewCommit, head);
-  assert.equal(review?.priority, 7);
-});
+}
 
 for (const when of ['before', 'after']) {
   it(`consumes a strict verdict when pushing resumes ${when} review completion`, async () => {
@@ -133,37 +141,39 @@ for (const when of ['before', 'after']) {
   });
 }
 
-it('keeps deliberately local work on its node after pushing is enabled', async () => {
-  await using t = await createTestServices();
-  const { projects, queue, reviews } = t.services;
-  const project = await projects.create({
-    name: 'local',
-    sourceKind: 'git',
-    source: 'https://example.org/org/repo.git',
-    pushBranches: false,
+for (const legacy of [false, true]) {
+  it(`keeps deliberately local work on its node after pushing is enabled (legacy: ${legacy})`, async () => {
+    await using t = await createTestServices();
+    const { projects, queue, reviews } = t.services;
+    const project = await projects.create({
+      name: 'local',
+      sourceKind: 'git',
+      source: 'https://example.org/org/repo.git',
+      pushBranches: false,
+    });
+    await queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit' },
+      by
+    );
+    const work = await finish(t, 'saved', {
+      commit: head,
+      commits: 1,
+      pushed: false,
+      ...(legacy ? {} : { pushSkipped: 'project-disabled' }),
+    });
+    await projects.update(project.id, { pushBranches: true });
+    let attempts = 0;
+    await reviews.recoverPushes('node', async () => {
+      attempts += 1;
+      return work;
+    });
+    assert.equal(attempts, 0);
+    await reviews.tick();
+    const [review] = await queue.list({ state: 'queued' });
+    assert.equal(review.nodeAffinity, 'node');
+    assert.equal(review.metadata.reviewCommit, head);
   });
-  await queue.enqueue(
-    { project: project.id, title: 'work', prompt: 'edit' },
-    by
-  );
-  const work = await finish(t, 'saved', {
-    commit: head,
-    commits: 1,
-    pushed: false,
-    pushSkipped: 'project-disabled',
-  });
-  await projects.update(project.id, { pushBranches: true });
-  let attempts = 0;
-  await reviews.recoverPushes('node', async () => {
-    attempts += 1;
-    return work;
-  });
-  assert.equal(attempts, 0);
-  await reviews.tick();
-  const [review] = await queue.list({ state: 'queued' });
-  assert.equal(review.nodeAffinity, 'node');
-  assert.equal(review.metadata.reviewCommit, head);
-});
+}
 
 it('waits for the saved branch to publish before dispatching its review', async () => {
   await using t = await createTestServices();
@@ -305,7 +315,7 @@ for (const [role, status] of /** @type {const} */ ([
     await queue.markRunning(lease.id, lease.leaseToken, { branch: 'topic' });
     await queue.complete(lease.id, lease.leaseToken, {
       resultText: 'saved',
-      metadata: { commit: head, commits: 1, pushed: false },
+      metadata: { commit: head, commits: 1, pushed: false, pushSkipped: null },
     });
     // The push of another job hangs meanwhile.
     t.clock.advance(200_000);
@@ -350,7 +360,7 @@ async function savedOnSatellite(t) {
   });
   await queue.complete(lease.id, lease.leaseToken, {
     resultText: 'saved',
-    metadata: { commit: head, commits: 1, pushed: false },
+    metadata: { commit: head, commits: 1, pushed: false, pushSkipped: null },
   });
   await reviews.tick();
   return job;

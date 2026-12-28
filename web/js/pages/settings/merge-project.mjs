@@ -64,6 +64,7 @@ const queueGroups = {
     'regenerate',
     'repairModels',
     'maxRepairAttempts',
+    'parkStoppedConflicts',
     'requireLightweightReview',
     'autoLandAfterRepair',
   ],

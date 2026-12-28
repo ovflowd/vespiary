@@ -10,7 +10,7 @@ import { discover } from '../enrollment.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane } from '../state.mjs';
 import { entriesOf, filesAt, lab, settle, submitAll } from './queue-lab.mjs';
-import { policy, repairs, script } from './repair-lab.mjs';
+import { approveReplacement, policy, repairs, script } from './repair-lab.mjs';
 
 /** @import {Lab} from './queue-lab.mjs' */
 
@@ -211,6 +211,9 @@ for (const [start, revoked] of /** @type {const} */ ([
     if (revoked) {
       await reviewAgain(repo, ids.bad, rejected);
     }
+    if (revoked) {
+      await approveReplacement(repo);
+    }
     await settle(repo);
     const entries = await entriesOf(repo);
     const entry = entries.get(id);
@@ -342,9 +345,12 @@ it('lands the approved change that a repair and its Queue fix continue', async (
       baseCommit: tip,
       pushed: true,
       mergeBranch: fix.branch,
+      reportedModel: 'gpt-5.4',
+      reportedModels: ['gpt-5.4'],
     },
   });
-  await review({ id: fix.id, head });
+  // A grant takes a queue fix only if another model is seen to review it.
+  await review({ id: fix.id, head }, 'APPROVED', 'gpt-5.4-mini');
   await settle(repo);
   const landed = await entriesOf(repo);
   assert.equal(landed.get(fix.id)?.state, 'landed', landed.get(fix.id)?.reason);
@@ -405,7 +411,7 @@ it('needs a decision if the grant does not cover earlier work in the same range'
   await assertUntouched(repo);
 });
 
-it('needs no decision for work that returned without its repair', async () => {
+it('returns the original work for approval after a repair review', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { ...policy, autoLandAfterRepair: false });
   script(repo);
@@ -414,6 +420,7 @@ it('needs no decision for work that returned without its repair', async () => {
   const [first] = await repairs(repo);
   await reviewAgain(repo, first.id, rejected);
   repo.hooks.check = async () => 'ok';
+  await approveReplacement(repo);
   await settle(repo);
   const entries = await entriesOf(repo);
   assert.equal(entries.get(ids.bad)?.state, 'landed');
@@ -432,6 +439,7 @@ it('takes work back into the queue once it is approved again', async () => {
   await processProject(ctx, p);
   await reviewAgain(repo, ids.bad, 'APPROVED');
   await discover(ctx);
+  await approveReplacement(repo);
   await settle(repo);
   const files = await filesAt(repo, 'main');
   assert.deepEqual(files, ['bad', 'fix', 'target']);
@@ -453,6 +461,7 @@ it('repairs approved work again if only its repair was revoked', async () => {
   const entries = await entriesOf(repo);
   assert.equal(entries.get(first.id)?.supersededBy, ids.bad);
   assert.equal(entries.get(ids.bad)?.gate?.attempts, 1);
+  await approveReplacement(repo);
   await settle(repo);
   const [, second] = await repairs(repo);
   const later = await entriesOf(repo);

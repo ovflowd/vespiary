@@ -197,12 +197,33 @@ export async function replay(context, input, options) {
       shared,
       method: policy.mergeMethod,
     });
+    await describeTarget(run, report, { base, fork });
     if (report.hunks.some(h => h.resolution === undefined)) {
       return report;
     }
   }
   return compare(run, report, { base, head, fork });
 }
+/** Whoever repairs a conflict also needs to know why the target changed.
+ * @param {Run} run - Protected Git
+ * @param {ReplayReport} report - Conflicted files so far
+ * @param {{base:string,fork:string}} range - Target tip and review start */
+const describeTarget = async (run, report, { base, fork }) => {
+  if (!report.files.length) {
+    return;
+  }
+  const log = await run([
+    'log',
+    '--no-merges',
+    '--max-count=20',
+    '--format=%h %s%n%b',
+    `${fork}..${base}`,
+    '--',
+    ...report.files,
+  ]);
+  report.targetLog = log.slice(0, 4000);
+};
+
 /** Apply only the approved range when conflict repair is off. Git's inferred
  * range would include every unlanded commit below it.
  * @param {WorkspaceContext} context - Worktree Git access

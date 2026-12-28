@@ -130,7 +130,8 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
 export const enqueue = async (deps, input, actor) => {
   const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
-  const { project, swarm, provider, mode } = await prepare(deps, data);
+  const { swarm, ...routing } = await prepare(deps, data);
+  const { project, provider, mode } = routing;
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
@@ -138,10 +139,9 @@ export const enqueue = async (deps, input, actor) => {
   await tx.run(async () => {
     data.mode = mode;
     const linked = await linkWork(deps, project.id, data, origin);
+    await keepLineage(deps, data);
     const target = await jobTarget(deps, data, actor, {
-      project,
-      provider,
-      mode,
+      ...routing,
       id: linked.loopRoot ?? id,
     });
     const now = deps.clock.now();
@@ -311,6 +311,26 @@ async function lineage(deps, data, { id, project, actor, managed }, sources) {
   }
   await startReview(deps, id, data, managed);
   await inheritContext(deps, id, sources);
+}
+
+/** Rounds, reruns and reviews of a queue fix remain part of it.
+ * @param {QueueDeps} deps - Transaction
+ * @param {z.output<typeof enqueueSchema>} data - Linked job */
+async function keepLineage({ store }, data) {
+  const { rerunOf, fixOf } = data.metadata;
+  for (const id of [data.parentId, rerunOf, fixOf]) {
+    if (typeof id !== 'string') {
+      continue;
+    }
+    const row = await store.get(
+      "SELECT metadata ->> 'mergeFix' AS fix FROM jobs WHERE id=?",
+      [id]
+    );
+    if (row?.fix) {
+      data.metadata.mergeFix = String(row.fix);
+      return;
+    }
+  }
 }
 
 /** @param {z.output<typeof enqueueSchema>} data - Validated input

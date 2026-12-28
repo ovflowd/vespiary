@@ -67,7 +67,7 @@ describe('a node with the key that takes no jobs', () => {
   it('builds a candidate with a repaired conflict itself, with Git alone', async test => {
     await using t = await createTestServices();
     const { repo, seen, lentRows } = await cluster(t, test, {
-      repairModels: ['claude'],
+      repairModels: ['claude', 'codex'],
       maxRepairAttempts: 1,
     });
     await idle(t, repo, { drained: true });

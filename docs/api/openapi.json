@@ -9148,6 +9148,9 @@
                       "queueFixOnFailure": {
                         "default": false,
                         "type": "boolean"
+                      },
+                      "parkStoppedConflicts": {
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false

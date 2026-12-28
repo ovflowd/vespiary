@@ -65,6 +65,7 @@ export type Entry = {
   inspected?: string;
   /** Policy version under which retrying this failure would give the same result. */
   settled?: string;
+  awaitsNode?: boolean;
   rebases?: number;
   started?: number;
   transportRetries?: number;
@@ -81,6 +82,10 @@ export type Entry = {
   direct?: boolean;
   stackedOn?: string;
   repair?: Repair;
+  /** Set on work of a fix job that the queue started for a failed entry. */
+  mergeFix?: 'independent' | 'unconfirmed';
+  /** Failed conflict repair attempts of earlier builds of this entry. */
+  repairSpent?: number;
   range?: { bases: string[]; base?: string };
   unverified?: string;
   netRange?: boolean;
@@ -118,6 +123,10 @@ export type Lane = {
 };
 
 export type Attempt = {
+  effective?: string;
+  reported?: string;
+  /** Every model in the writer's usage. */
+  models?: string[];
   target: string;
   id: string;
   status: string;
@@ -135,6 +144,14 @@ export type Repair = {
   prefix?: string[];
   active?: string;
   review?: string;
+  reviewer?: string;
+  first?: Hunk[];
+  feedback?: string;
+  spent?: number;
+  /** Models that failed to review this result. */
+  unfit?: string[];
+  reviewIdentity?: string;
+  reviewModel?: string;
   approved?: string;
   verified?: { head: string; base: string; parent: string; reason: string };
 };
