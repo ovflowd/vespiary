@@ -7,6 +7,7 @@ import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
 import { lockNodeLeases, runsAgents, runsProviderJobs } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
+import { heartbeat } from '../active.mjs';
 import { noteFinalCommits } from '../final-commits-note.mjs';
 import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
@@ -199,7 +200,13 @@ const leaseInTx = async (deps, request) => {
 
   if (replayed) {
     const stopped = await reviewStopped(deps, replayed.kind, replayed.id, true);
-    return stopped ? null : toLeasedJob(replayed);
+    if (stopped) {
+      return null;
+    }
+    // A delayed reply must not grant a full period on a nearly expired lease.
+    const job = toLeasedJob(replayed);
+    const renewal = await heartbeat(deps, job.id, job.leaseToken);
+    return { ...job, ...renewal };
   }
 
   await recordOffer(deps, request);
@@ -248,7 +255,7 @@ const leaseInTx = async (deps, request) => {
     });
   }
 
-  return toLeasedJob(leased);
+  return { ...toLeasedJob(leased), leaseTtlMs: deps.leaseTtlMs };
 };
 
 /**

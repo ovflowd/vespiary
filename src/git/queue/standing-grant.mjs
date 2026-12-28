@@ -1,5 +1,5 @@
 import { MINUTE_MS } from '#core/constants.mjs';
-import { conflict, forbidden } from '#core/errors.mjs';
+import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
 import { digestRules } from '#services/landing-rules.mjs';
 
@@ -12,6 +12,8 @@ import {
   turnedDownBy,
 } from './approvals.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import { forgetApprovals, givenOn, ofThisVersion } from './entry-approvals.mjs';
+import { ApprovalEnded, takeBack } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
 import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
@@ -188,5 +190,41 @@ export async function ciReady(ctx, project, lane, entry) {
       throw error;
     }
   }
-  return ready(entry.candidate ?? '');
+  if (policy.checks.length) {
+    return ready(entry.candidate ?? '');
+  }
+  return checkCarried(ready, lane, entry);
+}
+
+/** @param {Awaited<ReturnType<typeof checkReader>>} ready - Required CI reader
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate or batch prefix
+ * @returns {Promise<boolean>} Whether this candidate may proceed without local checks */
+async function checkCarried(ready, lane, entry) {
+  // The verdict and final comparison use a copy with the batch tip. Compare
+  // each approval with the actual candidate of its own entry.
+  const leader = lane.entries.find(item => item.id === entry.id) ?? entry;
+  const carried = landingUnits(lane, leader).flatMap(item =>
+    ofThisVersion(item)
+      .filter(approval => !givenOn(item, approval))
+      .map(({ by }) => ({ item, by }))
+  );
+  if (!carried.length) {
+    return ready(entry.candidate ?? '');
+  }
+  try {
+    return await ready(entry.candidate ?? '', true);
+  } catch (error) {
+    if (!isVespiaryError(error) || error.details !== 'no-required-checks') {
+      throw error;
+    }
+    for (const { item, by } of carried) {
+      forgetApprovals(item, [by]);
+    }
+    if (leader.state === 'landing') {
+      takeBack(lane, leader);
+      throw new ApprovalEnded();
+    }
+    return false;
+  }
 }

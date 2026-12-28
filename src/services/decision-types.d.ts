@@ -36,6 +36,7 @@ export type DecisionDetail = Pick<
     change?: LandingChange | null;
     commits?: { base?: string; head?: string };
     quoted?: boolean;
+    commitOnly?: boolean;
   };
   /** Chosen with a passkey, by a Vespiary that asks for one. */
   confirmed?: boolean;

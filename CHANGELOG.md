@@ -6,6 +6,7 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Jobs survive short outages with five-minute leases. Update the primary first, then the nodes.
 - Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
 - Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.
 
@@ -82,6 +83,8 @@ All notable changes to Vespiary are listed here.
   was rebuilt after its approval is asked about again there.
 
 ### Fixed
+
+- Keep commit-only landing decisions on their tested commit. Ask again if required CI stops naming checks before rebuilt work lands and there are no local checks. Update the primary first.
 
 - Ask again when rebuilt work has no local check or named required CI check, recognise GitHub repository aliases, accept newly numbered 0.3.0 release candidates for landing rules, mask unclosed quoted passwords in browser logs, and reuse the file browser for installation review.
 

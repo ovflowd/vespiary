@@ -66,6 +66,7 @@ const takeAnswer = async (ctx, lane, entry, { approval, by }) => {
     by,
     at: Number(approval.decidedAt),
     passkey: noted.passkey,
+    commitOnly: decisionDetail(approval).landing?.commitOnly ?? true,
     ...boundTo(lane, entry),
   });
   const project = await ctx.services.projects.get(lane.project);
@@ -132,13 +133,21 @@ const together = (lane, entry) => {
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
  * @param {string} key - Candidate binding
- * @returns {Promise<NonNullable<DecisionOrigin['landing']>>} Trusted facts */
+ * @returns {Promise<{landing:NonNullable<DecisionOrigin['landing']>,bound?:string}>} Trusted facts */
 const landingFacts = async (ctx, lane, entry, key) => {
   const project = await ctx.services.projects.get(lane.project);
   const page = await projectPage(ctx, project);
   const commits = landingRange(lane, entry);
 
-  return { key, base: lane.base, commits, change: comparison(page, commits) };
+  const bound = await boundToCommit(ctx, lane, entry);
+  const landing = {
+    key,
+    base: lane.base,
+    commits,
+    change: comparison(page, commits),
+    commitOnly: Boolean(bound),
+  };
+  return { landing, bound };
 };
 
 /** @param {ModuleContext} ctx - Daemon
@@ -179,12 +188,11 @@ const approvalFor = async (ctx, lane, entry, key) => {
       return stored;
     }
   }
-  const landing = await landingFacts(ctx, lane, entry, key);
+  const { landing, bound } = await landingFacts(ctx, lane, entry, key);
   const waited = waitsForChecks(entry)
     ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
     : '';
 
-  const bound = await boundToCommit(ctx, lane, entry);
   const scope = bound
     ? `${bound}, so the approval is for this commit only.`
     : 'The approval is for the reviewed change: if the target moves first, the queue builds it again and runs the checks again.';
@@ -389,7 +397,7 @@ export const fileDecision = async (ctx, input, origin) => {
         }
       }
 
-      const landing = await landingFacts(ctx, lane, entry, key);
+      const { landing } = await landingFacts(ctx, lane, entry, key);
       const approval = await ctx.services.approvals.createDecision(input, {
         ...origin,
         key: `land:${key}`,

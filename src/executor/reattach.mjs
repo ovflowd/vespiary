@@ -93,7 +93,8 @@ const resume = async (runtime, item) => {
   const { job, workspace } = item.state;
   const sentAt = runtime.ctx.clock.now();
   try {
-    await runtime.queue.heartbeat(item.id, item.token);
+    const beat = await runtime.queue.heartbeat(item.id, item.token);
+    item.state.job.leaseTtlMs = beat.leaseTtlMs;
     item.renewedAt = sentAt;
 
     if (job.state === 'leased') {
@@ -162,6 +163,7 @@ const stopIfStale = async (runtime, item) => {
       // older workspace that never recorded a fingerprint.
       runtime.deferred.set(job.id, {
         ...job,
+        leaseSentAt: item.renewedAt,
         restart: { repositoryIdentity: state.workspace?.repositoryIdentity },
       });
       stopJob(runtime, item, 'lost');

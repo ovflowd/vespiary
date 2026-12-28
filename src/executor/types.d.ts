@@ -72,6 +72,8 @@ export interface AgentAccess {
 
 /** A leased job. On a satellite it also carries the primary's project and agent access. */
 export type ExecJob = LeasedJob & {
+  /** Local send time of the request that granted or renewed a deferred lease. */
+  leaseSentAt?: number;
   project?: Project;
   agent?: AgentAccess;
   restart?: Pick<Workspace, 'repositoryIdentity'>;
@@ -276,11 +278,10 @@ export interface ExecutorTimings {
   monitorMs: number;
   cancelGraceMs: number;
   endGraceMs: number;
-  leaseTtlMs: number;
   retryMs: number;
   accountCooldownMs: number;
   /** Since the last renewal that went through, when a job is stopped so it is gone before its lease runs out. */
-  fenceAfterMs: number;
+  fenceAfterMs: (leaseTtlMs?: number) => number;
 }
 
 /** What changes while the executor runs. */

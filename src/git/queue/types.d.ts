@@ -33,6 +33,7 @@ export type Approval = {
   candidate?: string;
   review?: string;
   head?: string;
+  commitOnly?: boolean;
   /** Start of the reviewed range. */
   fork?: string;
   /** Settings of the queue it was given under. */

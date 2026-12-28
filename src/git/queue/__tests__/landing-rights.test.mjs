@@ -629,6 +629,100 @@ for (const driver of DRIVERS) {
       assert.deepEqual([...new Set(asked())], [last.candidate]);
     });
 
+    for (const reason of ['reader failure', 'empty protection']) {
+      it(`honors a commit-only decision after ${reason}`, async () => {
+        await using t = await createUpgradedServices({ driver });
+        const repo = await queued(t, ['one'], {
+          approvalMode: 'per-entry',
+          waitForRequiredCI: true,
+          checks: [],
+        });
+        if (reason === 'reader failure') {
+          repo.hooks.required = async (_, mode) => {
+            if (mode === 'configured') {
+              repo.hooks.required = async () => true;
+              throw new Error('Unavailable');
+            }
+            return true;
+          };
+          await passes(repo);
+        } else {
+          const { answer } = await github(repo);
+          const named = answer.checks;
+          answer.checks = [];
+          await passes(repo);
+          answer.checks = named;
+        }
+        const [request] = await openRequests(repo);
+        assert.equal(
+          request.detail.options[0].consequence,
+          'Authorize this tested candidate only.'
+        );
+        const before = await entry(repo);
+        await choose(repo, 'ada', LAND);
+        await moveTarget(repo);
+        const rebuilt = await entry(repo);
+        assert.notEqual(rebuilt.candidate, before.candidate);
+        assert.equal(
+          rebuilt.state,
+          'needs decision',
+          rebuilt.reason ?? 'rebuilt entry state'
+        );
+        assert.deepEqual(rebuilt.approvals, []);
+        const pending = await open(repo);
+        assert.equal(pending, 1);
+      });
+    }
+
+    for (const names of [['one'], ['one', 'two']]) {
+      for (const stage of ['checking', 'landing']) {
+        it(`asks again when rebuilt work loses named CI during ${stage} (${names.join(', ')})`, async () => {
+          await using t = await createUpgradedServices({ driver });
+          const repo = await queued(t, names, {
+            approvalMode: 'per-entry',
+            waitForRequiredCI: true,
+            checks: [],
+            batchSize: names.length,
+          });
+          const { answer } = await github(repo);
+          await passes(repo, 12);
+          for (const name of names) {
+            await approve(repo, ADA, name);
+          }
+          answer.conclusion = undefined;
+          await moveTarget(repo);
+          const rebuilt = await entry(repo);
+          assert.equal(
+            rebuilt.state,
+            'checking',
+            rebuilt.reason ?? 'rebuilt entry state'
+          );
+          assert.equal(rebuilt.approvals?.length, 1);
+          if (stage === 'landing') {
+            answer.conclusion = 'success';
+            await passes(repo, 1);
+            const approved = await entry(repo);
+            assert.ok(approved.ready);
+          }
+          answer.checks = [];
+          await passes(repo, 12);
+          const target = await main(repo);
+          assert.equal(target, rebuilt.base);
+          for (const name of names) {
+            const waiting = await entry(repo, name);
+            assert.equal(
+              waiting.state,
+              'needs decision',
+              waiting.reason ?? 'waiting entry state'
+            );
+            assert.deepEqual(waiting.approvals, []);
+          }
+          const pending = await open(repo);
+          assert.equal(pending, names.length);
+        });
+      }
+    }
+
     it('asks again after rebuilding when required CI names no check', async () => {
       await using t = await createUpgradedServices({ driver });
       const repo = await queued(t, ['one'], {

@@ -71,7 +71,8 @@ export async function carriedApprovals(options, base, e, checked) {
   if (!e.approvals) {
     return;
   }
-  const kept = await onSameHistory(options, base, e.approvals);
+  const eligible = e.approvals.filter(a => !a.commitOnly || a.base === base);
+  const kept = await onSameHistory(options, base, eligible);
   const here = kept.filter(approval => approval.base === base);
   if (here.length === kept.length) {
     return kept;

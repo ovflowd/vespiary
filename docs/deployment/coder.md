@@ -320,7 +320,7 @@ before the satellites. See [Several nodes](bare-metal.md#several-nodes).
 
 1. On the primary, drain every node, the primary included, with `vespiary nodes drain <id>`, and
    wait until they run nothing: an update stops the workspace, which ends the jobs on it, and the
-   satellites stop theirs while the primary is away for more than 47 seconds.
+   satellites stop theirs while the primary is away long enough for their [leases](../architecture.md#the-queue) to run out.
 2. For a shared PostgreSQL store, pause automatic workspace starts and stop every Vespiary
    member across all templates and hosts.
    On Azure, stop its orchestrators and daemon using [Stopping a workspace](#stopping-a-workspace)

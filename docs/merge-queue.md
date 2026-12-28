@@ -671,7 +671,9 @@ what they were given for:
 - Something checks the new candidate: the project has a command in `checks`, or
   `waitForRequiredCI` is on and the target's protection names a required check. If the queue
   cannot establish either, an approval holds only on the target it was given on, and the queue
-  asks again.
+  asks again. A decision for one commit stays limited to it even if CI becomes available later.
+  When CI is the only check, the queue verifies that protection still names checks both when
+  it tests the rebuilt candidate and just before it lands.
 - Git applied the reviewed change on its own. If an agent or a regenerate command had to write any
   part of the new candidate, or an agent repaired a failed check, the approvals are gone and the
   queue asks about the new commit. An approval of such a commit holds for that commit only.

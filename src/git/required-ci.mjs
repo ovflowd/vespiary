@@ -78,7 +78,10 @@ export async function requiredContexts(get, base, sha, named = false) {
   const checks = await get(`commits/${sha}/check-runs?per_page=100`);
   const status = await get(`commits/${sha}/status?per_page=100`);
   if (named && !rule.checks.length) {
-    throw conflict(`The protection of ${base} names no required check`);
+    throw conflict(
+      `The protection of ${base} names no required check`,
+      'no-required-checks'
+    );
   }
   const latest = runs.parse(checks);
   const legacy = statuses.parse(status);
