@@ -779,9 +779,9 @@ export const QueuedHeader = {
       job=${{ ...JOB, state: 'queued', accountId: null, effort: 'high' }}
     />`,
   play: async ({ canvas }) => {
-    await userEvent.click(
-      canvas.getByRole('button', { name: /Model of .*5\.5 high/ })
-    );
+    const model = canvas.getByRole('button', { name: /Model of .*5\.5$/u });
+    await expect(model).toHaveAccessibleDescription(/Effort: high/u);
+    await userEvent.click(model);
     await expect(canvas.getByRole('button', { name: 'Apply' })).toBeVisible();
   },
 };

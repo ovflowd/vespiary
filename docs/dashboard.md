@@ -244,6 +244,9 @@ Clear the search before clearing the queue, since that action affects all waitin
 Hover, focus or tap a **Running** badge to see when the job started and how long it has been
 running. The dot stays still when your system asks for reduced motion.
 
+Hover or focus a job's model name to read its reasoning effort when one is set. On a touch
+screen, tap a read-only model name to open its tooltip.
+
 In the merge queue, use the copy icon to copy the full commit hash. Long status reasons fit on
 one line. Hover, focus or tap the summary to read and select the full text. Use **Approve Land**
 when a row is waiting for your approval.

@@ -100,7 +100,7 @@ export const Healthy = {
     await expect(canvasElement.querySelector('[title]')).toBeNull();
     await userEvent.hover(icon);
     await expect(details.getByRole('tooltip')).toHaveTextContent(
-      'OpenAI Codex · gpt-5 · high · team-west · builder'
+      /^OpenAI Codex · gpt-5 · team-west · builder Effort: high$/u
     );
     const swatch = details.getByText('1', {
       selector: '.pool-index [data-colour]',
