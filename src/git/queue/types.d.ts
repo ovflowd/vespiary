@@ -197,9 +197,8 @@ export interface QueueControl {
 }
 
 /** One commit of a candidate, byte for byte: its content, the author line and
- * the message. A commit that copies a reviewed one has that commit's author
- * and message. One the executor writes itself has no author here, which means
- * the project's profile, and its message is worked out for the job that asks.
+ * the message. A squash can keep the reviewed author and compose a new
+ * message. Older plans with a null author require the project's profile.
  */
 export type Expected = {
   tree: string;

@@ -9,7 +9,7 @@ import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
 import { managerSettings, ownerSettings } from '#services/settings-owners.mjs';
 
 import { audit } from '../audit.mjs';
-import { actorOf, authOf } from '../auth/caller.mjs';
+import { actorOf, authOf, sessionPerson } from '../auth/caller.mjs';
 import { requireEverywhere, requireRead } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryFlag } from '../query-schemas.mjs';
@@ -281,6 +281,7 @@ const patchSettings = async (ctx, request) => {
   const landing = await ruleBefore(ctx, sections);
   const entries = await ctx.services.settings.updateMany(values, {
     ...actorOf(request),
+    person: sessionPerson(authOf(request)),
     versions: expectedVersions(request, sections),
     check: confirmedWrite(ctx, request),
     confirmLoosening: ownerLoosening(ctx, authOf(request)),
@@ -319,6 +320,7 @@ const writeSection = ({ replace }) =>
     const landing = await ruleBefore(ctx, [section]);
     const entry = await ctx.services.settings.update(section, value, {
       ...actorOf(request),
+      person: sessionPerson(authOf(request)),
       expectedVersion: expectedVersion(request),
       ...(replace ? { replace: true } : {}),
       check: confirmedWrite(ctx, request),

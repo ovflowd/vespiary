@@ -21,6 +21,8 @@ export type SettingsValidator = (
 
 export interface SettingsWriteOptions {
   by?: string | null;
+  /** The person who writes, in their own dashboard session. */
+  person?: string | null;
   /** Optimistic concurrency: `E_CONFLICT` when the section's version differs. */
   expectedVersion?: number | null;
   /** Swap the whole section instead of merging. */

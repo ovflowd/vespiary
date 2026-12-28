@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { NOT_OWNER } from '#git/branches/ownership.mjs';
+import { assertPublishedNames } from '#git/commit-names.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
 import { ownBranch } from '#services/job-branch.mjs';
 
@@ -172,6 +173,7 @@ export const publish = async input => {
     await writeFile(join(cwd, 'objects/info/alternates'), objects);
     const created = await updateRemote(transport, {
       url,
+      names: input.names,
       custom: custom
         ? { identity: String(input.identity), owner: input.owner }
         : undefined,
@@ -402,6 +404,7 @@ const updateRemote = async (transport, target) => {
   if (old === commit) {
     return false;
   }
+  await assertPublishedNames(transport, target, inspected.refs);
   const since = Date.now();
   const push = context.run(
     [

@@ -69,6 +69,10 @@ it('builds a merge queue candidate that only it may sign on a node whose job lim
   assert.equal(done.state, 'succeeded', done.error ?? '');
   assert.match(String(done.resultSummary), /^INTEGRATED/);
   assert.equal(done.metadata.committed, true);
+  assert.equal(
+    git(source, ['log', '-1', '--format=%an <%ae>', done.metadata.commit]),
+    'Test <test@example.com>'
+  );
   const waiting = await h.services.jobs.get(ordinary.id);
   assert.equal(waiting.state, 'queued', 'no other job starts');
 });

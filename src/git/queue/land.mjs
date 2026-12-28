@@ -229,6 +229,7 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
     options,
     {
       ...target,
+      names: { services: ctx.services, source, identity: grant.identity },
       transport: grant.transport,
       branch,
       // Only a single commit can use a host API that cannot pin the old tip.

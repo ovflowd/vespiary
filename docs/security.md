@@ -1218,18 +1218,18 @@ Beyond the gate:
 ## Agent user
 
 The system job pool controller listens on `/run/vespiary-agent/memory.sock`. Only the daemon's user
-may connect. Its root-owned systemd unit writes memory limits and freezer state only within
+may connect. Its root-owned systemd unit writes memory limits, CPU quotas, affinity and freezer state only within
 `vespiary-agents.slice`. It accepts fixed controller operations and never runs a job or loads the
 daemon's code as root.
 
 The socket service and transient systemd user units bound each job's process tree with
-`MemoryMax`, `TasksMax` and optionally `CPUQuota` ([configuration](configuration.md#executor)).
+`MemoryMax`, `TasksMax` and optionally `CPUQuota` and CPU affinity ([configuration](configuration.md#executor)).
 The defaults are 6 GiB and 2,048 tasks including threads. Reinstall the socket service on upgrade
 and after changing the settings. The unprivileged daemon cannot rewrite the system unit.
 On cgroup v2, Vespiary checks for OOM kills and refused forks when a job fails. A task limit
 refuses new threads and processes, so a program that handles the refusal can still succeed.
 
-Detached jobs, including the fallback when the user service manager is unavailable, have memory
+Detached jobs, including the fallback when the user service manager is unavailable, have CPU and memory
 admission only. The limits require the corresponding systemd controllers and cover processes
 inside the unit. Work started by a separate daemon such as Docker can run outside that unit.
 
@@ -2161,8 +2161,8 @@ Who sees what:
   - Its author line and its message are compared byte for byte with what the executor writes, and
     there is one form for each commit. A rebase, a kept merge, and a squash while conflict repair is
     on copy a reviewed commit: its author line, with its time, and its message as `git commit`
-    stores it. A squash while conflict repair is off has the profile as author and exactly the
-    message the executor composes: the approved title, or `Job changes` if the title cannot be
+    stores it. A squash with conflict repair off keeps the reviewed author line and uses the
+    message the executor composes from the approved title, or `Job changes` if the title cannot be
     used, then `Vespiary-Job` and the project's configured trailers, in order. No other trailer and
     no other text is signed. A reviewed commit with an `encoding` header is never copied for
     another node.
@@ -2216,9 +2216,9 @@ Who sees what:
 
   The lent signature says that a commit is the reviewed change on the target the queue saw. It does
   not say that the checks passed or that the landing was approved, because a candidate is signed
-  before both. The committer's time is the building node's and is not compared with a clock, and
-  neither is the author's time of a squash the executor writes. On the Git host, a rule that only
-  asks for signed commits does not replace required reviews or status checks.
+  before both. The committer's time is the building node's and is not compared with a clock. On the
+  Git host, a rule that only asks for signed commits does not replace required reviews or status
+  checks.
 
 Hosts verify a signature only when the key is registered on an account and the committer email is
 a verified email of that account. `vespiary git profiles check` looks the key up in the host's
@@ -2249,6 +2249,31 @@ far, all of them go on using Vespiary's own.
   typed is not used any more once a host confirms it for somebody else.
 - **Only the person can put an address of theirs into one of Vespiary's commit profiles.** Profiles
   that have it already keep it.
+
+Before pushing a job branch, a node with the store checks the commits that no branch on the host
+has yet. It refuses to name another connected person as author, committer or co-author, using
+the addresses their host confirmed. Case does not matter. GitHub private addresses match by user
+number or, for older addresses, by login. A connected person's `Signed-off-by` is refused on any
+such commit, even for their own job. Only the person can make that promise. An example of one in the
+text is fine: a sign-off counts where Git reads it as a trailer, and a co-author on any line that is
+not indented.
+
+- **Allowed** are the address of the project's commit profile and the person who asked for the job in
+  their own session. Without a profile, `executor.gitUser.email` takes its place. Like a profile, it
+  takes a person's address only from that person in the dashboard, and keeps one it already has.
+- **When an agent asks on someone's behalf,** that person's address is allowed only if nobody else
+  can start work or talk to the orchestrator and no request without a person is open or changed
+  within `runners.approval.windowMin`.
+- **After a refusal** the commit stays saved. If the person made it, they can push it to the
+  repository on a branch of their own. **Push** then works, because the host has the commit. The same
+  goes for commits from a fork or an upstream repository, and for those only in a pull request or
+  below a tag. Otherwise run the job again without the name.
+- **The [merge queue](merge-queue.md) may carry forward** the identities on each entry's reviewed
+  commits, a `Signed-off-by` included. The leader checks for others before it lands a candidate, also
+  one that another node built.
+- **A satellite pushes the branches of its jobs unchecked,** because it does not know the addresses,
+  and so does a node that is not updated yet. What it pushed counts as reviewed once a review approves it.
+  **Push** on the primary checks work that a satellite only saved.
 
 What this does not protect against:
 

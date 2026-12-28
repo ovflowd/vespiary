@@ -20,6 +20,7 @@ import {
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { assertGitUser } from './git-addresses.mjs';
 import { assertRuleChange, loosensDefaults } from './landing-rules.mjs';
 import { validateTargets } from './queue/model.mjs';
 import {
@@ -361,6 +362,7 @@ const write = async (deps, names, patches, options) => {
   }
   for (const change of changes) {
     await runValidators(deps, change, proposed, previous);
+    await assertGitUser(deps, change, options.person);
   }
   await options.check?.(
     changes.map(({ current, old, value }) => ({

@@ -13,6 +13,7 @@ import {
   removeAccount,
   updateAccount,
 } from './git-accounts.mjs';
+import { addressesOfPeople } from './git-addresses.mjs';
 import { oauthSnapshot, secretSnapshot } from './git-credential.mjs';
 import {
   addName,
@@ -173,7 +174,7 @@ const ACCOUNTS = {
  * typeof updateAccount, refreshCliSecret: typeof refreshCliSecret,
  * recordAccountCheck: typeof recordAccountCheck, listProfiles: typeof
  * listProfiles, getProfile: typeof getProfile, removeProfile: typeof
- * removeProfile, listAllAccounts: typeof listAllAccounts, defaultAccount:
+ * removeProfile, addressesOfPeople: typeof addressesOfPeople, listAllAccounts: typeof listAllAccounts, defaultAccount:
  * typeof defaultAccount, removeAccount: typeof removeAccount, defaultProfile:
  * typeof defaultProfile, createProfile: typeof createProfile, updateProfile:
  * typeof updateProfile, recordProfileCheck: typeof recordProfileCheck,
@@ -200,6 +201,7 @@ export const createGitService = (deps, { secrets }) => {
     ...bindOperations(shared, {
       ...ACCOUNTS,
       listAllAccounts,
+      addressesOfPeople,
       defaultAccount,
       removeAccount,
       defaultProfile,

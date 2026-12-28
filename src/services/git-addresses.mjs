@@ -1,14 +1,17 @@
+import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { KNOWN_HOSTS } from '#git/constants.mjs';
 import { fromJson } from '#store/columns.mjs';
 
-/** @import { GitAccountRecord } from '#git/types.d.ts' */
-/** @import { ServiceDeps } from './types.d.ts' */
+import { may } from './permissions.mjs';
 
-/** @typedef {{ email: string, host: string, typed: boolean }} PersonAddress */
+/** @import { GitAccountRecord } from '#git/types.d.ts' */
+/** @import { ServiceDeps, Services, SettingsEntry } from './types.d.ts' */
+
+/** @typedef {{ email: string, host: string, typed: boolean, personId:string, name:string }} PersonAddress */
 
 /** GitHub's private address, with the number of its user or, older, without. */
-const PRIVATE = /^(?:(\d+)\+)?([^@+]+)@users\.noreply\.github\.com$/;
+const PRIVATE = /^(?:(\d+)\+)?([^@]+)@users\.noreply\.github\.com$/;
 
 /**
  * Whom an address stands for, to compare it with others. GitHub gives a
@@ -42,7 +45,7 @@ export const sameAddress = (one, other) =>
  * @param {string} email - The other address
  * @returns {boolean} True when it does
  */
-const covers = (confirmed, email) => {
+export const covers = (confirmed, email) => {
   const login = PRIVATE.exec(confirmed.toLowerCase())?.[2];
 
   return (
@@ -100,7 +103,8 @@ export const confirmedAddress = (account, email) => {
  */
 export const addressesOfPeople = async ({ store }, except) => {
   const rows = await store.all(
-    `SELECT a.host, a.host_type, a.emails, p.user_email FROM git_accounts a
+    `SELECT a.person_id, people.name, a.host, a.host_type, a.emails, p.user_email FROM git_accounts a
+     LEFT JOIN people ON people.id = a.person_id
      LEFT JOIN git_profiles p ON p.account_id = a.id
      WHERE a.person_id IS NOT NULL AND a.person_id <> ?`,
     [except ?? '']
@@ -108,8 +112,18 @@ export const addressesOfPeople = async ({ store }, except) => {
 
   return rows.flatMap(row =>
     row.host_type === 'generic'
-      ? [{ email: row.user_email ?? '', host: row.host, typed: true }]
+      ? [
+          {
+            personId: row.person_id,
+            name: row.name,
+            email: row.user_email ?? '',
+            host: row.host,
+            typed: true,
+          },
+        ]
       : fromJson(row.emails, []).map((/** @type {string} */ email) => ({
+          personId: row.person_id,
+          name: row.name,
           email,
           host: row.host,
           typed: false,
@@ -177,4 +191,51 @@ export const assertNotPersonal = async (deps, email, by) => {
       'this address belongs to somebody who connected a Git account here: only they can use it for Vespiary, signed in to the dashboard'
     );
   }
+};
+
+/**
+ * Projects without a commit profile commit as `executor.gitUser`, so it takes
+ * a person's address only from them, as a profile does.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {{ current: SettingsEntry, value: any }} change - Proposed section
+ * @param {string | null} [by] - The person who writes, in their own session
+ * @returns {Promise<void>}
+ */
+export const assertGitUser = async (deps, { current, value }, by) => {
+  if (current.section !== 'executor') {
+    return;
+  }
+  const { email } = value.gitUser;
+  const before = /** @type {any} */ (current.value).gitUser.email;
+  if (email && !(before && sameAddress(before, email))) {
+    await assertNotPersonal(deps, email, by);
+  }
+};
+
+/**
+ * Whether anybody else here can start work or talk to the orchestrator. Jobs
+ * are not walled off from each other, so whoever connects an account is told.
+ *
+ * @param {Pick<Services, 'people'|'settings'|'runners'>} services - The people and requests
+ * @param {string} personId - Who asks
+ * @returns {Promise<boolean>} True when somebody can
+ */
+export const othersMayWork = async (services, personId) => {
+  const people = await services.people.list();
+
+  const settings = await services.settings.get('runners');
+  const { tainted } = await services.runners.exposure(
+    settings.approval.windowMin * MINUTE_MS
+  );
+  return (
+    tainted ||
+    people.some(
+      person =>
+        person.id !== personId &&
+        /** @type {const} */ (['ask', 'request', 'queue']).some(action =>
+          may(person, action)
+        )
+    )
+  );
 };

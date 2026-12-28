@@ -111,18 +111,22 @@ export const pruneMessages = async ({ store }, before) => {
 };
 
 /**
- * Whether the orchestrator may be acting on a runner session's words: a
- * request from a runner is open, or one changed within the window. Jobs it
- * queues meanwhile are held for a human.
+ * Whether a request without a person is open or changed within the window.
+ * Only runners trigger the separate hold on all jobs queued over MCP.
  *
  * @param {RunnersDeps} deps - The store and clock
  * @param {number} windowMs - How long after the last change it lasts
+ * @param {boolean} [runnersOnly] - Only requests that trigger a runner hold
  * @returns {Promise<{ tainted: boolean, requestIds: string[] }>} Whether, and
  * the requests behind it
  */
-export const exposure = async ({ store, clock }, windowMs) => {
+export const exposure = async (
+  { store, clock },
+  windowMs,
+  runnersOnly = false
+) => {
   const rows = await store.all(
-    `SELECT id FROM requests WHERE account_ref LIKE ? AND (status = 'open' OR updated_at >= ?)
+    `SELECT id FROM requests WHERE (account_ref LIKE ? ${runnersOnly ? '' : 'OR person_id IS NULL'}) AND (status = 'open' OR updated_at >= ?)
      ORDER BY created_at DESC LIMIT 20`,
     [RUNNER_REF_LIKE, clock.now() - windowMs]
   );

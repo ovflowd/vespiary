@@ -421,7 +421,8 @@ Select **Retry** to build a new one. The queue cannot land work with a Git older
 on a node that runs its jobs ([Git version](deployment/bare-metal.md#git-version)).
 
 Set `conflicts` to false to park conflicting work instead of repairing it. The executor
-still applies only the reviewed range, whatever the merge method. **Queue fix** starts a
+still applies only the reviewed range, whatever the merge method. A squash keeps the reviewed
+tip's author and date and uses the job's message and trailers. **Queue fix** starts a
 job that resolves the conflict and needs its own review. The failed entry stays in the queue until
 the approved fix replaces it.
 
@@ -492,6 +493,8 @@ fast-forwards the target. Only files whose exact result had a lightweight review
 rebase may contain only commits with the author, date and subject of a reviewed commit, in the
 same order, and without such a review each one must make the same change as its original. It may
 leave out only commits that the target already contains or that change nothing there.
+For every method the leader checks [commit addresses](security.md#peoples-own-git-accounts)
+against each entry's own reviewed range and the project profile.
 
 ### Resolve conflicts
 

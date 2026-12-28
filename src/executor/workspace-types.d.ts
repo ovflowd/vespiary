@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { Settings } from '#config/types.d.ts';
 import type { Paths } from '#core/types.d.ts';
 import type { Observer } from '#git/branches/ownership.mjs';
+import type { Names } from '#git/commit-names.mjs';
 import type { PushProject, Transport } from '#git/types.d.ts';
 import type { FailureKind, Job, Project } from '#services/types.d.ts';
 
@@ -89,6 +90,7 @@ type BranchOwner = ReturnType<
   typeof import('#git/branches/ownership.mjs').jobBranchOwner
 >;
 export interface FinalizeInput {
+  names?: Names;
   owner?: BranchOwner;
   observe?: Observer;
   project?: PushProject;
@@ -301,6 +303,7 @@ export interface WorkspaceContext {
 
 /** Saved object and the conditions under which it can be sent. */
 export interface SavedCommit {
+  names?: Names;
   /** Exact object to publish. */
   commit: string;
   /** Require a new branch or allow recovery of an earlier attempt. */

@@ -188,9 +188,10 @@ const recordFix = async (context, input, options, result) => {
  * @param {FinalizeInput} input - The workspace, job, git user and signing
  * config
  * @param {GitOptions} options - git options for the worktree
+ * @param {string[]} [author] - Reviewed author and date for a squash
  * @returns {Promise<boolean>} Whether there was anything to commit
  */
-const commitLeftovers = async (context, input, options) => {
+const commitLeftovers = async (context, input, options, author = []) => {
   const staged = await stageLeftovers(context, input, options);
   if (!staged) {
     return false;
@@ -206,22 +207,13 @@ const commitLeftovers = async (context, input, options) => {
       : input
   );
 
-  await context.run(
-    [
-      ...identityArgs(input),
-      'commit',
-      '--quiet',
-      '--cleanup=verbatim',
-      '-F',
-      '-',
-    ],
-    {
-      ...options,
-      env: { ...options.env, ...input.commitEnv },
-      input: message,
-      timeoutMs: GIT_TIMEOUTS.commit,
-    }
-  );
+  const args = [...identityArgs(input), 'commit', '--quiet', ...author];
+  await context.run([...args, '--cleanup=verbatim', '-F', '-'], {
+    ...options,
+    env: { ...options.env, ...input.commitEnv },
+    input: message,
+    timeoutMs: GIT_TIMEOUTS.commit,
+  });
   return true;
 };
 
@@ -328,6 +320,7 @@ const publishCommit = (context, input, commit, options) => {
   }
   return publishRound(
     {
+      names: input.names,
       owner: input.owner,
       observe: input.observe,
       project: input.project,

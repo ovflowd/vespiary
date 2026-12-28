@@ -204,6 +204,14 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
       owner: jobBranchOwner(runtime.ctx.services.kv, job.projectId, item.id),
+      names:
+        runtime.ctx.config.cluster.mode === 'satellite'
+          ? undefined
+          : {
+              services: runtime.ctx.services,
+              job,
+              identity: grant.identity,
+            },
       observe:
         runtime.ctx.config.cluster.mode === 'satellite'
           ? undefined

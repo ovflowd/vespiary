@@ -34,6 +34,35 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('commits as a person only if they say so, or it did before', async () => {
+      const { settings, people, git } = t.services;
+      const { id } = await people.create({ name: 'Alice', roles: ['owner'] });
+      const mine = git.of(id);
+      const account = await mine.createAccount({
+        label: 'work',
+        host: 'github.com',
+        hostType: 'github',
+        method: 'token',
+        secret: 'fake-login',
+      });
+      await mine.recordAccountCheck(account.id, {
+        check: { status: 'ok', at: 1, detail: 'ok' },
+        emails: ['alice@example.org'],
+      });
+      const patch = { gitUser: { email: 'Alice@example.org' } };
+      for (const options of [{}, { by: `person:${id}` }, { person: 'p_bob' }]) {
+        await assert.rejects(
+          settings.update('executor', patch, options),
+          /signed in to the dashboard/
+        );
+      }
+      await settings.update('executor', patch, { person: id });
+      const kept = await settings.updateMany({
+        executor: { ...patch, launcher: 'detached' },
+      });
+      assert.equal(kept[0].value.launcher, 'detached');
+    });
+
     it('keeps Perplexity opt-in separate from saving a project key', async () => {
       const { accounts, settings } = t.services;
       await accounts.create({
