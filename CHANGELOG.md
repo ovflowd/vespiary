@@ -96,6 +96,10 @@ All notable changes to Vespiary are listed here.
 
 ### Fixed
 
+- Retrying a job preserves upstream files and unresolved conflicts. A fresh start or a return from
+  another node keeps the old working files under the job folder. Ignored nested repositories are
+  moved aside intact.
+
 - Keep commit-only landing decisions on their tested commit. Ask again if required CI stops naming checks before rebuilt work lands and there are no local checks. Update the primary first.
 
 - Ask again when rebuilt work has no local check or named required CI check, recognise GitHub repository aliases, accept newly numbered 0.3.0 release candidates for landing rules, mask unclosed quoted passwords in browser logs, and reuse the file browser for installation review.

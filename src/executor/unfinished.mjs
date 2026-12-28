@@ -1,18 +1,27 @@
 import { hash } from 'node:crypto';
-import { rm, unlink } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  rename,
+  rm,
+  unlink,
+} from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
-import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { openRegular } from '#cluster/files/roots.mjs';
+import { writeFileAtomic, writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MAX_COMMAND_OUTPUT_BYTES } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { readJsonFile } from '#core/fs.mjs';
 import { sha } from '#services/review/verdict.mjs';
 
-import { pinFolder } from './checkout-files.mjs';
+import { pinFolder, readPinned } from './checkout-files.mjs';
 import { SETUP_MARKER } from './constants.mjs';
-import { addWork } from './merge-work.mjs';
+import { addWork, MERGE_FILE } from './merge-work.mjs';
 import { assertStillLockedDown } from './repo-guard.mjs';
 import { hasChanges } from './stage-files.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
@@ -55,6 +64,26 @@ function snapshotPath(context, id, project) {
   return join(context.paths.job(id).dir, `unfinished-${key}.json`);
 }
 
+/** Pin the linked checkout's own metadata before touching its index.
+ * @param {AsyncDisposableStack} stack - Lifetime of the directory
+ * @param {Workspace} workspace - Job checkout
+ * @param {WorkspaceContext} context - Git runner
+ * @returns {Promise<string>} Pinned Git directory */
+async function metadataFolder(stack, workspace, context) {
+  const { gitDir } = workspace;
+  if (!gitDir) {
+    throw conflict('Missing worktree Git directory');
+  }
+  const actual = await context.run(
+    ['rev-parse', '--absolute-git-dir'],
+    worktreeOptions(context, workspace)
+  );
+  if (actual.trim() !== gitDir) {
+    throw conflict('Cannot verify the retained worktree Git directory');
+  }
+  return pinFolder(stack, dirname(gitDir), basename(gitDir));
+}
+
 /** Save a tree and its new objects without creating a commit, ref or result.
  * @param {WorkspaceContext} context - Protected Git runner
  * @param {Workspace} workspace - Stopped checkout
@@ -66,9 +95,29 @@ export async function saveUnfinished(context, workspace, job, project) {
   }
   await assertStillLockedDown(context, workspace);
   const options = worktreeOptions(context, workspace);
-  await addWork(context, options, workspace.gitDir);
+  const path = snapshotPath(context, job.id, project);
+  // A tree cannot represent conflict stages. Keep the checkout as the only
+  // recovery source until the agent has explicitly resolved them.
+  await rm(path, { force: true });
+  const unresolved = await context.run(
+    ['ls-files', '--unmerged', '-z'],
+    options
+  );
+  if (unresolved) {
+    return;
+  }
   const before = await context.run(['rev-parse', 'HEAD^{tree}'], options);
-  const after = await context.run(['write-tree'], options);
+  await using stack = new AsyncDisposableStack();
+  const dir = await metadataFolder(stack, workspace, context);
+  const index = join(dir, 'index');
+  const { bytes, mode } = await readPinned(index, MAX_COMMAND_OUTPUT_BYTES);
+  let after;
+  try {
+    await addWork(context, options, workspace.gitDir);
+    after = await context.run(['write-tree'], options);
+  } finally {
+    await writeFileAtomic(index, bytes, { mode: mode & 0o777 });
+  }
   const base = sha.parse(before.trim());
   const tree = sha.parse(after.trim());
   // Unreferenced objects can be pruned after the worktree is removed.
@@ -77,56 +126,123 @@ export async function saveUnfinished(context, workspace, job, project) {
     { ...options, input: `${tree}\n^${base}\n`, encoding: 'latin1' }
   );
   const pack = Buffer.from(data, 'latin1').toString('base64');
-  await writeJsonAtomic(snapshotPath(context, job.id, project), {
+  await writeJsonAtomic(path, {
     base,
     tree,
     pack,
   });
 }
 
-/** Unlink only untracked files Git lists, through pinned parents. Git clean
- * could enter nested repositories. Never recurse into an untracked repository.
+/** Keep a private copy under the job's retention policy. Move entries without
+ * descending into directories or following links, including nested repositories.
+ * @param {AsyncDisposableStack} stack - Lifetime of the archive
+ * @param {string} jobDir - Job folder
+ * @returns {Promise<string>} Pinned archive */
+async function archive(stack, jobDir) {
+  await mkdir(jobDir, { recursive: true, mode: 0o700 });
+  const saved = await mkdtemp(join(jobDir, 'retained-'));
+  const dir = await pinFolder(stack, saved, '.');
+  await mkdir(join(dir, 'files'), { mode: 0o700 });
+  return dir;
+}
+
+/** Start again from the branch tip. A different last node is no permission
+ * to delete this node's draft. Keep its index and files together, then let
+ * base integration recompute the merge against the current target.
  * @param {WorkspaceContext} context - Git runner
  * @param {Workspace} workspace - Job checkout
- * @param {Job} job - Attempt
- * @param {boolean} local - Keep files that Git would include */
-async function clearFiles(context, workspace, job, local) {
-  const options = worktreeOptions(context, workspace);
-  if (!local) {
-    await context.run(['read-tree', '--reset', '-u', 'HEAD'], options);
+ * @param {string} jobDir - Job folder */
+async function replaceFiles(context, workspace, jobDir) {
+  await using stack = new AsyncDisposableStack();
+  const root = await pinFolder(stack, workspace.root, '.');
+  const metadata = await metadataFolder(stack, workspace, context);
+  const saved = await archive(stack, jobDir);
+  // A large index must not prevent a clean retry. Stream it from a pinned
+  // regular file and finish the copy before moving any working files.
+  {
+    await using index = await openRegular(join(metadata, 'index'));
+    const { size, nlink } = await index.stat();
+    if (nlink !== 1) {
+      throw conflict('Cannot archive an index with another name');
+    }
+    await using copy = await open(join(saved, 'index'), 'wx', 0o600);
+    await copy.writeFile(
+      index.createReadStream({ autoClose: false, end: size })
+    );
+    const written = await copy.stat();
+    if (written.size !== size) {
+      throw conflict('The index changed while saving the previous checkout');
+    }
+    await copy.sync();
   }
-  const filters = local ? ['--ignored', '--exclude-standard'] : [];
+  await rm(join(jobDir, SETUP_MARKER), { force: true });
+  const entries = await readdir(root);
+  if (entries.some(name => name.includes('\uFFFD'))) {
+    throw conflict('Cannot safely archive an unrecognized checkout path');
+  }
+  for (const name of entries) {
+    if (name !== '.git') {
+      await rename(join(root, name), join(saved, 'files', name));
+    }
+  }
+  for (const name of [
+    MERGE_FILE,
+    'MERGE_HEAD',
+    'MERGE_MSG',
+    'MERGE_MODE',
+    'AUTO_MERGE',
+  ]) {
+    await rm(join(metadata, name), { force: true });
+  }
+  const options = worktreeOptions(context, workspace);
+  await context.run(['read-tree', '--reset', '-u', 'HEAD'], options);
+}
+
+/** Remove ignored output only. If Git stops at a repository boundary, move
+ * that directory intact and keep the live draft and any conflict stages.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Workspace} workspace - Job checkout
+ * @param {string} jobDir - Job folder */
+async function clearIgnored(context, workspace, jobDir) {
+  const options = worktreeOptions(context, workspace);
   const names = await context.run(
-    ['ls-files', '--others', '-z', ...filters],
+    ['ls-files', '--others', '-z', '--ignored', '--exclude-standard'],
     options
   );
   if (!names) {
     return;
   }
-  // Ignored output from setup is no longer available.
-  await rm(join(context.paths.job(job.id).dir, SETUP_MARKER), { force: true });
+  await rm(join(jobDir, SETUP_MARKER), { force: true });
   const folders = new Map();
   for (const name of names.split('\0').filter(Boolean)) {
+    const directory = name.endsWith('/');
+    const path = directory ? name.slice(0, -1) : name;
     if (
-      name.includes('\uFFFD') ||
-      name.endsWith('/') ||
-      name.split('/').some(part => ['.', '..', '.git'].includes(part))
+      path.includes('\uFFFD') ||
+      path.split('/').some(part => ['', '.', '..', '.git'].includes(part))
     ) {
       throw conflict(
         'Cannot safely clear an untracked path in the previous checkout'
       );
     }
-    const parent = dirname(name);
+    const parent = dirname(path);
     if (!folders.has(parent)) {
       folders.set(parent, []);
     }
-    folders.get(parent).push(basename(name));
+    folders.get(parent).push({ name: basename(path), directory });
   }
   for (const [parent, files] of folders) {
     await using stack = new AsyncDisposableStack();
     const dir = await pinFolder(stack, workspace.root, parent);
-    for (const name of files) {
-      await unlink(join(dir, name));
+    for (const { name, directory } of files) {
+      if (directory) {
+        const saved = await archive(stack, jobDir);
+        const target = join(saved, 'files', parent);
+        await mkdir(target, { recursive: true, mode: 0o700 });
+        await rename(join(dir, name), join(target, name));
+      } else {
+        await unlink(join(dir, name));
+      }
     }
   }
 }
@@ -147,8 +263,16 @@ export async function recover(context, workspace, job, project) {
   await assertStillLockedDown(context, workspace);
   const options = worktreeOptions(context, workspace);
   const local = !fresh && node === job.leaseNode;
+  if (fresh) {
+    await rm(snapshotPath(context, job.id, project), { force: true });
+  }
   if (!workspace.created) {
-    await clearFiles(context, workspace, job, local);
+    const jobDir = context.paths.job(job.id).dir;
+    if (local) {
+      await clearIgnored(context, workspace, jobDir);
+    } else {
+      await replaceFiles(context, workspace, jobDir);
+    }
     const dirty = await hasChanges(context, options);
     if (dirty && !local) {
       throw conflict(

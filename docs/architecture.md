@@ -187,11 +187,15 @@ For each job, the executor:
 When a writing job times out, is cancelled or loses its connection, its node tries to save
 the uncommitted changes as a private Git tree snapshot in the job folder. The snapshot excludes
 ignored files. It has no branch, commit or check result and leaves with the job folder.
-Cancelling stops the job until someone explicitly runs it again.
+An unresolved merge stays in the worktree until the agent resolves it. A snapshot cannot
+represent the conflicting versions. Cancelling stops the job until someone explicitly runs it again.
 
 A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
 online. Existing node pins and the rule after two connection losses take precedence.
 On that node the executor reuses the worktree or restores the snapshot to a clean checkout.
+It moves ignored nested repositories aside intact. On a fresh start or a return from another
+node it archives the previous working files and index before rebuilding the checkout. These
+archives stay in `jobs/<id>/retained-*/` until the job folder is removed.
 If the node is gone, the snapshot is missing or it no longer applies, the prompt says the job
 starts clean. Snapshots stay local. The prompt marks recovered work as unchecked and gives
 the reason the attempt stopped. Checks and review still cover the whole change.
