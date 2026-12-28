@@ -15,7 +15,7 @@ import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { AccountChoice } from './account-status.mjs';
-import { useModelName } from './agent-label.mjs';
+import { modelTooltip, useModelName } from './agent-label.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
@@ -182,7 +182,7 @@ const jobRestriction = job => {
 };
 
 /** @param {any} job - Configured or reported model
- * @returns {{ content: any; label: string; detail: string }} The content, label and detail.
+ * @returns {{ content: Markup; name: string; detail: string }} The content, model name and detail.
  */
 const useJobLabel = job => {
   const finished = FINISHED_STATES.includes(job.state);
@@ -195,7 +195,6 @@ const useJobLabel = job => {
   );
   const unset = defaultModel(job.provider, known, { accountId: job.accountId });
   const name = useModelName(job.provider, model, job.accountId) || unset.short;
-  const label = [name, job.effort].filter(Boolean).join(' ');
   const detail = [
     job.provider,
     model,
@@ -210,9 +209,8 @@ const useJobLabel = job => {
       group="agent"
       size="small"
     />
-    <span class="agent-model truncate">${name}</span>${' '}
-    ${job.effort && html`<span class="agent-effort" data-effort=${job.effort}>${job.effort}</span>`}`;
-  return { content, label, detail };
+    <span class="agent-model truncate">${name}</span>`;
+  return { content, name, detail };
 };
 
 /**
@@ -222,18 +220,20 @@ const useJobLabel = job => {
 export const JobModelButton = ({ job: source, reload }) => {
   const editor = useJobTarget(source, reload);
   const { current: job, project, defaults, target, reset } = editor;
-  const { content, label, detail } = useJobLabel(job);
+  const { content, name, detail } = useJobLabel(job);
   const reason = jobRestriction(job);
   if (reason) {
-    return html`<${Tooltip} content=${`${reason} · ${detail}`}
-      ><span class="agent-label"
+    return html`<${Tooltip}
+      content=${modelTooltip(`${reason} · ${detail}`, job.effort)}
+      focusable
+      ><span class="agent-label" tabindex="0"
         ><span class="sr-only">Model </span>${content}</span
       ><//
     >`;
   }
   return html`<${ModelPicker}
-    label=${`Model of ${job.title} · ${label}`}
-    detail=${detail}
+    label=${`Model of ${job.title} · ${name}`}
+    detail=${modelTooltip(detail, job.effort)}
     triggerContent=${content}
     confirm=${editor.confirm}
     onProvider=${job.accountId ? undefined : editor.switchProvider}

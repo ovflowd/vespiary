@@ -286,32 +286,6 @@ a.project-link:is(:hover, :focus-visible) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.agent-effort {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: 0.25rem;
-  font-size: 0.8rem;
-}
-.agent-effort::before {
-  content: '';
-  border-radius: 50%;
-  width: 0.42rem;
-  height: 0.42rem;
-  background: var(--muted);
-}
-.agent-effort[data-effort='medium']::before {
-  background: var(--info);
-}
-.agent-effort[data-effort='high']::before {
-  background: var(--ok);
-}
-.agent-effort[data-effort='xhigh']::before {
-  background: var(--chart-4);
-}
-.agent-effort[data-effort='max']::before {
-  background: var(--chart-1);
-}
 /* The card or wrapper draws the bottom edge; a row header's own border would
    show as a second line under the first column. */
 tbody tr:last-child > :is(td, th) {

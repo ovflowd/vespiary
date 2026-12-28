@@ -31,7 +31,7 @@ import { usePlacement, Tooltip } from './tooltip.mjs';
 /** @import {useProviderStatus,ProviderTarget} from '../lib/provider-hosts.mjs' */
 /**
  * @typedef {object} PickerOptions
- * @property {string} [detail] - Job selection details
+ * @property {Markup} [detail] - Job selection details
  * @property {string} [triggerClass] - Custom button classes
  * @property {Markup} [triggerContent] - Custom button contents
  * @property {()=>Promise<void>} [confirm] - Commit the current draft
