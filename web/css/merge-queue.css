@@ -108,12 +108,6 @@
   .merge-failed-actions {
     margin-inline-start: 0;
   }
-  .merge-lane tbody th.merge-work {
-    padding-block: 0.15rem;
-  }
-  .merge-lane button.merge-grip {
-    display: none;
-  }
 }
 
 .conflict-dialog {

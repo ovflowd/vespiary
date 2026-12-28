@@ -59,7 +59,10 @@ export function workCell(props) {
       }
       ${
         e.parentId &&
-        html`<${Tooltip} content=${`Parent job ${e.parentId}`}
+        html`<${Tooltip}
+          content="Open parent job"
+          preferBelow
+          toggleOnClick=${false}
           ><a href=${href(jobPath(e.parentId))}><${Badge} plain>Child<//></a><//
         >`
       }

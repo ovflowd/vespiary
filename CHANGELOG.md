@@ -4,6 +4,8 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Merge queue actions stay clear of commit links and badges. Conflict repair details align
+  with the work metadata, and the Child link's hint opens below it.
 - The merge queue tries harder to land conflicting work. A rebase with several conflicting
   commits no longer runs out of repair attempts, repair models see why the target changed and
   why the last answer was refused, a moving target allows five times as many rebuilds, and a

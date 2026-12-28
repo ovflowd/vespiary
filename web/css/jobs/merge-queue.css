@@ -49,10 +49,11 @@
   width: 29%;
 }
 .merge-table th.merge-commit {
-  width: 16.25rem;
+  width: clamp(11rem, 26cqi, 16.25rem);
 }
-.merge-table th:last-child:not(:where(dialog *)) {
-  width: 11.5rem;
+/* Reserve space for the labelled action and its two icon buttons. */
+.merge-table thead th:last-child:not(:where(dialog *)) {
+  width: 14rem;
 }
 .merge-line {
   display: flex;
@@ -72,6 +73,10 @@
 }
 .merge-work .merge-line > .single-value {
   flex: 0 1 auto;
+}
+.merge-work > button.conflict-open {
+  padding-inline: 0;
+  border: 0;
 }
 .merge-reason {
   display: block;
@@ -96,7 +101,8 @@
 .merge-checks .badge {
   margin-inline-end: 0;
 }
-.merge-table .row-actions {
+.merge-table td.actions-cell > .row-actions {
+  flex-wrap: wrap;
   gap: 0.3rem;
 }
 .merge-next {
@@ -135,7 +141,7 @@
   cursor: grab;
   color: var(--muted);
 }
-@container merge (width < 46rem) {
+@container merge (width < 50rem) {
   .merge-table :is(table, thead, tbody, caption):not(:where(dialog *)) {
     display: block;
   }
@@ -160,6 +166,9 @@
     border: 0;
   }
   .merge-table td:not(:where(dialog *)) {
+    padding-block: 0.15rem;
+  }
+  .merge-lane tbody th.merge-work {
     padding-block: 0.15rem;
   }
   .merge-table tbody .select-cell {
@@ -189,7 +198,7 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .merge-grip {
+  .merge-lane button.merge-grip {
     display: none;
   }
 }
