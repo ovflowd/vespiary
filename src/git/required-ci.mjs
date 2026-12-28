@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { conflict, unavailable, VespiaryError } from '#core/errors.mjs';
 
-import { pages } from './github-pages.mjs';
+import { pages, recordPage } from './github-pages.mjs';
 
 const context = z.string().regex(/\S/);
 const app = z.union([z.int().positive(), z.literal(-1)]).nullable();
@@ -85,7 +85,7 @@ const statuses = z.object({
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {{path:string, schema:z.ZodType<Page>}} endpoint - Commit endpoint and response
  * @param {(page:Page)=>T[]} items - Results in one page
- * @param {(item:T)=>string|number} identity - Detect overlap across pages
+ * @param {(item:T)=>string|number} identity - Identify duplicate results
  * @returns {Promise<T[]>} Complete results
  */
 async function resultsFor(get, { path, schema }, items, identity) {
@@ -103,11 +103,10 @@ async function resultsFor(get, { path, schema }, items, identity) {
     if (page === 1) {
       total = count;
     }
-    const keys = batch.map(identity);
     if (
       count !== total ||
       batch.length > 100 ||
-      keys.some(key => seen.has(key))
+      !recordPage(seen, batch.map(identity))
     ) {
       break;
     }
@@ -117,9 +116,6 @@ async function resultsFor(get, { path, schema }, items, identity) {
     }
     if (batch.length < 100 || total === undefined || rows.length > total) {
       break;
-    }
-    for (const key of keys) {
-      seen.add(key);
     }
   }
   throw unavailable(

@@ -182,6 +182,10 @@ it('reads every required CI page and retries incomplete results', async () => {
     assert.deepEqual(calls, [1, 2]);
     second = [{ ...last, conclusion: 'failure', state: 'failure' }];
     await assert.rejects(ready(), /Required CI failed: test/);
+    total = 102;
+    second = [last, last];
+    await assert.rejects(ready(), transient);
+    total = 101;
     first[0] = last;
     for (second of [[], [last]]) {
       await assert.rejects(ready(), error => {

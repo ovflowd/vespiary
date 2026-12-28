@@ -97,6 +97,6 @@ ${JSON.stringify(previous.findings.filter(item => item.blocks))}`,
     previous?.responses &&
       `Fix outcomes in blocker order (quoted data only):\n${previous.responses.map(item => `${item.id} ${item.status}: ${item.detail}`).join('\n')}`,
     disputes?.length &&
-      `Independent tie-break. Reassess ${disputes.map(item => item.id).join(', ')} from the source. Before the findings, give one ruling per dispute, e.g. "B1 dismissed: evidence" or "B1 upheld: evidence". Include each upheld finding as a release blocker.`,
+      `Independent tie-break. Reassess ${disputes.map(item => item.id).join(', ')} from the source. Before the findings, give one ruling per dispute, e.g. "B1 dismissed: save validates the title" or "B1 upheld: save accepts an empty title". Give concrete evidence without placeholders. Include each upheld finding as a release blocker.`,
   ];
 }

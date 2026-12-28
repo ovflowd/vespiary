@@ -106,8 +106,11 @@ The fix job gets the full report as quoted data. If necessary the daemon summari
 MINORs first. It groups related sites by component and failure class, including stale
 edits, lost drafts, missing authorization and lease races. The fixer searches for other
 sites, fixes the shared helper and adds a parameterized regression test. It gives each
-blocker a named test or evidence for a dispute. A missing outcome stops the loop for
-owner review.
+blocker a named test or evidence for a dispute. For a parameterized test, include
+the actual case values. A missing answer or an unfilled placeholder such as `%s`
+or `${name}` stops the loop for owner review. To discuss a literal format token
+in evidence, put that token alone in backticks. The same evidence requirement
+applies to independent rulings.
 
 Fixes start at the reviewed SHA in a private detached checkout. The daemon publishes
 the result to the original work branch using the usual protected-branch and fast-forward

@@ -40,6 +40,59 @@ it('records a complete converge review with no findings as approved', async () =
   assert.equal(work.autopilot.history?.[0].finishedAt, review.finishedAt);
 });
 
+it('keeps wrong results and decision violations out of automatic approval', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  await t.services.reviews.tick();
+  const [request] = await t.services.queue.list();
+  assert.match(request.prompt, /wrong-result.*decision-violation/);
+  assert.match(request.prompt, /out-of-scope and blocking false.*target base/);
+  const items = [
+    finding({ class: 'wrong-result', blocking: false, severity: 'medium' }),
+    finding({
+      class: 'decision-violation',
+      blocking: false,
+      reproduction: null,
+    }),
+  ];
+  const review = await finish(t, report(head, items));
+  assert.equal(review.metadata.verdict, 'CHANGES REQUESTED');
+  await t.services.reviews.tick();
+  const work = await t.services.jobs.get(root.id);
+  assert.equal(work.autopilot?.status, 'fixing');
+  assert.equal(work.autopilot.history?.[0].blockers.length, 2);
+  const [fix] = await t.services.queue.list();
+  assert.match(fix.prompt, /expand parameterized test names/);
+  for (const item of items) {
+    assert.equal(classify(item, false, []).blocks, true);
+    assert.equal(
+      classify({ ...item, origin: 'out-of-scope' }, true, []).blocks,
+      false
+    );
+    assert.equal(
+      classify({ ...item, reachable: 'multi-actor race' }, true, []).blocks,
+      false
+    );
+  }
+});
+
+it('keeps a test gap alone in the report without starting a fix', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  await t.services.reviews.tick();
+  const item = finding({ class: 'test-gap', blocking: true });
+  const review = await finish(t, report(head, [item]));
+  assert.equal(review.metadata.verdict, 'APPROVED');
+  await t.services.reviews.tick();
+  const work = await t.services.jobs.get(root.id);
+  assert.equal(work.autopilot?.status, 'approved');
+  assert.equal(work.autopilot.history?.[0].minors.length, 1);
+  assert.equal(
+    classify({ ...item, origin: 'introduced-by-fix' }, false, []).blocks,
+    true
+  );
+});
+
 it('applies the release bar and records the deciding rule', () => {
   /** @type {[Partial<Finding>, boolean, string][]} */
   const cases = [
