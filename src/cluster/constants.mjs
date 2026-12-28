@@ -148,6 +148,7 @@ export const GATE_FAILURE_SUMMARY_FEATURE = 'gate-failure-summary';
  * satellite skips what an older primary lacks instead of calling a route it
  * does not have (over the tunnel, an unknown route closes the tunnel).
  */
+export const CPU_FEATURE = 'job-cpu';
 export const MEMORY_POOL_FEATURE = 'memory-pool';
 
 export const TERMS_FEATURE = 'lease-terms';
@@ -169,6 +170,7 @@ export const PRIMARY_FEATURES = Object.freeze([
   NODE_NAME_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
   MEMORY_POOL_FEATURE,
+  CPU_FEATURE,
   TERMS_FEATURE,
   ACCOUNT_USE_FEATURE,
   JOIN_CODES_FEATURE,

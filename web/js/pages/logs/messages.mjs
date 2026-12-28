@@ -138,6 +138,10 @@ const about = (name, state) =>
 const TEMPLATES = [
   ['job.updated', batch],
   [
+    'job.limits',
+    ({ title, node }) => [title, ` · Resource limits reported by ${node}`],
+  ],
+  [
     'job.review',
     ({ title, d }) => [title, ` · Autopilot ${d.status ?? 'updated'}`],
   ],

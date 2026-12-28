@@ -34,6 +34,7 @@ const OWNER_FIELDS = /** @type {const} */ ([
   'nodeAffinity',
   'labels',
   'gpu',
+  'cpu',
   'parentId',
   'parent',
   'followUpOf',

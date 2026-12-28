@@ -273,6 +273,7 @@ describe('dashboard rights', () => {
     for (const extra of [
       { accountId: 'acc_someone_else' },
       { nodeAffinity: 'gpu-box' },
+      { cpu: { cores: 2 } },
       { labels: ['gpu-box'] },
       { gpu: true },
       { parentId: 'job_parent' },

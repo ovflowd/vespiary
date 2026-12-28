@@ -6,6 +6,7 @@ import { location as route, navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
 import { QueuePage } from '../../pages/queue.mjs';
 import { DraftProvider } from '../draft-status.mjs';
+import { CpuFields, NodeFields } from '../forms/cpu-fields.mjs';
 import { EnqueueForm } from '../forms/enqueue-form.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -16,6 +17,7 @@ const enqueue = fn();
 export default {
   title: 'Forms/EnqueueDraft',
   component: EnqueueForm,
+  subcomponents: { CpuFields, NodeFields },
   beforeEach: () => {
     const fetch = globalThis.fetch;
     const session = authState.peek();
@@ -235,5 +237,26 @@ export const OpenedByALink = {
     await waitFor(() => expect(form).not.toBeVisible());
     await expect(enqueue).toHaveBeenCalled();
     await expect(route.value.query.has('enqueue')).toBe(false);
+  },
+};
+
+/** @type {StoryObj<typeof EnqueueForm>} */
+export const ProjectCpu = {
+  render: () =>
+    html`<${CpuFields}
+      draft=${{ cpuCores: '1.5', checkCores: '4', cpuAffinity: '0-3,6' }}
+      set=${() => fn()}
+      project
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('spinbutton', { name: 'CPU cores per job' })
+    ).toHaveValue(1.5);
+    await expect(
+      canvas.getByRole('spinbutton', { name: 'CPU cores for check jobs' })
+    ).toHaveValue(4);
+    await expect(
+      canvas.getByRole('textbox', { name: 'CPU affinity' })
+    ).toHaveValue('0-3,6');
   },
 };

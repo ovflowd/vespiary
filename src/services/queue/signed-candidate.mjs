@@ -3,6 +3,7 @@ import { KV_NAMESPACE } from '#updates/constants.mjs';
 
 import { ACTIVE_STATES_SQL, LEASE_TOKEN_BYTES } from '../constants.mjs';
 import { getValue } from '../kv.mjs';
+import { cpuFits } from './claim-fitting.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { claim } from './rows.mjs';
 
@@ -74,7 +75,7 @@ export const claimSignedCandidate = async (deps, request, { now, hooked }) => {
   const row = queued.find(
     job => signsHere(job) && !hooked.includes(String(job.project_id))
   );
-  if (!row) {
+  if (!row || !cpuFits(row, request.cpu)) {
     return undefined;
   }
 

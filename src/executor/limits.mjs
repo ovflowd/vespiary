@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path/posix';
 
+import { jobCpuSchema, requestedCores } from '#config/sections/capacity.mjs';
 import { limitsSchema } from '#config/sections/system.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
@@ -16,6 +17,7 @@ export const unitLimits = (limits = limitsSchema.parse({})) => [
   ...(limits.memoryMax ? [`MemoryMax=${limits.memoryMax}`] : []),
   `TasksMax=${limits.tasksMax}`,
   ...(limits.cpuQuota ? [`CPUQuota=${limits.cpuQuota}`] : []),
+  ...(limits.cpuAffinity ? [`AllowedCPUs=${limits.cpuAffinity}`] : []),
   'OOMPolicy=continue',
 ];
 
@@ -122,3 +124,48 @@ export const hostMemory = async (
 
 /** @type {WeakSet<Services>} */
 export const waitingForMemory = new WeakSet();
+
+/** Account for tracked and deferred jobs even before they use CPU.
+ * @param {JobLimits} limits - Local bounds
+ * @param {number} total - CPUs available to jobs
+ * @param {{reservedCores?:number|null,metadata?:Record<string,unknown>}[]} jobs - Local leases
+ * @returns {{free:number,defaultCores:number|null,ceiling:number}} Lease offer
+ */
+export function cpuOffer(limits, total, jobs) {
+  const cap = limits.cpuQuota
+    ? Number.parseInt(limits.cpuQuota, 10) / 100
+    : null;
+  const ceiling = Math.min(cap ?? 9999.99, total);
+  const configured = limits.cpuCores ?? cap;
+  const defaultCores = configured ? Math.min(configured, ceiling) : null;
+  let free = Math.round(total * 100);
+  for (const job of jobs) {
+    const cores =
+      job.reservedCores === undefined
+        ? requestedCores(job.metadata?.cpu, { defaultCores, ceiling })
+        : job.reservedCores;
+    free -= Math.round((cores ?? 1) * 100);
+  }
+  return { free: Math.max(0, free / 100), defaultCores, ceiling };
+}
+
+/** Translate the validated CPU request to systemd units only at launch.
+ * @param {JobLimits} limits - Local settings
+ * @param {unknown} input - Stored job override
+ * @param {number} [total] - CPUs on this node
+ * @param {number|null} [reserved] - Lease reservation before any change in settings
+ * @returns {{cpuQuota:string|null, cpuAffinity?:string,cores:number|null}} Launch settings
+ */
+export function jobCpu(limits, input, total = 9999.99, reserved) {
+  const offer = cpuOffer(limits, total, []);
+  const cores =
+    reserved === undefined
+      ? requestedCores(input, offer)
+      : Math.min(reserved ?? offer.ceiling, offer.ceiling);
+  const capped = reserved === null && !limits.cpuQuota ? null : cores;
+  return {
+    cores: capped,
+    cpuQuota: capped === null ? null : `${Math.round(capped * 100)}%`,
+    cpuAffinity: jobCpuSchema.safeParse(input).data?.affinity,
+  };
+}

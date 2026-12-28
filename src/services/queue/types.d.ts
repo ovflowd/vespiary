@@ -8,6 +8,9 @@ export interface LeaseRequest {
    * candidate that only it may sign.
    */
   signedOnly?: boolean;
+  cpu?: import('zod').output<
+    typeof import('#config/sections/capacity.mjs').cpuOfferSchema
+  >;
   memory?: import('zod').output<
     typeof import('#config/sections/capacity.mjs').memoryOfferSchema
   >;

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
@@ -315,5 +315,31 @@ export const LowScreen = {
         menu.getBoundingClientRect().bottom + 1
       );
     }
+  },
+};
+
+const changeCpu = fn();
+
+/** @type {StoryObj<typeof SettingsSearch>} */
+export const NodeCpu = {
+  render: () =>
+    html`<${SchemaForm}
+      section="executor.limits"
+      schema=${object({ cpuQuota: { anyOf: [text, { type: 'null' }] }, cpuCores: { type: 'number' } })}
+      value=${{ cpuQuota: '350%', cpuCores: 2 }}
+      onChange=${changeCpu}
+    />`,
+  play: async ({ canvas }) => {
+    const cap = canvas.getByLabelText('Maximum CPU cores per job');
+    await expect(cap).toHaveValue(3.5);
+    await expect(
+      canvas.getByLabelText('Default CPU cores per job')
+    ).toHaveValue(2);
+    await userEvent.clear(cap);
+    await userEvent.type(cap, '2.5');
+    await expect(changeCpu).toHaveBeenLastCalledWith({
+      cpuQuota: '250%',
+      cpuCores: 2,
+    });
   },
 };

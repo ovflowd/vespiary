@@ -80,6 +80,7 @@ const jobRelations = job => {
  */
 const JobLine = ({ job }) => {
   const relations = jobRelations(job);
+  const cpu = job.metadata?.cpu;
   const attempt = STOPPED_STATES.includes(job.state)
     ? job.attempts
     : job.attempts + 1;
@@ -87,9 +88,10 @@ const JobLine = ({ job }) => {
       <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
     </div>
     ${
-      relations || job.priority || attempt > 1
+      relations || job.priority || attempt > 1 || cpu
         ? html`<div class="queue-job-meta small muted">
             ${relations}
+            ${cpu && html`<${Tooltip} content="Requested CPU settings. Older nodes may ignore them. See job details for measured limits."><span>${typeof cpu.cores === 'number' ? `${cpu.cores} cores requested` : 'CPU affinity requested'}</span><//>`}
             ${
               job.priority
                 ? html`<${Tooltip}

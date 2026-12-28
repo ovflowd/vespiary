@@ -1218,18 +1218,18 @@ Beyond the gate:
 ## Agent user
 
 The system job pool controller listens on `/run/vespiary-agent/memory.sock`. Only the daemon's user
-may connect. Its root-owned systemd unit writes memory limits and freezer state only within
+may connect. Its root-owned systemd unit writes memory limits, CPU quotas, affinity and freezer state only within
 `vespiary-agents.slice`. It accepts fixed controller operations and never runs a job or loads the
 daemon's code as root.
 
 The socket service and transient systemd user units bound each job's process tree with
-`MemoryMax`, `TasksMax` and optionally `CPUQuota` ([configuration](configuration.md#executor)).
+`MemoryMax`, `TasksMax` and optionally `CPUQuota` and CPU affinity ([configuration](configuration.md#executor)).
 The defaults are 6 GiB and 2,048 tasks including threads. Reinstall the socket service on upgrade
 and after changing the settings. The unprivileged daemon cannot rewrite the system unit.
 On cgroup v2, Vespiary checks for OOM kills and refused forks when a job fails. A task limit
 refuses new threads and processes, so a program that handles the refusal can still succeed.
 
-Detached jobs, including the fallback when the user service manager is unavailable, have memory
+Detached jobs, including the fallback when the user service manager is unavailable, have CPU and memory
 admission only. The limits require the corresponding systemd controllers and cover processes
 inside the unit. Work started by a separate daemon such as Docker can run outside that unit.
 

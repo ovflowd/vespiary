@@ -246,6 +246,7 @@ export const EVENT_TYPES = [
   'job.review',
   'job.leased',
   'job.started',
+  'job.limits',
   'job.progress',
   'job.succeeded',
   'job.failed',

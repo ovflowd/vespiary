@@ -62,7 +62,7 @@ export const QUEUE_OPERATIONS = [
     id: 'enqueueJob',
     tag: 'Queue',
     summary: 'Queue a job',
-    description: `Reviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. ${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`labels\`, \`gpu\`, \`parentId\` or \`metadata\`.`,
+    description: `Reviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. ${HELD} A dashboard session that is not an owner's queues in its person's projects only, and may not set \`accountId\`, \`nodeAffinity\`, \`labels\`, \`gpu\`, \`cpu\`, \`parentId\` or \`metadata\`.`,
     roles: ORCHESTRATOR,
     action: 'queue',
     body: enqueueSchema,
@@ -116,7 +116,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary:
       'Queue a finished job again as a new job (deprecated, use run-again)',
-    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` uses Automatic unless an account is specified.
+    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, CPU settings, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` uses Automatic unless an account is specified.
 
 ${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,
     roles: ORCHESTRATOR,

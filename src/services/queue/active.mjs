@@ -126,6 +126,14 @@ export const markRunning = async (deps, id, token, info = {}) => {
         pid,
         ...(info.limits && { limits: info.limits }),
       });
+    } else if (info.limits?.cpu) {
+      // Reviews register as running before their wrapper may start.
+      await tx.append('job.limits', jobSubject(row), {
+        jobId: id,
+        projectId: row.project_id,
+        nodeId: row.lease_node,
+        limits: info.limits,
+      });
     }
   });
 

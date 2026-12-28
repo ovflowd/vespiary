@@ -246,10 +246,11 @@ export const BytesField = ({ label, nullable, value, onChange, hint }) =>
  * @param {FieldProps} props - The field
  * @returns {Markup} The input
  */
-export const NumberField = ({ label, nullable, value, onChange, hint }) =>
+export const NumberField = ({ label, nullable, value, onChange, hint, path }) =>
   html`<${TextField}
     label=${label}
     type="number"
+    step=${path === 'executor.limits.cpuQuota' || path === 'executor.limits.cpuCores' ? '0.01' : undefined}
     value=${value === null || value === undefined ? '' : String(value)}
     onInput=${(/** @type {string} */ next) => onChange(next === '' ? emptyValue(nullable) : Number(next))}
     hint=${hint}

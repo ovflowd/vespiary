@@ -28,6 +28,32 @@ host reserve, at most six fit on the host. Five running jobs leave three starts 
 `swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots
 also consume capacity. The scheduler checks all constraints again before each start.
 
+## CPU cores and affinity
+
+An owner can set the default and maximum CPU cores per job in the local executor settings.
+On a satellite, set `executor.limits.cpuCores` and `executor.limits.cpuQuota` locally.
+The maximum is also the default when no other value is set. Leaving both empty requests no quota.
+CPU time is shared. A quota of 2 cores can make Node see two CPUs and run only one test file
+at a time under `node --test`.
+
+Edit a project to set cores per job, a separate value for merge check jobs and optional affinity.
+For example, `providerOverrides.cpu` can be `{"cores":2,"checkCores":4,"affinity":"0-3,6"}`.
+The queue saves these choices when creating a job. **Add job** can override either field with
+`cpu.cores` or `cpu.affinity`. A CPU list restricts where a job runs but gives it no exclusive CPUs.
+Use numbers available on the target node. A job and commands it runs share a single quota.
+
+The worker caps requests at its own maximum and available processor count. Each lease reserves
+that many cores, or one core without a quota. The queue can pass over a job until its reservation
+fits. The load and memory checks still apply.
+
+The queue shows requests. Older workers ignore them and send no CPU reservation or readback.
+Job details and `queue show` compare the capped request with the running unit's cgroup v2
+`cpu.max` and `cpuset.cpus.effective` at launch. **Unverified** means the worker could not
+confirm a limit, including on detached launches. User units need delegated `cpu` and `cpuset`
+controllers for `CPUQuota` and `AllowedCPUs`. For the separate agent user, reinstall the system
+units to update the controller. It only tightens a template quota and leaves existing affinity
+in place. A stale template can therefore cap a job below the node setting.
+
 ## Jobs that do not fit
 
 A job whose estimate is larger than the free memory does not stop the jobs behind it. The node

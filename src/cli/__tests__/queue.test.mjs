@@ -71,6 +71,10 @@ describe('queue, jobs, requests, approvals and board', () => {
       'api',
       '--priority',
       '5',
+      '--cpu-cores',
+      '1.5',
+      '--cpu-affinity',
+      '1,3',
     ]);
     const second = await json(
       ['queue', 'add', '-', '-p', 'api', '-t', 'Docs', '--mode', 'ro'],
@@ -79,6 +83,7 @@ describe('queue, jobs, requests, approvals and board', () => {
       }
     );
     assert.equal(first.state, 'queued');
+    assert.deepEqual(first.metadata.cpu, { cores: 1.5, affinity: '1,3' });
     assert.equal(first.effort, 'high');
     assert.equal(first.model, 'gpt-5.5');
     assert.equal(second.title, 'Docs');

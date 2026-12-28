@@ -21,6 +21,7 @@ import {
   sentenceCase,
 } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { cpuRows } from '../../lib/job-cpu.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -118,6 +119,7 @@ const Used = ({ term, of, text }) => {
  * @returns {Markup} Resource entries
  */
 const JobResources = ({ job }) => html`
+  ${cpuRows(job).map(([term, text]) => html`<${Entry} term=${term}>${text}<//>`)}
   ${job.resources?.pausedForMemory ? html`<${Entry} term="State">Paused for memory<//>` : null}
   ${job.resources?.heldByMemoryLimit ? html`<${Entry} term="State">Held by its own memory limit<//>` : null}
   ${job.failureKind === 'memory' ? html`<${Entry} term="Failure">Memory<//>` : null}
@@ -144,8 +146,7 @@ const JobResources = ({ job }) => html`
             of=${[job.resources.tasks, job.resources.tasksMax]}
             text=${String}
           />
-          ${job.resources.limitState && job.resources.limitState !== 'unknown' && html`<${Entry} term="Limits">${job.resources.limitState}<//>`}
-          ${job.resources.cpuQuota ? html`<${Entry} term="CPU quota">${job.resources.cpuQuota}<//>` : null}
+          ${job.resources.limitState && job.resources.limitState !== 'unknown' && html`<${Entry} term="Memory and tasks">${job.resources.limitState}<//>`}
           ${job.resources.detached ? html`<${Entry} term="Limits">Process tree sample, limits unverified<//>` : null}`
       : null
   }

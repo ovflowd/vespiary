@@ -95,6 +95,11 @@ describe('satellite cluster API', () => {
       'E_CONFLICT'
     );
 
+    const blocked = await client.lease({
+      capacity: 2,
+      cpu: { free: 0, defaultCores: 1, ceiling: 2 },
+    });
+    assert.equal(blocked, null);
     const leased = await client.lease({ nodeId: 'n_spoofed', capacity: 2 });
     assert.ok(leased);
     assert.equal(leased.id, queued.id);
@@ -183,6 +188,7 @@ describe('satellite cluster API', () => {
     assert.equal(detail.resources.memoryMax, null);
     assert.equal(detail.resources.tasksMax, 55);
     assert.equal(detail.resources.cpuQuota, '75%');
+    assert.equal(detail.resources.cpu, null);
     assert.equal(detail.resources.limitState, 'enforced');
     assert.equal(done.resultSummary, 'all good');
     assert.equal(detail.metadata.usedAccountLabel, 'Personal');
@@ -1208,3 +1214,37 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     assert.equal(leased?.id, job.id);
   });
 }
+
+it('records CPU readback after an early running transition', async () => {
+  await using daemon = await startTestDaemon({
+    modules: [createClusterModule()],
+  });
+  const project = await createProject(daemon.services);
+  const { queue } = daemon.services;
+  await queue.enqueue(
+    { project: project.id, title: 'Readback', prompt: 'read' },
+    { by: 'test' }
+  );
+  const job = await queue.lease({ nodeId: 'n1' });
+  assert.ok(job);
+  await queue.markRunning(job.id, job.leaseToken);
+  const cpu = {
+    cores: 3.5,
+    actualCores: 2,
+    affinity: '1-2',
+    actualAffinity: null,
+  };
+  await queue.markRunning(job.id, job.leaseToken, {
+    limits: {
+      state: 'enforced',
+      memoryMax: null,
+      tasksMax: null,
+      cpuQuota: '200%',
+      detached: false,
+      cpu,
+    },
+  });
+  const response = await daemon.adminFetch(`/api/v1/jobs/${job.id}`);
+  const detail = await response.json();
+  assert.deepEqual(detail.resources.cpu, cpu);
+});

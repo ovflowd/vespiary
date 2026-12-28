@@ -1,5 +1,6 @@
 import { nodeRules } from '#cluster/follow-rules.mjs';
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
+import { requestedCores } from '#config/sections/capacity.mjs';
 import { isTokenRefusal } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
@@ -195,6 +196,7 @@ export const fill = async runtime => {
       ...satellite,
       noGitHooks: !runtime.isolated,
       providerLimits: limits,
+      cpu: pool.offered,
       memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },
       /** @param {number} estimate - Reservation blocked by available memory */
       memoryBlocked: estimate => {
@@ -211,7 +213,8 @@ export const fill = async runtime => {
       });
     }
     if (job) {
-      startLeased(runtime, { ...job, leaseSentAt });
+      const reservedCores = requestedCores(job.metadata.cpu, pool.offered);
+      startLeased(runtime, { ...job, leaseSentAt, reservedCores });
     } else if (blocked) {
       setPoolReason(runtime, POOL_REASON.insufficient);
     }

@@ -1,8 +1,10 @@
+import { requestedCores } from '#config/sections/capacity.mjs';
 import { randomToken } from '#core/ids.mjs';
 
 import { LEASE_TOKEN_BYTES } from '../constants.mjs';
 import { recordFallback } from './fallbacks.mjs';
 import { estimateMemory } from './memory.mjs';
+import { schedulingMetadata } from './metadata.mjs';
 import { claim } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -33,6 +35,9 @@ const candidateEstimate = (deps, row, offer, learned) =>
 export const claimFitting = async (deps, request, routed, turns) => {
   const { candidate, target, decision } = routed;
   const { nodeId, memory } = request;
+  if (!cpuFits(candidate, request.cpu)) {
+    return 'next';
+  }
   const estimate = await candidateEstimate(deps, target, memory, turns.learned);
   if (estimate !== undefined && estimate > (memory?.free ?? Infinity)) {
     return turns.pass(candidate, estimate) ? 'next' : 'hold';
@@ -52,3 +57,14 @@ export const claimFitting = async (deps, request, routed, turns) => {
   }
   return 'claimed';
 };
+
+/** @param {Row} row - Candidate
+ * @param {LeaseRequest['cpu']} offer - Absent for earlier nodes
+ * @returns {boolean} Whether the reservation fits
+ */
+export function cpuFits(row, offer) {
+  return (
+    !offer ||
+    (requestedCores(schedulingMetadata(row).cpu, offer) ?? 1) <= offer.free
+  );
+}

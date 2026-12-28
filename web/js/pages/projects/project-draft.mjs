@@ -1,4 +1,5 @@
 import { api } from '../../lib/api.mjs';
+import { cpuBody, cpuDraft } from '../../lib/job-cpu.mjs';
 import {
   gitHostOf,
   isFileProject,
@@ -33,6 +34,17 @@ const addsEmptyPolicy = (project, overrides) =>
   !project.providerOverrides?.gitPolicy &&
   !Object.keys(overrides.gitPolicy).length;
 
+const OVERRIDES = [
+  'preferences',
+  'cpuCores',
+  'checkCores',
+  'cpuAffinity',
+  'policy',
+  'mergeQueue',
+  'rules',
+  'jobBranchPatterns',
+];
+
 /** @param {any} project - Saved project
  * @param {Record<string, any>} patch - Changed fields
  * @param {Record<string, any>} values - Captured form
@@ -64,13 +76,10 @@ const patchBody = (project, patch, values) => {
   ) {
     result.sync = syncBody(values);
   }
-  if (
-    ['preferences', 'policy', 'mergeQueue', 'rules', 'jobBranchPatterns'].some(
-      key => key in patch
-    )
-  ) {
+  if (OVERRIDES.some(key => key in patch)) {
     result.providerOverrides = {
       ...values.preferences,
+      ...cpuBody(values),
       rules: values.rules,
       jobBranchPatterns:
         'jobBranchPatterns' in patch
@@ -102,9 +111,16 @@ const projectDraft = (project, account) => ({
   preferences: Object.fromEntries(
     Object.entries(project.providerOverrides ?? {}).filter(
       ([key]) =>
-        !['gitPolicy', 'mergeQueue', 'rules', 'jobBranchPatterns'].includes(key)
+        ![
+          'cpu',
+          'gitPolicy',
+          'mergeQueue',
+          'rules',
+          'jobBranchPatterns',
+        ].includes(key)
     )
   ),
+  ...cpuDraft(project.providerOverrides?.cpu),
   rules: project.providerOverrides?.rules,
   jobBranchPatterns:
     project.providerOverrides?.jobBranchPatterns?.join(', ') ?? '',

@@ -5,6 +5,7 @@ import { api } from '../../lib/api.mjs';
 import { jobDefaults } from '../../lib/default-model.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { cpuBody } from '../../lib/job-cpu.mjs';
 import {
   jobRole,
   matchesLabels,
@@ -21,14 +22,13 @@ import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 import { AccountChoice } from '../account-status.mjs';
-import { ChipsField } from '../chips-field.mjs';
 import { DraftStatus } from '../draft-status.mjs';
-import { CheckField } from '../fields/check-field.mjs';
 import { FormLock } from '../fields/form-lock.mjs';
 import { SelectField } from '../fields/select-field.mjs';
 import { TextField } from '../fields/text-field.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { StartFailure } from '../terms.mjs';
+import { NodeFields } from './cpu-fields.mjs';
 import { FormFooter } from './form-footer.mjs';
 import { JobLinkFields, linkFields } from './job-links.mjs';
 
@@ -233,6 +233,7 @@ export const jobBody = (draft, labels, gpu = false) => {
     ...(draft.nodeAffinity ? { nodeAffinity: draft.nodeAffinity } : {}),
     ...(draft.mode ? { mode: draft.mode } : {}),
     ...(baseRef ? { baseRef } : {}),
+    ...cpuBody(draft),
     ...(gpu ? { gpu: true } : {}),
   };
 };
@@ -247,6 +248,8 @@ const JOB_DEFAULTS = {
   provider: '',
   model: '',
   effort: '',
+  cpuCores: '',
+  cpuAffinity: '',
   nodeAffinity: '',
   mode: '',
   priority: '0',
@@ -291,27 +294,6 @@ const useJobModel = (draft, nodes, labels, placementError) => {
     blocked: Boolean(placementError || error || pending),
   };
 };
-
-/**
- * Show the queue placement controls reserved for owners.
- * @param {{edits: ReturnType<typeof useDraftForm>}} props - Job draft
- * @returns {Markup} Markup for “Labels”.
- */
-const NodeFields = ({ edits }) =>
-  isAdmin() &&
-  html`<${ChipsField}
-      label="Labels"
-      values=${edits.values.labels}
-      onChange=${edits.set('labels')}
-      draftEntry=${{ form: edits, path: 'labels' }}
-      hint="Only nodes with these labels pick it up."
-    />
-    <${CheckField}
-      label="GPU"
-      checked=${edits.values.gpu}
-      onChange=${edits.set('gpu')}
-      hint="Runs on a node labelled gpu, one GPU job at a time, and gives its containers the GPU."
-    />`;
 
 /**
  * Queues a job for the swarm. POST /queue.

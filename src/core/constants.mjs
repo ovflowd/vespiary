@@ -83,6 +83,7 @@ export const EVENT_TYPES = Object.freeze([
   'job.review',
   'job.leased',
   'job.started',
+  'job.limits',
   'job.progress',
   'job.succeeded',
   'job.failed',

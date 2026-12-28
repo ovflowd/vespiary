@@ -448,6 +448,7 @@ describe('what somebody who is no owner may set', () => {
     'defaultBranch',
     'setupCommand',
     'providerOverrides.clone',
+    'providerOverrides.cpu',
     'providerOverrides.stall',
     'providerOverrides.gitPolicy',
     'providerOverrides.jobBranchPatterns',

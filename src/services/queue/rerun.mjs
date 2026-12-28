@@ -1,3 +1,4 @@
+import { jobCpuSchema } from '#config/sections/capacity.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 
 import {
@@ -147,6 +148,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     priority: job.priority,
     maxAttempts: job.maxAttempts,
     dependsOn: dependencies.map(edge => edge.related_id),
+    cpu: jobCpuSchema.safeParse(job.metadata.cpu).data,
     metadata: {
       rerunOf: id,
       ...(job.metadata.providerLocked === true && { providerLocked: true }),

@@ -384,7 +384,8 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
   if (schema.minimum !== undefined && schema.minimum === schema.maximum) {
     return null;
   }
-  const Field = fieldFor(schema, name, value);
+  const quota = path === 'executor.limits.cpuQuota';
+  const Field = quota ? NumberField : fieldFor(schema, name, value);
 
   const entry = context && { form: context.form, path: fieldPath };
   const field = html`<${DraftFieldScope.Provider} value=${entry}
@@ -396,8 +397,8 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
       hint=${withCode(HINTS[path])}
       schema=${schema}
       nullable=${nullable}
-      value=${value}
-      onChange=${onChange}
+      value=${quota && value ? Number.parseFloat(value) / 100 : value}
+      onChange=${quota ? (/** @type {number|null} */ cores) => onChange(cores === null ? null : `${Math.round(cores * 100)}%`) : onChange}
   /><//>`;
   return html`<${Matched} path=${path}
     >${

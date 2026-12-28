@@ -93,7 +93,9 @@ export interface ProcStat {
   rssPages: number;
 }
 
-export type JobLimits = Settings['executor']['limits'];
+export type JobLimits = Settings['executor']['limits'] & {
+  cpuAffinity?: string;
+};
 
 export interface LaunchRequest {
   slice?: string;

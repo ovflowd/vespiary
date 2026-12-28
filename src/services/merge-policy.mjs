@@ -7,6 +7,7 @@ import {
   spawnPolicy,
   stallTimeoutMin,
 } from '#config/sections/agents.mjs';
+import { projectCpuSchema } from '#config/sections/capacity.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
@@ -222,6 +223,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 export const projectSettings = z.looseObject({
+  cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
   spawn: spawnPolicy.partial().optional(),

@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { MAX_JOB_ATTEMPTS, PROVIDER_IDS } from '#config/constants.mjs';
 import { effort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
+import { jobCpuSchema, projectCpuSchema } from '#config/sections/capacity.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
+import { isCheckRun } from '#executor/integration-job.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { ISSUE_REQUESTS_NAMESPACE, JOB_PROMPT_MAX } from '../constants.mjs';
@@ -64,6 +66,7 @@ export const enqueueSchema = z.strictObject({
     .nullable()
     .optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).default([]),
+  cpu: jobCpuSchema.optional(),
   // Shorthand for the GPU label: the job runs on a node labelled gpu, one
   // GPU job at a time by default, and its agent learns how to give its
   // containers the GPU.
@@ -127,6 +130,7 @@ export const enqueue = async (deps, input, actor) => {
   const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
   const { project, swarm, provider, mode } = await prepare(deps, data);
+  applyCpu(data, project, actor.by, mode);
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
@@ -328,6 +332,7 @@ async function lineage(deps, data, { id, project, actor, managed }, sources) {
 function jobMetadata(data, actor, kept) {
   return toJson({
     ...initialMetadata(data.metadata),
+    cpu: data.cpu,
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),
     // The program that asked. Its work counts as its person's own when it
@@ -335,4 +340,22 @@ function jobMetadata(data, actor, kept) {
     ...(actor.tokenId && { tokenId: actor.tokenId }),
     ...(actor.askedFor && { askedFor: actor.askedFor }),
   });
+}
+
+/** Snapshot CPU defaults alongside the routing choices.
+ * @param {z.output<typeof enqueueSchema>} data - Validated job
+ * @param {Project} project - Project defaults
+ * @param {string} createdBy - Queue principal
+ * @param {Job['mode']} mode - Effective job mode */
+function applyCpu(data, project, createdBy, mode) {
+  const check = isCheckRun({ createdBy, mode, metadata: data.metadata });
+  const defaultsCpu = projectCpuSchema.safeParse(
+    project.providerOverrides.cpu
+  ).data;
+  const cores =
+    data.cpu?.cores ??
+    (check ? defaultsCpu?.checkCores : undefined) ??
+    defaultsCpu?.cores;
+  const affinity = data.cpu?.affinity ?? defaultsCpu?.affinity;
+  data.cpu = cores || affinity ? { cores, affinity } : undefined;
 }

@@ -54,6 +54,7 @@ it('compares CPU admission inputs at host scope', async t => {
     hostCpus.mock.mockImplementation(() => Array(count).fill(cpus));
     loadavg.mock.mockImplementation(() => [load, 0, 0]);
     const snapshot = await updatePool(runtime, 2);
+    assert.equal(snapshot.offered.free, 1);
     assert.equal(snapshot.slots.cpu, slots, `${count} host CPUs, load ${load}`);
   }
 });

@@ -272,6 +272,7 @@ const leaseJob = async (ctx, request) => {
     nodeId,
     capacity,
     gpuCapacity: body.gpuCapacity,
+    cpu: body.cpu,
     memory: body.memory,
     /** @param {number} estimate - Reservation blocked by node headroom */
     memoryBlocked: estimate => {
