@@ -144,6 +144,10 @@ Vespiary checks each message in this order:
    `deny`, `denied`, `reject` and `rejected` work. A mention of the bot may stand in front
    (`@bot yes K7Q2`), but no other word or mention: `@Bob approve K7Q2` is no answer of yours.
 
+   To close an approval without answering it, send `dismiss K7Q2`, `/dismiss K7Q2`, or `dismiss` as
+   a reply to its message. Nothing is approved, and whatever waits on it takes that as no. A merge
+   queue landing request is dismissed on the dashboard.
+
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
    `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project]` (send the returned command to confirm),
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
@@ -243,7 +247,8 @@ delivery. A longer digest interval delays reminders too. Delayed items expire af
 
 Replies, mentions, explicitly addressed personal information, manual sends and tests remain
 available. Personal inbox subscriptions have their own settings. The hourly rate limit still
-applies separately to progress and ordinary messages. Immediate approvals and alerts are exempt.
+applies separately to progress and ordinary messages. A digest uses one slot from each
+limit it covers. Approvals and alerts are exempt.
 
 Existing `progress.level` values remain base schedules. **Quiet still sends routine messages**,
 including usage recovery and provider broadcasts, and the daily overview unless disabled.
@@ -265,8 +270,9 @@ vespiary messaging brief                          # preview, or --send to send n
 
 The admin MCP tool `notification_settings` reads these settings. Supply
 `{"patch":{"notifications":{"defaults":{"usage":"60m"}}}}` to request a confirmed change.
-An orchestrator’s `notify_humans` question or blocker opens a decision and follows the approvals
-rule. Other explicit notifications can address names or roles.
+Questions and blockers sent through `notify_humans` follow the questions rule. For a choice,
+the orchestrator uses `decision_request` to open a decision for approval.
+Messages can address names or roles.
 Use `role:owner` to select owners. Vespiary resolves names when it queues a message and checks
 access before sending it privately.
 

@@ -129,7 +129,7 @@ export const postNotice = async (
     retryAt(result, deps.clock.now() + DELIVERY_RETRY_MS);
     return false;
   }
-  const slot = takeBudget(deps, message, runtime);
+  const slot = takeBudget(deps, originals, runtime);
   if (slot.nextAt !== null) {
     retryAt(result, slot.nextAt);
     return false;
@@ -145,9 +145,7 @@ export const postNotice = async (
     done.add(key);
     result.sent += 1;
   } catch (error) {
-    if (slot.budget) {
-      hub.limiter.release(slot.budget);
-    }
+    slot.release();
     runtime.stats.failed += 1;
     deps.log.warn({ err: error, channel: id }, 'group notification failed');
     if (refused(error)) {

@@ -185,6 +185,51 @@ for (const scenario of [
   });
 }
 
+for (const route of ['group', 'DM']) {
+  it(`leaves the question budget available after resumed ${route} progress`, async t => {
+    const group = route === 'group';
+    const h = await createHarness({
+      channels: [
+        {
+          id: 'wa',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: group ? ['progress'] : [],
+        },
+      ],
+      messaging: {
+        web: { enabled: false },
+        rateLimit: { perHour: 1 },
+        notifications: { defaults: { progress: '1m', questions: 'immediate' } },
+      },
+    });
+    t.after(() => h.stop());
+    const text = `START ${'a'.repeat(5100)} END`;
+    await enqueueInternal(
+      h.services,
+      {
+        kind: 'progress',
+        category: 'progress',
+        text,
+        ...(group ? { groupText: text } : { to: ['Alice'] }),
+      },
+      h.clock.now()
+    );
+    const sent = group ? groups : dms;
+    await drain(h, 1);
+    assert.equal(sent(h).length, 1);
+    await h.services.settings.update('messaging', {
+      notifications: { defaults: { progress: 'immediate' } },
+    });
+    await h.hub.reconcile();
+    await drain(h, 61);
+    assert.match(sent(h)[1].text, /END/);
+    await question(h);
+    await drain(h, 0);
+    assert.match(dms(h).at(-1)?.text ?? '', /Choose a date/);
+  });
+}
+
 for (const minute of [0, 30]) {
   it(`keeps daily questions due after overnight silence at minute ${minute}`, async t => {
     const h = await createHarness({

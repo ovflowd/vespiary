@@ -15301,7 +15301,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open.",
+        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open.",
         "requestBody": {
           "required": false,
           "content": {
@@ -16009,7 +16009,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge an orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open.",
+        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open.",
         "parameters": [
           {
             "name": "id",

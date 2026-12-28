@@ -548,6 +548,13 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 type arbitrary text into a session as an administrator, including another orchestrator's
 session. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
+A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
+a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+
+A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
+orchestrator, whatever words it uses. It waits on a person only when it is an approval
+(`--kind approval`).
+
 `main` is the orchestrator the `orchestrator` section configures; `vespiary orchestrator …` acts on
 it. Add more, each with its own provider, model and account, to share the work and the usage limits
 ([how they share it](architecture.md#several-orchestrators)):

@@ -4,11 +4,33 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Every approval can be dismissed: chat takes `dismiss <ref>`, and the job review row and node
+  file list have **Dismiss** too. Questions of jobs that ended are withdrawn by themselves.
+  Cards say what each choice does.
+- `notify_humans` questions and blockers are messages again, not approvals. Use
+  `decision_request` for a choice.
+- A request posted by an admin over the CLI, API or MCP waits on the orchestrator, which can
+  also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
+  Nodes can update in either order.
+
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
   violations of recorded decisions on the first pass, and leave missing tests for existing base
   defects in the report. Update the primary first so it recognizes the new finding classes.
+- Approved reruns and fixes share one live merge queue entry, including fixes of reruns
+  queued before the upgrade. Queued reviews of superseded
+  commits are cancelled. **Run again** can supply a fresh review after a loop stops.
+  Approving a new MCP removal applies it immediately. Repeated pending requests share one
+  confirmation. Update the primary first, then the satellites. Confirmations filed by older
+  nodes still need a second call with the reference.
+
+- With per-entry approval, independent changes can land while another request waits.
+  A landing withdraws other requests for the old base. With `waitForRequiredCI` enabled,
+  the queue reads all pages of GitHub results before asking and pushing. It retries
+  incomplete responses. Both the queue and CI monitoring treat duplicate GitHub results
+  as incomplete. The orchestrator ignores mentions of owner waits in status summaries.
+  Nodes can update in either order.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
@@ -19,6 +41,7 @@ All notable changes to Vespiary are listed here.
   how to configure a base branch with no required checks. Update the primary first.
 - Review loop rounds scroll inside the job card and show up to four findings per round,
   with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
+- The dashboard shows reasoning effort on a separate line in the model tooltip.
 - **Settings → Messaging → Notifications** controls chat delivery by category, channel and
   destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
   follow the instance time zone. New configurations send only notices needing attention.
@@ -27,6 +50,7 @@ All notable changes to Vespiary are listed here.
   older leader cannot send delayed notices early. Long digests split across messages and resume
   where they stopped even after a switch to immediate delivery. Delayed DMs can use another
   eligible channel. Daily items stay due across quiet hours.
+  Progress digests keep their own hourly limit, including after delivery resumes.
   Held approvals recheck owner and decision permissions before delivery.
 
 ## 0.1.1 (2026-12-27)

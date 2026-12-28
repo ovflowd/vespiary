@@ -17,6 +17,7 @@ import type { createApprovalsService } from './approvals.mjs';
 import type { createAuditService } from './audit.mjs';
 import type { createBackupService } from './backup.mjs';
 import type { createBoardService } from './board.mjs';
+import type { ApprovalsDeps } from './decision-types.d.ts';
 import type { createEventsLogService } from './events-log.mjs';
 import type { createFileRemotesService } from './file-remotes.mjs';
 import type { createGitService } from './git.mjs';
@@ -367,6 +368,7 @@ export interface JobsDeps extends ServiceDeps {
 }
 
 export interface QueueDeps extends ServiceDeps {
+  cancelJob: ApprovalsDeps['queue']['cancel'];
   paths: Paths;
   issues: Services['issues'];
   people: PeopleService;

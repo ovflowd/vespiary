@@ -71,6 +71,8 @@ export const postSchema = z.strictObject({
   sessionId: z.string().min(1).max(200).nullable().optional(),
   accountRef: z.string().min(1).max(200).nullable().optional(),
   forwarded: z.boolean().default(false),
+  // Set by the server alone: an admin posted it over the CLI, API or MCP.
+  fromOwner: z.boolean().default(false),
   priority: prioritySchema.default(0),
 });
 
@@ -154,21 +156,22 @@ const insertRequest = async (
  * would see it, so it goes to the orchestrator.
  *
  * @param {RequestDeps} deps - People
- * @param {{ kind: string, text: string, title?: string, source: string, personId?: string | null }} request
+ * @param {{ kind: string, text: string, title?: string, source: string, personId?: string | null, fromOwner?: boolean }} request
  * - The request
  * @returns {Promise<'agent' | 'human'>} The queue it joins
  */
 const waitingOnFor = async (
   { people },
-  { kind, text, title, source, personId }
+  { kind, text, title, source, personId, fromOwner }
 ) => {
   const routed = initialWaitingOn(kind, text, title);
-  if (
-    routed === 'agent' ||
-    kind === 'approval' ||
-    !personId ||
-    !['chat', 'web'].includes(source)
-  ) {
+  if (routed === 'agent' || kind === 'approval') {
+    return routed;
+  }
+  if (fromOwner) {
+    return 'agent';
+  }
+  if (!personId || !['chat', 'web'].includes(source)) {
     return routed;
   }
 
@@ -243,20 +246,45 @@ const post = async (deps, input) => {
 };
 
 /**
+ * @param {RequestDeps} deps - Tokens
+ * @param {Row} row - Stored thread
+ * @returns {Promise<boolean>} Whether the CLI socket or an admin token sent it
+ */
+const postedByAdmin = async ({ store }, row) => {
+  if (row.person_id || !['cli', 'mcp'].includes(row.source)) {
+    return false;
+  }
+  if (row.requester_id === 'cli') {
+    return true;
+  }
+  const token = await store.get(
+    "SELECT 1 FROM api_tokens WHERE id = ? AND role = 'admin'",
+    [row.requester_id]
+  );
+
+  return Boolean(token);
+};
+
+/**
  * @param {RequestDeps} deps - People
  * @param {Row} row - Thread being reopened
  * @returns {Promise<'agent' | 'human'>} The queue it joins
  */
-const reopenQueue = async (deps, row) =>
-  row.escalation_reason
-    ? 'human'
-    : waitingOnFor(deps, {
-        kind: row.kind,
-        text: row.text,
-        title: row.title,
-        source: row.source,
-        personId: row.person_id,
-      });
+const reopenQueue = async (deps, row) => {
+  if (row.escalation_reason) {
+    return 'human';
+  }
+  const fromOwner = await postedByAdmin(deps, row);
+
+  return waitingOnFor(deps, {
+    kind: row.kind,
+    text: row.text,
+    title: row.title,
+    source: row.source,
+    personId: row.person_id,
+    fromOwner,
+  });
+};
 
 /**
  * Closes an open request, or reopens a closed one, recording who closed it.
@@ -330,7 +358,21 @@ const setStatus = async (deps, id, actor, status) => {
  * @param {Actor} actor - Who closed it
  * @returns {Promise<HumanRequest>} The closed request
  */
-const close = (deps, id, actor) => setStatus(deps, id, actor, 'closed');
+const close = async (deps, id, actor) => {
+  const asked = await deps.store.get(
+    `SELECT a.ref FROM requests r JOIN approvals a ON a.ref = r.approval_ref
+      WHERE r.id = ? AND r.status = 'open' AND a.state = 'pending'
+        AND a.escalated_by = ?`,
+    [id, actor.principal ?? actor.by]
+  );
+  if (!asked) {
+    return setStatus(deps, id, actor, 'closed');
+  }
+  // Withdrawing counts as no and closes the thread with it.
+  await deps.approvals.cancel(asked.ref, actor);
+
+  return get(deps, id);
+};
 
 /**
  * Reopens a closed request, so the orchestrator picks it up again.

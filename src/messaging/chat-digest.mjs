@@ -163,13 +163,13 @@ const submit = async (deps, { items, message }, send) => {
     }
     return result.sent > 0 ? 'sent' : 'retry';
   }
-  const slot = takeBudget(deps, message, runtime);
+  const slot = takeBudget(deps, originals, runtime);
   if (slot.nextAt !== null) {
     return 'retry';
   }
   const outcome = await send(deps, runtime, person, { message, originals });
-  if (slot.budget && outcome !== 'sent') {
-    deps.hub.limiter.release(slot.budget);
+  if (outcome !== 'sent') {
+    slot.release();
   }
   return outcome === 'sent' ? 'sent' : 'alternate';
 };

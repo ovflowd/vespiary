@@ -16,6 +16,7 @@ export type DecisionDetail = Pick<
   'context' | 'options' | 'recommendation' | 'default' | 'work_ref'
 > & {
   detected?: boolean;
+  withdrawn?: string;
   choice?: string;
   note?: string;
   /**
@@ -37,6 +38,7 @@ export interface DecisionOrigin {
   principal?: string;
   key?: string;
   detected?: boolean;
+  withdrawn?: string;
   landing?: DecisionDetail['landing'];
 }
 
@@ -70,6 +72,7 @@ export interface ApprovalDecision {
 }
 
 export interface ApprovalsDeps extends ServiceDeps, Pick<Services, 'kv'> {
+  removeEntry: (approval: import('./types.d.ts').Approval) => Promise<void>;
   verifyTerms: (id: string, person: string, since: number) => Promise<boolean>;
   queue: BoundOperations<{
     cancel: typeof import('./queue/control.mjs').cancel;

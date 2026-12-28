@@ -3,7 +3,12 @@ import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
 import { NoRequiredChecks } from '../required-ci.mjs';
-import { batchBinding, landingRange, leaderOf } from './batch.mjs';
+import {
+  batchBinding,
+  landingRange,
+  landingUnits,
+  leaderOf,
+} from './batch.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
@@ -284,6 +289,35 @@ export const assertMayDismissLanding = async (ctx, approval, actor) => {
   }
 };
 
+/** A batch can yield its place while any member waits. Consume fresh
+ * answers and renew expired requests before skipping it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Leased queue
+ * @param {Entry} leader - Single entry or batch leader
+ * @returns {Promise<boolean>} Whether only a person can advance this work */
+export async function waitingForPerson(ctx, lane, leader) {
+  let waiting = false;
+  for (const entry of landingUnits(lane, leader)) {
+    if (entry.state !== 'needs decision' || entry.approved) {
+      continue;
+    }
+    if (!entry.decisionRef) {
+      return false;
+    }
+    const answer = await ctx.services.approvals.get(entry.decisionRef);
+    if (
+      answer.state === 'expired' ||
+      (answer.state === 'pending' &&
+        decisionDetail(answer).landing?.change === undefined) ||
+      authorizedBy(answer, binding(lane, entry))
+    ) {
+      return false;
+    }
+    waiting = true;
+  }
+  return waiting;
+}
+
 /** File a decision and attach any landing proposal to its tested candidate.
  * @param {ModuleContext} ctx - Daemon
  * @param {DecisionInput} input - Decision options
@@ -356,10 +390,9 @@ export const fileDecision = async (ctx, input, origin) => {
 
 /** Ask for the landing decision once an entry is checked and nobody approved it.
  * @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Project
  * @param {QueuePosition & {held?:boolean}} work - Checked queue candidate, and whether a standing approval waits for required checks
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy */
-export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
+export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
   const now = ctx.clock.now();
   // While the standing approval waits, an open request can still be answered,
   // and one is filed once the wait is long.
@@ -370,45 +403,39 @@ export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
   ) {
     return;
   }
-  if (policy.waitForRequiredCI && !entry.decisionRef) {
-    const ready = await ciReady(ctx, p, lane, entry);
-    if (!ready) {
-      return;
-    }
-  }
   await landingDecision(ctx, lane, entry);
 };
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueuePosition} work - Checked entry
- * @param {{policy: Awaited<ReturnType<typeof policyFor>>, checking:boolean}} inputs - Policy and whether local checks just finished
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy
  * @returns {Promise<string|undefined>} Who authorizes a single entry once CI allows it */
-export async function readyApprover(ctx, p, work, { policy, checking }) {
+export async function readyApprover(ctx, p, work, policy) {
   const { lane, entry } = work;
   const held = await holdGranted(ctx, p, work, policy);
-  try {
-    await requestLanding(ctx, p, { ...work, held }, policy);
-  } catch (error) {
-    // Ask after a standing approval was refused. A personal approval will
-    // still have to pass mandatory CI before this candidate can land.
-    if (
-      !(error instanceof NoRequiredChecks) ||
-      !entry.unproven ||
-      entry.unproven !== entry.candidate
-    ) {
-      throw error;
-    }
-    await landingDecision(ctx, lane, entry);
-    return;
-  }
-  const who = approver(lane, entry, ctx.clock.now(), policy);
-  if (policy.waitForRequiredCI && (checking || who)) {
-    const ready = await ciReady(ctx, p, lane, entry);
-    if (!ready) {
-      entry.state = 'checking';
+  if (policy.waitForRequiredCI) {
+    try {
+      const ready = await ciReady(ctx, p, lane, entry);
+      if (!ready) {
+        entry.state = 'checking';
+        return;
+      }
+    } catch (error) {
+      // A refused standing approval can fall back to a person. Mandatory
+      // checks still apply before landing with that person's approval.
+      if (
+        !(error instanceof NoRequiredChecks) ||
+        entry.approved ||
+        !entry.unproven ||
+        entry.unproven !== entry.candidate
+      ) {
+        throw error;
+      }
+      await landingDecision(ctx, lane, entry);
       return;
     }
   }
-  return held ? undefined : who;
+  await requestLanding(ctx, { ...work, held }, policy);
+  return held ? undefined : approver(lane, entry, ctx.clock.now(), policy);
 }

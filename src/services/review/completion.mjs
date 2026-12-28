@@ -6,6 +6,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { enrollReview } from '../merge-policy.mjs';
+import { cancelReviews } from './cancel-reviews.mjs';
 import { fileAfterLoop } from './followup-filing.mjs';
 import { policyFor } from './policy.mjs';
 import {
@@ -262,12 +263,45 @@ async function observePush(deps, row, result) {
     result.metadata?.pushed === true &&
     sha.safeParse(result.metadata.commit).success
   ) {
+    await cancelPreviousReview(deps, row, result.metadata);
     await dismiss(
       deps,
       row.project_id,
       row.branch,
       String(result.metadata.commit)
     );
+  }
+}
+
+/**
+ * A fix can publish to its own branch while the old review is still queued.
+ * Use the parent and pin from enqueue, never a link from the result.
+ * @param {QueueDeps} deps - Completion transaction
+ * @param {Row} row - Leased job
+ * @param {Record<string,unknown>} metadata - Published work */
+async function cancelPreviousReview(deps, row, metadata) {
+  const { fixOf, fixCommit } = fromJson(row.metadata, {});
+  if (
+    row.kind !== 'agent' ||
+    row.mode !== 'rw' ||
+    !row.parent_id ||
+    fixOf !== row.parent_id ||
+    !sha.safeParse(fixCommit).success ||
+    fixCommit === metadata.commit
+  ) {
+    return;
+  }
+  const parent = await deps.store.get(
+    "SELECT metadata FROM jobs WHERE id=? AND project_id=? AND kind='agent' AND state='succeeded'",
+    [row.parent_id, row.project_id]
+  );
+  const prior = fromJson(parent?.metadata, {});
+  if (
+    prior.commit === fixCommit &&
+    prior.mergeSource &&
+    prior.mergeSource === metadata.mergeSource
+  ) {
+    await cancelReviews(deps, row.project_id, row.parent_id, fixCommit);
   }
 }
 
@@ -341,7 +375,7 @@ async function expectedObservation({ store }, root, branch, head) {
 }
 
 /** Invalidate decisions when a published branch moves or disappears.
- * @param {ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
+ * @param {ServiceDeps & Pick<QueueDeps,'approvals'|'cancelJob'>} deps - Transaction
  * @param {string} project - Repository
  * @param {string} branch - Published ref
  * @param {string|null} head - Observed commit */
@@ -365,6 +399,9 @@ export async function dismiss(deps, project, branch, head) {
     }
     const expected = await expectedObservation(deps, row, branch, head);
     if (!expected && (data.approvedSha ?? metadata.commit) !== head) {
+      if (data.workId && metadata.commit) {
+        await cancelReviews(deps, project, data.workId, metadata.commit);
+      }
       await withdrawOwnerRequest(deps, data);
       delete data.approvedSha;
       delete data.ownerDecision;

@@ -180,7 +180,7 @@ const dmPerson = async (
     if (action === 'queued') {
       return 'skip';
     }
-    const slot = takeBudget(deps, message, runtime);
+    const slot = takeBudget(deps, [message], runtime);
     if (slot.nextAt !== null) {
       retryAt(result, slot.nextAt);
       return 'limited';
@@ -188,8 +188,8 @@ const dmPerson = async (
     const outcome = await sendOutboxDm(deps, runtime, latest, {
       message: current.message,
     });
-    if (slot.budget && outcome !== 'sent') {
-      deps.hub.limiter.release(slot.budget);
+    if (outcome !== 'sent') {
+      slot.release();
     }
 
     if (outcome === 'sent') {

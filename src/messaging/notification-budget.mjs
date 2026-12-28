@@ -15,28 +15,37 @@ export const retryAt = (result, at) => {
 };
 
 /**
- * Takes a slot from the channel's hourly budget for rate-limited kinds.
+ * Reserve one slot per hourly budget represented in this send. A digest's
+ * display kind does not describe the notices it contains.
  *
  * @param {HubDeps} deps - Hub and settings
- * @param {OutboundMessage} message - The message
+ * @param {OutboundMessage[]} originals - Notices before formatting
  * @param {ChannelRuntime} runtime - The channel
- * @returns {{ budget: string | null, nextAt: number | null }} The budget a slot
- * was taken from, or when one frees up
+ * @returns {{ release: () => void, nextAt: number | null }} Reservation or retry time
  */
-export const takeBudget = ({ hub }, message, runtime) => {
-  if (!LIMITED_KINDS.has(message.kind)) {
-    return { budget: null, nextAt: null };
-  }
-
-  const budget =
-    message.kind === 'progress'
-      ? `progress:${runtime.id}`
-      : `group:${runtime.id}`;
+export const takeBudget = ({ hub }, originals, runtime) => {
+  const taken = new Set();
+  /** Return all reserved slots if the send cannot proceed. */
+  const release = () => {
+    for (const budget of taken) {
+      hub.limiter.release(budget);
+    }
+    taken.clear();
+  };
   const { perHour } = hub.messagingSettings().rateLimit;
-
-  if (hub.limiter.take(budget, perHour)) {
-    return { budget, nextAt: null };
+  for (const { kind } of originals) {
+    if (!LIMITED_KINDS.has(kind)) {
+      continue;
+    }
+    const budget = `${kind === 'progress' ? 'progress' : 'group'}:${runtime.id}`;
+    if (taken.has(budget)) {
+      continue;
+    }
+    if (!hub.limiter.take(budget, perHour)) {
+      release();
+      return { release, nextAt: hub.limiter.nextSlotAt(budget, perHour) };
+    }
+    taken.add(budget);
   }
-
-  return { budget: null, nextAt: hub.limiter.nextSlotAt(budget, perHour) };
+  return { release, nextAt: null };
 };
