@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { WebSocket } from 'ws';
@@ -11,6 +10,7 @@ import { createClusterModule } from '#cluster/index.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { createMetricsModule } from '#metrics/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { socketPath } from '#test/socket.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { Entrance } from '../types.d.ts' */
@@ -38,7 +38,7 @@ describe('the entrance of another machine', () => {
       modules: [createClusterModule(), createMetricsModule()],
     });
     for (const [index, name] of MACHINES.entries()) {
-      const path = join(d.home, `${index}.sock`);
+      const path = socketPath(d.home, `${index}.sock`);
       const entrance = await d.daemon.server.app.openEntrance(path, name);
       paths.push(path);
       entrances.push(entrance);

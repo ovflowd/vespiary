@@ -13,6 +13,7 @@ import { runCommand } from '#core/process.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { VERSION } from '#core/version.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
+import { childProcPid, namespaceIds, readProc } from '#test/proc.mjs';
 import {
   freePort,
   requiresSshd,
@@ -133,12 +134,24 @@ const joinNode = async token => {
  * @returns {Promise<number[]>} Their numbers
  */
 const sshOf = async pid => {
-  const text = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8');
+  // procfs can be mounted in an outer namespace. Look up the parent
+  // there, but signal only children with a PID in our own namespace.
+  const self = namespaceIds(readProc('self/status'), 'NSpid');
+  const parent = pid === process.pid ? self[0] : childProcPid(pid);
+  assert.ok(parent);
+  const text = await readFile(
+    `/proc/${parent}/task/${parent}/children`,
+    'utf8'
+  );
   const found = [];
   for (const child of text.split(' ').filter(Boolean)) {
     const name = await readFile(`/proc/${child}/comm`, 'utf8').catch(() => '');
     if (name === 'ssh\n') {
-      found.push(Number(child));
+      const local = namespaceIds(readProc(`${child}/status`), 'NSpid')[
+        self.length - 1
+      ];
+      assert.ok(local > 1);
+      found.push(local);
     }
   }
 

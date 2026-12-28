@@ -89,7 +89,7 @@ for (const stage of ['setup', 'agent']) {
     const files = createPaths(home).job(jobId);
     const command = 'sleep 3 </dev/null >/dev/null 2>&1 & exit 0';
     const timeoutMs = 1000;
-    await mkdir(files.dir, { recursive: true });
+    await mkdir(files.dir, { recursive: true, mode: 0o700 });
     await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
       version: 1,
       jobId,
@@ -118,7 +118,7 @@ it('fails the job with the reason, and stops its agent, when the agent cannot be
   const jobId = 'record';
   const files = createPaths(home).job(jobId);
   const worked = join(home, 'worked');
-  await mkdir(files.dir, { recursive: true });
+  await mkdir(files.dir, { recursive: true, mode: 0o700 });
   await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
     version: 1,
     jobId,
@@ -190,7 +190,12 @@ it('takes the last message of a job of the agent user from its output, not from 
     shared: true,
   });
 
-  await runExecWrapper({ home, jobId, env: { PATH: process.env.PATH } });
+  const mask = process.umask();
+  try {
+    await runExecWrapper({ home, jobId, env: { PATH: process.env.PATH } });
+  } finally {
+    process.umask(mask);
+  }
   const status = await readJson(files.status, null);
   assert.equal(status.resultText, 'BLOCKER: no');
 });
@@ -368,7 +373,7 @@ it('names a check that takes too long', async () => {
   const jobId = 'slow';
   const files = createPaths(dir.path).job(jobId);
   const checks = [['true'], ['sleep', '30']];
-  await mkdir(files.dir, { recursive: true });
+  await mkdir(files.dir, { recursive: true, mode: 0o700 });
   await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
     version: 1,
     jobId,
@@ -522,7 +527,7 @@ for (const checks of [undefined, [['true']]]) {
     const home = dir.path;
     const jobId = 'hooks';
     const files = createPaths(home).job(jobId);
-    await mkdir(files.scratch, { recursive: true });
+    await mkdir(files.scratch, { recursive: true, mode: 0o700 });
     await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
       version: 1,
       jobId,
