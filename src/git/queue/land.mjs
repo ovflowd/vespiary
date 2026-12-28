@@ -23,6 +23,7 @@ import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
+import { checkRevocation } from './revocation.mjs';
 import {
   approver,
   holdGranted,
@@ -96,6 +97,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
   if (state.terms !== lane.terms) {
     throw new SettingsChanged();
   }
+  checkRevocation({ lane, entry }, state, ctx.clock.now());
   const saved = state.entries.find(e => e.id === entry.id);
   if (
     !leader ||
@@ -119,7 +121,16 @@ async function authorize(ctx, project, lane, { entry, options }) {
       throw error;
     }
   }
-  // Reading the remote takes a while.
+  await confirmGrant(ctx, fresh, lane, entry);
+}
+
+/** Reading the remote takes a while. Check review history, rights and
+ * revocation again after checking all branches.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} fresh - Project at authorization
+ * @param {Lane} lane - Queue at selection
+ * @param {Entry} entry - Single entry or batch leader */
+async function confirmGrant(ctx, fresh, lane, entry) {
   const changed = await settingsChanged(ctx, lane);
   if (changed) {
     throw new SettingsChanged();
@@ -131,6 +142,10 @@ async function authorize(ctx, project, lane, { entry, options }) {
       throw new ApprovalEnded();
     }
     await assertStands(ctx, lane, item);
+  }
+  if (lane.grant) {
+    const latest = await readLane(ctx, fresh, lane.base);
+    checkRevocation({ lane, entry }, latest, ctx.clock.now());
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.

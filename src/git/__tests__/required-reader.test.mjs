@@ -180,6 +180,16 @@ it('reads every required CI page and retries incomplete results', async () => {
     const complete = await ready();
     assert.equal(complete, true);
     assert.deepEqual(calls, [1, 2]);
+    const combined = await requiredContexts(get, 'main', sha, {
+      named: true,
+      selected: ['test', '1'],
+    });
+    assert.equal(combined, true);
+    const missing = await requiredContexts(get, 'main', sha, {
+      named: true,
+      selected: ['absent'],
+    });
+    assert.equal(missing, false);
     second = [{ ...last, conclusion: 'failure', state: 'failure' }];
     await assert.rejects(ready(), /Required CI failed: test/);
     total = 102;
@@ -199,4 +209,35 @@ it('reads every required CI page and retries incomplete results', async () => {
     assert.equal(exact, true);
     assert.deepEqual(calls, [1]);
   }
+});
+
+it('requires every named check on the exact tip without reading branch protection', async () => {
+  const selected = ['test', 'build'];
+  const run = { name: 'test', app: { id: 7 }, conclusion: 'success' };
+  const checks = { total_count: 1, check_runs: [run] };
+  const legacy = {
+    total_count: 1,
+    statuses: [{ context: 'build', state: 'success' }],
+  };
+  /** @param {string} path - Exact candidate endpoints
+   * @returns {Promise<object>} Fake host response */
+  const get = async path => {
+    assert.ok(path.startsWith(`commits/${sha}/`));
+    return path.includes('/status?') ? legacy : checks;
+  };
+  const ready = () => requiredContexts(get, 'main', sha, { selected });
+  const green = await ready();
+  assert.equal(green, true);
+  for (const result of ['skipped', 'neutral', 'failure', 'cancelled']) {
+    run.conclusion = result;
+    const passed = await ready();
+    assert.equal(passed, false);
+  }
+  run.conclusion = 'success';
+  checks.total_count = 2;
+  await assert.rejects(ready(), /incomplete results/);
+  checks.total_count = 1;
+  selected.push('missing');
+  const missing = await ready();
+  assert.equal(missing, false);
 });

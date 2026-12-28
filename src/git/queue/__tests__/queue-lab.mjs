@@ -17,6 +17,7 @@ import { completeReport } from '../equivalence.mjs';
 import { lanes } from '../merge.mjs';
 import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
+import { grantScope } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { group } from '../summary.mjs';
 import { repository } from './merge-repo.mjs';
@@ -28,6 +29,19 @@ import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 /** @import { Job } from '#services/types.d.ts' */
 
 const actor = { by: 'test' };
+
+/** Confirm the saved scope as an owner would on the dashboard.
+ * @param {Pick<Lab,'ctx'|'p'>} repo - Queue fixture
+ * @param {string} [owner] - Owner */
+export async function activateGrant({ ctx, p }, owner = 'person:operator') {
+  const lane = await readLane(ctx, p);
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: grantScope(lane, false) },
+    owner,
+    true
+  );
+}
 
 /** Git as the developer of the fixture runs it, where a test gave a daemon a
  * sandbox: that one is for the daemon's own Git, which the checkout of the
@@ -314,8 +328,7 @@ export async function lab(t, policy) {
   await addOwner(t, 'operator');
   const standing = /** @type {{approvalMode?:string}} */ (policy);
   if (standing.approvalMode !== 'per-entry') {
-    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
-    await control(ctx, grant, 'person:operator', true);
+    await activateGrant({ ctx, p });
   }
 
   const checkout = await createCheckout(t, repo, hooks);

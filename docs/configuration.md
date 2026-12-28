@@ -451,6 +451,13 @@ base.
 Set `mergeQueue.preparationConcurrency` from 1 to 16 (default 2) to control how many
 candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
+- `mergeQueue.approvalMode` accepts `per-entry` (default), `standing` for a window of
+  `approvalHours` (1–168, default 1), or `automatic` until revoked. Only a fresh owner passkey
+  can activate a grant per project branch. A configuration change alone cannot do it.
+- `mergeQueue.requiredChecks` lists up to 100 exact GitHub check or status names.
+  Set `[]` for no additional checks. Standing and automatic grants always require named
+  checks from classic protection or GitHub rulesets.
+  See [standing approvals](merge-queue.md#standing-approvals).
 - Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
   `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
 - Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,
@@ -476,7 +483,7 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 - Conflict repair includes `mergeQueue.conflicts` (on by default), `mergeQueue.repairModels`
   (cheap defaults when empty), `mergeQueue.maxRepairAttempts` (default 4) and
   `mergeQueue.requireLightweightReview` (on by default). `mergeQueue.autoLandAfterRepair`
-  (on by default) lets standing approval land a verified repair; turn it off to decide on
+  (on by default) lets either grant land a verified repair; turn it off to decide on
   each repaired candidate. `mergeQueue.regenerate` lists commands that rebuild conflicted
   generated files. Repair sends the conflicting hunks to the selected providers and needs at
   least one entry in `mergeQueue.checks`. The review gets the reviewed change and the result of

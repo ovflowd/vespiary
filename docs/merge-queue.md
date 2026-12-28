@@ -576,20 +576,44 @@ If the candidate changes, the queue withdraws the request and asks again for the
 
 ### Standing approvals
 
-To authorize a time window instead, select standing approval in settings,
-then grant it in **Approvals → Merge queue**. It never covers work that its owner queued or wrote.
-Only work reviewed during the window
-qualifies, and earlier approved work that lands with it needs a review from that window too.
+In the project's **Merge queue** settings, change **Approval needed** and save.
+
+| Choice                                 | What an owner signs with a passkey                                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| For each change (`per-entry`, default) | Each tested candidate and base. **Approve all waiting landings** confirms the listed decisions together. New arrivals need another confirmation. |
+| Standing (`standing`)                  | One window of 1–168 hours. Set **An approval lasts (hours)** and start each window explicitly.                                                   |
+| Automatic (`automatic`)                | One grant that lasts until revoked, the rules change or the owner loses authority.                                                               |
+
+For either grant, use the saved branch controls in the project or **Approvals → Merge queue**.
+Confirm the branch and checks with a fresh owner passkey. Saving settings alone grants nothing.
+When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
+changes need individual approval. The prompt returns when a window expires.
+**Queue reviewed work** only controls enrollment. Activate each target branch separately.
+Use **Revoke** or `vespiary merge-queue revoke demo --base main` to stop future landings immediately.
+A push already sent cannot be recalled. To prevent an old automatic grant from coming back
+when settings are restored, any project edit or write to the instance's merge queue settings
+ends automatic approval. Changing an inherited review or repair rule that counts for landing
+also ends automatic approval. Restoring the rule or restoring the grant giver's owner role
+cannot bring a grant back, even if the queue was offline. Confirm the saved rules again.
+
+By default, the grant covers work reviewed from that moment, including any earlier work carried
+into a change only if its review also qualifies. **Include waiting work** also covers the earlier
+reviews shown in the confirmation. A changed list requires a fresh confirmation. Neither grant
+covers work its giver wrote or queued. An individual decision can still be necessary for a repair.
+
 The daemon or a signed-in person must have queued each review. If a review requested
 changes on the same commit or in the same series, approve the tested candidate individually.
-The queue checks this again before pushing. If no local checks are selected, the grant
-raises a warning in Alerts. Required checks on GitHub still apply.
+This includes legacy reports and deleted jobs. The queue checks again before pushing.
+With no local checks, a grant raises a warning in Alerts.
 
-Revoke the grant there or with `vespiary merge-queue revoke demo`.
+Choose **Required GitHub checks** to add to the host's requirements.
+Enter exact check run or status names. All must report success on the candidate, including
+after individual approval. The queue checks the tip of a batch and reads it again before pushing.
+Missing, skipped, neutral, failed or incomplete results keep the work waiting.
 
-Without your approval of a candidate, it lands only when GitHub's required checks passed on exactly
-the commit that is pushed, whether or not `waitForRequiredCI` is set. For a batch that commit is its
-tip. The queue reads the checks again right before the push. This needs:
+An empty list adds no checks. Either grant always requires a named GitHub check on the
+exact commit being pushed. Set `waitForRequiredCI` to enforce protected checks on individual
+approvals too. This needs:
 
 - a GitHub.com or GitHub Enterprise Server repository with a connection that can read branch
   protection, branch rules, check runs and statuses,
@@ -617,7 +641,7 @@ paused when you change a setting. New checks, a new merge method or other rules 
 start open work over: its candidate, check results and approvals no longer count, running workers
 stop, and a standing approval ends. Grant it again if you still want it.
 
-With `approvalMode` set to `standing`, more settings are such rules, because they decide what a
+With `approvalMode` set to `standing` or `automatic`, more settings are such rules, because they decide what a
 grant may land:
 
 - The repair settings `autoLandAfterRepair`, `requireLightweightReview`, `gateRepairAttempts`,

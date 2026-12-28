@@ -4,6 +4,13 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- When a landing grant is off or expired, project settings and the merge queue now explain
+  which branch needs an owner’s passkey and how long the grant will last.
+- Project merge queues can require a passkey per landing, once per window or once until
+  revoked. Restoring inherited landing rules or an owner's role no longer revives an
+  automatic grant. Owners can add GitHub checks, include waiting reviews and approve pending
+  landings together. Existing settings keep their behavior. Upgrade satellites and then
+  the primary before saving `automatic` or `requiredChecks`. Older nodes reject these settings.
 - The merge queue tries harder to land conflicting work. A rebase with several conflicting
   commits no longer runs out of repair attempts, repair models see why the target changed and
   why the last answer was refused, a moving target allows five times as many rebuilds, and a

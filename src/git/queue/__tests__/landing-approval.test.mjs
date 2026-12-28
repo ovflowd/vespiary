@@ -21,7 +21,7 @@ import { lanes } from '../merge.mjs';
 import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
-import { lab } from './queue-lab.mjs';
+import { activateGrant, lab } from './queue-lab.mjs';
 
 /** @import {Auth} from '#api/types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
@@ -604,20 +604,20 @@ for (const moment of [
   });
 }
 
-it("never lets a standing grant cover its owner's own work, alone or not", async () => {
-  await using t = await createTestServices();
-  const me = await person(t, 'Ada');
-  const work = await ownWork(t, `person:${me}`, {
-    ...policy,
-    approvalMode: 'standing',
+for (const approvalMode of ['standing', 'automatic']) {
+  it(`never covers the owner's own work with ${approvalMode} approval`, async () => {
+    await using t = await createTestServices();
+    const me = await person(t, 'Ada');
+    const work = await ownWork(t, `person:${me}`, {
+      ...policy,
+      approvalMode,
+    });
+    await activateGrant(work, `person:${me}`);
+    await work.settle();
+    const waiting = await work.entry();
+    assert.equal(waiting.state, 'needs decision', waiting.reason);
   });
-  const { ctx, p } = work;
-  await control(ctx, { action: 'grant', id: p.id }, `person:${me}`, true);
-  await work.settle();
-  const waiting = await work.entry();
-  assert.equal(waiting.state, 'needs decision', waiting.reason);
-});
-
+}
 /** Work fails, Ada selects Queue fix, and the queue takes the reviewed fix.
  * @param {TestServices} t - Services
  * @param {{mode:string,ada:string,by:{by:string,personId?:string},requester?:string,round?:string}} options - Approval mode, who made the work and queued it, and who fixed it before it failed
@@ -626,8 +626,8 @@ it("never lets a standing grant cover its owner's own work, alone or not", async
 const queueFix = async (t, { mode, ada, by, requester, round }) => {
   const repo = await lab(t, { approvalMode: mode, checks: [] });
   const { ctx, p, queue } = repo;
-  if (mode === 'standing') {
-    await control(ctx, { action: 'grant', id: p.id }, `person:${ada}`, true);
+  if (mode !== 'per-entry') {
+    await activateGrant(repo, `person:${ada}`);
   }
   await repo.work('switch', '-qfC', 'mine', 'origin/main');
   await repo.commit('mine', { mine: 'mine\n' });
@@ -737,7 +737,7 @@ for (const [
     ada => ({ by: { by: `person:${ada}` }, round: 'review-autopilot' }),
   ],
 ])) {
-  for (const mode of ['standing', 'per-entry']) {
+  for (const mode of ['standing', 'automatic', 'per-entry']) {
     it(`never lets the fix of work that someone ${what} land on their word (${mode})`, async () => {
       await using t = await createTestServices();
       const ada = await person(t, 'Ada');

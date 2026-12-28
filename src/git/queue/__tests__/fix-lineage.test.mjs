@@ -15,7 +15,7 @@ import {
   writers,
 } from '../repair-policy.mjs';
 import { requeue } from '../retry.mjs';
-import { lab } from './queue-lab.mjs';
+import { activateGrant, lab } from './queue-lab.mjs';
 import { workers } from './repair-lab.mjs';
 
 /** @import {Lab} from './queue-lab.mjs' */
@@ -74,30 +74,36 @@ for (const [
   ],
   ['the project has no checks', written, other, { checks: [] }, false],
 ])) {
-  it(`lands a queue fix under a standing grant only when allowed: ${scenario}`, async () => {
-    await using t = await createTestServices();
-    const repo = await lab(t, { ...standing, checks, ...policy });
-    const start = await repo.commit('start', { 'one.mjs': 'one\n' });
-    await repo.publish('HEAD');
-    await control(
-      repo.ctx,
-      { action: 'grant', id: repo.p.id },
-      'person:operator',
-      true
-    );
-    await repo.commit('fix', { 'two.mjs': 'two\n' });
-    const item = await repo.submit(start, undefined, {
-      mergeFix: 'j_failed',
-      ...(writtenBy && { writtenBy }),
+  for (const approvalMode of ['standing', 'automatic']) {
+    it(`lands a queue fix with ${approvalMode} approval only when allowed: ${scenario}`, async () => {
+      await using t = await createTestServices();
+      const repo = await lab(t, {
+        ...standing,
+        approvalMode,
+        checks,
+        ...policy,
+      });
+      const start = await repo.commit('start', { 'one.mjs': 'one\n' });
+      await repo.publish('HEAD');
+      await activateGrant(repo);
+      await repo.commit('fix', { 'two.mjs': 'two\n' });
+      const item = await repo.submit(start, undefined, {
+        mergeFix: 'j_failed',
+        ...(writtenBy && { writtenBy }),
+      });
+      await repo.review(item, 'APPROVED', reviewedBy || undefined);
+      const entry = await settle(repo, item.id);
+      assert.equal(
+        entry.mergeFix === 'independent',
+        reviewedBy === other && writtenBy === written
+      );
+      assert.equal(
+        entry.state === 'landed',
+        lands,
+        entry.reason ?? entry.state
+      );
     });
-    await repo.review(item, 'APPROVED', reviewedBy || undefined);
-    const entry = await settle(repo, item.id);
-    assert.equal(
-      entry.mergeFix === 'independent',
-      reviewedBy === other && writtenBy === written
-    );
-    assert.equal(entry.state === 'landed', lands, entry.reason ?? entry.state);
-  });
+  }
 }
 
 it('keeps rounds and reviews of a queue fix in its lineage', async () => {

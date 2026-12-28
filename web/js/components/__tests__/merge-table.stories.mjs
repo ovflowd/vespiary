@@ -700,3 +700,69 @@ const atWidth = width => ({
 export const Width1280 = atWidth(1280);
 export const Width900 = atWidth(900);
 export const Width390 = atWidth(390);
+
+/** @type {StoryObj<typeof MergeTable>} */
+export const AutomaticLanding = {
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_review', 'needs decision', {
+            title: 'Improve keyboard navigation',
+            candidate: 'b'.repeat(40),
+            decisionRef: 'LAND',
+            change: landingChange,
+            grantReason:
+              'Reviewed before approval. Include waiting work or approve this landing separately.',
+          }),
+        ],
+        {
+          approvalMode: 'automatic',
+          requiredChecks: ['build', 'test'],
+          grant: {
+            actor: 'person:owner',
+            automatic: true,
+            until: Number.MAX_SAFE_INTEGER,
+          },
+        }
+      ),
+    ]),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Automatic landing · On')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Revoke' })).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /Approve all waiting/ })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof MergeTable>} */
+export const ExpiredGrant = {
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_review', 'needs decision', {
+            title: 'Improve keyboard navigation',
+          }),
+        ],
+        {
+          approvalMode: 'standing',
+          approvalHours: 8,
+          grant: { actor: 'person:owner', until: 1 },
+        }
+      ),
+    ]),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('Approval window expired')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Approve for 8 h' })
+    );
+    const screen = within(canvasElement.ownerDocument.body);
+    const confirm = await screen.findByRole('button', {
+      name: 'Confirm with passkey',
+    });
+    await expect(confirm).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  },
+};

@@ -61,7 +61,6 @@ export const policyFields = z.strictObject({
   landing: landPolicy
     .pick({
       baseBranches: true,
-      approvalMode: true,
       approvalHours: true,
       requireSignature: true,
       checks: true,
@@ -69,6 +68,7 @@ export const policyFields = z.strictObject({
       maxRetries: true,
     })
     .extend({
+      approvalMode: z.enum(['per-entry', 'standing']).default('per-entry'),
       mergeMethod: z
         .enum(['ff-only', 'rebase', 'squash', 'merge', 'keep'])
         .default('squash'),

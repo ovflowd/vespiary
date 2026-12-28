@@ -164,12 +164,18 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
- * @param {boolean} [named] - For a standing approval: refuse a rule that names
- * no check, because nothing would have passed
+ * @param {boolean|{named?:boolean,selected?:string[]}} [options] - Grants need a named
+ * host rule even with additional project checks.
  * @returns {Promise<boolean>} Whether each required check passed
  */
-export async function requiredContexts(get, base, sha, named = false) {
-  const rule = await requiredChecks(get, base, named);
+export async function requiredContexts(get, base, sha, options = false) {
+  const { named = false, selected = [] } =
+    typeof options === 'boolean' ? { named: options } : options;
+  /** @type {z.infer<typeof requirements>} */
+  let rule = { checks: [] };
+  if (named || !selected.length) {
+    rule = await requiredChecks(get, base, named);
+  }
   const check_runs = await resultsFor(
     get,
     { path: `commits/${sha}/check-runs`, schema: runs },
@@ -182,5 +188,14 @@ export async function requiredContexts(get, base, sha, named = false) {
     page => page.statuses,
     status => status.context
   );
-  return passed(rule, { check_runs }, { statuses: legacy });
+  if (!passed(rule, { check_runs }, { statuses: legacy })) {
+    return false;
+  }
+  return selected.every(name => {
+    const reports = [
+      ...check_runs.filter(run => run.name === name).map(run => run.conclusion),
+      ...legacy.filter(item => item.context === name).map(item => item.state),
+    ];
+    return reports.length > 0 && reports.every(result => result === 'success');
+  });
 }
