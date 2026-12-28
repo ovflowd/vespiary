@@ -110,11 +110,12 @@ for (const failure of ['refusal', 'runner']) {
   it(`backs off twice and alerts once for ${failure}`, async () => {
     await using t = await createTestServices();
     const work = await setup(t);
-    const { reviews, jobs, queue } = t.services;
+    const { reviews, jobs, queue, eventsLog } = t.services;
     await reviews.tick();
     for (const delay of [15000, 30000, 0]) {
       if (failure === 'refusal') {
         const job = await finish(t, 'I cannot review this.');
+        assert.equal(job.metadata.reviewCommit, head);
         assert.equal(job.metadata.verdict, 'review failed');
       } else {
         await fail(t);
@@ -129,6 +130,12 @@ for (const failure of ['refusal', 'runner']) {
     assert.equal(done.autopilot?.status, 'stuck');
     assert.equal(done.autopilot?.round, 0);
     assert.equal(done.autopilot?.history?.length, 3);
+    if (failure === 'refusal') {
+      assert.match(
+        done.autopilot.history[0].reviewFailure ?? '',
+        /final VERDICT line/
+      );
+    }
     const pending = await queue.list();
     assert.deepEqual(pending, []);
     assert.equal(
@@ -136,6 +143,27 @@ for (const failure of ['refusal', 'runner']) {
         .eventsOf('alert')
         .filter(event => /two retries/.test(String(event.data.text))).length,
       1
+    );
+
+    await eventsLog.sweepAlerts();
+    const [alert] = await eventsLog.recent({ alerts: 'open' });
+    assert.equal(alert.data.status, 'stuck');
+
+    t.clock.advance(1);
+    await manualReview(t, work);
+    await finish(t, approved, { baseCommit: next });
+    await eventsLog.sweepAlerts();
+    const open = await eventsLog.recent({ alerts: 'open' });
+    assert.ok(open.some(event => event.id === alert.id));
+
+    await manualReview(t, work);
+    const valid = await finish(t, approved);
+    assert.equal(valid.metadata.reviewedSha, head);
+    await eventsLog.sweepAlerts();
+    const history = await eventsLog.recent({ alerts: 'history' });
+    assert.equal(
+      history.find(event => event.id === alert.id)?.data.resolution,
+      'Reviewed successfully'
     );
   });
 }

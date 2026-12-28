@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { MAX_COMMAND_OUTPUT_BYTES } from '#core/constants.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
@@ -311,6 +312,12 @@ it('gives checks the reviewed history and index after discarding setup Git setti
   git(source, ['commit', '-qm', 'reviewed']);
   const commit = git(source, ['rev-parse', 'HEAD']);
   git(source, ['commit', '--allow-empty', '-qm', 'later']);
+  const remoteHead = 'refs/remotes/origin/HEAD';
+  const alias = 'refs/remotes/origin/default';
+  const branch = 'refs/remotes/origin/main';
+  git(source, ['update-ref', branch, base]);
+  git(source, ['symbolic-ref', alias, branch]);
+  git(source, ['symbolic-ref', remoteHead, alias]);
   await using temp = await mkdtempDisposable(join(tmpdir(), 'export-'));
   const scratch = temp.path;
   const root = join(scratch, 'export');
@@ -339,8 +346,43 @@ it('gives checks the reviewed history and index after discarding setup Git setti
   assert.equal(git(cwd, ['rev-parse', '--is-shallow-repository']), 'true');
   assert.equal(git(cwd, ['ls-files']), 'file');
   assert.equal(git(cwd, ['remote']), '');
+  assert.equal(git(cwd, ['symbolic-ref', '--no-recurse', remoteHead]), alias);
+  assert.equal(git(cwd, ['symbolic-ref', alias]), branch);
+  assert.equal(git(cwd, ['rev-parse', remoteHead]), base);
   assert.equal(
     git(cwd, ['rev-parse', '--absolute-git-dir']),
     join(scratch, 'index', '.git')
   );
+});
+
+it('exports refs whose listing exceeds the command output limit', async t => {
+  const source = await createSourceRepo();
+  t.after(() => rm(source, { recursive: true, force: true }));
+  const commit = git(source, ['rev-parse', 'HEAD']);
+  const prefix = `refs/tags/${'x'.repeat(200)}/${'y'.repeat(200)}`;
+  const count = Math.ceil(MAX_COMMAND_OUTPUT_BYTES / (prefix.length + 47));
+  const names = Array.from(
+    { length: count },
+    (_, i) => `${prefix}/${String(i).padStart(6, '0')}`
+  );
+  const packed = names.map(name => `${commit} ${name}\n`).join('');
+  assert.ok(Buffer.byteLength(packed) > MAX_COMMAND_OUTPUT_BYTES);
+  await writeFile(join(source, '.git', 'packed-refs'), packed);
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'export-'));
+  const scratch = temp.path;
+  const cwd = join(scratch, 'export');
+  await mkdir(cwd);
+  const path = await fakeReviewPath(scratch);
+  await settleExport(
+    /** @type {WrapperRun} */ (
+      /** @type {unknown} */ ({
+        files: { scratch },
+        env: { PATH: path },
+        spec: { cwd, review: { root: source, commit, instructions: [] } },
+      })
+    )
+  );
+  const listed = git(cwd, ['for-each-ref', '--format=x', 'refs/tags']);
+  assert.equal(listed.split('\n').length, count);
+  assert.equal(git(cwd, ['rev-parse', '--verify', names[count - 1]]), commit);
 });

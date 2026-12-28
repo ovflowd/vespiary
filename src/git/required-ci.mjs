@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { conflict, VespiaryError } from '#core/errors.mjs';
+import { conflict, unavailable, VespiaryError } from '#core/errors.mjs';
 
-import { pages } from './github-pages.mjs';
+import { pages, recordPage } from './github-pages.mjs';
 
 const context = z.string().regex(/\S/);
 const app = z.union([z.int().positive(), z.literal(-1)]).nullable();
@@ -64,9 +64,10 @@ async function requiredChecks(get, base, named) {
 }
 
 const runs = z.object({
-  total_count: z.number().optional(),
+  total_count: z.int().nonnegative().optional(),
   check_runs: z.array(
     z.object({
+      id: z.int().optional(),
       name: z.string(),
       app: z.object({ id: z.number() }),
       conclusion: z.string().nullable(),
@@ -74,9 +75,53 @@ const runs = z.object({
   ),
 });
 const statuses = z.object({
-  total_count: z.number().optional(),
+  total_count: z.int().nonnegative().optional(),
   statuses: z.array(z.object({ context: z.string(), state: z.string() })),
 });
+
+/** Read a stable set of results before evaluating any required context.
+ * @template {{total_count?: number}} Page
+ * @template T
+ * @param {(path:string)=>Promise<any>} get - Bound repository API
+ * @param {{path:string, schema:z.ZodType<Page>}} endpoint - Commit endpoint and response
+ * @param {(page:Page)=>T[]} items - Results in one page
+ * @param {(item:T)=>string|number} identity - Identify duplicate results
+ * @returns {Promise<T[]>} Complete results
+ */
+async function resultsFor(get, { path, schema }, items, identity) {
+  const rows = [];
+  const seen = new Set();
+  let total;
+  for (let page = 1; ; page++) {
+    const raw = await get(`${path}?per_page=100&page=${page}`);
+    const data = schema.safeParse(raw);
+    if (!data.success) {
+      break;
+    }
+    const { total_count: count } = data.data;
+    const batch = items(data.data);
+    if (page === 1) {
+      total = count;
+    }
+    if (
+      count !== total ||
+      batch.length > 100 ||
+      !recordPage(seen, batch.map(identity))
+    ) {
+      break;
+    }
+    rows.push(...batch);
+    if (total === undefined ? batch.length < 100 : rows.length === total) {
+      return rows;
+    }
+    if (batch.length < 100 || total === undefined || rows.length > total) {
+      break;
+    }
+  }
+  throw unavailable(
+    `GitHub returned incomplete results for ${path}. Retry the required CI check.`
+  );
+}
 
 /** Require a positive result for each protected context, including its app binding.
  * @param {z.infer<typeof requirements>} required - Protected branch checks
@@ -120,18 +165,22 @@ export function passed(required, results, legacy) {
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
  * @param {boolean} [named] - For a standing approval: refuse a rule that names
- * no check, because nothing would have passed, and count results the host did
- * not all list as not passed
+ * no check, because nothing would have passed
  * @returns {Promise<boolean>} Whether each required check passed
  */
 export async function requiredContexts(get, base, sha, named = false) {
   const rule = await requiredChecks(get, base, named);
-  const checks = await get(`commits/${sha}/check-runs?per_page=100`);
-  const status = await get(`commits/${sha}/status?per_page=100`);
-  const latest = runs.parse(checks);
-  const legacy = statuses.parse(status);
-  const unread =
-    Number(latest.total_count) > latest.check_runs.length ||
-    Number(legacy.total_count) > legacy.statuses.length;
-  return passed(rule, latest, legacy) && !(named && unread);
+  const check_runs = await resultsFor(
+    get,
+    { path: `commits/${sha}/check-runs`, schema: runs },
+    page => page.check_runs,
+    run => run.id ?? JSON.stringify(run)
+  );
+  const legacy = await resultsFor(
+    get,
+    { path: `commits/${sha}/status`, schema: statuses },
+    page => page.statuses,
+    status => status.context
+  );
+  return passed(rule, { check_runs }, { statuses: legacy });
 }

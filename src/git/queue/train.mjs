@@ -1,6 +1,8 @@
 import { settleBatches } from './batch.mjs';
 import { resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
+import { waitingForPerson } from './landing-decision.mjs';
+import { nextEntry } from './merge.mjs';
 import { transient } from './retry.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -9,8 +11,9 @@ import { transient } from './retry.mjs';
 /** @import { Entry, Lane } from './merge.mjs' */
 
 /** Promote a follower only on the exact commit it prepared against.
- * @param {Lane} lane - Current queue */
-export function restack(lane) {
+ * @param {Lane} lane - Current queue
+ * @param {Set<string>} [waiting] - Build independently of these predecessors */
+export function restack(lane, waiting = new Set()) {
   settleBatches(lane);
   const byId = new Map(lane.entries.map(e => [e.id, e]));
   for (const [index, e] of lane.entries.entries()) {
@@ -28,6 +31,9 @@ export function restack(lane) {
     }
     if (
       previous &&
+      // A conflict repair and its review belong to this exact predecessor.
+      // Keep that evidence until the predecessor lands or changes.
+      (!waiting.has(previous.id) || e.repair) &&
       previous.candidate === e.base &&
       ['checking', 'needs decision', 'approved', 'landing'].includes(
         previous.state
@@ -39,6 +45,41 @@ export function restack(lane) {
     lane.entries[index] = reset;
     byId.set(e.id, reset);
   }
+}
+
+/** Let independent work pass a request without ever building on an
+ * unapproved commit. Keep inspecting the remote when everyone waits.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Leased queue
+ * @param {{approvalMode:string}} policy - Approval rules
+ * @returns {Promise<{entry:Entry|undefined,waiting:Set<string>}>} Selected work and skipped leaders */
+export async function selectWork(ctx, lane, policy) {
+  const waiting = new Set();
+  const first = nextEntry(lane);
+  let entry = first;
+  while (
+    policy.approvalMode === 'per-entry' &&
+    entry &&
+    !entry.inFlight &&
+    ['needs decision', 'approved'].includes(entry.state)
+  ) {
+    const blocked = await waitingForPerson(ctx, lane, entry);
+    if (!blocked) {
+      break;
+    }
+    waiting.add(entry.id);
+    entry = nextEntry(lane, waiting);
+  }
+  if (waiting.size) {
+    restack(lane, waiting);
+    entry = nextEntry(lane, waiting);
+  }
+  if (!entry && first) {
+    // Continue any speculative conflict repair while the lane is idle.
+    waiting.delete(first.id);
+    entry = first;
+  }
+  return { entry, waiting };
 }
 
 /** Extend the train only while each predecessor has a concrete SHA.

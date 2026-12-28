@@ -112,24 +112,23 @@ export async function lanes(ctx) {
 }
 /**
  * @param {Lane} lane - Current queue
+ * @param {Set<string>} [waiting] - Leaders waiting for a person this pass
  * @returns {QueueEntry | undefined}
  * The eligible queue entry, or undefined when the lane has no available work.
  */
-export function nextEntry(lane) {
+export function nextEntry(lane, waiting = new Set()) {
   if (lane.paused || lane.entries.some(needsReconciliation)) {
     return;
   }
   return (
     lane.entries.find(
+      e => !e.stackedOn && (e.inFlight || e.state === 'landing')
+    ) ??
+    lane.entries.find(
       e =>
+        !waiting.has(e.id) &&
         !e.stackedOn &&
-        [
-          'checking',
-          'rebasing',
-          'landing',
-          'approved',
-          'needs decision',
-        ].includes(e.state)
+        ['checking', 'rebasing', 'approved', 'needs decision'].includes(e.state)
     ) ??
     lane.entries.find(
       e =>

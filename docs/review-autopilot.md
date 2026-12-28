@@ -35,6 +35,10 @@ The daemon saves each transition, its audit entry and any queued job together. T
 dashboard follows `job.review` events over SSE. A paused or blocked item leaves other
 branches free to advance.
 
+If a reviewer finishes but its report fails validation, the failed attempt shows why.
+The loop can retry twice with backoff on the same commit, since the failed attempt did not
+produce a usable verdict. These attempts do not count toward the review round limit.
+
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.
@@ -151,7 +155,11 @@ rechecks the source tip before landing. Automatic enrollment requires pushed wor
 an enabled queue and no explicit manual enrollment setting on the project or lane. Otherwise the owner
 gets a **ready to land** notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
-waits for manual fixes.
+waits for manual fixes. When the loop has ended, **Run again** on a cancelled or failed
+review starts a new review so its verdict can count under the usual manual enrollment settings.
+A branch change that supersedes a loop cancels queued reviews pinned to its old head. A published
+fix on another branch also cancels queued reviews of the commit it replaces. Reviews already
+running can finish, and their verdicts still have to match the current head.
 
 A blocker that survives two claimed fixes triggers an owner decision before another fix, with
 related sites grouped by root cause. Two failed reviews or blockers at a limit without an automatic

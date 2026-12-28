@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { hasErrorCode } from '#core/errors.mjs';
 
 import { resolveApproval } from './alerts.mjs';
+import { releaseAll } from './batch.mjs';
 import { saveLane } from './state.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
@@ -19,6 +20,22 @@ const namespace = 'merge.audit';
 export async function saveOutcome(ctx, old, lane, outcome) {
   const { kv } = ctx.services;
   const { entries } = outcome;
+  const [entry] = entries;
+  if (entry?.state === 'landed') {
+    // Other candidates were bound to the old target. This move was
+    // ours, so rebuilding them costs no external rebase retry.
+    for (const peer of lane.entries) {
+      if (
+        !peer.stackedOn &&
+        peer.base === entry.base &&
+        ['rebasing', 'checking', 'needs decision', 'approved'].includes(
+          peer.state
+        )
+      ) {
+        releaseAll(lane, peer);
+      }
+    }
+  }
   const batch = entries.length > 1 ? entries.map(e => e.id) : undefined;
   const records = entries.map(e => ({
     key: randomUUID(),

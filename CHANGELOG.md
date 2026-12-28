@@ -13,11 +13,39 @@ All notable changes to Vespiary are listed here.
   also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
   Nodes can update in either order.
 
+- Review checks can open exports from repositories with many refs. Exported symbolic refs
+  retain their targets, including the remote's default branch. Nodes can update in either order.
+
+- Dashboard icon buttons share a 44 px target on phone layouts, including beside other controls.
+  Compact controls embedded in fields and inline text keep their own sizing.
+- The dashboard port alert and `vespiary doctor` lead with SSH tunnel and HTTPS reverse proxy
+  guidance. Refreshing the service's port rule requires systemd support, which Ubuntu 24.04's
+  systemd lacks. Nodes can update in either order.
+- Forwarded-message tests identify requests by the event that posted them.
+
+- Close stuck review alerts after the saved work is pushed or a later manual review returns a
+  valid verdict for the same commit, respectively. Review history shows why an attempt failed.
+  Drain a node before planned maintenance to suppress new heartbeat alerts while it is offline.
+  Update the primary first for the alert checks and dashboard.
+
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
   violations of recorded decisions on the first pass, and leave missing tests for existing base
   defects in the report. Update the primary first so it recognizes the new finding classes.
+- Approved reruns and fixes share one live merge queue entry, including fixes of reruns
+  queued before the upgrade. Queued reviews of superseded
+  commits are cancelled. **Run again** can supply a fresh review after a loop stops.
+  Approving a new MCP removal applies it immediately. Repeated pending requests share one
+  confirmation. Update the primary first, then the satellites. Confirmations filed by older
+  nodes still need a second call with the reference.
+
+- With per-entry approval, independent changes can land while another request waits.
+  A landing withdraws other requests for the old base. With `waitForRequiredCI` enabled,
+  the queue reads all pages of GitHub results before asking and pushing. It retries
+  incomplete responses. Both the queue and CI monitoring treat duplicate GitHub results
+  as incomplete. The orchestrator ignores mentions of owner waits in status summaries.
+  Nodes can update in either order.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
@@ -34,6 +62,7 @@ All notable changes to Vespiary are listed here.
   how to configure a base branch with no required checks. Update the primary first.
 - Review loop rounds scroll inside the job card and show up to four findings per round,
   with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
+- The dashboard shows reasoning effort on a separate line in the model tooltip.
 
 ## 0.1.1 (2026-12-27)
 

@@ -15,6 +15,7 @@ import {
   PROGRESS_TEXT_MAX,
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
+import { workRoot } from './decisions.mjs';
 import { failureKind, toJob, visibleError } from './job-model.mjs';
 import { hasPull, recordPullState, recordPush } from './job-push.mjs';
 import {
@@ -414,7 +415,7 @@ const removeOne = async (deps, id, actor) => {
  * @returns {BoundOperations<{ get: typeof get, tree: typeof tree, setStack:
  * typeof setStack, mergeLabels: typeof mergeLabels, refusals: typeof
  * refusals, projectsOf: typeof projectsOf, branchHistory: typeof
- * branchHistory, continuedWork: typeof continuedWork, reviewContext: typeof
+ * branchHistory, continuedWork: typeof continuedWork, workRoot: typeof workRoot, reviewContext: typeof
  * reviewContext, latestReview: typeof latestReview, latestRound: typeof
  * latestRound, list: typeof list, notices: typeof notices, count: typeof count,
  * page: typeof page, counts: typeof counts, files: typeof files, readOutput:
@@ -437,6 +438,7 @@ export const createJobsService = (deps, { projects }) =>
       projectsOf,
       branchHistory,
       continuedWork,
+      workRoot,
       reviewContext,
       latestReview,
       latestRound,

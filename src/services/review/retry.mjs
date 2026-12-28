@@ -29,9 +29,11 @@ export async function failedReview(ctx, job, round) {
       reviewId: job.id,
       workId: round.workId,
       head: round.head,
+      finishedAt: round.finishedAt,
       verdict: 'review failed',
       reviewedSha: null,
-      reviewFailure: round.reviewFailure,
+      reviewFailure:
+        job.state === 'succeeded' ? round.reviewFailure : failureReason(job),
       blockers: [],
       minors: [],
     });
@@ -102,7 +104,7 @@ async function standingEscalation(ctx) {
  */
 function failureReason(job, round) {
   if (job.state !== 'succeeded') {
-    return job.error ?? job.id;
+    return job.error ?? `Reviewer job state is ${job.state}.`;
   }
   return round?.reviewFailure
     ? `Invalid review output. ${round.reviewFailure}`

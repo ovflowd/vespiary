@@ -737,6 +737,7 @@ export const RetriedReview = {
           head,
           reviewedSha: null,
           verdict: 'review failed',
+          reviewFailure: 'inspected.files covers 1 of 2 changed files.',
           blockers: [],
           minors: [],
         },
@@ -747,6 +748,9 @@ export const RetriedReview = {
   play: async ({ canvas }) => {
     await expect(
       canvas.getByRole('heading', { name: 'Round 1, failed attempt' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByText('inspected.files covers 1 of 2 changed files.')
     ).toBeVisible();
     await expect(
       canvas.getByRole('heading', { name: 'Round 1' })

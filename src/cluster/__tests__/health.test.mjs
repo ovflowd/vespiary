@@ -26,6 +26,45 @@ const contextFor = (t, state) =>
   );
 
 describe('node health', () => {
+  it('keeps quiet during a drained restart and alerts on a later outage', async () => {
+    await using t = await createTestServices();
+    const ctx = contextFor(t, { leader: true });
+    const { nodes } = t.services;
+    const node = {
+      id: 'n_sat',
+      name: 'sat',
+      role: /** @type {const} */ ('satellite'),
+      version: '1.0.0',
+    };
+    const monitor = createNodeMonitor(ctx);
+    await nodes.register(node);
+    await nodes.setDraining(node.id, true, { by: 'test' });
+    t.clock.advance(STALE_AFTER_MS + 1);
+    await monitor.check();
+    assert.deepEqual(t.eventsOf('alert'), []);
+    const view = await clusterView(ctx);
+    assert.equal(view.nodes.find(row => row.id === node.id)?.health, 'stale');
+
+    await nodes.register(node);
+    await monitor.check();
+    assert.deepEqual(t.eventsOf('alert'), []);
+    await nodes.setDraining(node.id, false, { by: 'test' });
+    t.clock.advance(STALE_AFTER_MS + 1);
+    await monitor.check();
+    await nodes.setDraining(node.id, true, { by: 'test' });
+    await monitor.check();
+    assert.deepEqual(
+      t.eventsOf('alert').map(({ data }) => data.kind),
+      ['node.stale']
+    );
+    await nodes.heartbeat(node.id);
+    await monitor.check();
+    assert.deepEqual(
+      t.eventsOf('alert').map(({ data }) => data.kind),
+      ['node.stale', 'node.recovered']
+    );
+  });
+
   it('classifies nodes by their last heartbeat', () => {
     const node = /** @type {any} */ ({
       lastSeenAt: 1_000,

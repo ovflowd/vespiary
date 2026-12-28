@@ -95,6 +95,14 @@ button.icon,
 :is(button, .button).icon.small {
   --icon-height: var(--control-sm);
 }
+@media (max-width: 900px), (pointer: coarse) {
+  :is(button, .button).icon:not(
+      .copy-compact,
+      :is(.search-input, .tag-input, .chip, .md-bar, .menu) *
+    ) {
+    --icon-height: var(--control-touch);
+  }
+}
 button.icon.copy-compact {
   border: 0;
   background: transparent;

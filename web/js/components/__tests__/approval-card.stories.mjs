@@ -694,7 +694,7 @@ export const LongReview = {
     const row = canvas.getByRole('article');
     // Its title and its five decisions take more lines on a phone.
     await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
-      rowHeight(row) + (row.clientWidth > 800 ? 0 : 85)
+      rowHeight(row) + (row.clientWidth > 800 ? 0 : 100)
     );
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
     await expect(
