@@ -29,7 +29,7 @@ import { claimFirst } from './claim.mjs';
  *
  * @param {QueueDeps} deps - The store and master key
  * @param {LeaseRequest} request - The lease request
- * @returns {Promise<Row | undefined>} The job's row, if it is still leased
+ * @returns {Promise<{ row: Row, replayUntil: number } | undefined>} The held job and original expiry
  */
 const replayedLease = async (deps, { nodeId, requestId }) => {
   if (!requestId) {
@@ -42,10 +42,12 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
     return undefined;
   }
 
-  return deps.store.get(
+  const row = await deps.store.get(
     `SELECT * FROM jobs WHERE id = ? AND lease_node = ? AND state = 'leased'${forUpdate(deps.store)}`,
     [last.jobId, nodeId]
   );
+  // Requests stored before the upgrade have no deadline. Let them expire.
+  return row ? { row, replayUntil: last.replayUntil ?? 0 } : undefined;
 };
 
 /**
@@ -199,12 +201,14 @@ const leaseInTx = async (deps, request) => {
   const replayed = await replayedLease(deps, request);
 
   if (replayed) {
-    const stopped = await reviewStopped(deps, replayed.kind, replayed.id, true);
-    if (stopped) {
+    const { row, replayUntil } = replayed;
+    const stopped = await reviewStopped(deps, row.kind, row.id, true);
+    // Only the original lease period admits retries. Each accepted reply
+    // needs a full period for fencing, even when it arrives near expiry.
+    if (stopped || clock.now() >= replayUntil) {
       return null;
     }
-    // A delayed reply must not grant a full period on a nearly expired lease.
-    const job = toLeasedJob(replayed);
+    const job = toLeasedJob(row);
     const renewal = await heartbeat(deps, job.id, job.leaseToken);
     return { ...job, ...renewal };
   }
@@ -251,7 +255,11 @@ const leaseInTx = async (deps, request) => {
     await setValue(deps, {
       namespace: LEASE_REQUESTS,
       key: request.nodeId,
-      value: { requestId: request.requestId, jobId: row.id },
+      value: {
+        requestId: request.requestId,
+        jobId: row.id,
+        replayUntil: Number(leased.lease_expires_at),
+      },
     });
   }
 
@@ -261,7 +269,7 @@ const leaseInTx = async (deps, request) => {
 /**
  * Atomically leases the first eligible queued job for a node. With a
  * `requestId`, a request repeated because its response was lost gets the
- * job the first one leased, as long as the node still holds it.
+ * job the first one leased, while the node holds it within the original period.
  *
  * @param {QueueDeps} deps - The service's dependencies
  * @param {LeaseRequest} request - The node, its capacity, labels and

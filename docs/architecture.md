@@ -132,6 +132,9 @@ up its free retries.
 
 The token stops a node that lost its lease from writing, and the executor stops it from running the
 job. The primary waits one full lease period after startup before reclaiming overdue jobs.
+A satellite that misses a lease reply can repeat its request during the original five minutes.
+Each successful replay grants a full five minutes, but the deadline for retries stays fixed.
+After that deadline only a node that received the lease can renew it with a heartbeat.
 Each lease and renewal carries its duration. The executor counts from when it sent the request
 and starts stopping the agent 13 seconds before the five minutes run out. With an older primary
 that sends no duration, it assumes 60 seconds. Older nodes still stop after 47 seconds.
