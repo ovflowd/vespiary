@@ -19,6 +19,7 @@ export interface InstructionFile {
 }
 
 export interface Workspace {
+  recovered?: boolean;
   repositoryIdentity?: string | null;
   /** Where the agent runs. */
   cwd: string;
@@ -179,6 +180,11 @@ export interface WorkspaceManagerDeps {
 }
 
 export interface WorkspaceManager {
+  saveUnfinished(
+    workspace: Workspace,
+    job: Job,
+    project: Project
+  ): Promise<void>;
   refreshBase?(
     workspace: Workspace,
     job: Job,

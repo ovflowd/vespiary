@@ -184,6 +184,18 @@ For each job, the executor:
    is unreachable, it retries the result for up to about a minute and a half while it holds the
    lease.
 
+When a writing job times out, is cancelled or loses its connection, its node tries to save
+the uncommitted changes as a private Git tree snapshot in the job folder. The snapshot excludes
+ignored files. It has no branch, commit or check result and leaves with the job folder.
+Cancelling stops the job until someone explicitly runs it again.
+
+A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
+online. Existing node pins and the rule after two connection losses take precedence.
+On that node the executor reuses the worktree or restores the snapshot to a clean checkout.
+If the node is gone, the snapshot is missing or it no longer applies, the prompt says the job
+starts clean. Snapshots stay local. The prompt marks recovered work as unchecked and gives
+the reason the attempt stopped. Checks and review still cover the whole change.
+
 A job waiting for a Git credential before starting goes back to the queue for 30 seconds
 without spending an attempt. After the agent finishes, a job with no changes completes
 immediately. If a push needs a credential, the executor commits the work locally, keeps a

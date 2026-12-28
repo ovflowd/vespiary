@@ -77,6 +77,20 @@ for (const driver of DRIVERS) {
         labels,
       });
 
+    it('gives a live previous node a bounded head start after loss', async () => {
+      await enqueue({ mode: 'rw' });
+      await lose('n1');
+      t.clock.advance(BACKOFF_MS);
+      await register('n1');
+      const early = await t.services.queue.lease({ nodeId: 'n2' });
+      assert.equal(early, null);
+      t.clock.advance(60_000);
+      await register('n1');
+      const moved = await start('n2');
+      assert.equal(moved.metadata.unfinished.node, 'n1');
+      assert.match(moved.metadata.unfinished.reason, /connection/i);
+    });
+
     it('allows a full lease period after startup for overdue jobs to reconnect', async () => {
       const { queue } = t.services;
       await enqueue();

@@ -68,6 +68,16 @@ export const providerLimits = async (
   return limits;
 };
 
+/** A new job can be queued before the cancelled wrapper has finished saving.
+ * @param {ExecJob} job - Leased attempt
+ * @returns {string} Job whose cleanup must finish first */
+function snapshotSource(job) {
+  const prior = job.metadata.unfinished;
+  return prior && !prior.fresh && prior.node === job.leaseNode
+    ? prior.id
+    : job.id;
+}
+
 /**
  * Starts a leased job, or defers it while its previous attempt on this node is
  * still stopping.
@@ -76,7 +86,10 @@ export const providerLimits = async (
  * @param {ExecJob} job - The leased job
  */
 const startLeased = (runtime, job) => {
-  if (!runtime.tracked.has(job.id)) {
+  if (
+    !runtime.tracked.has(job.id) &&
+    !runtime.tracked.has(snapshotSource(job))
+  ) {
     void track(runtime, launch(runtime, job));
 
     return;
@@ -267,10 +280,11 @@ export const release = (runtime, item) => {
     return;
   }
 
-  const next = deferred.get(item.id);
-  if (next && !tracked.has(item.id)) {
-    deferred.delete(item.id);
-    void track(runtime, launch(runtime, next));
+  for (const next of deferred.values()) {
+    if (!tracked.has(next.id) && !tracked.has(snapshotSource(next))) {
+      deferred.delete(next.id);
+      void track(runtime, launch(runtime, next));
+    }
   }
 
   void hold(runtime, fill(runtime));

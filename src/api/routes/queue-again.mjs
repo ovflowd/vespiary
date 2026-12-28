@@ -86,6 +86,7 @@ export function checkAccount(request, body) {
 }
 export const againBody = z.strictObject({
   ...accountFields,
+  startFresh: z.boolean().optional(),
   sameCommit: z.boolean().optional(),
 });
 

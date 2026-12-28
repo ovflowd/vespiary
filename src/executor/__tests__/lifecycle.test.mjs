@@ -854,7 +854,7 @@ describe('executor lifecycle', () => {
     );
   });
 
-  it("cancels a running job: the agent's process group is killed and nothing is recorded", async t => {
+  it('stops the cancelled agent and recovers its edits on an immediate rerun', async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
@@ -880,7 +880,12 @@ describe('executor lifecycle', () => {
     const pidText = await readFile(pidfile, 'utf8');
     const agentPid = Number(pidText.trim());
     assert.ok(isAlive(agentPid));
+    await writeFile(
+      join(h.paths.worktree('demo', job.id), 'unfinished.txt'),
+      'work in progress'
+    );
     await h.services.queue.cancel(job.id, { by: 'test' });
+    const copy = await h.services.queue.rerun(job.id, { by: 'test' });
     await waitUntil(async () => !isAlive(agentPid), { what: 'agent to exit' });
     await waitForStateRemoval(stateFile(h.paths, job.id), {
       what: 'executor cleanup',
@@ -890,5 +895,20 @@ describe('executor lifecycle', () => {
     const statusText = await readFile(h.paths.job(job.id).status, 'utf8');
     const status = JSON.parse(statusText);
     assert.equal(status.reason, 'cancelled');
+    assert.equal(final.metadata.commit, undefined);
+    assert.equal(final.metadata.gatePassed, undefined);
+    assert.equal(final.metadata.pushed, undefined);
+    await waitForState(h.services, copy.id, ['running']);
+    const contents = await readFile(
+      join(h.paths.worktree('demo', copy.id), 'unfinished.txt'),
+      'utf8'
+    );
+    assert.equal(contents, 'work in progress');
+    const prompt = await readFile(h.paths.job(copy.id).prompt, 'utf8');
+    assert.match(prompt, /cancelled.*unchecked/);
+    await h.services.queue.cancel(copy.id, { by: 'test' });
+    await waitForStateRemoval(stateFile(h.paths, copy.id), {
+      what: 'copy cleanup',
+    });
   });
 });

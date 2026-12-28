@@ -28,6 +28,7 @@ import {
 } from './repo-guard.mjs';
 import { readsHistory, shareHistory } from './review-history.mjs';
 import { TRACKING } from './tracking-refs.mjs';
+import { recover, saveUnfinished } from './unfinished.mjs';
 import { createWorkspaceContext } from './workspace-context.mjs';
 import {
   addWorktree,
@@ -271,17 +272,19 @@ export const createWorkspaceManager = deps => {
       return locks.run(project.id, async () => {
         await before?.();
 
-        if (project.sourceKind === 'git') {
-          const workspace = await gitWorkspace(context, job, project, auth);
-          return integrateBase(context, workspace, job, { auth });
-        }
-
-        if (isFileProject(project)) {
-          return snapshotWorkspace(context, job, project);
-        }
-        const workspace = await folderWorkspace(context, job, project);
-        return integrateBase(context, workspace, job);
+        return prepareWorkspace(context, job, project, auth);
       });
+    },
+
+    /** Keep stopped edits separate from the final commit.
+     * @param {Workspace} workspace - Stopped checkout
+     * @param {Job} job - Attempt
+     * @param {Project} project - Source
+     * @returns {Promise<void>} */
+    saveUnfinished(workspace, job, project) {
+      return locks.run(project.id, () =>
+        saveUnfinished(context, workspace, job, project)
+      );
     },
 
     /**
@@ -384,3 +387,21 @@ export const createWorkspaceManager = deps => {
     },
   };
 };
+
+/** Recover before integrating a newer base so retained edits are included.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Job} job - Current job
+ * @param {Project} project - Source
+ * @param {Record<string,string>} auth - Transport credentials
+ * @returns {Promise<Workspace>} Checkout for the agent */
+async function prepareWorkspace(context, job, project, auth) {
+  if (isFileProject(project)) {
+    const workspace = await snapshotWorkspace(context, job, project);
+    await recover(context, workspace, job, project);
+    return workspace;
+  }
+  const prepare = project.sourceKind === 'git' ? gitWorkspace : folderWorkspace;
+  const workspace = await prepare(context, job, project, auth);
+  await recover(context, workspace, job, project);
+  return integrateBase(context, workspace, job, { auth });
+}

@@ -73,6 +73,21 @@ queueSuite(
         }
       }
 
+      for (const fresh of [true, false]) {
+        it(`offers cancelled work only on explicit repeat, fresh=${fresh}`, async () => {
+          const { queue } = t.services;
+          const { id } = await enqueue('ended', { mode: 'rw' });
+          const lease = await queue.lease({ nodeId: 'n1' });
+          await queue.markRunning(id, String(lease?.leaseToken), {});
+          await queue.cancel(id, by);
+          const idle = await queue.lease({ nodeId: 'n1' });
+          assert.equal(idle, null);
+          const copy = await queue.rerun(id, by, { startFresh: fresh });
+          assert.equal(copy.metadata.unfinished.id, id);
+          assert.equal(Boolean(copy.metadata.unfinished.fresh), fresh);
+          assert.match(copy.metadata.unfinished.reason, /cancel/i);
+        });
+      }
       it('moves a successful branch base to the default or pins its recorded commit', async () => {
         const { queue } = t.services;
         const { id } = await enqueue('done', { baseRef: 'topic' });

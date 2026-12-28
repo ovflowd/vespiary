@@ -58,9 +58,18 @@ const review = overrides =>
 
 describe('promptText', () => {
   it('runs one gate for Vespiary landing and review jobs', () => {
-    for (const candidate of [job({}), review({})]) {
+    for (const candidate of [
+      job({}),
+      job({
+        kind: 'agent',
+        createdBy: 'merge-queue',
+        metadata: { mergeHead: 'a'.repeat(40) },
+      }),
+      review({}),
+    ]) {
       const text = promptText(paths, {
         job: candidate,
+        checks: candidate.kind ? [['npm', 'test']] : [],
         project: { ...project, name: 'vespiary' },
         workspace: workspace({ baseCommit: 'abc123' }),
         push: false,
@@ -364,4 +373,63 @@ Fix the bug.
       assert.doesNotMatch(text, FIRST_LINE_RULE);
     });
   });
+});
+
+it('leaves configured commands to Vespiary only for checked work', () => {
+  const input = {
+    job: job({ kind: 'agent', metadata: {} }),
+    project,
+    workspace: workspace({}),
+    push: false,
+  };
+  const checks = [
+    ['npm', 'test'],
+    ['node', 'tools/check.mjs'],
+  ];
+  const text = promptText(paths, { ...input, checks });
+  assert.match(text, /Vespiary runs `npm test` and `node tools\/check.mjs`/);
+  assert.match(text, /Do not run the full set.*tests.*touched/);
+  assert.doesNotMatch(promptText(paths, input), /Do not run the full set/);
+  const own = promptText(paths, {
+    ...input,
+    checks,
+    project: { ...project, name: 'vespiary' },
+  });
+  assert.match(
+    own,
+    /npm run gate -- --changed --only lint:md,docs:api,test:storybook/
+  );
+  assert.doesNotMatch(own, /--changed once/);
+});
+
+it('explains unchecked edits or a clean fallback before the task', () => {
+  for (const recovered of [true, false]) {
+    const text = promptText(paths, {
+      job: job({
+        kind: 'agent',
+        metadata: { unfinished: { reason: 'connection lost' } },
+      }),
+      workspace: workspace({ recovered }),
+      project,
+      push: false,
+    });
+    assert.match(text, /connection lost/);
+    assert.match(
+      text,
+      recovered ? /unchecked.*whole change/ : /starting clean/
+    );
+  }
+});
+
+it('names advisory push commands without making them required', () => {
+  const text = promptText(paths, {
+    job: job({ kind: 'agent' }),
+    project,
+    workspace: workspace({}),
+    push: true,
+    checks: [['npm', 'test']],
+    advisory: [['lint']],
+  });
+  assert.match(text, /runs `npm test` here and commits only if it passes/);
+  assert.match(text, /also runs `lint`.*warning/);
 });

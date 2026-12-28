@@ -11,6 +11,7 @@ import { fromJson } from '#store/columns.mjs';
  */
 export const initialMetadata = input => {
   const metadata = { ...input };
+  delete metadata.unfinished;
   delete metadata.accountFailover;
   delete metadata.usedAccountId;
   delete metadata.usedAccountLabel;
@@ -170,4 +171,44 @@ export function resetProviderWait(row, metadata, provider) {
     delete metadata.usageLimitRequeues;
   }
   return available;
+}
+
+/** Only an actual attempt can supply the source of a local snapshot.
+ * @param {Row} row - Previous attempt
+ * @param {number} available - When the next attempt can start
+ * @param {boolean} [fresh] - Discard previous edits on request
+ * @param {string} [reason] - Automatic retry cause
+ * @returns {Row} A short-lived preference, never a hard pin */
+export function unfinishedWork(row, available, fresh = false, reason) {
+  if (
+    row.mode !== 'rw' ||
+    row.kind !== 'agent' ||
+    row.created_by === 'merge-queue' ||
+    row.state === 'succeeded'
+  ) {
+    return {};
+  }
+  if (!row.lease_node) {
+    const { unfinished } = schedulingMetadata(row);
+    return unfinished
+      ? { unfinished: { ...unfinished, fresh: fresh || unfinished.fresh } }
+      : {};
+  }
+  let stopped = 'attempt failed';
+  if (row.state === 'cancelled') {
+    stopped = 'cancelled';
+  } else if (/timed out|time limit/i.test(row.error)) {
+    stopped = 'time limit';
+  } else if (row.failure_kind === 'connection') {
+    stopped = 'connection lost';
+  }
+  return {
+    unfinished: {
+      id: row.id,
+      node: row.lease_node,
+      until: available + 30_000,
+      reason: reason ?? stopped,
+      fresh,
+    },
+  };
 }

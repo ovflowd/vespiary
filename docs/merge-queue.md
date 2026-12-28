@@ -31,7 +31,9 @@ page offers it for a project with a `package.json` when the leader has a clone o
 
 ### Run fewer checks in jobs
 
-A job that changes files runs `checks` too, before it finishes. If all of them take long, give jobs
+A job that changes files runs `checks` too, before it finishes. Its prompt lists the commands
+Vespiary runs and asks the agent to run just the tests for its changes and any other required
+checks that the daemon leaves to it. If all of them take long, give jobs
 a shorter list of their own in `jobChecks`, and leave the full set to the queue. For a project with
 a script that picks the tests a change needs, such as Vespiary itself:
 

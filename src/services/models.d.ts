@@ -421,6 +421,7 @@ export interface Actor {
 
 /** Whether a caller may queue again a job held for a remote runner's approval: its approval, or an admin. */
 export interface ReleaseOptions {
+  startFresh?: boolean;
   accountId?: string | null;
   accountFailover?: boolean;
   release?: boolean;

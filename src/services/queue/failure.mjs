@@ -14,7 +14,7 @@ import {
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { rejectModel, targetKey } from './fallbacks.mjs';
-import { schedulingMetadata } from './metadata.mjs';
+import { schedulingMetadata, unfinishedWork } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { jobSubject } from './rows.mjs';
 
@@ -190,6 +190,7 @@ function retryMetadata(
   const metadata = schedulingMetadata(row);
   delete metadata.usageLimitUntil;
   if (baseRetry) {
+    delete metadata.unfinished;
     metadata.baseRequeues = (metadata.baseRequeues ?? 0) + 1;
     // Later jobs of this work must not take the node for a wish of a person.
     metadata.keptOnNode ??= row.node_affinity === null;
@@ -212,6 +213,18 @@ function retryMetadata(
     metadata.usageLimitRequeues = (metadata.usageLimitRequeues ?? 0) + 1;
   }
 
+  if (!baseRetry && (row.state === 'running' || connectionLosses)) {
+    const cause = usageLimited ? 'usage limit' : 'attempt failed';
+    Object.assign(
+      metadata,
+      unfinishedWork(
+        row,
+        availableAt,
+        false,
+        connectionLosses ? 'connection lost' : cause
+      )
+    );
+  }
   return metadata;
 }
 

@@ -6,6 +6,8 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Jobs can recover unfinished edits on the same node or start fresh, and agents leave automatic checks to Vespiary. Update workers before the primary.
+
 - Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
   keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
 - Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.

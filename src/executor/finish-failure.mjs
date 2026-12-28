@@ -13,7 +13,7 @@ import { namesRefusal, refusedSignIn } from '#providers/sign-in-refusal.mjs';
 import { triedLogins } from './account-lending.mjs';
 import { LOGIN_RENEWED, RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
 import { exitKind } from './failure-kind.mjs';
-import { describeFailure, failureLog } from './failure.mjs';
+import { describeFailure, failureLog, timedOut } from './failure.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
 import { bestEffort } from './runtime.mjs';
 import { alert } from './save-branch.mjs';
@@ -333,6 +333,29 @@ async function warnUnreadable(runtime, item, unreadable) {
       item.id,
       `Job ${item.id}: Vespiary cannot read its ${unreadable} on ${runtime.ctx.config.cluster.nodeName}. A program there, such as another job, may have changed it. The job counts as failed, without what that log says.`,
       'security'
+    );
+  }
+}
+
+/** Keep interrupted edits without changing how the queue settles the attempt.
+ * @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Stopped job
+ * @param {JobStatus|null} status - Wrapper result */
+export async function keepStopped(runtime, item, status) {
+  const { workspace, job } = item.state;
+  const { project } = job;
+  if (
+    workspace &&
+    project &&
+    (item.stopping === 'lost' ||
+      item.stopping === 'cancelled' ||
+      timedOut(item, status) ||
+      item.endedByRestart)
+  ) {
+    await bestEffort(
+      runtime,
+      { what: 'save unfinished work', jobId: item.id },
+      () => runtime.workspaces.saveUnfinished(workspace, job, project)
     );
   }
 }
