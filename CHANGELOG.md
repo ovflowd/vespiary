@@ -14,6 +14,12 @@ All notable changes to Vespiary are listed here.
   automatic grant. Owners can select GitHub checks, include waiting reviews and approve pending
   landings together. Existing settings keep their behavior. Upgrade satellites and then
   the primary before saving `automatic` or `requiredChecks`. Older nodes reject these settings.
+- Approved reruns and fixes share one live merge queue entry, including fixes of reruns
+  queued before the upgrade. Queued reviews of superseded
+  commits are cancelled. **Run again** can supply a fresh review after a loop stops.
+  Approving a new MCP removal applies it immediately. Repeated pending requests share one
+  confirmation. Update the primary first, then the satellites. Confirmations filed by older
+  nodes still need a second call with the reference.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.

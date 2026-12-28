@@ -109,7 +109,10 @@ the lane to manual. You can also request reviews manually.
 
 Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
 the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
-add, reorder or remove work in their project. Removal requires confirmation.
+add, reorder or remove work in their project. Explicit removal requires confirmation.
+When a person approves an MCP removal, Vespiary removes that exact entry as part of the decision.
+The request cannot remove a newer review, even if the commit is unchanged. If the entry changed,
+dismiss the stale request and check the queue again.
 Use `merge_queue_list` to see queues. Owners can use `merge_queue_manage` for pause, resume, retry
 and revocation from a client on the server, such as `vespiary mcp`. Like the API, it refuses a
 token.
@@ -162,8 +165,10 @@ History lists the newest departures first. It says whether work landed, was alre
 the target, was replaced or was removed, and an earlier failure moves to the status details.
 Who removed an entry comes from the audit log, so older rows can lack it.
 
-A newer approval in the same parent chain supersedes the previous job and redirects
-dependencies to its replacement. The old row links to the replacement.
+A newer approved fix or rerun in the same review series replaces the earlier job in that queue,
+even when the new job has its own branch. Dependencies follow the replacement. The old row links
+to it in **History**. This happens without a removal request. The replacement still needs its own
+checks and landing authorization. Matching titles or a job's claim to be a rerun are insufficient.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
 Commits between two reviews never join the range. The queue checks those approvals again

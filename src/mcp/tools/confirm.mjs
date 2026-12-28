@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 
+import { principalOf } from '#access/principal.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict } from '#core/errors.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
@@ -10,11 +11,14 @@ import { approvalWait, confirmationRef } from './input-schemas.mjs';
 import { result } from './result.mjs';
 
 /** @import { ElicitRequestFormParams } from '@modelcontextprotocol/sdk/types.js' */
+/** @import { Removal } from '#git/queue/removal.mjs' */
+/** @import { Approval } from '#services/types.d.ts' */
 /** @import { Auth } from '#api/types.d.ts' */
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 /**
  * @typedef {object} Confirmable
+ * @property {Removal} [removal] - Entry removed by the decision itself
  * @property {boolean} [ownerOnly] - Require an owner decision
  * @property {string} tool - The tool, to call again with `approval_ref`
  * @property {string | null} target - What it acts on, for the audit log
@@ -197,7 +201,11 @@ export const confirmThen = async (call, action) => {
 
   const match = {
     tool: action.tool,
-    call: callDigest(action.tool, action.args),
+    // Older daemons must not spend an automatic removal a second time.
+    call: callDigest(
+      action.removal ? 'merge.remove' : action.tool,
+      action.args
+    ),
   };
   const approval = await approvalFor(call, {
     kind: action.ownerOnly ? ISSUE_WRITE_KIND : MCP_CONFIRM_KIND,
@@ -205,13 +213,48 @@ export const confirmThen = async (call, action) => {
     detail: {
       ...match,
       target: action.target,
+      ...(action.removal && { removal: action.removal }),
       ...(action.snapshot && { ...action.snapshot, filter: action.args }),
     },
     match,
+    decisionKey: action.removal
+      ? callDigest('merge.remove', {
+          principal: principalOf(call.auth),
+          scope: call.auth.scope,
+          ...match,
+          removal: action.removal,
+        })
+      : undefined,
     ref: action.ref,
     waitSec: action.waitSec,
   });
 
+  return completeConfirmation(call, action, approval);
+};
+
+/** An automatic removal is already applied in the deciding transaction.
+ * @param {ToolCall} call - Authenticated client
+ * @param {Confirmable} action - Requested operation
+ * @param {Approval} approval - Its current confirmation
+ * @returns {Promise<ToolResult>} Receipt or action result */
+async function completeConfirmation(call, action, approval) {
+  if (approval.detail.removal && action.tool === 'merge_queue_add') {
+    const { state: status, ref, expiresAt } = approval;
+    if (status === 'pending') {
+      return result(
+        `Approval ${ref} is pending. Approval removes this entry automatically. No second call is needed.`,
+        { status, ref, expiresAt }
+      );
+    }
+    if (status === 'approved' && !approval.detail.removalApplied) {
+      throw conflict(
+        'An older node recorded this approval without removing the entry. Request removal again.'
+      );
+    }
+    if (status === 'approved') {
+      return result('Merge queue updated', { status, ref });
+    }
+  }
   return onceApproved(call, approval, {
     tool: action.tool,
     /**
@@ -223,7 +266,7 @@ export const confirmThen = async (call, action) => {
         action.snapshot ? approvedJobs(approval.detail.expected) : undefined
       ),
   });
-};
+}
 
 /**
  * Runs an action at once for Vespiary's agents, and after confirmation for

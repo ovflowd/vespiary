@@ -1,5 +1,5 @@
 import { group } from './summary.mjs';
-/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {LaneContext} from './types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 
 /** These close an earlier alert without a notification of their own. The digest
@@ -34,7 +34,7 @@ function causeOf(e) {
   return 'integration';
 }
 
-/** @param {ModuleContext} ctx - Daemon
+/** @param {LaneContext} ctx - Daemon
  * @param {Entry} e - Associated work
  * @param {string} node - Login owner
  * @param {boolean} recover - Entry left the incident */
@@ -74,7 +74,7 @@ async function account(ctx, e, node, recover) {
   });
 }
 
-/** @param {ModuleContext} ctx - Daemon
+/** @param {LaneContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Failed work */
 async function warn(ctx, lane, e) {
@@ -111,7 +111,7 @@ async function warn(ctx, lane, e) {
 }
 
 /** The audit log outlives the entry, which leaves the queue later.
- * @param {ModuleContext} ctx - Daemon
+ * @param {LaneContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Work the queue itself retired */
 export async function recordRetirement(ctx, lane, e) {
@@ -141,7 +141,7 @@ const needsAlert = e =>
   (e.state === 'failed' || (e.state === 'unknown: verify' && !e.leader));
 
 /** A batch that pauses the queue leaves no failed entry to report.
- * @param {ModuleContext} ctx - Daemon
+ * @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Stored queue
  * @param {Lane} lane - New queue */
 async function stoppage(ctx, old, { project, name, base, pauseReason }) {
@@ -187,7 +187,7 @@ function settled(before, e) {
 }
 
 /** Keep incident state in the same transaction as the queue transition.
- * @param {ModuleContext} ctx - Daemon
+ * @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Stored work
  * @param {Lane} lane - New queue */
 export async function incidents(ctx, old, lane) {
@@ -232,7 +232,7 @@ export async function incidents(ctx, old, lane) {
 }
 
 /** The queue lands the work from here and asks for itself when it needs someone.
- * @param {ModuleContext} ctx - Daemon
+ * @param {LaneContext} ctx - Daemon
  * @param {Entry} e - Reviewed work the queue took */
 export async function joined({ services }, { id, head }) {
   await services.eventsLog.endAlerts(
@@ -241,7 +241,7 @@ export async function joined({ services }, { id, head }) {
   );
 }
 
-/** @param {ModuleContext} ctx - Daemon
+/** @param {LaneContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Confirmed work, whose approval alert names the original if it is a repair */
 export async function resolveApproval(ctx, lane, e) {
