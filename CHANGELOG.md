@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Close stuck review alerts after the saved work is pushed or a later manual review returns a
+  valid verdict for the same commit, respectively. Review history shows why an attempt failed.
+  Drain a node before planned maintenance to suppress new heartbeat alerts while it is offline.
+  Update the primary first for the alert checks and dashboard.
+
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
