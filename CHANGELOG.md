@@ -18,6 +18,12 @@ All notable changes to Vespiary are listed here.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
   violations of recorded decisions on the first pass, and leave missing tests for existing base
   defects in the report. Update the primary first so it recognizes the new finding classes.
+- Approved reruns and fixes share one live merge queue entry, including fixes of reruns
+  queued before the upgrade. Queued reviews of superseded
+  commits are cancelled. **Run again** can supply a fresh review after a loop stops.
+  Approving a new MCP removal applies it immediately. Repeated pending requests share one
+  confirmation. Update the primary first, then the satellites. Confirmations filed by older
+  nodes still need a second call with the reference.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.

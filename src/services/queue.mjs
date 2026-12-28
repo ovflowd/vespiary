@@ -20,6 +20,7 @@ import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { leasedBy } from './queue/rows.mjs';
 import { waits } from './queue/waits.mjs';
+import { cancelReviews } from './review/cancel-reviews.mjs';
 
 /** @import { QueueDeps, Services } from './types.d.ts' */
 
@@ -58,7 +59,7 @@ const defaultBackoffMs = attempt =>
  * complete: typeof complete, fail: typeof fail, reclaimExpired: typeof
  * reclaimExpired, memoryHistoryStatus: typeof memoryHistoryStatus,
  * resetMemoryHistory: typeof resetMemoryHistory, leasedBy: typeof leasedBy,
- * cancel: typeof cancel, park: typeof park, resume: typeof resume, retry:
+ * cancelReviews: typeof cancelReviews, cancel: typeof cancel, park: typeof park, resume: typeof resume, retry:
  * typeof retry, rerun: typeof rerun, rerunInput: typeof rerunInput, move:
  * typeof move, setPriority: typeof setPriority, clear: typeof clear }>} The
  * bound queue operations
@@ -68,6 +69,7 @@ export const createQueueService = (deps, services, options = {}) =>
     {
       ...deps,
       ...services,
+      cancelJob: cancel.bind(null, deps),
       leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
       backoffMs: options.backoffMs ?? defaultBackoffMs,
     },
@@ -90,6 +92,7 @@ export const createQueueService = (deps, services, options = {}) =>
       resetMemoryHistory,
       leasedBy,
       cancel,
+      cancelReviews,
       park,
       resume,
       retry,

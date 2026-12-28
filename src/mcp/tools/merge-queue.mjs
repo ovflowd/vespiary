@@ -6,9 +6,10 @@ import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { controls, control } from '#git/queue/control.mjs';
 import { lanes } from '#git/queue/merge.mjs';
+import { applyRemoval, removalFor, snapshot } from '#git/queue/removal.mjs';
 
 import { audit } from './audit.mjs';
-import { confirmThen, confirmInput } from './confirm.mjs';
+import { confirmsDestructive, confirmThen, confirmInput } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
 import { result } from './result.mjs';
@@ -202,7 +203,7 @@ export const mergeTools = [
     name: 'merge_queue_add',
     title: 'Queue reviewed work',
     description:
-      'Add reviewed work to the merge queue or adjust its position or remove it. Job agents are limited to their project. Cannot approve.',
+      'Add reviewed work to the merge queue or adjust its position or remove it. Job agents are limited to their project. Approval removes the entry automatically. Cannot approve landing.',
     access: 'agent',
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: false },
@@ -233,14 +234,36 @@ export const mergeTools = [
       if (command.action !== 'remove') {
         return act();
       }
-      return confirmThen(call, {
+      // An agent cannot confirm its own removal with a client form.
+      const caller = confirmsDestructive(call.auth)
+        ? call
+        : { ...call, elicit: undefined };
+      let removal;
+      if (approval_ref) {
+        const prior = await call.services.approvals.get(approval_ref);
+        removal = snapshot.optional().parse(prior.detail.removal);
+      } else {
+        removal = await removalFor(call.ctx, command.id, command.base);
+      }
+      return confirmThen(caller, {
         tool: 'merge_queue_add',
+        removal,
         target: command.id,
-        summary: `Remove ${command.id} from the merge queue`,
+        summary: `Remove ${command.id} from the merge queue for ${removal?.base} at ${removal?.head}`,
         args: command,
         waitSec: wait_sec,
         ref: approval_ref,
-        act,
+        /** @returns {Promise<ToolResult>} Immediate form confirmation or legacy request */
+        act: async () => {
+          if (!removal) {
+            return act();
+          }
+          await applyRemoval(call.ctx, {
+            requestedBy: call.actor.by,
+            detail: { removal },
+          });
+          return result('Merge queue updated');
+        },
       });
     },
   }),
