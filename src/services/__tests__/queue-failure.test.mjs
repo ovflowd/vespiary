@@ -132,6 +132,35 @@ queueSuite(
       });
     }
 
+    it('keeps provider fallback metadata when counting a merge queue fix run', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok'] });
+      const job = await enqueue('merge queue fix', {
+        metadata: { mergeFix: 'j_failed' },
+      });
+      const first = await queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, job.id);
+      const reset = t.clock.now() + 60_000;
+      const waiting = await queue.fail(job.id, first.leaseToken, {
+        error: 'weekly limit',
+        usageLimited: { availableAt: reset },
+      });
+      assert.equal(waiting.metadata.usageLimitUntil, reset);
+
+      const fallback = await queue.lease({ nodeId: 'n1' });
+      assert.equal(fallback?.id, job.id);
+      assert.equal(fallback.provider, 'grok');
+      assert.equal(fallback.metadata.mergeRuns, 2);
+      assert.deepEqual(
+        [
+          fallback.metadata.fallback?.from,
+          fallback.metadata.fallback?.to,
+          fallback.metadata.usageLimitUntil,
+        ],
+        ['codex', 'grok', undefined]
+      );
+    });
+
     it('remembers every CLI cooldown until reset', async () => {
       const { queue, settings } = t.services;
       await settings.update('swarm', {
