@@ -7,6 +7,7 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
+import { childProcPid, namespaceIds, readProc } from '#test/proc.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
@@ -97,21 +98,30 @@ const startSshd = async dir => {
 };
 
 /**
- * The processes under a process this test started.
+ * The processes under a process. One that ends meanwhile has none any more.
  *
- * @param {number} pid - That process
- * @returns {Promise<number[]>} Their numbers
+ * @param {number | undefined} pid - That process, as `/proc` numbers it
+ * @returns {number[]} Their numbers there
  */
-const descendants = async pid => {
-  // One that ends meanwhile has none any more.
-  const text = await readFile(
-    `/proc/${pid}/task/${pid}/children`,
-    'utf8'
-  ).catch(() => '');
-  const children = text.split(' ').map(Number).filter(Boolean);
-  const below = await Promise.all(children.map(descendants));
+const descendants = pid =>
+  readProc(`${pid}/task/${pid}/children`)
+    .split(' ')
+    .filter(Boolean)
+    .flatMap(child => [Number(child), ...descendants(Number(child))]);
 
-  return [...children, ...below.flat()];
+/**
+ * The processes under a child of this one, as signals take them: `/proc` can
+ * be of an outer PID namespace.
+ *
+ * @param {number} pid - The child
+ * @returns {number[]} Their numbers in this namespace
+ */
+const sessionsOf = pid => {
+  const level = namespaceIds(readProc('self/status'), 'NSpid').length - 1;
+
+  return descendants(childProcPid(pid)).flatMap(
+    child => namespaceIds(readProc(`${child}/status`), 'NSpid')[level] ?? []
+  );
 };
 
 /**
@@ -156,7 +166,7 @@ export const startSshMachine = async () => {
     sshd = null;
     if (child?.pid) {
       const exited = once(child, 'exit');
-      const sessions = await descendants(child.pid);
+      const sessions = sessionsOf(child.pid);
       child.kill();
       await exited;
       for (const pid of sessions) {

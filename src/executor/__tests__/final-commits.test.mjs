@@ -2,31 +2,16 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 
 import { VespiaryError } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
-import { generateGpgKey, generateSshKey, keyTools } from '#git/keys.mjs';
-import { signForJob } from '#git/signing.mjs';
+import * as keyModule from '#git/keys.mjs';
 import { serveSigner } from '#security/signer.mjs';
 import { LEASE_TTL_MS } from '#services/constants.mjs';
 import { ISOLATED_GIT_ENV } from '#test/constants.mjs';
-import {
-  createExecutorHarness,
-  createSourceRepo,
-  git,
-  waitForState,
-} from '#test/executor.mjs';
 import { socketPath, socketRoot } from '#test/socket.mjs';
 import { waitUntil } from '#test/wait.mjs';
-
-import { finalizeWorkspace } from '../finalize.mjs';
-import { finish } from '../finish.mjs';
-import { UNSIGNED } from '../git-access/signing.mjs';
-import { newTrackedJob } from '../job-files.mjs';
-import { createRuntime } from '../runtime.mjs';
-import { loadState, stateFile } from '../state.mjs';
-import { createWorkspaceContext } from '../workspace-context.mjs';
 
 /** @import { ExecutorRuntime, FinalizeInput, SealPlan } from '../types.d.ts' */
 /** @import { TestContext } from 'node:test' */
@@ -34,6 +19,28 @@ import { createWorkspaceContext } from '../workspace-context.mjs';
 /** @import { FinalizeResult, WorkspaceContext } from '../workspace-types.d.ts' */
 /** @import { Job } from '../../services/models.d.ts' */
 /** @import { ExecutorHarness } from '../../__tests__/fixtures/types.d.ts' */
+
+// The executor and the restarted daemon each create their own GPG home.
+// Give all three callers the same short parent while keeping real signing.
+const tools = keyModule.keyTools({ tmpDir: socketRoot });
+mock.module('#git/keys.mjs', {
+  namedExports: {
+    ...keyModule,
+    keyTools: (/** @type {Parameters<typeof keyModule.keyTools>[0]} */ deps) =>
+      keyModule.keyTools({ ...deps, tmpDir: socketRoot }),
+  },
+});
+const { signForJob } = await import('#git/signing.mjs');
+const { createRuntime } = await import('../runtime.mjs');
+const { createExecutorHarness, createSourceRepo, git, waitForState } =
+  await import('#test/executor.mjs');
+
+const { finalizeWorkspace } = await import('../finalize.mjs');
+const { finish } = await import('../finish.mjs');
+const { UNSIGNED } = await import('../git-access/signing.mjs');
+const { newTrackedJob } = await import('../job-files.mjs');
+const { loadState, stateFile } = await import('../state.mjs');
+const { createWorkspaceContext } = await import('../workspace-context.mjs');
 
 const PROFILE = 'Release Bot <bot@example.com>';
 
@@ -86,7 +93,6 @@ const project = async (
     await h.cleanup();
   });
   const { home } = h.paths;
-  const tools = keyTools({ tmpDir: socketRoot });
   /** @type {string[]} */
   let config = [];
   /** @type {Record<string,string>} */
@@ -95,7 +101,7 @@ const project = async (
   let secret;
   if (kind === 'gpg') {
     const uid = { name: 'Release Bot', email: 'bot@example.com' };
-    const key = await generateGpgKey(tools, uid);
+    const key = await keyModule.generateGpgKey(tools, uid);
     const gnupg = socketPath(home, 'gpg');
     await mkdir(gnupg, { mode: 0o700, recursive: true });
     env.GNUPGHOME = gnupg;
@@ -107,7 +113,7 @@ const project = async (
     secret = { secret: key.privateKey, publicKey: key.publicKey };
     secret.keyId = key.keyId;
   } else {
-    const key = await generateSshKey(tools, 'bot@example.com');
+    const key = await keyModule.generateSshKey(tools, 'bot@example.com');
     const allowed = join(home, 'allowed');
     await writeFile(allowed, `bot@example.com ${key.publicKey}\n`);
     config = ['-c', `gpg.ssh.allowedSignersFile=${allowed}`];

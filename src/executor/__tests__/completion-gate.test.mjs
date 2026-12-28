@@ -309,7 +309,7 @@ for (const { name, quiet, check = 'true', hook, ran, ...end } of pushes) {
       `✖ adds numbers (1ms)\n✖ signs in with password=leaked-phrase (1ms)\n${'detail\n'.repeat(3000)}pushing with ghp_leaked0123456789abcdef\n`
     );
     const files = createPaths(home).job(jobId);
-    await mkdir(files.scratch, { recursive: true });
+    await mkdir(files.scratch, { recursive: true, mode: 0o700 });
     const env = { PATH: process.env.PATH, HOME: home };
     const command = join(home, 'provider');
     await writeFile(

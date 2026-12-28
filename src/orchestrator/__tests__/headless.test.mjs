@@ -12,6 +12,7 @@ import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { parseCodexLine } from '#providers/codex/parser.mjs';
 import { parseGrokLine } from '#providers/grok/parser.mjs';
 import { parseOpencodeLine } from '#providers/opencode/parser.mjs';
+import { requiresProc } from '#test/host.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { KILL_GRACE_MS, OUTPUT_GRACE_MS } from '../constants.mjs';
@@ -131,6 +132,8 @@ const runWith = (script, env) =>
  * @returns {string}
  */
 const login = name => `{"accessToken":"${name}-access-token-0123456789"}`;
+
+const skipZombie = await requiresProc();
 
 describe('headless turns', () => {
   it('collects the session id, text, tools, usage and ignores lines that are not events', async () => {
@@ -445,7 +448,7 @@ describe('headless turns', () => {
 
   it(
     'ends a stopped turn at once when only a zombie is left in its group',
-    { timeout: 15_000, skip: process.platform !== 'linux' },
+    { timeout: 15_000, skip: skipZombie },
     async t => {
       // The shell starts a command in the group, then leaves the group itself
       // and never reaps that command, as a container without an init.

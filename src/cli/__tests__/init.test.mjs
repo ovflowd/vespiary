@@ -14,6 +14,7 @@ import { startDaemon } from '#src/daemon.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { readText } from '#test/repo.mjs';
+import { socketPath } from '#test/socket.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
@@ -474,7 +475,7 @@ describe('vespiary init (non-interactive)', () => {
   });
 
   it('leaves a home the daemon starts from, with the seeded data', async () => {
-    await using socket = await testDaemonSocket(home);
+    await using socket = await testDaemonSocket(home, socketPath(home));
     const daemonEnv = { VESPIARY_HOME: home, VESPIARY_SOCKET: socket.path };
     const daemon = await startDaemon({
       env: daemonEnv,
@@ -811,7 +812,8 @@ describe('vespiary init --join', () => {
     const [variable = ''] = added.json().command.split('=');
     const pasted = { [variable]: code };
     const home = join(temp.dir, 'c');
-    await using socket = await testDaemonSocket(home);
+    await mkdir(home, { mode: 0o700 });
+    await using socket = await testDaemonSocket(home, socketPath(home));
     const daemonEnv = { VESPIARY_HOME: home, VESPIARY_SOCKET: socket.path };
     const init = (value = code) =>
       cli(

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -13,12 +13,14 @@ import { runCommand } from '#core/process.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { VERSION } from '#core/version.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
+import { childProcPid, namespaceIds, readProc } from '#test/proc.mjs';
 import {
   freePort,
   requiresSshd,
   sshKey,
   startSshMachine,
 } from '#test/ssh-machine.mjs';
+import { socketDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import * as constants from '../constants.mjs';
@@ -133,12 +135,24 @@ const joinNode = async token => {
  * @returns {Promise<number[]>} Their numbers
  */
 const sshOf = async pid => {
-  const text = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8');
+  // procfs can be mounted in an outer namespace. Look up the parent
+  // there, but signal only children with a PID in our own namespace.
+  const self = namespaceIds(readProc('self/status'), 'NSpid');
+  const parent = pid === process.pid ? self[0] : childProcPid(pid);
+  assert.ok(parent);
+  const text = await readFile(
+    `/proc/${parent}/task/${parent}/children`,
+    'utf8'
+  );
   const found = [];
   for (const child of text.split(' ').filter(Boolean)) {
     const name = await readFile(`/proc/${child}/comm`, 'utf8').catch(() => '');
     if (name === 'ssh\n') {
-      found.push(Number(child));
+      const local = namespaceIds(readProc(`${child}/status`), 'NSpid')[
+        self.length - 1
+      ];
+      assert.ok(local > 1);
+      found.push(local);
     }
   }
 
@@ -232,7 +246,7 @@ describe('the SSH connection to a node', { skip }, () => {
    * @returns {Promise<string[]>} The paths of the sockets.
    */
   const sockets = async () => {
-    const names = await readdir(join(primary.home, 'run'));
+    const names = await readdir(dirname(primary.socket));
     return names.filter(name => /^t_.*\.sock$/.test(name));
   };
 
@@ -428,7 +442,9 @@ describe('the SSH connection to a node', { skip }, () => {
     /** @type {(string | undefined)[]} */
     const heard = [];
     await using cleanup = new AsyncDisposableStack();
-    const path = join(machine.dir, 'service.sock');
+    const services = await socketDirectory('vsp-s-', 'service.sock');
+    cleanup.use(services);
+    const path = join(services.path, 'service.sock');
     for (const where of [{ port: other, host: '127.0.0.1' }, { path }]) {
       const service = createServer((request, response) => {
         heard.push(request.url);

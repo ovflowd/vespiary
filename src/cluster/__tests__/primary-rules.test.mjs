@@ -121,7 +121,7 @@ const joinSatellite = async (
   primary,
   { name = 'satellite', agentUser = 'agent' } = {}
 ) => {
-  const h = await createExecutorHarness();
+  const h = await createExecutorHarness({ isolated: agentUser !== null });
   resources.defer(() => h.cleanup());
   // With an agent user its Git runs in the jail, which is the process's: left
   // behind, it would stop the Git of the next test's home.

@@ -790,7 +790,7 @@ describe('an account deleted while a job of its runs', () => {
     it(`keeps its login until the job ends, and gets none back (${isolated ? 'agent user' : 'own home'})`, async t => {
       const resources = new AsyncDisposableStack();
       t.after(() => resources.disposeAsync());
-      const h = await createExecutorHarness();
+      const h = await createExecutorHarness({ isolated });
       resources.defer(() => h.cleanup());
       await h.services.settings.update('swarm', {
         memory: { pressureAvg10: 100 },
