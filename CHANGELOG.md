@@ -52,6 +52,12 @@ All notable changes to Vespiary are listed here.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
 - Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
   on desktop and phone layouts.
+- Strict review loops now retry failed branch pushes like converging loops. Admins can push
+  the saved parent branch from a review or fix. Reviews default to priority 1 or the priority
+  of the reviewed work, whichever is higher. Blobless clones now load intermediate file
+  versions for reviews and fixes with a known base. Update the primary first, then workers.
+  Existing queued jobs keep their priority. Reviews already in progress can finish even
+  if pushing is enabled again before the loop reads the verdict.
 - The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
   how to configure a base branch with no required checks. Update the primary first.
 - Review loop rounds scroll inside the job card and show up to four findings per round,

@@ -69,7 +69,11 @@ export const enqueueSchema = z.strictObject({
   // containers the GPU.
   gpu: z.boolean().optional(),
   nodeAffinity: z.string().min(1).nullable().optional(),
-  priority: prioritySchema.default(0),
+  priority: prioritySchema
+    .optional()
+    .describe(
+      'Defaults to 0 for agents. Reviews default to 1 or the priority of the reviewed work, whichever is higher.'
+    ),
   maxAttempts: z.number().int().min(1).max(MAX_JOB_ATTEMPTS).optional(),
   metadata: z.record(z.string(), z.unknown()).default({}),
 });
@@ -141,7 +145,8 @@ export const enqueue = async (deps, input, actor) => {
       id: linked.loopRoot ?? id,
     });
     const now = deps.clock.now();
-    const rank = await endRank(deps, data.priority);
+    const priority = data.priority ?? 0;
+    const rank = await endRank(deps, priority);
 
     await store.run(INSERT_JOB, [
       id,
@@ -160,7 +165,7 @@ export const enqueue = async (deps, input, actor) => {
       data.branch ?? null,
       toJson(data.labels),
       data.nodeAffinity ?? null,
-      data.priority,
+      priority,
       rank,
       data.maxAttempts ?? swarm.maxAttempts,
       actor.by,
@@ -177,7 +182,7 @@ export const enqueue = async (deps, input, actor) => {
       jobId: id,
       projectId: project.id,
       title: data.title,
-      priority: data.priority,
+      priority,
       by: actor.by,
     });
   });

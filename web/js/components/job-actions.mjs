@@ -320,16 +320,28 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
 };
 
 /** Look up the current state and permissions for a linked job.
- * @param {{id:string}} props - Related job
+ * @param {{id:string, continuation?:any}} props - Related job and any work waiting for it
  * @returns {ComponentChildren} Look up the current state and permissions for a linked job.
  */
-export const RelatedRunAgain = ({ id }) => {
+export const RelatedRunAgain = ({ id, continuation }) => {
   const { data, reload } = useResource(
     signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
     [id],
     { events: ['job.*'] }
   );
-  return data?.id === id ? runAgainAction({ job: data, reload }) : null;
+  if (data?.id !== id) {
+    return null;
+  }
+  const commit =
+    continuation?.kind === 'review'
+      ? continuation.metadata?.reviewCommit
+      : continuation?.metadata?.fixCommit;
+  const needsParent =
+    commit &&
+    commit === data.metadata?.commit &&
+    continuation.projectId === data.projectId;
+  return html`${runAgainAction({ job: data, reload })}
+  ${needsParent && html`<${PushBranch} labelled job=${data} reload=${reload} label="Push parent branch" />`}`;
 };
 
 /**

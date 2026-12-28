@@ -1,6 +1,7 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { holdsOnlyCopy } from '../queue/job-node.mjs';
@@ -10,6 +11,8 @@ import { isPushing, publicationPass } from './publication-pass.mjs';
 import { save } from './state.mjs';
 
 /** @import {Context,Deps,Series} from './autopilot.mjs' */
+// Once a review is attached, consume its verdict even if pushing resumes.
+const publicationStages = ['pending', 'fixing'];
 const recoveryWindowMs = 180000;
 const loginRetryMs = 300000;
 
@@ -20,10 +23,11 @@ const loginRetryMs = 300000;
  * @param {Context} ctx - Current work
  * @returns {boolean} Whether an unpushed result must be published first.
  */
-export function needsPublication({ work, project, policy }) {
+export function needsPublication({ root, work, project }) {
   return (
-    policy.convergence === 'converge' &&
+    publicationStages.includes(root.autopilot?.status ?? '') &&
     project.pushBranches &&
+    work.metadata.pushSkipped !== 'project-disabled' &&
     work.state === 'succeeded' &&
     work.metadata.pushed === false &&
     Boolean(work.pushError || work.metadata.commits)
@@ -62,7 +66,7 @@ async function stillWaiting(deps, previous) {
  */
 async function claim(deps, id, { reachable, pass }) {
   const row = await lockJob(deps, id);
-  if (!['pending', 'fixing'].includes(row.review_status)) {
+  if (!publicationStages.includes(row.review_status)) {
     return;
   }
   const root = toJob(row);
@@ -162,7 +166,8 @@ export async function recoverPushes(deps, node, push) {
   const reachable = id =>
     Boolean(id && (typeof node === 'string' ? id === node : node(id)));
   const rows = await deps.store.all(
-    "SELECT id FROM jobs WHERE review_status IN ('pending','fixing')"
+    `SELECT id FROM jobs WHERE review_status IN ${sqlList(publicationStages)}`,
+    publicationStages
   );
   const pass = publicationPass(deps);
   try {

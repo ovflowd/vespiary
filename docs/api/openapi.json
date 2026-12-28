@@ -2132,7 +2132,7 @@
                     ]
                   },
                   "priority": {
-                    "default": 0,
+                    "description": "Defaults to 0 for agents. Reviews default to 1 or the priority of the reviewed work, whichever is higher.",
                     "type": "integer",
                     "minimum": -1000,
                     "maximum": 1000

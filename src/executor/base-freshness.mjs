@@ -10,6 +10,7 @@ import {
   identity,
   keepLinear,
   loadMerge,
+  loadRange,
   MERGE_FILE,
   mergeTree,
   objectId,
@@ -195,16 +196,14 @@ export async function integrateBase(context, workspace, job, remote = {}) {
     }
     // A review that only names a branch compares it with the default branch.
     // Without one, there is nothing more to load.
-    let main = null;
-    if (workspace.repoDir) {
-      main = await resolveCommit(
-        context,
-        workspace.repoDir,
-        'refs/remotes/origin/HEAD'
-      );
+    const repo = workspace.repoDir;
+    if (!repo) {
+      return workspace;
     }
+    const main = await resolveCommit(context, repo, 'refs/remotes/origin/HEAD');
     if (main) {
       await loadMerge(context, workspace, [main, 'HEAD'], auth).catch(() => {});
+      await loadRange(context, workspace, main, auth);
     }
     return workspace;
   }

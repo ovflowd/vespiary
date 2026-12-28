@@ -400,7 +400,9 @@ See [Job capacity](capacity.md) for admission, memory pressure handling and syst
 #### Full Git clones
 
 By default (`providerOverrides.clone` set to `blobless` or omitted), the daemon downloads the file
-versions it expects each job to need. If jobs replay or merge other branches, set `clone` to `full`
+versions it expects each job to need. For reviews and fixes with a known base, that
+includes intermediate versions in the branch being reviewed. If jobs need other history, for example
+to run `git blame` or replay other branches, set `clone` to `full`
 for that Git project. Include any existing overrides in the command, which replaces them all.
 
 ```sh

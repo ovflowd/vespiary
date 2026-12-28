@@ -622,6 +622,19 @@ queueSuite(
       }
     });
 
+    it('defaults review priority above ordinary jobs and respects explicit priorities', async () => {
+      const ordinary = await enqueue('ordinary');
+      const review = await enqueue('review', { kind: 'review' });
+      assert.equal(ordinary.priority, 0);
+      assert.equal(review.priority, 1);
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(leased?.id, review.id);
+      for (const priority of [0, -2, 8]) {
+        const chosen = await enqueue('chosen', { kind: 'review', priority });
+        assert.equal(chosen.priority, priority);
+      }
+    });
+
     it('pins a branchless parent and keeps an explicit parent over a destination owner', async () => {
       const commit = 'a'.repeat(40);
       const parent = await enqueue('parent', { metadata: { commit } });

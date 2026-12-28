@@ -45,6 +45,7 @@ it('continues the exact branch through a restart, fixes only blockers and approv
   const { reviews, queue, jobs, kv } = t.services;
   await reviews.tick();
   const [review] = await queue.list();
+  assert.equal(review.priority, 1);
   assert.equal(review.parentId, work.id);
   assert.equal(review.mode, 'ro');
   assert.equal(review.baseRef, head);
@@ -93,6 +94,7 @@ it('attaches an existing review and refuses a concurrent duplicate', async () =>
     parentId: work.id,
   };
   const manual = await queue.enqueue(input, by);
+  assert.equal(manual.priority, 1);
   await reviews.tick();
   await assert.rejects(queue.enqueue(input, by), /already covers/);
   const done = await finish(t, approved);

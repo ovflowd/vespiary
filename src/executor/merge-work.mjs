@@ -81,6 +81,32 @@ const IGNORED_FILE = 'vespiary-ignored.json';
 export const readMerge = gitDir =>
   readSaved(join(gitDir, MERGE_FILE), mergeState, 'The merge');
 
+/**
+ * A review or fix can inspect each patch without a Git login. Include the
+ * parents at the edge of the range, even for a synthetic comparison base.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Workspace} workspace - Prepared checkout
+ * @param {string} base - Resolved comparison commit
+ * @param {Record<string,string>} [auth] - Transport environment
+ */
+export async function loadRange(context, workspace, base, auth) {
+  if (!auth || !workspace.repoDir) {
+    return;
+  }
+  const history = await context.run(
+    ['rev-list', '--boundary', 'HEAD', `^${base}`],
+    worktreeOptions(context, workspace)
+  );
+  if (history) {
+    await loadFiles(
+      context,
+      workspace.repoDir,
+      [history.replaceAll('-', '')],
+      auth
+    );
+  }
+}
+
 /** Load the files a merge of two commits reads, which gets no credential.
  * @param {WorkspaceContext} context - Git runner
  * @param {Workspace} workspace - Job worktree
