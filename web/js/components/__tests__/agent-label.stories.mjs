@@ -38,8 +38,9 @@ export default {
 export const CopyModel = {
   play: async ({ canvas }) => {
     const button = canvas.getByRole('button', { name: /6.3 Astra/ });
+    await expect(button).toHaveAccessibleName('6.3 Astra Copy model ID');
     await expect(button).toHaveAccessibleDescription(
-      'OpenAI Codex · gpt-6.3-astra · high · team-west'
+      'OpenAI Codex · gpt-6.3-astra · team-west Effort: high'
     );
     await expect(canvas.getAllByRole('tooltip', { hidden: true })).toHaveLength(
       1
@@ -89,7 +90,7 @@ export const MixedFleet = {
     const icon = /** @type {SVGSVGElement} */ (first.querySelector('svg'));
     await userEvent.hover(icon);
     await expect(canvas.getByRole('tooltip')).toHaveTextContent(
-      'OpenAI Codex · gpt-6.3-astra'
+      /^OpenAI Codex · gpt-6.3-astra$/u
     );
     await userEvent.hover(second);
     await expect(canvas.getAllByRole('tooltip')).toHaveLength(1);
@@ -113,6 +114,7 @@ export const ProviderDefault = {
     await expect(canvas.getByRole('tooltip')).toHaveTextContent(
       'As in its last run'
     );
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent('Effort: high');
     await userEvent.keyboard('{Escape}');
     await expect(canvas.queryByRole('tooltip')).toBeNull();
   },

@@ -12,6 +12,7 @@ import {
   MAX_DELETE_IDS,
   MAX_JOB_SEARCH,
 } from './constants.mjs';
+import { preserveHistory } from './merge-history.mjs';
 
 /** @import {ServiceDeps} from './types.d.ts' */
 
@@ -71,11 +72,13 @@ export const checkJobs = (ids, expected) => {
  * @param {string[]} ids - The jobs, all locked and finished
  * @returns {Promise<void>}
  */
-export const deleteJobRows = async ({ store }, ids) => {
+export const deleteJobRows = async (deps, ids) => {
+  const { store } = deps;
   for (let start = 0; start < ids.length; start += DELETE_CHUNK) {
     const chunk = ids.slice(start, start + DELETE_CHUNK);
     const inChunk = sqlList(chunk);
 
+    await preserveHistory(deps, chunk);
     await store.run(
       `DELETE FROM job_results WHERE job_id IN ${inChunk}`,
       chunk

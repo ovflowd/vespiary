@@ -38,7 +38,9 @@ const replyTarget = (row, id, options) => {
     throw notFound(`request ${id} not found`);
   }
   if (row.kind === 'approval' && !options.resolution) {
-    throw conflict('use the approval flow to decide this request');
+    throw conflict(
+      'use the approval flow to decide this request; whoever escalated it can close it to withdraw the question'
+    );
   }
   if (options.agentOnly && row.waiting_on === 'human') {
     throw forbidden('a human must answer this request');

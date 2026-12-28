@@ -6,6 +6,7 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { transient } from '../queue/retry.mjs';
+import { requiredContexts } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -140,4 +141,62 @@ it('reads the required checks with a GitHub App that has no connection', async (
     assert.match(String(error), /GitHub request failed: HTTP 502/);
     return transient(error);
   });
+});
+
+it('reads every required CI page and retries incomplete results', async () => {
+  for (const runs of [true, false]) {
+    const endpoint = runs ? 'check-runs' : 'status';
+    const key = runs ? 'check_runs' : 'statuses';
+    const first = Array.from({ length: 100 }, (_, id) => ({
+      id,
+      name: String(id),
+      context: String(id),
+      app: { id: 1 },
+      conclusion: 'success',
+      state: 'success',
+    }));
+    const last = { ...first[0], id: 100, name: 'test', context: 'test' };
+    let second = [last];
+    let total = 101;
+    /** @type {number[]} */
+    const calls = [];
+    /** @param {string} path - Repository request
+     * @returns {Promise<unknown>} Fake GitHub response */
+    const get = async path => {
+      if (path.startsWith('branches/')) {
+        return { checks: [{ context: 'test', app_id: null }] };
+      }
+      if (path.startsWith('rules/')) {
+        return [];
+      }
+      if (!path.includes(`/${endpoint}?`)) {
+        return { check_runs: [], statuses: [] };
+      }
+      const page = Number(new URL(path, api).searchParams.get('page') ?? 1);
+      calls.push(page);
+      return { total_count: total, [key]: page === 1 ? first : second };
+    };
+    const ready = () => requiredContexts(get, 'main', sha);
+    const complete = await ready();
+    assert.equal(complete, true);
+    assert.deepEqual(calls, [1, 2]);
+    second = [{ ...last, conclusion: 'failure', state: 'failure' }];
+    await assert.rejects(ready(), /Required CI failed: test/);
+    total = 102;
+    second = [last, last];
+    await assert.rejects(ready(), transient);
+    total = 101;
+    first[0] = last;
+    for (second of [[], [last]]) {
+      await assert.rejects(ready(), error => {
+        assert.match(String(error), /incomplete.*retry/i);
+        return transient(error);
+      });
+    }
+    total = 100;
+    calls.length = 0;
+    const exact = await ready();
+    assert.equal(exact, true);
+    assert.deepEqual(calls, [1]);
+  }
 });

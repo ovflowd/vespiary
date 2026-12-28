@@ -1,5 +1,3 @@
-import { conflict } from '#core/errors.mjs';
-
 import { matchesTurn } from '../composer.mjs';
 import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
@@ -35,32 +33,6 @@ import { confirmation, followTurn } from './receipt.mjs';
  * UsageLimit,
  * } from '#providers/types.d.ts'
  */
-
-/**
- * @param {TmuxDriver} driver - Interactive session
- * @param {string} line - Manual nudge
- * @param {PendingWork['requests']} requests - Delivered queue
- * @param {() => Promise<void>} onReply - Record a successful nudge
- */
-export const typeNudge = async (driver, line, requests, onReply) => {
-  const alive = await driver.tmux.hasSession();
-  if (!alive) {
-    throw conflict('the orchestrator session is not running');
-  }
-  const typed = await driver.typeLine(line, {
-    kind: 'direct',
-    requests,
-    onReply,
-  });
-  if (typed !== 'sent') {
-    throw conflict(
-      typed === 'uncertain'
-        ? 'Delivery uncertain. Check the orchestrator pane before retrying.'
-        : 'the prompt is busy or nonempty, a dialog is open, or a sign-in or setup screen is visible (vespiary orchestrator attach)'
-    );
-  }
-  await onReply();
-};
 
 /**
  * Until the first echo an empty box may be a redraw. After the echo,

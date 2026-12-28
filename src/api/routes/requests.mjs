@@ -133,6 +133,7 @@ const postRequest = async (ctx, request, reply) => {
     accountRef: callerRef(auth),
     jobId: jobFor(auth, undefined),
     requesterId: principalOf(auth),
+    fromOwner: auth.via !== 'web' && auth.role === 'admin',
   });
 
   await audit(ctx.services, request, {

@@ -1,5 +1,20 @@
 import { z } from 'zod';
 
+/** Record each identity immediately so duplicates within a page count too.
+ * @param {Set<string|number>} seen - Identities from this request so far
+ * @param {(string|number)[]} keys - Identities in the next page
+ * @returns {boolean} Whether every result was new
+ */
+export function recordPage(seen, keys) {
+  for (const key of keys) {
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+  }
+  return true;
+}
+
 /** @template T
  * @param {(path:string)=>Promise<any>} get - Host API
  * @param {string} path - List endpoint

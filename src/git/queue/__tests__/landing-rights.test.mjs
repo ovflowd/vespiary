@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { answerDecision } from '#api/routes/approval-batch.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
+import { toJson } from '#store/columns.mjs';
 import { appKey } from '#test/app-key.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
@@ -253,6 +254,88 @@ const github = async repo => {
 };
 
 for (const driver of DRIVERS) {
+  it(`lands independent work past an unanswered request on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await queued(t, ['one', 'two', 'three'], {
+      approvalMode: 'per-entry',
+      preparationConcurrency: 2,
+      maxRetries: 0,
+    });
+    const old = await readLane(repo.ctx, repo.p);
+    const lane = structuredClone(old);
+    lane.entries[1].depends = [repo.ids.one];
+    await saveLane(repo.ctx, old, lane);
+    await passes(repo, 12);
+    const first = await entry(repo);
+    const dependent = await entry(repo, 'two');
+    const third = await entry(repo, 'three');
+    assert.ok(first.decisionRef);
+    assert.equal(dependent.state, 'waiting');
+    assert.ok(third.decisionRef);
+    assert.equal(third.base, first.base);
+    await choose(repo, 'ada', LAND, 'three');
+    await passes(repo, 2);
+    const landed = await entry(repo, 'three');
+    assert.equal(landed.state, 'landed', landed.reason);
+    const pending = await open(repo);
+    assert.equal(pending, 0);
+    await passes(repo);
+    const rebuilt = await entry(repo);
+    assert.equal(rebuilt.base, landed.candidate);
+    assert.ok(rebuilt.decisionRef);
+    assert.notEqual(rebuilt.decisionRef, first.decisionRef);
+  });
+
+  it(`restarts work in progress when the earlier owner answers on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await queued(t, ['one', 'two'], {
+      approvalMode: 'per-entry',
+      maxRetries: 0,
+    });
+    for (let i = 0; i < 8; i++) {
+      await passes(repo, 1);
+      const requests = await open(repo);
+      if (requests) {
+        break;
+      }
+    }
+    await passes(repo, 1);
+    const started = await entry(repo, 'two');
+    assert.equal(started.state, 'rebasing');
+    await approve(repo, ADA);
+    await passes(repo);
+    const first = await entry(repo);
+    const rebuilt = await entry(repo, 'two');
+    assert.equal(first.state, 'landed');
+    assert.equal(rebuilt.state, 'needs decision', rebuilt.reason);
+    assert.equal(rebuilt.base, first.candidate);
+  });
+
+  it(`requires complete CI results before asking and pushing on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await queued(t, ['one'], {
+      approvalMode: 'per-entry',
+      waitForRequiredCI: true,
+    });
+    const { answer } = await github(repo);
+    const before = await main(repo);
+    answer.total = 101;
+    await passes(repo);
+    const pending = await open(repo);
+    assert.equal(pending, 0);
+    const retry = await entry(repo);
+    assert.match(String(retry.reason), /incomplete.*retry/i);
+    t.clock.advance(MINUTE_MS);
+    answer.total = 1;
+    await passes(repo);
+    await choose(repo, 'ada', LAND);
+    await passes(repo, 1);
+    answer.conclusion = null;
+    await passes(repo);
+    const after = await main(repo);
+    assert.equal(after, before);
+  });
+
   describe(`The right behind a landing (${driver})`, () => {
     for (const [label, by, prior] of /** @type {const} */ ([
       ['delegated review', 'orchestrator', false],
@@ -296,6 +379,76 @@ for (const driver of DRIVERS) {
         await passes(repo);
         const done = await entry(work);
         assert.equal(done.state, 'landed', done.reason);
+      });
+    }
+
+    for (const legacy of ['report', 'summary']) {
+      it(`requires a decision after a legacy rejection from the ${legacy}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await lab(t, { checks: [['true']] });
+        const before = await main(repo);
+        await repo.commit('one', { one: 'one' });
+        const item = await repo.submit(before);
+        await repo.review(item, 'CHANGES REQUESTED\nBLOCKER: Broken save');
+        const prior = await repo.jobs.latestReview(item.id);
+        assert.ok(prior);
+        await t.store.run(
+          'UPDATE jobs SET review_attempt=0, metadata=? WHERE id=?',
+          [toJson({ baseCommit: item.head }), prior.id]
+        );
+        if (legacy === 'summary') {
+          await t.store.run('DELETE FROM job_results WHERE job_id=?', [
+            prior.id,
+          ]);
+        }
+        const recovered = await repo.jobs.latestReview(item.id);
+        assert.equal(recovered?.metadata.verdict, 'CHANGES REQUESTED');
+        await repo.review(item);
+        await passes(repo);
+        const stopped = await entry({ ...repo, ids: { one: item.id } });
+        assert.equal(stopped.state, 'needs decision');
+        assert.ok(stopped.decisionRef);
+        const after = await main(repo);
+        assert.equal(after, before);
+      });
+    }
+
+    for (const removal of ['single', 'bulk', 'series']) {
+      it(`requires a decision after deleting a rejection (${removal})`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await lab(t, { checks: [['true']] });
+        const before = await main(repo);
+        await repo.commit('one', { one: 'one' });
+        const item = await repo.submit(before);
+        await repo.review(item, 'CHANGES REQUESTED\nBLOCKER: Broken save');
+        const prior = await repo.jobs.latestReview(item.id);
+        assert.ok(prior);
+        const admin = { by: 'admin' };
+        if (removal !== 'bulk') {
+          const result = await repo.jobs.removeOne(prior.id, admin);
+          assert.equal(result.deleted, 1);
+        } else {
+          const result = await repo.jobs.remove(
+            { ids: [item.id, prior.id] },
+            admin
+          );
+          assert.equal(result.deleted, 2);
+        }
+        let next = item;
+        if (removal === 'bulk') {
+          next = await repo.submit(before);
+        } else if (removal === 'series') {
+          await repo.commit('two', { two: 'two' });
+          next = await repo.submit(item.head, item.id);
+          assert.notEqual(next.head, item.head);
+        }
+        await repo.review(next);
+        await passes(repo);
+        const stopped = await entry({ ...repo, ids: { one: next.id } });
+        assert.equal(stopped.state, 'needs decision');
+        assert.ok(stopped.decisionRef);
+        const after = await main(repo);
+        assert.equal(after, before);
       });
     }
 

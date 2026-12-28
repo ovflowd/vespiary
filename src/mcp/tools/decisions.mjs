@@ -16,7 +16,7 @@ export const decisionTools = [
     title: 'Request a human decision',
     access: 'orchestrator',
     description:
-      'Use this for every decision a human must make. It files an Approval and wakes you with the chosen label and note. Park that work and continue. Context is Markdown. Set recommendation and default to option labels. Omit default to expire without selecting anything. Actions: extend_review_cap adds one review round, cancel_review stops a review series, cancel cancels a job, set_model changes a queued job’s provider or model, and resume queues a parked job again. reauthorize and accept_terms open human dialogs. A land option must name an exact tested merge queue candidate. Never include credentials.',
+      'Use this for every decision a human must make. Write for someone who has not followed your work: the title is one plain question, the context says what is asked and why, and each consequence says what that choice does. Use it for real choices only, not for status or notices. It files an Approval and wakes you with the chosen label and note. Park that work and continue. Context is Markdown. Set recommendation and default to option labels. Omit default to expire without selecting anything. Actions: extend_review_cap adds one review round, cancel_review stops a review series, cancel cancels a job, set_model changes a queued job’s provider or model, and resume queues a parked job again. reauthorize and accept_terms open human dialogs. A land option must name an exact tested merge queue candidate. Never include credentials.',
     input: decisionInput,
     annotations: { destructiveHint: false, openWorldHint: true },
     /** @param {z.output<typeof decisionInput>} args - Decision proposal

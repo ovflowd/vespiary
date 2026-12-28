@@ -14,8 +14,9 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
-import { parseReview, toJob } from './job-model.mjs';
+import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
+import { clearHistory, readReview } from './merge-history.mjs';
 import { reviewPolicy } from './review/policy.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
@@ -74,33 +75,7 @@ export async function latestReview({ store }, id) {
        finished_at DESC NULLS FIRST, id DESC LIMIT 1`,
     [id]
   );
-  if (!row) {
-    return null;
-  }
-  const job = toJob(row);
-  // Legacy reviews may lack verdicts or pins. Even numbered approvals
-  // may have been parsed before an upgrade while enrollment was pending.
-  if (
-    job.state === 'succeeded' &&
-    !(row.review_root && job.metadata.classifiedReview === true) &&
-    (job.metadata.verdict === 'APPROVED' ||
-      Number(row.review_attempt) === 0 ||
-      job.metadata.reviewCommit === undefined)
-  ) {
-    const evidence = await store.get(
-      `SELECT jobs.metadata, job_results.text FROM jobs
-       LEFT JOIN job_results ON job_results.job_id = ? WHERE jobs.id = ?`,
-      [job.id, id]
-    );
-    const parsed = parseReview(
-      { ...row, reviewFiles: job.metadata.reviewFiles },
-      evidence?.text ?? job.resultSummary ?? '',
-      fromJson(evidence?.metadata, {}).commit,
-      job.metadata.baseCommit
-    );
-    Object.assign(job.metadata, parsed);
-  }
-  return job;
+  return row ? readReview(store, row) : null;
 }
 
 /** A standing grant needs a current review commissioned independently and
@@ -127,65 +102,6 @@ export async function independentReview(deps, { id, head, review }) {
     return false;
   }
   return clearHistory(deps.store, latest, id, head);
-}
-
-/** @param {ServiceDeps['store']} store - Job store
- * @param {Job} latest - Current review
- * @param {string} id - Reviewed work
- * @param {string} head - Published commit
- * @returns {Promise<boolean>} Whether earlier reviews allow standing approval */
-async function clearHistory(store, latest, id, head) {
-  const work = await store.get(
-    `SELECT j.branch, j.created_by, COALESCE(j.review_series_id,j.id) AS series,
-            COALESCE(j.review_root,j.id) AS root, r.review_data
-       FROM jobs j LEFT JOIN jobs r ON r.id=COALESCE(j.review_root,j.id)
-      WHERE j.id=? AND j.project_id=?`,
-    [id, latest.projectId]
-  );
-  if (
-    !work ||
-    (latest.createdBy === 'merge-queue' && work.created_by !== 'merge-queue')
-  ) {
-    return false;
-  }
-  const { history = [] } = fromJson(work.review_data, {});
-  const requested = 'CHANGES REQUESTED';
-  if (
-    history.some(
-      (/** @type {{verdict:string}} */ round) => round.verdict === requested
-    )
-  ) {
-    return false;
-  }
-  // Older rounds can share only the branch name. A separate submission
-  // of the same head can have an entirely different series.
-  const branch = work.branch?.replace(/-r\d+$/, '') ?? null;
-  const round =
-    store.driver === 'postgres'
-      ? "regexp_replace(w.branch, '-r[0-9]+$', '') = ?"
-      : "(w.branch = ? OR (w.branch GLOB '*[0-9]' AND rtrim(w.branch, '0123456789') = ?))";
-  const prior = await store.get(
-    `SELECT v.id FROM jobs v LEFT JOIN jobs w ON w.id=v.parent_id
-      WHERE v.project_id=? AND v.kind='review' AND v.state='succeeded'
-        AND v.created_by <> 'review-triage' AND v.metadata ->> 'verdict' = ?
-        AND (v.parent_id IN (?, ?, ?) OR v.review_series_id=? OR v.review_root=?
-          OR v.metadata ->> 'reviewedSha' = ? OR w.metadata ->> 'commit' = ?
-          OR ${round}) LIMIT 1`,
-    [
-      latest.projectId,
-      requested,
-      id,
-      work.series,
-      work.root,
-      work.series,
-      work.root,
-      head,
-      head,
-      branch,
-      ...(store.driver === 'postgres' ? [] : [branch && `${branch}-r`]),
-    ]
-  );
-  return !prior;
 }
 
 /** @param {ServiceDeps['store']} store - Job store

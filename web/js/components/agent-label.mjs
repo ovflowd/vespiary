@@ -47,15 +47,25 @@ export const useModelName = (provider, model, accountId) => {
 };
 
 /**
+ * Put the configured effort on its own line in the model tooltip.
+ * @param {string} detail - Model details
+ * @param {string|null} [effort] - Configured effort
+ * @returns {Markup} Model tooltip
+ */
+export const modelTooltip = (detail, effort) =>
+  effort ? html`${detail}<br />${' '}Effort: ${effort}` : detail;
+
+/**
  * Keep the full id available even while the catalogue is loading.
- * @param {{provider:string, model:string, accountId?:string|null, effort?:string|null, icon:Markup, detail:string}} props - Selected model and tooltip
+ * @param {{provider:string, model:string, accountId?:string|null, icon:Markup, detail:Markup}} props - Selected model and tooltip
  * @returns {Markup} Copy control
  */
-const Model = ({ provider, model, accountId, effort, detail, icon }) => {
+const Model = ({ provider, model, accountId, detail, icon }) => {
   const [copied, copy] = useCopy(model);
   const name = useModelName(provider, model, accountId);
   return html`<${TruncatedText}
     composite
+    toggleOnClick
     text=${copied ? 'Copied' : name}
     detail=${detail}
   >
@@ -67,7 +77,6 @@ const Model = ({ provider, model, accountId, effort, detail, icon }) => {
     >
       ${icon}
       <span class="agent-model truncate">${copied ? 'Copied' : name}</span>
-      ${effort ? html`<span class="agent-effort muted" data-effort=${effort}><span class="sr-only">Effort </span>${effort}</span>` : null}
       ${copied ? null : html`<span class="sr-only">Copy model ID</span>`}
     </button>
   <//>`;
@@ -78,15 +87,19 @@ const Model = ({ provider, model, accountId, effort, detail, icon }) => {
  * @param {{agent:Agent, icon:Markup, detail:string}} props - Agent and tooltip
  * @returns {Markup} The label
  */
-const DefaultModel = ({ agent: { provider, accountId }, icon, detail }) => {
+const DefaultModel = ({
+  agent: { provider, accountId, effort },
+  icon,
+  detail,
+}) => {
   const known = useProviderModels(provider, accountId);
   const { short, hint } = defaultModel(provider, known, {
     defaults: orchestratorDefaults(known),
     session: { accountId },
   });
   return html`<${Tooltip}
-    content=${[detail, hint].filter(Boolean).join(' · ')}
-    toggleOnClick=${false}
+    content=${modelTooltip([detail, hint].filter(Boolean).join(' · '), effort)}
+    focusable
   >
     <span class="agent-label" tabindex="0">
       ${icon}<span class="agent-model truncate">${short}</span>
@@ -125,7 +138,6 @@ export const AgentIcon = ({ agent, labelled, decorative }) => {
   const detail = [
     name,
     model,
-    effort,
     accountId,
     agent.leaseNode ?? agent.nodeId,
     typeof reason === 'string' && reason,
@@ -133,7 +145,7 @@ export const AgentIcon = ({ agent, labelled, decorative }) => {
     .filter(Boolean)
     .join(' · ');
   if (!labelled) {
-    return html`<${Tooltip} key=${key} content=${detail}>
+    return html`<${Tooltip} key=${key} content=${modelTooltip(detail, effort)}>
       <span class="agent-icon" role="img" aria-label=${name} tabindex="0"
         >${icon}</span
       >
@@ -145,9 +157,8 @@ export const AgentIcon = ({ agent, labelled, decorative }) => {
       provider=${provider}
       accountId=${accountId}
       model=${model}
-      effort=${effort}
       icon=${icon}
-      detail=${detail}
+      detail=${modelTooltip(detail, effort)}
     />`;
   }
   return html`<${DefaultModel}

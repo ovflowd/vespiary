@@ -566,6 +566,16 @@ The request ends as cancelled, so whatever waits on it takes it as no:
 For as long as the request would have stayed open, the same request from an agent or the
 orchestrator returns the dismissed one instead of asking again.
 
+### Requests that withdraw themselves
+
+A pending question of a job that has ended is withdrawn, since nothing is left to act on the
+answer: gate and tool-call confirmations, a held job that was cancelled, and anything the job's
+own token asked. Write-backs, node file transfers, upgrades, queue clears, decisions and review
+loops stay open. Every request also expires at its deadline.
+
+When the orchestrator escalates a request to you, closing that request (`request_close`)
+withdraws its own question, which counts as no and never approves anything.
+
 Use **Dismiss** on a card, **Select** for several, or `vespiary approvals dismiss <ref>` and
 `vespiary approvals bulk-decide dismiss <ref>...`.
 
@@ -587,8 +597,10 @@ the dashboard to see the change, and do not rely on an address in a chat message
 orchestrator says about a landing is quoted or labelled as its words and shown without
 links; the dashboard formats only its `code` and bold. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
-the integration executor and review workflow for its duration, and whoever can queue a review: the
-orchestrator and `operator` MCP clients can. The grant ends by itself when a setting changes that
+the integration executor and requires a review queued by the daemon or a signed-in person.
+Reviews queued by the orchestrator or an `operator` MCP client require an individual landing
+decision. So does a prior request for changes on the same commit or in the same series, even
+after the review is deleted. The grant ends by itself when a setting changes that
 decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
 that reviews ([change the settings](merge-queue.md#change-the-settings)). It does not end for a
 change of the model, the effort, the fallbacks or the accounts a review runs with, wherever they

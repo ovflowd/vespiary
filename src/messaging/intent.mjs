@@ -3,8 +3,9 @@ import { MAX_COMMAND_ARGS } from './constants.mjs';
 /** @import { Command } from './types.d.ts' */
 /**
  * @typedef {object} ApprovalAnswer
- * @property {'approve' | 'deny'} [command] - Explicit slash command, if any
- * @property {'yes' | 'no' | null} intent - What it starts with
+ * @property {'approve' | 'deny' | 'dismiss'} [command] - Explicit slash
+ * command, if any
+ * @property {'yes' | 'no' | 'dismiss' | null} intent - What it starts with
  * @property {string[]} candidates - Command arguments or ref-shaped words, in order
  * @property {boolean} bare - Whether it says nothing else: the word and at most
  * one ref
@@ -42,6 +43,11 @@ const REF_TOKEN = new RegExp(`(?<![\\p{L}\\p{N}])${REF}${END}`, 'giu');
 const FILLER = '[\\s,:.!`*_\\p{Pd}]*';
 const BARE_ANSWER = new RegExp(`^${FILLER}(?:${REF}${FILLER})?$`, 'iu');
 const COMMAND = /^\s*\/([a-z][a-z0-9_-]{0,31})(?:@[\w.]+)?(?:\s+([\s\S]*))?$/i;
+/** `dismiss K7Q2`, or `dismiss` alone as a reply to the approval. */
+const DISMISS = new RegExp(
+  `^\\s*dismiss(?![\\p{L}\\p{N}])${FILLER}(${REF})?${FILLER}$`,
+  'iu'
+);
 const EMOJI_MODIFIERS = /[\u{1F3FB}-\u{1F3FF}]|️/gu;
 
 /**
@@ -85,6 +91,25 @@ const refTokens = text =>
  * @returns {ApprovalAnswer} The intent and the refs it may be about
  */
 export const parseApprovalAnswer = (text, command = null) => {
+  if (command?.name === 'dismiss') {
+    return {
+      command: command.name,
+      intent: 'dismiss',
+      candidates: command.args.map(arg => arg.toUpperCase()),
+      bare: command.args.length <= 1,
+      near: false,
+    };
+  }
+  const dismissed = DISMISS.exec(text);
+  if (dismissed) {
+    return {
+      intent: 'dismiss',
+      candidates: dismissed[1] ? [dismissed[1].toUpperCase()] : [],
+      bare: true,
+      near: false,
+    };
+  }
+
   if (command?.name === 'approve' || command?.name === 'deny') {
     return {
       command: command.name,
