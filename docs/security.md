@@ -2161,8 +2161,8 @@ Who sees what:
   - Its author line and its message are compared byte for byte with what the executor writes, and
     there is one form for each commit. A rebase, a kept merge, and a squash while conflict repair is
     on copy a reviewed commit: its author line, with its time, and its message as `git commit`
-    stores it. A squash while conflict repair is off has the profile as author and exactly the
-    message the executor composes: the approved title, or `Job changes` if the title cannot be
+    stores it. A squash with conflict repair off keeps the reviewed author line and uses the
+    message the executor composes from the approved title, or `Job changes` if the title cannot be
     used, then `Vespiary-Job` and the project's configured trailers, in order. No other trailer and
     no other text is signed. A reviewed commit with an `encoding` header is never copied for
     another node.
@@ -2249,6 +2249,20 @@ far, all of them go on using Vespiary's own.
   typed is not used any more once a host confirms it for somebody else.
 - **Only the person can put an address of theirs into one of Vespiary's commit profiles.** Profiles
   that have it already keep it.
+
+Before pushing a job branch, a node with the store checks commits outside all branches the host
+advertises. It refuses to name another connected person as author, committer or co-author, using
+the addresses their host confirmed. Case does not matter. GitHub private addresses match by user
+number or, for older addresses, by login. A known person's `Signed-off-by` is always refused on
+new work, even their own. Only the person can make that promise.
+
+The project's Git profile and the person who asked in their own session can appear on the
+work. Setting `executor.gitUser` alone grants no permission to use a personal address.
+When an agent asks on someone's behalf, that person's address is allowed only if nobody
+else can start work or talk to the orchestrator and no request without a person is open or changed
+within `runners.approval.windowMin`. The [merge queue](merge-queue.md) may carry forward the
+identities on each entry's reviewed commits. It checks them on the leader even when another node
+built the candidate. A satellite pushing a job branch itself cannot check these addresses.
 
 What this does not protect against:
 

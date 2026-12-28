@@ -1,9 +1,9 @@
 import { z } from 'zod';
 
 import { conflict, invalid } from '#core/errors.mjs';
+import { othersMayWork } from '#services/git-addresses.mjs';
 import { accountFor, nameFor } from '#services/git-personal.mjs';
 import { hostName } from '#services/git.mjs';
-import { may } from '#services/permissions.mjs';
 
 import { cliHealth } from './cli-tokens.mjs';
 import { KNOWN_HOSTS } from './constants.mjs';
@@ -145,26 +145,6 @@ export const ownHost = async (services, name) => {
   }
 
   return host;
-};
-
-/**
- * Whether anybody else here can start work or talk to the orchestrator. Jobs
- * are not walled off from each other, so whoever connects an account is told.
- *
- * @param {Pick<Services, 'people'>} services - The people
- * @param {string} personId - Who asks
- * @returns {Promise<boolean>} True when somebody can
- */
-const othersMayWork = async (services, personId) => {
-  const people = await services.people.list();
-
-  return people.some(
-    person =>
-      person.id !== personId &&
-      /** @type {const} */ (['ask', 'request', 'queue']).some(action =>
-        may(person, action)
-      )
-  );
 };
 
 /**

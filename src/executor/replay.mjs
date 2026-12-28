@@ -247,7 +247,7 @@ export async function applyApproved(context, input, options) {
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
  * @param {GitOptions} options - Worktree options
- * @param {(ctx:WorkspaceContext,input:FinalizeInput,options:GitOptions)=>Promise<boolean>} commitLeftovers - Signed commit
+ * @param {(ctx:WorkspaceContext,input:FinalizeInput,options:GitOptions,author:string[])=>Promise<boolean>} commitLeftovers - Signed commit
  * @returns {Promise<boolean>}
  * The signed commit outcome used for a squash landing.
  */
@@ -262,7 +262,18 @@ export async function squash(context, input, options, commitLeftovers) {
   const tree = await mergeReviewed(run, range);
   await protect(context, input, options, [tree]);
   await context.run(['read-tree', '-m', '-u', 'HEAD', tree], options);
-  const committed = await commitLeftovers(context, input, options);
+  const identity = await run([
+    'log',
+    '-1',
+    '--no-show-signature',
+    '--format=%an <%ae>%x00%ai',
+    head,
+  ]);
+  const [author, date] = identity.trimEnd().split('\0');
+  const committed = await commitLeftovers(context, input, options, [
+    `--author=${author}`,
+    `--date=${date}`,
+  ]);
   const actual = await context.run(['rev-parse', 'HEAD^{tree}'], options);
   if (actual.trim() !== tree) {
     throw new Error('Integration differs from reviewed merge');

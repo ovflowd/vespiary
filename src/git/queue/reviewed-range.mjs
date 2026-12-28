@@ -2,6 +2,9 @@ import { conflict } from '#core/errors.mjs';
 import { git, gitTry, runGit } from '#executor/git.mjs';
 import { assertReviewed, unlikeCommit } from '#executor/landing-rule.mjs';
 
+import { assertNames } from '../commit-names.mjs';
+
+/** @import {Names} from '../commit-names.mjs' */
 /** @import { Run } from '#executor/conflict-hunks.mjs' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[]}} Candidate */
@@ -62,7 +65,7 @@ export const candidateOf = (entry, method) => ({
  * member is missing.
  * @param {GitOptions} options - Private repository
  * @param {string} source - Remote with the reviewed heads
- * @param {{expected:string,head:string}} push - Tested base and pushed commit
+ * @param {{expected:string,head:string,names?:Names}} push - Tested base and pushed commit
  * @param {Candidate[]} parts - Members in order */
 export async function assertParts(options, source, push, parts) {
   let below = push.expected;
@@ -84,7 +87,7 @@ export async function assertParts(options, source, push, parts) {
     if (reviewed && reviewed !== head) {
       await git(['fetch', '--no-tags', '--', source, reviewed], options);
     }
-    await assertCandidate(options, part);
+    await assertCandidate(options, part, push.names);
   }
 }
 
@@ -126,8 +129,9 @@ export async function assertRange(options, entry, base, method) {
 
 /** Last check of what a push adds, independent of the integration's evidence.
  * @param {GitOptions} options - Private repository
- * @param {Candidate} target - Approved history */
-export async function assertCandidate(options, target) {
+ * @param {Candidate} target - Approved history
+ * @param {Names} [names] - People and profile */
+export async function assertCandidate(options, target, names) {
   const { expected, head, method, reviewed, reviewedBase } = target;
   const parents = await git(
     ['show', '--no-show-signature', '-s', '--format=%P', head],
@@ -160,6 +164,13 @@ export async function assertCandidate(options, target) {
     expected,
     method
   );
+  if (names && reviewed && reviewedBase) {
+    await assertNames(options, names, {
+      head,
+      tips: [expected],
+      reviewed: [reviewed, `^${reviewedBase}`],
+    });
+  }
   if (method === 'rebase') {
     await assertCommits(options, target);
   }

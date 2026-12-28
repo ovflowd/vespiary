@@ -38,6 +38,11 @@ its work publishes to `vespiary/<fix-job-id>-r1`. The orchestrator can see each 
 
 ## Delivery
 
+Vespiary checks [commit addresses](security.md#peoples-own-git-accounts) before pushing a job
+branch on a node with the store. A refused commit stays saved. **Push** and automatic retries
+check the saved commit again. A follow-up also checks earlier commits that have yet to reach the
+host. Merging a branch already on the host keeps its authors.
+
 Before an automatic push or retry to a network remote, Vespiary needs a GitHub or GitLab
 account for the project and a successful protection lookup. Existing branches must be
 unprotected. For new branches it checks both GitHub rulesets and classic protection

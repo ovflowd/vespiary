@@ -4,8 +4,15 @@ import { it } from 'node:test';
 
 import { VespiaryError } from '#core/errors.mjs';
 import { jobBranchOwner } from '#git/branches/ownership.mjs';
+import { assertCandidate } from '#git/queue/reviewed-range.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
-import { createSourceRepo, git } from '#test/executor.mjs';
+import {
+  cleanupExecutors,
+  createExecutorHarness,
+  waitForState,
+  createSourceRepo,
+  git,
+} from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { git as run, gitEnvironmentFrom } from '../git.mjs';
@@ -15,6 +22,7 @@ import {
   repositoryIdentity,
   publishRound,
 } from '../publish.mjs';
+import { pushJob } from '../push-job.mjs';
 
 /** @import {TestContext} from 'node:test' */
 /**
@@ -293,4 +301,300 @@ it("sends a fix of another job's custom branch to a branch of its own", async t 
   assert.equal(published.branch, `vespiary/${fixId}-r1`);
   assert.equal(git(remote, ['rev-parse', published.branch]), commit);
   assert.equal(git(remote, ['rev-parse', branch]), input.commit);
+});
+
+/** @import {Services} from '#services/types.d.ts' */
+/** Connect a person with multiple confirmed addresses.
+ * @param {Services} services - Test store
+ * @returns {Promise<string>} Alice's id */
+async function connectAlice(services) {
+  const { id } = await services.people.create({
+    name: 'Alice',
+    roles: ['owner'],
+  });
+  const mine = services.git.of(id);
+  const account = await mine.createAccount({
+    label: 'work',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'fake-login',
+  });
+  await mine.recordAccountCheck(account.id, {
+    check: { status: 'ok', at: 1, detail: 'ok' },
+    emails: [
+      'alice@example.org',
+      'other@example.org',
+      '34+alice@users.noreply.github.com',
+    ],
+  });
+  return id;
+}
+
+for (const [role, email] of [
+  ['author', 'OTHER@EXAMPLE.ORG'],
+  ['committer', '34+someone+else@users.noreply.github.com'],
+  ['Co-authored-by', 'ALICE@users.noreply.github.com'],
+  ['Signed-off-by', 'Alice@example.org'],
+]) {
+  it(`blocks a connected ${role} even below a follow-up`, async t => {
+    await using db = await createTestServices();
+    const { services } = db;
+    const alice = await connectAlice(services);
+    const bob = await services.people.create({
+      name: 'Bob',
+      roles: ['member'],
+    });
+    const { remote, input } = await fixture(t);
+    const { cwd } = input.options;
+    const name = `Somebody <${email}>`;
+    git(cwd, [
+      '-c',
+      `user.email=${role === 'committer' ? email : 'bob@example.org'}`,
+      'commit',
+      '--allow-empty',
+      '--author',
+      role === 'author' ? name : 'Bob <bob@example.org>',
+      '-m',
+      'work',
+      '-m',
+      role.includes('-') ? `${role.toUpperCase()}: ${name}` : 'body',
+    ]);
+    git(cwd, ['branch', 'fake-host-tip']);
+    git(cwd, ['commit', '--allow-empty', '-m', 'follow-up']);
+    const commit = git(cwd, ['rev-parse', 'HEAD']);
+    const names = {
+      services,
+      job: {
+        id: input.id,
+        parentId: null,
+        createdBy: `person:${bob.id}`,
+        metadata: {},
+      },
+    };
+    const target = { ...input, commit, names };
+    await assert.rejects(publish(target), /Not pushed:.*Alice/);
+    assert.equal(git(remote, ['branch', '--list', input.branch]), '');
+    names.job.createdBy = `person:${alice}`;
+    if (role === 'Signed-off-by') {
+      await assert.rejects(publish(target), /Signed-off-by/);
+    } else {
+      await publish(target);
+    }
+  });
+}
+
+it('only exempts the live host history and the project profile', async t => {
+  await using db = await createTestServices();
+  const { services } = db;
+  await connectAlice(services);
+  const { remote, input } = await fixture(t);
+  const { cwd } = input.options;
+  git(remote, ['switch', '-qc', 'alice']);
+  git(remote, [
+    'commit',
+    '--allow-empty',
+    '--author',
+    'Alice <alice@example.org>',
+    '-m',
+    'shared',
+  ]);
+  git(cwd, ['fetch', '-q', 'origin', 'alice']);
+  git(remote, ['commit', '--allow-empty', '-m', 'advanced']);
+  git(cwd, [
+    'merge',
+    '--allow-unrelated-histories',
+    '--no-ff',
+    '-m',
+    'merge',
+    'FETCH_HEAD',
+  ]);
+  git(cwd, [
+    'commit',
+    '--allow-empty',
+    '--author',
+    'Alice <other@example.org>',
+    '-m',
+    'work',
+  ]);
+  await services.settings.update('executor', {
+    gitUser: { name: 'Alice', email: 'other@example.org' },
+  });
+  const names = { services, identity: { email: 'other@example.org' } };
+  const target = { ...input, commit: git(cwd, ['rev-parse', 'HEAD']), names };
+  await assert.rejects(publish({ ...target, names: { services } }), /Alice/);
+  await publish(target);
+});
+
+it('limits agent attribution to an unshared requester', async t => {
+  await using db = await createTestServices();
+  const { services } = db;
+  const alice = await connectAlice(services);
+  const { input } = await fixture(t);
+  const { cwd } = input.options;
+  git(cwd, [
+    'commit',
+    '--allow-empty',
+    '--author',
+    'Alice <alice@example.org>',
+    '-m',
+    'work',
+  ]);
+  const names = {
+    services,
+    job: {
+      id: input.id,
+      parentId: null,
+      createdBy: 'token:orchestrator',
+      requesterPersonId: alice,
+      metadata: {},
+    },
+  };
+  const target = { ...input, names, commit: git(cwd, ['rev-parse', 'HEAD']) };
+  const request = await services.requests.post({
+    title: 'request',
+    source: 'mcp',
+    text: 'hello',
+    fromLabel: 'client',
+  });
+  await assert.rejects(publish(target), /Alice/);
+  await services.requests.close(request.id, { by: 'test' });
+  await assert.rejects(publish(target), /Alice/);
+  db.clock.advance(86_400_001);
+  await publish(target);
+  await services.people.create({ name: 'Bob', roles: ['member'] });
+  git(cwd, [
+    'commit',
+    '--allow-empty',
+    '--author',
+    'Alice <alice@example.org>',
+    '-m',
+    'new',
+  ]);
+  await assert.rejects(
+    publish({ ...target, commit: git(cwd, ['rev-parse', 'HEAD']) }),
+    /Alice/
+  );
+});
+
+for (const method of ['keep', 'squash', 'rebase']) {
+  it(`checks new identities on a ${method} candidate`, async t => {
+    await using db = await createTestServices();
+    const { services } = db;
+    await connectAlice(services);
+    const {
+      input: { options },
+    } = await fixture(t);
+    const { cwd } = options;
+    const expected = git(cwd, ['rev-parse', 'HEAD^']);
+    const reviewed = git(cwd, ['rev-parse', 'HEAD']);
+    const tree = git(cwd, ['rev-parse', 'HEAD^{tree}']);
+    const head = git(cwd, [
+      '-c',
+      'user.email=alice@example.org',
+      'commit-tree',
+      tree,
+      '-p',
+      expected,
+      ...(method === 'keep' ? ['-p', reviewed] : []),
+      '-m',
+      'job work',
+    ]);
+    await assert.rejects(
+      assertCandidate(
+        options,
+        { expected, reviewed, reviewedBase: expected, head, method },
+        { services }
+      ),
+      /Alice/
+    );
+  });
+}
+
+it('keeps refused work saved through review recovery and Push', async t => {
+  const h = await createExecutorHarness();
+  const executor = h.executor();
+  cleanupExecutors(t, h, executor);
+  const remote = await repo(t);
+  const { services } = h;
+  await connectAlice(services);
+  await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${remote}`,
+    pushBranches: true,
+    setupCommand:
+      "echo work > work; git add work; git -c user.name=Bob -c user.email=bob@example.org commit --author='Alice <alice@example.org>' -m work",
+  });
+  const { id } = await services.queue.enqueue(
+    { project: 'demo', title: 'work', prompt: 'work', provider: 'claude' },
+    { by: 'test' }
+  );
+  await executor.start();
+  const done = await waitForState(services, id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.match(done.pushError ?? '', /Alice/);
+  assert.ok(done.metadata.commit);
+  await services.reviews.tick();
+  h.clock.advance(300000);
+  let attempts = 0;
+  await services.reviews.recoverPushes(h.nodeId, job => {
+    attempts++;
+    return pushJob(h.ctx, job);
+  });
+  assert.equal(attempts, 1);
+  await assert.rejects(pushJob(h.ctx, id), /Alice/);
+  assert.equal(git(remote, ['branch', '--list', `vespiary/${id}`]), '');
+});
+
+it('uses the recorded origin of an agent split or follow-up only while unshared', async t => {
+  await using db = await createTestServices();
+  const { services } = db;
+  const alice = await connectAlice(services);
+  const { input } = await fixture(t);
+  await services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: input.project.source,
+  });
+  const work = { project: 'demo', title: 'work', prompt: 'work' };
+  const parent = await services.queue.enqueue(work, { by: `person:${alice}` });
+  const { cwd } = input.options;
+  for (const [by, link] of /** @type {const} */ ([
+    [`job:${parent.id}`, { followUpOf: parent.id }],
+    ['token:orchestrator', { parent: parent.id }],
+    ['token:orchestrator', { followUpOf: parent.id }],
+  ])) {
+    git(cwd, [
+      'commit',
+      '--allow-empty',
+      '--author',
+      'Alice <alice@example.org>',
+      '-m',
+      'work',
+    ]);
+    const commit = git(cwd, ['rev-parse', 'HEAD']);
+    const job = await services.queue.enqueue({ ...work, ...link }, { by });
+    const target = {
+      ...input,
+      commit,
+      names: { services, job },
+      id: job.id,
+      branch: `vespiary/${job.id}`,
+    };
+    const request = await services.requests.post({
+      title: 'request',
+      source: 'mcp',
+      text: 'hello',
+      fromLabel: 'client',
+    });
+    await assert.rejects(publish(target), /Alice/);
+    await services.requests.close(request.id, { by: 'test' });
+    db.clock.advance(86_400_001);
+    await publish(target);
+  }
 });
