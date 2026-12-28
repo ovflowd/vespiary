@@ -1,8 +1,10 @@
+import { requestedCores } from '#config/sections/capacity.mjs';
 import { randomToken } from '#core/ids.mjs';
 
 import { LEASE_TOKEN_BYTES } from '../constants.mjs';
 import { recordFallback } from './fallbacks.mjs';
 import { estimateMemory } from './memory.mjs';
+import { schedulingMetadata } from './metadata.mjs';
 import { claim } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -23,7 +25,7 @@ const candidateEstimate = (deps, row, offer, learned) =>
   offer ? estimateMemory(deps, row, offer, learned) : undefined;
 
 /**
- * Claim a job if its memory fits. If not, the turns say what comes next.
+ * Claim a job if its memory and CPU cores fit. If not, the turns say what comes next.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
  * @param {{candidate:Row,target:Row,decision:Parameters<typeof recordFallback>[2]|false}} routed - Job and where it runs
@@ -33,9 +35,13 @@ const candidateEstimate = (deps, row, offer, learned) =>
 export const claimFitting = async (deps, request, routed, turns) => {
   const { candidate, target, decision } = routed;
   const { nodeId, memory } = request;
+  const cores = coresOf(candidate, request.cpu);
+  if (cores > (request.cpu?.free ?? Infinity)) {
+    return turns.pass(candidate, { cores }) ? 'next' : 'hold';
+  }
   const estimate = await candidateEstimate(deps, target, memory, turns.learned);
   if (estimate !== undefined && estimate > (memory?.free ?? Infinity)) {
-    return turns.pass(candidate, estimate) ? 'next' : 'hold';
+    return turns.pass(candidate, { memory: estimate }) ? 'next' : 'hold';
   }
   const claimed = await claim(deps, candidate, {
     nodeId,
@@ -52,3 +58,11 @@ export const claimFitting = async (deps, request, routed, turns) => {
   }
   return 'claimed';
 };
+
+/** @param {Row} row - Candidate
+ * @param {LeaseRequest['cpu']} offer - Absent for earlier nodes
+ * @returns {number} The cores it reserves, none without a limit
+ */
+export function coresOf(row, offer) {
+  return offer ? (requestedCores(schedulingMetadata(row).cpu, offer) ?? 0) : 0;
+}

@@ -125,7 +125,9 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'With systemd, Vespiary can limit and measure each job, and jobs survive a restart.',
   'executor.limits.memoryMax': 'A size such as 6G. Leave empty for no limit.',
   'executor.limits.cpuQuota':
-    '150% is one and a half cores. Leave empty for no limit.',
+    'The node caps project and job requests at this value. Leave blank for no configured ceiling.',
+  'executor.limits.cpuCores':
+    'Defaults to the maximum. With 2 cores, node --test may run one file at a time.',
   'security.gitHostAllowList': 'Exact host names or address ranges.',
   'security.gate.extraAsk': 'Extra command patterns that need an approval.',
   'security.gate.extraDeny': 'Extra command patterns that are always refused.',

@@ -8,10 +8,14 @@ export interface LeaseRequest {
    * candidate that only it may sign.
    */
   signedOnly?: boolean;
+  cpu?: import('zod').output<
+    typeof import('#config/sections/capacity.mjs').cpuOfferSchema
+  >;
   memory?: import('zod').output<
     typeof import('#config/sections/capacity.mjs').memoryOfferSchema
   >;
   memoryBlocked?: (estimate: number) => void;
+  cpuBlocked?: () => void;
   /** GPU jobs at once; unset means no limit. */
   gpuCapacity?: number | null;
   labels?: string[];

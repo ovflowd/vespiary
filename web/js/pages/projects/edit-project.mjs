@@ -7,6 +7,7 @@ import { DraftStatus } from '../../components/draft-status.mjs';
 import { CheckField } from '../../components/fields/check-field.mjs';
 import { FormLock, Locked } from '../../components/fields/form-lock.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
+import { CpuFields } from '../../components/forms/cpu-fields.mjs';
 import { FOLDER_TRUST } from '../../components/forms/project-form.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ModelPreferences } from '../../components/model-picker.mjs';
@@ -228,6 +229,9 @@ export const EditProject = ({
         onChange=${set('labels')}
         form=${form}
       />
+      <${Locked} locked=${!isAdmin()}
+        ><${CpuFields} draft=${draft} set=${set} project
+      /><//>
       <${ReviewSettings} ...${preferences} />
       <${ModelPreferences} ...${preferences} />
       <${PushOption}

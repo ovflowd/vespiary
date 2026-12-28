@@ -149,8 +149,10 @@ export interface LeaseRequest {
     import('#services/types.d.ts').AccountsService,
     'ready' | 'list' | 'resolve'
   >;
+  cpu?: import('#services/types.d.ts').LeaseRequest['cpu'];
   memory?: import('#services/types.d.ts').LeaseRequest['memory'];
   memoryBlocked?: import('#services/types.d.ts').LeaseRequest['memoryBlocked'];
+  cpuBlocked?: import('#services/types.d.ts').LeaseRequest['cpuBlocked'];
   /** Ignored: the primary uses the node the token is bound to. */
   nodeId?: string;
   capacity?: number | null;

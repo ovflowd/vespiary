@@ -241,19 +241,34 @@ export const BytesField = ({ label, nullable, value, onChange, hint }) =>
   />`;
 
 /**
- * A number input.
+ * A number input. It keeps what was typed while that is the same number, or
+ * `1.0` would turn into `1` on the way to `1.05`.
  *
  * @param {FieldProps} props - The field
  * @returns {Markup} The input
  */
-export const NumberField = ({ label, nullable, value, onChange, hint }) =>
-  html`<${TextField}
+export const NumberField = ({
+  label,
+  nullable,
+  value,
+  onChange,
+  hint,
+  path,
+}) => {
+  const [typed, setTyped] = useState('');
+  const stored = value === null || value === undefined ? '' : String(value);
+  return html`<${TextField}
     label=${label}
     type="number"
-    value=${value === null || value === undefined ? '' : String(value)}
-    onInput=${(/** @type {string} */ next) => onChange(next === '' ? emptyValue(nullable) : Number(next))}
+    step=${path === 'executor.limits.cpuQuota' || path === 'executor.limits.cpuCores' ? '0.01' : undefined}
+    value=${typed && Number(typed) === value ? typed : stored}
+    onInput=${(/** @type {string} */ next) => {
+      setTyped(next);
+      onChange(next === '' ? emptyValue(nullable) : Number(next));
+    }}
     hint=${hint}
   />`;
+};
 
 /**
  * A password input for a secret; a stored secret stays unless something is

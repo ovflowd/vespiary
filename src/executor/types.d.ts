@@ -72,6 +72,8 @@ export interface AgentAccess {
 
 /** A leased job. On a satellite it also carries the primary's project and agent access. */
 export type ExecJob = LeasedJob & {
+  /** Frozen on this node so edits to its defaults only affect later leases. */
+  reservedCores?: number | null;
   /** Local send time of the request that granted or renewed a deferred lease. */
   leaseSentAt?: number;
   project?: Project;

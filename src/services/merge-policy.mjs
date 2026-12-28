@@ -7,6 +7,7 @@ import {
   spawnPolicy,
   stallTimeoutMin,
 } from '#config/sections/agents.mjs';
+import { projectCpuSchema } from '#config/sections/capacity.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
@@ -203,6 +204,13 @@ export function storedOverrides(raw, includeLegacyCi = false) {
     return parsed;
   }
   const value = storedProjectReview({ ...parsed });
+  // Before CPU limits, projects could store arbitrary data under this key.
+  if (
+    value.cpu !== undefined &&
+    !projectCpuSchema.safeParse(value.cpu).success
+  ) {
+    delete value.cpu;
+  }
   if (!includeLegacyCi && isLegacyCi(value.ci)) {
     delete value.ci;
   }
@@ -222,6 +230,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 export const projectSettings = z.looseObject({
+  cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
   spawn: spawnPolicy.partial().optional(),

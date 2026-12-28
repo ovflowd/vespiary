@@ -268,17 +268,23 @@ const leaseJob = async (ctx, request) => {
   }
   const capacity = await leaseCapacity(ctx, node, body.capacity);
   const { satelliteReady, held } = satelliteReadiness(body.pendingTerms);
-  const wait = { memoryBlocked: 0 };
+  /** @type {{ memoryBlocked?: number, cpuBlocked?: true }} */
+  const wait = {};
   // Before the lease: a job must not be out before its rules are known.
   const withRules = await rulesReader(services);
   const job = await services.queue.lease({
     nodeId,
     capacity,
     gpuCapacity: body.gpuCapacity,
+    cpu: body.cpu,
     memory: body.memory,
     /** @param {number} estimate - Reservation blocked by node headroom */
     memoryBlocked: estimate => {
       wait.memoryBlocked = estimate;
+    },
+    /** Notes that the node lacks CPU cores. */
+    cpuBlocked: () => {
+      wait.cpuBlocked = true;
     },
     ...nodeAbilities(node),
     projects: body.projects,
@@ -293,7 +299,7 @@ const leaseJob = async (ctx, request) => {
 
   const reviews = held.size ? { heldTerms: [...held] } : {};
   if (!job) {
-    return { job: null, ...reviews, ...(wait.memoryBlocked && wait) };
+    return { job: null, ...reviews, ...wait };
   }
 
   const project = await services.projects.get(job.projectId);

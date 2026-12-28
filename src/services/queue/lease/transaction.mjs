@@ -178,7 +178,11 @@ const claimWithRoom = async (deps, request, { node, now, hooked }) => {
   await turns.save(row);
   const blocked = turns.blocked();
   if (!row && blocked) {
-    request.memoryBlocked?.(blocked);
+    if ('memory' in blocked) {
+      request.memoryBlocked?.(blocked.memory);
+    } else {
+      request.cpuBlocked?.();
+    }
   }
 
   return row;

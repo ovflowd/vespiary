@@ -1,3 +1,5 @@
+/** @import {output} from 'zod' */
+/** @import {launchLimits} from '#executor/controls.mjs' */
 import { randomUUID } from 'node:crypto';
 
 import { BODY_LIMIT } from '#api/constants.mjs';
@@ -15,6 +17,7 @@ import {
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
   MEMORY_POOL_FEATURE,
+  CPU_FEATURE,
   PRIMARY_RULES_FEATURE,
   TERMS_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
@@ -152,20 +155,21 @@ const leaseCalls = (primary, serves) => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @param {{ usedAccountId?: string | null, usedAccountLabel?: string | null, attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
+   * @param {{ usedAccountId?: string | null, usedAccountLabel?: string | null, limits?: output<typeof launchLimits>, attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
    * agent's pid and branch
    * @returns {Promise<Job>} The job
    */
   markRunning: (
     id,
     leaseToken,
-    { usedAccountId, usedAccountLabel, ...info } = {}
+    { usedAccountId, usedAccountLabel, limits, ...info } = {}
   ) =>
     primary.request(
       'POST',
       '/cluster/running',
       leaseBody(id, leaseToken, {
         ...info,
+        limits: serves(CPU_FEATURE) || !limits ? limits : legacyLimits(limits),
         ...(serves(ACCOUNT_USE_FEATURE) && { usedAccountId }),
         ...(serves(ACCOUNT_LABEL_FEATURE) && { usedAccountLabel }),
       })
@@ -258,7 +262,8 @@ const awaitsRules = (rules, features) =>
 
 /**
  * The job in a lease's answer, as this node runs it. Without one, says how
- * much memory the next job waits for, if the primary knows.
+ * much memory the next job waits for or that it waits for CPU cores, if the
+ * primary knows.
  *
  * @param {any} result - The answer
  * @param {string} baseUrl - The address this node reaches the primary at
@@ -270,6 +275,9 @@ const leasedJob = (result, baseUrl, request) => {
   if (!result?.job) {
     if (result?.memoryBlocked) {
       request.memoryBlocked?.(result.memoryBlocked);
+    }
+    if (result?.cpuBlocked) {
+      request.cpuBlocked?.();
     }
 
     return null;
@@ -382,6 +390,7 @@ const leaseRequests = (baseUrl, call, seen, { memorySupported, fail }) => {
 
       const body = {
         ...offer,
+        cpu: seen.features?.includes(CPU_FEATURE) ? request.cpu : undefined,
         memory: memorySupported() ? request.memory : undefined,
         protocol: protocol(),
         requestId: pendingLease,
@@ -554,3 +563,9 @@ export const createRemoteQueueClient = options => {
     samples: remoteRecorder(primary, '/cluster/samples'),
   };
 };
+
+/** @param {output<typeof launchLimits>} limits - Current snapshot
+ * @returns {object} Fields older primaries accept */
+function legacyLimits({ cpu: _cpu, ...limits }) {
+  return limits;
+}

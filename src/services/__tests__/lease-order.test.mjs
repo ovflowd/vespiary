@@ -127,6 +127,48 @@ for (const driver of DRIVERS) {
     assert.equal(big, 'big');
   });
 
+  it(`holds back for a job that needs more CPU cores than are free (${driver})`, async () => {
+    const { t, enqueue, next } = await setup();
+    await using _ = t;
+    const cpu = { free: 2, defaultCores: null, ceiling: 4 };
+    await enqueue('big', { priority: 5, cpu: { cores: 8 } }, 'test');
+    await enqueue('one', { cpu: { cores: 1 } }, 'test');
+    await enqueue('two', {}, 'test');
+    await enqueue('three', {}, 'test');
+    const first = await next({
+      cpu,
+      cpuBlocked: () => assert.fail('The node got a job'),
+    });
+    assert.equal(first, 'one');
+    t.clock.advance(MEMORY_PASS_MS - 1);
+    const second = await next({ cpu });
+    assert.equal(second, 'two');
+    t.clock.advance(1);
+    let waits = false;
+    const held = await next({
+      cpu,
+      memory,
+      memoryBlocked: () => assert.fail('Memory is free'),
+      /** Notes the reason. */
+      cpuBlocked: () => {
+        waits = true;
+      },
+    });
+    assert.equal(held, undefined, 'its time is over');
+    assert.ok(waits);
+    const big = await next({ cpu: { ...cpu, free: 4 } });
+    assert.equal(big, 'big');
+  });
+
+  it(`starts jobs without a CPU limit on a node with no cores left (${driver})`, async () => {
+    const { t, enqueue, next } = await setup();
+    await using _ = t;
+    await enqueue('one', {}, 'test');
+    const cpu = { free: 0, defaultCores: null, ceiling: 1 };
+    const first = await next({ cpu });
+    assert.equal(first, 'one');
+  });
+
   it(`does not wait longer when the clock goes back (${driver})`, async () => {
     const { t, enqueue, enqueueBig, next } = await setup();
     await using _ = t;

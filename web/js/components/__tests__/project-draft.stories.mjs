@@ -318,3 +318,25 @@ export const JobBranchPatterns = {
     );
   },
 };
+
+/** @type {StoryObj<typeof EditProject>} */
+export const SaveCpuDefaults = {
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByLabelText('CPU cores per job'), '1.5');
+    await userEvent.type(
+      canvas.getByLabelText('CPU cores for check jobs'),
+      '3'
+    );
+    await userEvent.type(canvas.getByLabelText('CPU affinity'), '0-3');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerOverrides: expect.objectContaining({
+            cpu: { cores: 1.5, checkCores: 3, affinity: '0-3' },
+          }),
+        })
+      )
+    );
+  },
+};

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, fireEvent, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
@@ -9,6 +9,7 @@ import { SettingsNav, SettingsSearch } from '../settings-nav.mjs';
 import { Card } from '../ui/card.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+/** @import { Markup } from '../../types.d.ts' */
 
 /**
  * A JSON Schema object of the given properties.
@@ -315,5 +316,41 @@ export const LowScreen = {
         menu.getBoundingClientRect().bottom + 1
       );
     }
+  },
+};
+
+const changeCpu = fn();
+
+/** @returns {Markup} CPU limits that follow what is typed */
+const CpuLimits = () => {
+  const [value, setValue] = useState({ cpuQuota: '350%', cpuCores: 2 });
+  changeCpu.mockImplementation(setValue);
+  return html`<${SchemaForm}
+    section="executor.limits"
+    schema=${object({ cpuQuota: { anyOf: [text, { type: 'null' }] }, cpuCores: { type: 'number' } })}
+    value=${value}
+    onChange=${changeCpu}
+  />`;
+};
+
+/** @type {StoryObj<typeof SettingsSearch>} */
+export const NodeCpu = {
+  render: () => html`<${CpuLimits} />`,
+  play: async ({ canvas }) => {
+    const cap = canvas.getByLabelText('Maximum CPU cores per job');
+    await expect(cap).toHaveValue(3.5);
+    await expect(
+      canvas.getByLabelText('Default CPU cores per job')
+    ).toHaveValue(2);
+    await userEvent.clear(cap);
+    // userEvent itself shortens 1.0, on the way to 1.05.
+    fireEvent.input(cap, { target: { value: '1.0' } });
+    await new Promise(requestAnimationFrame);
+    await expect(/** @type {HTMLInputElement} */ (cap).value).toBe('1.0');
+    fireEvent.input(cap, { target: { value: '1.05' } });
+    await expect(changeCpu).toHaveBeenLastCalledWith({
+      cpuQuota: '105%',
+      cpuCores: 2,
+    });
   },
 };

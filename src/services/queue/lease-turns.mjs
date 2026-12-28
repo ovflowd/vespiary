@@ -10,6 +10,8 @@ import { getValue, setValue } from '../kv.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps } from '../types.d.ts' */
 
+/** @typedef {{ memory: number } | { cores: number }} Shortage */
+
 const MERGE = 0;
 const CHECK = 1;
 const WORK = 2;
@@ -55,8 +57,8 @@ const stillQueued = async ({ store }, ids) => {
  * one slot. Merges and conflict repairs always do: they are short, and an
  * entry of the queue has few of them.
  *
- * A job that does not fit in the node's memory lets others pass for a while.
- * After that the node holds back for it, or small jobs would keep the memory
+ * A job whose memory or CPU cores do not fit lets others pass for a while.
+ * After that the node holds back for it, or small jobs would keep the node
  * full for ever. Once it runs, the others of its place let jobs pass again, or
  * the node would hold back for one after the other. Those of another place
  * keep their time, as large checks could otherwise restart it for ever.
@@ -67,7 +69,7 @@ const stillQueued = async ({ store }, ids) => {
  * @param {QueueDeps} deps - The store and clock
  * @param {string} nodeId - The node
  * @returns {Promise<{ order: string, learned: Map<string, number>, blocked: ()
- * => number | undefined, pass: (row: Row, estimate: number) => boolean, save:
+ * => Shortage | undefined, pass: (row: Row, needs: Shortage) => boolean, save:
  * (claimed?: Row) => Promise<void> }>} The order for this lease and the hooks
  * to record its outcome.
  */
@@ -76,27 +78,27 @@ export const leaseTurns = async (deps, nodeId) => {
   /** @type {{ checked: boolean, passed: Record<string, number> }} */
   const saved = stored ?? { checked: false, passed: {} };
   const passed = { ...saved.passed };
-  /** @type {number[]} */
-  const estimates = [];
+  /** @type {Shortage[]} */
+  const shortages = [];
 
   return {
     order: saved.checked ? place(AFTER_WORK) : PLACE,
     /** @type {Map<string, number>} */
     learned: new Map(),
 
-    /** @returns {number | undefined} What the first job that did not fit needs */
-    blocked: () => estimates[0],
+    /** @returns {Shortage | undefined} What the first job that did not fit needs */
+    blocked: () => shortages[0],
 
     /**
      * Whether others may still pass a job that does not fit. A lease goes past
      * one page of them at most, as it holds the store for each.
      *
      * @param {Row} row - The job
-     * @param {number} estimate - The memory it needs
+     * @param {Shortage} needs - The memory or cores it needs
      * @returns {boolean} False when the node holds back for it
      */
-    pass: (row, estimate) => {
-      estimates.push(estimate);
+    pass: (row, needs) => {
+      shortages.push(needs);
       if (row.place === MERGE) {
         return false;
       }
@@ -105,7 +107,7 @@ export const leaseTurns = async (deps, nodeId) => {
       const since = Math.min(passed[String(row.id)] ?? now, now);
       passed[String(row.id)] = since;
       return (
-        now - since < MEMORY_PASS_MS && estimates.length < LEASE_CANDIDATES
+        now - since < MEMORY_PASS_MS && shortages.length < LEASE_CANDIDATES
       );
     },
 

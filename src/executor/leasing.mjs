@@ -1,5 +1,6 @@
 import { nodeRules } from '#cluster/follow-rules.mjs';
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
+import { requestedCores } from '#config/sections/capacity.mjs';
 import { isTokenRefusal } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
@@ -15,6 +16,7 @@ import { notReadyReason, tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
 /** @import { LeaseRequest } from '#cluster/types.d.ts' */
+/** @import { PoolReason } from './pool/reasons.mjs' */
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
@@ -155,6 +157,30 @@ const leasingFailed = ({ log, flags }, error) => {
 };
 
 /**
+ * Notes what the next job waits for when the node gets none.
+ *
+ * @returns {{ wait: { memory: number, reason: PoolReason | null }, onWait: Pick<LeaseRequest, 'memoryBlocked' | 'cpuBlocked'> }}
+ * The memory it needs and the reason, and what the queue calls to set them
+ */
+const waitNotes = () => {
+  const wait = { memory: 0, reason: /** @type {PoolReason | null} */ (null) };
+  return {
+    wait,
+    onWait: {
+      /** @param {number} estimate - Reservation blocked by available memory */
+      memoryBlocked: estimate => {
+        wait.memory = estimate;
+        wait.reason = POOL_REASON.insufficient;
+      },
+      /** The CPU cores it needs are reserved. */
+      cpuBlocked: () => {
+        wait.reason = POOL_REASON.insufficientCpu;
+      },
+    },
+  };
+};
+
+/**
  * Leases one job per ramp-up window.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -180,7 +206,7 @@ export const fill = async runtime => {
     const limits = await providerLimits(runtime);
     const unavailable = await nodeAvailability(runtime);
     const satellite = await satelliteOffer(runtime);
-    let blocked = 0;
+    const { wait, onWait } = waitNotes();
     if (!flags.running) {
       return;
     }
@@ -195,13 +221,11 @@ export const fill = async runtime => {
       ...satellite,
       noGitHooks: !runtime.isolated,
       providerLimits: limits,
+      cpu: pool.offered,
       memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },
-      /** @param {number} estimate - Reservation blocked by available memory */
-      memoryBlocked: estimate => {
-        blocked = estimate;
-      },
+      ...onWait,
     });
-    const estimate = job?.memoryEstimate ?? blocked;
+    const estimate = job?.memoryEstimate ?? wait.memory;
     if (estimate) {
       pool.nextEstimate = estimate;
       pool.slots = poolSlots(pool.poolFree, estimate, {
@@ -211,9 +235,10 @@ export const fill = async runtime => {
       });
     }
     if (job) {
-      startLeased(runtime, { ...job, leaseSentAt });
-    } else if (blocked) {
-      setPoolReason(runtime, POOL_REASON.insufficient);
+      const reservedCores = requestedCores(job.metadata.cpu, pool.offered);
+      startLeased(runtime, { ...job, leaseSentAt, reservedCores });
+    } else if (wait.reason) {
+      setPoolReason(runtime, wait.reason);
     }
   } catch (error) {
     leasingFailed(runtime, error);

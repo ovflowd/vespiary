@@ -11,7 +11,7 @@ import { JobTitle } from '../../components/truncated-text.mjs';
 import { StateBadge } from '../../components/ui/state-badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { STOPPED_STATES } from '../../lib/constants.mjs';
-import { attemptLabel } from '../../lib/format.mjs';
+import { attemptLabel, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
@@ -80,6 +80,7 @@ const jobRelations = job => {
  */
 const JobLine = ({ job }) => {
   const relations = jobRelations(job);
+  const cpu = job.metadata?.cpu;
   const attempt = STOPPED_STATES.includes(job.state)
     ? job.attempts
     : job.attempts + 1;
@@ -87,9 +88,10 @@ const JobLine = ({ job }) => {
       <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
     </div>
     ${
-      relations || job.priority || attempt > 1
+      relations || job.priority || attempt > 1 || cpu
         ? html`<div class="queue-job-meta small muted">
             ${relations}
+            ${cpu && html`<${Tooltip} content="Requested CPU settings. Older nodes may ignore them. See job details for measured limits."><span>${typeof cpu.cores === 'number' ? `${plural(cpu.cores, 'core')} requested` : 'CPU affinity requested'}</span><//>`}
             ${
               job.priority
                 ? html`<${Tooltip}
