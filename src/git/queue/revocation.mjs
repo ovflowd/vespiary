@@ -1,0 +1,86 @@
+import { saveControl } from './adoption.mjs';
+import { landingUnits } from './batch.mjs';
+import { ApprovalEnded, takeBack } from './landing-approval.mjs';
+import { readLane, saveLane } from './state.mjs';
+
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Project} from '#services/types.d.ts' */
+/** @import {QueueControl,QueuePosition,Lane} from './types.d.ts' */
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Git project
+ * @param {Lane} old - Queue with a possible push in flight
+ * @param {QueueControl} command - Request to end authorization */
+export async function revoke(ctx, p, old, { input, actor }) {
+  const { audit } = ctx.services;
+  const { id, action } = input;
+  const lane = structuredClone(old);
+  delete lane.grant;
+  // Preserve a push in flight for the leader to verify. Otherwise, return
+  // entries already selected for the next push to their decision state.
+  if (!lane.entries.some(e => e.inFlight)) {
+    for (const entry of lane.entries) {
+      if (entry.state === 'landing' && !entry.approved) {
+        takeBack(lane, entry);
+      }
+    }
+  }
+  await ctx.services.kv.transaction(async () => {
+    await saveControl(ctx, p, {
+      old,
+      lane,
+      action,
+    });
+    await audit.record({
+      actor,
+      via: 'merge-queue',
+      action: 'merge.revoke',
+      target: id,
+      data: input,
+    });
+  });
+}
+
+/** Revocation can race the pre-push check. Only when authorization stopped
+ * the push do we know that we can withdraw its marker on the revoked lane.
+ * Save from the current snapshot and leave all other entries alone.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueuePosition & {old:Lane}} work - Interrupted push
+ * @param {unknown} error - Reason it stopped */
+export async function saveStopped(ctx, p, { old, lane, entry }, error) {
+  if (error instanceof ApprovalEnded && old.grant) {
+    const current = await readLane(ctx, p, old.base);
+    const next = structuredClone(current);
+    const stopped = next.entries.find(e => e.id === entry.id);
+    const original = old.entries.find(e => e.id === entry.id);
+    if (
+      !current.grant &&
+      stopped?.inFlight &&
+      stopped.inFlight === original?.inFlight
+    ) {
+      delete stopped.inFlight;
+      takeBack(next, stopped);
+      await saveLane(ctx, current, next);
+      return;
+    }
+  }
+  await saveLane(ctx, old, lane);
+}
+
+/** @param {QueuePosition} work - Selected entries
+ * @param {Lane} latest - Fresh authorization record
+ * @param {number} now - Leader time */
+export function checkRevocation({ lane, entry }, latest, now) {
+  if (!landingUnits(lane, entry).some(item => item.actor !== item.approved)) {
+    return;
+  }
+  if (
+    !latest.grant ||
+    latest.grant.until <= now ||
+    JSON.stringify(latest.grant) !== JSON.stringify(lane.grant)
+  ) {
+    takeBack(lane, entry);
+    throw new ApprovalEnded();
+  }
+}

@@ -307,10 +307,17 @@ export const statusReason = (e, entries = new Map()) => {
     return 'The queue could not tell whether this landed. Check the remote history before anything else lands.';
   }
   if (e.state === 'needs decision') {
-    if (e.reason?.startsWith('The standing approval')) {
+    if (
+      e.reason?.startsWith('The standing approval') ||
+      e.reason?.startsWith('Waiting for successful GitHub checks')
+    ) {
       return plainReason(e.reason);
     }
-    return e.landingDenied ?? 'Waiting for an owner to approve landing';
+    return (
+      e.grantReason ??
+      e.landingDenied ??
+      'Waiting for an owner to approve landing'
+    );
   }
   if (e.state === 'failed') {
     return failedReason(e);

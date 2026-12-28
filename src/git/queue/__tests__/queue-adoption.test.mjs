@@ -38,7 +38,7 @@ const projectWith = (t, overrides) =>
 /** The settings that every release counted for a queue.
  * @param {ModuleContext} ctx - Settings
  * @param {Project} p - Project
- * @returns {Promise<{ policy: { bases: string[]; enabled: boolean; baseBranches: string[]; queueReviewedWork: boolean; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; checks: string[][]; allowBaselineFailures: boolean; mergeMethod: 'squash' | 'rebase' | 'keep'; preparationConcurrency: number; batchSize: number; batchWaitSeconds: number; speculativeGroupSize: number; waitForRequiredCI: boolean; pauseOnRedBase: boolean; requeueOnMovedBase: boolean; maxRetries: number; conflicts: boolean; repairModels: string[]; maxRepairAttempts: number; requireLightweightReview: boolean; gateRepairAttempts: number; autoLandAfterRepair: boolean; regenerate: { paths: string[]; command: string[]; }[]; staleDays: number; failedRetentionHours: number; historyDays: number; queueFixOnFailure: boolean; jobChecks?: string[][] | undefined; }; values: (string | number | boolean | string[][])[]; }>}
+ * @returns {Promise<{ policy: Awaited<ReturnType<typeof policyFor>>; values: (string | number | boolean | string[][])[]; }>}
  */
 async function pinned(ctx, p) {
   const policy = await policyFor(ctx, p);

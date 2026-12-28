@@ -6,7 +6,9 @@ All notable changes to Vespiary are listed here.
 
 - Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
   branch. If a custom job branch becomes the project default, new work on that default
-  stays on it. Missing or conflicting base records leave the branch unknown. Automatic clean-up
+  stays on it even if the default changes again. Older jobs based on a custom job branch
+  lack a record of the original default and need personal approval. Missing or conflicting
+  base records leave the branch unknown. Automatic clean-up
   leaves those follow-ups open and continues with work on known branches. Work for an
   unknown or unserved branch stays reviewed without a landing alert.
   Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
@@ -14,6 +16,30 @@ All notable changes to Vespiary are listed here.
   request with an older branch warning is replaced once. Update the
   primary first, then the remaining nodes before they can take over the queue.
 
+## 0.1.2 (2026-12-28)
+
+Fewer stuck merge queues, fewer approvals and fewer chat messages.
+
+### Upgrading
+
+Update the primary first, then every satellite, and use the new merge queue and notification
+settings only once all nodes run this version. Existing notification presets keep their
+coverage: run `vespiary messaging progress attention` to get only what needs you.
+
+### Changes
+
+- The merge queue no longer asks again when selected GitHub checks delay an individually
+  approved landing. If an earlier version asked again, **Keep parked** stops the landing.
+
+- Replacing a merge queue grant reconsiders selected landings under the new grant. Covered
+  candidates can land without a manual retry.
+- When a landing grant is off or expired, project settings and the merge queue now explain
+  which branch needs an owner’s passkey and how long the grant will last.
+- Project merge queues can require a passkey per landing, once per window or once until
+  revoked. Restoring inherited landing rules or an owner's role no longer revives an
+  automatic grant. Owners can add GitHub checks, include waiting reviews and approve pending
+  landings together. Existing settings keep their behavior. Upgrade satellites and then
+  the primary before saving `automatic` or `requiredChecks`. Older nodes reject these settings.
 - The merge queue tries harder to land conflicting work. A rebase with several conflicting
   commits no longer runs out of repair attempts, repair models see why the target changed and
   why the last answer was refused, a moving target allows five times as many rebuilds, and a

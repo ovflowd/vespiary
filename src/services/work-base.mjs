@@ -40,7 +40,7 @@ async function sourceOf(store, project, row, ref) {
 /** Reviews and queue repairs pin a temporary candidate. Other jobs must
  * account for their recorded checkout even when they continue earlier work.
  * @param {ServiceDeps['store']} store - Job history
- * @param {Project} project - Repository
+ * @param {string} project - Repository id
  * @param {Row} row - Current hop
  * @returns {Promise<{from?:string,base?:string}>} Next job or terminal branch */
 async function step(store, project, row) {
@@ -62,7 +62,7 @@ async function step(store, project, row) {
     jobBranch.test(ref) ||
     ref.startsWith('vespiary-j_')
   ) {
-    const from = await sourceOf(store, project.id, row, ref);
+    const from = await sourceOf(store, project, row, ref);
     return { from };
   }
   if (ref.startsWith('refs/') || ref === 'HEAD') {
@@ -74,25 +74,27 @@ async function step(store, project, row) {
 /** A custom work branch has no embedded job id. Only earlier work in
  * this repository can have supplied the checkout.
  * @param {ServiceDeps['store']} store - Job history
- * @param {Project} project - Repository
+ * @param {string} project - Repository id
  * @param {Row} row - Job built on the ref
  * @param {string} ref - Normalized name
  * @returns {Promise<{from?:string,base?:string}>} A branch or a unique source */
 async function namedBase(store, project, row, ref) {
   // A former output branch can become the project default.
-  if (ref === project.defaultBranch) {
+  if (ref === row.enqueue_default) {
     return { base: ref };
   }
   const sources = await store.all(
     "SELECT id, metadata ->> 'commit' AS tip FROM jobs WHERE project_id=? AND branch=? AND id<? AND kind='agent' AND mode='rw' AND state='succeeded' LIMIT 2",
-    [project.id, ref, row.id]
+    [project, ref, row.id]
   );
   if (!sources.length) {
     return { base: ref };
   }
   // A queued stack has no checkout yet. Once built, the name alone
-  // cannot prove ancestry, especially if the default changed again.
+  // cannot prove ancestry. Even a matching tip cannot distinguish a
+  // stack from a promoted default on jobs without an enqueue record.
   if (
+    row.enqueue_default === null ||
     sources.length !== 1 ||
     (row.state === 'succeeded' &&
       (!revision.test(row.base_commit) || row.base_commit !== sources[0].tip))
@@ -143,7 +145,7 @@ function agreedBases(evidence, ids) {
 /** Resolve from stored work, never from a review's pinned SHA or a caller's
  * targetBranch metadata. Batch the common case of displaying a whole queue.
  * @param {Pick<ServiceDeps,'store'>} deps - Job history
- * @param {Project} project - Repository and default branch
+ * @param {Project} project - Repository
  * @param {string[]} ids - Work or reviews
  * @returns {Promise<Map<string,string>>} Known branches only */
 export async function workBases({ store }, project, ids) {
@@ -157,7 +159,7 @@ export async function workBases({ store }, project, ids) {
     for (let i = 0; i < keys.length; i += DELETE_CHUNK) {
       const chunk = keys.slice(i, i + DELETE_CHUNK);
       const jobs = await store.all(
-        `SELECT id,kind,state,base_ref,metadata ->> 'baseCommit' AS base_commit,
+        `SELECT id,kind,state,base_ref,enqueue_default,metadata ->> 'baseCommit' AS base_commit,
         parent_id,review_root,created_by,metadata ->> 'mergeHead' AS merge_head,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='followUpOf' LIMIT 1) AS follow_up,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='fixOf' LIMIT 1) AS fix,
@@ -166,7 +168,7 @@ export async function workBases({ store }, project, ids) {
         [project.id, ...chunk]
       );
       for (const row of jobs) {
-        const { from, base } = await step(store, project, row);
+        const { from, base } = await step(store, project.id, row);
         if (!from && !base) {
           continue;
         }

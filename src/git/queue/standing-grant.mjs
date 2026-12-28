@@ -2,66 +2,132 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
+import { authorityRevision } from '#services/landing-revisions.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { ownPart } from '../contributors.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
-import { policyFor } from './policy.mjs';
+import { digest, laneFor, policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { vetted } from './repair-policy.mjs';
 import { transient } from './retry.mjs';
-import { failureText } from './summary.mjs';
+import { failureText, group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
-/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'> & {checks: readonly unknown[]}} Rules */
+/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'|'requiredChecks'> & {checks: readonly unknown[]}} Rules */
+
+/** @param {Entry} entry - Reviewed work
+ * @returns {string} A single review of an exact change */
+const reviewKey = ({ id, head, review }) =>
+  digest(JSON.stringify([id, head, review]));
+
+/** @param {Lane} lane - Current queue
+ * @returns {string[]} Only active work already in this queue */
+const waitingReviews = lane =>
+  lane.entries
+    .filter(e => ['Waiting', 'Landing'].includes(group(e)) && !e.approved)
+    .map(reviewKey)
+    .toSorted();
+
+/** @param {Lane} lane - Queue shown to the owner
+ * @param {boolean} includeWaiting - Also cover this snapshot of earlier reviews
+ * @returns {string} Confirmation bound to the policy and optionally the work */
+export const grantScope = (lane, includeWaiting) =>
+  digest(
+    JSON.stringify([lane.terms, includeWaiting ? waitingReviews(lane) : null])
+  );
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {Lane} lane - Branch being authorized
+ * @param {string[][]} checks - Local commands */
+async function warnNoChecks(ctx, p, lane, checks) {
+  if (checks.length) {
+    return;
+  }
+  await ctx.services.eventsLog.append('alert', {
+    subject: { kind: 'project', id: p.id },
+    data: {
+      kind: 'merge.no-local-checks',
+      projectId: p.id,
+      level: 'warn',
+      alertTitle: 'No local merge checks selected',
+      text: `${p.name}/${lane.base} has standing approval with no local checks. Configure merge queue checks or rely on required host checks alone.`,
+    },
+  });
+}
 
 /** Give a standing approval, which counts from now on.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Its queue
- * @param {{actor:string,hours?:number}} command - Who gives it, and for how long */
-export const grantStanding = async (ctx, p, lane, { actor, hours }) => {
-  const { approvalMode, approvalHours, checks } = await policyFor(ctx, p);
-  if (approvalMode !== 'standing') {
+ * @param {{actor:string,hours?:number,scope?:string,includeWaiting?:boolean}} command - Who gives it, and for how long */
+export const grantStanding = async (
+  ctx,
+  p,
+  lane,
+  { actor, hours, scope, includeWaiting = false }
+) => {
+  const { policy, terms } = await laneFor(ctx, p, lane.base);
+  const { approvalMode, approvalHours, checks, requiredChecks } = policy;
+  const automatic = approvalMode === 'automatic';
+  if (automatic && hours !== undefined) {
+    throw conflict('Automatic landing has no time limit');
+  }
+  if (
+    terms !== lane.terms ||
+    ((automatic || requiredChecks || includeWaiting || scope !== undefined) &&
+      scope !== grantScope(lane, includeWaiting))
+  ) {
+    throw conflict('Refresh the queue and confirm its landing rules again');
+  }
+  if (approvalMode === 'per-entry') {
     throw conflict('Select standing approval in merge queue settings first');
   }
+  const revision = await authorityRevision(ctx.services.kv, actor);
   const held = await holdsRight(ctx, lane, actor);
   if (!held) {
     throw forbidden(NEEDS_OWNER);
   }
-  if (!checks.length) {
-    await ctx.services.eventsLog.append('alert', {
-      subject: { kind: 'project', id: p.id },
-      data: {
-        kind: 'merge.no-local-checks',
-        projectId: p.id,
-        level: 'warn',
-        alertTitle: 'No local merge checks selected',
-        text: `${p.name}/${lane.base} has standing approval with no local checks. Configure merge queue checks or rely on required host checks alone.`,
-      },
-    });
-  }
+  await warnNoChecks(ctx, p, lane, checks);
   const since = ctx.clock.now();
   const length = Math.min(hours ?? approvalHours, approvalHours);
-  // The next pass must select the actor under the new window. A batch
-  // waits together, retaining each member's own personal approval.
+  lane.grant = {
+    actor,
+    since,
+    authorityRevision: revision,
+    ...(automatic
+      ? { automatic: true, until: Number.MAX_SAFE_INTEGER }
+      : { until: since + length * 3600000 }),
+    ...(includeWaiting && { covered: waitingReviews(lane) }),
+  };
+  reconsiderSelected(lane);
+};
+
+/** @param {Entry} entry - Tested candidate
+ * @returns {boolean} Whether a person approved exactly this base and candidate */
+export const byPerson = ({
+  approved,
+  approvedBase,
+  approvedHead,
+  base,
+  candidate,
+}) => Boolean(approved && approvedBase === base && approvedHead === candidate);
+
+/** Select landings again under the new grant, keeping their test evidence.
+ * @param {Lane} lane - Queue with the replacement grant */
+function reconsiderSelected(lane) {
   for (const entry of lane.entries) {
     if (entry.state === 'landing' && !byPerson(entry)) {
       takeBack(lane, entry);
     }
   }
-  lane.grant = { actor, since, until: since + length * 3600000 };
-};
-
-/** @param {Entry} entry - Tested candidate
- * @returns {boolean} Whether a person approved exactly this base and candidate */
-const byPerson = ({ approved, approvedBase, approvedHead, base, candidate }) =>
-  Boolean(approved && approvedBase === base && approvedHead === candidate);
+}
 
 /** Earlier work that lands with an entry: what its combined range adds, and
  * check repairs, unless the queue found that the entry does not hold them.
@@ -92,35 +158,65 @@ const unconfirmed = ({ mergeFix }, { checks }) =>
  * @param {Rules} policy - Queue requirements
  * @returns {string|undefined} Nobody if it needs a decision */
 export function approver(lane, entry, now, policy) {
-  const { repair, candidate } = entry;
   if (byPerson(entry)) {
     return entry.approved;
   }
+  return grantReason(lane, entry, now, policy) ? undefined : lane.grant?.actor;
+}
+
+/** @param {Entry[]} parts - All reviews carried into the landing
+ * @param {NonNullable<Lane['grant']>} grant - Current authorization
+ * @returns {string|undefined} Why a review falls outside the grant */
+function outsideGrant(parts, grant) {
+  for (const part of parts) {
+    if (ownPart(part, grant.actor)) {
+      return 'The owner who granted approval contributed to this work.';
+    }
+    if (!(
+      grant.since <= part.reviewedAt || grant.covered?.includes(reviewKey(part))
+    )) {
+      return 'Reviewed before approval. Include waiting work or approve this landing separately.';
+    }
+  }
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} entry - Work needing approval
+ * @param {number} now - Leader time
+ * @param {Rules} policy - Queue requirements
+ * @returns {string|undefined} Why no grant covers this entry */
+export function grantReason(lane, entry, now, policy) {
+  const { repair, candidate } = entry;
   const { grant } = lane;
   const parts = [entry, ...carried(lane, entry)];
   const repaired =
     repair || parts.some(({ gate, mergeFix }) => gate?.of || mergeFix);
   if (
     !grant ||
-    grant.until <= now ||
-    (entry.unproven && entry.unproven === candidate) ||
-    policy.approvalMode !== 'standing' ||
+    policy.approvalMode !== (grant.automatic ? 'automatic' : 'standing')
+  ) {
+    return 'An owner must activate approval with a passkey.';
+  }
+  if (grant.until <= now) {
+    return 'The approval window expired.';
+  }
+  if (entry.unproven && entry.unproven === candidate) {
+    return entry.reason || 'A person must approve this candidate.';
+  }
+  if (
     (repair && !vetted(repair, candidate)) ||
     parts.some(part => unconfirmed(part, policy)) ||
     (!policy.autoLandAfterRepair && repaired)
   ) {
-    return;
+    return 'This repair needs individual approval.';
   }
-  const covered = parts.every(
-    part => !ownPart(part, grant.actor) && grant.since <= part.reviewedAt
-  );
-  return covered ? grant.actor : undefined;
+  return outsideGrant(parts, grant);
 }
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {string} base - Protected branch
- * @returns {Promise<(sha: string, named?: boolean) => Promise<boolean>>}
+ * @returns {Promise<(sha: string, named?: boolean, selected?: string[]) => Promise<boolean>>}
  * The check reader scoped to the selected project and base.
  */
 const checkReader = (ctx, project, base) =>
@@ -227,11 +323,53 @@ export async function needsReviewDecision(ctx, lane, entry) {
   return false;
 }
 
-/** A standing approval lands only a commit that passed the required checks of
- * the host, whatever `waitForRequiredCI` says: for a batch the tip, which is
- * what gets pushed. The work waits while the host has no answer yet. Where the
- * host can give none, the standing approval does not apply to this candidate,
- * so that a person is asked. Nor does it apply to work somebody turned down.
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned project
+ * @param {{lane:Lane,candidate:string,items:Entry[],named:boolean,selected?:string[]}} target - Exact tip and checks
+ * @returns {Promise<boolean>} Whether this push must wait */
+async function holdChecks(
+  ctx,
+  project,
+  { lane, candidate, items, named, selected }
+) {
+  const now = ctx.clock.now();
+  const waiting = !named
+    ? `Waiting for successful GitHub checks: ${selected?.join(', ')}`
+    : `${waits} ${candidate}`;
+  let reason = waiting;
+  let refused = false;
+  try {
+    const ready = await checkReader(ctx, project, lane.base);
+    const passed = await ready(candidate, named, selected);
+    if (passed) {
+      for (const item of items) {
+        if (item.reason?.startsWith('Waiting for successful GitHub checks')) {
+          delete item.reason;
+        }
+      }
+      return false;
+    }
+  } catch (error) {
+    refused = named && !transient(error);
+    // It can quote the name of a check, which the host chose.
+    const why = onOneLine(failureText(error));
+    reason = refused
+      ? `The standing approval does not apply, so a person has to approve this. ${why}`
+      : `${waiting}. ${why}`;
+  }
+  for (const item of items) {
+    item.reason = reason;
+    if (refused) {
+      item.unproven = item.candidate;
+    } else if (named && item.checksWait?.candidate !== candidate) {
+      item.checksWait = { candidate, since: now };
+    }
+  }
+  return true;
+}
+
+/** Both grants require protected checks on the pushed tip. Selected checks
+ * apply in addition, even to individually approved work.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {QueuePosition} work - Leader of a batch, or single entry
@@ -243,7 +381,9 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   const granted = units.filter(
     item => !byPerson(item) && (item.actor ?? approver(lane, item, now, policy))
   );
-  if (!granted.length) {
+  const selected = policy.requiredChecks;
+  const explicit = Boolean(selected?.length);
+  if (!granted.length && !explicit) {
     // Nothing waits any more once the grant ended or a person approved.
     for (const item of units) {
       if (item.reason?.startsWith(waits)) {
@@ -257,32 +397,13 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
     return true;
   }
   const { candidate = '' } = landingTip(lane, entry);
-  const waiting = `${waits} ${candidate}`;
-  let reason = waiting;
-  let refused = false;
-  try {
-    const ready = await checkReader(ctx, project, lane.base);
-    const passed = await ready(candidate, true);
-    if (passed) {
-      return false;
-    }
-  } catch (error) {
-    refused = !transient(error);
-    // It can quote the name of a check, which the host chose.
-    const why = onOneLine(failureText(error));
-    reason = refused
-      ? `The standing approval does not apply, so a person has to approve this. ${why}`
-      : `${waiting}. ${why}`;
-  }
-  for (const item of granted) {
-    item.reason = reason;
-    if (refused) {
-      item.unproven = item.candidate;
-    } else if (item.checksWait?.candidate !== candidate) {
-      item.checksWait = { candidate, since: now };
-    }
-  }
-  return true;
+  return holdChecks(ctx, project, {
+    lane,
+    candidate,
+    items: granted.length ? granted : units,
+    named: granted.length > 0,
+    selected,
+  });
 }
 
 /** @param {ModuleContext} ctx - Leader

@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
 import { html } from '../../lib/html.mjs';
+import { MergeContext } from '../../lib/queue-resource.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { ProjectPolicy } from '../../pages/settings/merge-project.mjs';
 import {
@@ -35,7 +36,7 @@ const Queue = ({ initial = {}, off, onPatch }) => {
     onPatch?.(next);
   };
   return html`<${ProjectPolicy}
-    project=${{ name: 'vespiary' }}
+    project=${{ id: 'demo', name: 'vespiary' }}
     patch=${patch}
     edit=${edit}
     defaults=${off ? { ...defaults, enabled: false } : defaults}
@@ -296,3 +297,56 @@ function unfinishedRow(name) {
 export const CheckDraftMoves = unfinishedRow('checks');
 export const HookDraftMoves = unfinishedRow('prePush');
 export const ReviewerDraftMoves = unfinishedRow('requiredReviewers');
+
+/** @type {StoryObj<typeof SettingsCard>} */
+export const LandingCadence = {
+  render: () =>
+    html`<${Queue}
+      initial=${{ approvalMode: 'automatic', requiredChecks: ['build', 'test'] }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('button', { name: 'Automatic' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      canvas.getByRole('button', { name: 'Remove build' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof SettingsCard>} */
+export const GrantOff = {
+  render: () => {
+    const initial = {
+      approvalMode: 'automatic',
+      requiredChecks: ['build', 'test'],
+    };
+    const lane = {
+      ...initial,
+      project: 'demo',
+      key: 'main',
+      name: 'vespiary',
+      base: 'main',
+      checks: [['npm', 'test']],
+      entries: [],
+    };
+    const value = {
+      data: [lane],
+      loading: false,
+      error: null,
+      reload: fn(),
+      replace: fn(),
+    };
+    return html`<${MergeContext.Provider} value=${value}
+      ><${Queue} initial=${initial}
+    /><//>`;
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('An owner must activate this grant')
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Enable automatic landing' })
+    ).toBeVisible();
+  },
+};

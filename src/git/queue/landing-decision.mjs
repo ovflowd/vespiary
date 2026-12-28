@@ -8,13 +8,14 @@ import {
   batchBinding,
   landingRange,
   landingUnits,
-  leaderOf,
+  batchNotice,
 } from './batch.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
-import { landingRight } from './landing-approval.mjs';
+import { choseLanding, landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
 import {
   approver,
+  byPerson,
   ciReady,
   holdGranted,
   waitedLong,
@@ -53,7 +54,12 @@ const binding = (lane, entry) =>
  * @param {Entry} entry - Checked candidate
  */
 export const landingDecision = async (ctx, lane, entry) => {
-  if (!entry.candidate || !entry.base || entry.state !== 'needs decision') {
+  if (
+    !entry.candidate ||
+    !entry.base ||
+    entry.state !== 'needs decision' ||
+    byPerson(entry)
+  ) {
     return;
   }
   const key = binding(lane, entry);
@@ -81,27 +87,14 @@ export const landingDecision = async (ctx, lane, entry) => {
  * @returns {string|null} Who chose to land it */
 const authorizedBy = (approval, key) => {
   const detail = decisionDetail(approval);
-  const choice = detail.options.find(option => option.label === detail.choice);
   if (
-    approval.state === 'approved' &&
-    choice?.action?.type === 'land' &&
+    choseLanding(approval) &&
     approval.decidedBy &&
     detail.landing?.key === key
   ) {
     return approval.decidedBy;
   }
   return null;
-};
-
-/** @param {Lane} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @returns {string} What else the same push would land */
-const together = (lane, entry) => {
-  const { batch } = leaderOf(lane, entry);
-
-  return batch && batch.ids.length > 1
-    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')}, and only once each of them is approved. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
-    : '';
 };
 
 /** What only the queue may say about a landing decision. The page to look at
@@ -178,7 +171,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,
@@ -387,16 +380,17 @@ export const fileDecision = async (ctx, input, origin) => {
       }
 
       const key = binding(lane, entry);
-      if (entry.decisionRef) {
+      let by = byPerson(entry) ? entry.approved : null;
+      if (!by && entry.decisionRef) {
         const previous = await ctx.services.approvals.get(entry.decisionRef);
-        const by = authorizedBy(previous, key);
-        if (by) {
-          const { denied } = await landingRight(ctx, lane, entry, by);
-          if (!denied) {
-            throw conflict(
-              'This tested candidate is already authorized for landing'
-            );
-          }
+        by = authorizedBy(previous, key);
+      }
+      if (by) {
+        const { denied } = await landingRight(ctx, lane, entry, by);
+        if (!denied) {
+          throw conflict(
+            'This tested candidate is already authorized for landing'
+          );
         }
       }
 

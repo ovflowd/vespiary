@@ -86,6 +86,17 @@ export async function withdrawRequests({ services: { approvals } }, refs) {
  * @returns {Promise<Lane>} Current queue
  */
 export async function readLane(ctx, p, target, enrollment) {
+  const { lane } = await laneWithPolicy(ctx, p, target, enrollment);
+  return lane;
+}
+
+/** Keep the rules shown in a confirmation and its digest from the same read.
+ * @param {{services:Pick<Services,'settings'|'kv'>}} ctx - Settings and storage
+ * @param {Project} p - Git project
+ * @param {string} [target] - Requested branch
+ * @param {Pick<Enrollment,'autopilot'>} [enrollment] - Automatic enrollment request
+ * @returns {Promise<{lane:Lane,policy:Awaited<ReturnType<typeof laneFor>>['policy']}>} Queue and the policy that gave it its terms */
+export async function laneWithPolicy(ctx, p, target, enrollment) {
   const { key, terms, base, policy } = await laneFor(ctx, p, target);
   const stored = await ctx.services.kv.get(QUEUE_NAMESPACE, key);
   const lane = stored && underTerms(stored, terms);
@@ -95,8 +106,9 @@ export async function readLane(ctx, p, target, enrollment) {
   ) {
     throw conflict('Enable automatic enrollment for this merge queue');
   }
-  return (
-    lane ?? {
+  return {
+    policy,
+    lane: lane ?? {
       project: p.id,
       name: p.name,
       base,
@@ -104,8 +116,8 @@ export async function readLane(ctx, p, target, enrollment) {
       terms,
       paused: false,
       entries: [],
-    }
-  );
+    },
+  };
 }
 /** @param {Entry} [e] - Queue entry
  * @returns {string|undefined} The request that still waits for its approval */

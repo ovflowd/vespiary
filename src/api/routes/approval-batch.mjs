@@ -29,6 +29,7 @@ export const bulkBody = z.strictObject({
   ids: z.array(z.string().min(1).max(100)).min(1).max(10000),
 });
 export const bulkDecisionBody = z.discriminatedUnion('action', [
+  bulkBody.extend({ action: z.literal('land') }),
   bulkBody.extend({ action: z.literal('deny') }),
   bulkBody.extend({ action: z.literal('cancel') }),
   bulkBody.extend({ action: z.literal('dismiss') }),
@@ -187,7 +188,7 @@ async function dismissSelected(ctx, request, pending, batch) {
  * @param {Auth} auth - Caller
  * @param {string} action - What the batch does */
 function assertMayBulk(auth, action) {
-  if ((action === 'choose' || action === 'cancel') && auth.role !== 'admin') {
+  if (['choose', 'cancel', 'land'].includes(action) && auth.role !== 'admin') {
     throw forbidden('Only admins can choose options or withdraw approvals');
   }
 }
@@ -216,17 +217,16 @@ export const bulkDecide = async (ctx, request) => {
    */
   const decideOne = async (id, batch) => {
     const pending = await visibleApproval(ctx.services, auth, id);
-    if (input.action === 'choose') {
-      const type = checkOption(pending, input.option);
+    if (input.action === 'land' || input.action === 'choose') {
+      const { option, note } =
+        input.action === 'land' ? landingOption(pending) : input;
+      const type = checkOption(pending, option);
       effect ??= { type };
       if (effect.type !== type) {
         throw conflict('This option does something else on this decision');
       }
-      const answer = await answerDecision(ctx, auth, pending, {
-        option: input.option,
-        note: input.note,
-        confirmLanding,
-      });
+      const choice = { option, note, confirmLanding };
+      const answer = await answerDecision(ctx, auth, pending, choice);
       return answer.ref;
     }
     if (input.action === 'dismiss') {
@@ -283,4 +283,16 @@ function checkOption(pending, label) {
     throw conflict('Complete this option on the individual card');
   }
   return option.action?.type;
+}
+
+/** @param {Approval} pending - Selected request
+ * @returns {{option:string,note:undefined}} A landing action identified by the queue, never by its label */
+function landingOption(pending) {
+  const detail = decisionDetail(pending);
+  const choice =
+    detail.landing && detail.options.find(o => o.action?.type === 'land');
+  if (!choice || !isDecision(pending)) {
+    throw conflict('Only pending landing decisions can be approved together');
+  }
+  return { option: choice.label, note: undefined };
 }

@@ -21,6 +21,7 @@ import {
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { recordRuleChanges, ruleRevisions } from './landing-revisions.mjs';
 import { validateTargets } from './queue/model.mjs';
 import { assertWritable, markUnreadable } from './settings-guard.mjs';
 import { storeSecrets } from './settings-secrets.mjs';
@@ -356,6 +357,9 @@ const write = async (deps, names, patches, options) => {
       value,
       by: options.by ?? null,
     });
+    if (current.section === 'swarm') {
+      await recordRuleChanges(deps, current.value, value, entry.version);
+    }
     entries.push(entry);
   }
   return entries;
@@ -541,6 +545,7 @@ export const createSettingsService = (deps, { secrets }) => {
       update,
       updateMany,
       isWritten,
+      ruleRevisions,
       registerValidator,
       invalidate,
     }),

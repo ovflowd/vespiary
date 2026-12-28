@@ -24,6 +24,7 @@ import { fixLineage } from './fix-lineage.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
+import { revoke } from './revocation.mjs';
 import { grantStanding } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 
@@ -42,6 +43,7 @@ const projectActions = new Set([
   'retry-failed',
   'remove-failed',
 ]);
+const outcomeActions = new Set(['inspect', 'reconcile']);
 const publicActions = new Set(['add', 'up', 'down', 'priority', 'remove']);
 export const controls = z.strictObject({
   action: z.enum([
@@ -70,6 +72,11 @@ export const controls = z.strictObject({
   confirmBase: z.boolean().optional(),
   priority: z.number().int().min(-1000).max(1000).optional(),
   depends: z.array(z.string().min(1).max(100)).max(50).optional(),
+  scope: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  includeWaiting: z.boolean().optional(),
   hours: z.number().int().min(1).max(168).optional(),
   expected: z
     .string()
@@ -104,9 +111,12 @@ const resolveWork = async (ctx, { action, id, enrollment }) => {
 const configure = async (ctx, p, lane, { input, actor }) => {
   const { action } = input;
   if (action === 'grant') {
-    await grantStanding(ctx, p, lane, { actor, hours: input.hours });
-  } else if (action === 'revoke') {
-    delete lane.grant;
+    await grantStanding(ctx, p, lane, {
+      actor,
+      hours: input.hours,
+      scope: input.scope,
+      includeWaiting: input.includeWaiting,
+    });
   } else if (action === 'automatic' || action === 'manual') {
     lane.automatic = action === 'automatic';
   } else {
@@ -205,7 +215,7 @@ async function commandLane(ctx, p, id, input) {
  */
 export async function control(ctx, input, actor, owner) {
   const { action } = input;
-  const { projects, audit } = ctx.services;
+  const { projects } = ctx.services;
   const job = await resolveWork(ctx, input);
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
@@ -214,9 +224,11 @@ export async function control(ctx, input, actor, owner) {
     return;
   }
   authorize(old, input, id, owner);
+  if (action === 'revoke') {
+    return revoke(ctx, p, old, { input, actor });
+  }
   assertIdle(old.entries);
-
-  if (action === 'reconcile' || action === 'inspect') {
+  if (outcomeActions.has(action)) {
     return resolveOutcome(ctx, p, old, { input, actor });
   }
   const lane = structuredClone(old);
@@ -251,14 +263,36 @@ export async function control(ctx, input, actor, owner) {
   }
   settleBatches(lane);
   sortEntries(entries);
-  await recordLand(ctx, lane, input, { actor, alone });
-  await saveControl(ctx, p, { old, lane, action });
-  await audit.record({
-    actor,
-    via: 'merge-queue',
-    action: `merge.${action}`,
-    target: id,
-    data: { ...input, ...ownApproval(alone) },
+  await persistControl(ctx, p, { old, lane }, { input, actor, alone, id });
+}
+
+/** Keep the change and its audit record together.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Queue project
+ * @param {{old:Lane,lane:Lane}} change - Before and after
+ * @param {QueueControl & {alone:boolean,id:string}} command - Authorized edit */
+async function persistControl(
+  ctx,
+  p,
+  { old, lane },
+  { input, actor, alone, id }
+) {
+  const { action } = input;
+  const { audit } = ctx.services;
+  await ctx.services.kv.transaction(async () => {
+    await recordLand(ctx, lane, input, { actor, alone });
+    await saveControl(ctx, p, { old, lane, action });
+    await audit.record({
+      actor,
+      via: 'merge-queue',
+      action: `merge.${action}`,
+      target: id,
+      data: {
+        ...input,
+        ...ownApproval(alone),
+        ...(action === 'grant' && { grant: lane.grant }),
+      },
+    });
   });
 }
 

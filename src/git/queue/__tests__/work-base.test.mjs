@@ -268,12 +268,19 @@ for (const [kind, ref, expected] of /** @type {const} */ ([
   });
 }
 
-for (const [current, baseCommit] of /** @type {const} */ ([
-  ['develop', 'd'.repeat(40)],
-  ['main', 'd'.repeat(40)],
-  ['main', undefined],
+const tip = 'b'.repeat(40);
+for (const [kind, current, baseCommit, expected] of /** @type {const} */ ([
+  ['fresh', 'develop', 'd'.repeat(40), 'develop'],
+  ['fresh', 'main', 'd'.repeat(40), 'develop'],
+  ['fresh', 'main', undefined, 'develop'],
+  ['fresh', 'main', tip, 'develop'],
+  ['stack', 'develop', tip, 'main'],
+  ['legacy', 'main', tip, undefined],
+  ['legacy', 'develop', tip, undefined],
+  ['legacy', 'main', 'd'.repeat(40), undefined],
+  ['legacy', 'main', undefined, undefined],
 ])) {
-  it(`keeps a promoted default off the historical job's lane (${current}, ${baseCommit ? 'distinct' : 'missing'} checkout)`, async () => {
+  it(`preserves enqueue-time branch intent (${kind}, ${current}, ${baseCommit ?? 'missing'})`, async () => {
     await using t = await createTestServices();
     const { ctx, p, finish, input, actor } = await enrollment(t, false);
     const { projects, queue, jobs } = t.services;
@@ -286,19 +293,25 @@ for (const [current, baseCommit] of /** @type {const} */ ([
     const earlier = await queue.enqueue({ ...input, branch: 'develop' }, actor);
     assert.equal(earlier.baseRef, 'main');
     await finish('done', {
-      commit: 'b'.repeat(40),
+      commit: tip,
       mergeBranch: 'develop',
       pushed: true,
     });
-    await projects.update(p.id, {
-      defaultBranch: 'develop',
+    const initial = await projects.update(p.id, {
+      defaultBranch: kind === 'stack' ? 'main' : 'develop',
       providerOverrides: {
         land: { enabled: true, baseBranches: ['main', 'develop'] },
         review: { enabled: false },
       },
     });
-    const work = await queue.enqueue(input, actor);
-    assert.equal(work.baseRef, 'develop');
+    const work = await queue.enqueue(
+      kind === 'stack' ? { ...input, baseRef: 'refs/heads/develop' } : input,
+      actor
+    );
+    assert.equal(
+      work.baseRef,
+      kind === 'stack' ? 'refs/heads/develop' : 'develop'
+    );
     const commit = 'c'.repeat(40);
     await finish('done', {
       baseCommit,
@@ -306,6 +319,13 @@ for (const [current, baseCommit] of /** @type {const} */ ([
       pushed: true,
       mergeBranch: `vespiary/${work.id}`,
     });
+    if (kind === 'legacy') {
+      await t.store.run('UPDATE jobs SET enqueue_default=NULL WHERE id=?', [
+        work.id,
+      ]);
+    }
+    const before = await jobs.workBases(initial, [work.id]);
+    assert.equal(before.get(work.id), expected);
     const project = await projects.update(p.id, { defaultBranch: current });
     await queue.enqueue(
       { ...input, parentId: work.id, kind: 'review' },
@@ -315,26 +335,24 @@ for (const [current, baseCommit] of /** @type {const} */ ([
     await discover(ctx);
     const bases = await jobs.workBases(project, [work.id]);
     const queues = await lanes(ctx);
-    const main = await readLane(ctx, project, 'main');
-    const needs = await needsReviewDecision(ctx, main, {
-      id: work.id,
-      head: commit,
-      review: review.id,
-      reviewedAt: t.clock.now(),
-      priority: 0,
-      depends: [],
-      state: 'needs decision',
-      candidate: commit,
-    });
+    assert.equal(bases.get(work.id), expected);
     assert.deepEqual(
-      {
-        base: bases.get(work.id),
-        enrolled: queues.flatMap(l => l.entries.map(() => l.base)),
-        needs,
-      },
-      current === 'develop'
-        ? { base: 'develop', enrolled: ['develop'], needs: true }
-        : { base: undefined, enrolled: [], needs: true }
+      queues.flatMap(l => l.entries.map(() => l.base)),
+      expected ? [expected] : []
     );
+    for (const base of ['main', 'develop']) {
+      const lane = await readLane(ctx, project, base);
+      const needs = await needsReviewDecision(ctx, lane, {
+        id: work.id,
+        head: commit,
+        review: review.id,
+        reviewedAt: t.clock.now(),
+        priority: 0,
+        depends: [],
+        state: 'needs decision',
+        candidate: commit,
+      });
+      assert.equal(needs, base !== expected, base);
+    }
   });
 }

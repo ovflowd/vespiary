@@ -522,3 +522,283 @@ it('withdraws a landing request that no queue knows', async () => {
   const { state } = await approvals.get(asked.ref);
   assert.equal(state, 'cancelled');
 });
+
+for (const approvalMode of ['standing', 'automatic']) {
+  it(`covers exactly the waiting reviews confirmed for ${approvalMode} landing`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode, checks: [], requiredChecks: [] });
+    const [empty] = await lanes(ctx);
+    const { one } = await submitAll(repo, ['one']);
+    t.clock.advance(1000);
+    const owner = 'person:operator';
+    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    await assert.rejects(control(ctx, grant, owner, true), /Refresh/);
+    await assert.rejects(
+      control(
+        ctx,
+        { ...grant, includeWaiting: true, scope: empty.waitingScope },
+        owner,
+        true
+      ),
+      /Refresh/
+    );
+    await control(ctx, { ...grant, scope: empty.scope }, owner, true);
+    await reach(repo, one, 'needs decision');
+    const [lane] = await lanes(ctx);
+    assert.match(String(lane.entries[0].grantReason), /Reviewed before/);
+    await control(
+      ctx,
+      { ...grant, includeWaiting: true, scope: lane.waitingScope },
+      owner,
+      true
+    );
+    if (approvalMode === 'automatic') {
+      t.clock.advance(169 * 3600000);
+    }
+    let hostRead = false;
+    repo.hooks.required = async () => {
+      hostRead = true;
+      return true;
+    };
+    await settle(repo);
+    const landed = await entryOf(repo, one);
+    assert.equal(landed.state, 'landed', landed.reason);
+    assert.equal(hostRead, true);
+    await control(ctx, { action: 'revoke', id: p.id }, owner, true);
+    const after = await readLane(ctx, p);
+    assert.equal(after.grant, undefined);
+  });
+}
+for (const includeWaiting of [true, false]) {
+  it(`reconsiders a selected landing when a replacement grant ${includeWaiting ? 'includes' : 'excludes'} waiting work`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await addOwner(t, 'second');
+    await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
+    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    const [initial] = await lanes(ctx);
+    await control(
+      ctx,
+      { ...grant, scope: initial.scope },
+      'person:operator',
+      true
+    );
+    const { one } = await submitAll(repo, ['one']);
+    await reach(repo, one, 'landing');
+    const selected = await entryOf(repo, one);
+    assert.equal(selected.actor, 'person:operator');
+
+    t.clock.advance(1000);
+    const [visible] = await lanes(ctx);
+    await control(
+      ctx,
+      {
+        ...grant,
+        includeWaiting,
+        scope: includeWaiting ? visible.waitingScope : visible.scope,
+      },
+      'person:second',
+      true
+    );
+    await processProject(ctx, p);
+    await processProject(ctx, p);
+
+    const entry = await entryOf(repo, one);
+    assert.equal(
+      entry.state,
+      includeWaiting ? 'landed' : 'needs decision',
+      entry.reason
+    );
+    assert.equal(entry.candidate, selected.candidate);
+    assert.equal(entry.actor, includeWaiting ? 'person:second' : undefined);
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, includeWaiting ? selected.candidate : selected.base);
+  });
+}
+
+it('checks the selected names again before a push and stops on revocation', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { ctx, p } = repo;
+  await configure(repo, {
+    approvalMode: 'automatic',
+    requiredChecks: ['test'],
+  });
+  const [initial] = await lanes(ctx);
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: initial.scope },
+    'person:operator',
+    true
+  );
+  const { one } = await submitAll(repo, ['one']);
+  let green = true;
+  ctx.requiredChecks = async () => async (sha, named, selected) => {
+    assert.equal(named, true);
+    assert.deepEqual(selected, ['test']);
+    assert.match(sha, /^[a-f0-9]{40}$/);
+    return green;
+  };
+  await reach(repo, one, 'landing');
+  green = false;
+  await processProject(ctx, p);
+  const held = await entryOf(repo, one);
+  assert.equal(held.state, 'needs decision');
+  await control(ctx, { action: 'revoke', id: p.id }, 'person:operator', true);
+  green = true;
+  await processProject(ctx, p);
+  const waiting = await entryOf(repo, one);
+  assert.equal(waiting.state, 'needs decision');
+  const tips = await subjects(repo);
+  assert.deepEqual(tips, ['base', 'target']);
+});
+
+it('stops a selected automatic landing when revoked during final verification', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { ctx, p } = repo;
+  await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
+  const [visible] = await lanes(ctx);
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: visible.scope },
+    'person:operator',
+    true
+  );
+  const { one } = await submitAll(repo, ['one']);
+  await reach(repo, one, 'landing');
+  repo.hooks.authorize = async () => {
+    await control(ctx, { action: 'revoke', id: p.id }, 'person:operator', true);
+  };
+  await processProject(ctx, p);
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.grant, undefined);
+  assert.equal(lane.entries[0].state, 'needs decision');
+  assert.equal(lane.entries[0].inFlight, undefined);
+  const tips = await subjects(repo);
+  assert.deepEqual(tips, ['base', 'target']);
+});
+
+/** @param {Lab} repo - Queue fixture
+ * @param {() => Promise<void>} restore - Change and restore without a worker pass
+ * @param {boolean} final - Make the change during push verification */
+async function checkRestoration(repo, restore, final) {
+  const { ctx, p } = repo;
+  const [visible] = await lanes(ctx);
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: visible.scope },
+    'person:operator',
+    true
+  );
+  if (!final) {
+    await restore();
+  }
+  const { one } = await submitAll(repo, ['one']);
+  if (final) {
+    await reach(repo, one, 'landing');
+    repo.hooks.authorize = restore;
+    await processProject(ctx, p);
+    delete repo.hooks.authorize;
+  }
+  const [current] = await lanes(ctx);
+  assert.equal(current.grant, undefined);
+  await reach(repo, one, 'needs decision');
+  const entry = await entryOf(repo, one);
+  assert.equal(entry.state, 'needs decision', entry.reason);
+  assert.equal(entry.inFlight, undefined);
+  const tips = await subjects(repo);
+  assert.deepEqual(tips, ['base', 'target']);
+
+  const [waiting] = await lanes(ctx);
+  await control(
+    ctx,
+    {
+      action: 'grant',
+      id: p.id,
+      includeWaiting: true,
+      scope: waiting.waitingScope,
+    },
+    'person:operator',
+    true
+  );
+  // Round limits do not affect landing while automatic triage is off.
+  await ctx.services.settings.update('swarm', { review: { softLimit: 3 } });
+  await settle(repo);
+  const landed = await entryOf(repo, one);
+  assert.equal(landed.state, 'landed', landed.reason);
+}
+
+it('restoring inherited rules cannot revive automatic landing', async test => {
+  for (const [name, changed, restored] of /** @type {const} */ ([
+    [
+      'triage',
+      { review: { autoShipWhenTriaged: true } },
+      { review: { autoShipWhenTriaged: false } },
+    ],
+    ['review', { review: { enabled: true } }, { review: { enabled: false } }],
+    [
+      'repair',
+      { mergeQueue: { repair: { models: ['claude'] } } },
+      { mergeQueue: { repair: { models: [] } } },
+    ],
+  ])) {
+    for (const final of [false, true]) {
+      await test.test(
+        `${name} ${final ? 'before push' : 'between passes'}`,
+        async () => {
+          await using t = await createTestServices();
+          const repo = await lab(t, perEntry);
+          const { p } = repo;
+          await t.services.settings.update('swarm', {
+            review: { enabled: false },
+          });
+          const updated = await t.services.projects.update(p.id, {
+            providerOverrides: { ...p.providerOverrides, review: {} },
+          });
+          Object.assign(p, updated);
+          await configure(repo, {
+            approvalMode: 'automatic',
+            autoLandAfterRepair: true,
+            requiredChecks: [],
+          });
+          await checkRestoration(
+            repo,
+            async () => {
+              await t.services.settings.update('swarm', changed);
+              await t.services.settings.update('swarm', restored);
+            },
+            final
+          );
+        }
+      );
+    }
+  }
+});
+
+it('restoring ownership cannot revive a landing grant', async test => {
+  for (const approvalMode of ['standing', 'automatic']) {
+    for (const final of [false, true]) {
+      await test.test(
+        `${approvalMode} ${final ? 'before push' : 'between passes'}`,
+        async () => {
+          await using t = await createTestServices();
+          const repo = await lab(t, perEntry);
+          await addOwner(t, 'second');
+          await configure(repo, { approvalMode, requiredChecks: [] });
+          await checkRestoration(
+            repo,
+            async () => {
+              await t.services.people.update('operator', { roles: ['member'] });
+              await t.services.people.update('operator', { roles: ['owner'] });
+            },
+            final
+          );
+        }
+      );
+    }
+  }
+});

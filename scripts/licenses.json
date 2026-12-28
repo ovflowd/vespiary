@@ -187,6 +187,38 @@
     "web/favicon.svg": {
       "source": "Vespiary project artwork",
       "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-queue-desktop-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-queue-desktop-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-queue-phone-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-queue-phone-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-settings-desktop-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-settings-desktop-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-settings-phone-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/landing-settings-phone-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
     }
   },
   "mitCredits": {
