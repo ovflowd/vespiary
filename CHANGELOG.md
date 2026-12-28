@@ -6,6 +6,7 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Owners can create, copy from built-ins, edit and delete custom groups on People or with `vespiary groups`. Update nodes in any order.
 - Jobs survive short outages with five-minute leases. Update the primary first, then the nodes.
 - Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
 - Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.

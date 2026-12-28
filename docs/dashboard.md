@@ -867,6 +867,11 @@ stop. With reduced motion turned on in the system, they stay still.
 
 ## People and passkeys
 
+Owners can open **Manage groups** to see [permission groups](messaging.md#groups).
+Choose **New group** to start with read access or copy a built-in group and review the
+permissions that carry over. Changes to a custom group apply immediately to all members.
+Remove everyone from a group before deleting it.
+
 Every passkey belongs to a person, and the People page shows each person's passkeys, when each was
 last used, and their open invites. The person's roles decide what a passkey may do
 ([what each person sees](#what-each-person-sees)): only an owner's can do everything.

@@ -9,6 +9,7 @@ import { Roles } from '../forms/person-roles.mjs';
 import { RolePicker } from '../forms/role-picker.mjs';
 import { PersonActions } from '../people/actions.mjs';
 import { PersonGit } from '../people/git.mjs';
+import { GroupList } from '../people/groups.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
 import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
@@ -37,7 +38,8 @@ const GROUPS = [
 ].map(name => ({
   id: name === 'Ops' ? 'gr_ops' : name.toLowerCase(),
   name,
-  permissions: ['ask'],
+  builtIn: name !== 'Ops',
+  permissions: name === 'SRE' ? ['ask', 'operate'] : ['ask'],
 }));
 
 /**
@@ -65,6 +67,7 @@ export default {
     ProfileIdentities,
     PersonActions,
     PersonGit,
+    GroupList,
     Roles,
     RolePicker,
   },
@@ -427,6 +430,9 @@ export const MemberDirectory = {
   play: async ({ canvas }) => {
     await canvas.findByRole('link', { name: person.name });
     await expect(
+      canvas.queryByRole('button', { name: 'Manage groups' })
+    ).toBeNull();
+    await expect(
       canvas.queryByRole('button', { name: 'Invite person' })
     ).toBeNull();
     await expect(
@@ -462,6 +468,7 @@ export const AdminDirectory = {
       id: person.id,
       identities: undefined,
     });
+    location.value = { path: '/people', query: new URLSearchParams() };
     const put = spyOn(api, 'put').mockResolvedValue({});
     return () => {
       restore();
@@ -470,6 +477,10 @@ export const AdminDirectory = {
   },
   render: Directory.render,
   play: async ({ canvas, userEvent }) => {
+    await canvas.findByRole('link', { name: person.name });
+    await expect(
+      canvas.queryByRole('button', { name: 'Manage groups' })
+    ).toBeNull();
     const button = await canvas.findByRole('button', {
       name: `Edit person ${person.name}`,
     });
@@ -605,5 +616,78 @@ export const CardSpacing = {
     await expect(cards).toHaveLength(5);
     await expectCardGaps(cards, 1);
     await expectPagePadding(cards[4]);
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const Groups = {
+  beforeEach: () => {
+    const restore = showPeople('');
+    const patch = spyOn(api, 'patch').mockResolvedValue({});
+    const del = spyOn(api, 'del').mockResolvedValue(null);
+    return () => {
+      restore();
+      patch.mockRestore();
+      del.mockRestore();
+    };
+  },
+  render: () => html`<${MessagingPage} /><${ConfirmHost} />`,
+  play: async ({ canvas, userEvent }) => {
+    const manage = await canvas.findByRole('button', { name: 'Manage groups' });
+    await userEvent.click(manage);
+    await canvas.findByText('SRE');
+    await expect(
+      canvas.queryByRole('button', { name: /^(Edit|Delete) SRE$/ })
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'New group' }));
+    const create = within(canvas.getByRole('dialog'));
+    await userEvent.type(create.getByRole('textbox'), 'Guests');
+    await userEvent.click(create.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/groups', {
+        name: 'Guests',
+        permissions: [],
+      })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Copy SRE' }));
+    const copy = within(canvas.getByRole('dialog'));
+    await expect(copy.getByRole('checkbox', { name: 'Ask' })).toBeChecked();
+    await userEvent.type(copy.getByRole('textbox'), 'Support');
+    await userEvent.click(copy.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/groups', {
+        name: 'Support',
+        permissions: ['ask'],
+      })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Edit Ops' }));
+    const editor = within(canvas.getByRole('dialog'));
+    await userEvent.type(editor.getByRole('textbox'), ' team');
+    await userEvent.click(editor.getByRole('checkbox', { name: 'Queue' }));
+    await userEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/groups/gr_ops', {
+        name: 'Ops team',
+        permissions: ['ask', 'queue'],
+      })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Delete Ops' }));
+    const confirm = within(canvas.getByRole('alertdialog'));
+    await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.del).toHaveBeenCalledWith('/groups/gr_ops'));
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const CopyGroup = {
+  beforeEach: Directory.beforeEach,
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const manage = await canvas.findByRole('button', { name: 'Manage groups' });
+    await userEvent.click(manage);
+    const copy = await canvas.findByRole('button', { name: 'Copy SRE' });
+    await userEvent.click(copy);
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Approve' }));
+    await canvas.findByText(/approve server actions/);
   },
 };

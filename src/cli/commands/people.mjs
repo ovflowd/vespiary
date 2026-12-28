@@ -16,6 +16,7 @@ import {
 import { choice, enc, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
+import { listGroups } from './groups.mjs';
 import { registerAccessCommands } from './people-access.mjs';
 import {
   PERSON_NAME,
@@ -360,20 +361,6 @@ const registerAllow = (io, people) => {
   });
 };
 
-/** @type {Column[]} */
-const ROLE_COLUMNS = [
-  { key: 'name' },
-  { key: 'id' },
-  {
-    key: 'may',
-    /**
-     * @param {any} row - A group of `GET /groups`
-     * @returns {string} The cell
-     */
-    get: row => row.permissions.join(', ') || 'only read',
-  },
-];
-
 /**
  * Registers `people roles` and `people groups`.
  *
@@ -386,14 +373,7 @@ const registerGroups = (io, people) => {
     .command('roles')
     .description('list the roles a person may have, and what each allows');
 
-  bind(io, clientOptions(roles), async ctx => {
-    const client = await ctx.client();
-    const body = await client.get('/groups');
-
-    ctx.out.result(body, data =>
-      ctx.out.table(data.groups, ROLE_COLUMNS, { empty: 'no roles' })
-    );
-  });
+  bind(io, clientOptions(roles), listGroups);
 
   const groups = people
     .command('groups')

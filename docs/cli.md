@@ -208,6 +208,7 @@ The rest are groups of subcommands:
   dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's
   and their open invites, `invite <name>` makes a one-time link that adds a passkey for them
   (`--role` adds them first, `--ttl`, `--label`)
+- `groups`, [permission groups](messaging.md#groups): `ls` (the default), `add`, `set`, `rm`.
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
@@ -312,7 +313,7 @@ Most pages match the group of the same name.
 - Use `integrations ls|test|rm` for connections on Integrations → Installed. The other tabs
   use `accounts`, `git`, `models`, `projects sources`, `runners` and `messaging`.
 - People: `people`, with `people invite` and `people passkeys`, and `auth rename|move|revoke` for
-  a passkey. A project's **Members** is `projects members` and `people groups`.
+  a passkey. **Manage groups** is `groups`. A project's **Members** is `projects members` and `people groups`.
 - Settings: `config set|edit|reset`, or the group commands above.
 - Security: `auth sessions|logout|logout-all`, `tokens`, `security log` and `audit`.
 

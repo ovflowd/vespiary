@@ -60,6 +60,22 @@ const toggled = (list, value, on) =>
   on ? [...new Set([...list, value])] : list.filter(item => item !== value);
 
 /**
+ * Permissions available to individuals and custom groups.
+ * @param {{actions:string[], onChange:(actions:string[])=>void}} props - Selected actions and change handler
+ * @returns {Markup[]} The checkboxes
+ */
+export const PermissionChecks = ({ actions, onChange }) =>
+  PERSON_ACTIONS.map(
+    action =>
+      html`<${CheckField}
+        label=${sentenceCase(action)}
+        checked=${actions.includes(action)}
+        onChange=${(/** @type {boolean} */ on) => onChange(toggled(actions, action, on))}
+        hint=${ACTION_HINTS[action]}
+      />`
+  );
+
+/**
  * A person's own list of actions, which takes the place of roles.
  *
  * @param
@@ -98,15 +114,10 @@ const PermissionsField = ({ person, own, onChange, form, projectName }) => {
     />
     ${
       own
-        ? html`${PERSON_ACTIONS.map(
-              action =>
-                html`<${CheckField}
-                  label=${sentenceCase(action)}
-                  checked=${own.actions.includes(action)}
-                  onChange=${(/** @type {boolean} */ on) => patch({ actions: toggled(own.actions, action, on) })}
-                  hint=${ACTION_HINTS[action]}
-                />`
-            )}
+        ? html`<${PermissionChecks}
+              actions=${own.actions}
+              onChange=${(/** @type {string[]} */ actions) => patch({ actions })}
+            />
             <${ChipsField}
               label="Only these projects"
               draftEntry=${form ? { form, path: 'own.projects' } : null}

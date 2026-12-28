@@ -173,8 +173,19 @@ read, and Vespiary ignores what they write. That switches somebody off for a whi
 them.
 
 Groups of your own hold any of `ask`, `request`, `approve` and `queue`, or none for somebody who may
-only look. Their names cannot be those of the groups and roles above. An owner makes them over the
-[API](api.md#people):
+only look. Their names cannot be those of the groups and roles above. An owner can create them on
+**People → Manage groups**, with `vespiary groups` or over the [API](api.md#people).
+Copying a built-in group takes only the permissions listed here. In particular, a copy of
+Developer with `approve` for every project can approve server actions too.
+
+| Command             | Who can use it               | Effect                                                                                                 |
+| ------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `groups ls`         | Read access to every project | List names, ids and permissions                                                                        |
+| `groups add <name>` | Owner                        | Start with read access, use `--permissions ask,queue` or copy with `--from write`                      |
+| `groups set <id>`   | Owner                        | Rename with `--name`, replace permissions with `--permissions` or clear them with `--permissions none` |
+| `groups rm <id>`    | Owner                        | Delete a custom group once all members have left                                                       |
+
+For example, to make a group over the API:
 
 ```sh
 curl --unix-socket "$VESPIARY_HOME/run/vespiary.sock" -H 'content-type: application/json' \
