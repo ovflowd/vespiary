@@ -7,6 +7,7 @@ import { readTextFile } from '#core/fs.mjs';
 import { COMMIT_SUBJECT_MAX } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
+import { testPath } from '#src/review/convergence.mjs';
 
 import { hasChanges, stageLeftovers } from './base-freshness.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
@@ -171,13 +172,7 @@ const recordFix = async (context, input, options, result) => {
       options
     );
     const paths = files.split('\0').filter(Boolean);
-    result.testsOnlyFix =
-      paths.length > 0 &&
-      paths.every(path =>
-        /(?:^|\/)(?:tests?|__tests__|__snapshots__|specs?)(?:\/|$)|\.(?:test|spec)\.[^/]+$|\.snap$/.test(
-          path
-        )
-      );
+    result.testsOnlyFix = paths.length > 0 && paths.every(testPath);
   }
 };
 

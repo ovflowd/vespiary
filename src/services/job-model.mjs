@@ -265,6 +265,9 @@ export function completionOutcome(row, result) {
     'mergeReport',
     'checkProblems',
     'gateChecks',
+    'gateCommit',
+    'gatePassed',
+    'testsOnlyFix',
     'replay',
     'subjectBody',
   ]) {

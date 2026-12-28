@@ -10,6 +10,7 @@ import {
   scrubText,
 } from '#core/scrub.mjs';
 import { cutStart, cutText } from '#core/text.mjs';
+import { correctedFence } from '#src/review/contract.mjs';
 import {
   GATE_FAILURE_PREFIX,
   summarizeGateFailure,
@@ -21,7 +22,7 @@ import { STOP_FILE } from './constants.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
-/** @import {WrapperRun,Supervisor,AgentIo,ChildExit} from './types.d.ts' */
+/** @import {WrapperRun,Supervisor,AgentIo,ChildExit,ChildrenEnd} from './types.d.ts' */
 
 /** How much of the end of an output is kept and read. */
 const TAIL_LIMIT = 48 * 1024;
@@ -226,14 +227,18 @@ const firstTurn = async (run, supervisor, io, runAgent) => {
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector
  * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner
- * @returns {Promise<{ exit: ChildExit; setupError: null; gateFailureSummary?: undefined; } | { exit: { code: number; configurationError?: string | null; signal: string | null; errorCode?: string; spawnError: string | null; }; setupError: string; gateFailureSummary: string; }>}
+ * @returns {Promise<Omit<ChildrenEnd,'reason'>>}
  * The final exit and any failure details left after the repair attempts.
  */
 export async function finishGate(run, supervisor, io, runAgent) {
   // A launch with push hooks alone, or with nothing to check, may have none.
   const { resumeArgs: continuation = [], recheck } = run.spec.gate ?? {};
   await measureTarget(run, supervisor, io);
-  let exit = await firstTurn(run, supervisor, io, runAgent);
+  const first = await reviewTurn(run, supervisor, io, runAgent);
+  if (first.setupError) {
+    return first;
+  }
+  let { exit } = first;
   for (let attempt = 0; canCheck(exit, io, supervisor); attempt++) {
     let failure = await checkGate(run, supervisor, io);
     if (!failure) {
@@ -410,4 +415,43 @@ function checkOutcome(record, result, supervisor) {
     : String(
         result.spawnError ?? result.code ?? result.signal ?? supervisor.reason
       );
+}
+
+/** @param {WrapperRun} run - Current review
+ * @param {Supervisor} supervisor - Child controls
+ * @param {AgentIo} io - Agent output
+ * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner
+ * @returns {Promise<{exit:ChildExit,setupError:string|null}>} A single correction or the original outcome */
+async function reviewTurn(run, supervisor, io, runAgent) {
+  let exit = await firstTurn(run, supervisor, io, runAgent);
+  if (run.spec.review && canCheck(exit, io, supervisor)) {
+    const { commit, files, resumeArgs: template } = run.spec.review;
+    const { sessionId, finalText } = io.collector.result();
+    const args = resumeArgs(template ?? [], sessionId);
+    const expected = args && correctedFence(finalText, commit, files);
+    if (args && expected) {
+      const prompt = await feedbackFile(run, {
+        judgment: true,
+        feedback:
+          'Correct only the terminal JSON fence to use ```vespiary-review and a closing ```. Preserve every other character of your previous response, including the prose, JSON and all findings. Do not review again.',
+      });
+      await using stdin = await open(prompt, 'r');
+      io.collector.resetTurn();
+      exit = await runAgent(
+        { ...run, spec: { ...run.spec, args } },
+        supervisor,
+        { ...io, stdin }
+      );
+      if (
+        canCheck(exit, io, supervisor) &&
+        io.collector.result().finalText !== expected
+      ) {
+        return {
+          exit: { ...exit, code: 1 },
+          setupError: 'Review format correction changed the report.',
+        };
+      }
+    }
+  }
+  return { exit, setupError: null };
 }

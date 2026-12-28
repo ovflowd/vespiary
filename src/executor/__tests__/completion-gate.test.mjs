@@ -625,6 +625,7 @@ for (const [list, enabled, own] of /** @type {const} */ ([
     assert.equal(commands, own ? `${list}\nown\n` : `${list}\n`);
     assert.equal(done.metadata.gatePassed, true);
     assert.equal(done.metadata.gateChecks, list);
+    assert.equal(done.metadata.gateCommit, done.metadata.commit);
     const { id } = await h.services.queue.enqueue(
       {
         project: 'demo',

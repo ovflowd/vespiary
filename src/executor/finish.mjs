@@ -263,6 +263,8 @@ const succeed = async (runtime, item, { status, metadata }) => {
       'branch.conflict'
     );
   }
+  metadata.gateCommit =
+    metadata.gatePassed === true ? metadata.commit : undefined;
   await deliverBranch(runtime, item, metadata);
   await proposeSourceWrite(runtime, item, metadata);
   await releaseGit(runtime, item);

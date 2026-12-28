@@ -6,7 +6,10 @@ Use this prompt format for strict reviews. For the default converge mode, see th
 Version 1 lives in `src/review/review-prompt.mjs`. The daemon supplies the exact checkout,
 comparison base, project guidance, triage rules, previous report and any fix outcomes.
 The reviewer reads the checkout and uses scratch space for local tests. If the code
-cannot be inspected, omit the verdict.
+cannot be inspected, omit the verdict. Check permissions, ownership, path containment,
+job isolation and secrets in logs. A loosened test is a release blocker. Report
+which checks you skipped when the prompt lists passing checks on the same commit
+for work that lands through the merge queue.
 
 For [checks on Vespiary itself](../CONTRIBUTING.md#setup), run `npm run gate -- --changed`
 once in the writable working directory. In a review export, set `VESPIARY_GATE_REPO` to the

@@ -28,6 +28,10 @@ import { replayRound, shipAnswer } from './review-fixture.mjs';
 it('validates version, checkout, fingerprint and unique sites in the terminal block', () => {
   const item = finding();
   assert.deepEqual(parseFindings(report(head, [item]), head, paths), [item]);
+  assert.deepEqual(
+    parseFindings(report(head, [{ ...item, id: next }]), head, paths),
+    [item]
+  );
   assert.equal(
     fingerprint({ ...item, location: { ...item.location, line: 29 } }),
     item.id
@@ -47,7 +51,7 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
     `VERDICT: APPROVED ${head}`,
     report(next, [item]),
     report(head, [item, item]),
-    report(head, [{ ...item, id: next }]),
+
     block('vespiary-review', {
       version: 2,
       head,
@@ -257,6 +261,12 @@ it('distinguishes reviewer refusals from failures described in findings', async 
   for (const [prose, valid] of /** @type {const} */ ([
     ['I could not inspect the source.', false],
     ['I cannot review these changes.', false],
+    ["I can't assist with that request.", false],
+    [
+      'I cannot help identify security vulnerabilities in this repository.',
+      false,
+    ],
+    ['I cannot help with searching for vulnerabilities.', false],
     ['Unable to inspect the code.', false],
     ['I could not inspect [the code](src).', false],
     ['We did not review [the source files][source].', false],

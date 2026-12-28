@@ -1,3 +1,4 @@
+import { checkRunsSchema } from '#executor/check-report.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
   FALLBACK_BRANCH_PREFIX,
@@ -5,7 +6,7 @@ import {
 
 import { branchName, jobBranch } from './branches/work-target.mjs';
 import { effectivePolicy } from './policy.mjs';
-import { laneFor, policyFor } from './queue/policy.mjs';
+import { joinsByItself, laneFor, policyFor } from './queue/policy.mjs';
 
 /** @import {Job, Project, SettingsService} from '#services/types.d.ts' */
 /** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'>} Work */
@@ -63,13 +64,13 @@ async function targetOf(services, project, job) {
 /** @param {Lookup} services - Settings and jobs
  * @param {Project} project - The job's project
  * @param {Work} [job] - The job
- * @returns {Promise<string[][]|undefined>} The shorter list, or nothing
+ * @returns {Promise<{checks:string[][],jobChecks?:string[][],queueReviewedWork:boolean}|undefined>} Queue policy if this branch uses the queue
  * @throws When the target has no queue that is on */
 async function checksBeforeQueue(services, project, job) {
   const { settings } = services;
   const ctx = { services: { settings } };
-  const { checks, jobChecks } = await policyFor(ctx, project);
-  if (!job || !jobChecks?.length || !checks.length) {
+  const policy = await policyFor(ctx, project);
+  if (!job || !policy.checks.length) {
     return;
   }
   const defaults = await settings.get('gitPolicy');
@@ -80,7 +81,7 @@ async function checksBeforeQueue(services, project, job) {
   const target = await targetOf(services, project, job);
   if (target) {
     await laneFor(ctx, project, target);
-    return jobChecks;
+    return policy;
   }
 }
 
@@ -97,9 +98,53 @@ async function checksBeforeQueue(services, project, job) {
  */
 export async function jobChecksFor(services, project, job) {
   try {
-    const list = await checksBeforeQueue(services, project, job);
-    return list;
+    const policy = await checksBeforeQueue(services, project, job);
+    return policy?.jobChecks?.length ? policy.jobChecks : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** @param {Lookup} services - Settings and jobs
+ * @param {Project} project - The job's project
+ * @param {Work} work - Candidate for automatic enrollment
+ * @returns {Promise<string[]>} Only verified commands from the final gate */
+export async function passedChecksFor(services, project, work) {
+  const { gatePassed, gateCommit, commit, checkRuns, pushed, gateChecks } =
+    work.metadata;
+  if (
+    pushed !== true ||
+    gatePassed !== true ||
+    !commit ||
+    gateCommit !== commit
+  ) {
+    return [];
+  }
+  const runs = checkRunsSchema.safeParse(checkRuns).data;
+  if (!runs?.length) {
+    return [];
+  }
+  try {
+    const queue = await checksBeforeQueue(services, project, work);
+    if (!queue || !joinsByItself(project, queue, true)) {
+      return [];
+    }
+    const commands =
+      gateChecks === 'jobChecks' ? queue.jobChecks : queue.checks;
+    return (commands ?? [])
+      .map(argv => JSON.stringify(argv))
+      .filter((command, index) => {
+        const run = runs.findLast(
+          item => item.index === index && item.state !== 'target'
+        );
+        return (
+          run?.reason === 'exit' &&
+          run.code === 0 &&
+          (!run.state || run.state === 'passed') &&
+          run.command === command
+        );
+      });
+  } catch {
+    return [];
   }
 }

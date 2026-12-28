@@ -347,10 +347,11 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   assert.equal(job.metadata.targetCommit, tip);
   assert.deepEqual(job.metadata.targetConflicts, ['README.md']);
   assert.equal(git(source, ['show', `vespiary/${id}:README.md`]), 'job');
-  await assert.rejects(
-    run.review(),
-    /blocked: stale base.*Resolve merge conflicts with the target in README\.md/
-  );
+  await h.services.reviews.tick();
+  const pending = await h.services.queue.list();
+  assert.equal(pending.length, 1);
+  assert.match(pending[0].title, /Refresh base/);
+  assert.equal(pending[0].metadata.fixCommit, job.metadata.commit);
   const [alert] = h.eventsOf('alert').filter(e => e.data.jobId === id);
   assert.equal(alert.data.kind, 'branch.conflict');
   assert.equal(alert.data.severity, 'warning');
@@ -360,6 +361,20 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   );
   const result = await h.services.jobs.readResult(id);
   assert.match(result ?? '', /^Conflicts with the target in README\.md\.\n\n/);
+});
+
+it('still rejects a conflict introduced after the work finished', async t => {
+  const run = await movedRun(t, {
+    work: { 'README.md': 'job\n' },
+    move: { earlier: 'main\n' },
+  });
+  const work = await run.done();
+  assert.equal(work.metadata.targetConflicts, undefined);
+  await run.commit({ 'README.md': 'main\n' });
+  await assert.rejects(
+    run.review(),
+    /blocked: stale base.*Resolve merge conflicts with the target in README\.md/
+  );
 });
 
 for (const [convergence, fixed] of /** @type {const} */ ([
@@ -396,10 +411,9 @@ for (const [convergence, fixed] of /** @type {const} */ ([
     }
     assert.deepEqual(work.metadata.targetConflicts, ['README.md']);
 
-    const stale = await run.next();
-    const failed = await waitForState(h.services, stale, ended);
-    assert.match(failed.error ?? '', /^blocked: stale base/);
     const refresh = await run.follow({ 'README.md': 'both\n' });
+    assert.match(refresh.title, /Refresh base/);
+    assert.equal(refresh.mode, 'rw');
     assert.equal(refresh.state, 'succeeded', refresh.error ?? '');
     assert.equal(refresh.metadata.fixCommit, work.metadata.commit);
 

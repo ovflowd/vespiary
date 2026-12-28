@@ -4,7 +4,7 @@ import { effort as level } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
-import { jobChecksFor } from '#git/job-checks.mjs';
+import { passedChecksFor, jobChecksFor } from '#git/job-checks.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
@@ -34,10 +34,8 @@ import { retireParked, save } from './state.mjs';
  * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
  * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
  * independent of the prior one, if configured. */
-async function reviewer({ deps, project, root, work }, prior) {
-  if (!prior) {
-    return;
-  }
+async function reviewer({ deps, project, root, work, data }, prior) {
+  const declined = declinedProviders(data);
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
   const accounts = await deps.accounts.list();
@@ -60,6 +58,9 @@ async function reviewer({ deps, project, root, work }, prior) {
       node
     );
     const provider = providerId.parse(target.provider);
+    if (declined.has(provider)) {
+      continue;
+    }
     if (accounts.some(account => account.provider === provider)) {
       const available = await deps.accounts.candidates(provider);
       if (!available.length) {
@@ -69,7 +70,8 @@ async function reviewer({ deps, project, root, work }, prior) {
     const { model, effort, problem } = target;
     if (
       !problem &&
-      independentReviewer(prior, { provider, model, accountId: null }) &&
+      (!prior ||
+        independentReviewer(prior, { provider, model, accountId: null })) &&
       !roleProblem(provider, {
         providers,
         model,
@@ -80,7 +82,21 @@ async function reviewer({ deps, project, root, work }, prior) {
       return { provider, model, effort: level.parse(effort) };
     }
   }
-  return anotherAccount(deps, prior);
+  if (prior && !declined.has(prior.provider)) {
+    return anotherAccount(deps, prior);
+  }
+}
+
+/** @param {Context['data']} data - Attempts of this work
+ * @returns {Set<string|undefined>} Providers that declined this checkout */
+export function declinedProviders(data) {
+  return new Set(
+    data.history
+      .filter(item => item.workId === data.workId)
+      .flatMap(item =>
+        item.refused ? [item.provider] : (item.declinedTriage ?? [])
+      )
+  );
 }
 
 /** @param {Context['deps']} deps - Services
@@ -142,18 +158,19 @@ async function childSpec(ctx, kind) {
       target: policy.fix,
     };
   }
+  const jobs = {
+    get: getJob.bind(null, deps),
+    hasPull: hasPull.bind(null, deps),
+  };
+  const lookup = { settings: deps.settings, jobs };
   if (kind === 'fix') {
     const defaults = await deps.settings.get('mergeQueue');
     const { checks } = resolveQueue(defaults, project.providerOverrides);
-    const jobs = {
-      get: getJob.bind(null, deps),
-      hasPull: hasPull.bind(null, deps),
-    };
-    const shorter = await jobChecksFor(
-      { settings: deps.settings, jobs },
-      project,
-      { branch: work.branch, baseRef: fixBase(work) ?? null, metadata: {} }
-    );
+    const shorter = await jobChecksFor(lookup, project, {
+      branch: work.branch,
+      baseRef: fixBase(work) ?? null,
+      metadata: {},
+    });
     return {
       prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
       target: policy.fix,
@@ -163,21 +180,29 @@ async function childSpec(ctx, kind) {
   const prior = data.history.findLast(round => round.reviewedSha);
   /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
   let target = policy.reviewer;
-  if (triage || prior?.responses?.some(item => item.status === 'disputed')) {
-    target = await reviewer(ctx, prior);
+  const independent = triage || reviewStage(data) === 'tie-break';
+  if (independent || declinedProviders(data).size) {
+    target = await reviewer(ctx, independent ? prior : undefined);
     if (!target) {
+      if (declinedProviders(data).size) {
+        await save(
+          ctx,
+          'stuck',
+          'Review declined. Configure another provider for a fresh review.'
+        );
+        return;
+      }
       return null;
     }
   }
   if (triage) {
     return { target, prompt: triagePrompt(data.history, reviewBase(work)) };
   }
-  const prompt = reviewPrompt(
-    work,
-    policy,
-    data.history,
-    Boolean(data.contractFailures)
-  );
+  let passed;
+  if (policy.autoQueue) {
+    passed = await passedChecksFor(lookup, project, work);
+  }
+  const prompt = reviewPrompt(work, policy, data.history, passed);
   if (policy.convergence === 'strict') {
     return { target, prompt };
   }
@@ -187,13 +212,13 @@ async function childSpec(ctx, kind) {
 
 /** @param {Context} ctx - Locked series
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
- * @returns {Promise<Job | null>} The queued job, or null when no target is
+ * @returns {Promise<Job | null | undefined>} The queued job, or null when no target is
  * available. */
 async function enqueueChild(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
   const spec = await childSpec(ctx, kind);
   if (!spec) {
-    return null;
+    return spec;
   }
   const { target, prompt } = spec;
   const fix = kind === 'fix' || kind === 'refresh';

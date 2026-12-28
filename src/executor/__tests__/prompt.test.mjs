@@ -330,7 +330,7 @@ Fix the bug.
         push: false,
       });
       assert.match(text, /vespiary-review/);
-      assert.match(text, /Each finding has id, class, severity/);
+      assert.match(text, /Each finding has class, severity/);
       assert.doesNotMatch(text, FIRST_LINE_RULE);
       assert.doesNotMatch(text, /VERDICT: APPROVED abc123/);
     });

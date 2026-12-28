@@ -382,6 +382,7 @@ export interface AgentEndpoint {
 }
 
 export interface LaunchSpecInput {
+  reviewResume?: string[];
   comparison?: Pick<
     LaunchSpec,
     'readers' | 'checkBase' | 'targetRuns' | 'allowInherited'
