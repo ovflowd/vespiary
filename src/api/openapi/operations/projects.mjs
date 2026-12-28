@@ -1,5 +1,6 @@
 import { listQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
+import { decision } from '#services/check-shadow.mjs';
 import {
   createSchema as projectCreate,
   updateSchema as projectUpdate,
@@ -12,6 +13,29 @@ import { ADMIN, READ } from '../roles.mjs';
 
 /** @type {Operation[]} */
 export const PROJECTS = [
+  {
+    method: 'GET',
+    path: `${V1}/projects/:id/check-rules`,
+    id: 'listCheckRules',
+    tag: 'Projects',
+    summary: 'List check rules, missing proof and misses',
+    roles: READ,
+    projects: 'scoped',
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/check-rules`,
+    id: 'decideCheckRule',
+    tag: 'Projects',
+    summary: 'Trust a proven check rule or retire a rule',
+    description:
+      'Requires a fresh passkey session. A rule without probe evidence cannot be trusted.',
+    roles: ADMIN,
+    person: 'project Admin or Owner with a fresh passkey session',
+    params: idParams,
+    body: decision,
+  },
   {
     method: 'GET',
     path: `${V1}/projects`,

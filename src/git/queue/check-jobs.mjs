@@ -11,7 +11,7 @@ import { digest } from './policy.mjs';
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {{id?:string}} e - Work the checks belong to, if any
+ * @param {{id?:string,base?:string}} e - Work the checks belong to, if any
  * @param {{ref:string|undefined,checks:string[][],comparison?:object,setup?:string,maxAttempts?:number}} target - Commit, project checks, a setup command the project does not have yet, and how often a lost run starts
  * @returns {Promise<string>} New check job */
 export const enqueueCheck = async (
@@ -29,7 +29,13 @@ export const enqueueCheck = async (
       mode: 'ro',
       baseRef: ref,
       prompt: 'Run project merge checks',
-      metadata: { checks, setup, comparison },
+      metadata: {
+        checks,
+        setup,
+        comparison,
+        ...(Boolean(p.providerOverrides?.checkSelection) &&
+          ref !== e.base && { shadowBase: e.base }),
+      },
     },
     MERGE_QUEUE_ACTOR
   );

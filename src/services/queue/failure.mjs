@@ -25,6 +25,7 @@ import { jobSubject } from './rows.mjs';
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
+ * @property {object} [checkShadow] - Simulated omissions
  * @property {CheckRun[]} [checkRuns] - Command measurements
  * @property {string} [gateFailureSummary] - Plain-text summary of the check output
  * @property {boolean} [baseMoved] - The agent has to work on a newer target.
@@ -322,6 +323,7 @@ const publishFailure = async (
       ? scrubText(failure.gateFailureSummary, 1200, failure.guardToken)
       : null;
   if (
+    failure.checkShadow ||
     failure.checkRuns ||
     gateFailureSummary ||
     fromJson(row.metadata, {}).gateFailureSummary
@@ -332,6 +334,7 @@ const publishFailure = async (
     );
     const metadata = fromJson(current?.metadata, {});
     metadata.checkRuns = failure.checkRuns;
+    metadata.checkShadow = failure.checkShadow;
     if (gateFailureSummary) {
       metadata.gateFailureSummary = gateFailureSummary;
     } else {

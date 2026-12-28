@@ -12,6 +12,7 @@ import {
   stageResolution,
 } from './base-freshness.mjs';
 import { mergeBases, resolveCommit } from './branches.mjs';
+import { readShadow } from './check-snapshot.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { startOf } from './final-commits.mjs';
@@ -293,6 +294,8 @@ export const createWorkspaceManager = deps => {
     start(workspace) {
       return startOf(context, workspace);
     },
+
+    shadow: readShadow.bind(null, context),
 
     /** Check the target after fetching remote changes, and load what
      * `compareTarget` reads, which gets no credential.

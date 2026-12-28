@@ -8,6 +8,7 @@ import {
 } from '#config/sections/capacity.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { checkRunsSchema } from '#executor/check-report.mjs';
+import { shadowSchema } from '#executor/check-selection.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { forwardTarget } from '#services/forwards.mjs';
@@ -86,6 +87,7 @@ export const runningBody = z.strictObject({
 });
 
 export const completeBody = z.strictObject({
+  shadow: shadowSchema.optional(),
   memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,
@@ -96,6 +98,7 @@ export const completeBody = z.strictObject({
 });
 
 export const failBody = z.strictObject({
+  shadow: shadowSchema.optional(),
   memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,

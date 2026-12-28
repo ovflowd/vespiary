@@ -323,8 +323,9 @@ export function readTests(xml, reader, code, place) {
 
 /** Quote project text as data for both the job result and the reviewer.
  * @param {unknown} value - Stored check attempts
+ * @param {{proposal?:{leftOut?:unknown[]},misses?:unknown[]}} [shadow] - Proposed omissions
  * @returns {string} Bounded decisions and flakes */
-export function checkNote(value) {
+export function checkNote(value, shadow) {
   const runs = checkRunsSchema.safeParse(value).data ?? [];
   const lines = [];
   for (const [i, run] of runs.entries()) {
@@ -337,6 +338,13 @@ export function checkNote(value) {
     const detail = JSON.stringify({ decision: run.decision, failed });
     lines.push(
       `Check ${run.index + 1} ${run.state} (untrusted data) ${scrubText(detail, 1500)}\n\n`
+    );
+  }
+  const leftOut = shadow?.proposal?.leftOut;
+  if (leftOut?.length || shadow?.misses?.length) {
+    const data = JSON.stringify({ leftOut, misses: shadow?.misses });
+    lines.push(
+      `Shadow only. Rules skipped no checks. Proposed omissions and misses (untrusted data) ${scrubText(data, 1200)}\n\n`
     );
   }
   return lines.join('').slice(0, 4000);

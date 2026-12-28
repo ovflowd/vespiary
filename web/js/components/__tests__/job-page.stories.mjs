@@ -10,6 +10,7 @@ import { jobPath, location, navigate } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
 import {
   JobError,
+  CheckShadow,
   JobFileTabs,
   JobPage,
   ResultBody,
@@ -1069,5 +1070,16 @@ export const DifferentCpuLimits = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText('3.5 requested · 2 measured')).toBeVisible();
     await expect(canvas.getByText('0-3 requested · Unverified')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const ShadowMiss = {
+  render: () =>
+    html`<${CheckShadow}
+      shadow=${{ reason: 'untrusted rule', savedMs: 1200, proposal: { mode: 'selected', selected: [{ name: 'unit', files: ['./docs.test.mjs'] }] }, misses: [{ rule: 'docs', check: 'upgrade' }] }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('docs missed upgrade')).toBeVisible();
   },
 };

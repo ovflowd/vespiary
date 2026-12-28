@@ -37,7 +37,7 @@ export function reviewPrompt(work, policy, history, passed = []) {
     'Check permissions and ownership at each changed boundary, path containment, isolation between jobs and whether logs expose secrets. A loosened test, skipped assertion or weakened check is a release blocker. Report a newly failing test as a blocking failing-check at the code that has to change, which is the test file only if the test itself is wrong.',
     policy.template,
     policy.triage,
-    checkNote(work.metadata.checkRuns),
+    checkNote(work.metadata.checkRuns, work.metadata.checkShadow),
     work.metadata.gateChecks === 'jobChecks' && SHORTER_CHECKS,
     policy.checks,
     passed.length &&

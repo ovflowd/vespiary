@@ -74,6 +74,77 @@ vespiary merge-queue settings '{"jobChecks":null}'
 vespiary merge-queue settings --project demo '{"jobChecks":null}'
 ```
 
+### Preview check rules
+
+**Shadow runs leave the job and queue commands unchanged.** They record what a rule
+would have selected alongside what really ran. A project owner can add
+`checkSelection` to the project's `providerOverrides`. Preserve its other overrides.
+Name each command in the effective `mergeQueue.checks` once, with exactly the same arguments.
+
+```json
+{
+  "checkSelection": {
+    "checks": [
+      { "name": "lint", "command": ["npm", "run", "lint"] },
+      { "name": "unit", "command": ["npm", "test"], "subset": ["{files}"], "max": 600 }
+    ]
+  }
+}
+```
+
+A subset is an argument template with one `{files}` slot. Each path is one argument
+beginning with `./`. Without a template the command stays whole. The maximum is 4,096
+files unless you choose a smaller limit. For comparisons, configure
+[check readers](#compare-individual-tests) as usual. The effective reader is part of
+the rule's digest. A declaration on its own never changes how a check runs.
+
+Commit a data file named `.vespiary/checks.yaml` on the target branch. For example,
+
+```yaml
+rules:
+  - kind: docs
+    match: ['docs/**/*.md']
+    selects: [lint, unit]
+    narrow: { files: ['docs/__tests__/*.test.mjs'] }
+    by: person:Ana
+    why: The documentation tests read the pages and check links.
+```
+
+The executor reads the last known target tip. It ignores the job's copy. Up to 64
+rules fit in 64 KiB. Match repository paths with `*`, `?` and `**`, and exclude
+paths with `except`. Matching rules add their checks and files together.
+Use `files: '{changed}'` to select the matching paths themselves and
+`widen: {'features/steps/**': all}` to keep that check whole on shared changes.
+The built-in `narrow: {adapter: node-es-modules}` follows imports and asset readers
+in Vespiary's layout. Its code ships with the daemon.
+
+Unmatched paths, unknown bases, unsafe paths, symlinks, submodules, changes to
+the rules, fixtures, harnesses, runner settings, manifests, locks and CI or check
+scripts all call for the full list. So do adapter failures, an empty subset,
+a list over its limit or a timeout after 30 seconds. Renames count as a deletion
+and an addition. The optional guards check paths against the target. `numbering`
+requires unique numeric prefixes after the last landed number, `no-edit-of-landed`
+flags any touched path already on the target and `one-directory` requires a single
+parent across matching changes. Guard failures are recorded in shadow mode.
+
+On **Projects → Check rules**, see the last observed rules, proposed omissions,
+misses and missing proof. Each digest covers the entire rule, including the
+informational `by` field, the selected declarations and the adapter version.
+A new digest starts as a draft. The evidence scale starts at one, adds the
+rounded-up base-10 logarithm of one plus the matching target file count,
+the rounded-up base-2 logarithm of one plus the number of omitted commands
+and known omitted Node test files, and two per miss. Guards double this
+scale. Each unit requires two successful probes, four complete shadow jobs
+and one job with a confirmed new failure. **There is no probe runner yet,
+so new rules cannot be trusted.**
+
+A miss means the same test failed twice on the change and did not fail on the
+target, in a command or test file the proposal omitted. The first miss on a
+digest raises an alert and returns it to draft. Revise the rule before trying
+again. Estimated savings count only the measured time of omitted whole commands.
+The job keeps its paths, proposal, guard results and actual attempts. Missing
+or partial runs cannot prove a rule. Older nodes omit these records.
+
 ### Sign candidates
 
 Signatures are required by default. The queue then signs its candidates with the key of the

@@ -7,6 +7,7 @@ import { boundResultText } from '#src/review/contract.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
+import { recordShadow } from '../check-shadow.mjs';
 import { published } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome, toJob } from '../job-model.mjs';
@@ -245,8 +246,7 @@ export const complete = async (deps, id, token, result = {}) => {
     const { issueText, ...rest } = result.metadata ?? {};
     const outcome = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, ...push } = completionOutcome(row, outcome);
-    await fileKnownChecks(deps, row, metadata.checkRuns);
-
+    await recordChecks(deps, row, result, metadata);
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
     await onCompletion(deps, { ...row, branch }, { ...result, metadata }, now);
@@ -319,7 +319,14 @@ export const fail = async (deps, id, token, failure) => {
       await storeFailureKind(deps, row, kind, retry);
     }
     await fileKnownChecks(deps, row, failure.checkRuns);
+    const checkShadow = await recordShadow(
+      deps,
+      row,
+      failure.shadow,
+      failure.checkRuns
+    );
     await applyFailure(deps, row, {
+      checkShadow,
       error: failure.error,
       checkRuns: failure.checkRuns,
       gateFailureSummary: failure.gateFailureSummary,
@@ -411,4 +418,18 @@ async function drainIssues(deps, id) {
   } catch {
     deps.log.warn({ jobId: id }, 'Will retry pending issue outcome');
   }
+}
+
+/** @param {QueueDeps} deps - Primary
+ * @param {Row} row - Locked job
+ * @param {JobResult} result - Executor outcome
+ * @param {Row} metadata - Stored job evidence */
+async function recordChecks(deps, row, result, metadata) {
+  await fileKnownChecks(deps, row, metadata.checkRuns);
+  metadata.checkShadow = await recordShadow(
+    deps,
+    row,
+    result.shadow,
+    metadata.checkRuns
+  );
 }

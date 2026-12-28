@@ -11,6 +11,7 @@ import { projectCpuSchema } from '#config/sections/capacity.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
+import { checkSelection } from '#executor/check-selection.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
@@ -230,6 +231,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 export const projectSettings = z.looseObject({
+  checkSelection: checkSelection.optional(),
   cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import { grantsOf } from '#access/groups.mjs';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { conflict, forbidden, notFound } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
 import { commitRoot } from '#git/queue/policy.mjs';
 import { repositoryOf } from '#git/remote.mjs';
+import { decision } from '#services/check-shadow.mjs';
 import { withCi } from '#services/ci.mjs';
 import { createSchema } from '#services/projects.mjs';
 import {
@@ -19,7 +21,7 @@ import {
   requireEverywhere,
   requireRead,
 } from '../auth/guard.mjs';
-import { assertMayIn, holdsEverywhere } from '../auth/rights.mjs';
+import { assertMayIn, holdsEverywhere, principalOf } from '../auth/rights.mjs';
 import { readScope, visibleProject } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { checkProjectFolder, registerProject } from '../project-folders.mjs';
@@ -291,8 +293,76 @@ const deleteProject = async (ctx, request, reply) => {
   reply.status(204);
 };
 
+/**
+ * @param {Auth} auth - Request identity
+ * @param {Project} project - Visible project
+ * @returns {boolean} A person with the built-in project role */
+function checkAdmin(auth, project) {
+  return (
+    auth.role === 'admin' ||
+    grantsOf(principalOf(auth)).some(
+      g =>
+        (g.group === 'owner' || g.group === 'admin') &&
+        (!g.projects ||
+          g.projects.includes(project.id) ||
+          g.projects.includes(project.name))
+    )
+  );
+}
+
+/** @param {RouteContext} ctx - Daemon
+ * @param {FastifyRequest} request - Scoped read
+ * @returns {Promise<unknown>} Last observed rules and proof */
+async function listRules(ctx, request) {
+  const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
+  const project = await visibleProject(ctx.services, auth, id);
+  const rules = await ctx.services.projects.checkRules(project.id);
+  return { rules, canDecide: checkAdmin(auth, project) };
+}
+
+/** @param {RouteContext} ctx - Daemon
+ * @param {FastifyRequest} request - Confirmed decision
+ * @returns {Promise<unknown>} Updated rules */
+async function decideRule(ctx, request) {
+  const { id } = validate(idParams, request.params, 'params');
+  const change = validate(decision, request.body, 'decision');
+  const auth = authOf(request);
+  const project = await visibleProject(ctx.services, auth, id);
+  await ctx.services.projects.decideCheck(project.id, change, async current => {
+    assertMayIn(auth, 'manage', current);
+    if (auth.via !== 'web' || !checkAdmin(auth, current)) {
+      throw forbidden('A project admin must confirm with a passkey');
+    }
+    await assertConfirmed(ctx, auth, {
+      line: 'landing',
+      sessionOnly: true,
+      sentence: `Confirm ${change.action} for a check rule in ${current.name}`,
+    });
+  });
+  await audit(ctx.services, request, {
+    action: 'project.check-rule',
+    target: project.id,
+    data: change,
+  });
+  return listRules(ctx, request);
+}
+
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  {
+    method: 'GET',
+    url: '/projects/:id/check-rules',
+    preHandler: requireRead(),
+    handler: listRules,
+  },
+  {
+    method: 'POST',
+    url: '/projects/:id/check-rules',
+    preHandler: requireAction('manage'),
+    sensitive: { lines: ['landing'] },
+    handler: decideRule,
+  },
   {
     method: 'GET',
     url: '/projects',

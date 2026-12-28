@@ -504,6 +504,11 @@ See [Tunnel status](cluster.md#tunnel-status) for how the counters work.
 
 ## Projects
 
+For projects with [check rules](merge-queue.md#preview-check-rules), open **Check rules**
+under the project name to see proposed omissions, remaining proof and links to missed failures.
+An Admin or Owner of that project can confirm retirement or trust with a fresh passkey.
+Trust stays unavailable while proof is missing. The job overview shows the shadow result.
+
 **Import project** runs one search over the repositories of every Git account and the file
 remotes, narrowed to one account with its chip; pick a result, then its branch or folder and the
 settings. You can also type a git URL or a local folder. Vespiary follows symlinks and refuses

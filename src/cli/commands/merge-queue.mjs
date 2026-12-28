@@ -12,7 +12,7 @@ import { readSecret } from '../input.mjs';
 
 /** @import { Tries, Work } from '#git/queue/entry-work.mjs' */
 /** @import {Command} from 'commander' */
-/** @import {Io} from '../types.d.ts' */
+/** @import {Io,CommandContext} from '../types.d.ts' */
 /**
  * Registers `vespiary merge-queue`: jobs in every state.
  *
@@ -27,6 +27,7 @@ export const registerMerge = (io, program) => {
       'manage reviewed work (approve or grant with a passkey on the dashboard)'
     );
   registerPolicy(io, merge);
+  registerRules(io, merge);
   registerReconcile(io, merge);
   for (const action of MERGE_ACTIONS) {
     const cmd = merge
@@ -153,25 +154,7 @@ function registerReconcile(io, merge) {
     .option('--base <branch>', 'configured target branch');
   bind(io, clientOptions(cmd), async (ctx, id, outcome) => {
     const client = await ctx.client();
-    const { target } = client;
-    if (target.kind !== 'http' || target.token) {
-      throw invalid('Use --url with a fresh passkey session and no API token');
-    }
-    const url = new URL(target.url);
-    const secure = url.protocol === 'https:';
-    if (!secure && !LOOPBACK_URL_HOSTS.has(url.hostname)) {
-      throw invalid('Use HTTPS for remote passkey sessions');
-    }
-    const session = await readSecret({
-      io,
-      out: ctx.out,
-      flag: '--session',
-      value: ctx.opts.session,
-      label: 'passkey session',
-    });
-    const cookie = `${
-      secure ? SESSION_COOKIE : SESSION_COOKIE_INSECURE
-    }=${encodeURIComponent(session)}`;
+    const headers = await passkeyHeaders(io, ctx, client);
     const result = await client.post(
       '/merge-queue',
       {
@@ -181,7 +164,7 @@ function registerReconcile(io, merge) {
         candidate: ctx.opts.candidate,
         base: ctx.opts.base,
       },
-      { headers: { cookie, origin: url.origin } }
+      { headers }
     );
     ctx.out.result(result, data => {
       if (outcome) {
@@ -240,5 +223,68 @@ export function compact(lanes) {
       `${lane.name} → ${lane.base}${paused} · ${live.length} active · ${lane.entries.length - live.length} retired`,
       ...lines,
     ];
+  });
+}
+
+/** @param {Io} io - Streams
+ * @param {CommandContext} ctx - CLI options
+ * @param {Awaited<ReturnType<CommandContext['client']>>} client - HTTP connection
+ * @returns {Promise<{cookie:string,origin:string}>} Passkey confirmation headers */
+async function passkeyHeaders(io, ctx, client) {
+  const { target } = client;
+  if (target.kind !== 'http' || target.token) {
+    throw invalid('Use --url with a fresh passkey session and no API token');
+  }
+  const url = new URL(target.url);
+  const secure = url.protocol === 'https:';
+  if (!secure && !LOOPBACK_URL_HOSTS.has(url.hostname)) {
+    throw invalid('Use HTTPS for remote passkey sessions');
+  }
+  const session = await readSecret({
+    io,
+    out: ctx.out,
+    flag: '--session',
+    value: ctx.opts.session,
+    label: 'passkey session',
+  });
+  const cookie = `${
+    secure ? SESSION_COOKIE : SESSION_COOKIE_INSECURE
+  }=${encodeURIComponent(session)}`;
+
+  return { cookie, origin: url.origin };
+}
+
+/** @param {Io} io - Streams
+ * @param {Command} merge - Queue command */
+function registerRules(io, merge) {
+  const rules = merge
+    .command('rules')
+    .argument('<project>', 'project name or ID')
+    .argument('[action]', 'trust or retire a check rule')
+    .argument('[digest]', 'digest of the reviewed rule')
+    .description('show check rules and proof, or trust or retire a digest')
+    .option(
+      '--session <source>',
+      'fresh passkey session from -, @file or env:NAME'
+    );
+  bind(io, clientOptions(rules), async (ctx, project, action, digest) => {
+    const client = await ctx.client();
+    const path = `/projects/${enc(project)}/check-rules`;
+    if (
+      action &&
+      (!['trust', 'retire'].includes(action) || !digest || !ctx.opts.session)
+    ) {
+      throw invalid('Use trust or retire with a digest and --session');
+    }
+    let result;
+    if (action) {
+      const headers = await passkeyHeaders(io, ctx, client);
+      result = await client.post(path, { action, digest }, { headers });
+    } else {
+      result = await client.get(path);
+    }
+    ctx.out.result(result, data =>
+      ctx.out.line(JSON.stringify(data.rules, null, 2))
+    );
   });
 }

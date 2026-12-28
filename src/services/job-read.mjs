@@ -314,7 +314,7 @@ export const readResult = async (deps, id, aggregate = false) => {
   const job = await get(deps, id);
   const { gateChecks, targetConflicts } = job.metadata;
   const note = [
-    checkNote(job.metadata.checkRuns),
+    checkNote(job.metadata.checkRuns, job.metadata.checkShadow),
     gateChecks === 'jobChecks' && `${SHORTER_CHECKS}\n\n`,
     job.pushSkipped &&
       "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n",

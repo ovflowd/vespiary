@@ -179,6 +179,11 @@ export interface WorkspaceManagerDeps {
 }
 
 export interface WorkspaceManager {
+  shadow?(
+    workspace: Workspace,
+    job: import('./types.d.ts').TrackedJob['state']['job'],
+    settings: { checks: import('./check-selection.mjs').Checks; head?: string }
+  ): Promise<import('./check-selection.mjs').Shadow>;
   refreshBase?(
     workspace: Workspace,
     job: Job,

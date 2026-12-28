@@ -11,6 +11,12 @@ how many retries and repairs they used. Add `--json` for lock details and retire
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
+Use `vespiary merge-queue rules <project>` to see the last observed
+[check rules](merge-queue.md#preview-check-rules), their digests, missing evidence and misses.
+Project Admins and Owners can append `retire <digest>` or `trust <digest>` with
+`--url <https-url> --session -` and supply a fresh passkey session on standard input.
+Tokens and the local socket cannot make these decisions. Trust requires complete proof.
+
 ## Local and remote
 
 On the daemon's machine, the CLI talks to it over the unix socket

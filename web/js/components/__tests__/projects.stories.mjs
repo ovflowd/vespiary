@@ -301,3 +301,58 @@ export const WriteBacks = {
     await expectTableFits(canvasElement);
   },
 };
+
+/** @type {StoryObj<typeof ProjectsPage>} */
+export const ShadowRules = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const project = {
+      id: 'demo',
+      name: 'Demo',
+      sourceKind: 'git',
+      source: 'https://example.test/a/b',
+      labels: [],
+      createdAt: 1,
+      providerOverrides: { checkSelection: { checks: [] } },
+    };
+    globalThis.fetch = async input => {
+      const path = String(input);
+      if (path.endsWith('/check-rules')) {
+        return Response.json({
+          canDecide: true,
+          rules: [
+            {
+              kind: 'docs',
+              status: 'draft',
+              why: 'Only documentation readers need these pages.',
+              by: 'person:Ana',
+              match: ['docs/**/*.md'],
+              selects: ['unit'],
+              missing: { probes: 6, jobs: 2, failures: 1 },
+              count: 38,
+              omitted: 1,
+              share: 0.5,
+              misses: [{ check: 'upgrade', job: 'example' }],
+            },
+          ],
+        });
+      }
+      return Response.json(
+        path.endsWith('/projects') ? { projects: [project] } : {}
+      );
+    };
+    return () => {
+      globalThis.fetch = real;
+    };
+  },
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: 'Check rules for Demo',
+    });
+    await userEvent.click(button);
+    const miss = await canvas.findByText('Missed upgrade');
+    await expect(miss).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Trust' })).toBeDisabled();
+    await expect(canvas.getByRole('button', { name: 'Retire' })).toBeVisible();
+  },
+};

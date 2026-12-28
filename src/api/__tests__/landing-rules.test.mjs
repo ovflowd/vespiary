@@ -273,3 +273,38 @@ describe('who may loosen the landing approval rule', () => {
     assert.equal(stale.body.error.code, 'E_CONFIRM', stale.body.error.message);
   });
 });
+
+it('allows project readers to see check rules but refuses even owner tokens for trust or retirement', async () => {
+  const url = `/api/v1/projects/${project}/check-rules`;
+  const view = await send(token, 'GET', url);
+  assert.equal(view.status, 200);
+  for (const action of ['trust', 'retire']) {
+    const denied = await send(token, 'POST', url, {
+      action,
+      digest: 'a'.repeat(64),
+    });
+    assert.equal(denied.status, 403);
+  }
+});
+
+it('requires a fresh project Admin session, including for retirement', async () => {
+  const { id } = await d.services.people.create({
+    name: 'Rule admin',
+    groups: [{ group: 'admin', projects: [project] }],
+  });
+  const { cookie } = await testSession(d.services, {
+    credentialId: 'rule-admin',
+    personId: id,
+    userLabel: 'Rule admin',
+  });
+  const headers = { cookie, origin: ORIGIN };
+  const url = `/api/v1/projects/${project}/check-rules`;
+  const view = await send(headers, 'GET', url);
+  assert.equal(view.body.canDecide, true);
+  const body = { action: 'retire', digest: 'b'.repeat(64) };
+  const changed = await send(headers, 'POST', url, body);
+  assert.equal(changed.status, 409);
+  await ageSessions(d, 11 * 60000);
+  const stale = await send(headers, 'POST', url, body);
+  assert.equal(stale.body.error.code, 'E_CONFIRM');
+});

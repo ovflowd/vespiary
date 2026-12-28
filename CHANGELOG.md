@@ -6,6 +6,7 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Preview project check rules, missing proof and misses on Projects and in the CLI. All configured checks still run. Update the primary before workers.
 - Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
   keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
 - Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.

@@ -19,6 +19,7 @@ import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
+import { plural } from '../lib/format.mjs';
 import { gateFailureSummary } from '../lib/gate-failure.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
@@ -203,6 +204,7 @@ const Overview = ({ job, reload, tab, setTab }) => {
   return html`<div class="relations-layout">
     <div class="stack">
       <${JobError} job=${job} />
+      <${CheckShadow} shadow=${job.metadata?.checkShadow} />
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
@@ -416,4 +418,25 @@ function JobTabs({ sections, section }) {
       tabs=${sections}
     />
   `;
+}
+
+/** @param {{shadow:any}} props - Shadow results
+ * @returns {Markup} What a proposed rule would have missed */
+export function CheckShadow({ shadow }) {
+  if (!shadow) {
+    return null;
+  }
+  const proposal = shadow.proposal;
+  return html`<${Card} title="Check rules">
+    <div class="stack break-anywhere">
+      <div>
+        Rules skipped no
+        checks.${shadow.reason && ` Full list (${shadow.reason}).`}
+      </div>
+      ${proposal?.mode === 'selected' ? html`<div>Would run ${proposal.selected.map((/** @type {any} */ c) => c.name + (c.files ? ` (${plural(c.files.length, 'file')})` : '')).join(', ')}. Estimated saving from omitted checks · ${(shadow.savedMs / 1000).toFixed(1)} s.</div>` : null}
+      ${proposal?.leftOut?.map((/** @type {any} */ c) => html`<div>Would omit ${c.name} under ${c.rules.join(', ')}</div>`)}
+      ${shadow.inputs?.guards?.map((/** @type {string} */ g) => html`<div>Guard failed · ${g}</div>`)}
+      ${shadow.misses?.map((/** @type {any} */ miss) => html`<strong>${miss.rule} missed ${miss.check}</strong>`)}
+    </div><//
+  >`;
 }

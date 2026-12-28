@@ -13,6 +13,7 @@ import { toFlag, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
+import { operations } from './check-shadow.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
 import {
@@ -491,23 +492,19 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
     return project;
   });
 
-/**
- * The repositories and directories jobs run in.
- *
+const actions = {
+  ...operations,
+  credentialProjects,
+  invalidSettings,
+  list,
+  get,
+  find,
+  create,
+  update,
+  remove,
+};
+/** The repositories and directories jobs run in.
  * @param {ProjectDeps} deps - Project and Git services
- * @returns {BoundOperations<{ credentialProjects: typeof credentialProjects,
- * invalidSettings: typeof invalidSettings, list: typeof list, get: typeof get,
- * find: typeof find, create: typeof create, update: typeof update, remove:
- * typeof remove }>} The project operations bound to these dependencies.
- */
+ * @returns {BoundOperations<typeof actions>} Project operations */
 export const createProjectsService = deps =>
-  bindOperations(deps, {
-    credentialProjects,
-    invalidSettings,
-    list,
-    get,
-    find,
-    create,
-    update,
-    remove,
-  });
+  bindOperations({ ...deps, getProject: get.bind(null, deps) }, actions);
