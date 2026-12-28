@@ -619,18 +619,50 @@ export const CardSpacing = {
   },
 };
 
+/**
+ * Serve snapshots so a write cannot silently change an earlier GET result.
+ * @param {typeof GROUPS} initial - Starting groups
+ * @returns {() => void} Restores the page and API
+ */
+const showGroups = initial => {
+  const restore = showPeople('');
+  const read = mocked(api.get).getMockImplementation();
+  const groups = [...initial];
+  mocked(api.get).mockImplementation(async path =>
+    path === '/groups' ? { groups: [...groups] } : read?.(path)
+  );
+  mocked(api.post).mockImplementation(async (path, body) => {
+    if (path !== '/groups') {
+      return { learned: 0 };
+    }
+    const group = {
+      id: `gr_${groups.length}`,
+      builtIn: false,
+      .../** @type {{name:string, permissions:string[]}} */ (body),
+    };
+    groups.push(group);
+    return group;
+  });
+  const patch = spyOn(api, 'patch').mockImplementation(async (path, body) => {
+    const index = groups.findIndex(group => path === `/groups/${group.id}`);
+    groups[index] = { ...groups[index], .../** @type {object} */ (body) };
+    return groups[index];
+  });
+  const del = spyOn(api, 'del').mockImplementation(async path => {
+    const index = groups.findIndex(group => path === `/groups/${group.id}`);
+    groups.splice(index, 1);
+    return null;
+  });
+  return () => {
+    restore();
+    patch.mockRestore();
+    del.mockRestore();
+  };
+};
+
 /** @type {StoryObj<typeof MessagingPage>} */
 export const Groups = {
-  beforeEach: () => {
-    const restore = showPeople('');
-    const patch = spyOn(api, 'patch').mockResolvedValue({});
-    const del = spyOn(api, 'del').mockResolvedValue(null);
-    return () => {
-      restore();
-      patch.mockRestore();
-      del.mockRestore();
-    };
-  },
+  beforeEach: () => showGroups(GROUPS),
   render: () => html`<${MessagingPage} /><${ConfirmHost} />`,
   play: async ({ canvas, userEvent }) => {
     const manage = await canvas.findByRole('button', { name: 'Manage groups' });
@@ -671,7 +703,9 @@ export const Groups = {
         permissions: ['ask', 'queue'],
       })
     );
-    await userEvent.click(canvas.getByRole('button', { name: 'Delete Ops' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Delete Ops team' })
+    );
     const confirm = within(canvas.getByRole('alertdialog'));
     await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.del).toHaveBeenCalledWith('/groups/gr_ops'));
@@ -689,5 +723,51 @@ export const CopyGroup = {
     await userEvent.click(copy);
     await userEvent.click(canvas.getByRole('checkbox', { name: 'Approve' }));
     await canvas.findByText(/approve server actions/);
+  },
+};
+
+const revocations = [
+  { name: 'Ops', permission: 'Approve' },
+  { name: 'Support', permission: 'Request' },
+];
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const GroupEditsAfterFailedRefresh = {
+  beforeEach: () =>
+    showGroups(
+      revocations.map(({ name, permission }) => ({
+        id: name.toLowerCase(),
+        name,
+        builtIn: false,
+        permissions: ['ask', permission.toLowerCase()],
+      }))
+    ),
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const manage = await canvas.findByRole('button', { name: 'Manage groups' });
+    await userEvent.click(manage);
+    for (const { name, permission } of revocations) {
+      const editGroup = await canvas.findByRole('button', {
+        name: `Edit ${name}`,
+      });
+      await userEvent.click(editGroup);
+      await userEvent.click(canvas.getByRole('checkbox', { name: permission }));
+      mocked(api.get).mockRejectedValueOnce(new Error('Groups unavailable'));
+      await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+      await canvas.findByText('Groups unavailable');
+      const path = `/groups/${name.toLowerCase()}`;
+      await expect(api.patch).toHaveBeenLastCalledWith(path, {
+        permissions: ['ask'],
+      });
+
+      await userEvent.click(editGroup);
+      await userEvent.click(canvas.getByRole('checkbox', { name: 'Queue' }));
+      await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(api.patch).toHaveBeenLastCalledWith(path, {
+          permissions: ['ask', 'queue'],
+        })
+      );
+    }
   },
 };

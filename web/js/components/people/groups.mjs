@@ -22,7 +22,7 @@ import { ErrorNotice } from '../ui/error-notice.mjs';
 
 /**
  * A built-in group supplies initial checks only, never a target for a write.
- * @param {{source:Group|null, close:()=>void, saved:()=>void}} props - Starting group and dialog actions
+ * @param {{source:Group|null, close:()=>void, saved:(group:Group)=>void}} props - Starting group and dialog actions
  * @returns {Markup} The editor
  */
 const GroupForm = ({ source, close, saved }) => {
@@ -82,9 +82,9 @@ const GroupForm = ({ source, close, saved }) => {
 /**
  * Removes a custom group if nobody is in it.
  * @param {Group} group - The group
- * @param {()=>Promise<void>} reload - Refreshes the list
+ * @param {(id:string)=>void} removed - Drops the deleted group
  */
-const removeGroup = async (group, reload) => {
+const removeGroup = async (group, removed) => {
   const ok = await confirmAction({
     title: `Delete ${group.name}?`,
     body: 'Only groups with no members can be deleted.',
@@ -93,8 +93,33 @@ const removeGroup = async (group, reload) => {
   });
   if (ok) {
     await api.del(`/groups/${encodeURIComponent(group.id)}`);
-    await reload();
+    removed(group.id);
   }
+};
+
+/**
+ * Loads the list and applies successful writes before refreshing it.
+ * @returns {ReturnType<typeof useResource<{groups:Group[]}>> & {refresh:(id:string, group?:Group)=>void}} Group data and actions
+ */
+const useGroups = () => {
+  const resource = useResource(signal => api.get('/groups', { signal }), []);
+  /**
+   * Keep the confirmed change editable even if the next read fails.
+   * @param {string} id - Group that changed
+   * @param {Group} [group] - Saved group, absent after deletion
+   */
+  const refresh = (id, group) => {
+    const groups = [...(resource.data?.groups ?? [])];
+    const index = groups.findIndex(item => item.id === id);
+    if (group) {
+      groups[index === -1 ? groups.length : index] = group;
+    } else if (index !== -1) {
+      groups.splice(index, 1);
+    }
+    resource.replace({ groups });
+    void resource.reload();
+  };
+  return { ...resource, refresh };
 };
 
 /**
@@ -103,10 +128,7 @@ const removeGroup = async (group, reload) => {
  * @returns {Markup} The list and editor
  */
 export const GroupList = ({ reloadPeople }) => {
-  const { data, error, reload } = useResource(
-    signal => api.get('/groups', { signal }),
-    []
-  );
+  const { data, error, reload, refresh } = useGroups();
   const [source, open] = useState(
     /** @type {Group|null|undefined} */ (undefined)
   );
@@ -114,10 +136,10 @@ export const GroupList = ({ reloadPeople }) => {
   const close = () => {
     open(undefined);
   };
-  /** Refreshes group names and the access shown on people. */
-  const saved = () => {
+  /** @param {Group} group - Group returned by the successful write */
+  const saved = group => {
     close();
-    void reload();
+    refresh(group.id, group);
     void reloadPeople();
   };
   const actions = html`<button type="button" onClick=${() => open(null)}>
@@ -128,7 +150,7 @@ export const GroupList = ({ reloadPeople }) => {
     ${!data && !error && html`<${SkeletonText} label="Loading groups" />`}
     <ul class="access-list">
       ${data?.groups.map(
-        (/** @type {Group} */ group) =>
+        group =>
           html`<li class="access-item" key=${group.id}>
             <${Icon} name="people" />
             <span class="access-name"
@@ -153,7 +175,7 @@ export const GroupList = ({ reloadPeople }) => {
                       <${ActionButton}
                         class="small icon danger"
                         label=${`Delete ${group.name}`}
-                        onClick=${() => removeGroup(group, reload)}
+                        onClick=${() => removeGroup(group, refresh)}
                         ><${Icon} name="trash"
                       /><//>`
               }
