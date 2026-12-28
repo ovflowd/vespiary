@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { answerDecision } from '#api/routes/approval-batch.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
+import { toJson } from '#store/columns.mjs';
 import { appKey } from '#test/app-key.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
@@ -14,6 +15,7 @@ import { control } from '../control.mjs';
 import { assertMayDismissLanding } from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
+import { completeQueuedJob } from './queue-fixture.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
 
 /** @import { FakeRoute } from '#test/fake-git-host.mjs' */
@@ -335,6 +337,160 @@ for (const driver of DRIVERS) {
   });
 
   describe(`The right behind a landing (${driver})`, () => {
+    for (const [label, by, prior] of /** @type {const} */ ([
+      ['delegated review', 'orchestrator', false],
+      ['service review', 'token:review', false],
+      ['worker review', 'agent:worker', false],
+      ['review history', 'person:operator', true],
+    ])) {
+      it(`requests a candidate decision for ${label}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await lab(t, { checks: [['true']] });
+        const before = await main(repo);
+        await repo.commit('one', { one: 'one' });
+        const item = await repo.submit(before);
+        if (prior) {
+          await repo.review(item, 'CHANGES REQUESTED\nBLOCKER: Broken save');
+          const previous = await repo.jobs.latestReview(item.id);
+          assert.equal(previous?.metadata.verdict, 'CHANGES REQUESTED');
+        }
+        await repo.queue.enqueue(
+          {
+            project: repo.p.id,
+            title: 'Review',
+            prompt: 'Review',
+            kind: 'review',
+            parentId: item.id,
+          },
+          { by }
+        );
+        await completeQueuedJob(repo.queue, repo.source)('APPROVED', {
+          baseCommit: item.head,
+        });
+        await control(repo.ctx, { action: 'add', id: item.id }, 'owner', true);
+        const work = { ...repo, ids: { one: item.id } };
+        await passes(repo);
+        const stopped = await entry(work);
+        assert.equal(stopped.state, 'needs decision');
+        assert.ok(stopped.decisionRef);
+        const after = await main(repo);
+        assert.equal(after, before);
+        await approve(work, 'person:operator');
+        await passes(repo);
+        const done = await entry(work);
+        assert.equal(done.state, 'landed', done.reason);
+      });
+    }
+
+    for (const legacy of ['report', 'summary']) {
+      it(`requires a decision after a legacy rejection from the ${legacy}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await lab(t, { checks: [['true']] });
+        const before = await main(repo);
+        await repo.commit('one', { one: 'one' });
+        const item = await repo.submit(before);
+        await repo.review(item, 'CHANGES REQUESTED\nBLOCKER: Broken save');
+        const prior = await repo.jobs.latestReview(item.id);
+        assert.ok(prior);
+        await t.store.run(
+          'UPDATE jobs SET review_attempt=0, metadata=? WHERE id=?',
+          [toJson({ baseCommit: item.head }), prior.id]
+        );
+        if (legacy === 'summary') {
+          await t.store.run('DELETE FROM job_results WHERE job_id=?', [
+            prior.id,
+          ]);
+        }
+        const recovered = await repo.jobs.latestReview(item.id);
+        assert.equal(recovered?.metadata.verdict, 'CHANGES REQUESTED');
+        await repo.review(item);
+        await passes(repo);
+        const stopped = await entry({ ...repo, ids: { one: item.id } });
+        assert.equal(stopped.state, 'needs decision');
+        assert.ok(stopped.decisionRef);
+        const after = await main(repo);
+        assert.equal(after, before);
+      });
+    }
+
+    for (const removal of ['single', 'bulk', 'series']) {
+      it(`requires a decision after deleting a rejection (${removal})`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await lab(t, { checks: [['true']] });
+        const before = await main(repo);
+        await repo.commit('one', { one: 'one' });
+        const item = await repo.submit(before);
+        await repo.review(item, 'CHANGES REQUESTED\nBLOCKER: Broken save');
+        const prior = await repo.jobs.latestReview(item.id);
+        assert.ok(prior);
+        const admin = { by: 'admin' };
+        if (removal !== 'bulk') {
+          const result = await repo.jobs.removeOne(prior.id, admin);
+          assert.equal(result.deleted, 1);
+        } else {
+          const result = await repo.jobs.remove(
+            { ids: [item.id, prior.id] },
+            admin
+          );
+          assert.equal(result.deleted, 2);
+        }
+        let next = item;
+        if (removal === 'bulk') {
+          next = await repo.submit(before);
+        } else if (removal === 'series') {
+          await repo.commit('two', { two: 'two' });
+          next = await repo.submit(item.head, item.id);
+          assert.notEqual(next.head, item.head);
+        }
+        await repo.review(next);
+        await passes(repo);
+        const stopped = await entry({ ...repo, ids: { one: next.id } });
+        assert.equal(stopped.state, 'needs decision');
+        assert.ok(stopped.decisionRef);
+        const after = await main(repo);
+        assert.equal(after, before);
+      });
+    }
+
+    it('checks the published head again before updating the target', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      const before = await main(repo);
+      const { head } = await entry(repo);
+      const finish = completeQueuedJob(repo.queue, repo.source);
+      const input = { project: repo.p.id, title: 'Work', prompt: 'Work' };
+      const actor = { by: ADA };
+      const other = await repo.queue.enqueue(input, actor);
+      await finish('Done', { commit: head, pushed: true });
+      repo.hooks.authorize = async () => {
+        repo.hooks.authorize = undefined;
+        await repo.queue.enqueue(
+          { ...input, kind: 'review', parentId: other.id },
+          actor
+        );
+        await finish('CHANGES REQUESTED\nBLOCKER: Broken save', {
+          baseCommit: head,
+        });
+      };
+      await passes(repo);
+      assert.equal(repo.hooks.authorize, undefined);
+      const after = await main(repo);
+      assert.equal(after, before);
+      const stopped = await entry(repo);
+      assert.equal(stopped.state, 'needs decision');
+      assert.ok(stopped.decisionRef);
+    });
+
+    it('warns when a grant has no local checks', async () => {
+      await using t = await createTestServices({ driver });
+      await lab(t, { checks: [] });
+      const alert = t
+        .eventsOf('alert')
+        .find(e => e.data.kind === 'merge.no-local-checks');
+      assert.equal(alert?.data.level, 'warn');
+      assert.match(String(alert.data.text), /no local checks/);
+    });
+
     for (const [how, lose] of losses) {
       it(`ends the standing approval of a giver who is ${how}`, async () => {
         await using t = await createTestServices({ driver });
