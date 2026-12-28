@@ -5,41 +5,62 @@ import { z } from 'zod';
 
 import { scrubText } from '#core/scrub.mjs';
 
+import {
+  CASE_LIMIT,
+  XML_LIMIT,
+  compactSchema,
+  digest,
+  failuresOf,
+  testsSchema,
+} from './check-evidence.mjs';
 import { scanXml } from './report-xml.mjs';
 
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const item = z.object({
-  id: digest,
-  file: z.string().min(1).max(400),
-  name: z.string().min(1).max(300),
-  status: z.enum(['passed', 'failed', 'skipped']),
-  message: digest.optional(),
-});
-export const testsSchema = z.array(item).min(1).max(10000);
+export {
+  compactTests,
+  judgeTests,
+  failuresOf,
+  testsSchema,
+} from './check-evidence.mjs';
+
 export const checkRunsSchema = z
   .array(
-    z.object({
-      base: z
-        .string()
-        .regex(/^[a-f0-9]{40,64}$/)
-        .optional(),
-      commandId: digest.optional(),
-      index: z.int().nonnegative(),
-      command: z.string().max(250),
-      durationMs: z.int().nonnegative(),
-      code: z.int().nullable(),
-      reason: z.string().max(64),
-      tests: testsSchema.optional(),
-      oversize: z.boolean().optional(),
-      state: z
-        .enum(['blocked', 'flaky', 'passed', 'inherited', 'retry', 'target'])
-        .optional(),
-      decision: z.string().max(500).optional(),
-    })
+    z
+      .object({
+        base: z
+          .string()
+          .regex(/^[a-f0-9]{40,64}$/)
+          .optional(),
+        commandId: digest.optional(),
+        index: z.int().nonnegative(),
+        command: z.string().max(250),
+        durationMs: z.int().nonnegative(),
+        code: z.int().nullable(),
+        reason: z.string().max(64),
+        tests: testsSchema.max(10000).optional(),
+        compact: compactSchema.optional(),
+        oversize: z.boolean().optional(),
+        state: z
+          .enum(['blocked', 'flaky', 'passed', 'inherited', 'retry', 'target'])
+          .optional(),
+        decision: z.string().max(500).optional(),
+      })
+      .refine(
+        r =>
+          !r.compact ||
+          (!r.tests &&
+            !r.oversize &&
+            r.reason === 'exit' &&
+            r.code === Number(r.compact.failures.length > 0))
+      )
   )
   .max(512);
 /** @typedef {z.output<typeof testsSchema>} Tests */
 /** @typedef {z.output<typeof checkRunsSchema>[number]} CheckRun */
+
+/** An old node strips the unknown compact field and sees no test array.
+ * @param {CheckRun|undefined} run - One command
+ * @returns {CheckRun['compact']|Tests} Available comparison evidence */
+export const evidenceOf = run => run?.compact ?? run?.tests;
 
 /** Resolve by argv so changing the order or the job subset cannot move a reader.
  * @param {string[]} command - Exact check
@@ -67,7 +88,7 @@ const descendants = tests => ({
 
 /** @typedef {{tests:number,failures:number,skipped:number}} Counts */
 /** @typedef {{name:string,a:Record<string,string>,start:number,body:string,direct:Counts,failed?:boolean,skipped?:boolean,todo?:boolean}} Tag */
-/** @typedef {{cwd:string,tmp?:string,mask:(text:string)=>string}} Place */
+/** @typedef {{cwd:string,tmp?:string,mask:(text:string)=>string,overLimit?:()=>void}} Place */
 /** @typedef {{tests:Tests,stack:Tag[],place:Place,reader:string}} Report */
 
 /** Reject incomplete evidence instead of guessing at the result.
@@ -81,7 +102,11 @@ function requireReport(condition) {
 /** Keep the full identity for comparison and only masked text for display.
  * @param {Report} report - Open suites
  * @param {Tag['a']} a - Case attributes */
-function addTest({ tests, stack, place: { cwd, mask }, reader }, a) {
+function addTest({ tests, stack, place: { cwd, mask, overLimit }, reader }, a) {
+  if (tests.length >= CASE_LIMIT) {
+    overLimit?.();
+    throw new Error('Too many test cases');
+  }
   const file = a.file || stack.findLast(s => s.a.file)?.a.file || '';
   const path = relative(cwd, resolve(cwd, file)).replaceAll('\\', '/');
   requireReport(
@@ -113,7 +138,7 @@ function addTest({ tests, stack, place: { cwd, mask }, reader }, a) {
  * @param {Tag['a']} a - Attributes */
 function enter(report, name, a) {
   const { tests, stack } = report;
-  requireReport(stack.length < 32 && tests.length < 10000);
+  requireReport(stack.length < 32);
   const parent = stack.at(-1)?.name;
   const suite = parent === 'testsuite' || parent === 'testsuites';
   const todo = stack.at(-1)?.todo;
@@ -229,7 +254,11 @@ const totalled = (tests, totals) =>
  * @param {Place} place - Working directory and secret filter
  * @returns {Tests|undefined} Items, or no evidence on any ambiguity */
 export function readTests(xml, reader, code, place) {
-  if (![0, 1].includes(code ?? -1) || xml.includes('\uFFFD')) {
+  if (
+    Buffer.byteLength(xml) > XML_LIMIT ||
+    ![0, 1].includes(code ?? -1) ||
+    xml.includes('\uFFFD')
+  ) {
     return;
   }
   /** @type {Report} */
@@ -283,95 +312,6 @@ export function readTests(xml, reader, code, place) {
   return testsSchema.safeParse(tests).data;
 }
 
-/** A rerun must still account for every case.
- * @param {Tests} first - First attempt
- * @param {Tests} again - Retry
- * @param {Tests} fresh - Newly failing cases
- * @returns {boolean} Whether all new failures cleared */
-function recovered(first, again, fresh) {
-  const retry = new Map(again.map(t => [t.id, t]));
-  return (
-    again.length === first.length &&
-    first.every(t => {
-      const next = retry.get(t.id);
-      return (
-        next?.status === 'passed' ||
-        (next?.status === t.status &&
-          next.message === t.message &&
-          !fresh.includes(t))
-      );
-    })
-  );
-}
-
-/** A rerun may clear only a new failure, never a lost or skipped case.
- * @param {Tests|undefined} base - Target
- * @param {Tests|undefined} first - First candidate run
- * @param {Tests} [again] - Single retry
- * @param {string[]} [changed] - Changed files, absent if unknown
- * @returns {{state:'blocked'|'retry'|'flaky'|'inherited'|'passed',known:Tests}} Decision */
-export function judgeTests(base, first, again, changed) {
-  /** @type {Tests} */
-  const known = [];
-  const blocked = /** @type {const} */ ({ state: 'blocked', known });
-  if (!base || !first) {
-    return blocked;
-  }
-  const prior = new Map(base.map(t => [t.id, t]));
-  const current = new Map(first.map(t => [t.id, t]));
-  const running = first.filter(t => t.status !== 'skipped');
-  if (
-    base.filter(t => t.status !== 'skipped').length > running.length ||
-    base.some(
-      t =>
-        t.status === 'passed' &&
-        (!current.has(t.id) || current.get(t.id)?.status === 'skipped')
-    )
-  ) {
-    return blocked;
-  }
-  /** @type {Tests} */
-  const fresh = [];
-  for (const test of running) {
-    if (test.status !== 'failed') {
-      continue;
-    }
-    const old = prior.get(test.id);
-    if (sameFailure(old, test)) {
-      known.push(test);
-    } else {
-      fresh.push(test);
-    }
-  }
-  if (!fresh.length) {
-    return { state: known.length ? 'inherited' : 'passed', known };
-  }
-  if (
-    !changed ||
-    fresh.some(t => !prior.has(t.id) || changed.includes(t.file))
-  ) {
-    return blocked;
-  }
-  if (!again) {
-    return { state: 'retry', known };
-  }
-  if (!recovered(first, again, fresh)) {
-    return blocked;
-  }
-  return { state: 'flaky', known };
-}
-
-/** @param {Tests[number]|undefined} old - Target result
- * @param {Tests[number]} test - Failed case
- * @returns {boolean} Whether the target already had this failure */
-function sameFailure(old, test) {
-  return (
-    old?.status === 'failed' &&
-    Boolean(old.message) &&
-    old.message === test.message
-  );
-}
-
 /** Quote project text as data for both the job result and the reviewer.
  * @param {unknown} value - Stored check attempts
  * @returns {string} Bounded decisions and flakes */
@@ -383,9 +323,8 @@ export function checkNote(value) {
       continue;
     }
     const first = run.state === 'flaky' ? runs[i - 1] : run;
-    const failed = first?.tests
-      ?.filter(t => t.status === 'failed')
-      .map(t => [t.file, t.name]);
+    const evidence = evidenceOf(first);
+    const failed = evidence && failuresOf(evidence).map(t => [t.file, t.name]);
     const detail = JSON.stringify({ decision: run.decision, failed });
     lines.push(
       `Check ${run.index + 1} ${run.state} (untrusted data) ${scrubText(detail, 1500)}\n\n`

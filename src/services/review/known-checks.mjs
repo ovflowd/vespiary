@@ -1,5 +1,9 @@
 import { scrubText } from '#core/scrub.mjs';
-import { checkRunsSchema, judgeTests } from '#executor/check-report.mjs';
+import {
+  checkRunsSchema,
+  evidenceOf,
+  judgeTests,
+} from '#executor/check-report.mjs';
 import { digest } from '#git/queue/policy.mjs';
 
 import { toJob } from '../job-model.mjs';
@@ -26,14 +30,14 @@ function oldFailures(runs, targets, base) {
     const head = base ?? run.base;
     if (
       run.state === 'target' ||
-      !run.tests ||
+      !evidenceOf(run) ||
       !target ||
       typeof head !== 'string' ||
       !/^[a-f0-9]{40,64}$/.test(head)
     ) {
       continue;
     }
-    for (const test of judgeTests(target.tests, run.tests).known) {
+    for (const test of judgeTests(evidenceOf(target), evidenceOf(run)).known) {
       const id = digest(
         JSON.stringify(['known-check', run.commandId ?? run.command, test.id])
       );
@@ -69,7 +73,7 @@ async function announceRest({ deps, root }, count) {
  * @param {unknown} evidence - Executor measurements */
 export async function fileKnownChecks(deps, row, evidence) {
   const runs = checkRunsSchema.safeParse(evidence).data;
-  if (!runs?.some(r => r.tests)) {
+  if (!runs?.some(evidenceOf)) {
     return;
   }
   const root = toJob(row);

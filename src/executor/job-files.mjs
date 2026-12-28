@@ -29,8 +29,8 @@ import { jobStatusSchema } from './schemas.mjs';
  */
 
 /**
- * The longest status that is read. A wrapper writes at most 64 Ki characters of
- * result, of up to six bytes each as JSON, and little else.
+ * The status file and the cluster request that carries its result each have
+ * this limit. JSON can use up to six bytes per character of result text.
  */
 const STATUS_MAX_BYTES = 1024 * 1024;
 
@@ -168,8 +168,21 @@ const statusDigest = (status, key) =>
  * @param {string} [key] - The key
  * @returns {JobStatus & { signature?: string }} What goes into the file
  */
-export const signStatus = (status, key) =>
-  key ? { ...status, signature: statusDigest(status, key) } : status;
+export function signStatus(status, key) {
+  let bounded = status;
+  // The result text and usage are only known now. Leave room for the
+  // signature, lease and result summary. Drop whole reports before signing.
+  if (
+    status.checkRuns?.some(run => run.compact) &&
+    Buffer.byteLength(JSON.stringify(status)) > STATUS_MAX_BYTES - 32 * 1024
+  ) {
+    const checkRuns = status.checkRuns.map(run =>
+      run.compact ? { ...run, compact: undefined, oversize: true } : run
+    );
+    bounded = { ...status, checkRuns };
+  }
+  return key ? { ...bounded, signature: statusDigest(bounded, key) } : bounded;
+}
 
 /**
  * Whether the job's own wrapper wrote a status. It never writes one that cannot

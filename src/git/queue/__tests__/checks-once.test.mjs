@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { compactTests } from '#executor/check-report.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -415,4 +416,38 @@ it('lands a change that passes when the checks of the target are lost', async ()
   const entry = entries.get(ids.a);
   assert.equal(entry?.state, 'landed', entry?.reason);
   assert.equal(lost, 1);
+});
+
+it('stops a green candidate that lost a passing test from a compact target on an older worker', async () => {
+  await using t = await createTestServices();
+  const { repo } = await scripted(t, {
+    checkReaders: [{ command: checks[0], reader: 'junit' }],
+  });
+  const ids = await submitAll(repo, ['a']);
+  const target = await repo.run('rev-parse', 'main');
+  const tests = ['a', 'b'].map(name => ({
+    id: name.repeat(64),
+    file: 'test.js',
+    name,
+    status: /** @type {const} */ ('passed'),
+  }));
+  const compact = compactTests(tests);
+  assert.ok(compact);
+  repo.hooks.check = async ref => {
+    const report = ref === target ? { compact } : { tests: tests.slice(1) };
+    repo.hooks.checkRuns = [
+      {
+        command: 'npm test',
+        index: 0,
+        code: 0,
+        reason: 'exit',
+        durationMs: 1,
+        ...report,
+      },
+    ];
+    return 'ok';
+  };
+  await settle(repo);
+  const entries = await entriesOf(repo);
+  assert.match(String(entries.get(ids.a)?.reason), /incomplete test report/);
 });

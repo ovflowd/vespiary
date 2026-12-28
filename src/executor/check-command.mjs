@@ -5,8 +5,9 @@ import { performance } from 'node:perf_hooks';
 import { scrubText } from '#core/scrub.mjs';
 
 import { checkEnvironment } from './check-environment.mjs';
+import { XML_LIMIT, compactTests, failuresOf } from './check-evidence.mjs';
 import { checkOutput } from './check-output.mjs';
-import { judgeTests, readTests } from './check-report.mjs';
+import { evidenceOf, judgeTests, readTests } from './check-report.mjs';
 import { checkoutProbe } from './workspace-context.mjs';
 
 /** @import {WrapperRun,Supervisor,AgentIo} from './types.d.ts' */
@@ -117,7 +118,7 @@ export async function changedFiles(ctx, tests = []) {
  * @returns {{report:ReturnType<typeof checkOutput>,capture:(child:ChildProcess)=>void,end:()=>{tail:string,cut:boolean,xml:string,oversize:boolean}}} Output handlers */
 function captureOutput({ run: { spec }, output }, reader) {
   const report = checkOutput();
-  const limit = 4 * 1024 * 1024;
+  const limit = XML_LIMIT;
   let tail = '';
   let cut = false;
   /** @type {Buffer[]} */
@@ -208,17 +209,22 @@ async function execute({ run, supervisor, output }, index, target) {
   const runs = (run.checkRuns ??= []);
   const { xml, tail, cut, oversize } = end();
   if (reader && record.reason === 'exit') {
-    record.tests = readTests(xml, reader, exit.code, {
+    const tests = readTests(xml, reader, exit.code, {
       cwd: spec.cwd,
       mask,
       tmp: env.TMPDIR,
+      /** A result count overflow uses the same fallback as a byte overflow. */
+      overLimit: () => {
+        record.oversize = true;
+      },
     });
+    record.compact = tests && compactTests(tests);
     // Too big to keep is not the same as a report that nobody can read.
     if (
       oversize ||
-      Buffer.byteLength(JSON.stringify([...runs, record])) > 400000
+      Buffer.byteLength(JSON.stringify([...runs, record])) > 950000
     ) {
-      delete record.tests;
+      delete record.compact;
       record.oversize = true;
     }
   }
@@ -237,13 +243,14 @@ async function execute({ run, supervisor, output }, index, target) {
 export async function checkCommand(ctx, index, target = false) {
   const { spec } = ctx.run;
   const first = await execute(ctx, index, target);
-  const base = spec.targetRuns?.find(r => r.index === index)?.tests;
+  const prior = spec.targetRuns?.find(r => r.index === index);
+  const base = evidenceOf(prior);
   // With nothing to compare, the exit code and the output decide as before.
   if (target || !base || first.record.oversize) {
     return { ...first, known: [] };
   }
-  const tests = first.record.tests;
-  const failed = tests?.filter(t => t.status === 'failed') ?? [];
+  const tests = first.record.compact;
+  const failed = tests ? failuresOf(tests) : [];
   let changed;
   if (failed.length) {
     changed = await changedFiles(ctx, [...new Set(failed.map(t => t.file))]);
@@ -254,7 +261,7 @@ export async function checkCommand(ctx, index, target = false) {
     return { ...first, known: verdict.known };
   }
   const retry = await execute(ctx, index, false);
-  verdict = judgeTests(base, tests, retry.record.tests, changed);
+  verdict = judgeTests(base, tests, retry.record.compact, changed);
   retry.record.state = verdict.state === 'flaky' ? 'flaky' : 'blocked';
   return { ...retry, known: verdict.known };
 }

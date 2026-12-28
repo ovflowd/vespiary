@@ -4,6 +4,7 @@ import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 import {
   checkRunsSchema,
+  evidenceOf,
   judgeTests,
   readerFor,
 } from '#executor/check-report.mjs';
@@ -265,7 +266,7 @@ export async function compare(ctx, e, policy, sourceHash) {
       const missing = await withoutReport(ctx, job);
       throw missing;
     }
-    runs.push(checkRunsSchema.safeParse(job.metadata.checkRuns).data ?? []);
+    runs.push(commandRuns(job.metadata.checkRuns, policy.checkReaders));
     reports.push(report);
     problems = job.metadata.checkProblems;
   }
@@ -347,6 +348,18 @@ function verifyRange(m, e) {
   }
 }
 
+/** Malformed evidence must not silently disable the configured comparison.
+ * @param {unknown} value - Stored measurements
+ * @param {Parameters<typeof readerFor>[1]} readers - Configured readers
+ * @returns {CheckRun[]} Valid attempts or an older node's empty evidence */
+function commandRuns(value, readers) {
+  const attempts = checkRunsSchema.safeParse(value ?? []);
+  if (!attempts.success && readers?.length) {
+    throw gateFailure('Invalid test report', 'regression');
+  }
+  return attempts.data ?? [];
+}
+
 /** @import { CheckRun } from '#executor/check-report.mjs' */
 /** Apply the same item comparison again on the leader before the push.
  * @param {number} index - Command under review
@@ -366,9 +379,9 @@ function compareItems(index, runs, reports) {
     );
   }
   const verdict = judgeTests(
-    base.tests,
-    first.tests,
-    retry?.tests,
+    evidenceOf(base),
+    evidenceOf(first),
+    evidenceOf(retry),
     retry?.state === 'flaky' ? [] : undefined
   );
   if (
@@ -400,10 +413,12 @@ const reported = (base, fingerprint, [first, retry]) =>
  * @param {string} fingerprint - Original command result
  * @returns {boolean} Whether both sources agree */
 function consistent(run, fingerprint) {
-  if (!run?.tests || run.reason !== 'exit') {
+  if ((!run?.compact && !run?.tests) || run.reason !== 'exit') {
     return false;
   }
-  const red = run.tests.some(t => t.status === 'failed');
+  const red = run.compact
+    ? run.compact.failures.length > 0
+    : run.tests?.some(t => t.status === 'failed');
   return (
     run.code === Number(red) &&
     (red ? fingerprint.startsWith('1-') : fingerprint === 'ok')

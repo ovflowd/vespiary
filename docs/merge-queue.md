@@ -269,9 +269,16 @@ else, with a file on each case or its suite, a name and a failure message when a
 If a script writes the report to a file and prints it, delete that file first, or a run that
 crashes prints the old one. Run `node` directly or with `npm test --silent`, because npm
 prints a header. Node also has to report its final totals. Keep progress output on stderr.
-Reports are limited to 4 MiB of XML per command and 400,000 bytes of stored comparison
-evidence per job, which is about 1,500 test results, counting the target run, the final run
-and a retry.
+Each command can print up to 16 MiB of XML with up to 50,000 test cases. The job keeps
+up to 950,000 bytes of comparison evidence across commands and attempts. That fits a target,
+a final run and a retry of 30,000 tests with 300 typical failures each. Long failure names
+or paths leave less room. A report that exceeds a limit is discarded in full.
+
+Vespiary keeps full SHA-256 fingerprints of each failure's identity and message. To check
+which tests ran or were skipped, it keeps 48 bits per identity. It rejects duplicate keys
+within a report and checks a full digest of all identities when the sets of keys match.
+When the suite changes, a collision across runs could still hide a replaced test. The
+comparison relies on the runner and node to report results honestly.
 
 If the target has no readable report, or a report is too big to keep, the check is judged
 by its exit code and output as without a reader. The same goes for nodes on an older version.

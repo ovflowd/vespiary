@@ -6,7 +6,7 @@ import { it } from 'node:test';
 
 import { createSourceRepo, git } from '#test/executor.mjs';
 
-import { changedFiles } from '../check-command.mjs';
+import { changedFiles, checkCommand } from '../check-command.mjs';
 import { finishGate } from '../run-gate.mjs';
 import { createSupervisor } from '../supervisor.mjs';
 
@@ -104,4 +104,50 @@ it('runs the agent although the target hangs', async t => {
   assert.equal(setupError, null);
   assert.equal(exit.code, 0);
   assert.equal(run.checkRuns?.[0].reason, 'timeout');
+});
+
+it('keeps three large attempts and discards an entire report on overflow', async t => {
+  const { root, scratch } = await checkout(t);
+  const command = [
+    process.execPath,
+    '-e',
+    `
+    const cases=Array.from({length:30000},(_,i)=>'<testcase file="kept.test.js" name="test '+i+'" time="0.001" classname="'+'a'.repeat(90)+'">'+(i<300?'<failure message="oops"/>':'')+'</testcase>');
+    console.log('<testsuite>'+cases.join('')+'</testsuite>');
+    process.exitCode=1;`,
+  ];
+  const run = /** @type {WrapperRun} */ (
+    /** @type {unknown} */ ({
+      env: { PATH: process.env.PATH },
+      checkDirs: { HOME: scratch, TMPDIR: scratch },
+      mask: { mask: String },
+      spec: {
+        workspaceRoot: root,
+        cwd: root,
+        checkBase: git(root, ['rev-parse', 'HEAD']),
+        readers: ['junit'],
+        checks: [command],
+      },
+    })
+  );
+  using supervisor = createSupervisor({
+    cancelGraceMs: 100,
+    stopFile: join(scratch, 'stop'),
+  });
+  const ctx = {
+    run,
+    supervisor,
+    output: /** @type {any} */ ({ write: () => true }),
+  };
+  const target = await checkCommand(ctx, 0, true);
+  assert.equal(target.record.compact?.count, 30000);
+  run.spec.targetRuns = [target.record];
+  for (let i = 0; i < 2; i++) {
+    const attempt = await checkCommand(ctx, 0);
+    assert.equal(attempt.record.state, 'inherited');
+    assert.equal(attempt.known.length, 300);
+  }
+  const overflow = await checkCommand(ctx, 0);
+  assert.equal(overflow.record.oversize, true);
+  assert.equal(overflow.record.compact, undefined);
 });
