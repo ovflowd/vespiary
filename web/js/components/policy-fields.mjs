@@ -133,6 +133,9 @@ function itemText(item) {
  * @returns {Markup} Summary
  */
 function summary(path, value, schema) {
+  if (path === 'mergeQueue.firstFixModel' && !value) {
+    return 'Job model';
+  }
   if (path === 'mergeQueue.jobChecks' && !value?.length) {
     return 'Same as the queue';
   }

@@ -29,6 +29,19 @@ const AUDIT_COLUMNS = [
  * @returns {void}
  */
 const printUsage = (out, usage) => {
+  if (usage.by === 'fix') {
+    out.table(
+      usage.rows,
+      [
+        ...USAGE_COLUMNS,
+        { key: 'attempts' },
+        { key: 'passed' },
+        { key: 'durationMs' },
+      ],
+      { empty: 'no first fixes recorded' }
+    );
+    return;
+  }
   out.table(usage.rows, USAGE_COLUMNS, { empty: 'no usage recorded' });
 
   if (usage.rows.length === 0) {

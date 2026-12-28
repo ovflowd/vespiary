@@ -106,7 +106,7 @@ const createLineSplitter = take => {
  * @returns {OutputCollector} The collector to feed stdout chunks to
  */
 export const createOutputCollector = parseOutputLine => {
-  const usage = createUsageAccumulator();
+  let usage = createUsageAccumulator();
   const collected = newTurn();
   /** @type {ObservedWindow[]} */
   let windows = [];
@@ -176,8 +176,10 @@ export const createOutputCollector = parseOutputLine => {
       collected.lastError ??= message;
     },
 
-    /** Clear turn output while retaining session and usage. */
-    resetTurn() {
+    /** Clear turn output while retaining the session.
+     * @param {boolean} [separate] - Count fallback usage separately */
+    resetTurn(separate = false) {
+      usage = separate ? createUsageAccumulator() : usage;
       Object.assign(collected, newTurn(), { sessionId: collected.sessionId });
     },
 

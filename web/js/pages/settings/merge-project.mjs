@@ -71,7 +71,7 @@ const queueGroups = {
     'requireLightweightReview',
     'autoLandAfterRepair',
   ],
-  Checks: ['checks', 'jobChecks', 'gateRepairAttempts'],
+  Checks: ['checks', 'jobChecks', 'firstFixModel', 'gateRepairAttempts'],
 };
 
 const queueColumns = [

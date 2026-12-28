@@ -102,3 +102,20 @@ it('resolves project overrides over the defaults, the newer policy last', () => 
   }
   assert.throws(() => resolveQueue(defaults, { mergeQueue: { typo: true } }));
 });
+
+it('inherits a first fix model and lets a project choose its author', () => {
+  const firstFixModel = 'codex:other';
+  const defaults = mergeQueueSchema.parse({ firstFixModel });
+  assert.equal(mergeQueueSchema.parse({}).firstFixModel, undefined);
+  assert.equal(resolveQueue(defaults, {}).firstFixModel, firstFixModel);
+  assert.equal(
+    resolveQueue(defaults, { mergeQueue: { firstFixModel: '' } }).firstFixModel,
+    ''
+  );
+  for (const bad of ['unknown:other', 'codex:', 'claude:two words']) {
+    assert.equal(
+      mergeQueueSchema.safeParse({ firstFixModel: bad }).success,
+      false
+    );
+  }
+});

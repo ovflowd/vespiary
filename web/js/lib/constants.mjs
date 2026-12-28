@@ -59,6 +59,7 @@ export const USAGE_GROUPS = [
   'effort',
   'job',
   'day',
+  'fix',
   'node',
   'role',
 ];

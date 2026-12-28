@@ -83,6 +83,7 @@ import * as landingRules from './084_landing_rules.mjs';
 import * as confirmingPasskey from './085_confirming_passkey.mjs';
 import * as approvalProject from './086_approval_project.mjs';
 import * as chatConversations from './087_chat_conversations.mjs';
+import * as firstFix from './088_first_fix.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -173,4 +174,5 @@ export const MIGRATIONS = [
   confirmingPasskey,
   approvalProject,
   chatConversations,
+  firstFix,
 ];

@@ -241,8 +241,17 @@ list](merge-queue.md#run-fewer-checks-in-jobs) instead. You can add checks yours
 [agents propose them](merge-queue.md#let-agents-propose-checks). Configure lint, type checking,
 formatting, and your project's test and Storybook commands there. Test commands can use
 a project script to select affected tests. The executor runs checks with the setup
-environment and keeps their output in the job log. It sends the end of a failing output
-back to the same provider session for up to two repair turns. A job that exhausts the gate
+environment and keeps their output in the job log. By default it sends the end of a failing
+output back to the same provider session for up to two repair turns.
+
+Set `mergeQueue.firstFixModel` to a different `provider:model` to spend the first turn on a
+fresh session in the same Git checkout. It gets a masked failure summary and a bounded diff,
+and can inspect relevant files. It gets half the remaining job time, capped at three minutes. An
+unavailable model or login, a timeout, no change or another failure leaves one turn for
+the author. Inherited failures stay with the author. The executor runs the same checks
+and the resulting commit follows the usual review and landing rules.
+
+A job that exhausts the gate
 ends with `blocked: gate failing` and the failing command's diagnostics. The job's prompt
 names the commands and asks the agent to leave its changes uncommitted, because Vespiary
 commits them only after they pass. [Pre-push hooks](git.md#hooks-and-landing) run after the

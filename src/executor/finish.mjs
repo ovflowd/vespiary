@@ -148,7 +148,9 @@ const releaseGit = async (runtime, item) => {
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
 const recordMetadata = (item, status, metadata) => {
-  item.state.model = mainModel(status.usage) ?? item.state.model;
+  item.state.model =
+    mainModel(status.usage.filter(entry => !entry.fix?.provider)) ??
+    item.state.model;
   metadata.model = item.state.model;
   if (item.state.job.kind === 'review') {
     metadata.reviewFiles = item.state.workspace?.reviewFiles ?? null;

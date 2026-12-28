@@ -72,6 +72,14 @@ export const landPolicy = z.strictObject({
     )
     .max(64)
     .optional(),
+  firstFixModel: z
+    .string()
+    .max(200)
+    .refine(
+      value => !value || repairModels.element.safeParse(value).success,
+      'Expected a repair provider and model'
+    )
+    .optional(),
   // Without a default, saving the queue settings never writes a key that an
   // older node on the same store refuses. `null` takes the key out again.
   jobChecks: z.preprocess(value => value ?? undefined, checks.optional()),

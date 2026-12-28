@@ -1,3 +1,6 @@
+/** @import { LaunchSpec } from './types.d.ts' */
+import { z } from 'zod';
+
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
 /**
@@ -18,3 +21,17 @@ export const jobEnvironment = env => {
   }
   return { ...result, ...REAL_COMMITS_ENV };
 };
+
+/** Keep the second provider's variables out of the author's child processes.
+ * @param {Record<string,string>} env - Wrapper environment
+ * @param {LaunchSpec} spec - Launch
+ * @returns {Record<string,string>|undefined} Separate environment */
+export function fixEnvironment(env, spec) {
+  const encoded = env.VESPIARY_FIX_ENV;
+  delete env.VESPIARY_FIX_ENV;
+  if (spec.gate?.firstFix?.invocation && encoded) {
+    return jobEnvironment(
+      z.record(z.string(), z.string()).parse(JSON.parse(encoded))
+    );
+  }
+}

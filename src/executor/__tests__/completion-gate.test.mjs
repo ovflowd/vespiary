@@ -854,6 +854,7 @@ for (const decision of ['ignore', 'defer']) {
         mergeQueue: {
           checks: [command],
           checkReaders: [{ command, reader: 'junit' }],
+          firstFixModel: 'claude:other',
         },
       },
     });
@@ -872,6 +873,8 @@ for (const decision of ['ignore', 'defer']) {
       decision === 'ignore' ? 'succeeded' : 'failed',
       done.error ?? ''
     );
+    const fixes = await h.services.usage.summary({ by: 'fix', jobId: job.id });
+    assert.deepEqual(fixes, []);
     assert.match(done.metadata.checkRuns.at(-1).decision, new RegExp(decision));
     assert.match(checkNote(done.metadata.checkRuns), new RegExp(decision));
     const page = await h.services.followups.list(
@@ -985,5 +988,87 @@ for (const [why, target, candidate, expected] of /** @type {const} */ ([
       'parked',
     ]);
     assert.equal(done.state, expected, done.error ?? '');
+  });
+}
+
+for (const provider of ['claude', 'codex']) {
+  it(`binds the first fix with ${provider} to the ordinary checked commit`, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    cleanupExecutors(t, h, executor);
+    const command = join(h.paths.home, 'provider');
+    await writeFile(
+      command,
+      `#!/bin/sh
+case "$1" in
+ --version) echo '9.9.9 (fake)'; exit ;;
+ auth) echo '{"loggedIn":true}'; exit ;;
+ login) echo "Logged in"; exit ;;
+esac
+cat >/dev/null
+test -z "$VESPIARY_FIX_ENV" || exit 4
+if test "$1" = exec; then
+ test "$OTHER_PROVIDER" = yes && test -z "$FAKE_AGENT_LINES_FILE" || exit 5
+ echo good > README.md
+ echo '{"type":"turn.completed","usage":{"input_tokens":31}}'
+ exit 0
+fi
+test -z "$OTHER_PROVIDER" || exit 6
+case "$*" in
+ *other*) echo good > README.md ;;
+ *) echo bad > README.md ;;
+esac
+cat '${h.linesFile}'
+`,
+      { mode: 0o700 }
+    );
+    await h.services.settings.update('providers', {
+      claude: { command },
+      codex: { command, env: { OTHER_PROVIDER: 'yes' } },
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      pushBranches: true,
+      providerOverrides: {
+        mergeQueue: {
+          checks: [['grep', 'good', 'README.md']],
+          firstFixModel: `${provider}:other`,
+        },
+      },
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        provider: 'claude',
+        title: 'work',
+        prompt: 'edit',
+        maxAttempts: 1,
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.gatePassed, true);
+    assert.equal(
+      done.metadata.gateCommit,
+      git(source, ['rev-parse', `vespiary/${job.id}`])
+    );
+    const rows = await h.services.usage.summary({ by: 'fix', jobId: job.id });
+    assert.equal(rows[0].passed, 1);
+    assert.equal(rows[0].key, `demo / ${provider}:other`);
+    if (provider === 'claude') {
+      assert.equal(rows[0].costUsd, 0.25);
+    } else {
+      assert.equal(rows[0].inputTokens, 31);
+    }
   });
 }

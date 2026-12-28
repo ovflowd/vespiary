@@ -18,7 +18,7 @@ import { checkoutProbe } from './workspace-context.mjs';
  * @param {Context} ctx - Same identity and environment as the checks
  * @param {string[]} args - Fixed Git arguments
  * @returns {Promise<string[]|undefined>} Listed paths, unless the list is partial */
-async function gitPaths({ run, supervisor }, args) {
+export async function gitPaths({ run, supervisor }, args) {
   const { spec } = run;
   const env = checkEnvironment(
     run,

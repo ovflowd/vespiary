@@ -152,7 +152,7 @@ export const statusTools = [
     name: 'usage_summary',
     title: 'Token usage',
     description:
-      'Token usage and cost grouped by provider, account, model, effort, job, day, node or role (orchestrator vs swarm) since ' +
+      'Token usage and cost grouped by provider, account, model, effort, job, day, fix (project and first model), node or role (orchestrator vs swarm) since ' +
       'a point in time (a duration like 24h or 7d, an ISO date, or ms since epoch).',
     access: 'read',
     input: z.strictObject({
@@ -163,7 +163,7 @@ export const statusTools = [
     /**
      * Runs `usage_summary`.
      *
-     * @param {{ by: "account" | "day" | "effort" | "job" | "model" | "node" | "provider" | "role"; since: string }} args - The validated input
+     * @param {{ by: "account" | "day" | "fix" | "effort" | "job" | "model" | "node" | "provider" | "role"; since: string }} args - The validated input
      * @param {ToolCall} call - The caller, its context and the services
      * @returns {Promise<ToolResult>} The text and structured result
      */

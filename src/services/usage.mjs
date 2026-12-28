@@ -12,6 +12,7 @@ import { whereClause } from '#store/sql.mjs';
 
 import { ACTIVE_STATES, USAGE_GROUPS } from './constants.mjs';
 import { defaultRuns, noteDefaultRun } from './default-models.mjs';
+import { fixUsage } from './fix-usage.mjs';
 import { jobInProjects } from './job-search.mjs';
 import { findLockedJob } from './queue/rows.mjs';
 import { acceptUsage } from './usage-lease.mjs';
@@ -31,6 +32,7 @@ import { acceptUsage } from './usage-lease.mjs';
 const tokens = z.number().int().min(0).default(0);
 
 const usageFields = {
+  fix: fixUsage.optional(),
   model: z.string().min(1).max(200).nullable().optional(),
   inputTokens: tokens,
   outputTokens: tokens,
@@ -67,7 +69,7 @@ export const usageSchema = z.strictObject({
   at: z.number().int().optional(),
 });
 
-/** @type {Record<Exclude<UsageGroup, 'day'>, string>} */
+/** @type {Record<Exclude<UsageGroup, 'day'|'fix'>, string>} */
 const GROUP_COLUMNS = {
   provider: 'provider',
   account: 'account_id',
@@ -273,19 +275,27 @@ const insert = async ({ store, clock, nodeId }, data) => {
     ? `${ID_PREFIX.usage}_key_${data.key}`
     : newId(ID_PREFIX.usage);
 
+  const {
+    provider,
+    accountId,
+    effort: level,
+  } = data.fix?.provider
+    ? { ...data.fix, provider: data.fix.provider, effort: null }
+    : data;
+  const { target, passed, ms } = data.fix ?? {};
   await store.run(
     `INSERT INTO usage (id, job_id, node_id, provider, account_id, model, effort, role, input_tokens, output_tokens,
-       cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, at, fix_target,fix_passed,fix_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (id) DO NOTHING`,
     [
       id,
       data.jobId ?? null,
       data.nodeId ?? nodeId,
-      data.provider,
-      data.accountId ?? null,
+      provider,
+      accountId ?? null,
       data.model ?? null,
-      data.effort ?? null,
+      level ?? null,
       data.role,
       data.inputTokens,
       data.outputTokens,
@@ -294,6 +304,9 @@ const insert = async ({ store, clock, nodeId }, data) => {
       data.reasoningTokens,
       data.costUsd ?? null,
       data.at ?? clock.now(),
+      target ?? null,
+      passed === undefined ? null : Number(passed),
+      ms ?? null,
     ]
   );
 
@@ -316,6 +329,21 @@ const summary = async ({ store }, query = {}) => {
   }
 
   const { where, params } = usageWhere(query);
+  if (by === 'fix') {
+    const rows = await store.all(
+      `${PRICED_USAGE}, scoped AS (SELECT * FROM priced ${where})
+       SELECT p.name,fix_target,COUNT(fix_passed) AS attempts,SUM(fix_passed) AS passed,SUM(fix_ms) AS duration_ms,${SUMS}
+       FROM scoped JOIN jobs j ON j.id=scoped.job_id JOIN projects p ON p.id=j.project_id
+       WHERE fix_target IS NOT NULL GROUP BY p.name,fix_target ORDER BY p.name,fix_target`,
+      params
+    );
+    return rows.map(row => ({
+      ...toTotals(row, `${row.name} / ${row.fix_target}`),
+      attempts: Number(row.attempts),
+      passed: Number(row.passed),
+      durationMs: Number(row.duration_ms),
+    }));
+  }
   // Integer division is portable across sqlite and postgres; the date string
   // is built here, not in SQL.
   const key = by === 'day' ? `(at / ${DAY_MS})` : GROUP_COLUMNS[by];

@@ -7,6 +7,7 @@ import { it } from 'node:test';
 import { createSourceRepo, git } from '#test/executor.mjs';
 
 import { changedFiles, checkCommand } from '../check-command.mjs';
+import { prepareFix } from '../prepare-fix.mjs';
 import { finishGate } from '../run-gate.mjs';
 import { createSupervisor } from '../supervisor.mjs';
 
@@ -151,3 +152,137 @@ it('keeps three large attempts and discards an entire report on overflow', async
   assert.equal(overflow.record.oversize, true);
   assert.equal(overflow.record.compact, undefined);
 });
+
+for (const outcome of [
+  'default',
+  'pass',
+  'timeout',
+  'unavailable',
+  'unchanged',
+  'failed',
+  'restart',
+]) {
+  it(`first fix retry budget with ${outcome}`, async t => {
+    const { root, scratch } = await checkout(t);
+    const target = 'claude:other';
+    const firstFix =
+      outcome === 'default'
+        ? undefined
+        : {
+            target,
+            spent: false,
+            invocation:
+              outcome === 'unavailable'
+                ? undefined
+                : {
+                    provider: 'claude',
+                    parser: 'claude',
+                    command: 'fresh',
+                    args: [],
+                    model: 'other',
+                  },
+          };
+    const gate = {
+      commands: [
+        ['/bin/sh', '-c', 'grep -q good README.md || { echo broken; exit 1; }'],
+      ],
+      root,
+      env: ['PATH'],
+      resumeArgs: ['VESPIARY_RESUME_SESSION'],
+      firstFix: outcome === 'restart' ? undefined : firstFix,
+    };
+    if (outcome === 'restart') {
+      const job = {
+        agent: {},
+        mode: 'rw',
+        kind: 'agent',
+        metadata: {},
+        restart: {},
+        firstFixModel: target,
+      };
+      const input = { gate, resolved: { workspace: { isGit: true } } };
+      await prepareFix(
+        /** @type {any} */ ({}),
+        /** @type {any} */ ({ state: { job } }),
+        /** @type {any} */ ({}),
+        /** @type {any} */ (input)
+      );
+      assert.ok(gate.firstFix?.spent);
+    }
+    const run = /** @type {any} */ ({
+      env: { PATH: process.env.PATH },
+      checkDirs: { HOME: scratch, TMPDIR: scratch },
+      mask: { mask: String },
+      files: { dir: scratch, scratch, result: join(scratch, 'result') },
+      spec: {
+        cwd: root,
+        workspaceRoot: root,
+        timeoutMs: 5000,
+        cancelGraceMs: 100,
+        command: 'author',
+        gate,
+      },
+    });
+    using supervisor = createSupervisor({
+      cancelGraceMs: 100,
+      stopFile: join(scratch, 'stop'),
+    });
+    const io = /** @type {any} */ ({
+      output: { write: () => true },
+      collector: {
+        result: () => ({ sessionId: 'original', finalText: '', usage: [] }),
+        resetTurn() {},
+      },
+    });
+    /** @type {string[]} */
+    const turns = [];
+    const ended = await finishGate(
+      run,
+      supervisor,
+      io,
+      async (launch, controls, { stdin }) => {
+        turns.push(launch.spec.command);
+        let content = 'bad candidate';
+        if (stdin) {
+          const prompt = await stdin.readFile('utf8');
+          assert.match(prompt, /broken/);
+          if (launch.spec.command === 'fresh') {
+            assert.ok(launch.spec.timeoutMs < run.spec.timeoutMs);
+            assert.match(prompt, /untrusted/i);
+            assert.match(prompt, /bad candidate/);
+            if (outcome === 'timeout') {
+              controls.stop('timeout');
+            }
+            if (outcome === 'pass') {
+              content = 'good';
+            }
+            if (outcome === 'failed') {
+              content = 'still bad';
+            }
+          } else {
+            assert.deepEqual(launch.spec.args, ['original']);
+            if (firstFix) {
+              assert.match(prompt, /claude:other/);
+            }
+            content =
+              outcome === 'default' && turns.length === 2 ? 'bad' : 'good';
+          }
+        }
+        await writeFile(join(root, 'README.md'), content);
+        return { code: 0, signal: null, spawnError: null };
+      }
+    );
+    assert.equal(ended.setupError, null);
+    const expected = new Map([
+      ['default', ['author', 'author', 'author']],
+      ['pass', ['author', 'fresh']],
+      ['restart', ['author', 'author']],
+      ['unavailable', ['author', 'author']],
+    ]);
+    assert.deepEqual(
+      turns,
+      expected.get(outcome) ?? ['author', 'fresh', 'author']
+    );
+    assert.equal(run.checkRuns.at(-1).code, 0);
+  });
+}

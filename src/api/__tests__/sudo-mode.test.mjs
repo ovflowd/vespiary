@@ -996,6 +996,15 @@ const cases = () => [
   {
     route: 'PATCH /api/v1/projects/:id',
     path: `/projects/${ids.web}`,
+    body: {
+      providerOverrides: { mergeQueue: { firstFixModel: 'claude:other' } },
+    },
+    sentence: 'Change Merge queue: First fix model in the project web',
+    token: true,
+  },
+  {
+    route: 'PATCH /api/v1/projects/:id',
+    path: `/projects/${ids.web}`,
     body: { defaultBranch: 'next' },
     sentence: 'Change Default branch in the project web',
     token: true,

@@ -38,6 +38,9 @@ export type StatusReason =
   | 'spawn-error'
   | 'setup-error';
 
+export type GateUsage = UsageEntry & {
+  fix?: z.output<typeof import('#services/fix-usage.mjs').fixUsage>;
+};
 export interface JobStatus {
   gatePassed?: boolean;
   rechecked?: boolean;
@@ -58,7 +61,7 @@ export interface JobStatus {
   isError: boolean;
   sessionId: string | null;
   resultText: string;
-  usage: UsageEntry[];
+  usage: GateUsage[];
   /** The account's usage windows the run reported, if any. */
   windows?: ObservedWindow[];
   startedAt: number;
@@ -168,7 +171,7 @@ export interface OutputCollector {
   flush(log?: MaskedLog): void;
   /** Notes an error the wrapper ran into, unless the agent reported one. */
   noteError(message: string): void;
-  resetTurn(): void;
+  resetTurn(separate?: boolean): void;
   result(): CollectedOutput;
 }
 
@@ -191,6 +194,11 @@ export type JobFiles = ReturnType<Paths['job']>;
 
 /** One exec wrapper run, from the launch the daemon wrote. */
 export interface WrapperRun {
+  fixEnv?: Record<string, string>;
+  fixUsage?: GateUsage[];
+  liveFix?: () => GateUsage[];
+  beforeFallback?: UsageEntry[];
+  fallbackMs?: number;
   checkRuns?: import('./check-report.mjs').CheckRun[];
   mergeReport?: string[];
   checkProblems?: string[];

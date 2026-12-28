@@ -45,6 +45,7 @@ const GROUP_LABELS = /** @type {Record<string, string>} */ ({
   model: 'Model',
   effort: 'Effort',
   day: 'Day',
+  fix: 'First fix by project and model',
   job: 'Job',
   node: 'Node',
   role: 'Role',
@@ -233,6 +234,7 @@ const UsageRow = ({ row, by, total }) => {
       <${TruncatedText} text=${name}>
         ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${name}</a>` : html`<span>${name}</span>`}
       <//>
+      ${by === 'fix' && html`<div class="small">${row.passed} of ${row.attempts} passed on the first try · ${num(row.durationMs)} ms including fallback</div>`}
     </th>
     <td data-label="Share">
       <${ShareBar}

@@ -6,6 +6,8 @@ import { every } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
+import { usageSince } from '#providers/usage.mjs';
+import { usageEntry } from '#providers/utils.mjs';
 
 import {
   LIVE_USAGE_FILE,
@@ -57,7 +59,8 @@ export const collectJobOutput = async (run, runChildren) => {
 
   /** Save a changed report for the daemon to pick up on its next tick. */
   const publish = async () => {
-    const { usage, windows } = await snapshot();
+    const { usage: author, windows } = await snapshot();
+    const usage = gateUsage(run, author);
     const current = JSON.stringify({ usage, windows });
     if ((usage.length || windows.length) && current !== previous) {
       await writeJsonAtomic(
@@ -139,7 +142,7 @@ export const describeExit = (
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
-    usage: output.usage.map(entry => ({
+    usage: gateUsage(run, output.usage).map(entry => ({
       ...entry,
       model: entry.model ?? run.spec.model,
     })),
@@ -166,4 +169,35 @@ export function recordGate(run, ended, output, outcome) {
       !ended.exit.configurationError &&
       !output.isError;
   }
+}
+
+/** Keep the original turn separate from the cost of the fallback, even
+ * when the CLI reports a running session total.
+ * @param {WrapperRun} run - Current wrapper
+ * @param {CollectedOutput['usage']} usage - Last author snapshot
+ * @returns {JobStatus['usage']} Rows for this attempt */
+function gateUsage(run, usage) {
+  const {
+    beforeFallback,
+    fixUsage = run.liveFix?.() ?? [],
+    fallbackMs = 0,
+  } = run;
+  const target = run.spec.gate?.firstFix?.target;
+  if (!beforeFallback || !target) {
+    return [...usage, ...fixUsage];
+  }
+  const extra = run.adapter?.sessionUsage
+    ? usageSince(beforeFallback, usage)
+    : usage;
+  if (!extra.length) {
+    extra.push(usageEntry({ model: run.spec.model }));
+  }
+  return [
+    ...beforeFallback,
+    ...fixUsage,
+    ...extra.map((entry, i) => ({
+      ...entry,
+      fix: { target, ms: i ? 0 : fallbackMs },
+    })),
+  ];
 }
