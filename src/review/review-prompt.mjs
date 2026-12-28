@@ -50,13 +50,13 @@ export function reviewPrompt(work, policy, history, repair = false) {
 }
 
 /** @param {number} round - Prior completed reviews
- * @param {string} boundary - Previous checkout
+ * @param {string} boundary - Start of the reviewed diff
  * @param {Policy['convergence']} policy - Selected policy
  * @returns {string}
  * Instructions that bind verification to the prior round and reviewed range.
  */
 function verification(round, boundary, policy) {
-  const scope = `R${String(round).padStart(2, '0')} verification. Verify every previous blocker and review only lines changed since ${boundary}.`;
+  const scope = `R${String(round).padStart(2, '0')} verification. Verify every previous blocker and inspect the whole diff, including all files changed since ${boundary}.`;
   return [
     scope,
     policy === 'strict'

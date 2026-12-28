@@ -73,10 +73,8 @@ export const finding = z.strictObject({
   suggestion: explanation,
 });
 
-/** Use the verification delta for managed fixes. It starts at the last commit
- * with a completed review, because a fix can continue work nobody reviewed yet.
- * Without one, and for a disputed, unchanged checkout, inspect everything since
- * the original branch base.
+/** A fix can be the only approved round that reaches the queue. Review the
+ * whole remaining change from the original target whenever it was recorded.
  * @param {Pick<Job,'metadata'|'createdBy'>} work - Reviewed job
  * @returns {string | undefined}
  * The base commit to compare against, if available.
@@ -86,11 +84,12 @@ export function reviewBase(work) {
   if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
     return baseCommit;
   }
+  if (originalBase) {
+    return originalBase;
+  }
   // Fixes queued before an upgrade name only the commit they continue.
   const { lastReviewed = fixCommit } = work.metadata;
-  return lastReviewed && lastReviewed !== commit
-    ? lastReviewed
-    : (originalBase ?? baseCommit);
+  return lastReviewed && lastReviewed !== commit ? lastReviewed : baseCommit;
 }
 
 export const inspection = z.strictObject({

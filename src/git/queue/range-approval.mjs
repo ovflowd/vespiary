@@ -8,7 +8,7 @@ import { currentApproval } from './state.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project, Job } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
-/** @typedef {{base:string,net:boolean,reworked:boolean}} Origin */
+/** @typedef {{base:string,net:boolean,reworked:boolean,parent?:string}} Origin */
 
 /** @param {Lane} lane - Stored replacement links
  * @param {Entry} entry - Latest approved work
@@ -68,9 +68,12 @@ const approvalStands = async (ctx, p, row, rows) => {
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Entry} entry - Latest approved work
- * @param {Entry[]} rows - Work it replaced
+ * @param {{rows:Entry[],lane?:Lane}} prior - Replaced work and, only during
+ * inspection, the queue to link removed predecessors in
  * @returns {Promise<{bases:string[],net:boolean,reworked:boolean}>} Range starts, newest first */
-export async function contiguous(ctx, p, entry, rows) {
+export async function contiguous(ctx, p, entry, prior) {
+  const { lane } = prior;
+  const rows = [...prior.rows];
   const { jobs } = ctx.services;
   const pending = new Set(rows);
   /** @type {string[]} */
@@ -94,7 +97,31 @@ export async function contiguous(ctx, p, entry, rows) {
     bases.push(base);
     net ||= origin.net;
     reworked ||= origin.reworked;
+    const childId = row.id;
     row = [...pending].find(item => item.head === base);
+    // Removal stops that entry landing on its own. Only a continuation
+    // of its exact head can use its review. Keep the link for standing
+    // grants and the independent approval check before the push.
+    const { parent } = origin;
+    if (!row && lane && parent && entry.series) {
+      row = lane.entries.find(
+        item =>
+          item.state === 'removed' &&
+          !item.gate?.of &&
+          !item.supersededBy &&
+          item.series === entry.series &&
+          item.id === parent &&
+          item.head === base
+      );
+      if (row) {
+        row.supersededBy = childId;
+        rows.push(row);
+        for (const earlier of replaced(lane, row)) {
+          rows.push(earlier);
+          pending.add(earlier);
+        }
+      }
+    }
     if (row) {
       pending.delete(row);
       const stands = await approvalStands(ctx, p, row, rows);
@@ -116,7 +143,9 @@ export async function assertApprovals(ctx, p, lane, entry) {
   if (!entry.range) {
     return;
   }
-  const { bases } = await contiguous(ctx, p, entry, replaced(lane, entry));
+  const { bases } = await contiguous(ctx, p, entry, {
+    rows: replaced(lane, entry),
+  });
   if (bases.join() !== entry.range.bases.join()) {
     throw conflict('An earlier approval in the reviewed range no longer holds');
   }
@@ -151,7 +180,8 @@ async function originalBase(ctx, job) {
   // omits files that work added and this one deleted, so an unchanged target
   // cannot prove that both landed.
   const net = Boolean(fixOf && (fixOf !== work.parentId || fixCommit !== base));
+  const parent = !net && fixOf ? fixOf : undefined;
   // The approval covers a later round. The head an earlier one rejected is
   // still among the commits below it.
-  return { base, net, reworked: net || root !== job.id };
+  return { base, net, reworked: net || root !== job.id, parent };
 }

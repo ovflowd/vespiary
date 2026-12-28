@@ -7,7 +7,7 @@ import { createTestServices } from '#test/services.mjs';
 import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
 import { assertCandidate } from '../reviewed-range.mjs';
-import { readLane, saveLane } from '../state.mjs';
+import { currentApproval, readLane, saveLane } from '../state.mjs';
 import { lab } from './queue-lab.mjs';
 
 const methods = /** @type {const} */ (['squash', 'rebase', 'keep']);
@@ -398,4 +398,103 @@ it('refuses a fast-forward of rejected work prepared before the upgrade', async 
   assert.match(String(after.entries[0].reason), /Retry to build a new one/);
   const log = await history();
   assert.doesNotMatch(log, /hunter2/);
+});
+
+for (const revoked of [false, true]) {
+  it(`checks the removed round's approval before keeping its history (revoked ${revoked})`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, { mergeMethod: 'keep' });
+    const { commit, work, publish, submit, review, drain, run, ctx } = repo;
+    const start = await commit('start', { file: 'one\n' });
+    await publish('HEAD');
+    await commit('first', { first: 'first\n' });
+    const first = await submit(start);
+    await review(first);
+    await control(ctx, { action: 'remove', id: first.id }, 'owner', true);
+    await commit('fix', { second: 'second\n' });
+    const fix = await submit(first.head, first.id);
+    await review(fix);
+    await work('switch', '-qC', 'target', start);
+    const target = await commit('target', { target: 'target\n' });
+    await publish('HEAD');
+    const { entry } = await drain(fix.id, {
+      async authorize() {
+        if (revoked) {
+          const approval = await repo.jobs.latestReview(first.id);
+          assert.ok(approval);
+          await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+            JSON.stringify({
+              ...approval.metadata,
+              verdict: 'CHANGES REQUESTED',
+            }),
+            approval.id,
+          ]);
+        }
+      },
+    });
+    if (revoked) {
+      assert.equal(entry.state, 'failed');
+      assert.match(
+        String(entry.reason),
+        /earlier approval in the reviewed range/
+      );
+      const tip = await run('rev-parse', 'main');
+      assert.equal(tip, target);
+      return;
+    }
+    assert.equal(entry.state, 'landed', entry.reason);
+    assert.equal(entry.reviewedBase, start);
+    const parents = await run('show', '-s', '--format=%P', 'main');
+    assert.equal(parents, `${target} ${fix.head}`);
+  });
+}
+
+it('requires a full autopilot review after a rejected round on a removed approval', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { mergeMethod: 'keep' });
+  const { commit, work, publish, submit, review, drain, jobs, ctx } = repo;
+  const start = await commit('start', { file: 'one\n' });
+  await publish('HEAD');
+  await commit('first', { first: 'first\n' });
+  const first = await submit(start);
+  await review(first);
+  await control(ctx, { action: 'remove', id: first.id }, 'owner', true);
+  await commit('rejected', { temporary: 'rejected\n', second: 'second\n' });
+  const root = await submit(first.head, first.id);
+  await review(root, 'CHANGES REQUESTED');
+  await work('rm', '-q', 'temporary');
+  await commit('fixed', { third: 'third\n' });
+  const fix = await submit(root.head, root.id);
+  const job = await jobs.get(fix.id);
+  const metadata = {
+    ...job.metadata,
+    originalBase: first.head,
+    lastReviewed: root.head,
+  };
+  await t.store.run(
+    "UPDATE jobs SET review_root=?, created_by='review-autopilot', metadata=? WHERE id=?",
+    [root.id, JSON.stringify(metadata), fix.id]
+  );
+  await review(fix);
+  const approval = await jobs.latestReview(fix.id);
+  assert.ok(approval);
+  assert.equal(approval.metadata.reviewBase, first.head);
+  // A review dispatched before the upgrade inspected only the fix.
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ ...approval.metadata, reviewBase: root.head }),
+    approval.id,
+  ]);
+  const managed = await jobs.get(fix.id);
+  await assert.rejects(currentApproval(ctx, repo.p, managed), /complete fix/);
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify(approval.metadata),
+    approval.id,
+  ]);
+  const { entry } = await drain(fix.id);
+  assert.equal(entry.state, 'landed', entry.reason);
+  assert.equal(entry.reviewedBase, start);
+  const log = await repo.history();
+  assert.doesNotMatch(log, /rejected/);
+  const files = await repo.run('ls-tree', '--name-only', 'main');
+  assert.equal(files, 'file\nfirst\nsecond\nthird');
 });

@@ -166,6 +166,9 @@ A newer approval in the same parent chain supersedes the previous job and redire
 dependencies to its replacement. The old row links to the replacement.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
+Removing an entry stops it from landing on its own. A fix that continues that exact job
+and commit can still use its approval while the queue has the record. With `keep`, the
+approved commits can then land together even if the earlier one never reached the target.
 Commits between two reviews never join the range. The queue checks those approvals again
 right before the push.
 

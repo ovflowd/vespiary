@@ -129,12 +129,19 @@ async function boundaries(ctx, p, lane, entries) {
     // Entries from before the upgrade have no record of rejected rounds.
     if (
       !rows.length &&
+      !entry.range &&
+      !lane.entries.some(
+        e => e.state === 'removed' && e.series === entry.series
+      ) &&
       entry.reviewedBase &&
       typeof entry.reworked === 'boolean'
     ) {
       continue;
     }
-    const { bases, net, reworked } = await contiguous(ctx, p, entry, rows);
+    const { bases, net, reworked } = await contiguous(ctx, p, entry, {
+      rows,
+      lane,
+    });
     /** @type {string|undefined} */
     let base;
     if (bases.length < 2) {
@@ -149,6 +156,7 @@ async function boundaries(ctx, p, lane, entries) {
       unproven.set(entry, bases);
     }
     if (entry.reviewedBase !== base) {
+      delete entry.settled;
       delete entry.inspected;
     }
     entry.reviewedBase = base;
