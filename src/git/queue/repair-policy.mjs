@@ -231,7 +231,7 @@ export function reviewTarget(
         ) {
           return false;
         }
-        const release = execution(selected, writer.reported);
+        const release = execution(selected, writer.runtimeModel);
         return release && release !== actual && !covers(choice, release);
       })
     );
@@ -268,7 +268,7 @@ export function vetted(repair, candidate) {
     repair.reviewer &&
     repair.reviewIdentity &&
     repair.reviewer ===
-      reviewTarget(repair, repair.reviewIdentity, repair.reviewModel)
+      reviewTarget(repair, repair.reviewIdentity, repair.reviewRuntimeModel)
   );
 }
 
@@ -313,7 +313,7 @@ function checkedReviewer(r, job) {
  * @returns {string|undefined} Single model confirmed by the executor */
 export function reportedModel({ metadata }) {
   return typeof metadata.model === 'string' &&
-    metadata.model === metadata.repairModel
+    metadata.model === metadata.runtimeModel
     ? metadata.model
     : undefined;
 }
@@ -329,7 +329,7 @@ export function recordApproval(repair, job, target, commit) {
       'Unverified review model. Check model usage and retry integration'
     );
   }
-  repair.reviewModel = model;
+  repair.reviewRuntimeModel = model;
   repair.reviewIdentity = target;
   repair.approved = commit;
 }

@@ -261,6 +261,14 @@ const AskedBy = ({ approval }) =>
     ${approval.jobId ? html` for <a href=${href(jobPath(approval.jobId))}>${approval.jobId}</a>` : null}
     <div class="muted"><${Time} at=${approval.createdAt} /></div>`;
 
+/** What answers a waiting write or fetch; dismissing approves nothing.
+ * @type {['approve'|'deny'|'dismiss', string, string|null, string][]} */
+const ANSWERS = [
+  ['approve', 'primary', 'check', 'Approve'],
+  ['deny', 'danger', 'close', 'Deny'],
+  ['dismiss', 'ghost', null, 'Dismiss'],
+];
+
 /**
  * Approvals waiting on this node's files: fetches from read roots and drops
  * into inboxes that the orchestrator asked for. An admin decides them here or
@@ -290,7 +298,7 @@ const PendingFiles = ({ node }) => {
    * Asks as the Approvals page does, then decides one approval and reloads.
    *
    * @param {any} approval - The approval
-   * @param {'approve' | 'deny'} decision - The decision
+   * @param {'approve' | 'deny' | 'dismiss'} decision - The decision
    * @returns {Promise<void>}
    */
   const decide = async (approval, decision) => {
@@ -318,18 +326,15 @@ const PendingFiles = ({ node }) => {
             </td>
             <td class="small"><${AskedBy} approval=${approval} /></td>
             <${ActionsCell}>
-              <${ActionButton}
-                class="small primary"
-                opensDialog
-                onClick=${() => decide(approval, 'approve')}
-                ><${Icon} name="check" />Approve<//
-              >
-              <${ActionButton}
-                class="small danger"
-                opensDialog
-                onClick=${() => decide(approval, 'deny')}
-                ><${Icon} name="close" />Deny<//
-              >
+              ${ANSWERS.map(
+                ([decision, look, icon, label]) =>
+                  html`<${ActionButton}
+                    class=${`small ${look}`}
+                    opensDialog
+                    onClick=${() => decide(approval, decision)}
+                    >${icon && html`<${Icon} name=${icon} />`}${label}<//
+                  >`
+              )}
             <//>
           </tr>`
       )}

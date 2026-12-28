@@ -39,6 +39,8 @@ export type StatusReason =
   | 'setup-error';
 
 export interface JobStatus {
+  /** Single model reported before any selected-model fallback. */
+  runtimeModel?: string | null;
   gatePassed?: boolean;
   rechecked?: boolean;
   gateFailureSummary?: string;

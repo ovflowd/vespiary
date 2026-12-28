@@ -309,6 +309,112 @@ const applyAnswer = async (deps, answered, target, approve) => {
 };
 
 /**
+ * @param {HubDeps} deps - Services
+ * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and sender
+ * @param {Approval} approval - What they dismiss
+ * @returns {Promise<string | null>} Null once closed, else why not
+ */
+const tryDismiss = async (deps, { runtime, person }, approval) => {
+  try {
+    await deps.services.approvals.dismiss(approval.id, {
+      by: person.name,
+      principal: person.id,
+      via: `${runtime.config.platform}:${runtime.id}`,
+      roles: person.roles,
+      permissions: person.permissions,
+    });
+  } catch (error) {
+    if (hasErrorCode(error, 'E_FORBIDDEN')) {
+      return `Not dismissed: ${/** @type {Error} */ (error).message}.`;
+    }
+    if (hasErrorCode(error, 'E_CONFLICT')) {
+      return notOpen(approval);
+    }
+    throw error;
+  }
+
+  return null;
+};
+
+/**
+ * Closes the one approval a `dismiss` names or quotes, which approves nothing.
+ * A landing request is dismissed on the dashboard, which checks who may.
+ *
+ * @param {HubDeps} deps - Services and hub
+ * @param {Inbound & { person: Person }} inbound - Channel, message and sender
+ * @param {Approval[]} about - The open approvals it names or quotes
+ * @returns {Promise<void>}
+ */
+const applyDismiss = async (deps, inbound, about) => {
+  const { runtime, message, person } = inbound;
+  const [target, other] = /** @type {[Approval, Approval?]} */ (about);
+  if (other) {
+    await replyTo(
+      deps,
+      inbound,
+      'Not dismissed: name one approval, as `dismiss <ref>`.'
+    );
+    return;
+  }
+  if (isDecision(target) && target.detail.landing) {
+    await replyTo(
+      deps,
+      inbound,
+      `Not dismissed: \`${target.ref}\` is a landing request. Dismiss it on the dashboard's Approvals page.`
+    );
+    return;
+  }
+  const failed = await tryDismiss(deps, { runtime, person }, target);
+  if (failed) {
+    await replyTo(deps, inbound, failed);
+    return;
+  }
+  await auditChat(
+    deps,
+    { runtime, person },
+    {
+      action: 'approval.dismiss',
+      target: target.ref,
+      data: { approvalId: target.id },
+    }
+  );
+  await replyTo(
+    deps,
+    inbound,
+    `${person.name} dismissed ref \`${target.ref}\`. Nothing was approved.`
+  );
+  await recordInbound(
+    deps,
+    { runtime, message },
+    { handledAs: 'approval', person }
+  );
+};
+
+/**
+ * Tells someone who may not answer here why, or closes what they dismiss.
+ *
+ * @param {HubDeps} deps - Services and hub
+ * @param {Inbound & { person: Person }} inbound - Channel, message and sender
+ * @param {ApprovalAnswer} parsed - The parsed reply
+ * @param {Approval[]} about - The open approvals it names or quotes
+ * @returns {Promise<boolean>} True when nothing is left to do
+ */
+const refusedOrDismissed = async (deps, inbound, { intent }, about) => {
+  const refused = refusal(deps, inbound, inbound.person);
+  if (refused) {
+    await replyTo(deps, inbound, refused);
+
+    return true;
+  }
+  if (intent !== 'dismiss') {
+    return false;
+  }
+  await applyDismiss(deps, inbound, about);
+
+  return true;
+};
+
+/**
  * Handles "yes K7Q2", "/approve K7Q2", or yes/no quoting the approval message.
  * An answer that is not clear decides nothing and says how to give one.
  *
@@ -319,8 +425,6 @@ const applyAnswer = async (deps, answered, target, approve) => {
  * explained), false for ordinary text
  */
 export const tryApproval = async (deps, inbound, parsed) => {
-  const { person } = inbound;
-
   if (!parsed.intent) {
     return false;
   }
@@ -350,11 +454,9 @@ export const tryApproval = async (deps, inbound, parsed) => {
     return explainMissing(deps, inbound, answer);
   }
 
-  const refused = refusal(deps, inbound, person);
+  const settled = await refusedOrDismissed(deps, inbound, parsed, about);
 
-  if (refused) {
-    await replyTo(deps, inbound, refused);
-
+  if (settled) {
     return true;
   }
 

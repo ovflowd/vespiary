@@ -139,6 +139,8 @@ export const describeExit = (
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
+    // Capture the sole runtime identity before filling in billing labels.
+    runtimeModel: output.usage.length === 1 ? output.usage[0].model : null,
     usage: output.usage.map(entry => ({
       ...entry,
       model: entry.model ?? run.spec.model,

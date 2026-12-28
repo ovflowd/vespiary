@@ -148,14 +148,21 @@ const releaseGit = async (runtime, item) => {
 /** @param {TrackedJob} item - Job
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
-const recordMetadata = (item, status, metadata) => {
+const recordModel = (item, status, metadata) => {
   const reported = mainModel(status.usage);
   if (hunkJob(item.state.job) && status.usage.length === 1) {
-    // The selected model below is a display fallback, never proof of execution.
-    metadata.repairModel = reported;
+    // Older wrappers may have substituted the selection in usage.
+    metadata.runtimeModel = status.runtimeModel === reported ? reported : null;
   }
   item.state.model = reported ?? item.state.model;
   metadata.model = item.state.model;
+};
+
+/** @param {TrackedJob} item - Job
+ * @param {JobStatus} status - Wrapper result
+ * @param {Record<string,unknown>} metadata - Completion evidence */
+export const recordMetadata = (item, status, metadata) => {
+  recordModel(item, status, metadata);
   if (item.state.job.kind === 'review') {
     metadata.reviewFiles = item.state.workspace?.reviewFiles ?? null;
     metadata.reviewAccountId = item.state.accountId;

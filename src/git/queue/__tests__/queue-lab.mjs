@@ -168,7 +168,7 @@ function repairUsage(job) {
   if (job.provider === 'codex') {
     model = 'gpt-5.4';
   }
-  return { model, repairModel: model };
+  return { model, runtimeModel: model };
 }
 
 /** Lease and complete checks, integrations and reviews, optionally holding workers.

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { recordMetadata } from '#executor/finish.mjs';
+import { jobStatusSchema } from '#executor/schemas.mjs';
+import { describeExit } from '#executor/wrapper-usage.mjs';
+import { codexUsage } from '#providers/codex/parser.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -86,8 +90,53 @@ it('rejects alias pairs for review and standing approval', () => {
 });
 
 /** @param {string} model - Sole model in the worker's usage
- * @returns {{model:string, repairModel:string}} Executor evidence */
-const reported = model => ({ model, repairModel: model });
+ * @returns {{model:string, runtimeModel:string}} Executor evidence */
+const reported = model => ({ model, runtimeModel: model });
+
+/**
+ * @param {string} model - Selected model
+ * @param {boolean} identified - Whether the rollout identified the model
+ * @returns {Record<string, unknown>} Completion sent to the queue
+ */
+function codexCompletion(model, identified) {
+  const usage = codexUsage({ input_tokens: 10, output_tokens: 5 });
+  if (identified) {
+    usage.model = model;
+  }
+  const outcome = describeExit(
+    /** @type {any} */ ({ spec: { model, command: 'codex' } }),
+    {
+      exit: { code: 0, signal: null, spawnError: null },
+      setupError: null,
+      reason: 'exit',
+    },
+    {
+      usage: [usage],
+      sessionId: null,
+      isError: false,
+      lastError: null,
+      finalText: '',
+      lastText: '',
+      windows: [],
+    }
+  );
+  const status = jobStatusSchema.parse({
+    ...outcome,
+    resultText: '',
+    startedAt: 1,
+    finishedAt: 2,
+  });
+  const job = { createdBy: 'merge-queue', metadata: { hunkOnly: true } };
+  /** @type {Record<string, unknown>} */
+  const metadata = {};
+  recordMetadata(
+    /** @type {any} */ ({ state: { job, model } }),
+    status,
+    metadata
+  );
+  assert.equal(metadata.model, model);
+  return metadata;
+}
 
 for (const [
   scenario,
@@ -96,6 +145,34 @@ for (const [
   reviewer,
   allowed,
 ] of /** @type {const} */ ([
+  [
+    'Codex writer without rollout identity',
+    ['codex:gpt-5.4', 'codex:gpt-5.4-mini'],
+    codexCompletion('gpt-5.4', false),
+    codexCompletion('gpt-5.4-mini', true),
+    false,
+  ],
+  [
+    'Codex reviewer without rollout identity',
+    ['codex:gpt-5.4', 'codex:gpt-5.4-mini'],
+    codexCompletion('gpt-5.4', true),
+    codexCompletion('gpt-5.4-mini', false),
+    false,
+  ],
+  [
+    'both Codex rollout identities missing',
+    ['codex:gpt-5.4', 'codex:gpt-5.4-mini'],
+    codexCompletion('gpt-5.4', false),
+    codexCompletion('gpt-5.4-mini', false),
+    false,
+  ],
+  [
+    'both Codex rollout identities present',
+    ['codex:gpt-5.4', 'codex:gpt-5.4-mini'],
+    codexCompletion('gpt-5.4', true),
+    codexCompletion('gpt-5.4-mini', true),
+    true,
+  ],
   [
     'equivalent tags',
     ['ollama:qwen3:latest', 'ollama:qwen3:8b'],
@@ -121,13 +198,13 @@ for (const [
     'conflicting completion evidence',
     ['claude', 'codex'],
     reported('claude-sonnet-4-6'),
-    { model: 'gpt-5.4', repairModel: 'gpt-5.4-mini' },
+    { model: 'gpt-5.4', runtimeModel: 'gpt-5.4-mini' },
     false,
   ],
   [
     'writer fallback',
     ['claude', 'codex'],
-    { model: 'claude-sonnet-4-6' },
+    { model: 'claude-sonnet-4-6', repairModel: 'claude-sonnet-4-6' },
     reported('gpt-5.4'),
     false,
   ],
@@ -135,7 +212,7 @@ for (const [
     'reviewer fallback',
     ['claude', 'codex'],
     reported('claude-sonnet-4-6'),
-    { model: 'gpt-5.4' },
+    { model: 'gpt-5.4', repairModel: 'gpt-5.4' },
     false,
   ],
   [
@@ -199,7 +276,7 @@ for (const [
       entry = await step();
       assert.equal(entry.state, 'landing', entry.reason);
     } else {
-      assert.equal(entry.state, 'failed', entry.reason);
+      assert.equal(entry.state, 'failed', entry.reason ?? scenario);
       assert.match(String(entry.reason), /model|worker/i);
     }
     assert.ok(entry.repair);
@@ -207,8 +284,17 @@ for (const [
     if (allowed) {
       const repair = entry.repair;
       const [attempt] = repair.attempts;
-      assert.equal(vetted({ ...repair, reviewModel: undefined }, head), false);
-      const legacy = { ...attempt, reported: undefined };
+      const legacyReview = {
+        ...repair,
+        reviewModel: repair.reviewRuntimeModel,
+        reviewRuntimeModel: undefined,
+      };
+      assert.equal(vetted(legacyReview, head), false);
+      const legacy = {
+        ...attempt,
+        reported: attempt.runtimeModel,
+        runtimeModel: undefined,
+      };
       assert.equal(vetted({ ...repair, attempts: [legacy] }, head), false);
       const prefix = {
         ...repair,
@@ -448,7 +534,7 @@ it('limits standing grants to vetted repairs', () => {
       review: 'review',
       reviewer: 'codex',
       reviewIdentity: 'codex',
-      reviewModel: 'gpt-5.4',
+      reviewRuntimeModel: 'gpt-5.4',
       stage: 'verified',
       attempts: [],
       report: { files: [], intent: '', hunks: [], equivalent },
@@ -466,7 +552,7 @@ it('limits standing grants to vetted repairs', () => {
   work.repair.attempts.push({
     target: 'codex',
     effective: 'codex',
-    reported: 'gpt-5.4',
+    runtimeModel: 'gpt-5.4',
     id: 'worker',
     status: 'proposed',
     tokens: 10,
@@ -482,7 +568,7 @@ it('limits standing grants to vetted repairs', () => {
   assert.equal(granted(policy, work), false);
   work.repair.reviewIdentity = 'claude';
   assert.equal(granted(policy, work), false);
-  work.repair.reviewModel = 'claude-sonnet-4-6';
+  work.repair.reviewRuntimeModel = 'claude-sonnet-4-6';
   assert.equal(granted(policy, work), true);
 });
 

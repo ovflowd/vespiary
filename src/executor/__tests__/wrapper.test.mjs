@@ -605,7 +605,7 @@ it('runs a hunk worker with neither checkout nor project setup', async t => {
     'parked',
   ]);
   assert.equal(done.state, 'succeeded', done.error ?? '');
-  assert.equal(done.metadata.repairModel, 'claude-sonnet-5');
+  assert.equal(done.metadata.runtimeModel, 'claude-sonnet-5');
   assert.equal(done.metadata.baseCommit, null);
   assert.ok(done.resultSummary);
 });

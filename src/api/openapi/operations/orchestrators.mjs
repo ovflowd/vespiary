@@ -84,7 +84,7 @@ const controls = named => {
       ...common,
       summary: `Nudge ${which}`,
       description:
-        'Types a one-line nudge, or `text`, into its pane; never while a dialog is open.',
+        'Types a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open.',
       body: nudgeBody,
     },
   ];

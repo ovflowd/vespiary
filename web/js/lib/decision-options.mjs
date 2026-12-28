@@ -1,7 +1,7 @@
 import { NOTE_CHOICE } from './constants.mjs';
 
 /** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}}}} DecisionOption */
-/** @typedef {{context:string, options:DecisionOption[], recommendation?:string, default?:string, choice?:string,note?:string,detected?:boolean,landing?:object}} DecisionDetail */
+/** @typedef {{context:string, options:DecisionOption[], recommendation?:string, default?:string, choice?:string,note?:string,detected?:boolean,withdrawn?:string,landing?:object}} DecisionDetail */
 
 /**
  * @param {DecisionOption['action']} action - Daemon action behind a choice

@@ -12,6 +12,8 @@ import type { Digest } from './digest.mjs';
 import type { Gate } from './gate-repair.mjs';
 import type { Policy } from './repair-policy.mjs';
 
+export type LaneContext = Pick<ModuleContext, 'services' | 'clock'>;
+
 export type Enrollment = {
   project: string;
   id: string;
@@ -117,7 +119,7 @@ export type Lane = {
 
 export type Attempt = {
   effective?: string;
-  reported?: string;
+  runtimeModel?: string;
   target: string;
   id: string;
   status: string;
@@ -137,7 +139,7 @@ export type Repair = {
   review?: string;
   reviewer?: string;
   reviewIdentity?: string;
-  reviewModel?: string;
+  reviewRuntimeModel?: string;
   approved?: string;
   verified?: { head: string; base: string; parent: string; reason: string };
 };

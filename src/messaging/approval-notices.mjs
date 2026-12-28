@@ -155,15 +155,16 @@ const answerLine = (approval, { timezone, inDm, reactions }) => {
   if (!approvableInChat(approval)) {
     return `Chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`;
   }
+  const unanswered = `\`dismiss ${approval.ref}\` closes it unanswered.`;
   if (!inDm) {
-    return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires}`;
+    return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires} ${unanswered}`;
   }
 
   const how = reactions
     ? `, quote this message with yes/no, or react ${THUMBS_UP}/${THUMBS_DOWN}`
     : ' or quote this message with yes/no';
 
-  return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. ${expires}`;
+  return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. ${expires} ${unanswered}`;
 };
 
 /**

@@ -566,6 +566,16 @@ The request ends as cancelled, so whatever waits on it takes it as no:
 For as long as the request would have stayed open, the same request from an agent or the
 orchestrator returns the dismissed one instead of asking again.
 
+### Requests that withdraw themselves
+
+A pending question of a job that has ended is withdrawn, since nothing is left to act on the
+answer: gate and tool-call confirmations, a held job that was cancelled, and anything the job's
+own token asked. Write-backs, node file transfers, upgrades, queue clears, decisions and review
+loops stay open. Every request also expires at its deadline.
+
+When the orchestrator escalates a request to you, closing that request (`request_close`)
+withdraws its own question, which counts as no and never approves anything.
+
 Use **Dismiss** on a card, **Select** for several, or `vespiary approvals dismiss <ref>` and
 `vespiary approvals bulk-decide dismiss <ref>...`.
 
