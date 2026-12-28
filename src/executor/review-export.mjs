@@ -1,7 +1,8 @@
 import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
 import { SETUP_TIMEOUT_MS } from './constants.mjs';
@@ -80,12 +81,13 @@ export const settleExport = async ({ spec, files, env }) => {
   }
   const { scratch } = files;
   const root = join(scratch, 'export');
-  const { git, repo } = await privateIndex(
+  const index = await privateIndex(
     review.root,
     review.commit,
     scratch,
     env.PATH ?? ''
   );
+  const { git, repo } = index;
   const local = ['-C', repo];
   if (spec.setup) {
     const tree = [`--git-dir=${join(repo, '.git')}`, `--work-tree=${root}`];
@@ -109,7 +111,48 @@ export const settleExport = async ({ spec, files, env }) => {
     await git([...local, 'update-index', '-z', '--index-info'], input);
     await git([...local, 'checkout-index', '-f', '-a', `--prefix=${root}/`]);
   }
-  await rm(repo, { recursive: true });
+  await attachHistory(index, root, review.commit);
+  env.VESPIARY_GATE_REPO = review.root;
+};
+
+/**
+ * Only after setup has ended and its repositories are gone. Keep our own
+ * index and detached HEAD, never the source config, hooks or worktree.
+ * @param {Awaited<ReturnType<typeof privateIndex>>} index - Private repository
+ * @param {string} root - Export directory
+ * @param {string} commit - Reviewed object id
+ */
+const attachHistory = async ({ git, repo, from, objects }, root, commit) => {
+  const local = ['-C', repo];
+  const meta = join(repo, '.git');
+  const shallow = await readTextFile(join(dirname(objects), 'shallow'));
+  if (shallow) {
+    if (
+      !shallow
+        .trimEnd()
+        .split('\n')
+        .every(id => id.length === commit.length && /^[a-f0-9]+$/.test(id))
+    ) {
+      throw new Error('invalid review history boundary');
+    }
+    await writeFile(join(meta, 'shallow'), shallow);
+  }
+  await writeFile(join(meta, 'HEAD'), `${commit}\n`);
+  await git([...local, 'read-tree', commit]);
+  const refs = await git([
+    ...from,
+    'for-each-ref',
+    '--format=create %(refname) %(objectname)',
+    'refs/heads',
+    'refs/remotes',
+    'refs/tags',
+  ]);
+  if (refs) {
+    await git([...local, 'update-ref', '--stdin'], `${refs}\n`);
+  }
+  await writeFile(join(root, '.git'), 'gitdir: ../index/.git\n', {
+    flag: 'wx',
+  });
 };
 
 /**
@@ -121,16 +164,14 @@ export const settleExport = async ({ spec, files, env }) => {
  * @param {string} commit - Full object id
  * @param {string} scratch - Fresh private directory containing export/
  * @param {string} path - Executable search path
- * @returns {Promise<{ git: (args: string[], input?: string) => Promise<string>; repo: string; }>} The repository and Git for it
+ * @returns {Promise<{ git: (args: string[], input?: string) => Promise<string>; repo: string; from: string[]; objects: string; }>} The repository and Git for it
  */
 const privateIndex = async (source, commit, scratch, path) => {
   const repo = join(scratch, 'index');
   const git = exportGit(scratch, path);
+  const from = ['-c', `safe.directory=${source}`, '-C', source];
   const objects = await git([
-    '-c',
-    `safe.directory=${source}`,
-    '-C',
-    source,
+    ...from,
     'rev-parse',
     '--path-format=absolute',
     '--git-path',
@@ -153,7 +194,7 @@ const privateIndex = async (source, commit, scratch, path) => {
     `${JSON.stringify(objects)}\n`
   );
 
-  return { git, repo };
+  return { git, repo, from, objects };
 };
 
 /**

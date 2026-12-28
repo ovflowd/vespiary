@@ -30,14 +30,15 @@ let rebuildsHome;
  * @param {string[]} roots - Private writable directories
  * @param {string[]} argv - Program and arguments
  * @param {'mount' | 'shared'} [mode] - How /proc is provided
- * @param {string[]} [hidden] - Existing folders that look empty inside
+ * @param {{ hidden?: string[], readOnly?: string[] }} [options] - Folders to
+ * hide and metadata to protect inside writable roots
  * @returns {string[]} Bubblewrap arguments
  */
 export const restrictWrites = (
   roots,
   argv,
   mode = detectedProcMode ?? 'mount',
-  hidden = []
+  { hidden = [], readOnly = [] } = {}
 ) => [
   '--die-with-parent',
   '--unshare-user',
@@ -54,6 +55,7 @@ export const restrictWrites = (
   ...(rebuildsHome && roots.length > 0 ? rebuiltHome(roots[0]) : []),
   ...hidden.flatMap(dir => ['--tmpfs', dir]),
   ...roots.flatMap(root => ['--bind', root, root]),
+  ...readOnly.flatMap(path => ['--ro-bind', path, path]),
   '--',
   ...argv,
 ];
@@ -155,7 +157,7 @@ const detectClosedParents = async (roots, mode, env) => {
  * @param {{ command: string, args: string[] }} invocation - The program and
  * its arguments
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
- * @param {{ enabled?: boolean, hidden?: string[] }} [options] - Whether to
+ * @param {{ enabled?: boolean, hidden?: string[], readOnly?: string[] }} [options] - Whether to
  * sandbox at all, and folders that look empty inside
  * @returns {Promise<{ command: string, args: string[] }>} What to run
  */
@@ -163,7 +165,7 @@ export const sandboxedCommand = async (
   roots,
   invocation,
   env,
-  { enabled = true, hidden } = {}
+  { enabled = true, hidden, readOnly } = {}
 ) => {
   if (!enabled) {
     return invocation;
@@ -178,7 +180,7 @@ export const sandboxedCommand = async (
       roots,
       [invocation.command, ...invocation.args],
       mode,
-      hidden
+      { hidden, readOnly }
     ),
   };
 };

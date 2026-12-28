@@ -5,9 +5,11 @@ import { runAgain } from '#services/queue/rerun.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { discover } from '../enrollment.mjs';
-import { live } from '../hygiene.mjs';
+import { live, prune, supersede } from '../hygiene.mjs';
 import { landingHead, readLane, reviewed } from '../state.mjs';
 import { enrollment } from './merge-helpers.mjs';
+
+/** @import { Entry } from '../types.d.ts' */
 
 for (const kind of ['rerun', 'fix', 'unrelated']) {
   it(`keeps one live entry per work item after a ${kind} on its own branch`, async () => {
@@ -52,6 +54,70 @@ for (const kind of ['rerun', 'fix', 'unrelated']) {
     if (kind !== 'unrelated') {
       assert.equal(lane.entries[0].supersededBy, other.id);
     }
+  });
+}
+
+for (const path of ['supersede', 'prune']) {
+  it(`refreshes a pre-upgrade fix of a rerun during ${path}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, input, actor, finish } = await enrollment(t, false);
+    const { queue, jobs } = t.services;
+    const rerun = await queue.rerun(work.id, actor);
+    await finish('Done', {
+      commit: 'b'.repeat(40),
+      mergeBranch: `vespiary/${rerun.id}`,
+      pushed: true,
+    });
+
+    /** @param {string} parentId - Previous round
+     * @param {string} commit - Published fix
+     * @returns {Promise<Entry>} Approved entry */
+    const approveFix = async (parentId, commit) => {
+      const fix = await queue.enqueue({ ...input, parentId }, actor);
+      await finish('Done', {
+        commit,
+        mergeBranch: `vespiary/${fix.id}`,
+        pushed: true,
+      });
+      const review = await queue.enqueue(
+        { ...input, kind: 'review', parentId: fix.id },
+        actor
+      );
+      await finish('APPROVED', { baseCommit: commit });
+      return {
+        id: fix.id,
+        review: review.id,
+        head: commit,
+        reviewedAt: 1,
+        priority: 0,
+        depends: [],
+        state: 'waiting',
+      };
+    };
+
+    const lane = await readLane(ctx, p);
+    const old = await approveFix(rerun.id, 'c'.repeat(40));
+    old.series = rerun.id;
+    const history = {
+      ...old,
+      id: rerun.id,
+      state: 'superseded',
+      supersededBy: old.id,
+    };
+    const next = await approveFix(old.id, 'd'.repeat(40));
+    next.series = work.id;
+    lane.entries.push(history, old, next);
+    if (path === 'supersede') {
+      const job = await jobs.get(next.id);
+      await supersede(ctx, lane, job, next);
+    } else {
+      await prune(ctx, p, lane);
+    }
+    assert.deepEqual(lane.entries.filter(live), [next]);
+    assert.equal(old.series, work.id);
+    assert.equal(old.supersededBy, next.id);
+    assert.equal(history.series, rerun.id);
+    assert.equal(history.supersededBy, old.id);
   });
 }
 

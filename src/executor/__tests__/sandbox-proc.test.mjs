@@ -24,6 +24,26 @@ describe('the sandbox /proc modes', () => {
     );
   });
 
+  it('mounts review metadata read-only after making scratch writable', () => {
+    const paths = ['/scratch/index', '/scratch/export/.git'];
+    const args = restrictWrites(['/scratch'], ['true'], 'mount', {
+      readOnly: paths,
+    });
+    assert.deepEqual(args.slice(args.indexOf('--bind')), [
+      '--bind',
+      '/scratch',
+      '/scratch',
+      '--ro-bind',
+      paths[0],
+      paths[0],
+      '--ro-bind',
+      paths[1],
+      paths[1],
+      '--',
+      'true',
+    ]);
+  });
+
   it('keeps the PID namespace private where only the read-only /proc of the host can be had', () => {
     const args = restrictWrites(['/w'], ['true'], 'shared');
     assert.ok(args.includes('--unshare-pid'));

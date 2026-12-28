@@ -17,7 +17,8 @@ npm run gate
 
 Install Chromium as described under [Dashboard components](#dashboard-components) . Vespiary jobs, including landing and review, run
 `npm run gate -- --changed` once on the candidate and report failures and skips. Do not run a baseline.
-In a review export set `VESPIARY_GATE_REPO` to the read-only checkout for Git history.
+In a review export Vespiary sets `VESPIARY_GATE_REPO` to the read-only checkout so the gate
+compares the reviewed files even when the export has different agent instructions.
 
 The changed gate compares the working tree (including untracked files) with the merge base of
 HEAD and `origin/main`. Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node

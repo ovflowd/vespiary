@@ -4,7 +4,13 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
-- Approved reruns and fixes share one live merge queue entry. Queued reviews of superseded
+- Checks in writable review exports can read Git history at the reviewed commit after
+  setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
+- Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
+  violations of recorded decisions on the first pass, and leave missing tests for existing base
+  defects in the report. Update the primary first so it recognizes the new finding classes.
+- Approved reruns and fixes share one live merge queue entry, including fixes of reruns
+  queued before the upgrade. Queued reviews of superseded
   commits are cancelled. **Run again** can supply a fresh review after a loop stops.
   Approving a new MCP removal applies it immediately. Repeated pending requests share one
   confirmation. Update the primary first, then the satellites. Confirmations filed by older
@@ -15,6 +21,10 @@ All notable changes to Vespiary are listed here.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
 - Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
   on desktop and phone layouts.
+- The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
+  how to configure a base branch with no required checks. Update the primary first.
+- Review loop rounds scroll inside the job card and show up to four findings per round,
+  with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 
 ## 0.1.1 (2026-12-27)
 

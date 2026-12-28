@@ -2,6 +2,7 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { NoRequiredChecks } from '../required-ci.mjs';
 import { batchBinding, landingRange, leaderOf } from './batch.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { landingRight } from './landing-approval.mjs';
@@ -9,6 +10,7 @@ import { comparison, digest, policyFor, projectPage } from './policy.mjs';
 import {
   approver,
   ciReady,
+  holdGranted,
   waitedLong,
   waitsForChecks,
 } from './standing-grant.mjs';
@@ -376,3 +378,37 @@ export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
   }
   await landingDecision(ctx, lane, entry);
 };
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueuePosition} work - Checked entry
+ * @param {{policy: Awaited<ReturnType<typeof policyFor>>, checking:boolean}} inputs - Policy and whether local checks just finished
+ * @returns {Promise<string|undefined>} Who authorizes a single entry once CI allows it */
+export async function readyApprover(ctx, p, work, { policy, checking }) {
+  const { lane, entry } = work;
+  const held = await holdGranted(ctx, p, work, policy);
+  try {
+    await requestLanding(ctx, p, { ...work, held }, policy);
+  } catch (error) {
+    // Ask after a standing approval was refused. A personal approval will
+    // still have to pass mandatory CI before this candidate can land.
+    if (
+      !(error instanceof NoRequiredChecks) ||
+      !entry.unproven ||
+      entry.unproven !== entry.candidate
+    ) {
+      throw error;
+    }
+    await landingDecision(ctx, lane, entry);
+    return;
+  }
+  const who = approver(lane, entry, ctx.clock.now(), policy);
+  if (policy.waitForRequiredCI && (checking || who)) {
+    const ready = await ciReady(ctx, p, lane, entry);
+    if (!ready) {
+      entry.state = 'checking';
+      return;
+    }
+  }
+  return held ? undefined : who;
+}

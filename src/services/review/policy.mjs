@@ -24,7 +24,7 @@ const target = z
   );
 
 export const convergenceGuidance =
-  'Would you block this release? Block when an ordinary user can lose data, gain unauthorized access, hit a crash or wedge, break an upgrade, or a required check fails. Races requiring two tabs, simultaneous writers or precisely timed refreshes are follow-ups. Report every finding with evidence.';
+  'Would you block this release? Block when an ordinary user can lose data, gain unauthorized access, get wrong results, hit a crash or wedge, break an upgrade, or a required check fails. Block violations of a recorded decision. Missing coverage alone and defects already on the target base are follow-ups. Races requiring two tabs, simultaneous writers or precisely timed refreshes are follow-ups. Report every finding with evidence.';
 
 export const reviewPolicy = z.strictObject({
   convergence: z.enum(['strict', 'converge']).optional(),
