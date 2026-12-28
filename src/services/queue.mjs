@@ -70,6 +70,7 @@ export const createQueueService = (deps, services, options = {}) =>
     {
       ...deps,
       ...services,
+      startedAt: deps.clock.now(),
       leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
       backoffMs: options.backoffMs ?? defaultBackoffMs,
     },

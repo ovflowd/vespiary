@@ -184,6 +184,7 @@ export const fill = async runtime => {
     if (!flags.running) {
       return;
     }
+    const leaseSentAt = runtime.ctx.clock.now();
     const job = await runtime.queue.lease({
       nodeId: runtime.ctx.nodeId,
       capacity: limit,
@@ -210,7 +211,7 @@ export const fill = async runtime => {
       });
     }
     if (job) {
-      startLeased(runtime, job);
+      startLeased(runtime, { ...job, leaseSentAt });
     } else if (blocked) {
       setPoolReason(runtime, POOL_REASON.insufficient);
     }

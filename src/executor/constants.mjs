@@ -6,7 +6,8 @@ export const EXECUTOR_DEFAULTS = Object.freeze({
   heartbeatMs: 15_000,
   monitorMs: 1000,
   cancelGraceMs: 10_000,
-  leaseTtlMs: 60_000,
+  // A primary that sends no duration still grants one minute.
+  leaseTtlMs: MINUTE_MS,
   retryMs: 1000,
   accountCooldownMs: 15 * MINUTE_MS,
 });

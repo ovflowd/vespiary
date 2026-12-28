@@ -84,6 +84,7 @@ export interface Job {
 
 export type LeasedJob = Job & {
   leaseToken: string;
+  leaseTtlMs?: number;
   memoryEstimate?: number;
   memoryCeiling?: number;
 };
