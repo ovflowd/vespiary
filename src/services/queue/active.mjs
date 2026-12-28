@@ -52,7 +52,7 @@ const storeFailureKind = ({ store }, row, kind, retry) =>
  * @param {QueueDeps} deps - The store, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @returns {Promise<{ leaseExpiresAt: number }>} The new expiry
+ * @returns {Promise<{ leaseExpiresAt: number, leaseTtlMs: number }>} The new expiry
  */
 export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
   const leaseExpiresAt = clock.now() + leaseTtlMs;
@@ -65,7 +65,7 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
     throw conflict(`job ${id} lease lost`);
   }
 
-  return { leaseExpiresAt };
+  return { leaseExpiresAt, leaseTtlMs };
 };
 
 /**
@@ -341,6 +341,10 @@ export const fail = async (deps, id, token, failure) => {
  */
 export const reclaimExpired = deps =>
   deps.tx.run(async () => {
+    // Give satellites a full period to reconnect after a primary restart.
+    if (deps.clock.now() - deps.startedAt < deps.leaseTtlMs) {
+      return { requeued: [], parked: [] };
+    }
     const skipLocked =
       deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
     const rows = await deps.store.all(

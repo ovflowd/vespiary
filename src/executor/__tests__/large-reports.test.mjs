@@ -3,6 +3,10 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import Fastify from 'fastify';
+
+import { BODY_LIMIT } from '#api/constants.mjs';
+import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
 import { completeBody, failBody } from '#cluster/schemas.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
@@ -21,12 +25,13 @@ const cases = (count, failures) =>
   ).join('');
 
 /** @param {string} body - Cases
+ * @param {number} [code] - Exit code
  * @returns {reports.Tests} Full local results */
-function parse(body) {
+function parse(body, code = 1) {
   const tests = reports.readTests(
     `<testsuite>${body}</testsuite>`,
     'junit',
-    1,
+    code,
     { cwd: '.', mask: String }
   );
   assert.ok(tests);
@@ -198,4 +203,79 @@ it('rejects oversized XML and excessive case counts without a prefix', () => {
   const body = cases(1, 1);
   assert.throws(() => parse(body + ' '.repeat(16 * 1024 * 1024)));
   assert.throws(() => parse(cases(50001, 1)));
+});
+
+it('fits satellite completions after adding commit metadata and restoring results', async t => {
+  const app = Fastify({ bodyLimit: BODY_LIMIT });
+  t.after(() => app.close());
+  app.post('/api/v1/cluster/complete', request => request.body);
+  const client = createRemoteQueueClient({
+    primaryUrl: 'https://primary.example',
+    token: 'fake',
+    fetch: async (url, init) => {
+      const response = await app.inject({
+        method: 'POST',
+        url: new URL(String(url)).pathname,
+        headers: { 'content-type': 'application/json' },
+        payload: String(init?.body),
+      });
+      return new Response(response.body, { status: response.statusCode });
+    },
+  });
+  const checkRuns = [50000, 9000].flatMap((count, index) => {
+    const compact = pack(parse(cases(count, 0), 0));
+    return ['target', 'passed'].map(state => ({
+      ...run,
+      index,
+      state,
+      code: 0,
+      compact,
+    }));
+  });
+  const result = 'x'.repeat(60000);
+  const signed = signStatus(
+    jobStatusSchema.parse({
+      checkRuns,
+      resultText: result,
+      exitCode: 0,
+      signal: null,
+      reason: 'exit',
+      error: null,
+      isError: false,
+      sessionId: null,
+      usage: [],
+      startedAt: 1,
+      finishedAt: 2,
+    }),
+    'fake-key'
+  );
+  for (const [bodySize, resultText, dropped] of /** @type {const} */ ([
+    [100, result, 0],
+    [25000, result, 1],
+    [25000, '界'.repeat(60000), 2],
+  ])) {
+    const message = `fix: example\n\n${'a'.repeat(bodySize)}`;
+    const metadata = {
+      subjectBody: message,
+      issueText: message,
+      checkRuns: signed.checkRuns,
+    };
+    const resultSummary = resultText.slice(0, 500);
+    const echoed = await client.complete('job', 'token', {
+      resultText,
+      resultSummary,
+      metadata,
+    });
+    const sent = completeBody.parse(echoed);
+    assert.ok(sent.metadata);
+    assert.equal(sent.resultText, resultText);
+    assert.equal(sent.resultSummary, resultSummary);
+    assert.equal(sent.metadata.subjectBody, message);
+    assert.equal(sent.metadata.issueText, message);
+    const runs = reports.checkRunsSchema.parse(sent.metadata.checkRuns);
+    assert.equal(runs.length, checkRuns.length);
+    assert.equal(runs.filter(r => r.oversize).length, dropped);
+    assert.equal(runs.filter(r => r.compact).length, runs.length - dropped);
+    assert.ok(signed.checkRuns?.every(r => r.compact));
+  }
 });

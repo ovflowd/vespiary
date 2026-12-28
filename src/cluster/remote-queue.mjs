@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { BODY_LIMIT } from '#api/constants.mjs';
 import { unavailable } from '#core/errors.mjs';
 
 import {
@@ -52,6 +53,43 @@ const leaseBody = (jobId, leaseToken, extra = {}) => ({
 });
 
 /**
+ * A recheck can restore the result and the daemon adds branch metadata after
+ * signing. Budget the final JSON for both transports, leaving local runs intact.
+ *
+ * @param {string} id - The job
+ * @param {string} token - The lease token
+ * @param {JobResult | Failure} outcome - Fields supported by the primary
+ * @returns {Record<string, unknown>} The fenced settlement
+ */
+function settlementBody(id, token, outcome) {
+  const body = leaseBody(id, token, outcome);
+  const runs =
+    'error' in outcome ? outcome.checkRuns : outcome.metadata?.checkRuns;
+  if (!Array.isArray(runs) || !runs.some(run => run?.compact)) {
+    return body;
+  }
+  let excess = Buffer.byteLength(JSON.stringify(body)) - BODY_LIMIT;
+  if (excess <= 0) {
+    return body;
+  }
+
+  // Replacing an array element changes only that element's byte count.
+  const checkRuns = runs.slice();
+  for (let i = runs.length - 1; i >= 0 && excess > 0; i--) {
+    const run = runs[i];
+    if (run?.compact) {
+      checkRuns[i] = { ...run, compact: undefined, oversize: true };
+      excess -=
+        Buffer.byteLength(JSON.stringify(run)) -
+        Buffer.byteLength(JSON.stringify(checkRuns[i]));
+    }
+  }
+  return 'error' in outcome
+    ? { ...body, checkRuns }
+    : { ...body, metadata: { ...outcome.metadata, checkRuns } };
+}
+
+/**
  * A recorder that sends one row to a cluster collection on the primary.
  *
  * @param {PrimaryClient} primary - The primary's client
@@ -93,7 +131,7 @@ const leaseCalls = (primary, serves) => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @returns {Promise<{ leaseExpiresAt: number }>} The new lease expiry
+   * @returns {Promise<{ leaseExpiresAt: number, leaseTtlMs?: number }>} The new lease expiry
    */
   heartbeat: (id, leaseToken) =>
     primary.request('POST', '/cluster/heartbeat', leaseBody(id, leaseToken), {
@@ -160,7 +198,7 @@ const leaseCalls = (primary, serves) => ({
     primary.request(
       'POST',
       '/cluster/complete',
-      leaseBody(id, leaseToken, {
+      settlementBody(id, leaseToken, {
         ...result,
         memory: serves(MEMORY_POOL_FEATURE) ? result.memory : undefined,
         ...(serves(USAGE_SETTLEMENT_FEATURE) && { attempt }),
@@ -180,7 +218,7 @@ const leaseCalls = (primary, serves) => ({
     primary.request(
       'POST',
       '/cluster/fail',
-      leaseBody(id, leaseToken, {
+      settlementBody(id, leaseToken, {
         ...failure,
         checkRuns: serves(CHECK_RUNS_FEATURE) ? failure.checkRuns : undefined,
         gateFailureSummary: serves(GATE_FAILURE_SUMMARY_FEATURE)

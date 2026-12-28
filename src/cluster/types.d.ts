@@ -200,7 +200,7 @@ export interface RemoteQueueClient {
   heartbeat(
     id: string,
     leaseToken: string
-  ): Promise<{ leaseExpiresAt: number }>;
+  ): Promise<{ leaseExpiresAt: number; leaseTtlMs?: number }>;
   /** What the job waits for on the primary; null when it cannot say. */
   waits(
     id: string,

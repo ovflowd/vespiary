@@ -6,7 +6,8 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
-- Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.
+- Jobs survive short outages with five-minute leases. Update the primary first, then the nodes.
+- Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Satellites drop whole test reports if needed to fit the job result and commit details in the completion request. Update the primary first, then workers.
 - Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
 - Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.
 
