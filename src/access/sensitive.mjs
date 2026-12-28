@@ -58,6 +58,11 @@ export const SENSITIVE = Object.freeze({
   access: { page: '/#/people', where: 'People', token: false },
   /** Ways in, and what speaks in one's name. */
   waysIn: { page: '/#/people', where: 'People', token: false },
+  devices: {
+    page: '/#/profile/notifications',
+    where: 'Notifications',
+    token: false,
+  },
   /** API tokens and MCP clients. */
   tokens: { page: '/#/security', where: 'Security', token: false },
   /**

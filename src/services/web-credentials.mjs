@@ -218,6 +218,9 @@ export const updateCredential = (deps, id, patch, options = {}) => {
     let git = { accounts: 0, logins: [] };
 
     if (after?.personId && after.personId !== current.personId) {
+      await deps.store.run('DELETE FROM push_devices WHERE credential_id = ?', [
+        id,
+      ]);
       await withdrawOwnLinks(deps, current.personId);
       await endConfirmations(deps, current);
       // Its sessions act as the new person now, whichever passkey confirmed.

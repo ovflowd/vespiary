@@ -27,6 +27,7 @@ import { inboxOf } from './notifications.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
+import { createPushDevices } from './push-devices.mjs';
 import { createQueueService } from './queue.mjs';
 import { createRequestsService } from './requests.mjs';
 import { createReviewService } from './review/autopilot.mjs';
@@ -119,6 +120,7 @@ export const createServices = options => {
     logs: createLogsService(deps),
     webSessions: createWebSessionsService(deps, { people }),
     kv,
+    pushDevices: createPushDevices(deps, kv),
     withNotificationLock: createNotificationLock(deps),
     leases: createLeasesService(deps),
     health: storeHealth(store),
