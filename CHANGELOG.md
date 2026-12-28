@@ -12,6 +12,8 @@ All notable changes to Vespiary are listed here.
 - A request posted by an admin over the CLI, API or MCP waits on the orchestrator, which can
   also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
   Nodes can update in either order.
+- Review checks can open exports from repositories with many refs. Exported symbolic refs
+  retain their targets, including the remote's default branch. Nodes can update in either order.
 
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
