@@ -3,7 +3,7 @@ import { STALE_BASE } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { named } from './landing-rule.mjs';
 import { comparisonTree } from './merge-lists.mjs';
-import { identity, loadMerge, objectId } from './merge-work.mjs';
+import { identity, loadMerge, loadRange, objectId } from './merge-work.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { reviewPaths } from './worktree.mjs';
 
@@ -118,6 +118,7 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
   } else {
     notes.push(`Review the pinned commit against merge base ${start}.`);
   }
+  await loadRange(context, workspace, start, auth);
   if (!notes.length) {
     return workspace;
   }

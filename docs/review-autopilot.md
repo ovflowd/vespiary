@@ -114,8 +114,9 @@ applies to independent rulings.
 
 Fixes start at the reviewed SHA in a private detached checkout. The daemon publishes
 the result to the original work branch using the usual protected-branch and fast-forward
-checks. In converge mode the daemon also pushes finished work that is still only on its
-node. It stops after two refused attempts, but keeps trying every five minutes while the
+checks. In both strict and converge modes, when the project pushes branches automatically,
+the daemon retries a failed push before scheduling the review. It stops after two refused
+attempts, but keeps trying every five minutes while the
 Git login is expired or the host is down. Retained worktrees stay intact. For unpushed
 work, use the fix job's recorded commit on its execution node. No job gets additional
 credentials. Automatic reviews prefer eligible subscription logins to metered API keys and

@@ -518,6 +518,35 @@ export const LocalBranch = {
   },
 };
 
+const savedHead = 'b'.repeat(40);
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const WaitingForParent = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      ...JOB,
+      metadata: { pushed: false, commit: savedHead, commits: 1 },
+    });
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{ ...JOB, id: 'j_child', kind: 'review', mode: 'ro', branch: null, state: 'queued', parentId: JOB.id, metadata: { reviewCommit: savedHead } }}
+      project=${PROJECT}
+    />`,
+  play: async ({ canvas }) => {
+    const push = await canvas.findByRole('button', {
+      name: 'Push parent branch',
+    });
+    await userEvent.click(push);
+    await expect(api.post).toHaveBeenCalledWith(`/jobs/${JOB.id}/push`, {});
+  },
+};
+
 /**
  * The target moved while the job ran, and the branch conflicts with it.
  *

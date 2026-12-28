@@ -16,7 +16,7 @@ import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
 import { isIntegration } from './integration-job.mjs';
-import { loadMerge } from './merge-work.mjs';
+import { loadMerge, loadRange } from './merge-work.mjs';
 import { plainWorkspace } from './repair-workspace.mjs';
 import {
   assertLockedDown,
@@ -100,7 +100,7 @@ const gitWorkspace = async (context, job, project, auth) => {
     );
   }
 
-  return {
+  const workspace = {
     cwd: worktree,
     root: worktree,
     isGit: true,
@@ -110,6 +110,10 @@ const gitWorkspace = async (context, job, project, auth) => {
     commonDir,
     ...added,
   };
+  if (job.metadata?.fixCommit && !isIntegration(job)) {
+    await loadRange(context, workspace, added.baseCommit, auth);
+  }
+  return workspace;
 };
 
 /**

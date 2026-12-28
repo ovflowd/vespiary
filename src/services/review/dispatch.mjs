@@ -224,7 +224,7 @@ async function enqueueChild(ctx, kind) {
       nodeAffinity: node,
       priority: fix
         ? Math.min(MAX_PRIORITY, Math.max(1, work.priority + 1))
-        : work.priority,
+        : undefined,
       ...target,
       ...(fix
         ? {

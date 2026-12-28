@@ -20,10 +20,10 @@ const loginRetryMs = 300000;
  * @param {Context} ctx - Current work
  * @returns {boolean} Whether an unpushed result must be published first.
  */
-export function needsPublication({ work, project, policy }) {
+export function needsPublication({ work, project }) {
   return (
-    policy.convergence === 'converge' &&
     project.pushBranches &&
+    work.metadata.pushSkipped !== 'project-disabled' &&
     work.state === 'succeeded' &&
     work.metadata.pushed === false &&
     Boolean(work.pushError || work.metadata.commits)

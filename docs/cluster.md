@@ -294,7 +294,9 @@ What stays where:
   the agent is signed in takes the next one. A node you chose for a job stays, for its reviews and
   fixes too. One you chose for a review or fix is for that job only. A job that moves to another
   node keeps a model you chose for it, but not the model preferred on the old node.
-- **Recovering a Git branch**. An admin can use **Push again** or `vespiary jobs push <id>` through
+- **Recovering a Git branch**. In the **Details** of a review or fix, an admin can choose
+  **Push parent branch** when the parent still holds the exact unpublished commit. This
+  pushes once, even for a project that keeps branches local. On the parent job an admin can use **Push again** or `vespiary jobs push <id>` through
   the primary even if it runs no agents. Keep the satellite connected. The primary reads the saved
   commit through the tunnel in chunks, up to 2 GiB packed, and gives up on a transfer after 30
   minutes. The satellite leaves out what its remote branches hold, and in a blobless clone what it

@@ -1406,6 +1406,8 @@ for (const { moved = false, ownLogin = false } of [
     assert.deepEqual(reviewFiles, ['README.md', 'new']);
     const diff = await agent(cwd, ['diff', base, work]);
     assert.match(diff, /^\+ours$/m);
+    const draft = await agent(cwd, ['show', 'HEAD^:README.md']);
+    assert.match(draft, /^draft$/m);
   });
 }
 
@@ -1446,6 +1448,8 @@ it('compares a private branch reviewed by its name with main', async t => {
     mode: 'ro',
     baseRef: 'work',
   });
+  const draft = await agent(cwd, ['show', 'HEAD^:README.md']);
+  assert.match(draft, /^draft$/m);
   const changes = await agent(cwd, ['diff', 'origin/main...HEAD']);
   assert.match(changes, /^\+ours$/m);
   const tips = await agent(cwd, ['diff', 'origin/main', 'HEAD']);
@@ -1511,7 +1515,7 @@ it('retries a private job that has its branch but no checkout', async t => {
 
 for (const automatic of [false, true]) {
   it(`counts what a fix of private work changes since its base (automatic ${automatic})`, async t => {
-    const { prepare, finalize, work } = await privateProject(t);
+    const { prepare, finalize, work, agent } = await privateProject(t);
     const fix = {
       ...(automatic && {
         autopilot: {},
@@ -1521,6 +1525,8 @@ for (const automatic of [false, true]) {
       metadata: { fixBranch: 'work', fixCommit: work },
     };
     const workspace = await prepare(fix);
+    const draft = await agent(workspace.cwd, ['show', 'HEAD^:README.md']);
+    assert.match(draft, /^draft$/m);
     const { diffStat } = await finalize(workspace, fix);
     assert.equal(diffStat, '2 files changed, 2 insertions(+), 1 deletion(-)');
   });
