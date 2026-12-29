@@ -8,6 +8,7 @@ import { commitRoot } from '#git/queue/policy.mjs';
 import { repositoryOf } from '#git/remote.mjs';
 import { decision } from '#services/check-shadow.mjs';
 import { withCi } from '#services/ci.mjs';
+import { splitLegacyCheckSelection } from '#services/merge-policy.mjs';
 import { createSchema } from '#services/projects.mjs';
 import {
   ownerNewProjectFields,
@@ -39,6 +40,23 @@ import { confirmLoosening, ownerLoosening } from './landing-confirm.mjs';
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({ includeLegacyCi: queryFlag });
+export const writeQuery = z.object({ restoreLegacyCheckSelection: queryFlag });
+
+/** @param {FastifyRequest} request - Project write
+ * @returns {boolean} Whether this is an authorized seed restore */
+function restoreLegacy(request) {
+  const { restoreLegacyCheckSelection } = validate(
+    writeQuery,
+    request.query,
+    'query'
+  );
+  if (restoreLegacyCheckSelection && authOf(request).role !== 'admin') {
+    throw forbidden(
+      'Only a server admin may restore legacy check selection data'
+    );
+  }
+  return restoreLegacyCheckSelection;
+}
 
 /**
  * Every project, for readers; the caller's, when it is limited to some.
@@ -139,7 +157,8 @@ const assertMayAdd = async (ctx, auth, project) => {
  * @returns {Promise<SensitiveAction | null>} The action
  */
 const addsFolder = async (ctx, request) => {
-  const project = validate(createSchema, request.body, 'project');
+  const seed = splitLegacyCheckSelection(request.body, restoreLegacy(request));
+  const project = validate(createSchema, seed.input, 'project');
 
   // Before any passkey is asked for.
   await assertMayAdd(ctx, authOf(request), project);
@@ -158,19 +177,21 @@ const addsFolder = async (ctx, request) => {
 const createProject = async (ctx, request, reply) => {
   const body = /** @type {any} */ (request.body ?? {});
   const auth = authOf(request);
+  const restore = restoreLegacy(request);
 
   if (auth.role !== 'admin') {
     await assertMayAdd(ctx, auth, validate(createSchema, body, 'project'));
   }
 
   const project = await registerProject(ctx, body, {
+    restoreLegacyCheckSelection: restore,
     confirmLoosening: ownerLoosening(ctx, auth),
   });
 
   await audit(ctx.services, request, {
     action: 'project.create',
     target: project.id,
-    data: request.body,
+    data: splitLegacyCheckSelection(body, restore).input,
   });
 
   reply.status(201);
@@ -225,6 +246,7 @@ const updateProject = async (ctx, request) => {
   const current = await visibleProject(ctx.services, auth, id);
 
   assertMayIn(auth, 'manage', current);
+  const restore = restoreLegacy(request);
 
   // What the folder check below says of this server is for who may set it.
   if (auth.role !== 'admin' && body.source !== undefined) {
@@ -242,6 +264,7 @@ const updateProject = async (ctx, request) => {
 
   const { rules } = /** @type {any} */ (current.providerOverrides);
   const project = await ctx.services.projects.update(current.id, body, {
+    restoreLegacyCheckSelection: restore,
     revision: expectedVersion(request),
     check: confirmedChange(ctx, auth),
     confirmLoosening: ownerLoosening(ctx, auth),
@@ -251,7 +274,9 @@ const updateProject = async (ctx, request) => {
     action: 'project.update',
     target: project.id,
     data: {
-      .../** @type {Record<string, unknown>} */ (request.body),
+      .../** @type {Record<string, unknown>} */ (
+        splitLegacyCheckSelection(body, restore).input
+      ),
       ...(rules && { rulesBefore: rules }),
     },
   });
@@ -297,16 +322,17 @@ const deleteProject = async (ctx, request, reply) => {
  * @param {Auth} auth - Request identity
  * @param {Project} project - Visible project
  * @returns {boolean} A person with the built-in project role */
-function checkAdmin(auth, project) {
+function canDecideCheck(auth, project) {
   return (
-    auth.role === 'admin' ||
-    grantsOf(principalOf(auth)).some(
-      g =>
-        (g.group === 'owner' || g.group === 'admin') &&
-        (!g.projects ||
-          g.projects.includes(project.id) ||
-          g.projects.includes(project.name))
-    )
+    auth.via === 'web' &&
+    (auth.role === 'admin' ||
+      grantsOf(principalOf(auth)).some(
+        g =>
+          (g.group === 'owner' || g.group === 'admin') &&
+          (!g.projects ||
+            g.projects.includes(project.id) ||
+            g.projects.includes(project.name))
+      ))
   );
 }
 
@@ -318,20 +344,23 @@ async function listRules(ctx, request) {
   const auth = authOf(request);
   const project = await visibleProject(ctx.services, auth, id);
   const rules = await ctx.services.projects.checkRules(project.id);
-  return { rules, canDecide: checkAdmin(auth, project) };
+  return { rules, canDecide: canDecideCheck(auth, project) };
 }
 
 /** @param {RouteContext} ctx - Daemon
  * @param {FastifyRequest} request - Confirmed decision
  * @returns {Promise<unknown>} Updated rules */
 async function decideRule(ctx, request) {
+  const auth = authOf(request);
+  if (auth.via !== 'web') {
+    throw forbidden('A project admin must confirm with a passkey');
+  }
   const { id } = validate(idParams, request.params, 'params');
   const change = validate(decision, request.body, 'decision');
-  const auth = authOf(request);
   const project = await visibleProject(ctx.services, auth, id);
   await ctx.services.projects.decideCheck(project.id, change, async current => {
     assertMayIn(auth, 'manage', current);
-    if (auth.via !== 'web' || !checkAdmin(auth, current)) {
+    if (!canDecideCheck(auth, current)) {
       throw forbidden('A project admin must confirm with a passkey');
     }
     await assertConfirmed(ctx, auth, {

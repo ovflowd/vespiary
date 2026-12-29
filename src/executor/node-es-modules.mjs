@@ -1,5 +1,5 @@
 import { globSync, readFileSync } from 'node:fs';
-import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parse } from 'es-module-lexer/minimal';
@@ -133,6 +133,96 @@ function read(file, tree) {
 }
 
 /**
+ * Resolve the static package imports used by the adapter. Other mapping
+ * forms require Node's resolver and make the immutable graph uncertain.
+ * @param {string} specifier - Package import
+ * @param {string} file - Importing module
+ * @param {Sources} tree - Pinned sources and manifests
+ * @param {Map<string,unknown>} manifests - Parsed manifests by package directory
+ * @returns {string|undefined} Verified repository path
+ */
+function pinnedImport(specifier, file, tree, manifests) {
+  let dir = posix.dirname(file);
+  while (dir !== '.' && !tree.has(posix.join(dir, 'package.json'))) {
+    dir = posix.dirname(dir);
+  }
+  if (!manifests.has(dir)) {
+    const source = tree.get(posix.join(dir, 'package.json'));
+    if (!source) {
+      return;
+    }
+    manifests.set(dir, JSON.parse(source).imports);
+  }
+  const imports = manifests.get(dir);
+  if (!imports || typeof imports !== 'object' || Array.isArray(imports)) {
+    return;
+  }
+  const target = importTarget(
+    specifier,
+    /** @type {Record<string,unknown>} */ (imports)
+  );
+  if (
+    typeof target !== 'string' ||
+    !target.startsWith('./') ||
+    /[%\\?#*]/.test(target) ||
+    target
+      .slice(2)
+      .split('/')
+      .some(p => !p || p === '.' || p === '..' || p === 'node_modules')
+  ) {
+    return;
+  }
+  const path = posix.join(dir, target);
+  return tree.has(path) ? path : undefined;
+}
+
+/** @param {string} specifier - Package import
+ * @param {Record<string,unknown>} entries - Manifest imports
+ * @returns {unknown} Static mapping, if it can be resolved */
+function importTarget(specifier, entries) {
+  if (Object.hasOwn(entries, specifier)) {
+    return entries[specifier];
+  }
+  const keys = Object.keys(entries).filter(k => k.includes('*'));
+  if (keys.some(k => !/^[^*]+\*$/.test(k))) {
+    return;
+  }
+  const match = keys
+    .filter(
+      k => specifier.startsWith(k.slice(0, -1)) && specifier.length >= k.length
+    )
+    .toSorted((a, b) => b.length - a.length)[0];
+  const pattern = match && entries[match];
+  if (match && typeof pattern === 'string') {
+    return pattern.replaceAll('*', () => specifier.slice(match.length - 1));
+  }
+}
+
+/** @param {string} file - Importing module
+ * @param {string} specifier - Relative path or package import
+ * @param {Sources|undefined} tree - Pinned repository, when supplied
+ * @param {Map<string,unknown>} manifests - Parsed manifests
+ * @returns {string|undefined} Repository-relative module path */
+function dependency(file, specifier, tree, manifests) {
+  const alias = specifier.startsWith('#');
+  const relativePath = specifier.split(/[?#]/)[0];
+  if (tree) {
+    return alias
+      ? pinnedImport(specifier, file, tree, manifests)
+      : posix.join(posix.dirname(file), relativePath);
+  }
+  const root = process.cwd();
+  return relative(
+    root,
+    alias
+      ? fileURLToPath(import.meta.resolve(specifier))
+      : resolve(root, dirname(file), relativePath)
+  )
+    .split(sep)
+    .join('/');
+}
+
+/**
  * @param {Set<string>} modules - Pending and visited modules
  * @param {Map<string,string[]>} parents - Reverse import graph
  * @param {Set<string>} changed - Seeds for the traversal
@@ -140,6 +230,8 @@ function read(file, tree) {
  * @returns {boolean} Whether dependency traversal can safely continue.
  */
 function connect(modules, parents, changed, { paths, tree }) {
+  /** @type {Map<string,unknown>} */
+  const manifests = new Map();
   for (const file of modules) {
     const source = read(file, tree);
     const [imports] = parse(source, file);
@@ -170,18 +262,8 @@ function connect(modules, parents, changed, { paths, tree }) {
       if (!n.startsWith('.') && !n.startsWith('#')) {
         continue;
       }
-      const root = tree
-        ? fileURLToPath(new URL('../../', import.meta.url))
-        : process.cwd();
-      const path = relative(
-        root,
-        n.startsWith('#')
-          ? fileURLToPath(import.meta.resolve(n))
-          : resolve(root, dirname(file), n.split(/[?#]/)[0])
-      )
-        .split(sep)
-        .join('/');
-      if (path.startsWith('../')) {
+      const path = dependency(file, n, tree, manifests);
+      if (!path || path === '..' || path.startsWith('../')) {
         return false;
       }
       if (!path.endsWith('.mjs')) {

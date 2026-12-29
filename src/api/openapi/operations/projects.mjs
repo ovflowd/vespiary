@@ -1,4 +1,4 @@
-import { listQuery } from '#api/routes/projects.mjs';
+import { listQuery, writeQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
 import { decision } from '#services/check-shadow.mjs';
 import {
@@ -32,7 +32,8 @@ export const PROJECTS = [
     description:
       'Requires a fresh passkey session. A rule without probe evidence cannot be trusted.',
     roles: ADMIN,
-    person: 'project Admin or Owner with a fresh passkey session',
+    sessionOnly: true,
+    person: 'is an Admin or Owner for the project',
     params: idParams,
     body: decision,
   },
@@ -70,6 +71,7 @@ export const PROJECTS = [
       "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
     roles: ADMIN,
     person: 'may `manage` in every project, for a hosted Git URL',
+    query: writeQuery,
     body: projectCreate,
     status: 201,
   },
@@ -104,6 +106,7 @@ export const PROJECTS = [
           'The current project revision. A stale revision returns 409 and the current project.',
       },
     ],
+    query: writeQuery,
     body: projectUpdate,
   },
   {

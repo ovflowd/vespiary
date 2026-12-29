@@ -1,14 +1,7 @@
-import { hash } from 'node:crypto';
-
 import { z } from 'zod';
 
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
-import {
-  checkRunsSchema,
-  evidenceOf,
-  failuresOf,
-} from '#executor/check-report.mjs';
 import {
   bindReaders,
   checkSelection,
@@ -16,16 +9,15 @@ import {
   selection,
   shadowSchema,
 } from '#executor/check-selection.mjs';
-import { fromJson } from '#store/columns.mjs';
 
+import { attemptsFor, measure } from './check-shadow-evidence.mjs';
 import { getValue, setValue } from './kv.mjs';
 
 /** @import {Checks,Shadow} from '#executor/check-selection.mjs' */
-/** @import {CheckRun} from '#executor/check-report.mjs' */
 /** @import {Project,QueueDeps,ServiceDeps,SettingsService} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @typedef {{rule:string,job:string,check:string}} Miss */
-/** @typedef {{status:'trusted'|'draft'|'retired',jobs:number,failures:number,probes:number,misses:Miss[],lastJob?:string}} State */
+/** @typedef {{status:'trusted'|'draft'|'retired',jobs:number,failures:number,probes:number,misses:Miss[],lastJob?:string,omittedTests?:number,subset?:number}} State */
 /** @typedef {ServiceDeps & {settings:SettingsService}} Deps */
 const namespace = 'check.rules';
 const catalog = 'check.catalog';
@@ -103,8 +95,13 @@ async function rulesFor(deps, project) {
 /** @param {Shadow['rules'][number]} row - One rule
  * @param {State} state - Evidence for this digest
  * @param {Checks} checks - Project commands
- * @returns {Record<string,unknown> & {digest:string,kind:string,status:string,missing:ReturnType<typeof proof>,misses:Miss[],proven:boolean}} Public proof */
-function view({ rule, count, digest, files, omittedTests = 0 }, state, checks) {
+ * @returns {Record<string,unknown> & {digest:string,kind:string,status:string,missing:ReturnType<typeof proof>,required:ReturnType<typeof proof>,omittedTests:number,misses:Miss[],proven:boolean}} Public proof */
+function view(
+  { rule, count, digest, files, omittedTests: measured = 0 },
+  state,
+  checks
+) {
+  const omittedTests = Math.max(state.omittedTests ?? 0, measured);
   const omitted = checks.filter(c => !rule.selects.includes(c.name)).length;
   const guarded = Boolean(rule.guards?.length);
   const required = proof(
@@ -131,7 +128,7 @@ function view({ rule, count, digest, files, omittedTests = 0 }, state, checks) {
     guarded,
     omitted,
     omittedTests,
-    subset: files?.length,
+    subset: state.subset ?? files?.length,
     share: checks.length ? omitted / checks.length : 0,
   };
 }
@@ -159,95 +156,6 @@ async function decide(deps, project, change) {
   await setValue(deps, { namespace, key: project.id, value: states });
 }
 
-/** Count only the same case failing twice with a comparable target.
- * @param {CheckRun[]} attempts - Same command
- * @param {string|undefined} base - Pinned base
- * @returns {string[]} Newly failing files */
-function fresh(attempts, base) {
-  const failed = [];
-  for (const [i, run] of attempts.entries()) {
-    const retry = attempts[i + 1];
-    if (
-      !base ||
-      run.base !== base ||
-      run.state !== 'retry' ||
-      retry?.state !== 'blocked' ||
-      retry.base !== base ||
-      run.index !== retry.index
-    ) {
-      continue;
-    }
-    const old = evidenceOf(
-      attempts.find(
-        r => r.state === 'target' && r.index === run.index && r.base === base
-      )
-    );
-    const first = evidenceOf(run);
-    const again = evidenceOf(retry);
-    if (!old || !first || !again) {
-      continue;
-    }
-    const prior = new Set(failuresOf(old).map(t => t.id));
-    const repeated = new Set(failuresOf(again).map(t => t.id));
-    for (const test of failuresOf(first)) {
-      if (!prior.has(test.id) && repeated.has(test.id)) {
-        failed.push(test.file);
-      }
-    }
-  }
-  return failed;
-}
-
-/** @param {Checks} checks - Full declared list
- * @param {CheckRun[]} runs - Recorded attempts
- * @param {Shadow} shadow - Candidate selection
- * @param {ReturnType<typeof selection>} proposal - Draft simulation
- * @returns {{missed:string[],savedMs:number,complete:boolean,failed:boolean}} Observed omissions */
-function measure(checks, runs, shadow, proposal) {
-  let savedMs = 0,
-    complete = true,
-    failed = false;
-  const missed = [];
-  for (const check of checks) {
-    const id = hash('sha256', JSON.stringify(check.command));
-    const attempts = runs.filter(r => r.commandId === id);
-    const candidate = attempts.filter(r => r.state !== 'target');
-    if (
-      !candidate.length ||
-      candidate.some(r => r.reason !== 'exit' || r.oversize)
-    ) {
-      complete = false;
-    }
-    const failures = fresh(attempts, shadow.base);
-    failed ||= failures.length > 0;
-    if (
-      candidate.some(
-        r =>
-          r.code !== 0 &&
-          !['inherited', 'flaky', 'retry'].includes(r.state ?? '')
-      ) &&
-      !failures.length
-    ) {
-      complete = false;
-    }
-    const selected = proposal.selected.find(c => c.name === check.name);
-    if (proposal.mode === 'full') {
-      continue;
-    }
-    if (!selected) {
-      savedMs += attempts.reduce((sum, r) => sum + r.durationMs, 0);
-    }
-    if (
-      failures.some(
-        f => !selected || (selected.files && !selected.files.includes(`./${f}`))
-      )
-    ) {
-      missed.push(check.name);
-    }
-  }
-  return { missed, savedMs, complete, failed };
-}
-
 /** Under the same lease and project locks as the full results, record a
  * draft simulation separately from the trusted selection. Never alter argv.
  * @param {QueueDeps} deps - Primary
@@ -256,15 +164,15 @@ function measure(checks, runs, shadow, proposal) {
  * @param {unknown} evidence - Actual checks
  * @returns {Promise<object|undefined>} Job diagnostic */
 export async function recordShadow(deps, row, input, evidence) {
-  if (!input) {
-    return;
-  }
   const shadow = shadowSchema.safeParse(input).data;
   if (!shadow) {
     return;
   }
   const key = row.project_id;
   const project = await deps.projects.get(key, { idOnly: true, lock: true });
+  if (shadow.catalogKnown && !shadow.rules.length) {
+    await saveCatalog(deps, key, []);
+  }
   const checks = await declarations(deps, project);
   const runs = attemptsFor(row, shadow, evidence);
   if (
@@ -280,7 +188,7 @@ export async function recordShadow(deps, row, input, evidence) {
   const { missed, savedMs, complete, failed } = measure(
     checks,
     runs,
-    shadow,
+    shadow.base,
     proposal
   );
   /** @type {Miss[]} */
@@ -291,11 +199,13 @@ export async function recordShadow(deps, row, input, evidence) {
       missed,
       complete,
       failed,
+      checks,
+      proposal,
     });
+    await setValue(deps, { namespace, key, value: states });
   }
   if (shadow.rules.length) {
-    await setValue(deps, { namespace: catalog, key, value: shadow.rules });
-    await setValue(deps, { namespace, key, value: states });
+    await saveCatalog(deps, key, shadow.rules);
   }
   return {
     ...actual,
@@ -313,16 +223,28 @@ export async function recordShadow(deps, row, input, evidence) {
     })),
   };
 }
+/** @param {Deps} deps - Primary
+ * @param {string} key - Project id
+ * @param {Shadow['rules']} rules - Observed target catalog
+ * @returns {Promise<unknown>} Stored catalog */
+function saveCatalog(deps, key, rules) {
+  return setValue(deps, {
+    namespace: catalog,
+    key,
+    value: rules.map(({ files: _files, omittedTests: _omitted, ...r }) => r),
+  });
+}
+
 /** @param {QueueDeps} deps - Primary
  * @param {Row} row - Locked job
  * @param {Record<string,State>} states - Digest evidence
- * @param {{shadow:Shadow,missed:string[],complete:boolean,failed:boolean}} input - Measurements
+ * @param {{shadow:Shadow,missed:string[],complete:boolean,failed:boolean,checks:Checks,proposal:ReturnType<typeof selection>}} input - Measurements
  * @returns {Promise<Miss[]>} New misses */
 async function observe(
   deps,
   row,
   states,
-  { shadow, missed, complete, failed }
+  { shadow, missed, complete, failed, checks, proposal }
 ) {
   const key = row.project_id;
   const misses = [];
@@ -331,11 +253,7 @@ async function observe(
       continue;
     }
     const state = states[r.digest];
-    if (complete && state.lastJob !== row.id) {
-      state.jobs++;
-      state.failures += Number(failed);
-      state.lastJob = row.id;
-    }
+    credit(state, r, row.id, { shadow, checks, proposal, complete, failed });
     for (const check of missed) {
       const miss = { rule: r.rule.kind, job: row.id, check };
       misses.push(miss);
@@ -361,6 +279,34 @@ async function observe(
     }
   }
   return misses;
+}
+
+/**
+ * Give credit only when the union exercises the rule's full proposed omission.
+ * @param {State} state - History for this rule
+ * @param {Shadow['rules'][number]} r - Current rule and measurements
+ * @param {string} job - Finished job
+ * @param {{shadow:Shadow,checks:Checks,proposal:ReturnType<typeof selection>,complete:boolean,failed:boolean}} input - Job evidence
+ */
+function credit(state, r, job, { shadow, checks, proposal, complete, failed }) {
+  const own = selection(
+    { ...shadow, paths: r.paths, rules: [r] },
+    new Set([r.digest]),
+    checks
+  );
+  const evaluated =
+    own.mode === 'selected' &&
+    (own.leftOut.length > 0 || (r.omittedTests ?? 0) > 0) &&
+    JSON.stringify(own.selected) === JSON.stringify(proposal.selected);
+  if (evaluated && r.omittedTests !== undefined) {
+    state.omittedTests = Math.max(state.omittedTests ?? 0, r.omittedTests);
+    state.subset = r.files?.length;
+  }
+  if (evaluated && complete && state.lastJob !== job) {
+    state.jobs++;
+    state.failures += Number(failed);
+    state.lastJob = job;
+  }
 }
 
 /** @typedef {Deps & {getProject:(id:string,options:{idOnly:true,lock?:boolean})=>Promise<Project>}} RuleDeps */
@@ -404,21 +350,3 @@ function selections(shadow, states, checks) {
   return { actual, proposal };
 }
 export const operations = { checkRules, decideCheck };
-
-/** Separate target jobs are paired only by the queue's original comparison.
- * @param {Row} row - Held lease
- * @param {Shadow} shadow - Recorded base
- * @param {unknown} evidence - Check attempts
- * @returns {CheckRun[]} Comparison and candidate measurements */
-function attemptsFor(row, shadow, evidence) {
-  const runs = checkRunsSchema.safeParse(evidence).data ?? [];
-  if (row.created_by !== 'merge-queue') {
-    return runs;
-  }
-  const { comparison } = fromJson(row.metadata, {});
-  if (!comparison || comparison.checkBase !== shadow.base) {
-    return runs;
-  }
-  const prior = checkRunsSchema.safeParse(comparison.targetRuns).data ?? [];
-  return [...prior.map(r => ({ ...r, base: shadow.base })), ...runs];
-}

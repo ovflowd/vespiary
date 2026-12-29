@@ -158,18 +158,37 @@ function view(report, legacy) {
 }
 /** @typedef {NonNullable<ReturnType<typeof view>>} View */
 
-/** @param {View} first - First candidate
- * @param {View} retry - Second candidate
- * @param {Tests} known - Failures allowed to remain
- * @returns {boolean} Whether the same suite ran and every new failure passed */
-function recovered(first, retry, known) {
+/**
+ * @param {View} first - First candidate
+ * @param {View} retry - Retry
+ * @returns {boolean} Whether the retry covered the same tests */
+function sameCoverage(first, retry) {
   return (
     first.all === retry.all &&
     first.ran.isSubsetOf(retry.ran) &&
     retry.skipped.isSubsetOf(first.skipped) &&
     first.ran.union(first.skipped).isSupersetOf(retry.ran) &&
-    first.ran.size + first.skipped.size ===
-      retry.ran.size + retry.skipped.size &&
+    first.ran.size + first.skipped.size === retry.ran.size + retry.skipped.size
+  );
+}
+
+/** @param {Tests|Compact} first - First candidate report
+ * @param {Tests|Compact} retry - Retry report
+ * @returns {boolean} Whether the retry covered the same tests */
+export function sameTestCoverage(first, retry) {
+  const legacy = Array.isArray(first) && Array.isArray(retry);
+  const a = view(first, legacy);
+  const b = view(retry, legacy);
+  return Boolean(a && b && sameCoverage(a, b));
+}
+
+/** @param {View} first - First candidate
+ * @param {View} retry - Retry
+ * @param {Tests} known - Failures allowed to remain
+ * @returns {boolean} Whether the same suite ran and every new failure passed */
+function recovered(first, retry, known) {
+  return (
+    sameCoverage(first, retry) &&
     [...retry.failed.values()].every(test =>
       known.some(t => t.id === test.id && t.message === test.message)
     )

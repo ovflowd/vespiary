@@ -118,9 +118,12 @@ paths with `except`. Matching rules add their checks and files together.
 Use `files: '{changed}'` to select the matching paths themselves and
 `widen: {'features/steps/**': all}` to keep that check whole on shared changes.
 The built-in `narrow: {adapter: node-es-modules}` follows imports and asset readers
-in Vespiary's layout. Its code ships with the daemon.
+in Vespiary's layout. Its code ships with the daemon. It reads supported static
+package imports from the candidate's manifests and uses the full list if it
+cannot verify a mapping.
 
-Unmatched paths, unknown bases, unsafe paths, symlinks, submodules, changes to
+An unsaved or unavailable candidate, unmatched paths, unknown bases, unsafe paths,
+symlinks, submodules, changes to
 the rules, fixtures, harnesses, runner settings, manifests, locks and CI or check
 scripts all call for the full list. So do adapter failures, an empty subset,
 a list over its limit or a timeout after 30 seconds. Renames count as a deletion
@@ -131,11 +134,14 @@ parent across matching changes. Guard failures are recorded in shadow mode.
 
 On **Projects → Check rules**, see the last observed rules, proposed omissions,
 misses and missing proof. Each digest covers the entire rule, including the
-informational `by` field, the selected declarations and the adapter version.
+informational `by` field, all effective check declarations and readers, and the
+adapter version. Removing the target rules clears the current list and keeps
+each digest's history.
 A new digest starts as a draft. The evidence scale starts at one, adds the
 rounded-up base-10 logarithm of one plus the matching target file count,
 the rounded-up base-2 logarithm of one plus the number of omitted commands
-and known omitted Node test files, and two per miss. Guards double this
+and the largest evaluated number of omitted Node test files for that digest,
+and two per miss. Guards double this
 scale. Each unit requires two successful probes, four complete shadow jobs
 and one job with a confirmed new failure. **There is no probe runner yet,
 so new rules cannot be trusted.**
@@ -144,8 +150,10 @@ A miss means the same test failed twice on the change and did not fail on the
 target, in a command or test file the proposal omitted. The first miss on a
 digest raises an alert and returns it to draft. Revise the rule before trying
 again. Estimated savings count only the measured time of omitted whole commands.
-The job keeps its paths, proposal, guard results and actual attempts. Missing
-or partial runs cannot prove a rule. Older nodes omit these records.
+The job keeps its paths, proposal, guard results and final-round measurements.
+A rule earns proof when the union exercises its proposed omissions and all
+commands have conclusive results. Older workers without round markers cannot
+supply proof for repairable job gates.
 
 ### Sign candidates
 

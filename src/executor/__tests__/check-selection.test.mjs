@@ -196,37 +196,162 @@ it('unions matching rules and expands the template without splitting file argume
   assert.deepEqual(result.leftOut, []);
 });
 
-it('uses the installed adapter on Git blobs and never a script from the job', async () => {
-  const modules = [
-    'src/a.mjs',
-    'src/a.test.mjs',
-    '.storybook/preview.mjs',
-    'web/js/components/__tests__/demo.stories.mjs',
-  ];
-  const listing = modules
-    .map(p => `100644 blob ${input.base}\t${p}\0`)
-    .join('');
-  const text = "import './a.mjs';";
-  const run = async (/** @type {string[]} */ args) => {
-    if (args[0] === 'ls-tree') {
-      return `${listing}100644 blob ${input.target}\t.vespiary/checks.yaml\0`;
+for (const scenario of /** @type {const} */ ([
+  'relative import',
+  'pinned wildcard alias',
+  'pinned exact alias',
+  'nested package alias',
+  'unsupported conditional alias',
+  'missing manifest',
+])) {
+  it(`reads candidate aliases from Git blobs for ${scenario}`, async () => {
+    const changed = 'src/next/errors.mjs';
+    const sources = new Map([
+      [changed, ''],
+      ['src/direct.test.mjs', "import './next/errors.mjs';"],
+      ['.storybook/preview.mjs', ''],
+      ['web/js/components/__tests__/demo.stories.mjs', ''],
+    ]);
+    if (scenario !== 'relative import') {
+      sources.set('src/feature/alias.test.mjs', "import '#core/errors.mjs';");
     }
-    if (args[0] === 'diff') {
-      return ':100644 100644 a b M\0src/a.mjs\0';
+    const root = './src/next/';
+    if (scenario === 'pinned wildcard alias') {
+      sources.set(
+        'package.json',
+        JSON.stringify({ imports: { '#core/*': `${root}*` } })
+      );
     }
-    if (args[1] === 'blob') {
-      return JSON.stringify({ rules: [adapter] });
+    if (scenario === 'pinned exact alias') {
+      sources.set(
+        'package.json',
+        JSON.stringify({ imports: { '#core/errors.mjs': `${root}errors.mjs` } })
+      );
     }
-    return modules
-      .map(p => {
-        const source = p.endsWith('.test.mjs') ? text : '';
-        return `${input.base} blob ${source.length}\n${source}\n`;
-      })
+    if (scenario === 'nested package alias') {
+      sources.set(
+        'package.json',
+        JSON.stringify({ imports: { '#core/*': './src/core/*' } })
+      );
+      sources.set(
+        'src/feature/package.json',
+        JSON.stringify({ imports: { '#core/*': './next/*' } })
+      );
+      sources.set('src/feature/next/errors.mjs', '');
+      sources.set('src/feature/local.test.mjs', "import './next/errors.mjs';");
+    }
+    if (scenario === 'unsupported conditional alias') {
+      sources.set(
+        'package.json',
+        JSON.stringify({ imports: { '#core/*': { default: `${root}*` } } })
+      );
+    }
+    const pinned =
+      scenario === 'nested package alias'
+        ? 'src/feature/next/errors.mjs'
+        : changed;
+    const ids = new Map(
+      [...sources].map(([p, source], i) => [
+        (i + 1).toString(16).padStart(40, '0'),
+        { p, source },
+      ])
+    );
+    const listing = [...ids]
+      .map(([id, { p }]) => `100644 blob ${id}\t${p}\0`)
       .join('');
-  };
-  const shadow = await snapshot(run, input, checks, 'c'.repeat(40));
-  assert.deepEqual(shadow.rules[0].files, ['src/a.test.mjs']);
-});
+    const run = async (
+      /** @type {string[]} */ args,
+      /** @type {string} */ request = ''
+    ) => {
+      if (args[0] === 'ls-tree') {
+        return `${listing}100644 blob ${ruleBlob}\t.vespiary/checks.yaml\0`;
+      }
+      if (args[0] === 'diff') {
+        return `:100644 100644 a b M\0${pinned}\0`;
+      }
+      if (args[1] === 'blob') {
+        assert.equal(args[2], ruleBlob);
+        return JSON.stringify({ rules: [adapter] });
+      }
+      return request
+        .trim()
+        .split('\n')
+        .map(id => {
+          const entry = ids.get(id);
+          assert.ok(entry);
+          return `${id} blob ${entry.source.length}\n${entry.source}\n`;
+        })
+        .join('');
+    };
+    const ruleBlob = input.target;
+    const shadow = await snapshot(run, input, checks, 'c'.repeat(40));
+    const selected = selection(
+      shadow,
+      new Set([shadow.rules[0].digest]),
+      checks
+    );
+    if (
+      scenario === 'missing manifest' ||
+      scenario === 'unsupported conditional alias'
+    ) {
+      assert.equal(selected.mode, 'full');
+    } else {
+      assert.equal(selected.mode, 'selected');
+      const aliases = {
+        'relative import': ['src/direct.test.mjs'],
+        'pinned wildcard alias': [
+          'src/direct.test.mjs',
+          'src/feature/alias.test.mjs',
+        ],
+        'pinned exact alias': [
+          'src/direct.test.mjs',
+          'src/feature/alias.test.mjs',
+        ],
+        'nested package alias': [
+          'src/feature/alias.test.mjs',
+          'src/feature/local.test.mjs',
+        ],
+      };
+      const tests = aliases[scenario];
+      assert.deepEqual(shadow.rules[0].files, tests);
+    }
+  });
+}
+
+for (const [scenario, dirty] of [
+  ['unsaved delete', ':100644 000000 a b D\0tests/one.test.mjs\0'],
+  ['unsaved add', ':000000 100644 a b A\0tests/new.test.mjs\0'],
+  ['unsaved import change', ':100644 100644 a b M\0src/a.mjs\0'],
+]) {
+  it(`requires a saved candidate for ${scenario}`, async () => {
+    /** @type {string[]} */
+    const calls = [];
+    const run = async (/** @type {string[]} */ args) => {
+      calls.push(args[0]);
+      if (args[0] === 'ls-tree') {
+        return `100644 blob ${input.target}\t.vespiary/checks.yaml\x00100644 blob ${input.base}\ttests/one.test.mjs\0`;
+      }
+      if (args[0] === 'diff') {
+        return dirty;
+      }
+      return JSON.stringify({
+        rules: [
+          scenario === 'unsaved import change'
+            ? adapter
+            : { ...rule, narrow: { files: ['tests/**'] } },
+        ],
+      });
+    };
+    const shadow = await snapshot(run, input, checks);
+    assert.deepEqual(calls, ['ls-tree', 'cat-file']);
+    assert.equal(shadow.reason, 'candidate snapshot unavailable');
+    assert.equal(shadow.rules[0].files, undefined);
+    assert.equal(
+      selection(shadow, new Set([shadow.rules[0].digest]), checks).mode,
+      'full'
+    );
+  });
+}
 
 for (const mode of ['120000', '160000']) {
   it(`rejects changed Git mode ${mode} on either side of the diff`, async () => {

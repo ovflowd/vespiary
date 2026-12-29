@@ -175,6 +175,32 @@ function legacyKeys(overrides) {
     .map(([key]) => key);
 }
 
+/**
+ * Pull out the dormant value a pre-selection project could store. The
+ * project schemas still validate the rest of the seed as an ordinary write.
+ * @param {unknown} input - Project seed
+ * @param {boolean} restore - Legacy restore is authorized
+ * @returns {{input:unknown,legacy?:Record<string,unknown>}} Strict project input and preserved data
+ */
+export function splitLegacyCheckSelection(input, restore) {
+  if (
+    restore &&
+    isPlainObject(input) &&
+    isPlainObject(input.providerOverrides)
+  ) {
+    const { checkSelection: value, ...overrides } = input.providerOverrides;
+    const legacy = { checkSelection: value };
+    if (
+      value !== undefined &&
+      !checkSelection.safeParse(value).success &&
+      providerOverrides.safeParse(legacy).success
+    ) {
+      return { input: { ...input, providerOverrides: overrides }, legacy };
+    }
+  }
+  return { input };
+}
+
 /** An older node refuses a policy with a key it does not know, so `null` takes
  * this one out instead of being stored.
  * @param {Record<string, unknown>} overrides - Validated overrides

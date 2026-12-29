@@ -10547,7 +10547,7 @@
           "Projects"
         ],
         "summary": "Trust a proven check rule or retire a rule",
-        "description": "Roles: `admin`, or a person who project Admin or Owner with a fresh passkey session.\n\nRequires a fresh passkey session. A rule without probe evidence cannot be trusted.",
+        "description": "A dashboard passkey session for a person who is an Admin or Owner for the project. Tokens and the socket are refused.\n\nRequires a fresh passkey session. A rule without probe evidence cannot be trusted.",
         "parameters": [
           {
             "name": "id",
@@ -10601,6 +10601,11 @@
             "$ref": "#/components/responses/Error"
           }
         },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
         "x-vespiary-roles": [
           "admin"
         ]
@@ -10655,6 +10660,19 @@
         ],
         "summary": "Add a project",
         "description": "Roles: `admin`, or a person who may `manage` in every project, for a hosted Git URL.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
+        "parameters": [
+          {
+            "name": "restoreLegacyCheckSelection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -11502,6 +11520,17 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200
+            }
+          },
+          {
+            "name": "restoreLegacyCheckSelection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
             }
           },
           {
@@ -23648,6 +23677,9 @@
                       "target": {
                         "type": "string"
                       },
+                      "catalogKnown": {
+                        "type": "boolean"
+                      },
                       "paths": {
                         "maxItems": 4096,
                         "type": "array",
@@ -23974,6 +24006,9 @@
                       "target": {
                         "type": "string"
                       },
+                      "catalogKnown": {
+                        "type": "boolean"
+                      },
                       "paths": {
                         "maxItems": 4096,
                         "type": "array",
@@ -24220,6 +24255,25 @@
                         "commandId": {
                           "type": "string",
                           "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "gateRound": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reader": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "node",
+                                "junit"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "index": {
                           "type": "integer",

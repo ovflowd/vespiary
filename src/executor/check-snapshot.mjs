@@ -36,22 +36,22 @@ function tree(listing) {
   return entries;
 }
 
-/** Read the module graph from immutable objects only. A worker limits CPU
- * time even if parsing a module never returns.
- * @param {Run} run - Offline Git
+/** @param {Run} run - Offline Git
  * @param {Tree} entries - Checked revision
- * @param {string[]} paths - Changes
- * @returns {Promise<string[]>} Affected tests */
-async function modules(run, entries, paths) {
-  const start = Date.now();
+ * @param {number} start - Read deadline starts here
+ * @returns {Promise<Map<string,string>|undefined>} Verified immutable sources */
+async function moduleSources(run, entries, start) {
   const files = [...entries].filter(
-    ([p, f]) => regular.test(f.mode) && p.endsWith('.mjs')
+    ([p]) => p.endsWith('.mjs') || /(^|\/)package\.json$/.test(p)
   );
+  if (files.some(([, f]) => !regular.test(f.mode))) {
+    return;
+  }
   const sources = new Map();
   let bytes = 0;
   for (let i = 0; i < files.length; i += 400) {
     if (Date.now() - start > 30000) {
-      return [];
+      return;
     }
     const chunk = files.slice(i, i + 400);
     const output = await run(
@@ -61,21 +61,36 @@ async function modules(run, entries, paths) {
     const data = Buffer.from(output, 'latin1');
     bytes += data.length;
     if (bytes > 64 * 1024 * 1024) {
-      return [];
+      return;
     }
     let offset = 0;
     for (const [p, f] of chunk) {
       const end = data.indexOf(10, offset);
       const [id, type, size] = data.toString('ascii', offset, end).split(' ');
       if (id !== f.id || type !== 'blob' || !/^\d+$/.test(size)) {
-        return [];
+        return;
       }
       offset = end + 1 + Number(size);
       sources.set(p, data.toString('utf8', end + 1, offset));
       if (data[offset++] !== 10) {
-        return [];
+        return;
       }
     }
+  }
+  return sources;
+}
+
+/** Read the module graph from immutable objects only. A worker limits CPU
+ * time even if parsing a module never returns.
+ * @param {Run} run - Offline Git
+ * @param {Tree} entries - Checked revision
+ * @param {string[]} paths - Changes
+ * @returns {Promise<string[]>} Affected tests */
+async function modules(run, entries, paths) {
+  const start = Date.now();
+  const sources = await moduleSources(run, entries, start);
+  if (!sources) {
+    return [];
   }
   for (const p of paths) {
     if (entries.has(p) && !sources.has(p)) {
@@ -112,11 +127,30 @@ export async function snapshot(run, { target, base }, checks, head) {
   const listing = await run(['ls-tree', '-r', '-z', target]);
   const before = tree(listing);
   const blob = before.get('.vespiary/checks.yaml');
-  if (!blob || !regular.test(blob.mode)) {
-    return full('no target rules');
+  if (!blob) {
+    return { ...full('no target rules'), target, catalogKnown: true };
+  }
+  if (!regular.test(blob.mode)) {
+    return full('unsafe target rules');
   }
   const yaml = await run(['cat-file', 'blob', blob.id]);
   const rules = parseRules(yaml);
+  if (!rules.length) {
+    return { ...full('no target rules'), target, catalogKnown: true };
+  }
+  if (!head || !sha.test(head)) {
+    const result = await plan({
+      base,
+      target,
+      paths: [],
+      special: true,
+      files: [],
+      landed: [...before.keys()],
+      rules,
+      checks,
+    });
+    return { ...result, reason: 'candidate snapshot unavailable' };
+  }
   const raw = await run([
     'diff',
     '--raw',
@@ -125,27 +159,12 @@ export async function snapshot(run, { target, base }, checks, head) {
     '--no-ext-diff',
     '--no-textconv',
     base,
-    ...(head ? [head] : []),
+    head,
     '--',
   ]);
   const changes = changedPaths(raw);
-  let entries = before;
-  if (head) {
-    const current = await run(['ls-tree', '-r', '-z', head]);
-    entries = tree(current);
-  } else {
-    const added = await run([
-      'ls-files',
-      '--others',
-      '--exclude-standard',
-      '-z',
-    ]);
-    // An untracked file has no Git mode and could be a link.
-    if (added) {
-      changes.special = true;
-      changes.paths.push(...added.split('\0').filter(Boolean));
-    }
-  }
+  const current = await run(['ls-tree', '-r', '-z', head]);
+  const entries = tree(current);
   const files = [...entries]
     .filter(([, f]) => regular.test(f.mode))
     .map(([p]) => p);

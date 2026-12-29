@@ -45,7 +45,6 @@ const ruleSchema = z.strictObject({
 const fileSchema = z.strictObject({
   rules: z
     .array(ruleSchema)
-    .min(1)
     .max(64)
     .refine(rs => new Set(rs.map(r => r.kind)).size === rs.length),
 });
@@ -83,7 +82,7 @@ export const checkSelection = z.strictObject({
 export function bindReaders(checks, readers) {
   return checks.map(c => ({
     ...c,
-    reader: readerFor(c.command, readers) ?? c.reader,
+    reader: readerFor(c.command, readers),
   }));
 }
 
@@ -104,11 +103,10 @@ export function parseRules(text) {
  * @param {string} [version] - Installed adapter revision
  * @returns {string} Approval key */
 export function ruleDigest(rule, checks, version = '1') {
-  const bound = rule.selects.map(n => checks.find(c => c.name === n));
   return hash(
     'sha256',
     JSON.stringify(
-      [rule, bound, rule.narrow && 'adapter' in rule.narrow ? version : null],
+      [rule, checks, rule.narrow && 'adapter' in rule.narrow ? version : null],
       (_, v) =>
         v && typeof v === 'object' && !Array.isArray(v)
           ? Object.fromEntries(
@@ -159,6 +157,7 @@ const entry = z.object({
 export const shadowSchema = z.object({
   base: z.string().optional(),
   target: z.string().optional(),
+  catalogKnown: z.boolean().optional(),
   paths: z.array(path).max(4096),
   rules: z.array(entry).max(64),
   guards: z.array(z.string()),

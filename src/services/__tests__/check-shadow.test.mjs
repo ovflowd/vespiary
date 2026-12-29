@@ -4,7 +4,8 @@ import { hash } from 'node:crypto';
 import { it } from 'node:test';
 
 import { checkNote } from '#executor/check-report.mjs';
-import { plan } from '#executor/check-selection.mjs';
+import { bindReaders, plan } from '#executor/check-selection.mjs';
+import { snapshot } from '#executor/check-snapshot.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 import { proof } from '../check-shadow.mjs';
@@ -13,6 +14,10 @@ const checks = [
   { name: 'lint', command: ['lint'] },
   { name: 'unit', command: ['test'] },
 ];
+const checkReaders = [
+  { command: checks[1].command, reader: /** @type {const} */ ('node') },
+];
+const comparisonChecks = bindReaders(checks, checkReaders);
 const rule = {
   kind: 'docs',
   match: ['docs/**'],
@@ -89,10 +94,10 @@ it('records missed checks once, demotes the digest and blocks trust without prob
   const project = await createProject(t.services);
   const overrides = {
     checkSelection: { checks },
-    mergeQueue: { checks: checks.map(c => c.command) },
+    mergeQueue: { checks: checks.map(c => c.command), checkReaders },
   };
   await projects.update(project.id, { providerOverrides: overrides });
-  const shadow = await plan(input);
+  const shadow = await plan({ ...input, checks: comparisonChecks });
   const { digest } = shadow.rules[0];
   await kv.set('check.rules', project.id, {
     [digest]: {
@@ -122,6 +127,7 @@ it('records missed checks once, demotes the digest and blocks trust without prob
   const checkRuns = /** @type {CheckRun[]} */ ([
     {
       ...run,
+      gateRound: 1,
       index: 0,
       commandId: hash('sha256', '["lint"]'),
       code: 0,
@@ -133,8 +139,8 @@ it('records missed checks once, demotes the digest and blocks trust without prob
       state: 'target',
       tests: [{ ...test, status: 'passed' }],
     },
-    { ...run, state: 'retry' },
-    { ...run, state: 'blocked' },
+    { ...run, gateRound: 1, state: 'retry' },
+    { ...run, gateRound: 1, state: 'blocked' },
   ]);
   for (let i = 0; i < 2; i++) {
     await queue.enqueue(
@@ -150,7 +156,7 @@ it('records missed checks once, demotes the digest and blocks trust without prob
       shadow,
     });
     assert.equal(done.metadata.checkShadow.misses[0].check, 'unit');
-    assert.equal(done.metadata.checkShadow.savedMs, 36);
+    assert.equal(done.metadata.checkShadow.savedMs, 24);
     assert.equal(done.metadata.checkShadow.mode, i === 0 ? 'selected' : 'full');
     assert.match(
       checkNote(done.metadata.checkRuns, done.metadata.checkShadow),
@@ -190,10 +196,10 @@ it('records the full queue comparison against a separate target and ignores a re
   await projects.update(project.id, {
     providerOverrides: {
       checkSelection: { checks },
-      mergeQueue: { checks: checks.map(c => c.command) },
+      mergeQueue: { checks: checks.map(c => c.command), checkReaders },
     },
   });
-  const shadow = await plan(input);
+  const shadow = await plan({ ...input, checks: comparisonChecks });
   const test = {
     id: 'a'.repeat(64),
     name: 'case',
@@ -245,3 +251,349 @@ it('records the full queue comparison against a separate target and ignores a re
     assert.equal(done.metadata.checkShadow.complete, false);
   }
 });
+
+/** @import {Shadow,Inputs} from '#executor/check-selection.mjs' */
+/** @import {Services} from '../types.d.ts' */
+
+const casePassed = {
+  id: 'a'.repeat(64),
+  name: 'case',
+  file: 'src/one.test.mjs',
+  status: /** @type {const} */ ('passed'),
+};
+const caseFailed = {
+  ...casePassed,
+  status: /** @type {const} */ ('failed'),
+  message: 'b'.repeat(64),
+};
+
+/** @param {number} index - Command position
+ * @param {Partial<CheckRun>} [patch] - Attempt measurements
+ * @returns {CheckRun} One check */
+function measured(index, patch = {}) {
+  const command = JSON.stringify(checks[index].command);
+  return {
+    index,
+    command,
+    commandId: hash('sha256', command),
+    gateRound: 1,
+    durationMs: 12,
+    code: 0,
+    reason: 'exit',
+    ...patch,
+  };
+}
+
+const lint = measured(0);
+const target = measured(1, {
+  base,
+  gateRound: undefined,
+  state: 'target',
+  tests: [casePassed],
+});
+const passed = measured(1, { base, state: 'passed', tests: [casePassed] });
+const first = measured(1, {
+  base,
+  state: 'retry',
+  tests: [caseFailed],
+  code: 1,
+});
+const blocked = { ...first, state: /** @type {const} */ ('blocked') };
+
+/** @param {Services} services - Disposable store
+ * @param {string} project - Project name
+ * @param {Shadow} shadow - Candidate snapshot
+ * @param {readonly CheckRun[]} checkRuns - Gate measurements
+ * @returns {Promise<any>} Recorded diagnostic */
+async function submit({ queue }, project, shadow, checkRuns) {
+  await queue.enqueue({ project, title: 'work', prompt: 'edit' }, { by: 'a' });
+  const job = await queue.lease({ nodeId: 'n' });
+  assert.ok(job);
+  const done = await queue.complete(job.id, job.leaseToken, {
+    shadow,
+    metadata: { checkRuns },
+  });
+  return done.metadata.checkShadow;
+}
+
+/** @param {Services} services - Disposable store
+ * @param {Inputs['checks']} declarations - Configured commands
+ * @param {typeof checkReaders} [bindings] - Effective readers
+ * @returns {Promise<string>} Project id */
+async function configuredProject(services, declarations, bindings = []) {
+  const project = await createProject(services);
+  await services.projects.update(project.id, {
+    providerOverrides: {
+      checkSelection: { checks: declarations },
+      mergeQueue: {
+        checks: declarations.map(c => c.command),
+        checkReaders: bindings,
+      },
+    },
+  });
+  return project.id;
+}
+
+for (const [scenario, runs, complete, failure] of /** @type {const} */ ([
+  [
+    'zero-exit blocked without report',
+    [target, { ...passed, state: 'blocked', tests: undefined }],
+    false,
+    false,
+  ],
+  [
+    'pass without target report',
+    [{ ...target, tests: undefined }, passed],
+    false,
+    false,
+  ],
+  [
+    'blocked with incomparable retry',
+    [
+      target,
+      first,
+      measured(1, {
+        ...blocked,
+        tests: [{ ...caseFailed, id: 'c'.repeat(64) }],
+      }),
+    ],
+    false,
+    false,
+  ],
+  ['blocked with confirmed repeat', [target, first, blocked], true, true],
+  [
+    'flaky with comparable recovery',
+    [target, first, { ...passed, state: 'flaky' }],
+    true,
+    false,
+  ],
+])) {
+  it(`requires conclusive reader evidence for ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const id = await configuredProject(t.services, checks, checkReaders);
+    const shadow = await plan({ ...input, checks: comparisonChecks });
+    const diagnostic = await submit(t.services, id, shadow, [lint, ...runs]);
+    assert.equal(diagnostic.complete, complete);
+    assert.equal(diagnostic.misses.length, Number(failure));
+    const [current] = await t.services.projects.checkRules(id);
+    assert.equal(current.jobs, Number(complete));
+    assert.equal(current.failures, Number(failure));
+  });
+}
+
+for (const scenario of [
+  'repaired in round 2',
+  'failed again in round 2',
+  'untagged older worker',
+]) {
+  it(`measures only the final gate round for ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const id = await configuredProject(t.services, checks, checkReaders);
+    const shadow = await plan({ ...input, checks: comparisonChecks });
+    const run =
+      scenario === 'repaired in round 2' ? [passed] : [first, blocked];
+    const current = [lint, ...run].map(r => ({
+      ...r,
+      durationMs: 2,
+      gateRound: 2,
+    }));
+    const attempts = [target, lint, first, blocked, ...current];
+    const legacy = scenario === 'untagged older worker';
+    const diagnostic = await submit(
+      t.services,
+      id,
+      shadow,
+      legacy ? attempts.map(r => ({ ...r, gateRound: undefined })) : attempts
+    );
+    const failed = scenario === 'failed again in round 2';
+    const expectedSaving = failed ? 4 : 2;
+    assert.equal(diagnostic.savedMs, legacy ? 0 : expectedSaving);
+    assert.equal(diagnostic.misses.length, Number(failed));
+    const [view] = await t.services.projects.checkRules(id);
+    assert.equal(view.jobs, Number(!legacy));
+    assert.equal(view.failures, Number(failed));
+  });
+}
+
+for (const scenario of [
+  'unmatched change',
+  'guard fallback',
+  'smaller omission',
+  'larger omission',
+]) {
+  it(`retains conservative omission risk after ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const subset = [{ ...checks[0], subset: ['{files}'] }, checks[1]];
+    const id = await configuredProject(t.services, subset);
+    const narrow = {
+      ...rule,
+      narrow: /** @type {const} */ ({ files: '{changed}' }),
+    };
+    const accepted = [
+      'docs/a',
+      ...Array.from({ length: 8 }, (_, i) => `tests/${i}.test.mjs`),
+    ];
+    const original = await plan({
+      ...input,
+      files: accepted,
+      checks: subset,
+      rules: [narrow],
+    });
+    await submit(t.services, id, original, [lint, measured(1)]);
+    const [before] = await t.services.projects.checkRules(id);
+    assert.equal(before.omittedTests, 8);
+    const files =
+      scenario === 'larger omission'
+        ? [...accepted, 'tests/new.test.mjs']
+        : accepted.slice(0, 3);
+    const next = await plan({
+      ...input,
+      paths: scenario === 'unmatched change' ? ['src/a'] : input.paths,
+      special: scenario === 'guard fallback',
+      files,
+      checks: subset,
+      rules: [narrow],
+    });
+    await submit(t.services, id, next, [lint, measured(1)]);
+    const [after] = await t.services.projects.checkRules(id);
+    assert.equal(after.omittedTests, scenario === 'larger omission' ? 9 : 8);
+    assert.ok(after.required.jobs >= before.required.jobs);
+  });
+}
+
+for (const scenario of [
+  'missing rule file',
+  'explicit empty catalog',
+  'unavailable rule file',
+]) {
+  it(`updates the current rule catalog for ${scenario} and preserves digest history`, async () => {
+    await using t = await createTestServices();
+    const id = await configuredProject(t.services, checks);
+    const shadow = await plan(input);
+    await submit(t.services, id, shadow, [lint, measured(1)]);
+    const { digest } = shadow.rules[0];
+    const observed = await snapshot(
+      async args => {
+        if (args[0] === 'ls-tree') {
+          return scenario === 'missing rule file'
+            ? ''
+            : `${scenario === 'unavailable rule file' ? '120000' : '100644'} blob ${base}\t.vespiary/checks.yaml\0`;
+        }
+        return 'rules: []';
+      },
+      input,
+      checks
+    );
+    await submit(t.services, id, observed, []);
+    const current = await t.services.projects.checkRules(id);
+    const unavailable = scenario === 'unavailable rule file';
+    assert.equal(current.length, Number(unavailable));
+    if (!unavailable) {
+      await assert.rejects(
+        t.services.projects.decideCheck(
+          id,
+          { digest, action: 'retire' },
+          async () => {}
+        ),
+        /Rule changed/
+      );
+    }
+    const states = await t.services.kv.get('check.rules', id);
+    assert.equal(states[digest].jobs, 1);
+  });
+}
+
+for (const scenario of [
+  'omitted command replacement',
+  'omitted reader replacement',
+  'selected reader removal',
+]) {
+  it(`invalidates accumulated proof after ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const selected = scenario === 'selected reader removal';
+    const bindings = [
+      {
+        command: checks[selected ? 0 : 1].command,
+        reader: /** @type {const} */ ('node'),
+      },
+    ];
+    const declarations = checks.map((c, i) =>
+      selected && i === 0 ? { ...c, reader: bindings[0].reader } : c
+    );
+    const id = await configuredProject(t.services, declarations, bindings);
+    const shadow = await plan({
+      ...input,
+      checks: bindReaders(declarations, bindings),
+    });
+    const runs = selected
+      ? [
+          { ...target, index: 0, commandId: lint.commandId },
+          { ...passed, index: 0, commandId: lint.commandId },
+          measured(1),
+        ]
+      : [lint, target, passed];
+    await submit(t.services, id, shadow, runs);
+    const [before] = await t.services.projects.checkRules(id);
+    assert.equal(before.jobs, 1);
+    const next =
+      scenario === 'omitted command replacement'
+        ? [checks[0], { ...checks[1], command: ['different-test'] }]
+        : declarations;
+    await t.services.projects.update(id, {
+      providerOverrides: {
+        checkSelection: { checks: next },
+        mergeQueue: {
+          checks: next.map(c => c.command),
+          checkReaders:
+            scenario === 'omitted reader replacement'
+              ? [{ ...bindings[0], reader: 'junit' }]
+              : [],
+        },
+      },
+    });
+    const [after] = await t.services.projects.checkRules(id);
+    assert.notEqual(after.digest, before.digest);
+    assert.equal(after.jobs, 0);
+  });
+}
+
+for (const [scenario, selects, jobs, misses] of /** @type {const} */ ([
+  ['union covers both omissions', 'unit', [0, 0], 0],
+  ['union exercises both omissions', 'lint', [1, 1], 2],
+])) {
+  it(`credits each rule only when the ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const id = await configuredProject(t.services, checks, checkReaders);
+    const shadow = await plan({
+      ...input,
+      paths: ['docs/a', 'src/a'],
+      rules: [
+        rule,
+        { ...rule, kind: 'code', match: ['src/**'], selects: [selects] },
+      ],
+      checks: comparisonChecks,
+    });
+    const diagnostic = await submit(t.services, id, shadow, [
+      lint,
+      target,
+      first,
+      blocked,
+    ]);
+    assert.deepEqual(
+      diagnostic.proposal.selected.map(
+        (/** @type {{name:string}} */ c) => c.name
+      ),
+      selects === 'unit' ? ['lint', 'unit'] : ['lint']
+    );
+    assert.equal(diagnostic.misses.length, misses);
+    const views = await t.services.projects.checkRules(id);
+    assert.deepEqual(
+      views.map(view => view.jobs),
+      jobs
+    );
+    assert.deepEqual(
+      views.map(view => view.failures),
+      jobs
+    );
+  });
+}

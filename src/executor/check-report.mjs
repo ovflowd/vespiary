@@ -31,6 +31,8 @@ export const checkRunsSchema = z
           .regex(/^[a-f0-9]{40,64}$/)
           .optional(),
         commandId: digest.optional(),
+        gateRound: z.int().positive().optional(),
+        reader: z.enum(['node', 'junit']).nullable().optional(),
         index: z.int().nonnegative(),
         command: z.string().max(250),
         durationMs: z.int().nonnegative(),

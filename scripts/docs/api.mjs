@@ -46,6 +46,10 @@ export const whoLabel = op => {
     return 'anyone';
   }
 
+  if (op.sessionOnly && op.person) {
+    return 'passkey session';
+  }
+
   if (op.sessionOnly && !op.action) {
     return op.roles.includes('observer') ? 'any session' : 'owner session';
   }
