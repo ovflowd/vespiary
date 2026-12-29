@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -1043,6 +1044,13 @@ describe('git routes', () => {
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const grant = await response.json();
     assert.equal(grant.transport.password, 'opaque-managed-token');
+    assert.ok(leased);
+    await assert.rejects(client.gitPublications(job.id, 'invalid-lease-token'));
+    const evidence = await client.gitPublications(job.id, leased.leaseToken);
+    assert.deepEqual(evidence, {
+      key: hash('sha256', JSON.stringify([project.id, project.source])),
+      moves: [],
+    });
     const accounts = await call('/git/accounts');
     assert.doesNotMatch(JSON.stringify(accounts.body), /opaque-managed-token/);
     await d.services.queue.cancel(job.id, { by: 'test' });

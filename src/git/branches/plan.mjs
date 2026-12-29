@@ -303,20 +303,25 @@ const resultsOf = ({ cwd }, target, tip) => {
  * @param {Job} job - Owner of a branch
  * @param {Snapshot['jobs']} jobs - Project history
  * @param {string} base - Default branch
- * @returns {string} Its target */
-const targetOf = (job, jobs, base) => {
+ * @param {string} branch - Branch to prove landed
+ * @returns {string|undefined} Its target */
+const targetOf = (job, jobs, base, branch) => {
   const seen = new Set();
+  const own = new Set([branch]);
   /** @type {Job|undefined} */
   let next = job;
   while (next && !seen.has(next)) {
     seen.add(next);
-    const { target, from = '' } = targetStep(next);
+    const { target, from = '', implicit } = targetStep(next, own);
     if (target) {
       return target;
     }
+    if (implicit) {
+      return base === branch ? undefined : base;
+    }
     next = jobs.get(from);
   }
-  return base;
+  return undefined;
 };
 
 /** @param {Remote} remote - Recovery repository
@@ -387,6 +392,23 @@ const sighting = ({ branch, target }, known, now) => {
     : { sha, target, at: now };
 };
 
+/** @param {Branch} branch - Advertised branch
+ * @param {Snapshot} state - Dependencies
+ * @param {Settings & {protectedRef:ReturnType<typeof protectedRefMatcher>}} settings - Cleanup policy
+ * @returns {Finished | {name:string,reason:string}} Verified target or why to keep the branch */
+function cleanupCandidate(branch, state, settings) {
+  const { name } = branch;
+  const job = namedJob(name, state.jobs);
+  const reason = kept(branch, job, state, settings);
+  if (reason || !job) {
+    return { name, reason: reason ?? 'no matching job' };
+  }
+  const target = targetOf(job, state.jobs, settings.base, name);
+  return target
+    ? { branch, job, target }
+    : { name, reason: 'target could not be established' };
+}
+
 /** Only work that is on its target loses its branch.
  * @param {Remote} remote - Recovery repository
  * @param {Branch[]} branches - Host inventory
@@ -409,14 +431,14 @@ export async function classify(remote, branches, state, settings) {
     Object.entries(state.seen).filter(([name]) => names.has(name))
   );
   for (const branch of branches) {
-    const { name } = branch;
-    const job = namedJob(name, state.jobs);
-    const reason = kept(branch, job, state, { ...settings, protectedRef });
-    if (reason || !job) {
-      keep.push({ name, reason: reason ?? 'no matching job' });
+    const candidate = cleanupCandidate(branch, state, {
+      ...settings,
+      protectedRef,
+    });
+    if ('target' in candidate) {
+      finished.push(candidate);
     } else {
-      const target = targetOf(job, state.jobs, settings.base);
-      finished.push({ branch, job, target });
+      keep.push(candidate);
     }
   }
   if (finished.length) {

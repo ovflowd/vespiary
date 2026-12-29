@@ -84,5 +84,5 @@ export const unreviewedParents =
  * @returns {boolean} Whether a rebuild can address the recorded failure */
 export function rebuildFailure(e) {
   const reason = (e.reason ?? '').replace(/^(?:\w*Error:\s*)+/, '');
-  return reason === unreviewedParents || missingLockEntry(reason);
+  return reason.startsWith(unreviewedParents) || missingLockEntry(reason);
 }

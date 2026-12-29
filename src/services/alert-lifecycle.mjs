@@ -356,7 +356,11 @@ export const sweepAlerts = async (deps, { satellite = false } = {}) => {
   }));
   const open = alerts.filter(({ data }) => !isNotice(data));
   const subjects = await readSubjects(store, open, satellite);
-  const reviews = await readRecoveryReviews(store, satellite ? [] : open);
+  const reviews = await readRecoveryReviews(
+    store,
+    satellite ? [] : open,
+    subjects.get('job')
+  );
   const states = await readStates(store, open);
   const now = clock.now();
   const verdicts = judge(alerts, { subjects, reviews, states, now });

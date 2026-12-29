@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
@@ -77,8 +77,7 @@ const lockfileFirst = (command, { generateFrom, regenerate, prior } = {}) => {
     generateFrom &&
     regenerate?.find((/** @type {{paths:string[]}} */ { paths }) =>
       paths.some(
-        path =>
-          path.endsWith('package-lock.json') && prior?.files.includes(path)
+        path => lockfileManager(path) === 'npm' && prior?.files.includes(path)
       )
     );
   return rule ? `${shellJoin(rule.command)} || exit; ${command}` : command;
@@ -374,7 +373,9 @@ const configureHooks = async (runtime, item, input, spec) => {
  * @returns {Promise<string>} Setup with any lockfile regeneration first */
 async function prepareLock(runtime, { job, project, workspace }, command) {
   const repair =
-    job.createdBy === 'review-autopilot' && job.metadata?.repairLockfile;
+    (job.createdBy === 'review-autopilot' ||
+      typeof job.metadata?.recoveryCopy === 'string') &&
+    job.metadata?.repairLockfile === true;
   if (
     job.mode !== 'rw' ||
     job.kind !== 'agent' ||
@@ -384,19 +385,48 @@ async function prepareLock(runtime, { job, project, workspace }, command) {
     return command;
   }
   const policy = await queuePolicy(runtime.ctx, project);
-  for (const rule of policy.enabled ? policy.regenerate : []) {
-    for (const path of rule.paths) {
-      if (
-        /^(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/.test(
-          path
-        )
-      ) {
-        const exists = await pathExists(join(workspace.cwd, path));
-        if (exists) {
-          return `${shellJoin(rule.command)} || exit; ${command}`;
-        }
+  const words = command.split(/[\s'";&|]+/);
+  const candidates = (policy.enabled ? policy.regenerate : []).flatMap(rule =>
+    rule.paths.flatMap(path => {
+      const manager = lockfileManager(path);
+      if (!manager) {
+        return [];
       }
+      const directory = dirname(path);
+      const named =
+        words.includes(path) ||
+        (directory !== '.' &&
+          (words.includes(directory) || words.includes(`./${directory}`)));
+      return [
+        {
+          rule,
+          path,
+          rank: Number(named) * 2 + Number(words.includes(manager)),
+        },
+      ];
+    })
+  );
+  for (const { rule, path } of candidates.toSorted((a, b) => b.rank - a.rank)) {
+    const exists = await pathExists(join(workspace.cwd, path));
+    if (exists) {
+      return `${shellJoin(rule.command)} || exit; ${command}`;
     }
   }
   return command;
+}
+
+/** @param {string} path - Configured generation output
+ * @returns {string|undefined} Package manager that owns this lockfile */
+function lockfileManager(path) {
+  switch (basename(path)) {
+    case 'package-lock.json':
+      return 'npm';
+    case 'pnpm-lock.yaml':
+      return 'pnpm';
+    case 'yarn.lock':
+      return 'yarn';
+    case 'bun.lock':
+    case 'bun.lockb':
+      return 'bun';
+  }
 }

@@ -202,16 +202,29 @@ export const describeFailure = (item, status, rawTail) => {
  * logs to the daemon: its failure counts all the same.
  *
  * @param {string} path - The log
+ * @param {boolean} [setup] - Preserve a setup diagnostic above the display tail
  * @returns {Promise<{ text: string, unreadable?: string }>} Its last lines. For
  * a log that cannot be read, a text that says so, its name and why
  */
-const tail = async path => {
+const tail = async (path, setup = false) => {
   try {
-    const { text } = await readTail(path, STDERR_TAIL.lines, {
+    const { text } = await readTail(path, setup ? 0 : STDERR_TAIL.lines, {
       maxBytes: STDERR_TAIL.maxBytes,
     });
 
-    return { text };
+    if (!setup) {
+      return { text };
+    }
+    const lines = (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
+    const display = lines.slice(-STDERR_TAIL.lines);
+    const missing = lines.find(
+      line => !line.startsWith('[vespiary] ') && lockEntry.test(line)
+    );
+    if (missing && !display.includes(missing)) {
+      display.splice(0, 1, missing);
+    }
+    const kept = display.join('\n');
+    return { text: kept ? `${kept}\n` : '' };
   } catch (error) {
     const { code } = /** @type {NodeJS.ErrnoException} */ (error);
     const unreadable = `${basename(path)} (${code})`;
@@ -232,7 +245,7 @@ const tail = async path => {
  */
 export const failureLog = async (files, status) => {
   if (status?.reason === 'setup-error') {
-    return tail(files.setup);
+    return tail(files.setup, true);
   }
 
   if (status === null) {

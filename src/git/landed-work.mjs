@@ -134,9 +134,16 @@ const targetOf = async ({ services }, site, fallback) => {
     seen.add(next);
     try {
       const job = await services.jobs.get(next);
-      const { target, from = '' } = targetStep(job, own);
+      if (job.projectId !== site.projectId) {
+        break;
+      }
+      const { target, from = '', implicit } = targetStep(job, own);
       if (target) {
         return target;
+      }
+      if (implicit) {
+        const base = fallback ?? 'HEAD';
+        return own.has(base) ? undefined : base;
       }
       next = from;
     } catch (error) {
@@ -146,7 +153,7 @@ const targetOf = async ({ services }, site, fallback) => {
       break;
     }
   }
-  return fallback && !own.has(fallback) ? fallback : undefined;
+  return undefined;
 };
 
 /** Branch cleanup can see the host even when only satellites have clones.

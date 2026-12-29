@@ -5,6 +5,7 @@ import { fix } from './control.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
 import { fixLimit, fixesOf } from './entry-work.mjs';
 import { rebuildFailure } from './failure-cause.mjs';
+import { wantsFix } from './notify.mjs';
 import { reviewed, saveLane } from './state.mjs';
 import { failureText } from './summary.mjs';
 
@@ -13,12 +14,22 @@ import { failureText } from './summary.mjs';
 /** @import {Entry,Lane} from './types.d.ts' */
 /** @import {Policy} from './retry.mjs' */
 
-/** @param {Lane} lane - Current queue
- * @param {Entry} e - Failed work
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Current project
+ * @param {{lane:Lane,entry:Entry}} work - Failed work
  * @param {Policy} policy - Queue settings
- * @returns {boolean} Whether a fresh checkout can repair this change */
-export function canRebuild(lane, e, policy) {
-  return rebuildFailure(e) && allowed(lane, e, policy);
+ * @returns {Promise<boolean>} Whether a fresh checkout can repair this change */
+export async function canRebuild(ctx, p, { lane, entry: e }, policy) {
+  if (
+    lane.paused ||
+    !e.reviewedBase ||
+    !rebuildFailure(e) ||
+    !allowed(lane, e, policy)
+  ) {
+    return false;
+  }
+  const review = await reviewPolicy(ctx.services.settings, p);
+  return review.enabled && review.autoFix && !review.paused;
 }
 
 /** @param {Lane} lane - Current queue
@@ -74,23 +85,18 @@ export async function recoverEntries(ctx, p, { old, lane }, policy) {
       changed ||= stopped;
       continue;
     }
-    if (!canRebuild(lane, e, policy)) {
-      if (awaitingRecovery(e)) {
-        stop(e, 'Automatic rebuild unavailable');
-        changed = true;
+    const rebuild = await canRebuild(ctx, p, { lane, entry: e }, policy);
+    if (rebuild) {
+      return dispatch(ctx, p, { old, lane }, { e, rebuild: true });
+    }
+    if (awaitingRecovery(e)) {
+      delete e.rebuild;
+      if (wantsFix(e, policy) && fixesOf(lane, e) < fixLimit(policy)) {
+        return dispatch(ctx, p, { old, lane }, { e, rebuild: false });
       }
-      continue;
-    }
-    const review = await reviewPolicy(ctx.services.settings, p);
-    if (review.paused) {
-      continue;
-    }
-    if (!review.enabled || !review.autoFix || !e.reviewedBase) {
-      stop(e, 'Automatic fix or review unavailable');
+      stop(e, 'Automatic rebuild unavailable');
       changed = true;
-      continue;
     }
-    return dispatch(ctx, p, { old, lane }, e);
   }
   if (changed) {
     await saveLane(ctx, old, lane);
@@ -134,9 +140,9 @@ async function checkRebuild(ctx, e) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Current project
  * @param {{old:Lane,lane:Lane}} change - Queue snapshots
- * @param {Entry} e - Approved work
+ * @param {{e:Entry,rebuild:boolean}} input - Approved work and whether it starts on the target
  * @returns {Promise<boolean>} Whether the queue was saved */
-async function dispatch(ctx, p, { old, lane }, e) {
+async function dispatch(ctx, p, { old, lane }, { e, rebuild }) {
   try {
     await ctx.services.kv.transaction(async () => {
       const job = await ctx.services.jobs.get(e.id);
@@ -147,9 +153,11 @@ async function dispatch(ctx, p, { old, lane }, e) {
       await fix(ctx, lane, job, {
         actor: 'merge-queue',
         project: p,
-        rebuild: true,
+        rebuild,
       });
-      e.rebuild = 'started';
+      if (rebuild) {
+        e.rebuild = 'started';
+      }
       await ctx.services.audit.record({
         actor: 'merge-queue',
         via: 'merge-queue',
@@ -159,7 +167,7 @@ async function dispatch(ctx, p, { old, lane }, e) {
       });
       await saveLane(ctx, old, lane);
     });
-    return e.rebuild === 'started';
+    return Boolean(e.fix);
   } catch (error) {
     if (e.fix || !isVespiaryError(error)) {
       throw error;

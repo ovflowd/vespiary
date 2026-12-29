@@ -197,7 +197,6 @@ const park = ({ lane, entry }, policy, error) => {
   entry.settled =
     entry.state === 'landing' ? undefined : settledWith(reason, policy, error);
   entry.state = 'failed';
-  // What outlived its own retries is no fault of the work either.
   if (needsPerson(error) || transient(error)) {
     entry.needsPerson = true;
   }
@@ -207,9 +206,6 @@ const park = ({ lane, entry }, policy, error) => {
   delete entry.approved;
   entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
-  if (!lane.paused && canRebuild(lane, entry, policy)) {
-    entry.rebuild = 'pending';
-  }
 };
 
 /** One push carries a whole batch, so its outcome is unknown for every member.
@@ -239,9 +235,7 @@ async function processLane(ctx, p, { base, id }) {
   await withdrawEnded(ctx, lane);
   restack(lane);
   const recovered = await recoverEntries(ctx, p, { old, lane }, policy);
-  if (recovered) {
-    old = structuredClone(lane);
-  }
+  old = recovered ? structuredClone(lane) : old;
   const stopped = await advanceRepairs(ctx, p, lane, policy);
   const { entry, waiting } = await selectWork(ctx, lane, policy);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
@@ -252,7 +246,7 @@ async function processLane(ctx, p, { base, id }) {
     return;
   }
   if (entry.inFlight) {
-    await recover(ctx, p, { lane, entry, cleanup }, old);
+    await recover(ctx, p, { lane, entry, policy }, old);
     return;
   }
   if (entry.state === 'landing') {
@@ -274,7 +268,6 @@ async function processLane(ctx, p, { base, id }) {
     park({ lane, entry }, policy, error);
   }
   restack(lane);
-  // A batch prepares its own followers.
   if (nextEntry(lane, waiting) === entry && !entry.batch) {
     await prepareFollowers(
       ctx,
@@ -284,7 +277,7 @@ async function processLane(ctx, p, { base, id }) {
     );
   }
   delete entry.inFlight;
-  await persist(ctx, p, old, { lane, entry, cleanup });
+  await persist(ctx, p, old, { lane, entry, policy });
   await announce(ctx, p, lane, stopped);
 }
 /** Nothing reached the target, so the entry may go on in a later pass. Under new
@@ -311,7 +304,7 @@ async function startsOver(ctx, p, { lane, entry }, error) {
  * earlier push could still arrive. So does a host that never answers.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {QueueWork} work - Interrupted landing
+ * @param {QueuePosition & {policy:Awaited<ReturnType<typeof policyFor>>}} work - Interrupted landing
  * @param {Lane} old - Snapshot */
 async function recover(ctx, p, work, old) {
   const { lane, entry } = work;
@@ -336,8 +329,12 @@ async function recover(ctx, p, work, old) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {Lane} old - Snapshot
- * @param {QueueWork} work - Updated queue */
-async function persist(ctx, p, old, { lane, entry }) {
+ * @param {QueuePosition & {policy:Awaited<ReturnType<typeof policyFor>>}} work - Updated queue */
+async function persist(ctx, p, old, { lane, entry, policy }) {
+  const rebuild = await canRebuild(ctx, p, { lane, entry }, policy);
+  if (rebuild) {
+    entry.rebuild = 'pending';
+  }
   if (JSON.stringify(old) === JSON.stringify(lane)) {
     return;
   }

@@ -9,6 +9,11 @@ import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
 import { holdsOnlyCopy } from './job-node.mjs';
+import {
+  recoverySource,
+  recordRebuild,
+  pinRepairCheckout,
+} from './recovery.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 
@@ -271,18 +276,39 @@ export const linkWork = async (
   if (requested) {
     delete data.metadata.fixOf;
   }
-  const rebuild = await queueRebuild(deps, data, by, managed);
+  const recovery = await recoverySource(deps, projectId, rerunId);
+  delete data.metadata.recoveryCopy;
+  const rebuild = recordRebuild(data, recovery, by);
+  if (rebuild) {
+    await assertFixSlot(deps, rebuild, managed);
+    await assertReviewActive(deps, 'review', rebuild);
+  }
+  if (by !== 'review-autopilot') {
+    delete data.metadata.repairLockfile;
+  }
   const work = await resolveWork(
     deps,
     projectId,
     data,
     integration || Boolean(rebuild)
   );
+  pinRepairCheckout(data, recovery, work);
   const kept = await keepLocal(deps, data, work);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);
   }
-  let loopRoot = null;
+  const loopRoot = await managedBranch(deps, projectId, data, managed);
+  const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
+  const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
+  return { sources, reviewSeries, loopRoot, kept };
+};
+
+/** @param {QueueDeps} deps - Queue services
+ * @param {string} projectId - Same-project checkout
+ * @param {z.output<typeof enqueueSchema>} data - Validated job
+ * @param {boolean} managed - Daemon continuation
+ * @returns {Promise<string|null>} Series that owns the requested output branch */
+async function managedBranch(deps, projectId, data, managed) {
   if (managed && data.mode === 'rw' && data.parentId) {
     const parent = await lockJob(deps, data.parentId);
     if (
@@ -297,12 +323,10 @@ export const linkWork = async (
     assertJobBranch(parent.branch, rules);
     data.branch = parent.branch;
     // A rerun or a follow-up starts a loop of its own in an older series.
-    loopRoot = String(parent.review_root ?? parent.id);
+    return String(parent.review_root ?? parent.id);
   }
-  const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
-  const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
-  return { sources, reviewSeries, loopRoot, kept };
-};
+  return null;
+}
 
 /** Preserve the restriction even if retention removes the parent first.
  * @param {ServiceDeps} deps - Services
@@ -402,25 +426,4 @@ async function resumeSeries(deps, root, id) {
       data: series,
     });
   }
-}
-
-/** @param {QueueDeps} deps - Transaction
- * @param {z.output<typeof enqueueSchema>} data - Job
- * @param {string|undefined} by - Job creator
- * @param {boolean} managed - Managed continuation
- * @returns {Promise<boolean>} Whether this is separate work on the target */
-async function queueRebuild(deps, data, by, managed) {
-  const requested = data.parentId;
-  // The rejected ancestry must never become the starting point of a
-  // rebuild. Keep the parent, series, context and fix-slot checks.
-  const rebuild =
-    by === 'merge-queue' &&
-    data.metadata.rebuild === true &&
-    requested &&
-    data.metadata.mergeFix === requested;
-  if (rebuild && requested) {
-    await assertFixSlot(deps, requested, managed);
-    await assertReviewActive(deps, 'review', requested);
-  }
-  return Boolean(rebuild);
 }

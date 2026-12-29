@@ -128,10 +128,15 @@ async function repairLock(ctx) {
   ) {
     return false;
   }
-  data.lockfileFix = ctx.work.id;
+  const id = ctx.work.id;
+  data.lockfileFix = id;
   delete data.reason;
   await queueFix(ctx);
-  return true;
+  if (data.workId !== id) {
+    return true;
+  }
+  delete data.lockfileFix;
+  return false;
 }
 
 /** Reopen only the exhausted attempt. A later manual review or new work
@@ -139,27 +144,19 @@ async function repairLock(ctx) {
  * @param {Context} ctx - Locked series after landing and replacement checks
  * @param {boolean} stale - Git confirmed a conflict with the target */
 export async function recoverReview(ctx, stale) {
-  const { data, work, deps } = ctx;
+  const { data, deps } = ctx;
   const last = data.history.at(-1);
   if (!last || !eligible(ctx, last)) {
     return;
   }
   const lock = missingLockEntry(last.reviewFailure);
-  if (
-    !stale &&
-    !lock &&
-    data.failureVersion === VERSION &&
-    data.failureSetup === setupOf(ctx)
-  ) {
+  const changed =
+    data.failureVersion !== VERSION || data.failureSetup !== setupOf(ctx);
+  if (!stale && (data.recoveryTried || (!lock && !changed))) {
     return;
   }
-  const latest = await latestPinnedReview(deps, work);
-  const current = await latestRound(deps, work);
-  if (
-    current.id !== work.id ||
-    latest?.id !== last.reviewId ||
-    !['failed', 'cancelled'].includes(latest.state)
-  ) {
+  const current = await stillFailed(ctx, last);
+  if (!current) {
     return;
   }
   if (stale) {
@@ -174,7 +171,12 @@ export async function recoverReview(ctx, stale) {
     return;
   }
   if (lock) {
-    await repairLock(ctx);
+    const repairing = await repairLock(ctx);
+    if (repairing) {
+      return;
+    }
+  }
+  if (!changed) {
     return;
   }
   await endAlerts(
@@ -189,6 +191,19 @@ export async function recoverReview(ctx, stale) {
 }
 
 /** @param {Context} ctx - Locked series
+ * @param {Round} last - Exhausted attempt
+ * @returns {Promise<boolean>} Whether this remains the pinned review */
+async function stillFailed({ deps, work }, last) {
+  const latest = await latestPinnedReview(deps, work);
+  const current = await latestRound(deps, work);
+  return (
+    current.id === work.id &&
+    latest?.id === last.reviewId &&
+    ['failed', 'cancelled'].includes(latest.state)
+  );
+}
+
+/** @param {Context} ctx - Locked series
  * @param {Round} last - Last failed attempt
  * @returns {boolean} Whether the same work still needs a review */
 function eligible({ work, data }, last) {
@@ -200,7 +215,6 @@ function eligible({ work, data }, last) {
     data.approvalId ||
     data.triageId ||
     work.state !== 'succeeded' ||
-    data.contractFailures ||
     data.dismissed
   );
 }
@@ -239,6 +253,11 @@ async function exhausted(ctx, job, spent, round) {
  * @returns {Promise<void>} A single alert after the writer failed */
 export async function lockRepairFailed(ctx) {
   await retireParked(ctx, ctx.work);
+  const last = ctx.data.history.at(-1);
+  if (last && last.workId === ctx.data.lockfileFix) {
+    ctx.data.workId = last.workId;
+    ctx.data.reviewId = last.reviewId;
+  }
   return save(
     ctx,
     'stuck',

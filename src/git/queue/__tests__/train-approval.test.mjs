@@ -450,6 +450,10 @@ it('refuses to keep parents that bring unreviewed commits', async () => {
     assert.equal(entry.state, 'failed');
     assert.match(String(entry.reason), /outside the reviewed range/);
     assert.equal(entry.integration, undefined);
+    const fix = await t.services.jobs.get(String(entry.fix));
+    assert.equal(fix.baseRef, 'main');
+    assert.equal(fix.metadata.mergeFix, id);
+    assert.ok(fix.prompt.includes(`${b}..${c}`));
 
     const tree = await run('rev-parse', `${c}^{tree}`);
     const head = await run(
@@ -638,14 +642,18 @@ it('rebuilds only the reviewed range on the current target once', async () => {
   assert.equal(fix.metadata.fixCommit, undefined);
   assert.equal(fix.metadata.fixBranch, undefined);
   assert.equal(fix.metadata.mergeFix, id);
+  assert.equal(fix.branch, null);
+  assert.equal(fix.metadata.rebuildBase, b);
+  assert.equal(fix.metadata.rebuildHead, c);
   assert.ok(fix.prompt.includes(`${b}..${c}`));
   const result = await addFile(repo, base, 'rebuilt');
-  await run('branch', '-f', String(fix.branch), result);
+  const branch = `vespiary/${fix.id}`;
+  await run('branch', '-f', branch, result);
   await repo.finish('rebuilt', {
     commit: result,
     baseCommit: base,
     pushed: true,
-    mergeBranch: fix.branch ?? 'rebuilt',
+    mergeBranch: branch,
   });
   await t.services.reviews.tick();
   const [review] = await queue.list();
@@ -690,3 +698,36 @@ it('recovers a stored lockfile failure and raises one alert when its rebuild fai
     /pkg@1.*rebuild failed.*could not fix lock.*Submit a corrected change/
   );
 });
+
+for (const setting of ['disabled', 'paused', 'autoFix off']) {
+  it(`uses queueFixOnFailure when rebuild review is ${setting}`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, {
+      mergeMethod: 'keep',
+      queueFixOnFailure: true,
+    });
+    const { p, add, step, run, base } = repo;
+    const b = await addFile(repo, base, 'b');
+    const c = await addFile(repo, b, 'c');
+    await run('branch', '-f', 'main', base);
+    const id = await add(c, 'c', b);
+    const review = {
+      enabled: setting !== 'disabled',
+      autoFix: setting !== 'autoFix off',
+      convergence: 'strict',
+    };
+    if (setting === 'paused') {
+      await t.services.settings.update('swarm', { review: { paused: true } });
+    }
+    const current = await t.services.projects.update(p.id, {
+      providerOverrides: { ...p.providerOverrides, review },
+    });
+    Object.assign(p, current);
+    const failed = await step(id);
+    assert.equal(failed.state, 'failed');
+    const [fix] = await t.services.queue.list();
+    assert.equal(fix.metadata.mergeFix, id);
+    assert.equal(fix.metadata.rebuild, undefined);
+    assert.equal(fix.metadata.fixCommit, c);
+  });
+}

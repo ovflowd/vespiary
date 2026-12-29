@@ -13,7 +13,7 @@ import {
 import { loadFiles, mkdirShared } from './clone.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { commitById } from './git.mjs';
-import { isIntegration } from './integration-job.mjs';
+import { isIntegration, legacyRebuildRange } from './integration-job.mjs';
 import { retainedBranch } from './own-branch.mjs';
 import { hasChanges } from './stage-files.mjs';
 
@@ -83,7 +83,12 @@ const isFix = job => Boolean(job.metadata?.fixOf || job.metadata?.fixBranch);
  * @returns {boolean}
  * False when an ordinary fix must start from its existing work.
  */
-const startsAtBase = job => !isFix(job) || isIntegration(job);
+const startsAtBase = job =>
+  job.metadata?.rebuild === true || !isFix(job) || isIntegration(job);
+
+/** @param {Job} job - Job being prepared
+ * @returns {boolean} Whether existing branch contents may not be reused */
+const freshDestination = job => isFix(job) || job.metadata?.rebuild === true;
 
 /**
  * Starts a continuation from the source tip unless the base already
@@ -167,7 +172,7 @@ const addBranchWorktree = async (context, request, baseCommit) => {
   const { job, repoDir, worktree, remote, auth } = request;
   let branchJob = job;
   // Older queued jobs can still request a retained worktree's branch.
-  if (job.branch && !isFix(job)) {
+  if (job.branch && !freshDestination(job)) {
     const trees = await context.run(
       ['worktree', 'list', '--porcelain'],
       context.at(repoDir)
@@ -191,19 +196,25 @@ const addBranchWorktree = async (context, request, baseCommit) => {
     );
   }
 
-  if ((local || upstream) && isFix(branchJob)) {
+  if ((local || upstream) && freshDestination(branchJob)) {
     throw new PermanentJobError(`fix destination ${branch} is occupied`);
   }
 
   let start = upstream ?? baseCommit;
   if (!local && !upstream) {
-    start = await continuationStart(
+    start = await newBranchStart(
       context,
       { ...request, job: branchJob },
       baseCommit
     );
   }
-  await loadFiles(context, repoDir, [local ?? start, baseCommit], auth);
+  const range = await rebuildCommits(context, request);
+  await loadFiles(
+    context,
+    repoDir,
+    [local ?? start, baseCommit, ...range],
+    auth
+  );
   if (local) {
     await refuseUsed(context, request, branch);
   }
@@ -214,6 +225,41 @@ const addBranchWorktree = async (context, request, baseCommit) => {
 
   return branch;
 };
+
+/** @param {WorkspaceContext} context - Git runner
+ * @param {WorktreeRequest} request - Job and repository
+ * @param {string} base - Current base commit
+ * @returns {Promise<string>} The start of the new branch */
+async function newBranchStart(context, request, base) {
+  const { job, repoDir } = request;
+  if (
+    typeof job.metadata?.recoveryCopy === 'string' &&
+    job.metadata.repairLockfile === true
+  ) {
+    return recordedCommit(context, repoDir, job.metadata.fixCommit);
+  }
+  return continuationStart(context, request, base);
+}
+
+/** @param {WorkspaceContext} context - Git runner
+ * @param {WorktreeRequest} request - Job and repository
+ * @returns {Promise<string[]>} Pinned commits to load with the existing grant */
+async function rebuildCommits(context, { job, repoDir }) {
+  const { rebuild, rebuildBase, rebuildHead } = job.metadata ?? {};
+  if (rebuild !== true) {
+    return [];
+  }
+  const range =
+    rebuildBase === undefined && rebuildHead === undefined
+      ? legacyRebuildRange(job)
+      : [rebuildBase, rebuildHead];
+  const commits = [];
+  for (const id of range) {
+    const commit = await recordedCommit(context, repoDir, id);
+    commits.push(commit);
+  }
+  return commits;
+}
 
 /**
  * @param {WorkspaceContext} context - Git runner
@@ -263,7 +309,7 @@ const verifyFixRetry = async (
     options
   );
   let start;
-  if (isIntegration(job)) {
+  if (startsAtBase(job)) {
     start = baseCommit;
   } else if (job.metadata.fixCommit !== undefined) {
     start = await recordedCommit(
@@ -342,7 +388,7 @@ export const addWorktree = async (context, request) => {
     const named = await checkedOutBranch(context, request, gitDir);
     const branch = await takeBack(context, request, gitDir, named);
     const retained = { branch, baseCommit, created: false, gitDir };
-    if (isFix(job)) {
+    if (freshDestination(job)) {
       await verifyFixRetry(context, request, retained);
     }
     return context.isolated

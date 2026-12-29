@@ -6,7 +6,7 @@ import { sqlList } from '#store/sql.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 
 /** @param {StoredAlert} alert - Alert in the event log
- * @returns {'publication' | 'review' | undefined} What failed. Older events
+ * @returns {'publication' | 'review' | 'lockfile' | undefined} What failed. Older events
  * may have only the alert text. */
 function stuckCause({ kind, data }) {
   if (
@@ -23,6 +23,13 @@ function stuckCause({ kind, data }) {
   if (/^Review infrastructure failed\b/i.test(reason)) {
     return 'review';
   }
+  if (
+    /^Review setup failed after two retries\. The lockfile fix also failed\./i.test(
+      reason
+    )
+  ) {
+    return 'lockfile';
+  }
 }
 
 /** @param {StoredAlert} alert - Alert in the event log
@@ -34,13 +41,27 @@ export const reviewAlertWork = alert =>
 
 /** @param {ServiceDeps['store']} store - Current data
  * @param {StoredAlert[]} alerts - Open alerts about these jobs
+ * @param {Map<string, Row>} [jobs] - Series roots
  * @returns {Promise<Map<string, Row[]>>} Completed manual reviews by work item */
-export async function readRecoveryReviews(store, alerts) {
-  const failures = alerts.filter(alert => stuckCause(alert) === 'review');
+export async function readRecoveryReviews(store, alerts, jobs) {
+  const failures = alerts.filter(alert =>
+    ['review', 'lockfile'].includes(stuckCause(alert) ?? '')
+  );
   if (!failures.length) {
     return new Map();
   }
-  const ids = [...new Set(failures.map(({ ref, data }) => data.workId ?? ref))];
+  const ids = [
+    ...new Set(
+      failures.map(alert => {
+        const series = fromJson(jobs?.get(alert.ref ?? '')?.review_data, {});
+        return (
+          lockfileAttempt(alert, series)?.workId ??
+          alert.data.workId ??
+          alert.ref
+        );
+      })
+    ),
+  ];
   const rows = await store.all(
     `SELECT parent_id, project_id, metadata, created_at FROM jobs
      WHERE parent_id IN ${sqlList(ids)} AND kind='review' AND mode='ro'
@@ -77,6 +98,25 @@ export const loopOutcome = (job, alert, current) => {
   return stuckOutcome(job, alert, series, current);
 };
 
+/** Older lockfile alerts named the writer. Use the reviewed work and exact
+ * head from the final reviewer attempt in either format.
+ * @param {StoredAlert} alert - Alert in the event log
+ * @param {Record<string, any>} series - Current review data
+ * @returns {{workId:string,head:string}|undefined} The reviewed checkout */
+function lockfileAttempt(alert, series) {
+  if (stuckCause(alert) !== 'lockfile') {
+    return;
+  }
+  const last = series.history?.at(-1);
+  if (
+    last &&
+    last.workId === series.lockfileFix &&
+    typeof last.head === 'string'
+  ) {
+    return last;
+  }
+}
+
 /** @param {Row} root - Review loop root
  * @param {StoredAlert} alert - Alert about the loop
  * @param {Record<string, any>} series - Current review data
@@ -100,9 +140,24 @@ function stuckOutcome(root, alert, series, { subjects, reviews }) {
   if (cause === 'publication') {
     return pushed === true ? 'Branch saved' : null;
   }
+  const attempt = lockfileAttempt(alert, series);
+  return reviewedOutcome(
+    root,
+    at,
+    attempt?.head ?? commit,
+    reviews.get(attempt?.workId ?? id)
+  );
+}
+
+/** @param {Row} root - Review loop
+ * @param {number} at - Failure time
+ * @param {unknown} head - Pinned checkout
+ * @param {Row[]|undefined} candidates - Manual reviews
+ * @returns {string|null} Whether the pinned work was reviewed */
+function reviewedOutcome(root, at, head, candidates) {
   if (
-    typeof commit === 'string' &&
-    reviews.get(id)?.some(review => {
+    typeof head === 'string' &&
+    candidates?.some(review => {
       const { reviewCommit, reviewedSha, verdict } = fromJson(
         review.metadata,
         {}
@@ -110,8 +165,8 @@ function stuckOutcome(root, alert, series, { subjects, reviews }) {
       return (
         review.project_id === root.project_id &&
         Number(review.created_at) >= at &&
-        reviewCommit === commit &&
-        reviewedSha === commit &&
+        reviewCommit === head &&
+        reviewedSha === head &&
         ['APPROVED', 'CHANGES REQUESTED'].includes(verdict)
       );
     })

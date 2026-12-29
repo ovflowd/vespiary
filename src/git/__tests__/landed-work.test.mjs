@@ -89,14 +89,16 @@ async function clone(t) {
    * @returns {Promise<boolean[]>}
    */
   async function look(...heads) {
-    const sites = heads.map(head => ({
-      id: head,
-      projectId: project.id,
-      branches: [],
-      head,
-    }));
+    const sites = [];
+    for (const head of heads) {
+      const id = await waiting(
+        { baseRef: 'main', branch: 'topic' },
+        { commit: head, baseCommit: '' }
+      );
+      sites.push({ id, head, projectId: project.id, branches: ['topic'] });
+    }
     const found = await inspectLanded(ctx, sites);
-    return heads.map(head => found.has(head));
+    return sites.map(({ id }) => found.has(id));
   }
   /** Finished work whose review loop waits for the owner.
    * @param {{baseRef:string,branch:string}} refs - Start and branch of its job
@@ -291,23 +293,45 @@ it('runs nothing from the settings of the clone and leaves no objects in it', as
   assert.ok(!left.some(name => name.startsWith('landed-')));
 });
 
-it('never takes the branch of the work itself for its target', async () => {
-  await using t = await createTestServices();
-  const { commit, fetched, waiting, pass } = await clone(t);
-  const base = await commit('', { a: '1\n' });
-  const work = await commit(base, { a: 'one\n' });
-  await fetched(base);
-  await fetched(work, 'topic');
-  const id = await waiting(
-    { baseRef: 'topic', branch: 'topic' },
-    { commit: work, baseCommit: base }
-  );
-  const open = await pass(id);
-  assert.equal(open, 'needs owner');
-  await fetched(work);
-  const landed = await pass(id);
-  assert.equal(landed, 'stopped');
-});
+for (const target of [
+  'own branch',
+  'pinned commit',
+  'pinned tag',
+  'missing branch',
+  'explicit branch',
+]) {
+  it(`requires a verified target for both landing and staleness with ${target}`, async () => {
+    await using t = await createTestServices();
+    const { commit, fetched, waiting } = await clone(t);
+    const base = await commit('', { file: 'before\n' });
+    const head = await commit(base, { file: 'ours\n' });
+    const tip = await commit(base, { file: 'theirs\n' });
+    const ref = {
+      'own branch': 'topic',
+      'pinned commit': base,
+      'pinned tag': 'refs/tags/release',
+      'missing branch': 'missing',
+      'explicit branch': 'main',
+    }[target];
+    assert.ok(ref);
+    const id = await waiting(
+      { baseRef: ref, branch: 'topic' },
+      { commit: head, baseCommit: base }
+    );
+    const { projectId } = await t.services.jobs.get(id);
+    const site = { id, projectId, branches: ['topic'], head };
+    const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
+    await fetched(head, 'topic');
+    await fetched(tip);
+    const stale = new Set();
+    const conflicted = await inspectLanded(ctx, [site], stale);
+    assert.equal(conflicted.has(id), false);
+    assert.equal(stale.has(id), target === 'explicit branch');
+    await fetched(head);
+    const landed = await inspectLanded(ctx, [site]);
+    assert.equal(landed.has(id), target === 'explicit branch');
+  });
+}
 
 it('looks for stacked work on the target of the work below it', async () => {
   await using t = await createTestServices();

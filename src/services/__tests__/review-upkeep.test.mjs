@@ -18,6 +18,8 @@ import {
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { runAgain } from '../queue/rerun.mjs';
+
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Site} from '../review/loop-upkeep.mjs' */
 /** @import { Autopilot } from '../review/autopilot.mjs' */
@@ -625,18 +627,26 @@ it('recognizes a retry of an unsuccessful replacement once it takes over', async
 
 /** @param {TestServices} t - Service fixture
  * @param {string} [error] - Setup failure
+ * @param {Record<string,unknown>} [options] - Review policy
+ * @param {boolean} [invalidFirst] - Start with a completed invalid report
  * @returns {Promise<Job>} Original work */
 async function exhaustSetup(
   t,
-  error = 'setup command failed (1): store is read-only'
+  error = 'setup command failed (1): store is read-only',
+  options = {},
+  invalidFirst = false
 ) {
-  const root = await setup(t);
+  const root = await setup(t, options);
   const { queue, reviews } = t.services;
   await reviews.tick();
   for (const delay of [15000, 30000, 0]) {
-    const job = await queue.lease({ nodeId: 'node' });
-    assert.ok(job);
-    await queue.fail(job.id, job.leaseToken, { retryable: true, error });
+    if (invalidFirst && delay === 15000) {
+      await finish(t, 'No verdict');
+    } else {
+      const job = await queue.lease({ nodeId: 'node' });
+      assert.ok(job);
+      await queue.fail(job.id, job.leaseToken, { retryable: true, error });
+    }
     await reviews.tick();
     if (delay) {
       t.clock.advance(delay);
@@ -646,7 +656,14 @@ async function exhaustSetup(
   return root;
 }
 
-for (const change of ['setup', 'version', 'legacy', 'manual', 'landed']) {
+for (const change of [
+  'setup',
+  'version',
+  'legacy',
+  'manual',
+  'landed',
+  'setup then stale',
+]) {
   it(`rechecks exhausted review setup once after ${change}`, async () => {
     await using t = await createTestServices();
     const root = await exhaustSetup(t);
@@ -693,6 +710,18 @@ for (const change of ['setup', 'version', 'legacy', 'manual', 'landed']) {
     await projects.update(root.projectId, {
       setupCommand: 'npm ci --ignore-scripts',
     });
+    if (change === 'setup then stale') {
+      await reviews.endFinished(async (_, stale) => {
+        stale.add(root.id);
+        return new Set();
+      });
+      const stale = await loopOf(t, root.id);
+      assert.equal(stale.status, 'blocked');
+      assert.match(stale.reason ?? '', /stale.*Submit a rebased change/);
+      const remaining = await queue.list();
+      assert.equal(remaining.length, 0);
+      return;
+    }
     await upkeep(t);
     const after = await loopOf(t, root.id);
     assert.equal(after.status, 'stuck');
@@ -702,25 +731,160 @@ for (const change of ['setup', 'version', 'legacy', 'manual', 'landed']) {
   });
 }
 
-it('sends a missing lock entry to a writer and reviews the repaired commit', async () => {
-  await using t = await createTestServices();
-  const root = await exhaustSetup(
-    t,
-    'setup command failed (1): No entry for pkg@1 in the lockfile'
-  );
-  const { queue, reviews } = t.services;
-  const [fix] = await queue.list();
-  assert.equal(fix.parentId, root.id);
-  assert.equal(fix.mode, 'rw');
-  assert.match(fix.prompt, /pkg@1/);
-  await finish(t, 'updated lockfile', {
-    commit: 'b'.repeat(40),
-    committed: true,
+const lockFailure =
+  'setup command failed (1): No entry for pkg@1 in the lockfile';
+
+for (const scenario of [
+  'missing lock entry with autoFix false',
+  'invalid report followed by setup failures',
+]) {
+  it(`retries after setup changes for ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const missing = scenario.startsWith('missing');
+    const root = await exhaustSetup(
+      t,
+      missing ? lockFailure : undefined,
+      { autoFix: !missing },
+      !missing
+    );
+    const { projects, queue } = t.services;
+    const stuck = await loopOf(t, root.id);
+    assert.equal(stuck.status, 'stuck');
+    if (scenario.startsWith('invalid')) {
+      assert.equal(stuck.contractFailures, 1);
+    }
+    await projects.update(root.projectId, { setupCommand: 'npm ci' });
+    await upkeep(t);
+    const [review] = await queue.list();
+    assert.equal(review.kind, 'review');
+    assert.equal(review.metadata.reviewCommit, head);
   });
-  await reviews.tick();
-  const [review] = await queue.list();
-  assert.equal(review.metadata.reviewCommit, 'b'.repeat(40));
-});
+}
+
+for (const outcome of [
+  'new commit succeeds',
+  'first reviewer fails on new commit',
+  'first reviewer fails on the same commit',
+  'repair fails then manual review succeeds',
+]) {
+  it(`tracks the correct review and retry budget when ${outcome}`, async () => {
+    await using t = await createTestServices();
+    const root = await exhaustSetup(t, lockFailure);
+    const { queue, reviews } = t.services;
+    const [fix] = await queue.list();
+    assert.equal(fix.parentId, root.id);
+    assert.equal(fix.mode, 'rw');
+    assert.match(fix.prompt, /pkg@1/);
+    if (outcome.startsWith('repair fails')) {
+      const writer = await queue.lease({ nodeId: 'node' });
+      assert.ok(writer);
+      await queue.fail(writer.id, writer.leaseToken, {
+        retryable: false,
+        error: 'writer failed',
+      });
+      await reviews.tick();
+      const stuck = await loopOf(t, root.id);
+      assert.equal(stuck.workId, root.id);
+      assert.equal(stuck.history?.at(-1)?.head, head);
+      assert.equal(stuck.reviewId, stuck.history?.at(-1)?.reviewId);
+      const before = await alerts(t);
+      assert.equal(before.open.length, 1);
+      t.clock.advance(1);
+      await reviewAgain(t, root);
+      await finish(t, approved);
+      await upkeep(t);
+      const remaining = await alerts(t);
+      assert.deepEqual(remaining.open, []);
+      assert.ok(remaining.reasons.includes('Reviewed successfully'));
+      return;
+    }
+    const same = outcome.includes('same commit');
+    const repaired = same ? head : 'b'.repeat(40);
+    await finish(t, 'updated lockfile', { commit: repaired, committed: !same });
+    await reviews.tick();
+    const [review] = await queue.list();
+    assert.equal(review.metadata.reviewCommit, repaired);
+    if (outcome.startsWith('first')) {
+      const attempt = await queue.lease({ nodeId: 'node' });
+      assert.ok(attempt);
+      await queue.fail(attempt.id, attempt.leaseToken, {
+        retryable: false,
+        error: 'setup command failed (1): transient',
+      });
+      await reviews.tick();
+      const loop = await loopOf(t, root.id);
+      assert.equal(loop.status, same ? 'stuck' : 'reviewing');
+      assert.equal(loop.failures, same ? 4 : 1);
+      if (same) {
+        return;
+      }
+      t.clock.advance(15000);
+      await reviews.tick();
+      const [retry] = await queue.list();
+      assert.equal(retry.metadata.reviewCommit, repaired);
+    }
+  });
+}
+
+for (const recovery of ['merge queue rebuild', 'review lockfile writer']) {
+  it(`preserves the original checkout and recovery intent when Run again copies a ${recovery}`, async () => {
+    await using t = await createTestServices();
+    const rebuild = recovery === 'merge queue rebuild';
+    const root = await (rebuild
+      ? setup(t, { enabled: false })
+      : exhaustSetup(t, lockFailure));
+    const { queue, reviews } = t.services;
+    const base = '1'.repeat(40);
+    if (rebuild) {
+      await queue.enqueue(
+        {
+          project: root.projectId,
+          parentId: root.id,
+          title: 'Rebuild',
+          prompt: 'Reapply the reviewed change',
+          baseRef: 'main',
+          maxAttempts: 1,
+          metadata: {
+            rebuild: true,
+            rebuildHead: head,
+            rebuildBase: base,
+            mergeFix: root.id,
+          },
+        },
+        { by: 'merge-queue' }
+      );
+    }
+    const job = await queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await queue.fail(job.id, job.leaseToken, {
+      retryable: false,
+      error: 'recovery failed',
+    });
+    await reviews.tick();
+    const copy = await runAgain(
+      t.services,
+      job.id,
+      { actor: by },
+      async input => {
+        const queued = await queue.enqueue(input, by);
+        return { job: queued, approvalRef: null };
+      }
+    );
+    assert.equal(copy.mode, 'new');
+    assert.equal(copy.job.parentId, root.id);
+    assert.equal(copy.job.baseRef, job.baseRef);
+    assert.equal(copy.job.branch, null);
+    if (rebuild) {
+      assert.equal(copy.job.metadata.rebuild, true);
+      assert.equal(copy.job.metadata.rebuildBase, base);
+      assert.equal(copy.job.metadata.rebuildHead, head);
+      assert.equal(copy.job.metadata.fixCommit, undefined);
+    } else {
+      assert.equal(copy.job.metadata.repairLockfile, true);
+      assert.equal(copy.job.metadata.fixCommit, head);
+    }
+  });
+}
 
 it('reports a confirmed stale branch once without dismissing it', async () => {
   await using t = await createTestServices();

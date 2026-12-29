@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { missingLockEntry } from '#core/lockfile.mjs';
+
 import { describeFailure, failureLog } from '../failure.mjs';
 
 /** @import { JobStatus, TrackedJob } from '../types.d.ts' */
@@ -179,6 +181,28 @@ describe('failureLog', () => {
     );
     assert.match(text, /ERR_PNPM/);
   });
+
+  for (const helpLines of [0, 40]) {
+    it(`preserves the npm missing entry through ${helpLines} lines of help`, async () => {
+      const jobStatus = status({
+        reason: 'setup-error',
+        error: 'setup command failed (1)',
+      });
+      const missing = 'npm error Missing: demo@1.0.0 from lock file';
+      const text = await quoted(
+        [
+          missing,
+          ...Array.from({ length: helpLines }, () => 'npm error Usage: npm ci'),
+          '[vespiary] setup exited with code 1',
+          '',
+        ].join('\n'),
+        jobStatus
+      );
+      const error = describeFailure(item(), jobStatus, text);
+      assert.equal(error, `setup command failed (1): ${missing}`);
+      assert.ok(missingLockEntry(error));
+    });
+  }
 
   it('quotes the setup log when the wrapper died during setup', async () => {
     const text = await quoted(

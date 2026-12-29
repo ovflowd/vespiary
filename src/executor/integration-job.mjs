@@ -79,3 +79,22 @@ export const generatorFailure = (item, status) => {
     return { error: 'Regeneration failed: missing command results' };
   }
 };
+
+/** Recover the two pinned IDs from the daemon's pre-upgrade rebuild header.
+ * @param {Job} job - Saved rebuild
+ * @returns {string[]} Its original range, if recorded */
+export function legacyRebuildRange({ createdBy, metadata, prompt }) {
+  if (
+    (createdBy !== 'merge-queue' &&
+      typeof metadata?.recoveryCopy !== 'string') ||
+    !prompt?.startsWith('Resolve the integration failure of ')
+  ) {
+    return [];
+  }
+  const header = prompt.split('\n', 1)[0];
+  return (
+    /The approved change is ([a-f0-9]{40}(?:[a-f0-9]{24})?)\.\.([a-f0-9]{40}(?:[a-f0-9]{24})?) on branch /
+      .exec(header)
+      ?.slice(1) ?? []
+  );
+}

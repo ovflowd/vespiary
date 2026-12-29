@@ -439,58 +439,71 @@ it('exports refs whose listing exceeds the command output limit', async t => {
   assert.equal(git(cwd, ['rev-parse', '--verify', names[count - 1]]), commit);
 });
 
-it('runs the configured lock generator before frozen setup only for a writer', async t => {
-  const h = await createExecutorHarness();
-  t.after(() => h.cleanup());
-  const cwd = h.paths.worktree('local', 'j_lock');
-  await mkdir(cwd, { recursive: true });
-  await writeFile(join(cwd, 'pnpm-lock.yaml'), '');
-  const project = await h.services.projects.create({
-    name: 'local',
-    sourceKind: 'git',
-    source: 'https://example.org/demo.git',
-    setupCommand: 'pnpm install --frozen-lockfile',
-    providerOverrides: {
-      mergeQueue: {
-        enabled: true,
-        regenerate: [
-          {
-            paths: ['pnpm-lock.yaml'],
-            command: ['pnpm', 'install', '--lockfile-only'],
-          },
-        ],
+for (const directory of ['.', 'app']) {
+  it(`runs the configured lock generator for ${directory}/pnpm-lock.yaml before frozen setup only for a writer`, async t => {
+    const path =
+      directory === '.' ? 'pnpm-lock.yaml' : `${directory}/pnpm-lock.yaml`;
+    const scope = directory === '.' ? [] : ['--dir', directory];
+    const h = await createExecutorHarness();
+    t.after(() => h.cleanup());
+    const cwd = h.paths.worktree('local', 'j_lock');
+    await mkdir(join(cwd, directory), { recursive: true });
+    await writeFile(join(cwd, path), '');
+    await writeFile(join(cwd, 'package-lock.json'), '');
+    const command = ['pnpm', ...scope, 'install', '--frozen-lockfile'].join(
+      ' '
+    );
+    const project = await h.services.projects.create({
+      name: 'local',
+      sourceKind: 'git',
+      source: 'https://example.org/demo.git',
+      setupCommand: command,
+      providerOverrides: {
+        mergeQueue: {
+          enabled: true,
+          regenerate: [
+            {
+              paths: ['package-lock.json'],
+              command: ['npm', 'install', '--package-lock-only'],
+            },
+            {
+              paths: [path],
+              command: ['pnpm', ...scope, 'install', '--lockfile-only'],
+            },
+          ],
+        },
       },
-    },
+    });
+    const runtime = /** @type {ExecutorRuntime} */ ({
+      paths: h.paths,
+      baseEnv: {},
+      ctx: { services: h.services },
+    });
+    const workspace = /** @type {Workspace} */ ({
+      cwd,
+      root: cwd,
+      isGit: true,
+      created: true,
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: project.id,
+        title: 'Fix dependencies',
+        prompt: 'Update the lockfile',
+        metadata: { repairLockfile: true },
+      },
+      { by: 'review-autopilot' }
+    );
+    const fix = await setupSpec(runtime, { job, project, workspace });
+    assert.match(
+      fix?.command ?? '',
+      /^'?(?:pnpm)'?.*--lockfile-only.*\|\| exit; pnpm.*--frozen-lockfile$/
+    );
+    const review = await setupSpec(runtime, {
+      job: { ...job, kind: 'review', mode: 'ro' },
+      project,
+      workspace,
+    });
+    assert.equal(review?.command, project.setupCommand);
   });
-  const runtime = /** @type {ExecutorRuntime} */ ({
-    paths: h.paths,
-    baseEnv: {},
-    ctx: { services: h.services },
-  });
-  const workspace = /** @type {Workspace} */ ({
-    cwd,
-    root: cwd,
-    isGit: true,
-    created: true,
-  });
-  const job = await h.services.queue.enqueue(
-    {
-      project: project.id,
-      title: 'Fix dependencies',
-      prompt: 'Update the lockfile',
-      metadata: { repairLockfile: true },
-    },
-    { by: 'review-autopilot' }
-  );
-  const fix = await setupSpec(runtime, { job, project, workspace });
-  assert.match(
-    fix?.command ?? '',
-    /pnpm.*--lockfile-only.*\|\| exit; pnpm install --frozen-lockfile/
-  );
-  const review = await setupSpec(runtime, {
-    job: { ...job, kind: 'review', mode: 'ro' },
-    project,
-    workspace,
-  });
-  assert.equal(review?.command, project.setupCommand);
-});
+}

@@ -344,7 +344,7 @@ export async function endFinishedLoops(deps, inspect, recover) {
   for (const { root, data } of loops) {
     if (
       root.review_status === 'stuck' &&
-      !data.recoveryTried &&
+      (!data.recoveryTried || stale.has(root.id)) &&
       data.reason?.startsWith('Review infrastructure failed after two retries')
     ) {
       try {

@@ -149,6 +149,88 @@ describe('job workspaces', () => {
     }
   });
 
+  for (const namespace of ['local', 'remote']) {
+    it(`refuses an occupied ${namespace} rebuild destination before starting from the target`, async t => {
+      const { source, manager } = await setup(t);
+      const target = git(source, ['rev-parse', 'main']);
+      git(source, ['switch', '-qc', 'old']);
+      git(source, ['commit', '--allow-empty', '-qm', 'old fix']);
+      const occupied = git(source, ['rev-parse', 'HEAD']);
+      git(source, ['branch', 'topic-r1']);
+      git(source, ['switch', '-q', 'main']);
+      const repo =
+        namespace === 'local'
+          ? project(source)
+          : {
+              ...project(source),
+              sourceKind: /** @type {const} */ ('git'),
+              source: `file://${source}`,
+            };
+      const rebuild = job('j_rebuild', {
+        createdBy: 'merge-queue',
+        baseRef: 'main',
+        branch: 'topic-r1',
+        metadata: { rebuild: true },
+      });
+      await assert.rejects(
+        manager.prepare(rebuild, repo),
+        /destination topic-r1 is occupied/
+      );
+      const tree = await manager.prepare({ ...rebuild, branch: null }, repo);
+      assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), target);
+      assert.equal(git(source, ['rev-parse', 'topic-r1']), occupied);
+    });
+  }
+
+  for (const clone of ['blobless', 'full', 'legacy blobless']) {
+    it(`prepares the pinned binary diff offline on a ${clone} rebuild checkout`, async t => {
+      const { source, manager } = await setup(t);
+      git(source, ['config', 'uploadpack.allowFilter', 'true']);
+      git(source, ['config', 'uploadpack.allowReachableSHA1InWant', 'true']);
+      const target = git(source, ['rev-parse', 'main']);
+      git(source, ['switch', '-qc', 'topic']);
+      const range = [];
+      for (const byte of [1, 2]) {
+        await writeFile(
+          join(source, 'binary'),
+          Buffer.from([0, byte, 0, byte])
+        );
+        git(source, ['add', 'binary']);
+        git(source, ['commit', '-qm', `binary ${byte}`]);
+        range.push(git(source, ['rev-parse', 'HEAD']));
+      }
+      const [rebuildBase, rebuildHead] = range;
+      const tree = await manager.prepare(
+        job('j_rebuild', {
+          createdBy: 'merge-queue',
+          baseRef: 'main',
+          prompt: `Resolve the integration failure of j_reviewed. Your checkout is the current main. The approved change is ${rebuildBase}..${rebuildHead} on branch topic.`,
+          metadata: {
+            rebuild: true,
+            ...(clone !== 'legacy blobless' && { rebuildBase, rebuildHead }),
+          },
+        }),
+        {
+          ...project(source),
+          sourceKind: 'git',
+          source: `file://${source}`,
+          providerOverrides: { clone: clone === 'full' ? 'full' : 'blobless' },
+        }
+      );
+      assert.equal(git(tree.cwd, ['rev-parse', 'HEAD']), target);
+      const diff = git(tree.cwd, [
+        '-c',
+        `remote.origin.url=file://${source}/unavailable`,
+        'diff',
+        '--binary',
+        rebuildBase,
+        rebuildHead,
+        '--',
+      ]);
+      assert.match(diff, /GIT binary patch/);
+    });
+  }
+
   it('forks retained work and uses main once it includes the work', async t => {
     const { source, manager } = await setup(t);
     const repo = project(source);
