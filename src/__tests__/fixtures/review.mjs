@@ -22,7 +22,14 @@ const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
  * @returns {Promise<Job>}
  */
 async function setup(t, review = {}, branch = 'topic', options = {}) {
-  const { queue, projects } = t.services;
+  const { nodes, queue, projects } = t.services;
+  await nodes.register({
+    id: 'node',
+    name: 'Review runner',
+    role: 'standalone',
+    version: '1',
+    platform: 'linux',
+  });
   const project = await createProject(t.services);
   await projects.update(project.id, {
     providerOverrides: { review: { convergence: 'strict', ...review } },
@@ -72,12 +79,13 @@ async function finish(
 export { setup, finish, by, head, next, approved, defect, note, changes };
 
 /** @param {TestServices} t - Test store
- * @param {number} delay - Backoff in milliseconds */
-export async function awaitRetry(t, delay) {
+ * @param {number} delay - Backoff in milliseconds
+ * @param {string[]} [labels] - Runner labels */
+export async function awaitRetry(t, delay, labels = []) {
   const { reviews, queue } = t.services;
   t.clock.advance(delay - 1);
   await reviews.tick();
-  const early = await queue.lease({ nodeId: 'node' });
+  const early = await queue.lease({ nodeId: 'node', labels });
   assert.equal(early, null);
   t.clock.advance(1);
   await reviews.tick();

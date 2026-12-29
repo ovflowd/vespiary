@@ -96,7 +96,7 @@ export function ReviewProblem({ job, owner, publish, reload }) {
   if (phase === 'stuck' && reason.startsWith('Review report refused')) {
     return html`<${Notice} tone="warn" title="Review report refused">
       <p>${reason}</p>
-      ${isAdmin() && job.autopilot.reviewId && html`<${FreshReview} id=${job.autopilot.reviewId} reload=${reload} />`}
+      ${isAdmin() && html`<${FreshReview} id=${job.id} pilot=${job.autopilot} reload=${reload} />`}
     <//>`;
   }
   const summary = reason.split(/(?<=\.)\s/)[0];

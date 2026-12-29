@@ -25,8 +25,23 @@ import { shipAnswer, startTieBreak, startTriage } from './review-fixture.mjs';
 
 it('opens an owner decision after triage and files blockers only when accepted', async () => {
   await using t = await createTestServices();
-  const { reviews, queue, approvals, jobs, followups, settings, projects } =
-    t.services;
+  const {
+    reviews,
+    queue,
+    approvals,
+    jobs,
+    followups,
+    settings,
+    projects,
+    nodes,
+  } = t.services;
+  await nodes.register({
+    id: 'node',
+    name: 'Review runner',
+    role: 'member',
+    version: '1',
+    platform: 'linux',
+  });
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',

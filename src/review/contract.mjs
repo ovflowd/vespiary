@@ -82,7 +82,7 @@ export const finding = z.strictObject({
  */
 export function reviewBase(work, root) {
   const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
-  if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
+  if (work.createdBy !== 'review-autopilot') {
     return baseCommit;
   }
   if (
@@ -92,6 +92,9 @@ export function reviewBase(work, root) {
     root.metadata.baseCommit
   ) {
     return root.metadata.baseCommit;
+  }
+  if (typeof fixCommit !== 'string') {
+    return baseCommit;
   }
   if (originalBase) {
     return originalBase;

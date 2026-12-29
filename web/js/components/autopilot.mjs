@@ -225,10 +225,11 @@ const LoopMarks = ({ pilot }) =>
   </div>`;
 
 /**
- * @param {{pilot:any,child:boolean,active:boolean,open:boolean,setOpen:(open:boolean)=>void,change:(action:string)=>Promise<void>,owner:boolean,approval:any,reload:()=>void}} props - Header actions
+ * @param {{job:any,pilot:any,child:boolean,active:boolean,open:boolean,setOpen:(open:boolean)=>void,change:(action:string)=>Promise<void>,owner:boolean,approval:any,reload:()=>void}} props - Header actions
  * @returns {Markup} Markup for the owner actions.
  */
 function LoopActions({
+  job,
   pilot,
   child,
   active,
@@ -242,7 +243,7 @@ function LoopActions({
   const paused = pilot.status === 'paused';
   const view = html`<${Icon} name="clock" /> View rounds`;
   return html`${!child && owner && isAdmin() && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
-  ${!child && accepted(pilot) && isAdmin() && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
+  ${!child && accepted(pilot) && isAdmin() && html`<${FreshReview} id=${job.id} pilot=${pilot} reload=${reload} />`}
   ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
   ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
@@ -289,7 +290,7 @@ function Loop({ job, pilot, active, change, reload, approval }) {
   return html`<${Card}
     class="review-loop"
     title=${html`Review loop <${LoopBadge} pilot=${pilot} active=${active} owner=${owner} />`}
-    actions=${html`<${LoopActions} ...${{ pilot, child, active, open, setOpen, change, owner, approval, reload }} />`}
+    actions=${html`<${LoopActions} ...${{ job, pilot, child, active, open, setOpen, change, owner, approval, reload }} />`}
   >
     <${LoopMarks} pilot=${pilot} />
     <p>

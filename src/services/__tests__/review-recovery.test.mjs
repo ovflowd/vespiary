@@ -216,17 +216,33 @@ it('backs off twice before marking a failed fix stuck', async () => {
 
 /**
  * @param {TestServices} t - Review store
+ * @param {string} resultText - Refused report
+ * @param {string[]} labels - Runner labels
+ */
+async function finishContractAttempt(t, resultText, labels) {
+  const { queue } = t.services;
+  const lease = await queue.lease({ nodeId: 'node', labels });
+  assert.ok(lease);
+  await queue.complete(lease.id, lease.leaseToken, {
+    resultText,
+    metadata: { baseCommit: head, reviewFiles: paths },
+  });
+}
+
+/**
+ * @param {TestServices} t - Review store
+ * @param {string[]} [labels] - Runner labels
  * @returns {Promise<Job>} Last queued retry
  */
-async function lastContractRetry(t) {
+async function lastContractRetry(t, labels = []) {
   const { reviews, queue } = t.services;
   await reviews.tick();
-  await finish(t, 'missing contract');
+  await finishContractAttempt(t, 'missing contract', labels);
   await reviews.tick();
-  await awaitRetry(t, 15000);
-  await finish(t, report(next, []));
+  await awaitRetry(t, 15000, labels);
+  await finishContractAttempt(t, report(next, []), labels);
   await reviews.tick();
-  await awaitRetry(t, 30000);
+  await awaitRetry(t, 30000, labels);
   const [last] = await queue.list({ state: 'queued' });
   assert.ok(last);
   assert.match(last.prompt, /Reported head differs from the pinned head/);
@@ -250,56 +266,113 @@ async function freshReview(t) {
   return queue.rerun(last.id, by);
 }
 
-it('keeps the final refused-report retry on a compatible pinned target', async t => {
-  for (const alternative of [null, 'alternate']) {
-    await t.test(
-      `darwin, Claude first, Ollama alternative ${alternative ?? 'absent'}`,
-      async () => {
-        await using db = await createTestServices();
-        const { nodes, projects, queue, settings } = db.services;
-        await nodes.register({
-          id: 'node',
-          name: 'Mac',
-          role: 'member',
-          version: '1',
-          platform: 'darwin',
-          capabilities: ['agents'],
-        });
-        const project = await createProject(db.services);
-        await projects.update(project.id, {
-          providerOverrides: {
-            review: {
-              convergence: 'converge',
-              reviewer: { provider: 'ollama', model: 'original' },
-            },
+it('queues a leaseable final refused-report retry', async t => {
+  for (const [name, pinned, arch, first, alternative] of /** @type {const} */ ([
+    [
+      'pinned Intel Mac, MLX first, alternate Ollama model',
+      true,
+      'x64',
+      'mlx',
+      'alternate',
+    ],
+    [
+      'pinned Mac, Claude first, alternate Ollama model',
+      true,
+      'arm64',
+      'claude',
+      'alternate',
+    ],
+    [
+      'pinned Mac, Claude first, no alternate model',
+      true,
+      'arm64',
+      'claude',
+      null,
+    ],
+    [
+      'published work with Mac-only label, Claude first',
+      false,
+      'arm64',
+      'claude',
+      'alternate',
+    ],
+  ])) {
+    await t.test(name, async () => {
+      await using db = await createTestServices();
+      const { nodes, projects, queue, settings } = db.services;
+      await nodes.register({
+        id: 'node',
+        name: 'Mac',
+        role: 'member',
+        version: '1',
+        platform: 'darwin',
+        capabilities: ['agents'],
+        labels: ['mac'],
+      });
+      await nodes.heartbeat('node', { stats: { arch } });
+      await nodes.register({
+        id: 'linux',
+        name: 'Linux',
+        role: 'member',
+        version: '1',
+        platform: 'linux',
+      });
+      const project = await createProject(db.services);
+      await projects.update(project.id, {
+        ...(pinned ? {} : { labels: ['mac'] }),
+        providerOverrides: {
+          review: {
+            convergence: 'converge',
+            reviewer: { provider: 'ollama', model: 'original' },
           },
+        },
+      });
+      await settings.update('swarm', { fallbacks: [first] });
+      if (alternative) {
+        const providers = await settings.get('providers');
+        await settings.update('providers', {
+          ...providers,
+          ollama: { ...providers.ollama, preferredModels: [alternative] },
         });
-        await settings.update('swarm', {
-          fallbacks: alternative
-            ? ['claude', `ollama:${alternative}`]
-            : ['claude'],
-        });
-        await queue.enqueue(
-          {
-            project: project.id,
-            title: 'work',
-            prompt: 'edit',
-            branch: 'topic',
-            nodeAffinity: 'node',
-            provider: 'ollama',
-            model: 'original',
-          },
-          by
-        );
-        await finish(db, 'done', { commit: head });
-        const last = await lastContractRetry(db);
-        assert.equal(last.nodeAffinity, 'node');
-        assert.equal(last.provider, 'ollama');
-        assert.equal(last.model, alternative ?? 'original');
-        const result = await finish(db, report(head, []));
-        assert.equal(result.metadata.verdict, 'APPROVED');
       }
-    );
+      const root = await queue.enqueue(
+        {
+          project: project.id,
+          title: 'work',
+          prompt: 'edit',
+          branch: 'topic',
+          nodeAffinity: pinned ? 'node' : null,
+          provider: 'ollama',
+          model: 'original',
+        },
+        by
+      );
+      const lease = await queue.lease({ nodeId: 'node', labels: ['mac'] });
+      assert.equal(lease?.id, root.id);
+      assert.ok(lease);
+      await queue.complete(lease.id, lease.leaseToken, {
+        resultText: 'done',
+        metadata: { commit: head, commits: 1, pushed: true },
+      });
+      const last = await lastContractRetry(db, ['mac']);
+      assert.equal(last.nodeAffinity, pinned ? 'node' : null);
+      assert.equal(last.provider, 'ollama');
+      assert.equal(last.model, alternative ?? 'original');
+      const linux = await queue.lease({ nodeId: 'linux' });
+      assert.equal(linux, null);
+      const review = await queue.lease({
+        nodeId: 'node',
+        labels: ['mac'],
+        providerLimits: { mlx: arch === 'x64' ? 0 : 1, ollama: 1 },
+      });
+      assert.equal(review?.id, last.id);
+      assert.ok(review);
+      const result = await queue.complete(review.id, review.leaseToken, {
+        resultText: report(head, []),
+        metadata: { baseCommit: head, reviewFiles: paths },
+      });
+      assert.equal(result.metadata.verdict, 'APPROVED');
+    });
   }
 });
 
@@ -473,7 +546,7 @@ it('gives a review or triage that loses its nodes no second set of free retries'
       assert.equal(autopilot?.status, 'stuck');
       assert.match(
         autopilot?.reason ?? '',
-        /failed after 3 lost connections\. A node lost its connection/
+        /failed after 3 lost connections\. Review runner lost its connection/
       );
     });
   }
@@ -572,3 +645,74 @@ for (const stage of ['review', 'triage', 'tie-break']) {
     });
   }
 }
+
+it('replaces an incremental fix approval with a review from the original base', async () => {
+  await using t = await createTestServices();
+  const baseCommit = 'c'.repeat(40);
+  const root = await setup(t, { convergence: 'converge' }, 'topic', {
+    checkout: { commit: head, baseCommit },
+  });
+  const { reviews, queue, kv, jobs } = t.services;
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  await finish(t, 'B1 fixed: regression test', {
+    commit: next,
+    baseCommit: head,
+  });
+  await reviews.tick();
+  const [old] = await queue.list();
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ ...old.metadata, reviewBase: head }),
+    old.id,
+  ]);
+  await finish(t, report(next, []), { baseCommit: next });
+  await reviews.tick();
+  const [full] = await queue.list();
+  assert.equal(full.metadata.reviewBase, baseCommit);
+  assert.equal(full.metadata.reviewCommit, next);
+  const pending = await kv.keys('merge.reviews');
+  assert.equal(pending.length, 0);
+  await finish(t, report(next, []), { baseCommit: next });
+  await reviews.tick();
+  const done = await jobs.get(root.id);
+  assert.equal(done.autopilot?.status, 'approved');
+  assert.equal(done.autopilot?.reviewId, full.id);
+});
+
+it('reports a missing original base instead of enrolling an incomplete fix', async () => {
+  await using t = await createTestServices();
+  const { projects, queue, reviews, jobs, kv } = t.services;
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/repo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      mergeQueue: { enabled: true },
+      review: { convergence: 'converge' },
+    },
+  });
+  const root = await queue.enqueue(
+    { project: project.id, title: 'work', prompt: 'edit' },
+    by
+  );
+  await finish(t, 'done', { commit: head, pushed: true });
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  await finish(t, 'B1 fixed: regression test', {
+    commit: next,
+    baseCommit: head,
+    pushed: true,
+  });
+  await reviews.tick();
+  await finish(t, report(next, []), { baseCommit: next });
+  await reviews.tick();
+  const done = await jobs.get(root.id);
+  assert.equal(done.autopilot?.status, 'blocked');
+  assert.match(String(done.autopilot?.reason), /Missing original base/);
+  const pending = await kv.keys('merge.reviews');
+  assert.equal(pending.length, 0);
+});

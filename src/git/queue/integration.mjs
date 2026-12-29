@@ -2,6 +2,7 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
 
 import { opensBatch } from './batch.mjs';
+import { checkReplayModes } from './candidate-history.mjs';
 import { recordCandidate, refusedLending } from './candidate-jobs.mjs';
 import {
   placeAgain,
@@ -92,32 +93,34 @@ export async function integrate(ctx, p, work, source) {
   }
   const method = landingMethod(e, policy.mergeMethod);
   await assertRange(options, e, base, method);
+  const range = { base, head: e.head, fork: String(e.reviewedBase), method };
   // The queue works out here what a clean candidate holds, so that only this
   // commit gets the project's signature on another node.
   const place = await prepareCandidate(ctx, options, {
     source,
     policy,
     work: {
-      base,
-      head: e.head,
-      fork: String(e.reviewedBase),
-      method,
+      ...range,
       replays: Boolean(policy.conflicts),
       leader: Boolean(e.leader),
       title: source.metadata.subjectBody ?? source.title,
     },
     target: lane.base,
   });
-  await noteOverlap(options, e, base);
+  const overlap = await noteOverlap(options, e, base);
+  if (overlap && policy.conflicts && !place.plan) {
+    await checkReplayModes(options, range);
+  }
   await enqueueIntegration(ctx, work, policy, { source, place });
 }
 
 /** @param {GitOptions} options - Private repo
  * @param {Entry} e - Reviewed work
- * @param {string} base - Target tip */
+ * @param {string} base - Target tip
+ * @returns {Promise<boolean>} Whether the two ranges touch a common path */
 async function noteOverlap(options, e, base) {
   if (!e.reviewedBase || e.reviewedBase === base) {
-    return;
+    return false;
   }
   const changed = await git(
     ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, base],
@@ -133,7 +136,9 @@ async function noteOverlap(options, e, base) {
       ...(e.history ?? []),
       `No overlapping files at ${base}. Preparing a fresh candidate.`,
     ].slice(-20);
+    return false;
   }
+  return true;
 }
 
 /** Landing would refuse these commits, while a fresh integration can still

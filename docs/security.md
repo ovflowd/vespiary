@@ -646,10 +646,17 @@ fix of that work goes to a new branch, `vespiary/<job-id>-r1`. The executor chec
 leases the full destination against the advertised commit or absence. For branch creation it
 requests symbolic targets for all refs, then checks again after the push. The destination must
 resolve directly to the pushed commit and all advertised protected refs, including configured
-bases, must remain unchanged.
-A failed verification triggers an owner alert and fails the job without automatic retry or
-rollback. Inspect the remote before taking further action. Concurrent base updates can also
-trigger this alert.
+bases, must remain unchanged unless the merge queue published the exact advance.
+
+The executor checks the queue's confirmed pushes for the same project, remote and branch
+during the check. Each push must start at the previous tip and end at a descendant the queue
+verified before landing. The chain must reach the exact new ID. A change to `HEAD` must
+mirror its unchanged symbolic target. The executor then reads the refs again automatically
+without repeating the push. The queue rebuilds stale candidates on the new base.
+
+Missing proof, a foreign push or a failed verification triggers an owner alert and fails the
+job without automatic retry or rollback. The alert lists the old and new values of changed
+protected refs. Inspect the remote before taking further action.
 
 For GitHub job and integration branches, Vespiary checks the
 [active rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch) and classic

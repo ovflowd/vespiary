@@ -4,8 +4,17 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Verify the live target before refreshing known conflicts and request a full review of
+  fixes that only received an incremental review. Check repair answers before replay.
+  Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
+  Update the leader first, then workers for target refreshes on rebase queues.
+- Retry branch verification when the merge queue lands work during branch creation.
+  Alerts for other protected ref changes show both IDs. Update the primary first so
+  workers can verify its landings. Inspect earlier alerts before retrying blocked work.
 - Explain refused review reports, retry with the required files and prefer a different
-  compatible reviewer on the last retry. Extra paths no longer invalidate complete
+  reviewer that can run with the job's node and label constraints on the last retry.
+  The dashboard can request a fresh review after the previous job is deleted.
+  Extra paths no longer invalidate complete
   reviews. Fresh review reruns keep their report format and file eligible findings
   before enrolling approved work. Clear stuck cards after a later approval or
   merge queue entry. Update the primary first so it recognizes fresh review

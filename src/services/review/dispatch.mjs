@@ -1,11 +1,9 @@
 import { z } from 'zod';
 
-import { effort as level } from '#config/effort.mjs';
-import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
-import { roleProblem } from '#providers/roles.mjs';
+import { liveReviewTarget } from '#git/review-target.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
@@ -14,109 +12,19 @@ import { fromJson } from '#store/columns.mjs';
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
+import { setValue } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
-import { fallbackTarget } from '../queue/model.mjs';
-import { supportsPinnedProvider } from '../queue/pin.mjs';
-import { matchesReview } from './children.mjs';
-import { independentReviewer } from './convergence.mjs';
+import { matchesReview, partialFixReview } from './children.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
+import { reviewer } from './reviewer.mjs';
 import { retireParked, save } from './state.mjs';
 
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
-
-/** Prefer independent configured targets without pinning an account or
- * overriding the normal lease-time availability checks.
- * @param {Context} ctx - Current work
- * @param {Round|undefined} prior - Original reviewer
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
- * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
- * independent of the prior one, if configured. */
-async function reviewer({ deps, project, root, work }, prior) {
-  if (!prior) {
-    return;
-  }
-  const swarm = await deps.settings.get('swarm');
-  const providers = await deps.settings.get('providers');
-  const accounts = await deps.accounts.list();
-  const specs = new Set([
-    ...swarm.fallbacks,
-    ...accounts
-      .filter(account => account.enabled)
-      .map(account => account.provider),
-    swarm.provider,
-    ...Object.entries(providers).flatMap(([name, p]) =>
-      p.preferredModels.map(model => `${name}:${model}`)
-    ),
-  ]);
-  const node = await nextNode(deps, root, work);
-  let pinned;
-  if (node) {
-    pinned = await deps.store.get('SELECT platform FROM nodes WHERE id=?', [
-      node,
-    ]);
-  }
-  for (const spec of specs) {
-    const target = fallbackTarget(
-      { swarm, providers },
-      project.providerOverrides,
-      spec,
-      node
-    );
-    const provider = providerId.parse(target.provider);
-    if (!supportsPinnedProvider(pinned?.platform, provider)) {
-      continue;
-    }
-    if (accounts.some(account => account.provider === provider)) {
-      const available = await deps.accounts.candidates(provider);
-      if (!available.length) {
-        continue;
-      }
-    }
-    const { model, effort, problem } = target;
-    if (
-      !problem &&
-      independentReviewer(prior, { provider, model, accountId: null }) &&
-      !roleProblem(provider, {
-        providers,
-        model,
-        role: 'review',
-        jobMode: 'ro',
-      })
-    ) {
-      return { provider, model, effort: level.parse(effort) };
-    }
-  }
-  if (supportsPinnedProvider(pinned?.platform, prior.provider ?? '')) {
-    return anotherAccount(deps, prior);
-  }
-}
-
-/** @param {Context['deps']} deps - Services
- * @param {Round} prior - Original reviewer
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model: string | null | undefined,
- * accountId: string } | undefined>} Same provider and model under another
- * account. */
-async function anotherAccount(deps, prior) {
-  if (prior.provider && prior.accountId) {
-    const provider = providerId.parse(prior.provider);
-    const candidates = await deps.accounts.candidates(provider);
-    const account = candidates.find(item =>
-      independentReviewer(prior, {
-        provider,
-        model: prior.model ?? null,
-        accountId: item.id,
-      })
-    );
-    if (account) {
-      return { provider, model: prior.model, accountId: account.id };
-    }
-  }
-}
 
 /** @param {Context} ctx - Locked series
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
@@ -144,9 +52,10 @@ async function queueChild(ctx, kind) {
 
 /** @param {Context} ctx - Locked work
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @param {string|null} node - Child job affinity
  * @returns {Promise<{ target: any, prompt: string } | null | undefined>} Prompt and
  * target of the child, if one is available. */
-async function childSpec(ctx, kind) {
+async function childSpec(ctx, kind, node) {
   const { deps, work, policy, project, data } = ctx;
   if (kind === 'refresh') {
     return {
@@ -177,20 +86,21 @@ async function childSpec(ctx, kind) {
       target: policy.fix,
     };
   }
-  return reviewSpec(ctx, kind === 'triage');
+  return reviewSpec(ctx, kind === 'triage', node);
 }
 
 /** @param {Context} ctx - Locked work
  * @param {boolean} triage - Whether to seek an independent ruling
+ * @param {string|null} node - Child job affinity
  * @returns {Promise<{target:any,prompt:string}|null>} Reviewer and instructions */
-async function reviewSpec(ctx, triage) {
+async function reviewSpec(ctx, triage, node) {
   const { work, policy, data } = ctx;
   const prior = data.history.findLast(round => round.reviewedSha);
   /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
   let target = policy.reviewer;
   const { refusal, files } = await repairEvidence(ctx);
   if (triage || prior?.responses?.some(item => item.status === 'disputed')) {
-    target = await reviewer(ctx, prior);
+    target = await reviewer(ctx, prior, node);
     if (!target) {
       return null;
     }
@@ -200,7 +110,7 @@ async function reviewSpec(ctx, triage) {
     !target?.accountId &&
     !policy.account
   ) {
-    const alternative = await reviewer(ctx, refusal);
+    const alternative = await reviewer(ctx, refusal, node);
     target = alternative ?? target;
   }
   if (triage) {
@@ -228,14 +138,14 @@ async function reviewSpec(ctx, triage) {
  * available. */
 async function enqueueChild(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
-  const spec = await childSpec(ctx, kind);
+  const node = await nextNode(deps, ctx.root, work);
+  const spec = await childSpec(ctx, kind, node);
   if (!spec) {
     return null;
   }
   const { target, prompt } = spec;
   const fix = kind === 'fix' || kind === 'refresh';
   const reviewed = data.history.findLast(round => round.reviewedSha);
-  const node = await nextNode(deps, ctx.root, work);
   const child = await deps.queue.enqueue(
     {
       project: project.id,
@@ -307,6 +217,21 @@ export function reviewStage(data) {
   return tie ? 'tie-break' : 'reviewing';
 }
 
+/** @param {Context} ctx - Work to review
+ * @returns {Promise<boolean>} Whether recorded conflicts apply to the live target */
+async function stillConflicts({ work, deps, project }) {
+  const { targetCommit, targetConflicts } = work.metadata;
+  if (
+    typeof targetCommit !== 'string' ||
+    !Array.isArray(targetConflicts) ||
+    !targetConflicts.length
+  ) {
+    return false;
+  }
+  const live = await liveReviewTarget(deps, project, work.baseRef);
+  return live === targetCommit;
+}
+
 /** @param {Context} ctx - Current series
  * @param {boolean} [retry] - Fresh attempt
  * @returns {Promise<boolean>} False when no reviewer could be dispatched. */
@@ -314,6 +239,18 @@ export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
+  if (!child) {
+    const conflicted = await stillConflicts(ctx);
+    if (conflicted) {
+      await queueFix(ctx, true);
+      return true;
+    }
+  }
+  if (child && partialFixReview(ctx, child)) {
+    data.reason =
+      'The previous review covered only part of the fix. Reviewing the complete change from the original base.';
+    child = undefined;
+  }
   const replaced = retry ? ['cancelled', 'failed', 'succeeded'] : ['cancelled'];
   if (child && replaced.includes(child.state)) {
     child = undefined;
@@ -339,6 +276,15 @@ export async function queueReview(ctx, retry = false) {
  * @returns {Promise<void>} Settles once the fix is queued or the series is
  * blocked. */
 export async function queueFix(ctx, refresh = false) {
+  if (
+    refresh &&
+    (!ctx.policy.autoFix || ctx.data.baseRefreshId === ctx.work.id)
+  ) {
+    const reason =
+      'Merge the current target into the work branch, resolve any conflicts and request a review of the new commit.';
+    ctx.data.reason = reason;
+    return save(ctx, 'blocked', reason);
+  }
   if (!ctx.policy.autoFix) {
     return save(ctx, 'blocked', 'Blockers require a manual fix.');
   }
@@ -350,6 +296,8 @@ export async function queueFix(ctx, refresh = false) {
   ctx.data.workId = child.id;
   if (refresh) {
     ctx.data.baseRefreshId = child.id;
+    ctx.data.reason =
+      'Resolving target conflicts before reviewing the updated commit.';
   }
   delete ctx.data.retryAt;
   delete ctx.data.fixFailures;
@@ -418,4 +366,20 @@ async function repairEvidence({ data, work, deps }) {
     [refusal.reviewId, work.id, work.projectId]
   );
   return job ? { refusal, files: fromJson(job.metadata, {}).reviewFiles } : {};
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Job} job - Review that approved the current head */
+export async function enrollApproved({ deps, work }, job) {
+  await setValue(deps, {
+    namespace: 'merge.reviews',
+    key: `${job.finishedAt}-${job.id}`,
+    value: {
+      project: work.projectId,
+      id: work.id,
+      head: work.metadata.commit,
+      review: job.id,
+      autopilot: true,
+    },
+  });
 }

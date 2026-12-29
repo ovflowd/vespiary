@@ -1,6 +1,7 @@
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
+import { FreshReview } from '../../components/review-decisions.mjs';
 import { ActionsCell, RowActions } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
@@ -111,6 +112,21 @@ const guidance = {
 };
 
 /**
+ * @param {{item:ReviewLoop,admin:boolean,reload:()=>void}} props - Review loop row
+ * @returns {Markup} The row's rerun or recovery action.
+ */
+function LoopRunAgain({ item, admin, reload }) {
+  if (admin && item.refusedReviewId) {
+    return html`<${FreshReview}
+      id=${item.id}
+      reviewId=${item.refusedReviewId}
+      reload=${reload}
+    />`;
+  }
+  return html`<${RelatedRunAgain} id=${item.refusedReviewId ?? item.id} />`;
+}
+
+/**
  * @param {{item:ReviewLoop,held?:boolean}} props - Current state of one loop
  * @returns {Markup} The next review step or completion status, when available
  */
@@ -184,7 +200,7 @@ function Chains({ items, reload, all, paused }) {
           <${LoopStatus} item=${item} held=${held} />
           ${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}
           <${RowActions}
-            ><${RelatedRunAgain} id=${item.refusedReviewId ?? item.id}
+            ><${LoopRunAgain} item=${item} admin=${admin} reload=${reload}
           /><//>
         </li>`;
       })}
@@ -295,8 +311,10 @@ function LoopTable({ items, admin, paused, reload, active, check }) {
             />
           </td>
           <${ActionsCell}
-            >${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}<${RelatedRunAgain}
-              id=${item.refusedReviewId ?? item.id}
+            >${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}<${LoopRunAgain}
+              item=${item}
+              admin=${admin}
+              reload=${reload}
           /><//>
         </tr>`
     )}
