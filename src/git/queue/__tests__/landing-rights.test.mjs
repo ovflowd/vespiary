@@ -1936,3 +1936,50 @@ for (const change of [
     }
   });
 }
+
+for (const change of ['bisect a failed batch', 'remove its last member']) {
+  it(`closes the missing-check incident when a batch changes tip (${change})`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, ['one', 'two'], {
+      waitForRequiredCI: true,
+      batchSize: 2,
+      batchWaitSeconds: 0,
+    });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo, 10);
+    const leader = await entry(repo);
+    const tip = await entry(repo, 'two');
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const incident = before.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.equal(leader.checksWait?.candidate, tip.candidate);
+    assert.ok(incident);
+    assert.match(String(incident.data.text), /build/);
+
+    if (change === 'bisect a failed batch') {
+      answer.conclusion = 'failure';
+      await passes(repo, 1);
+      const probing = await entry(repo);
+      assert.equal(probing.batch?.probe, 1);
+    } else {
+      await control(repo.ctx, { action: 'remove', id: tip.id }, ADA, true);
+    }
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    assert.ok(!after.some(row => row.id === incident.id));
+
+    answer.conclusion = 'success';
+    await passes(repo, 5);
+    const current = await entry(repo);
+    const reports = await t.services.eventsLog.recent({ alerts: 'open' });
+    assert.equal(current.checksWait?.candidate, current.candidate);
+    assert.ok(
+      reports.some(
+        row =>
+          row.data.kind === 'merge.missing-check' &&
+          String(row.data.text).includes(String(current.candidate))
+      )
+    );
+  });
+}

@@ -653,7 +653,8 @@ with a pending protected check when protected CI is optional. Selected GitHub ch
 need to pass. If the branch loses its last required check, the standing approval falls back
 to an owner decision.
 The alert keeps naming the missing check if GitHub temporarily stops answering. It closes
-when the queue is disabled or the branch is removed from its targets. Under mandatory CI,
+when the queue is disabled, the branch is removed from its targets, or a batch switches to
+a different tested commit. Under mandatory CI,
 a reported failure takes precedence over waiting for another check to report.
 
 While a reported check still runs or GitHub does not answer for now, the entry waits

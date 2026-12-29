@@ -14,6 +14,19 @@ export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);
 }
 
+/** Drop a check wait when it describes a different candidate.
+ * @param {Entry} entry - Work with a new candidate or batch tip
+ * @param {string|undefined} candidate - Commit now under test */
+export function resetCheckWait(entry, candidate) {
+  const wait = entry.checksWait;
+  if (wait && wait.candidate !== candidate) {
+    if (wait.missingAt !== undefined) {
+      delete entry.reason;
+    }
+    delete entry.checksWait;
+  }
+}
+
 /** @param {Entry[]} entries - Current queue */
 export function assertIdle(entries) {
   if (entries.some(e => e.inFlight)) {

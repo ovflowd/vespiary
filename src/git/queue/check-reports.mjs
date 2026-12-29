@@ -3,6 +3,7 @@ import { onOneLine } from '#core/text.mjs';
 
 import { NoRequiredChecks, RequiredCIFailed } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
+import { resetCheckWait } from './edit-entry.mjs';
 import { digest } from './policy.mjs';
 import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
@@ -68,6 +69,7 @@ function remember(lane, reported) {
 export function observeChecks(lane, entry, { candidate, clock, named }) {
   return ({ missing, reported, any }) => {
     remember(lane, reported);
+    resetCheckWait(entry, candidate);
     if (!missing.length) {
       if (entry.checksWait?.missingAt !== undefined) {
         delete entry.reason;
@@ -78,10 +80,7 @@ export function observeChecks(lane, entry, { candidate, clock, named }) {
       return;
     }
     const now = clock.now();
-    if (entry.checksWait?.candidate !== candidate) {
-      entry.checksWait = { candidate, since: now };
-    }
-    const wait = entry.checksWait;
+    const wait = (entry.checksWait ??= { candidate, since: now });
     if (named) {
       wait.protected = true;
     }

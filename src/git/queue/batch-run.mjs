@@ -8,6 +8,7 @@ import {
   truncate,
 } from './batch.mjs';
 import { judge, startChecks } from './check-jobs.mjs';
+import { resetCheckWait } from './edit-entry.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
 import { enqueueChecks } from './integration.mjs';
@@ -231,6 +232,7 @@ const tested = (e, tip) => ({
  * @param {Policy} policy - Checks */
 async function test(ctx, p, { lane, entry: e, batch, size }, policy) {
   const { candidate } = landingUnits(lane, e)[size - 1];
+  resetCheckWait(e, candidate);
   if (policy.checks.length) {
     // Every prefix has the same target, so one run on it is enough.
     e.checks = batch.probe ? e.checks?.slice(0, -1) : [];

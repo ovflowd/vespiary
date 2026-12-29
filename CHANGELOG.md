@@ -8,6 +8,8 @@ All notable changes to Vespiary are listed here.
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below
   the notification text when they need more room.
+- Keep **Review terms** beside the notification title in the desktop dock while
+  reserving space for its spinner.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.
@@ -15,7 +17,8 @@ All notable changes to Vespiary are listed here.
   Alerts name missing checks. Run their workflows on pushes to `vespiary/**` and `vespiary-*`.
   Slow GitHub reads still give independent entries a turn, and mandatory CI shows a failed
   check even when another check has yet to report. Missing-check alerts keep the last
-  complete report through transient read errors and close when a target becomes inactive.
+  complete report through transient read errors and close when a target becomes inactive
+  or a batch switches to a different candidate.
   Individual approvals resume when the check reports under optional protected CI.
   Queue fix reviews honor reviewer account settings
   and prefer a model that wrote none of the fix when no reviewer account is pinned.
