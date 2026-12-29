@@ -92,7 +92,7 @@ const usePreferences = delivery => {
 };
 
 /** @typedef {ReturnType<typeof usePreferences>} Editor */
-/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],dmDisabled?:string[],unconfirmedChats?:string[],refresh:()=>Promise<void>}} Props */
+/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],dmDisabled?:string[],ineligible?:string[],unconfirmedChats?:string[],refresh:()=>Promise<void>}} Props */
 
 /** @param {{platform:string,name:string,refresh:Props['refresh']}} props - Private channel setup
  * @returns {Markup} Help for the signed-in person */
@@ -119,6 +119,30 @@ const Connect = ({ platform, name, refresh }) =>
     </div>
   </div>`;
 
+/** @param {{ready:boolean,disabled:boolean,unavailable:boolean,blocked:boolean,unconfirmed:boolean}} flags - Personal channel status
+ * @returns {string} The channel's visible badge */
+const channelBadge = ({
+  ready,
+  disabled,
+  unavailable,
+  blocked,
+  unconfirmed,
+}) => {
+  if (ready) {
+    return 'Connected';
+  }
+  if (disabled) {
+    return 'Private messages disabled';
+  }
+  if (blocked) {
+    return 'Chat access required';
+  }
+  if (unavailable) {
+    return 'Offline';
+  }
+  return unconfirmed ? 'Confirmation needed' : 'Not connected';
+};
+
 /** @param {{editor:Editor,settings:Props}} props - Personal routes
  * @returns {Markup} Destinations with verified connection status */
 const Channels = ({ editor, settings }) => {
@@ -126,6 +150,7 @@ const Channels = ({ editor, settings }) => {
     connected = [],
     offline = [],
     dmDisabled = [],
+    ineligible = [],
     unconfirmedChats = [],
     refresh,
   } = settings;
@@ -138,12 +163,15 @@ const Channels = ({ editor, settings }) => {
       const ready = connected.includes(platform);
       const disabled = dmDisabled.includes(platform);
       const unavailable = offline.includes(platform);
-      const missing = unconfirmedChats.includes(platform)
-        ? 'Confirmation needed'
-        : 'Not connected';
-      const status = unavailable ? 'Offline' : missing;
-      const badge = disabled ? 'Private messages disabled' : status;
-      const connect = ![disabled, ready, unavailable].some(Boolean);
+      const blocked = ineligible.includes(platform);
+      const badge = channelBadge({
+        ready,
+        disabled,
+        unavailable,
+        blocked,
+        unconfirmed: unconfirmedChats.includes(platform),
+      });
+      const connect = ![disabled, ready, unavailable, blocked].some(Boolean);
       /** Queue a private test independently of automatic delivery. */
       const test = async () => {
         await api.post('/notifications', { action: 'test', channel: platform });
@@ -153,7 +181,10 @@ const Channels = ({ editor, settings }) => {
           key=${platform}
           label=${name}
           icon=${platform === 'web' ? html`<${Icon} name="monitor" />` : html`<${IntegrationIcon} kind=${platform} size="small" />`}
-          description=${html`<${Badge} tone=${ready ? 'ok' : 'neutral'}>${ready ? 'Connected' : badge}<//>`}
+          description=${html`
+            <${Badge} tone=${ready ? 'ok' : 'neutral'}>${badge}<//>
+            ${blocked && html`<div>Check your chat permissions${platform === 'whatsapp' ? ' and membership in the bot’s group' : ''}.</div>`}
+          `}
           checked=${draft.channels.includes(platform)}
           onToggle=${disabled && !draft.channels.includes(platform) ? undefined : toggle(platform)}
         >

@@ -13,6 +13,7 @@ import { TERMS } from '#web/lib/terms.mjs';
 
 import { CHANNEL_KV_PREFIX, OUTBOX_NAMESPACE } from '../constants.mjs';
 import { createHub } from '../hub.mjs';
+import { deliverInbox, deliveryStatus } from '../notification-delivery.mjs';
 import { tick } from '../platforms/__tests__/fixtures/fakes.mjs';
 import { useKvAuthState } from '../platforms/whatsapp-auth.mjs';
 import { createScopedKv } from '../scoped-kv.mjs';
@@ -76,12 +77,13 @@ const stanzasIn = async data => {
  * channel sends is only noted.
  *
  * @param {TestContext} test
- * @param {{ group?: string, silent?: boolean }} [options]
+ * @param {{ group?: string, silent?: boolean, members?: string[] }} [options]
  * @returns
  * {Promise<{ whatsapp: { silent: boolean;
  *   accounts: Record<string, string>;
  *   questions: string[][];
  *   };
+ *   hub: ReturnType<typeof createHub>;
  *   socket: () => Socket;
  *   sent: { jid: string;
  *   content: any;
@@ -105,7 +107,10 @@ const stanzasIn = async data => {
  *   [Symbol.asyncDispose](): PromiseLike<void>;
  *   }>}
  */
-const setup = async (test, { group, silent = false } = {}) => {
+const setup = async (
+  test,
+  { group, silent = false, members = [ALICE_LID, CAROL_LID, LID] } = {}
+) => {
   const whatsapp = {
     silent,
     /** @type {Record<string, string>} */
@@ -226,11 +231,7 @@ const setup = async (test, { group, silent = false } = {}) => {
             Object.assign(made, {
               groupMetadata: async () => ({
                 id: GROUP,
-                participants: [
-                  { id: ALICE_LID },
-                  { id: CAROL_LID },
-                  { id: LID },
-                ],
+                participants: members.map(id => ({ id })),
               }),
               /**
                * @param {string} to @param {any} content
@@ -306,6 +307,7 @@ const setup = async (test, { group, silent = false } = {}) => {
   return {
     ...t,
     whatsapp,
+    hub,
     socket,
     sent,
     deliver,
@@ -419,7 +421,7 @@ describe('who a WhatsApp message is from', () => {
       channelId: 'wa',
       id: PHONES.alice,
     });
-    assert.equal(verified, true);
+    assert.equal(verified, ALICE_LID);
   });
 
   for (const [kind, attrs, chat] of /** @type {const} */ ([
@@ -714,3 +716,81 @@ describe('who a WhatsApp message is from', () => {
     });
   }
 });
+
+for (const path of ['test', 'digest']) {
+  it(`uses the confirmed WhatsApp LID after number reassignment: ${path}`, async t => {
+    const { services, receive, whatsapp, reconnect, sent, clock, hub } =
+      await setup(t, { group: GROUP });
+    const { code, personId } = await services.people.createLinkCode('Alice');
+    await receive(`/link ${code}`, { from: ALICE_LID.replace('@', ':7@') });
+    whatsapp.accounts[PHONES.alice] = LID;
+    await reconnect();
+    sent.length = 0;
+    if (path === 'test') {
+      await deliveryStatus(
+        services,
+        personId,
+        { channel: 'whatsapp', now: clock.now() },
+        hub
+      );
+      await hub.drainOutbox();
+    } else {
+      await services.kv.set('notification-delivery', `person:${personId}`, {
+        action: 'delivery',
+        channels: ['whatsapp'],
+        kinds: ['alert'],
+        start: 0,
+        end: 0,
+      });
+      await services.eventsLog.append('alert', {
+        data: {
+          kind: 'hooks.failed',
+          level: 'error',
+          text: 'Hook could not run',
+        },
+      });
+      await deliverInbox({
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      });
+    }
+    assert.deepEqual(
+      sent.map(message => message.jid),
+      [ALICE_LID]
+    );
+  });
+}
+
+for (const reason of ['outside the group', 'excluded bot']) {
+  it(`reports a confirmed WhatsApp account as ineligible: ${reason}`, async t => {
+    const { services, receive, clock, hub, sent } = await setup(t, {
+      group: GROUP,
+      members: reason === 'outside the group' ? [ALICE_LID] : [CAROL_LID],
+    });
+    const { code, personId } = await services.people.createLinkCode('Carol');
+    await receive(`/link ${code}`, { from: CAROL_LID });
+    if (reason === 'excluded bot') {
+      await services.people.update(personId, {
+        permissions: { actions: ['ask'], channels: ['web'] },
+      });
+    }
+    sent.length = 0;
+    const status = await deliveryStatus(services, personId, undefined, hub);
+    assert.deepEqual(status.ineligible, ['whatsapp']);
+    assert.deepEqual(status.unconfirmedChats, []);
+    assert.ok(!status.connected.includes('whatsapp'));
+    await assert.rejects(
+      deliveryStatus(
+        services,
+        personId,
+        { channel: 'whatsapp', now: clock.now() },
+        hub
+      ),
+      /Check your chat access/
+    );
+    await hub.drainOutbox();
+    assert.deepEqual(sent, []);
+  });
+}

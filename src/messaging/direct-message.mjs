@@ -17,25 +17,18 @@ import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
  *   Services,
  * } from '#services/types.d.ts'
  */
-/** @import { ChannelConfig, ChannelRuntime, HubDeps, OutboundMessage, PlatformMessage, ReplyOptions } from './types.d.ts' */
+/** @import { ChannelConfig, ChannelRuntime, HubDeps, MessagingSettings, OutboundMessage, PlatformMessage, ReplyOptions } from './types.d.ts' */
 
 /**
  * @param {Services} services - Current identities
  * @param {Person} person - Recipient
  * @param {ChannelConfig} config - Bot to use for private delivery
- * @returns {Promise<boolean>} Whether the person still owns the configured destination.
+ * @returns {Promise<string | null>} The confirmed private account.
  */
 export const verifiedDestination = async (services, person, config) => {
   const { platform, id: channelId } = config;
-  if (
-    !config.enabled ||
-    !config.dm ||
-    !listensTo(person, { channelId, chatKind: 'dm' })
-  ) {
-    return false;
-  }
   if (String(platform) === 'web') {
-    return canUseWebChat(person);
+    return identityOn(person, platform);
   }
   return services.people.verifiedDm(person, platform, {
     channelId,
@@ -43,18 +36,39 @@ export const verifiedDestination = async (services, person, config) => {
   });
 };
 
+/** @param {Person} person - Current recipient
+ * @param {ChannelConfig} config - Bot to use for private delivery
+ * @returns {boolean} Whether the current chat grants permit private messages
+ */
+export const permitsPrivateChat = (person, config) =>
+  config.enabled &&
+  config.dm &&
+  listensTo(person, { channelId: config.id, chatKind: 'dm' }) &&
+  (String(config.platform) !== 'web' || canUseWebChat(person));
+
 /** @import { DirectMessage, DispatchDm } from './direct-message.d.ts' */
 
 /**
  * A queued submission must still target the channel that prepared it.
- * @param {ChannelConfig} original - Channel that prepared the message
- * @param {ChannelConfig | undefined} configured - Current channel settings
- * @returns {boolean | undefined} True when the configured channel still matches the prepared channel.
+ * @param {HubDeps['hub']} hub - Running channels
+ * @param {ChannelRuntime} runtime - Channel that prepared the message
+ * @param {{config: ChannelConfig, platform: ChannelRuntime['platform']}} snapshot - Prepared connection
+ * @param {MessagingSettings} settings - Current channel settings
+ * @returns {boolean} Whether the original private route is still active
  */
-const samePrivateChannel = (original, configured) =>
-  configured?.enabled &&
-  configured.dm &&
-  isDeepStrictEqual(configured, original);
+const samePrivateChannel = (hub, runtime, snapshot, settings) => {
+  const configured = channelsWithWeb(settings).find(
+    bot => bot.id === runtime.id
+  );
+  return Boolean(
+    configured?.enabled &&
+    configured.dm &&
+    isDeepStrictEqual(configured, snapshot.config) &&
+    hub.runtime(runtime.id) === runtime &&
+    runtime.platform === snapshot.platform &&
+    !runtime.manualDown
+  );
+};
 
 /**
  * Check the destination and current authorization under the same lock used
@@ -62,16 +76,29 @@ const samePrivateChannel = (original, configured) =>
  * @param {HubDeps} deps - Leader messaging
  * @param {{person: Person, runtime: ChannelRuntime, projectIds: string[] | null,
  * authorize: () => Promise<Person | undefined>, allowedNow?: () => boolean,
- * digest?: boolean, destination?: string}} target - Prepared delivery
+ * digest?: boolean, destination?: string, confirmedTo?: string}} target - Prepared delivery
  * @returns {DispatchDm} The guard invoked for each transport attempt
  */
 export const guardDispatch = (
   { hub, services },
-  { person, runtime, projectIds, authorize, allowedNow, digest, destination }
+  {
+    person,
+    runtime,
+    projectIds,
+    authorize,
+    allowedNow,
+    digest,
+    destination,
+    confirmedTo,
+  }
 ) => {
   const { config, platform } = runtime;
-  const useWeb = String(config.platform) === 'web';
-  const address = identityOn(person, config.platform);
+  const snapshot = { config, platform };
+  const address = {
+    identity: identityOn(person, config.platform),
+    destination,
+    confirmedTo,
+  };
 
   return async send => {
     const outsideTransaction = AsyncLocalStorage.snapshot();
@@ -81,46 +108,86 @@ export const guardDispatch = (
       async () => {
         const settings = await services.settings.get('messaging');
         const latest = await authorize();
+        const sameAddress = await matchesPrivateDestination(
+          services,
+          latest,
+          config,
+          address
+        );
         const active = await hub.leading();
         if (!active) {
           return 'interrupted';
         }
-        const configured = channelsWithWeb(settings).find(
-          bot => bot.id === runtime.id
-        );
         if (
           !latest ||
-          !samePrivateChannel(config, configured) ||
-          hub.runtime(runtime.id) !== runtime ||
-          runtime.platform !== platform ||
-          runtime.manualDown ||
-          (destination
-            ? !ownsDestination(latest, config.platform, destination)
-            : identityOn(latest, config.platform) !== address) ||
-          !listensTo(latest, { channelId: runtime.id, chatKind: 'dm' }) ||
-          (useWeb && !canUseWebChat(latest)) ||
+          !sameAddress ||
+          !samePrivateChannel(hub, runtime, snapshot, settings) ||
+          !permitsPrivateChat(latest, config) ||
           allowedNow?.() === false
         ) {
           return;
         }
-        if (useWeb) {
+        if (String(config.platform) === 'web') {
           const outcome = await send();
           return { outcome };
         }
-        const outcome = outsideTransaction(send);
-        void outcome.catch(() => {});
-        return { outcome };
+        return startTransport(send, outsideTransaction);
       },
       digest
     );
-    if (started === 'interrupted') {
-      throw unavailable('Messaging delivery is interrupted');
-    }
-    if (!started) {
-      throw forbidden('Private delivery is no longer authorized');
-    }
-    return started.outcome;
+    return submitted(started);
   };
+};
+
+/**
+ * @template T
+ * @param {() => Promise<T>} send - Authorized transport submission
+ * @param {ReturnType<typeof AsyncLocalStorage.snapshot>} outsideTransaction - Context for transport I/O
+ * @returns {{outcome:Promise<T>}} Submission boxed to keep external I/O outside the lock
+ */
+const startTransport = (send, outsideTransaction) => {
+  const outcome = outsideTransaction(send);
+  void Promise.allSettled([outcome]);
+  return { outcome };
+};
+
+/**
+ * @template T
+ * @param {'interrupted' | {outcome:T | Promise<T>} | undefined} started - Result of the submission guard
+ * @returns {Promise<T>} The submission outcome
+ */
+const submitted = async started => {
+  if (started === 'interrupted') {
+    throw unavailable('Messaging delivery is interrupted');
+  }
+  if (!started) {
+    throw forbidden('Private delivery is no longer authorized');
+  }
+  return started.outcome;
+};
+
+/**
+ * @param {Services} services - Current identities
+ * @param {Person | undefined} person - Live recipient
+ * @param {ChannelConfig} config - Current bot
+ * @param {{identity:string|null,destination?:string,confirmedTo?:string}} target - Prepared addresses
+ * @returns {Promise<boolean>} Whether this submission still targets the same account
+ */
+const matchesPrivateDestination = async (services, person, config, target) => {
+  if (!person) {
+    return false;
+  }
+  if (target.destination) {
+    return ownsDestination(person, config.platform, target.destination);
+  }
+  if (identityOn(person, config.platform) !== target.identity) {
+    return false;
+  }
+  if (!target.confirmedTo) {
+    return true;
+  }
+  const confirmed = await verifiedDestination(services, person, config);
+  return confirmed === target.confirmedTo;
 };
 
 /** @param {Person} person - Live recipient
@@ -325,26 +392,24 @@ const recordDm = async ({ hub, log }, sent) => {
  * @param {HubDeps} deps - Notifier dependencies
  * @param {ChannelRuntime} runtime - The channel
  * @param {Person} person - The recipient
- * @param {OutboundMessage & { dispatch?: DispatchDm }} input - Message and optional dispatch guard
+ * @param {OutboundMessage & { dispatch?: DispatchDm, confirmedTo?: string }} input - Message and optional dispatch guard
  * @returns {Promise<DmOutcome>} Skip when the channel cannot reach them
  * privately at all
  */
-export const dmOn = async (deps, runtime, person, { dispatch, ...message }) => {
+export const dmOn = async (
+  deps,
+  runtime,
+  person,
+  { dispatch, confirmedTo, ...message }
+) => {
   const platformId = identityOn(person, runtime.config.platform);
 
   if (!platformId || !runtime.config.dm) {
     return 'skip';
   }
 
-  if (message.kind === 'test') {
-    const allowed = await verifiedDestination(
-      deps.services,
-      person,
-      runtime.config
-    );
-    if (!allowed) {
-      return 'refused';
-    }
+  if (message.kind === 'test' && !confirmedTo) {
+    return 'refused';
   }
 
   if (!runtime.platform) {
@@ -361,7 +426,7 @@ export const dmOn = async (deps, runtime, person, { dispatch, ...message }) => {
   try {
     sent = await runtime.platform.sendDm({
       dispatch,
-      to: platformId,
+      to: confirmedTo ?? platformId,
       text: scrubText(text, Infinity),
       notificationKeys: message.notificationKeys,
       requiredRoles: message.recipientRoles?.[person.id],

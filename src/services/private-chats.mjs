@@ -112,20 +112,19 @@ export const linkCodes = (get, link) => {
 /** @param {string} id - Confirmed WhatsApp sender
  * @param {string} chatId - Private conversation
  * @param {string} [lid] - Account resolved by the WhatsApp directory
- * @returns {boolean} Whether the sender matches this direct chat
+ * @returns {string | null} The confirmed account address, when known
  */
-const whatsappChat = (id, chatId, lid) => {
-  const chat = /^([1-9]\d*)(?::\d+)?@(lid|s\.whatsapp\.net)$/.exec(chatId);
+const whatsappDestination = (id, chatId, lid) => {
+  const chat = /^([1-9]\d*)(?::\d+)?@lid$/.exec(chatId);
   if (!chat) {
-    return false;
+    return null;
   }
-  if (chat[2] === 'lid') {
-    // The adapter resolves a LID to a number only through WhatsApp's
-    // directory. Never treat the digits of a LID as a phone number.
-    const account = `${chat[1]}@lid`;
-    return id === account || (lid === account && /^[1-9]\d{0,14}$/.test(id));
-  }
-  return id === chat[1];
+  // A phone number can be reassigned. Only an account observed in the
+  // private conversation can be used for future personal delivery.
+  const account = `${chat[1]}@lid`;
+  return id === account || (lid === account && /^[1-9]\d{0,14}$/.test(id))
+    ? account
+    : null;
 };
 
 /**
@@ -134,12 +133,11 @@ const whatsappChat = (id, chatId, lid) => {
  * @param {Person} person - Recipient
  * @param {Platform} platform - External platform
  * @param {{channelId:string,id:string|null}} destination - Bot and destination user
- * @returns {Promise<boolean>} Whether the destination matches the confirmed
- * private chat.
+ * @returns {Promise<string | null>} The confirmed private account.
  */
 export const verifiedDm = async (deps, person, platform, { channelId, id }) => {
   if (!id || !person.identities[platform]?.includes(id)) {
-    return false;
+    return null;
   }
   const proof = await getValue(
     deps,
@@ -151,14 +149,24 @@ export const verifiedDm = async (deps, person, platform, { channelId, id }) => {
     proof.channelId !== channelId ||
     typeof proof.chatId !== 'string'
   ) {
-    return false;
+    return null;
   }
   const { chatId } = proof;
+  if (platform === 'whatsapp') {
+    return whatsappDestination(id, chatId, proof.lid);
+  }
+  return matchesChat(platform, id, chatId) ? id : null;
+};
+
+/**
+ * @param {Platform} platform - External platform
+ * @param {string} id - Stored identity
+ * @param {string} chatId - Confirmed conversation
+ * @returns {boolean} Whether the proof matches the platform's private chat IDs
+ */
+const matchesChat = (platform, id, chatId) => {
   if (platform === 'slack') {
     return /^[UW][A-Z0-9]+$/.test(id) && /^D[A-Z0-9]+$/.test(chatId);
-  }
-  if (platform === 'whatsapp') {
-    return whatsappChat(id, chatId, proof.lid);
   }
   return (
     /^[1-9]\d*$/.test(id) &&

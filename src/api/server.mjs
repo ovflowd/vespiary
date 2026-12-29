@@ -40,7 +40,12 @@ import { createSocketServer } from './socket.mjs';
 const registerRoutes = async (app, { ctx, modules, streams }) => {
   await app.register(
     async api => {
-      await registerCoreRoutes(api, { ...ctx, streams });
+      const messaging = modules.find(module => module.name === 'messaging');
+      await registerCoreRoutes(api, {
+        ...ctx,
+        streams,
+        messagingHub: messaging?.hub,
+      });
 
       for (const module of modules) {
         await module.routes?.(api, { ...ctx, streams });

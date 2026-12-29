@@ -4,15 +4,20 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep dashboard action buttons in place when they show a spinner, including
+  **Include waiting work** in the merge queue.
 - **Profile → Notifications** now includes WhatsApp and Slack. Confirm your account
   by sending a link code privately to the bot. Choose categories, critical alerts and
   summary intervals separately for each channel. Existing choices carry over. Update
-  the primary first, then every satellite before editing these settings.
-
+  the primary first, then every satellite before editing these settings. WhatsApp
+  links that only confirmed a phone number need a fresh private link for personal delivery.
+  Summary deadlines survive quiet hours, and read or dismissed notices leave the batch.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
 
 ## 0.1.2 (2026-12-28)
 

@@ -142,7 +142,7 @@ export class WhatsAppDirectory {
       ({ lid, phone }) =>
         lid === id ||
         (phone || numbers.phoneOf(lid ?? '')) === id ||
-        (phone && phone === numbers.phoneOf(id))
+        (!lid && phone && phone === numbers.phoneOf(id))
     );
   }
 

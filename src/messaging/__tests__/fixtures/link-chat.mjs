@@ -6,17 +6,23 @@
  * @param {Harness} harness - The active harness
  * @param {string} personId - The person to link
  * @param {string} channel - The channel receiving the code
- * @param {{ from: string, chatId: string }} address - Sender and private chat
+ * @param {{ from: string, chatId: string, lid?: string }} address - Sender and private chat
  */
 export const linkChat = async (
   harness,
   personId,
   channel,
-  { from, chatId }
+  { from, chatId, lid }
 ) => {
   const { code } = await harness.services.people.createLinkCode(personId);
   await harness.receive(
-    { from, chatKind: 'dm', chatId, text: `/link ${code}` },
+    {
+      from,
+      ...(lid && { sender: { platformId: from, displayName: null, lid } }),
+      chatKind: 'dm',
+      chatId,
+      text: `/link ${code}`,
+    },
     channel
   );
 };

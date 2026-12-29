@@ -3,7 +3,11 @@ import { it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { deliverySchema } from '#services/notifications.mjs';
+import {
+  deliverySchema,
+  inboxOf,
+  notifications,
+} from '#services/notifications.mjs';
 
 import {
   deliverInbox,
@@ -123,23 +127,28 @@ const bots = [
   },
 ];
 
-for (const [platform, channel, from, chatId, wrong] of /** @type {const} */ ([
+const ALICE_LID = '98765432101234@lid';
+const BOB_LID = '98765432101235@lid';
+
+for (const [
+  platform,
+  channel,
+  from,
+  chatId,
+  wrong,
+  lid,
+] of /** @type {const} */ ([
+  ['whatsapp', 'wa', PHONES.alice, ALICE_LID, BOB_LID, ALICE_LID],
+  ['whatsapp', 'wa', PHONES.bob, BOB_LID, ALICE_LID, BOB_LID],
   [
     'whatsapp',
     'wa',
-    PHONES.alice,
-    `${PHONES.alice}@s.whatsapp.net`,
-    `${PHONES.bob}@s.whatsapp.net`,
-  ],
-  [
-    'whatsapp',
-    'wa',
-    PHONES.bob,
-    `${PHONES.bob}@s.whatsapp.net`,
     '98765432101234@lid',
+    '98765432101234:3@lid',
+    '123@lid',
+    undefined,
   ],
-  ['whatsapp', 'wa', '98765432101234@lid', '98765432101234:3@lid', '123@lid'],
-  ['slack', 'sl', 'UABC123', 'D123', 'C123'],
+  ['slack', 'sl', 'UABC123', 'D123', 'C123', undefined],
 ])) {
   it(`requires a private link for ${platform} (${from}) and forgets it on unlink`, async t => {
     const h = await createHarness({ channels: bots });
@@ -153,7 +162,7 @@ for (const [platform, channel, from, chatId, wrong] of /** @type {const} */ ([
     );
     const test = { channel: platform, now: clock.now() };
     await assert.rejects(
-      deliveryStatus(services, person.id, test),
+      deliveryStatus(services, person.id, test, hub),
       /Connect this channel/
     );
     const { code } = await services.people.createLinkCode(person.id);
@@ -162,23 +171,23 @@ for (const [platform, channel, from, chatId, wrong] of /** @type {const} */ ([
       channel
     );
     await assert.rejects(
-      deliveryStatus(services, person.id, test),
+      deliveryStatus(services, person.id, test, hub),
       /Connect this channel/
     );
-    await linkChat(h, person.id, channel, { from, chatId: wrong });
+    await linkChat(h, person.id, channel, { from, chatId: wrong, lid });
     await assert.rejects(
-      deliveryStatus(services, person.id, test),
+      deliveryStatus(services, person.id, test, hub),
       /Connect this channel/
     );
-    await linkChat(h, person.id, channel, { from, chatId });
+    await linkChat(h, person.id, channel, { from, chatId, lid });
     h.sent(channel).length = 0;
-    await deliveryStatus(services, person.id, test);
+    await deliveryStatus(services, person.id, test, hub);
     await hub.drainOutbox();
     assert.deepEqual(
       h.sent(channel).map(item => item.type === 'dm' && item.to),
-      [from]
+      [lid ?? from]
     );
-    await deliveryStatus(services, person.id, test);
+    await deliveryStatus(services, person.id, test, hub);
     await services.people.unlink(person.id, platform, from);
     await services.people.link(person.id, platform, from);
     await hub.drainOutbox();
@@ -199,7 +208,8 @@ it('filters and spaces private digests independently while retaining legacy defa
   const alice = await services.people.get('Alice');
   await linkChat(h, alice.id, 'wa', {
     from: PHONES.alice,
-    chatId: `${PHONES.alice}@s.whatsapp.net`,
+    chatId: ALICE_LID,
+    lid: ALICE_LID,
   });
   await linkChat(h, alice.id, 'sl', { from: 'U123', chatId: 'D123' });
   h.sent('wa').length = 0;
@@ -232,7 +242,7 @@ it('filters and spaces private digests independently while retaining legacy defa
   assert.equal(h.sent('wa').length, 1);
   const [summary] = h.sent('wa');
   assert.ok(summary.type === 'dm');
-  assert.equal(summary.to, PHONES.alice);
+  assert.equal(summary.to, ALICE_LID);
   assert.match(summary.text, /^🗂️ .*Digest/);
   const next = {
     ...prefs,
@@ -273,13 +283,19 @@ it('reports disabled private messages and finds a confirmed second bot', async t
   const person = await services.people.get('Alice');
   await linkChat(h, person.id, 'wa', {
     from: PHONES.alice,
-    chatId: `${PHONES.alice}@s.whatsapp.net`,
+    chatId: ALICE_LID,
+    lid: ALICE_LID,
   });
   h.sent('wa').length = 0;
-  const state = await deliveryStatus(services, person.id, {
-    channel: 'whatsapp',
-    now: clock.now(),
-  });
+  const state = await deliveryStatus(
+    services,
+    person.id,
+    {
+      channel: 'whatsapp',
+      now: clock.now(),
+    },
+    hub
+  );
   assert.deepEqual(state.dmDisabled, ['slack']);
   await hub.drainOutbox();
   assert.deepEqual(h.sent('other'), []);
@@ -319,3 +335,154 @@ it('keeps the interval across sweeps for reviews with no creation time', async t
   const due = await services.webChat.list(person.id);
   assert.equal(due.length, 1);
 });
+
+/**
+ * @param {Awaited<ReturnType<typeof createHarness>>} h - Test instance
+ * @param {string} personId - Inbox owner
+ * @param {'read'|'dismiss'} action - How to clear the alert
+ */
+const clearAlert = async ({ services, clock }, personId, action) => {
+  const person = await services.people.get(personId, { idOnly: true });
+  const { items } = await inboxOf(services, person, clock.now());
+  const row = items.find(item => item.kind === 'alert');
+  assert.ok(row);
+  await notifications(
+    services,
+    {
+      person,
+      projectIds: null,
+      owner: `person:${personId}`,
+      admin: true,
+    },
+    clock.now(),
+    {
+      cursor: 0,
+      limit: 500,
+      change: { action, key: row.key },
+    }
+  );
+};
+
+/** @param {Awaited<ReturnType<typeof createHarness>>['services']} services - Event log
+ * @param {string} text - Hook error text
+ * @returns {ReturnType<Awaited<ReturnType<typeof createHarness>>['services']['eventsLog']['append']>} The recorded alert
+ */
+const hookError = (services, text) =>
+  services.eventsLog.append('alert', {
+    data: { kind: 'hooks.failed', level: 'error', text },
+  });
+
+for (const action of ['unread', 'read', 'dismiss', 'access revoked']) {
+  it(`delivers a 24-hour alert according to its current inbox state: ${action}`, async t => {
+    const h = await createHarness({ messaging: { web: { enabled: true } } });
+    t.after(() => h.stop());
+    const { services, clock, hub } = h;
+    const person = await services.people.get('Alice');
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    await services.kv.set('notification-delivery', `person:${person.id}`, {
+      action: 'delivery',
+      channels: ['web'],
+      kinds: [],
+      start: 0,
+      end: 0,
+      byChannel: { web: { kinds: ['alert'], intervalMinutes: 1440 } },
+    });
+    await hookError(services, 'Hook could not run');
+    await deliverInbox(deps);
+    clock.advance(1439 * MINUTE_MS);
+    if (action === 'read' || action === 'dismiss') {
+      await clearAlert(h, person.id, action);
+    } else if (action === 'access revoked') {
+      await services.people.update('Bob', { roles: ['owner'] });
+      await services.people.update(person.id, { roles: ['observer'] });
+    }
+    await deliverInbox(deps);
+    const early = await services.webChat.list(person.id);
+    assert.deepEqual(early, []);
+    clock.advance(2 * MINUTE_MS);
+    await deliverInbox(deps);
+    const messages = await services.webChat.list(person.id);
+    assert.equal(messages.length, action === 'unread' ? 1 : 0);
+    if (action === 'unread') {
+      assert.match(messages[0].text, /Hook could not run/);
+    }
+  });
+}
+
+for (const change of [
+  'personal quiet hours',
+  'instance quiet hours',
+  'replacement alert',
+]) {
+  it(`keeps the summary deadline with the pending notices: ${change}`, async t => {
+    const h = await createHarness({
+      messaging: {
+        web: { enabled: true },
+        ...(change === 'instance quiet hours' && {
+          notifications: { quietStart: '00:10', quietEnd: '00:20' },
+        }),
+      },
+    });
+    t.after(() => h.stop());
+    const { services, clock, hub } = h;
+    const person = await services.people.get('Alice');
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    const muted = change !== 'replacement alert';
+    const personal = change === 'personal quiet hours';
+    const start = new Date(clock.now());
+    const quietAt = new Date(start.getTime() + 10 * MINUTE_MS);
+    const resumeAt = new Date(start.getTime() + 20 * MINUTE_MS);
+    await services.kv.set('notification-delivery', `person:${person.id}`, {
+      action: 'delivery',
+      channels: ['web'],
+      kinds: [],
+      start: quietAt.getUTCHours(),
+      startMinute: quietAt.getUTCMinutes(),
+      end: personal ? resumeAt.getUTCHours() : quietAt.getUTCHours(),
+      endMinute: personal ? resumeAt.getUTCMinutes() : quietAt.getUTCMinutes(),
+      byChannel: {
+        web: { kinds: [muted ? 'terms' : 'alert'], intervalMinutes: 15 },
+      },
+    });
+    if (muted) {
+      const account = await services.accounts.create({
+        label: 'terms-account',
+        provider: 'copilot',
+        authKind: 'cli_login',
+      });
+      await services.accounts.ready('copilot', account.id);
+    } else {
+      await hookError(services, 'First error');
+    }
+    await deliverInbox(deps);
+    clock.advance(MINUTE_MS);
+    if (!muted) {
+      await clearAlert(h, person.id, 'read');
+    }
+    await deliverInbox(deps);
+    clock.advance(13 * MINUTE_MS);
+    if (!muted) {
+      await hookError(services, 'Replacement error');
+    }
+    await deliverInbox(deps);
+    clock.advance(MINUTE_MS);
+    await deliverInbox(deps);
+    const early = await services.webChat.list(person.id);
+    assert.deepEqual(early, []);
+    clock.advance((muted ? 5 : 14) * MINUTE_MS);
+    await deliverInbox(deps);
+    const messages = await services.webChat.list(person.id);
+    assert.equal(messages.length, 1);
+    assert.match(messages[0].text, muted ? /terms/i : /Replacement error/);
+  });
+}

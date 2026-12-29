@@ -79,13 +79,25 @@ const allowedRoutes = (message, person, runtimes) => {
  * @param {{message:OutboundMessage,originals?:OutboundMessage[]}} notice - Prepared message and its sources
  * @returns {Promise<DmOutcome>} The delivery or refusal outcome.
  */
-export const sendOutboxDm = (
+export const sendOutboxDm = async (
   deps,
   runtime,
   person,
   { message, originals = [message] }
 ) => {
+  let confirmedTo;
+  if (message.kind === 'test') {
+    confirmedTo = await verifiedDestination(
+      deps.services,
+      person,
+      runtime.config
+    );
+    if (!confirmedTo) {
+      return 'refused';
+    }
+  }
   const dispatch = guardDispatch(deps, {
+    confirmedTo,
     person,
     runtime,
     projectIds: originals.flatMap(item =>
@@ -113,20 +125,10 @@ export const sendOutboxDm = (
       ) {
         return;
       }
-      if (message.kind === 'test') {
-        const verified = await verifiedDestination(
-          deps.services,
-          allowed,
-          runtime.config
-        );
-        if (!verified) {
-          return;
-        }
-      }
       return allowed;
     },
   });
-  return dmOn(deps, runtime, person, { ...message, dispatch });
+  return dmOn(deps, runtime, person, { ...message, dispatch, confirmedTo });
 };
 
 /**

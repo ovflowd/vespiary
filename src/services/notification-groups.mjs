@@ -30,13 +30,16 @@ const actionable = row =>
  * uncover a backlog. Keep the underlying job and chat history intact.
  * @param {Item[]} rows - Scoped, newest first
  * @param {number} now - Snapshot time
+ * @param {ReadonlySet<string>} [keep] - Notices retained for a digest
  * @returns {Item[]} The rows without old or surplus activity.
  */
-export const retained = (rows, now) => {
+export const retained = (rows, now, keep) => {
   let activity = 0;
   return rows.filter(
     row =>
-      row.kind !== 'activity' || (row.at > now - 7 * day && ++activity <= limit)
+      keep?.has(row.key) ||
+      row.kind !== 'activity' ||
+      (row.at > now - 7 * day && ++activity <= limit)
   );
 };
 
@@ -46,13 +49,17 @@ export const retained = (rows, now) => {
  * @param {Item} row - Current notice
  * @param {number | undefined} saved - Personal override
  * @param {number} now - Snapshot time
+ * @param {boolean} [pending] - Whether the item was unread when queued for delivery
  * @returns {number | undefined} The effective override; -1 means read.
  */
-export const readState = (row, saved, now) => {
+export const readState = (row, saved, now, pending) => {
   if (saved !== undefined && (saved <= 0 || saved > now)) {
     return saved;
   }
-  if (!actionable(row) && (row.initiallyRead || row.at <= now - day)) {
+  if (
+    !actionable(row) &&
+    (row.initiallyRead || (!pending && row.at <= now - day))
+  ) {
     return -1;
   }
   return undefined;
@@ -164,13 +171,13 @@ const worst = (group, state) =>
 /**
  * Rebuild after a personal change so hidden rows cannot stay in a group.
  * @param {Item[]} rows - Current sources
- * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean}} options - Personal decisions and display grouping
+ * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean,keep?:ReadonlySet<string>}} options - Personal decisions and display grouping
  * @returns {(Omit<Item, 'sourceNode' | 'failure'> & { actionable: boolean,
  * read: boolean, occurrences: number, summary: string | undefined, history:
  * Pick<Item, 'key' | 'title' | 'detail' | 'path' | 'at'>[] | undefined })[]}
  * One row per group, most urgent first.
  */
-export const feedOf = (rows, { state, muted, now, groupAdvisories }) => {
+export const feedOf = (rows, { state, muted, now, groupAdvisories, keep }) => {
   const groups = groupNotices(rows, state, now, groupAdvisories);
   let informational = 0;
   return [...groups.values()]
@@ -183,7 +190,8 @@ export const feedOf = (rows, { state, muted, now, groupAdvisories }) => {
     .filter(
       ([row]) =>
         row.review ||
-        (!muted.has(row.kind) && (actionable(row) || ++informational <= limit))
+        (!muted.has(row.kind) &&
+          (actionable(row) || keep?.has(row.key) || ++informational <= limit))
     )
     .map(group => {
       const [{ sourceNode, failure, ...row }, ...earlier] = group;

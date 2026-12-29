@@ -18,6 +18,8 @@ import { readableProjects } from './read-scope.mjs';
 /** @import {Item, Scope} from './notification-sources.mjs' */
 const hour = 3600000;
 const namespace = 'notifications';
+export const DIGEST_PENDING = 'notification-pending';
+export const DIGEST_SENT = 'notification-sent';
 export const notificationQuery = z.strictObject({
   kind: z.string().max(40).optional(),
   severity: z
@@ -109,12 +111,17 @@ export const inboxRecipient = owner =>
  * @param {Services} services - Current data
  * @param {Person} person - Current recipient
  * @param {number} now - Clock
- * @param {number} [limit] - Delivery window or all current items for history
+ * @param {{limit?:number,keep?:ReadonlySet<string>}} [options] - Window and retained digest keys
  * @returns {Promise<Awaited<ReturnType<typeof notifications>> & {
  * projectIds: string[] | null
  * }>} Scoped inbox
  */
-export const inboxOf = async (services, person, now, limit = 500) => {
+export const inboxOf = async (
+  services,
+  person,
+  now,
+  { limit = 500, keep } = {}
+) => {
   const projectIds = await readableProjects(services.projects, person);
   const inbox = await notifications(
     services,
@@ -127,7 +134,7 @@ export const inboxOf = async (services, person, now, limit = 500) => {
       admin: can(person, 'settings.edit'),
     },
     now,
-    { cursor: 0, limit, groupAdvisories: false }
+    { cursor: 0, limit, groupAdvisories: false, keep }
   );
   return { ...inbox, projectIds };
 };
@@ -177,7 +184,7 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean}} page - Window and optional personal action
+ * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean,keep?:ReadonlySet<string>}} page - Window and optional personal action
  * @returns {Promise<{ delivery: z.infer<typeof deliverySchema> | undefined,
  * deliveryRevision: string, reviews: any[], activityUnread: boolean, muted:
  * string[], unread: number, latestAt: number | undefined, count: number,
@@ -186,14 +193,12 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
  */
 export const notifications = async (s, scope, now, page) => {
   const { change } = page;
-  const rows = await derive(s, scope, now);
-  const previous = await s.kv.get(namespace, scope.owner);
-  const state = new Map(
-    rows
-      .filter(row => !row.review)
-      .map(row => [row.key, readState(row, previous?.[row.key], now)])
+  const { rows, state, muted, previous, keep } = await inboxState(
+    s,
+    scope,
+    now,
+    page
   );
-  const muted = new Set(/** @type {string[]} */ (previous?.muted ?? []));
   if (
     change &&
     !('key' in change && rows.some(row => row.review && row.key === change.key))
@@ -213,6 +218,7 @@ export const notifications = async (s, scope, now, page) => {
     muted,
     now,
     groupAdvisories: page.groupAdvisories,
+    keep,
   });
   const actions = feed.filter(row => row.actionable && !row.read);
   const query = page.query?.toLowerCase();
@@ -247,6 +253,48 @@ export const notifications = async (s, scope, now, page) => {
       .slice(page.cursor, end)
       .map(row => keepActors(scrubRecord(row), row)),
   };
+};
+
+/**
+ * @param {Services} s - Live sources
+ * @param {Scope} scope - Caller
+ * @param {number} now - Clock
+ * @param {{keep?:ReadonlySet<string>,change?:z.infer<typeof inboxChange>}} page - Query or mutation
+ * @returns {Promise<{rows:Item[],state:Map<string,number|undefined>,muted:Set<string>,previous:any,keep:ReadonlySet<string>|undefined}>} Read and retention state
+ */
+const inboxState = async (s, scope, now, page) => {
+  let { keep } = page;
+  if (!keep && page.change && page.change.action !== 'delivery') {
+    keep = await pendingKeys(s, scope.owner);
+  }
+  const rows = await derive(s, scope, now, keep);
+  const previous = await s.kv.get(namespace, scope.owner);
+  const state = new Map(
+    rows
+      .filter(row => !row.review)
+      .map(row => [
+        row.key,
+        readState(row, previous?.[row.key], now, keep?.has(row.key)),
+      ])
+  );
+  const muted = new Set(/** @type {string[]} */ (previous?.muted ?? []));
+  return { rows, state, muted, previous, keep };
+};
+
+/**
+ * Include queued notices in read and dismiss operations even after they age
+ * out of the visible inbox.
+ * @param {Services} services - Current data
+ * @param {string} owner - Inbox key
+ * @returns {Promise<Set<string>>} Queued notice keys
+ */
+const pendingKeys = async (services, owner) => {
+  const batches = await Promise.all(
+    deliveryPlatforms.map(channel =>
+      services.kv.get(DIGEST_PENDING, `${owner}:${channel}`)
+    )
+  );
+  return new Set(batches.flatMap(batch => Object.keys(batch ?? {})));
 };
 
 /**

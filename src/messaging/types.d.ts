@@ -218,6 +218,7 @@ export interface Platform {
   react(reaction: ReactionRequest): Promise<boolean>;
   listGroups(): Promise<GroupInfo[]>;
   listMembers(): Promise<MemberInfo[]>;
+  canDm?(id: string): Promise<boolean>;
   /** Looks a user up in the platform's directory; null when it cannot. */
   describeUser?(platformId: string): Promise<UserNames | null>;
   /** Opens a pairing window and waits briefly for a QR (or a phone-number code). */

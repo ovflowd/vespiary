@@ -226,3 +226,21 @@ export const AllConnected = {
 export const AwaitingConfirmation = {
   args: { connected: [], unconfirmedChats: ['whatsapp', 'slack'] },
 };
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const ChatAccessRequired = {
+  args: { ineligible: ['whatsapp'] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Chat access required')).toBeVisible();
+    await expect(
+      canvas.getByText(/membership in the bot’s group/)
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('link', { name: 'Connect WhatsApp' })
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: 'Send test to WhatsApp' })
+    ).toBeNull();
+  },
+};

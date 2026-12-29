@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { PersonAction, PersonPermissions } from '#services/models.d.ts';
-import type { ModuleContext } from '#src/types.d.ts';
+import type { Module, ModuleContext } from '#src/types.d.ts';
 
 import type { ROLES } from './constants.mjs';
 
@@ -87,7 +87,10 @@ export interface ApiServer {
   streams: Set<SseStream>;
 }
 
-export type RouteContext = ModuleContext & { streams: Set<SseStream> };
+export type RouteContext = ModuleContext & {
+  streams: Set<SseStream>;
+  messagingHub?: Module['hub'];
+};
 
 export type RouteHandler<C> = (
   ctx: C,

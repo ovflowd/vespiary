@@ -401,6 +401,16 @@ export class MemoryPlatform extends PlatformBase {
   }
 
   /**
+   * Match the fixture's private delivery policy.
+   * @param {string} id - Destination account
+   * @returns {Promise<boolean>} Whether this fixture accepts the recipient
+   */
+  async canDm(id) {
+    this.#assertUp();
+    return !this.memory.refuses(id);
+  }
+
+  /**
    * The configured members.
    *
    * @returns {Promise<MemberInfo[]>} The members

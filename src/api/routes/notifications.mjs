@@ -82,7 +82,8 @@ export const inbox = async (ctx, request) => {
     auth.personId,
     change?.action === 'test'
       ? { channel: change.channel, now: ctx.clock.now() }
-      : undefined
+      : undefined,
+    ctx.messagingHub?.()
   );
   return { ...page, ...status };
 };

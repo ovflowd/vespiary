@@ -101,6 +101,44 @@ export const Busy = {
   },
 };
 
+/** @type {StoryObj<typeof ActionButton>} */
+export const BusyInLine = {
+  args: { onClick: () => new Promise(() => {}) },
+  render: ({ onClick }) =>
+    html`<div class="stack">
+      <div class="control-row" data-size="small">
+        <${ActionButton} onClick=${slow}>Revoke<//>
+        <${ActionButton} onClick=${onClick}>
+          <span>Include waiting work</span>
+        <//>
+      </div>
+      <div class="control-row" data-size="small">
+        <${ActionButton} onClick=${onClick}>
+          <${Icon} name="refresh" /><span>Refresh</span>
+        <//>
+        <${IconActionButton} icon="pause" label="Pause" onClick=${onClick} />
+      </div>
+    </div>`,
+  play: async ({ canvas }) => {
+    const buttons = canvas.getAllByRole('button');
+    const labels = ['Include waiting work', 'Refresh'].map(label =>
+      canvas.getByText(label)
+    );
+    const controls = [...buttons, ...labels];
+    const before = controls.map(control =>
+      control.getBoundingClientRect().toJSON()
+    );
+    for (const button of buttons.slice(1)) {
+      button.click();
+      await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
+      await expect(button.querySelector('.spinner')).toBeVisible();
+      await expect(
+        controls.map(control => control.getBoundingClientRect().toJSON())
+      ).toEqual(before);
+    }
+  },
+};
+
 /**
  * An action the signed-in person's roles don't allow: it stays focusable, and
  * its tooltip says why.

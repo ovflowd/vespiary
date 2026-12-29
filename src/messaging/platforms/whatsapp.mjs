@@ -228,6 +228,16 @@ class WhatsAppPlatform extends PlatformBase {
   }
 
   /**
+   * Check the same group membership for readiness and private submission.
+   * @param {string} id - The account or phone to reach
+   * @returns {Promise<boolean>} Whether this bot may reach the recipient
+   */
+  async canDm(id) {
+    this.#session.openSocket();
+    return !this.#channel.group || this.#directory.isMember(id);
+  }
+
+  /**
    * Messages a member of the group privately.
    *
    * @param {DirectMessage} message - The message
@@ -237,14 +247,11 @@ class WhatsAppPlatform extends PlatformBase {
     const socket = this.#session.openSocket();
     const id = isLidJid(to) ? to : digits(to);
 
-    if (this.#channel.group) {
-      const member = await this.#directory.isMember(id);
-
-      if (!member) {
-        throw forbidden(
-          "private messages only go to members of the channel's group"
-        );
-      }
+    const member = await this.canDm(id);
+    if (!member) {
+      throw forbidden(
+        "private messages only go to members of the channel's group"
+      );
     }
 
     const jid = this.#directory.addressOf(id, chatId);
@@ -379,6 +386,7 @@ class WhatsAppPlatform extends PlatformBase {
       return;
     }
 
+    this.#directory.reset();
     runDetached(
       () => this.#numbers.check({ connected: true }),
       error =>

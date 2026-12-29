@@ -1,7 +1,7 @@
 import { projectResource, recipientsFor } from '#access/index.mjs';
 
 import { orchestratorOf } from './events-log.mjs';
-import { item } from './notification-sources.mjs';
+import { item, itemKey } from './notification-sources.mjs';
 
 /** @import { Project, Services, WebChatMessageInput } from './types.d.ts' */
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
@@ -241,21 +241,23 @@ export const canReadAlert = async (services, event, person) => {
 };
 
 /**
- * Classify the alerts the inbox can still show, newest first.
- * @param {VespiaryEvent[]} events - Alert events
+ * @param {VespiaryEvent[]} events - Alert events, newest first
  * @param {number} now - Clock
- * @returns {{ event: VespiaryEvent, source: string, text: string, kind: string
- * }[]} Unresolved alerts still inside their retention, with their category.
+ * @param {ReadonlySet<string>} [keep] - Notices retained for a digest
+ * @returns {{event:VespiaryEvent,source:string,text:string,kind:string}[]} Alerts still eligible for visibility checks
  */
-const recentAlerts = (events, now) =>
+const recentAlerts = (events, now, keep) =>
   events.flatMap(event => {
     const source = String(event.data.kind ?? 'Alert');
+    if (event.data.resolved || live.has(source)) {
+      return [];
+    }
     const text = String(event.data.text ?? '');
     const kind = classify(source, text, String(event.data.level));
-    const kept = kind === 'activity' ? 7 * day : day;
-    return event.data.resolved || live.has(source) || event.at <= now - kept
-      ? []
-      : [{ event, source, text, kind }];
+    const age = kind === 'activity' ? 7 * day : day;
+    const retained =
+      event.at > now - age || keep?.has(itemKey('alert', String(event.id)));
+    return retained ? [{ event, source, text, kind }] : [];
   });
 
 /**
@@ -263,11 +265,16 @@ const recentAlerts = (events, now) =>
  * @param {Services} s - Live sources
  * @param {number} now - Clock
  * @param {Item[]} rows - Scoped inbox
- * @param {{ recovered: ReturnType<typeof recoveries>, scope: Scope }} options - Current visibility and resolution checks
+ * @param {{ recovered: ReturnType<typeof recoveries>, scope: Scope, keep?: ReadonlySet<string> }} options - Current visibility and resolution checks
  */
-export const alertNotices = async (s, now, rows, { recovered, scope }) => {
+export const alertNotices = async (
+  s,
+  now,
+  rows,
+  { recovered, scope, keep }
+) => {
   const recent = await s.eventsLog.recent({ types: ['alert'], limit: 500 });
-  const alerts = recentAlerts(recent, now);
+  const alerts = recentAlerts(recent, now, keep);
   const projectOf = await alertProjects(
     s,
     alerts.map(alert => alert.event)

@@ -64,9 +64,10 @@ const requestRows = (s, { personId, recipientId, person }) =>
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
+ * @param {ReadonlySet<string>} [keep] - Notices retained for a digest
  * @returns {Promise<Item[]>} Current inbox
  */
-export const derive = async (s, scope, now) => {
+export const derive = async (s, scope, now, keep) => {
   const { projectIds } = scope;
   const limit = 1000;
   const [approvals, requests, jobs, finished] = await Promise.all([
@@ -106,10 +107,11 @@ export const derive = async (s, scope, now) => {
     });
   }
   await ciNotices(s, projectIds, rows);
-  await otherSources(s, scope, now, rows);
+  await otherSources(s, scope, now, { rows, keep });
   return retained(
     rows.toSorted((a, b) => b.at - a.at),
-    now
+    now,
+    keep
   );
 };
 
@@ -236,9 +238,9 @@ const approvalItems = async (s, scope, approvals, now) => {
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Snapshot time
- * @param {Item[]} rows - Scoped inbox
+ * @param {{rows:Item[],keep?:ReadonlySet<string>}} inbox - Scoped inbox and retained keys
  */
-const otherSources = async (s, scope, now, rows) => {
+const otherSources = async (s, scope, now, { rows, keep }) => {
   const recovered = recoveries(s);
   if (scope.projectIds === null && allows(scope, 'node')) {
     if (scope.admin && scope.mayReview !== false) {
@@ -256,7 +258,7 @@ const otherSources = async (s, scope, now, rows) => {
       await approvalsInDmNotice(s, now, rows);
     }
   }
-  await alertNotices(s, now, rows, { recovered, scope });
+  await alertNotices(s, now, rows, { recovered, scope, keep });
   if (scope.recipientId) {
     await webNotices(s, scope.recipientId, rows, recovered);
   }

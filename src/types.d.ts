@@ -44,6 +44,8 @@ export interface Module {
   name: string;
   /** Started only while this node is the cluster leader; stopped on loss. */
   leaderOnly?: boolean;
+  /** The live messaging hub, exposed by the messaging module. */
+  hub?(): import('#messaging/hub.mjs').Hub | null;
   start?(ctx: ModuleContext): Promise<void>;
   /**
    * Must be idempotent and finish within 10 s (8 s for leader-only modules,

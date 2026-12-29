@@ -30,6 +30,14 @@ const plainTitle = title =>
   title.trim().replace(OPENING_EMOJI, '$1').replaceAll(/\s+/g, ' ') || title;
 
 /**
+ * @param {string} source - Stable source name
+ * @param {string} id - Occurrence
+ * @returns {string} A notice key independent of its presentation and time
+ */
+export const itemKey = (source, id) =>
+  createHash('sha256').update(`${source}:${id}`).digest('hex').slice(0, 32);
+
+/**
  * Make a stable identity independent of presentation and polling time.
  * @param {string} kind - Source
  * @param {string} id - Occurrence
@@ -43,10 +51,7 @@ export const item = (
   [title, detail, at, path, severity = 'warning', ref],
   source = kind
 ) => ({
-  key: createHash('sha256')
-    .update(`${source}:${id}`)
-    .digest('hex')
-    .slice(0, 32),
+  key: itemKey(source, id),
   kind,
   title: truncate(scrubText(plainTitle(title), Infinity), 120),
   detail: scrubText(detail, kind === 'activity' ? 12000 : 200),

@@ -37,14 +37,21 @@ Dashboard chat, WhatsApp, Slack, Telegram or Discord. For a chat app, send a fre
 [link code](messaging.md#people-and-identities) privately to the bot from the first account
 listed for you on that platform. Even if you already get messages there, an identity added
 in People or linked in a group still needs private confirmation. Choose **Check connection**
-and **Send test**. Removing the identity clears its confirmation.
+and **Send test**. Removing the identity clears its confirmation. WhatsApp personal
+notifications go to the account that confirmed the link. If an earlier link only proved
+the phone number, send a fresh code from the account’s private chat. A bot configured
+with a WhatsApp group can only deliver to its members. **Chat access required** means
+the account needs group membership or the person needs permission to use the bot.
+In a cluster, check a WhatsApp group bot and send tests for it from the leader’s dashboard.
 
 Turn on the channels you want. **Categories** shows connected channels side by side,
 or one at a time down the page on phones. Choose **All**, **Only critical** or **Off** for
 each category on each channel. Your previous choices apply until you edit that channel.
 Under **Summaries**, keep **As available** or collect unread items for 15 minutes, an hour
 or 24 hours. An interval starts with the oldest waiting item and limits how often that
-channel gets a summary. Tests do not turn on summaries.
+channel gets a summary. Quiet hours keep the batch waiting until delivery resumes.
+Reading or dismissing an item removes it from the pending summary. Tests do not turn
+on summaries.
 
 The [messaging schedule](messaging.md#notification-settings) can delay or silence delivery.
 Group chats have their own rules in **Settings → Messaging → Notifications**. Owners choose
