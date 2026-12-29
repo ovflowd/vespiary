@@ -337,6 +337,9 @@ const stopped = ({ reason = 'The review loop stopped.' }) => reason;
 /** @param {any} pilot - Approved loop
  * @returns {string} What the approval allows */
 function approvalDescription(pilot) {
+  if (pilot.reason) {
+    return `Review approved. ${pilot.reason}`;
+  }
   if (pilot.ownerAcceptanceConfirmed) {
     return 'The owner accepted the findings for this commit. Check the merge queue for progress or add the accepted work if it is missing.';
   }
@@ -388,7 +391,10 @@ function description(job, pilot) {
  */
 function statusLabel(pilot) {
   if (pilot.status === 'approved') {
-    return accepted(pilot) ? 'findings accepted' : 'ready to land';
+    if (accepted(pilot)) {
+      return 'findings accepted';
+    }
+    return pilot.reason ? 'reviewed' : 'ready to land';
   }
   return pilot.status === 'fixing' ? 'awaiting fix' : pilot.status;
 }

@@ -245,7 +245,8 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
   }
 
   const instance = await services.settings.get('instance');
-  const text = isDecision(approval)
+  const decision = isDecision(approval);
+  const text = decision
     ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
     : announcement(approval, {
         timezone: instance.timezone,
@@ -260,9 +261,11 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
       kind: 'approval',
       category: 'approvals',
       reminder: event.data.reminder === true,
-      groupText: todo(
-        `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
-      ),
+      groupText: decision
+        ? undefined
+        : todo(
+            `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
+          ),
       text,
       approvalId: approval.id,
       ref: approval.ref,

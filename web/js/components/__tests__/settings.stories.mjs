@@ -777,8 +777,8 @@ export const Notifications = {
           groupMessages: ['alerts'],
         },
       ],
+      progress: { level: 'attention', dailyBrief: null },
       notifications: {
-        defaults: { warnings: '30m' },
         quietStart: '22:00',
         quietEnd: '07:00',
       },
@@ -787,6 +787,18 @@ export const Notifications = {
   async play({ canvasElement }) {
     const canvas = within(canvasElement);
     const target = await canvas.findByLabelText('Send to');
+    await expect(
+      canvas.getByRole('option', { name: 'Default · Digest after 60 minutes' })
+    ).toBeInTheDocument();
+    await expect(canvas.getByLabelText('Daily brief at')).toHaveValue('');
+    await expect(
+      canvas.getByLabelText('Daily brief at')
+    ).toHaveAccessibleDescription(/11:00/);
+    const gap = canvas.getByRole('spinbutton', {
+      name: 'First decision reminder gap (minutes)',
+    });
+    await expect(gap).toHaveValue(240);
+    await expect(gap).toHaveAccessibleDescription(/doubles/);
     await userEvent.selectOptions(target, 'wa:dm');
     await userEvent.selectOptions(
       canvas.getByLabelText('Finished jobs'),

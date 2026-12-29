@@ -67,7 +67,7 @@ for (const [name, mergeQueue, review, expected] of switches) {
   });
 }
 
-it('offers automatic queuing on the first branch only', async () => {
+it('offers automatic queuing on every served branch', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { approvalMode: 'per-entry' });
   await t.services.projects.update(repo.p.id, {
@@ -77,5 +77,5 @@ it('offers automatic queuing on the first branch only', async () => {
   });
   const [first, second] = await lanes(repo.ctx);
   assert.equal(typeof first.automatic, 'boolean');
-  assert.equal(second.automatic, undefined);
+  assert.equal(typeof second.automatic, 'boolean');
 });

@@ -62,7 +62,13 @@ const mergeQueueSettingsInput = z.strictObject({
 });
 
 const mergeQueueAddInput = controls
-  .pick({ base: true, id: true, depends: true, priority: true })
+  .pick({
+    confirmBase: true,
+    base: true,
+    id: true,
+    depends: true,
+    priority: true,
+  })
   .extend({
     ...confirmInput,
     action: z.enum(['add', 'up', 'down', 'priority', 'remove']).default('add'),
@@ -203,7 +209,7 @@ export const mergeTools = [
     name: 'merge_queue_add',
     title: 'Queue reviewed work',
     description:
-      'Add reviewed work to the merge queue or adjust its position or remove it. Job agents are limited to their project. Approval removes the entry automatically. Cannot approve landing.',
+      'Add reviewed work to the merge queue or adjust its position or remove it. For a different branch, read the warning before repeating with base and confirmBase true. Job agents are limited to their project. Approval removes the entry automatically. Cannot approve landing.',
     access: 'agent',
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: false },

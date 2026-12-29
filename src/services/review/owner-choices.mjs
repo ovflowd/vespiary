@@ -1,8 +1,9 @@
 import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
+import { queueAddress } from '#git/branches/work-target.mjs';
 import { assertIdle } from '#git/queue/edit-entry.mjs';
 import { addReviewed } from '#git/queue/enrollment-commands.mjs';
 import { checkAddition } from '#git/queue/hygiene.mjs';
-import { digest } from '#git/queue/policy.mjs';
+import { digest, policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { approves, reviewExpired } from '#git/queue/review-approval.mjs';
 import {
   landingHead,
@@ -14,6 +15,7 @@ import { advertisedReviewTip } from '#git/review-target.mjs';
 import { workRoot } from '../decisions.mjs';
 import { get as getJob } from '../job-read.mjs';
 import { latestRound } from '../merge-policy.mjs';
+import { outsideQueue, workBases } from '../work-base.mjs';
 import { partialFixReview } from './children.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import { latestPinnedReview } from './dispatch.mjs';
@@ -106,14 +108,19 @@ export async function checkQueue({ deps, root, project, work }, review) {
       'Request a fresh review of the complete change on this head.'
     );
   }
-  const { lane, policy } = await laneWithPolicy(
-    { services: deps },
-    project,
-    undefined,
-    {
-      autopilot: true,
-    }
-  );
+  const ctx = { services: deps };
+  const queue = await queuePolicy(ctx, project);
+  const bases = await workBases(deps, project, [work.id]);
+  const base = bases.get(work.id);
+  const address = base && queueAddress(queue.bases, base);
+  if (!address) {
+    throw conflict(
+      outsideQueue(base, queue.bases) ?? 'Choose a configured base'
+    );
+  }
+  const { lane, policy } = await laneWithPolicy(ctx, project, address, {
+    autopilot: true,
+  });
   assertIdle(lane.entries);
   const proposed = structuredClone(lane);
   addReviewed(proposed.entries, work, review, {

@@ -32,6 +32,7 @@ export type DecisionDetail = Pick<
     change?: LandingChange | null;
     commits?: { base?: string; head?: string };
     quoted?: boolean;
+    branchWarning?: { version: number; branches: string };
   };
 };
 

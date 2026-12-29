@@ -1,13 +1,14 @@
 import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
+import { branchWarning } from '#services/work-base.mjs';
 
 import { NoRequiredChecks } from '../required-ci.mjs';
 import {
   batchBinding,
   landingRange,
   landingUnits,
-  leaderOf,
+  batchNotice,
 } from './batch.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { choseLanding, landingRight } from './landing-approval.mjs';
@@ -96,17 +97,6 @@ const authorizedBy = (approval, key) => {
   return null;
 };
 
-/** @param {Lane} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @returns {string} What else the same push would land */
-const together = (lane, entry) => {
-  const { batch } = leaderOf(lane, entry);
-
-  return batch && batch.ids.length > 1
-    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')}, and only once each of them is approved. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
-    : '';
-};
-
 /** What only the queue may say about a landing decision. The page to look at
  * comes from the entry and the project, never from the request.
  * @param {ModuleContext} ctx - Daemon
@@ -122,6 +112,36 @@ const landingFacts = async (ctx, lane, entry, key) => {
   return { key, base: lane.base, commits, change: comparison(page, commits) };
 };
 
+/** The displayed warning can be redacted. Compare its version and branch
+ * identities independently of the text stored for a person.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<{warning?:string,marker?:{version:number,branches:string}}>} Warning and identity */
+async function landingWarning(ctx, lane, entry) {
+  const project = await ctx.services.projects.get(lane.project);
+  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
+  const source = bases.get(entry.id);
+  const warning = branchWarning(source, lane.base);
+  const marker = warning
+    ? { version: 1, branches: digest(JSON.stringify([source, lane.base])) }
+    : undefined;
+  return { warning, marker };
+}
+
+/** @param {Approval} approval - Stored request
+ * @param {Awaited<ReturnType<typeof landingWarning>>} current - Current warning
+ * @returns {boolean} Whether the pending request needs replacement */
+function outdated(approval, { marker }) {
+  const previous = decisionDetail(approval).landing;
+  return (
+    approval.state === 'pending' &&
+    (previous?.change === undefined ||
+      previous.branchWarning?.version !== marker?.version ||
+      previous.branchWarning?.branches !== marker?.branches)
+  );
+}
+
 /** The stored decision, or a new one if nobody answered it in time. One that
  * waits since before decisions named the page of the change is asked again.
  * @param {ModuleContext} ctx - Daemon
@@ -132,13 +152,12 @@ const landingFacts = async (ctx, lane, entry, key) => {
  * The decision for the currently tested head and base.
  */
 const approvalFor = async (ctx, lane, entry, key) => {
+  const current = await landingWarning(ctx, lane, entry);
+  const { warning, marker } = current;
   if (entry.decisionRef) {
     const { approvals } = ctx.services;
     const stored = await approvals.get(entry.decisionRef);
-    const outdated =
-      stored.state === 'pending' &&
-      decisionDetail(stored).landing?.change === undefined;
-    if (outdated) {
+    if (outdated(stored, current)) {
       await approvals.cancel(stored.id, MERGE_QUEUE_ACTOR);
     } else if (stored.state !== 'expired') {
       return stored;
@@ -152,7 +171,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,
@@ -175,7 +194,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
     {
       by: entry.requester ?? 'merge-queue',
       key: `land:${key}`,
-      landing: { ...landing, quoted: false },
+      landing: { ...landing, quoted: false, branchWarning: marker },
     }
   );
 };
@@ -309,10 +328,10 @@ export async function waitingForPerson(ctx, lane, leader) {
       return false;
     }
     const answer = await ctx.services.approvals.get(entry.decisionRef);
+    const current = await landingWarning(ctx, lane, entry);
     if (
       answer.state === 'expired' ||
-      (answer.state === 'pending' &&
-        decisionDetail(answer).landing?.change === undefined) ||
+      outdated(answer, current) ||
       authorizedBy(answer, binding(lane, entry))
     ) {
       return false;

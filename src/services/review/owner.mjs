@@ -7,16 +7,12 @@ import { fromJson } from '#store/columns.mjs';
 import { personId } from '../approval-query.mjs';
 import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
+import { requestEnrollment } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
 import { missingFixBase, partialFixReview } from './children.mjs';
-import {
-  enrollApproved,
-  queueFix,
-  queueReview,
-  queueTriage,
-} from './dispatch.mjs';
+import { queueFix, queueReview, queueTriage } from './dispatch.mjs';
 import { fileRemaining } from './followup-filing.mjs';
 import {
   available,
@@ -24,7 +20,7 @@ import {
   checkQueue,
   assertSource,
 } from './owner-choices.mjs';
-import { enrollOnApproval, policyFor } from './policy.mjs';
+import { policyFor } from './policy.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
 
 /** @import {SourceObservation} from './owner-choices.mjs' */
@@ -201,7 +197,7 @@ async function applyStandingApproval(ctx, approval, rule, action) {
  * @param {Approval} [owner] - Explicit SHA-bound owner decision
  * @returns {Promise<void>} */
 export async function approve(ctx, job, owner) {
-  const { data, work, policy } = ctx;
+  const { data, work } = ctx;
   const head = work.metadata.commit;
   if (partialFixReview(ctx, job)) {
     return requestReview(ctx, true);
@@ -222,8 +218,13 @@ export async function approve(ctx, job, owner) {
   const approved = owner
     ? accepted
     : data.history.at(-1)?.verdict === 'APPROVED';
-  if (approved && enrollOnApproval(policy, owner?.id)) {
-    await enrollApproved(ctx, job);
+  if (approved) {
+    const outside = await requestEnrollment(ctx, job, owner?.id);
+    if (outside) {
+      data.reason = outside;
+      await save(ctx, 'approved');
+      return;
+    }
   }
   const reason = data.triagedBy
     ? 'Automatically approved after independent release triage. '

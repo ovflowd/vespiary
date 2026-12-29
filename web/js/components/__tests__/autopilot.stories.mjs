@@ -396,6 +396,21 @@ const second = {
   findings: [],
 };
 
+/** @type {StoryObj} */
+export const ReviewedOutsideQueue = {
+  render: () =>
+    loop('approved', {
+      history: [second],
+      counts: [0],
+      round: 1,
+      approvedSha: second.head,
+      reason:
+        'Built for integration. The merge queue does not serve this branch.',
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Built for integration/)).toBeVisible();
+  },
+};
 export const Approved = {
   render: () =>
     loop('approved', {

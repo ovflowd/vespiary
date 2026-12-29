@@ -4,6 +4,7 @@ import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { coverage } from './containment.mjs';
 import {
   linkRemoved,
@@ -295,7 +296,7 @@ async function inspect(ctx, p, lane, entries) {
     const { options } = await access(ctx, p, cleanup, entries[0]);
     const output = await git(['ls-remote', '--heads', '--', p.source], options);
     const refs = advertised(output);
-    const tip = refs.get(`refs/heads/${lane.base}`);
+    const tip = refs.get(`refs/heads/${qualifiedBranchName(lane.base)}`);
     if (!tip || !/^[a-f0-9]{40}$/.test(tip)) {
       return;
     }

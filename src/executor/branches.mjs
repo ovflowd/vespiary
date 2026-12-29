@@ -1,3 +1,4 @@
+import { qualifiedBranchName } from '#git/branches/work-target.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
   FALLBACK_BRANCH_PREFIX,
@@ -109,8 +110,27 @@ const baseCandidates = ({ baseRef, remote, start }) => {
   }
 
   const own = start === undefined ? baseRef : start;
-
-  return [`${TRACKING}${baseRef ?? 'HEAD'}`, ...(own ? [own] : [])];
+  if (baseRef?.startsWith(TRACKING)) {
+    return [baseRef, ...(own && own !== baseRef ? [own] : [])];
+  }
+  const tracked = `${TRACKING}${baseRef ?? 'HEAD'}`;
+  if (!baseRef || own !== baseRef) {
+    return [tracked, ...(own ? [own] : [])];
+  }
+  if (baseRef.startsWith('refs/heads/')) {
+    return [baseRef, `${TRACKING}${qualifiedBranchName(baseRef)}`];
+  }
+  if (baseRef.startsWith('origin/')) {
+    // Keep Git's tag and local branch precedence before the tracking fallback.
+    return [
+      tracked,
+      `refs/tags/${baseRef}`,
+      `refs/heads/${baseRef}`,
+      `refs/remotes/${baseRef}`,
+      baseRef,
+    ];
+  }
+  return [tracked, baseRef];
 };
 
 /**
@@ -119,7 +139,8 @@ const baseCandidates = ({ baseRef, remote, start }) => {
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The repository
  * @param {BaseOptions} options - What the job names
- * @returns {Promise<string>} The base commit
+ * @returns {Promise<{baseCommit:string,checkedOutBase?:string}>} The commit
+ * and the host branch that named it, when known
  * @throws {PermanentJobError} When the base ref does not exist
  */
 export const resolveBase = async (context, repoDir, options) => {
@@ -127,7 +148,13 @@ export const resolveBase = async (context, repoDir, options) => {
   for (const candidate of baseCandidates(options)) {
     const commit = await resolveCommit(context, repoDir, candidate);
     if (commit) {
-      return commit;
+      const checkedOutBase =
+        remote &&
+        candidate.startsWith(TRACKING) &&
+        candidate !== `${TRACKING}HEAD`
+          ? qualifiedBranchName(candidate)
+          : undefined;
+      return { baseCommit: commit, checkedOutBase };
     }
   }
 

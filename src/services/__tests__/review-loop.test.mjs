@@ -295,10 +295,10 @@ const landingOverrides = {
 /** Prepare a pending landing decision with executor evidence from a Git project.
  * @param {TestServices} t - Test store
  * @param {boolean} pushed - Whether the work was published
- * @param {number} [reviewAge] - Milliseconds between review completion and request
+ * @param {{reviewAge?:number,base?:string}} [options] - Review age and checkout branch
  * @returns {Promise<{ job: Job, request: Approval, commit:string, repo:string }>}
  */
-async function prepareLanding(t, pushed, reviewAge = 0) {
+async function prepareLanding(t, pushed, { reviewAge = 0, base } = {}) {
   const { reviews, approvals, queue, projects } = t.services;
   const { repo, source, commit } = await publishedReviewSource(t);
   const project = await projects.create({
@@ -307,12 +307,17 @@ async function prepareLanding(t, pushed, reviewAge = 0) {
     source,
     defaultBranch: 'main',
     pushBranches: true,
-    providerOverrides: reviewAge
-      ? { ...landingOverrides, mergeQueue: { enabled: true, staleDays: 1 } }
-      : landingOverrides,
+    providerOverrides: {
+      ...landingOverrides,
+      mergeQueue: {
+        ...landingOverrides.mergeQueue,
+        ...(reviewAge && { staleDays: 1 }),
+        ...(base && { baseBranches: ['main', base] }),
+      },
+    },
   });
   const job = await queue.enqueue(
-    { project: project.id, title: 'work', prompt: 'edit' },
+    { project: project.id, title: 'work', prompt: 'edit', baseRef: base },
     by
   );
   const mergeSource = digest(project.source);
@@ -336,6 +341,11 @@ for (const [scenario, patch] of Object.entries({
     providerOverrides: { mergeQueue: { enabled: false } },
   },
   'there is no configured base': { defaultBranch: null },
+  'the checkout branch has no queue': {
+    providerOverrides: {
+      mergeQueue: { enabled: true, baseBranches: ['integration'] },
+    },
+  },
   'the project opts out of automatic enrollment': {
     providerOverrides: {
       mergeQueue: { enabled: true, queueReviewedWork: false },
@@ -376,7 +386,7 @@ for (const [scenario, patch] of Object.entries({
     };
     await assert.rejects(
       approvals.decide(request.id, decision),
-      /configured base|automatic enrollment/i
+      /configured base|automatic enrollment|does not serve this branch/i
     );
     const pending = await approvals.get(request.id);
     assert.equal(pending.state, 'pending');
@@ -423,11 +433,9 @@ for (const [scenario, reason] of /** @type {const} */ ([
   it(`keeps acceptance pending for ${scenario}`, async () => {
     await using t = await createTestServices();
     const { approvals, kv, people } = t.services;
-    const { job, request, repo } = await prepareLanding(
-      t,
-      true,
-      scenario === 'review older than 1 day' ? DAY_MS + 1 : 0
-    );
+    const { job, request, repo } = await prepareLanding(t, true, {
+      reviewAge: scenario === 'review older than 1 day' ? DAY_MS + 1 : 0,
+    });
     if (scenario === 'source branch deleted') {
       git(repo, ['branch', '-D', `vespiary/${job.id}`]);
     }
@@ -581,8 +589,20 @@ it('keeps unavailable queue entries pending for Land as is', async () => {
 
 it('recovers a previously accepted head through manual add and invalidates it on re-review', async () => {
   await using t = await createTestServices();
-  const { job, request, commit } = await prepareLanding(t, true);
+  const { job, request, commit } = await prepareLanding(t, true, {
+    base: 'integration',
+  });
   const { reviews, approvals, jobs, kv } = t.services;
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, log: console })
+  );
+  const project = await t.services.projects.get(job.projectId);
+  await control(
+    ctx,
+    { action: 'manual', id: project.id, base: 'main' },
+    'owner',
+    true
+  );
   const before = await kv.keys('merge.reviews');
   assert.deepEqual(before, []);
   const person = await t.services.people.create({
@@ -606,12 +626,8 @@ it('recovers a previously accepted head through manual add and invalidates it on
   assert.equal(after.length, 1);
   // Earlier versions stored the owner decision without an enrollment.
   await kv.delete('merge.reviews', after[0]);
-  const ctx = /** @type {ModuleContext} */ (
-    /** @type {unknown} */ ({ ...t, log: console })
-  );
   await control(ctx, { action: 'add', id: job.id }, 'owner', true);
-  const project = await t.services.projects.get(job.projectId);
-  const lane = await readLane(ctx, project);
+  const lane = await readLane(ctx, project, 'integration');
   assert.equal(lane.entries[0].head, commit);
   const alert = t.eventsOf('alert').findLast(e => e.data.status === 'approved');
   assert.equal(alert?.data.cta, 'Land');
