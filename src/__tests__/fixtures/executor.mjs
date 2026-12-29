@@ -20,6 +20,7 @@ import { createSecrets } from '#core/secrets.mjs';
 import { shellQuote } from '#core/shell.mjs';
 import { createExecutor } from '#executor/executor.mjs';
 import { dropJail } from '#executor/git-jail/index.mjs';
+import { PROC_SCRIPT } from '#executor/sandbox-probe.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
 
 import { reviewSandboxProblem } from './bubblewrap.mjs';
@@ -67,6 +68,7 @@ shift
 case "$1" in
   true|git) ;;
   /bin/sh)
+    if test "$#" = 3 && test "$3" = ${shellQuote(PROC_SCRIPT)}; then exit 0; fi
     # Below the shell that waits for it as the first process.
     test "$#" = 7
     test "$6" = -c

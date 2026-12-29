@@ -20,7 +20,10 @@ providers don't have it: only their sandbox and their own approval prompts stand
 and a destructive command.
 
 Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary doctor`
-to check namespace support. Providers run in a writable export of the parent commit.
+to check namespace support. Bubblewrap must be able to mount a fresh `/proc` in the
+review's PID namespace. If the mount fails or `/proc/self` reports a different PID,
+the review stops before exporting the commit. Use a worker that passes the probe.
+Providers run in a writable export of the parent commit.
 After setup, checks in the export can read Git history at the reviewed commit. The
 export has a private read-only index, branches and tags from the checkout, and no
 remote credentials. The [limits on file project history](security.md#file-remotes)

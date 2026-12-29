@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
+import { shellQuote } from '#core/shell.mjs';
 import { VERSION } from '#core/version.mjs';
+import { PROC_SCRIPT } from '#executor/sandbox-probe.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { KV_NAMESPACE } from '../../constants.mjs';
@@ -15,8 +17,8 @@ import { runRelease } from '../node.mjs';
 it('updates a node whose Git is too old for the merge queue', async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));
   const tools = {
-    // Doctor probes the sandbox with `true`. No jobs run in this fixture.
-    bwrap: 'for arg do :; done; test "$arg" = true',
+    // Only accept the namespace probe. No jobs run in this fixture.
+    bwrap: `for arg do :; done; test "$arg" = ${shellQuote(PROC_SCRIPT)}`,
     git: 'echo "git version 2.39.5"',
     claude: 'echo "2.1.352 (Claude Code)"',
     codex: 'echo "codex-cli 0.150.0"',

@@ -223,8 +223,11 @@ case "$1" in
   --version) echo '9.9.9' ; exit 0 ;;
   auth) echo '{"loggedIn":true}' ; exit 0 ;;
 esac
-test "$PWD" = "$TMPDIR/export"
-test "$(dirname "$HOME")" = "$TMPDIR"
+test "$PWD" = "$VESPIARY_SCRATCH/export"
+test "$(dirname "$HOME")" = "$VESPIARY_SCRATCH"
+test "$TMPDIR" = /dev/vsp
+test "$TMPDIR" = "$TMP" && test "$TMP" = "$TEMP"
+node -e 'if (Number(require("fs").readlinkSync("/proc/self")) !== process.pid) process.exit(1)'
 test "$npm_config_cache" = "$HOME/.npm"
 test "$(stat -c %a "$TMPDIR")" = 700
 test "$(cat README.md)" = '# demo'
@@ -256,7 +259,7 @@ cat "$FAKE_AGENT_LINES_FILE"
   const stderr = await readFile(files.stderr, 'utf8');
   assert.equal(done.state, 'succeeded', `${done.error} ${stderr}`);
   const prompt = await readFile(files.prompt, 'utf8');
-  const dir = prompt.match(/TMPDIR \((.*)\),/)?.[1];
+  const dir = prompt.match(/writable export at (.*)\/export /)?.[1];
   assert.ok(
     dir?.startsWith(`${files.scratch}-`) && prompt.includes(join(dir, 'export'))
   );

@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, stat as fileStat } from 'node:fs/promises';
+import {
+  mkdir,
+  writeFile,
+  readdir,
+  readFile,
+  stat as fileStat,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
-import { supportsMode } from '#test/bubblewrap.mjs';
+import { reviewSandbox } from '#test/bubblewrap.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { restrictWrites, sandboxedCommand } from '../sandbox-probe.mjs';
@@ -14,9 +20,9 @@ import { setupInvocation } from '../setup-invocation.mjs';
 
 /** @import { WrapperRun } from '../types.d.ts' */
 
-describe('the sandbox /proc modes', () => {
+describe('the sandbox /proc mount', () => {
   it('mounts a fresh /proc in a new PID namespace by default', () => {
-    const args = restrictWrites(['/w'], ['true'], 'mount');
+    const args = restrictWrites(['/w'], ['true']);
     assert.ok(args.includes('--unshare-pid'));
     assert.deepEqual(
       args.slice(args.indexOf('--proc'), args.indexOf('--proc') + 2),
@@ -26,7 +32,7 @@ describe('the sandbox /proc modes', () => {
 
   it('mounts review metadata read-only after making scratch writable', () => {
     const paths = ['/scratch/index', '/scratch/export/.git'];
-    const args = restrictWrites(['/scratch'], ['true'], 'mount', {
+    const args = restrictWrites(['/scratch'], ['true'], {
       readOnly: paths,
     });
     assert.deepEqual(args.slice(args.indexOf('--bind')), [
@@ -44,49 +50,34 @@ describe('the sandbox /proc modes', () => {
     ]);
   });
 
-  it('keeps the PID namespace private where only the read-only /proc of the host can be had', () => {
-    const args = restrictWrites(['/w'], ['true'], 'shared');
-    assert.ok(args.includes('--unshare-pid'));
-    assert.equal(args.includes('--proc'), false);
-    const at = args.indexOf('--ro-bind', args.indexOf('/dev'));
-    assert.deepEqual(args.slice(at, at + 3), ['--ro-bind', '/proc', '/proc']);
-    assert.deepEqual(
-      args.slice(args.indexOf('--bind'), args.indexOf('--bind') + 3),
-      ['--bind', '/w', '/w']
-    );
-    assert.deepEqual(args.slice(-1), ['true']);
+  it(`reaches no process outside, and ends all of its own`, async t => {
+    const works = await reviewSandbox(t);
+    if (!works) {
+      return;
+    }
+    await using dir = await tempDirectory('vespiary-pids-');
+    const { pid } = process;
+    const script = `kill -0 ${pid} 2>/dev/null && echo reached
+(sleep 0.5; echo late > ${dir.path}/late) &
+read -r self rest < /proc/self/stat && test "$self" = "$$" && echo ok
+read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
+    const { command, args } = {
+      command: 'bwrap',
+      args: restrictWrites([dir.path], ['sh', '-c', script]),
+    };
+    const result = await runCommand(command, args);
+    const [said, group] = result.stdout.trim().split('\n');
+    assert.equal(said, 'ok', result.stderr);
+    // 0 stands for a process group outside. A signal to it would leave.
+    const stat = await readFile('/proc/self/stat', 'utf8');
+    assert.ok(!['0', stat.split(' ')[4]].includes(group), group);
+    await delay(1000);
+    const late = await pathExists(join(dir.path, 'late'));
+    assert.equal(late, false);
   });
 
-  for (const mode of /** @type {const} */ (['mount', 'shared'])) {
-    it(`reaches no process outside, and ends all of its own (${mode})`, async t => {
-      const works = await supportsMode(t, mode);
-      if (!works) {
-        return;
-      }
-      await using dir = await tempDirectory('vespiary-pids-');
-      const { pid } = process;
-      const script = `kill -0 ${pid} 2>/dev/null && echo reached
-(sleep 0.5; echo late > ${dir.path}/late) &
-test -n "$(readlink /proc/self)" && echo ok
-read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
-      const { command, args } = {
-        command: 'bwrap',
-        args: restrictWrites([dir.path], ['sh', '-c', script], mode),
-      };
-      const result = await runCommand(command, args);
-      const [said, group] = result.stdout.trim().split('\n');
-      assert.equal(said, 'ok', result.stderr);
-      // 0 stands for a process group outside. A signal to it would leave.
-      const stat = await readFile('/proc/self/stat', 'utf8');
-      assert.ok(!['0', stat.split(' ')[4]].includes(group), group);
-      await delay(1000);
-      const late = await pathExists(join(dir.path, 'late'));
-      assert.equal(late, false);
-    });
-  }
-
   it("ends all of a review's setup before it reports its end", async t => {
-    const works = await supportsMode(t);
+    const works = await reviewSandbox(t);
     if (!works) {
       return;
     }
@@ -127,6 +118,9 @@ read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
     await using dir = await tempDirectory('vespiary-setup-');
     const cwd = join(dir.path, 'export');
     await mkdir(cwd);
+    await writeFile(join(dir.path, 'bwrap'), '#!/bin/sh\nexit 0\n', {
+      mode: 0o700,
+    });
     const shared = {
       XDG_CONFIG_HOME: join(dir.path, 'shared-config'),
       XDG_DATA_HOME: join(dir.path, 'shared-data'),
@@ -167,9 +161,9 @@ read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
       assert.equal(env.pnpm_config_store_dir, env.npm_config_store_dir);
       assert.deepEqual(
         args.flatMap((arg, index) =>
-          arg === '--bind' ? [args[index + 1]] : []
+          arg === '--bind' ? [args[index + 2]] : []
         ),
-        [cwd, home]
+        [cwd, home, '/dev/vsp']
       );
       assert.deepEqual(args.slice(-3), ['/bin/sh', '-c', setup.command]);
     }

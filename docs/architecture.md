@@ -135,7 +135,7 @@ For each job, the executor:
    clone in `repos/<project>`, shared by its jobs, and creates
    a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>` or a
    [requested branch](git.md#job-branch-names), from the job's base
-   ref, with a scratch folder as `TMPDIR`. By default the clone is blobless. The files
+   ref. By default the clone is blobless. The files
    of the commits the job starts from, merges,
    lands or is compared with are fetched first. An agent has no Git login, so in a private project
    it may not be able to read other versions of a file, as `git blame` does. With
@@ -162,6 +162,13 @@ For each job, the executor:
    fails the job, and revokes its token. A commit or push that fails does not fail the job: the job
    succeeds with `pushError` saying which node has the work, why and what to do, and an alert. If the queue is unreachable, it retries the
    result for up to about a minute and a half while it holds the lease.
+
+The wrapper gives the agent a short private `TMPDIR` for files and Unix sockets.
+`TMP`, `TEMP` and `TMUX_TMPDIR` point there too. Setup and completion or merge
+queue checks share a separate temporary directory. The wrapper cleans these up
+when the children finish. Use `VESPIARY_SCRATCH` for merge confirmations and
+`VESPIARY_COMMIT_MESSAGE` for the commit message. The executor reads both after
+the wrapper exits.
 
 A job waiting for a Git credential before starting goes back to the queue for 30 seconds
 without spending an attempt. After the agent finishes, a job with no changes completes

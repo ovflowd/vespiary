@@ -307,6 +307,7 @@ export const agentEnv = async (runtime, input) => {
     ...jobEnv,
     ...input.invocation.env,
     HOME: scratch,
+    VESPIARY_SCRATCH: scratch,
     ...gitConfigEnv(gitConfig, providerConfigCount(input.invocation.env)),
     ...(input.reviewExport && {
       TMPDIR: scratch,

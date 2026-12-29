@@ -21,7 +21,11 @@ import { socketPath } from '#test/socket.mjs';
 
 import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
-import { probeSandbox } from '../sandbox-probe.mjs';
+import {
+  probeSandbox,
+  sandboxedCommand,
+  PROC_SCRIPT,
+} from '../sandbox-probe.mjs';
 import {
   spawnLauncher,
   LAUNCHER_PATHNAME,
@@ -82,7 +86,24 @@ describe('sandbox probe', () => {
     const args = await readFile(join(bin, 'args'), 'utf8');
     assert.equal(
       args.trim(),
-      '--die-with-parent --unshare-user --unshare-pid --new-session --cap-drop ALL --ro-bind / / --dev /dev --proc /proc -- true'
+      `--die-with-parent --unshare-user --unshare-pid --new-session --cap-drop ALL --ro-bind / / --dev /dev --proc /proc -- /bin/sh -c ${PROC_SCRIPT}`
+    );
+  });
+
+  it('refuses a shared procfs before launching the export', async () => {
+    const bin = await fakeBwrap(
+      join(dir, 'proc-denied'),
+      `
+case "$*" in
+  *"--proc /proc"*) echo 'bwrap: Cannot mount proc' >&2; exit 1 ;;
+  *) exit 0 ;;
+esac`
+    );
+    const probe = await probeSandbox({ PATH: bin });
+    assert.equal(probe.code, 1);
+    await assert.rejects(
+      sandboxedCommand([dir], { command: 'git', args: [] }, { PATH: bin }),
+      /fresh \/proc.*PID namespace.*Cannot mount proc/
     );
   });
 

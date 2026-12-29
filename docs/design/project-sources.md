@@ -156,7 +156,7 @@ labels for networks only some members reach. Git jobs can also run on satellites
 - **Remote content is untrusted input,** like a cloned repository: a setup command runs in the
   worktree only if the project sets one, and the gate applies as for any job.
 - **Parent reviews** run under Linux bubblewrap in a fresh checkout of the detached
-  commit under `$TMPDIR/export`, preserving the project's subdirectory. A private Git
+  commit under `$VESPIARY_SCRATCH/export`, preserving the project's subdirectory. A private Git
   index is checked against the commit tree. Archive attributes have no effect.
   Use the checkout named in the prompt for history. Run installs and checks in the
   export. Each attempt gets private scratch with mode `0700`. The wrapper removes it

@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Give jobs and checks short private temporary directories for Unix sockets and
+  tools that read parent folders. Parent reviews require a fresh `/proc` in their
+  PID namespace. Check workers with `vespiary doctor`. Update nodes in either order.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below

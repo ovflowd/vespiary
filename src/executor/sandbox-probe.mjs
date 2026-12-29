@@ -1,9 +1,10 @@
 import { constants } from 'node:fs';
-import { access } from 'node:fs/promises';
+import { access, mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
+import { tempEnv } from './check-environment.mjs';
 import {
   COMMAND_PROBE_TIMEOUT_MS,
   SANDBOX_PROBE_STDERR_MAX,
@@ -12,33 +13,33 @@ import { rebuiltHome } from './review-folders.mjs';
 
 /** @import { SandboxProbe } from './types.d.ts' */
 
-/** @type {'mount' | 'shared' | undefined} */
-let detectedProcMode;
+// A read in the shell itself compares the same process on both sides.
+export const PROC_SCRIPT =
+  'read -r pid rest < /proc/self/stat && test "$pid" = "$$" || { echo "/proc/self does not match the PID namespace" >&2; exit 1; }';
+const PROC_CHECK = ['/bin/sh', '-c', PROC_SCRIPT];
 
 /** @type {boolean | undefined} */
 let rebuildsHome;
+/** @type {string | undefined} */
+let checkedPath;
 
 /**
  * Keep host processes out of /proc and drop mount capabilities. Only the
  * attempt directory is writable on the host. The PID namespace is always new, so
  * nothing in it can signal a process outside and all of it ends with the first
- * one. The new session keeps a signal to its own process group inside as well. Mounting a fresh /proc for it (`mount`) is not allowed under some
- * sandboxes, systemd's ProtectKernelTunables= and CI runners among them. There
- * the /proc of the host stays, read-only (`shared`): /proc/self is right, but
- * the other entries go by the numbers outside.
+ * one. The new session keeps a signal to its own process group inside as well.
+ * The host's procfs would report PIDs outside this namespace.
  *
  * @param {string[]} roots - Private writable directories
  * @param {string[]} argv - Program and arguments
- * @param {'mount' | 'shared'} [mode] - How /proc is provided
- * @param {{ hidden?: string[], readOnly?: string[] }} [options] - Folders to
+ * @param {{ hidden?: string[], readOnly?: string[], temp?: string }} [options] - Folders to
  * hide and metadata to protect inside writable roots
  * @returns {string[]} Bubblewrap arguments
  */
 export const restrictWrites = (
   roots,
   argv,
-  mode = detectedProcMode ?? 'mount',
-  { hidden = [], readOnly = [] } = {}
+  { hidden = [], readOnly = [], temp } = {}
 ) => [
   '--die-with-parent',
   '--unshare-user',
@@ -51,10 +52,25 @@ export const restrictWrites = (
   '/',
   '--dev',
   '/dev',
-  ...(mode === 'mount' ? ['--proc', '/proc'] : ['--ro-bind', '/proc', '/proc']),
+  '--proc',
+  '/proc',
   ...(rebuildsHome && roots.length > 0 ? rebuiltHome(roots[0]) : []),
   ...hidden.flatMap(dir => ['--tmpfs', dir]),
   ...roots.flatMap(root => ['--bind', root, root]),
+  // The host's /tmp can be read-only or have an unmapped owner. /dev is
+  // private to this namespace. Keep the data on the attempt's filesystem.
+  ...(temp
+    ? [
+        '--bind',
+        temp,
+        '/dev/vsp',
+        ...Object.entries(tempEnv('/dev/vsp')).flatMap(([key, value]) => [
+          '--setenv',
+          key,
+          value,
+        ]),
+      ]
+    : []),
   ...readOnly.flatMap(path => ['--ro-bind', path, path]),
   '--',
   ...argv,
@@ -93,60 +109,39 @@ export const socketFolders = async (run, env) => {
 };
 
 /**
- * Finds out how this host lets bubblewrap provide /proc, once per process:
- * a fresh mount where it is allowed, the read-only /proc of the host where
- * mounting it is refused.
- *
- * @param {NodeJS.ProcessEnv} env - The environment, for PATH
- * @returns {Promise<'mount' | 'shared'>} The mode that worked, or `mount`
- */
-export const detectProcMode = async env => {
-  if (detectedProcMode) {
-    return detectedProcMode;
-  }
-
-  for (const mode of /** @type {const} */ (['mount', 'shared'])) {
-    const result = await runCommand(
-      'bwrap',
-      restrictWrites([], ['true'], mode),
-      { env: minimalEnv(env), timeoutMs: COMMAND_PROBE_TIMEOUT_MS }
-    );
-    if (result.code === 0) {
-      detectedProcMode = mode;
-
-      return mode;
-    }
-
-    if (!/mount proc/i.test(result.error ?? result.stderr)) {
-      break;
-    }
-  }
-
-  return 'mount';
-};
-
-/**
  * Finds out, once per process, whether this bubblewrap binds a folder below one
  * that this user may enter but not read.
  *
  * @param {string[]} roots - Private writable directories
- * @param {'mount' | 'shared'} mode - How /proc is provided
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
  * @returns {Promise<void>}
  */
-const detectClosedParents = async (roots, mode, env) => {
-  if (rebuildsHome !== undefined || roots.length === 0) {
+const detectClosedParents = async (roots, env) => {
+  if (rebuildsHome !== undefined && checkedPath === env.PATH) {
     return;
   }
-  const { code, error, stderr } = await runCommand(
-    'bwrap',
-    restrictWrites(roots, ['true'], mode),
-    { env: minimalEnv(env), timeoutMs: COMMAND_PROBE_TIMEOUT_MS }
-  );
-  const refused = /mkdir parents/i.test(error ?? stderr);
-  if (code === 0 || refused) {
-    rebuildsHome = refused;
+  rebuildsHome = false;
+  /** @returns {ReturnType<typeof runCommand>} Result of the namespace check */
+  const probe = () =>
+    runCommand('bwrap', restrictWrites(roots, PROC_CHECK), {
+      env: minimalEnv(env),
+      timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
+    });
+  let result = await probe();
+  if (
+    result.code !== 0 &&
+    /mkdir parents/i.test(result.error ?? result.stderr)
+  ) {
+    rebuildsHome = true;
+    result = await probe();
   }
+  if (result.code !== 0) {
+    rebuildsHome = undefined;
+    throw new Error(
+      `review export requires working bubblewrap isolation with a fresh /proc matching its PID namespace: ${result.error ?? result.stderr}`
+    );
+  }
+  checkedPath = env.PATH;
 };
 
 /**
@@ -157,7 +152,7 @@ const detectClosedParents = async (roots, mode, env) => {
  * @param {{ command: string, args: string[] }} invocation - The program and
  * its arguments
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
- * @param {{ enabled?: boolean, hidden?: string[], readOnly?: string[] }} [options] - Whether to
+ * @param {{ enabled?: boolean, hidden?: string[], readOnly?: string[], tempRoot?: string }} [options] - Whether to
  * sandbox at all, and folders that look empty inside
  * @returns {Promise<{ command: string, args: string[] }>} What to run
  */
@@ -165,23 +160,25 @@ export const sandboxedCommand = async (
   roots,
   invocation,
   env,
-  { enabled = true, hidden, readOnly } = {}
+  { enabled = true, hidden, readOnly, tempRoot } = {}
 ) => {
   if (!enabled) {
     return invocation;
   }
 
-  const mode = await detectProcMode(env);
-  await detectClosedParents(roots, mode, env);
+  await detectClosedParents(roots, env);
+  let temp;
+  if (tempRoot) {
+    temp = await mkdtemp(join(tempRoot, 'tmp-'));
+  }
 
   return {
     command: 'bwrap',
-    args: restrictWrites(
-      roots,
-      [invocation.command, ...invocation.args],
-      mode,
-      { hidden, readOnly }
-    ),
+    args: restrictWrites(roots, [invocation.command, ...invocation.args], {
+      hidden,
+      readOnly,
+      temp,
+    }),
   };
 };
 
@@ -193,8 +190,7 @@ export const sandboxedCommand = async (
  * @returns {Promise<SandboxProbe>} How bwrap exited, and what it printed
  */
 export const probeSandbox = async env => {
-  const mode = await detectProcMode(env);
-  const result = await runCommand('bwrap', restrictWrites([], ['true'], mode), {
+  const result = await runCommand('bwrap', restrictWrites([], PROC_CHECK), {
     env: minimalEnv(env),
     timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
   });

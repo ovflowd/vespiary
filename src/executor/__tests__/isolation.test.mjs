@@ -20,9 +20,10 @@ import {
   createSourceRepo,
   git,
   isAlive,
+  reviewOptions,
   waitForState,
 } from '#test/executor.mjs';
-import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
+import { useTestJail } from '#test/git-jail.mjs';
 import { skipUnless, useFixtureUmask } from '#test/host.mjs';
 import {
   createFakeRemote,
@@ -231,13 +232,17 @@ describe('isolated executor (executor.agentUser)', () => {
 
   it('gives the review of a file project its own repository until it ends', async t => {
     const h = await createExecutorHarness();
-    const missing = await sandboxProblem(h.paths);
+    // The Git jail and the review have different mount requirements. Use
+    // each harness's own probe for this repository lifecycle test.
+    const setupCommand = 'echo v2 > index.html';
+    const options = await reviewOptions(h.paths.home, setupCommand);
     const remote = await createFakeRemote();
     const socket = socketPath(h.paths.home, 'launch.sock');
     const server = await startAgentLauncher(socket, h.paths.home);
     const umask = process.umask(0o007);
     const executor = h.executor({
       isolation: { socket, uid },
+      ...options,
       sourceTools: remote.tools,
     });
     t.after(async () => {
@@ -247,10 +252,6 @@ describe('isolated executor (executor.agentUser)', () => {
       await remote[Symbol.asyncDispose]();
       await h.cleanup();
     });
-    if (missing) {
-      t.skip(missing);
-      return;
-    }
     await mkdir(join(remote.dir, 'www'));
     await writeFile(join(remote.dir, 'www', 'index.html'), 'v1\n');
     await h.services.fileRemotes.create({
@@ -270,7 +271,7 @@ describe('isolated executor (executor.agentUser)', () => {
       sourceKind: 'sftp',
       remote: 'web',
       source: 'www',
-      setupCommand: 'echo v2 > index.html',
+      setupCommand,
     });
     const input = {
       project: 'site',

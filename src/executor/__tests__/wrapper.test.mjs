@@ -73,6 +73,52 @@ it('preserves the shared commit message while clearing scratch', async () => {
   assert.equal(discarded, '');
 });
 
+it('gives the agent a short private directory for sockets and removes it', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-long-'));
+  const home = join(dir.path, 'x'.repeat(100));
+  const jobId = 'socket';
+  const files = createPaths(home).job(jobId);
+  await mkdir(files.scratch, { recursive: true });
+  const agent = `
+    const fs = require('node:fs');
+    const assert = require('node:assert/strict');
+    const { TMPDIR, TMP, TEMP, TMUX_TMPDIR } = process.env;
+    for (const path of [TMP, TEMP, TMUX_TMPDIR]) assert.equal(path, TMPDIR);
+    assert.deepEqual(process.argv.slice(1), ['--add-dir', process.env.HOME, '--add-dir', TMPDIR]);
+    assert.equal(fs.realpathSync(TMPDIR), TMPDIR);
+    assert.equal(fs.statSync(TMPDIR).mode & 0o777, 0o700);
+    const socket = require('node:net').createServer();
+    const profile = fs.mkdtempSync(TMPDIR + '/.org.chromium.Chromium.');
+    socket.listen(profile + '/SingletonSocket', () => {
+      fs.writeFileSync('observed', TMPDIR);
+      socket.close();
+    });
+  `;
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'claude',
+    parser: 'claude',
+    model: null,
+    command: process.execPath,
+    args: ['-e', agent, '--', '--add-dir', files.scratch],
+    cwd: home,
+    stdin: 'ignore',
+    timeoutMs: 10000,
+  });
+  const code = await runExecWrapper({
+    home,
+    jobId,
+    env: { HOME: files.scratch, TMPDIR: files.scratch },
+  });
+  const stderr = await promises.readFile(files.stderr, 'utf8');
+  assert.equal(code, 0, stderr);
+  const observed = await promises.readFile(join(home, 'observed'), 'utf8');
+  assert.ok(Buffer.byteLength(observed) <= 32, observed);
+  await assert.rejects(stat(observed), { code: 'ENOENT' });
+});
+
 describe('result file', () => {
   it('reads a regular file, capped at what a result keeps', async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-result-'));

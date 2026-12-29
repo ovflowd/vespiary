@@ -298,6 +298,8 @@ for (const stage of ['completion', 'merge']) {
       const cache =
         scenario === 'read-only cache' ? 'chmod 555 "$TMPDIR/mod"' : 'true';
       const check = `set -e
+        test "$TMPDIR" = "$TEMP" && test "$TMP" = "$TMUX_TMPDIR"
+        test "$TMPDIR" = "$TMP"
         echo "$TMPDIR" > observed
         mkdir "$TMPDIR/mod"
         echo x > "$TMPDIR/mod/go.mod"
@@ -320,16 +322,33 @@ for (const stage of ['completion', 'merge']) {
           : { checks, checksEnv: ['PATH'] }),
       });
       if (scenario === 'writable ancestor') {
-        await fs.chmod(dirname(files.dir), 0o777);
+        // A writable non-sticky ancestor on every candidate path.
+        const unsafe = dirname(files.dir);
+        await fs.chmod(unsafe, 0o777);
+        const original = fs.lstat;
+        t.mock.method(fs, 'lstat', (/** @type {string} */ path) =>
+          original(
+            ['/var', '/private', '/dev/shm', '/tmp'].includes(path)
+              ? unsafe
+              : path
+          )
+        );
       }
       const { access } = fs;
       let refused = false;
       /** @type {typeof access} */
       const restricted = async (path, mode) => {
-        if (path === '/tmp' || path === '/private/tmp') {
+        if (
+          scenario !== 'writable ancestor' &&
+          (path === '/tmp' || path === '/private/tmp')
+        ) {
           throw new Error('read-only system temp');
         }
-        if (scenario === 'cleanup error' && path === '/proc/self/fd') {
+        if (
+          !refused &&
+          scenario === 'cleanup error' &&
+          path === '/proc/self/fd'
+        ) {
           refused = true;
           throw new Error('unavailable procfs');
         }
@@ -354,9 +373,11 @@ for (const stage of ['completion', 'merge']) {
       }
       const observed = await readFile(join(home, 'observed'), 'utf8');
       const tree = dirname(observed.trim());
-      assert.equal(dirname(tree), files.dir);
+      assert.ok(!tree.startsWith(home));
+      assert.ok(Buffer.byteLength(observed.trim()) <= 32, observed);
       if (scenario === 'cleanup error') {
         assert.equal(refused, true);
+        await fs.rm(tree, { recursive: true, force: true });
       } else {
         await assert.rejects(lstat(tree), { code: 'ENOENT' });
       }

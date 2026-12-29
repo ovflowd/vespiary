@@ -21,7 +21,7 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
 import { agentStreams } from './agent-streams.mjs';
-import { checkFolders, checkParent } from './check-environment.mjs';
+import { addTemporaryFolders, agentArgs } from './check-environment.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
@@ -220,7 +220,8 @@ const runAgent = async (run, supervisor, io) => {
     () => supervisor.stop('timeout'),
     run.spec.timeoutMs
   ).unref();
-  const { review, command, args } = run.spec;
+  const { review, command } = run.spec;
+  const args = agentArgs(run);
   /**
    * @param {{ command: string, args: string[] }} invocation - Program for the agent's place
    * @returns {Promise<{ command: string; args: string[]; }>}
@@ -229,6 +230,7 @@ const runAgent = async (run, supervisor, io) => {
   const box = invocation =>
     sandboxedCommand([run.files.scratch], invocation, run.env, {
       enabled: Boolean(review),
+      tempRoot: run.files.scratch,
       hidden: run.hidden,
       readOnly: [
         join(run.files.scratch, 'index'),
@@ -335,28 +337,6 @@ const openLog = ({ files, mask, mode }, collector, stack) => {
 };
 
 /**
- * Reviews have their own sandbox and temporary home.
- * @param {LaunchSpec} spec - The launch
- * @returns {number | boolean | { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | null}
- * A truthy result when check or setup execution needs dedicated directories.
- */
-const needsCheckFolders = spec =>
-  spec.gate ||
-  spec.checks?.length ||
-  (spec.setup && !spec.review && !spec.setup.reviewInstall);
-
-/**
- * @param {WrapperRun} run - The launch, which gets the folders
- * @param {AsyncDisposableStack} stack - Removes them with the run
- */
-const addCheckFolders = async (run, stack) => {
-  if (needsCheckFolders(run.spec)) {
-    const parent = await checkParent(run.files.dir);
-    run.checkDirs = await checkFolders(parent, stack);
-  }
-};
-
-/**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
  *
@@ -391,7 +371,7 @@ const runChildren = async (run, collector) => {
       await clearReviews(files.dir);
       await exportReview(run);
     }
-    await addCheckFolders(run, stack);
+    await addTemporaryFolders(run, stack);
     if (spec.setup) {
       setupError = await runSetup(run, supervisor);
     }

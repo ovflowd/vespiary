@@ -278,7 +278,7 @@ export const confirmationFile = base => `merge-resolved-${base}`;
  */
 export const mergeInstructions = (base, conflicts, finished) => {
   const next = conflicts
-    ? `Resolve conflicts on disk and remove all conflict markers. After resolving ALL binary and structural conflicts (including deletions), confirm the on-disk result with touch "$TMPDIR/${confirmationFile(base)}".`
+    ? `Resolve conflicts on disk and remove all conflict markers. After resolving ALL binary and structural conflicts (including deletions), confirm the on-disk result with touch "$VESPIARY_SCRATCH/${confirmationFile(base)}".`
     : 'Preserve the merged changes.';
   const [before, checks] =
     conflicts && finished
@@ -352,7 +352,7 @@ export async function stageWork(context, options, gitDir, { jobId, pending }) {
       });
       if (!found) {
         throw new UnresolvedMerge(
-          `After resolving all marker-free conflicts, explicitly confirm with touch "$TMPDIR/${confirmationFile(pending)}" or stage the resolutions with git add or git rm`
+          `After resolving all marker-free conflicts, explicitly confirm with touch "$VESPIARY_SCRATCH/${confirmationFile(pending)}" or stage the resolutions with git add or git rm`
         );
       }
     }

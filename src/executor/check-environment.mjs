@@ -1,15 +1,7 @@
-import {
-  access,
-  constants,
-  lstat,
-  mkdir,
-  mkdtemp,
-  realpath,
-} from 'node:fs/promises';
+import { access, constants, lstat, mkdir, mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-import { LAUNCH_FILE } from './constants.mjs';
 import { gitConfigEnv, gitEnv, workspaceConfig } from './git.mjs';
 import { removeTree } from './remove-tree.mjs';
 
@@ -22,6 +14,7 @@ import { removeTree } from './remove-tree.mjs';
 const verifyParent = async (paths, owner) => {
   for (const path of paths) {
     const info = await lstat(path);
+    await access(path, constants.R_OK | constants.X_OK);
     if (
       !info.isDirectory() ||
       (info.uid !== 0 && info.uid !== owner) ||
@@ -33,38 +26,78 @@ const verifyParent = async (paths, owner) => {
 };
 
 /**
- * Prefer the short system path. In a restricted wrapper the executor already
- * provides a writable job directory under its trusted installation home.
- * Check the whole descent against the owner of the daemon's launch file.
- * Never take a path from the job environment or its scratch contents.
- * @param {string} dir - Executor job directory
- * @returns {Promise<string>} Parent for the checks
+ * Choose a short, readable system path as the user running the wrapper.
+ * Never descend through the daemon home or take a path from the job.
+ * @returns {Promise<string>} Parent for private temporary directories
  */
-export async function checkParent(dir) {
+export async function checkParent() {
   if (process.platform === 'win32') {
     return tmpdir();
   }
-  const mac = process.platform === 'darwin';
-  const parent = mac ? '/private/tmp' : '/tmp';
-  try {
-    await verifyParent(
-      mac ? ['/', '/private', parent] : ['/', parent],
-      process.getuid?.()
-    );
-    await access(parent, constants.W_OK | constants.X_OK);
-    return parent;
-  } catch {
-    const jobs = dirname(dir);
-    const home = dirname(jobs);
-    const launch = await lstat(join(dir, LAUNCH_FILE));
-    const canonical = await realpath(dir);
-    if (!launch.isFile() || canonical !== dir) {
-      throw new Error(`Untrusted parent of check directory: ${dir}`);
+  const parents =
+    process.platform === 'darwin'
+      ? [
+          ['/', '/private', '/private/tmp'],
+          ['/', '/private', '/private/var', '/private/var/tmp'],
+        ]
+      : [
+          ['/', '/tmp'],
+          ['/', '/var', '/var/tmp'],
+        ];
+  const failures = [];
+  for (const paths of parents) {
+    const parent = paths.at(-1);
+    if (!parent) {
+      continue;
     }
-    await verifyParent([home, jobs, dir], launch.uid);
-    return dir;
+    try {
+      await verifyParent(paths, process.getuid?.());
+      await access(parent, constants.W_OK | constants.X_OK);
+      return parent;
+    } catch (error) {
+      failures.push(String(error));
+    }
   }
+  // In a nested sandbox host owners can be unmapped. Bubblewrap mounts
+  // a separate /dev owned by the sandbox user. Only use that private mount.
+  if (process.platform === 'linux') {
+    const root = await lstat('/');
+    const dev = await lstat('/dev');
+    if (dev.dev !== root.dev && dev.uid === process.getuid?.()) {
+      await verifyParent(['/dev', '/dev/shm'], process.getuid?.());
+      await access('/dev/shm', constants.W_OK | constants.X_OK);
+      return '/dev/shm';
+    }
+  }
+  throw new Error(
+    `No trusted writable temporary directory: ${failures.join(', ')}`
+  );
 }
+
+/**
+ * @param {string} parent - Verified temporary parent
+ * @param {AsyncDisposableStack} stack - Lifetime of the wrapper's children
+ * @returns {Promise<string>} A fresh private directory
+ */
+async function privateTemp(parent, stack) {
+  const path = await mkdtemp(join(parent, 'v-'));
+  // An immutable cache or a busy mount must never replace a child's result.
+  stack.defer(async () => {
+    await removeTree(path).catch(() => {});
+  });
+  return path;
+}
+
+/**
+ * @param {string} path - Private temporary directory
+ * @returns {Record<string,string>} Temporary paths for tools and sockets
+ */
+export const tempEnv = path => ({
+  TMPDIR: path,
+  TMP: path,
+  TEMP: path,
+  TMUX_TMPDIR: path,
+});
 
 /**
  * Only temporary files, runtime sockets and a fallback home belong here.
@@ -74,11 +107,7 @@ export async function checkParent(dir) {
  * @returns {Promise<Record<string,string>>} Directory variables
  */
 export async function checkFolders(parent, stack) {
-  const path = await mkdtemp(join(parent, 'vsp-'));
-  // An immutable cache or a busy mount must never replace a child's result.
-  stack.defer(async () => {
-    await removeTree(path).catch(() => {});
-  });
+  const path = await privateTemp(parent, stack);
   const folders = {
     HOME: join(path, 'home'),
     TMPDIR: join(path, 'tmp'),
@@ -89,9 +118,7 @@ export async function checkFolders(parent, stack) {
   }
   return {
     ...folders,
-    TMP: folders.TMPDIR,
-    TEMP: folders.TMPDIR,
-    TMUX_TMPDIR: folders.TMPDIR,
+    ...tempEnv(folders.TMPDIR),
   };
 }
 
@@ -122,4 +149,47 @@ export function checkEnvironment({ env, checkDirs }, allowed, root) {
       ['core.attributesFile', '/dev/null'],
     ]),
   };
+}
+
+/**
+ * Allocate as the wrapper user, inside its own mount namespace. Setup and
+ * checks share a tree separate from the provider. Reviews get private mounts.
+ * @param {WrapperRun} run - Current launch
+ * @param {AsyncDisposableStack} stack - Lifetime of the wrapper's children
+ */
+export async function addTemporaryFolders(run, stack) {
+  const { spec } = run;
+  if (spec.review) {
+    return;
+  }
+  const parent = await checkParent();
+  if (!spec.checks) {
+    const temp = await privateTemp(parent, stack);
+    Object.assign(run.env, tempEnv(temp));
+  }
+  if (
+    spec.gate ||
+    spec.checks?.length ||
+    (spec.setup && !spec.setup.reviewInstall)
+  ) {
+    run.checkDirs = await checkFolders(parent, stack);
+  }
+}
+
+/**
+ * Give providers that request scratch access the same access to the temporary
+ * directory. Its name is only known here, including when resuming after a gate.
+ * @param {WrapperRun} run - Current launch
+ * @returns {string[]} Provider arguments
+ */
+export function agentArgs({ spec, files, env }) {
+  const temp = spec.review ? '/dev/vsp' : env.TMPDIR;
+  return spec.args.flatMap((arg, index) => {
+    if (arg === files.scratch && spec.args[index - 1] === '--add-dir') {
+      return [arg, '--add-dir', temp];
+    }
+    return arg === `--add-dir=${files.scratch}`
+      ? [arg, `--add-dir=${temp}`]
+      : [arg];
+  });
 }

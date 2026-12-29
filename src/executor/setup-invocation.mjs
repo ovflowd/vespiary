@@ -43,7 +43,7 @@ export const setupInvocation = async (run, setup) => {
       Object.entries(run.env).filter(([name]) => setup.env.includes(name))
     ),
   };
-  let home = run.files.scratch;
+  let home = run.env.TMPDIR ?? run.files.scratch;
   if (run.spec.review) {
     home = await setupHome(run);
   }
@@ -87,7 +87,7 @@ export const setupInvocation = async (run, setup) => {
     [join(run.files.scratch, 'export'), home],
     { command, args: [...args, invocation.command, ...invocation.args] },
     run.env,
-    { hidden: run.hidden }
+    { hidden: run.hidden, tempRoot: home }
   );
 
   return { ...invocation, ...boxed, args: ['--as-pid-1', ...boxed.args] };

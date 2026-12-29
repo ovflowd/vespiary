@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import { accessSync, constants } from 'node:fs';
 
-import { commandFailure, runCommand } from '#core/process.mjs';
-import {
-  detectProcMode,
-  probeSandbox,
-  restrictWrites,
-} from '#executor/sandbox-probe.mjs';
+import { probeSandbox } from '#executor/sandbox-probe.mjs';
 
 /**
  * Names why Bubblewrap cannot run here, so that its tests can be skipped.
@@ -54,27 +49,4 @@ export async function reviewSandbox(t) {
     t.skip(reason);
   }
   return !reason;
-}
-
-/**
- * @param {TestContext} t - Test of a particular proc mount
- * @param {'mount'|'shared'} [mode] - How to provide /proc
- * @returns {Promise<boolean>} Whether bubblewrap can make that mount
- */
-export async function supportsMode(t, mode) {
-  const reason = namespaceProblem();
-  if (reason) {
-    t.skip(reason);
-    return false;
-  }
-  let proc = mode;
-  if (!proc) {
-    proc = await detectProcMode(process.env);
-  }
-  const works = await runCommand('bwrap', restrictWrites([], ['true'], proc));
-  if (works.code !== 0) {
-    t.skip(`bubblewrap cannot do this here: ${commandFailure(works)}`);
-    return false;
-  }
-  return true;
 }

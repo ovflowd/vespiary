@@ -326,7 +326,7 @@ for (const kind of ['binary', 'delete']) {
       assert.ok(git(root, ['ls-files', '-u']));
       assert.ok(
         workspace.baseUpdate?.includes(
-          `touch "$TMPDIR/merge-resolved-${baseCommit}"`
+          `touch "$VESPIARY_SCRATCH/merge-resolved-${baseCommit}"`
         )
       );
       await writeFile(join(scratch, `merge-resolved-${baseCommit}`), '');

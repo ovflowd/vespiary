@@ -1004,8 +1004,11 @@ keep running as the daemon's user until you create the user and run the install 
 node leases no jobs until the launcher answers as that user and the daemon runs with `UMask=0007`.
 
 The agent user can traverse the daemon's home and `jobs` but cannot list them (mode `0710`).
-On Linux, tools that open each parent of `$TMPDIR` for reading can get `EACCES` even though
-scratch is writable. Vespiary uses `O_PATH` for these directory lookups.
+Vespiary uses `O_PATH` for these directory lookups on Linux. For tools that open each parent
+for reading, the wrapper creates a short private `$TMPDIR` outside that path. It checks the
+system temporary directory and its parents for ownership, permissions and read access.
+A review mounts its own temporary directory under the sandbox's private `/dev`. The host's
+`/tmp` stays read-only inside the review.
 
 Jobs can then reach their own directory, worktree and scratch, the shared clones, the signing helper
 and a [copy](providers.md#logins-that-jobs-share) of just their account's CLI login files. They

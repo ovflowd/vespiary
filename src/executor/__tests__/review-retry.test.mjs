@@ -19,6 +19,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { ACCOUNT_DIR, LAUNCH_FILE } from '../constants.mjs';
 import { agentEnv } from '../launch-files.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
+import { PROC_SCRIPT } from '../sandbox-probe.mjs';
 import { codexLogin } from './fixtures/logins.mjs';
 
 /** @import { AgentEnvInput, ExecutorRuntime } from '../types.d.ts' */
@@ -46,6 +47,7 @@ if [ -n "$CODEX_HOME" ] && [ -f "$TMPDIR/../pause" ]; then
 fi
 while [ "$1" != -- ]; do shift; done
 shift
+if [ "$1" = /bin/sh ] && [ "$3" = '${PROC_SCRIPT}' ]; then exit 0; fi
 exec "$@"
 `,
     { mode: 0o700 }
