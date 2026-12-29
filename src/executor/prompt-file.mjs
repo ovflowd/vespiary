@@ -14,11 +14,11 @@ import { promptText } from './prompt.mjs';
 
 /** @param {ExecutorRuntime} runtime - Worker
  * @param {TrackedJob} item - Active job
- * @param {{scratch:string,project:Project,workspace:Workspace,commits:boolean,checks:string[][],gpu:GpuGrant|null|undefined}} input - Prompt context */
+ * @param {{scratch:string,project:Project,workspace:Workspace,commits:boolean,checks:string[][],advisory:string[][],gpu:GpuGrant|null|undefined}} input - Prompt context */
 export async function writePrompt(
   runtime,
   item,
-  { scratch, project, workspace, commits, checks, gpu }
+  { scratch, project, workspace, commits, checks, advisory, gpu }
 ) {
   const files = runtime.paths.job(item.id);
   const { memories } = runtime.ctx.services;
@@ -47,6 +47,7 @@ export async function writePrompt(
     commits,
     isolated: runtime.isolated,
     checks,
+    advisory,
     gpu,
     issueData,
     suggestionScope,

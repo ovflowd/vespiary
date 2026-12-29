@@ -11,8 +11,9 @@ import { toJob } from '../job-model.mjs';
 import { manualReviewStatuses } from '../review/state.mjs';
 import { rerunSource } from './continuation.mjs';
 import { releaseHold } from './control.mjs';
-import { rerunLinks, enqueue } from './enqueue.mjs';
+import { retryWork, rerunLinks, enqueue } from './enqueue.mjs';
 import { rerunNode } from './job-node.mjs';
+import { unfinishedWork } from './metadata.mjs';
 import { chosenTarget } from './node-target.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 
@@ -131,6 +132,7 @@ export const rerunInput = async (deps, id, options = {}) => {
   // a new job.
   return {
     [rerunSource]: id,
+    [retryWork]: unfinishedWork(row, deps.clock.now(), options.startFresh),
     project: job.projectId,
     title: job.title,
     [rerunLinks]: job.links,

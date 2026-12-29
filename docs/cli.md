@@ -158,7 +158,10 @@ The rest are groups of subcommands:
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
-  `node`, `model`, `clear`. Use `vespiary queue again <id>` to run a job again. The daemon reports
+  `node`, `model`, `clear`. Use `vespiary queue again <id>` to run a job again. Use `--start-fresh` or
+  **Start fresh** in the dashboard’s **Run again** menu to ignore unfinished edits
+  (commits of the same job stay on its branch). Otherwise
+  the job tries to [recover them on the previous node](architecture.md#jobs). The daemon reports
   `resumed` for parked jobs and jobs cancelled while waiting, keeping their place. Failed jobs
   and other cancellations with attempts left go to the end of their priority with the same ID
   and attempt count (`retried`). Otherwise you get a `new` job and its ID. Successful jobs with
