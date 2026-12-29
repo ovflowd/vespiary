@@ -73,6 +73,7 @@ export const controls = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   includeWaiting: z.boolean().optional(),
+  reviewKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   hours: z.number().int().min(1).max(168).optional(),
   expected: z
     .string()
@@ -112,6 +113,7 @@ const configure = async (ctx, p, lane, { input, actor }) => {
       hours: input.hours,
       scope: input.scope,
       includeWaiting: input.includeWaiting,
+      reviewKeys: input.reviewKeys,
     });
   } else if (action === 'automatic' || action === 'manual') {
     lane.automatic = action === 'automatic';

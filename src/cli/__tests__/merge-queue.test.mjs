@@ -262,6 +262,7 @@ it('leaves out how long a job runs in its first minute', () => {
 
 it('sends an owner session only to the selected dashboard for grants and waiting decisions', async () => {
   const scope = 'a'.repeat(64);
+  const review = 'b'.repeat(64);
   /** @type {object[]} */
   const bodies = [];
   await using http = createServer(async (request, response) => {
@@ -280,7 +281,16 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   assert.ok(address && typeof address === 'object');
   const args = ['--url', `http://127.0.0.1:${address.port}`, '--session', '-'];
   for (const command of [
-    ['merge-queue', 'grant', 'demo', '--scope', scope, '--include-waiting'],
+    [
+      'merge-queue',
+      'grant',
+      'demo',
+      '--scope',
+      scope,
+      '--include-waiting',
+      '--review-keys',
+      review,
+    ],
     ['approvals', 'bulk-decide', 'land', 'ONE', 'TWO'],
   ]) {
     const result = await cli([...command, ...args], {
@@ -290,7 +300,13 @@ it('sends an owner session only to the selected dashboard for grants and waiting
     assert.doesNotMatch(result.stdout, /fake-session/);
   }
   assert.deepEqual(bodies, [
-    { action: 'grant', includeWaiting: true, id: 'demo', scope },
+    {
+      action: 'grant',
+      includeWaiting: true,
+      id: 'demo',
+      scope,
+      reviewKeys: [review],
+    },
     { action: 'land', ids: ['ONE', 'TWO'] },
   ]);
 });

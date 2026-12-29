@@ -44,11 +44,21 @@ export const registerMerge = (io, program) => {
         intArg({ min: -1000, max: 1000 })
       )
       .option('--depends <ids>', 'comma-separated job IDs');
+    if (action === 'ls') {
+      cmd.option(
+        '--grant-project <id>',
+        'preview a landing grant for this project and --base'
+      );
+    }
     bind(io, clientOptions(cmd), async (ctx, id) => {
       const client = await ctx.client();
       let response;
       if (action === 'ls') {
-        response = await client.get('/merge-queue');
+        response = await client.get(
+          ctx.opts.grantProject && ctx.opts.base
+            ? `/merge-queue?grantProject=${enc(ctx.opts.grantProject)}&grantBase=${enc(ctx.opts.base)}`
+            : '/merge-queue'
+        );
       } else {
         response = await client.post('/merge-queue', {
           id,
@@ -157,14 +167,25 @@ function registerGrant(io, merge) {
       'fresh owner passkey session from -, @file or env:NAME'
     )
     .option('--base <branch>', 'configured target branch')
-    .option('--include-waiting', 'also authorize the listed earlier reviews');
+    .option('--include-waiting', 'also authorize the listed earlier reviews')
+    .option(
+      '--review-keys <keys>',
+      'comma-separated review keys to include from the grant preview'
+    );
   bind(io, clientOptions(cmd), async (ctx, id) => {
     const client = await ctx.client();
     const options = await passkeyOptions(ctx, client);
     const { base, scope, includeWaiting } = ctx.opts;
     const result = await client.post(
       '/merge-queue',
-      { id, base, scope, includeWaiting, action: 'grant' },
+      {
+        id,
+        base,
+        scope,
+        includeWaiting,
+        reviewKeys: ctx.opts.reviewKeys?.split(',').filter(Boolean),
+        action: 'grant',
+      },
       options
     );
     ctx.out.result(result);

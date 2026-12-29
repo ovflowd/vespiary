@@ -225,3 +225,131 @@
     --number-width: 2.5rem;
   }
 }
+
+dialog:has(.landing-grant) {
+  width: min(42rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  overflow: hidden;
+}
+dialog:has(.landing-grant) > form {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 1.5rem - 2px);
+  gap: 0;
+  padding: 0;
+}
+dialog:has(.landing-grant) > form > header {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+dialog:has(.landing-grant) > form > .actions {
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--border);
+}
+dialog:has(.landing-grant) > form > :has(> .landing-grant) {
+  display: grid;
+  min-height: 0;
+}
+.landing-grant {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow: auto;
+  padding: 1rem;
+  overscroll-behavior: contain;
+}
+.landing-grant:focus-visible {
+  outline-offset: -3px;
+}
+.landing-grant p,
+.landing-grant pre {
+  margin: 0;
+}
+.grant-target {
+  position: relative;
+  min-block-size: 1.6em;
+  overflow-x: auto;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+.grant-target span {
+  margin-inline: 0.45rem;
+}
+.grant-section h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.875rem;
+}
+.grant-section pre {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.grant-section pre code {
+  padding: 0;
+  background: transparent;
+  white-space: inherit;
+}
+.landing-grant .notice {
+  font-size: 0.875rem;
+}
+.landing-grant .notice p + p {
+  margin-top: 0.4rem;
+}
+.grant-reviews {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto auto;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+.grant-review {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  gap: 0.15rem 0.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+.grant-review input {
+  align-self: center;
+  margin: 0;
+}
+.grant-review-title {
+  grid-column: 2;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.grant-review :is(code, time) {
+  white-space: nowrap;
+  font-size: 0.8rem;
+}
+.grant-review time {
+  text-align: end;
+  color: var(--muted);
+}
+.grant-review-reason {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+@media (width <= 520px) {
+  .grant-reviews {
+    grid-template-columns: 1rem auto minmax(0, 1fr);
+  }
+  .grant-review-title {
+    grid-column: 2 / -1;
+  }
+  .grant-review code {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .grant-review time {
+    text-align: start;
+  }
+}

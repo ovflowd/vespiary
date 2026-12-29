@@ -592,7 +592,9 @@ In the project's **Merge queue** settings, change **Approval needed** and save.
 | Automatic (`automatic`)                | One grant that lasts until revoked, the rules change or the owner loses authority.                                                               |
 
 For either grant, use the saved branch controls in the project or **Approvals → Merge queue**.
-Confirm the branch and checks with a fresh owner passkey. Saving settings alone grants nothing.
+The confirmation shows the local commands and whether the current branch tip meets the GitHub
+check requirement. Before each automatic landing, Vespiary checks the commit it would push.
+Confirm with a fresh owner passkey. Saving settings alone grants nothing.
 When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
 changes need individual approval. The prompt returns when a window expires.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
@@ -605,8 +607,10 @@ cannot bring a grant back, even if the queue was offline. Confirm the saved rule
 
 By default, the grant covers work reviewed from that moment, including any earlier work carried
 into a change only if its review also qualifies. **Include waiting work** also covers the earlier
-reviews shown in the confirmation. A changed list requires a fresh confirmation. Neither grant
-covers work its giver wrote or queued. An individual decision can still be necessary for a repair.
+reviews selected in the confirmation. Untick any review to leave it for individual approval.
+The list explains exclusions, such as a later review requesting changes, a superseded round,
+or work the owner wrote or queued. A changed list or a selection that becomes ineligible requires
+a fresh confirmation. An individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
 

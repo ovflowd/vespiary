@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Landing grant confirmations show the target, local and GitHub checks, and which waiting reviews
+  the owner can include. Update the primary first, then the satellites before using review selection.
+
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 
