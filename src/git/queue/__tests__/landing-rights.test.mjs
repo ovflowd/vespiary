@@ -1476,6 +1476,67 @@ for (const driver of DRIVERS) {
       assert.equal(left.length, 0);
     });
 
+    it('clears the check wait on every member of a mixed-approval batch', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, {
+        batchSize: 3,
+        batchWaitSeconds: 0,
+        waitForRequiredCI: false,
+        requiredChecks: [],
+      });
+      await addOwner(t, 'ada');
+      const start = await main(repo);
+      await repo.work('switch', '-qC', 'one', start);
+      await repo.commit('one', { one: 'one\n' });
+      const first = await repo.submit(start);
+      await repo.review(first);
+      t.clock.advance(1);
+      await activateGrant(repo, ADA);
+      const covered = await submitAll(repo, ['two', 'three']);
+      const batch = { ...repo, ids: { one: first.id, ...covered } };
+      const before = await main(repo);
+
+      repo.hooks.required = async () => false;
+      await passes(repo);
+      t.clock.advance(31 * MINUTE_MS);
+      await passes(repo, 3);
+      const oldest = await entry(batch);
+      assert.deepEqual(oldest.batch?.ids, [
+        first.id,
+        covered.two,
+        covered.three,
+      ]);
+      assert.ok(oldest.decisionRef);
+      const two = await entry(batch, 'two');
+      const three = await entry(batch, 'three');
+      assert.match(String(two.reason), WAITS);
+      assert.match(String(three.reason), WAITS);
+
+      await approve(batch, ADA, 'two');
+      const approved = await entry(batch, 'two');
+      assert.equal(approved.approved, ADA);
+      assert.match(String(approved.reason), WAITS);
+
+      /** @type {string[]} */
+      const reads = [];
+      repo.hooks.required = async sha => {
+        reads.push(sha);
+        return true;
+      };
+      await passes(repo);
+      assert.deepEqual(reads, Array(8).fill(three.candidate));
+      for (const name of ['one', 'two', 'three']) {
+        const member = await entry(batch, name);
+        assert.doesNotMatch(String(member.reason), WAITS, name);
+      }
+      const pending = await entry(batch);
+      assert.equal(pending.state, 'needs decision');
+      assert.equal(pending.decisionRef, oldest.decisionRef);
+      assert.equal(pending.approved, undefined);
+      const after = await main(repo);
+      assert.equal(after, before);
+    });
+
     it('shows a check name from the host as plain text', async () => {
       await using t = await createTestServices({ driver });
       const repo = await queued(t);

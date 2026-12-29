@@ -144,12 +144,20 @@ function blocker(lane, active, blocked) {
       text: 'Enable the grant with an owner passkey, or approve landings individually.',
     };
   }
+  const waitingForChecks = live.some(
+    e =>
+      e.reason?.startsWith(
+        'The standing approval waits for the required checks of '
+      ) || e.reason?.startsWith('Waiting for successful GitHub checks')
+  );
   if (
     live.some(
       e =>
         !e.approved &&
         ((e.unproven && e.unproven === e.candidate) ||
-          (e.grantReview === 'covered' && e.grantReason))
+          (e.grantReason &&
+            (e.grantReview === 'covered' ||
+              (e.grantReview === 'waiting' && !waitingForChecks))))
     )
   ) {
     return {
@@ -158,14 +166,7 @@ function blocker(lane, active, blocked) {
       text: 'Review the reason on each waiting entry and approve its candidate when ready.',
     };
   }
-  if (
-    live.some(
-      e =>
-        e.reason?.startsWith(
-          'The standing approval waits for the required checks of '
-        ) || e.reason?.startsWith('Waiting for successful GitHub checks')
-    )
-  ) {
+  if (waitingForChecks) {
     return {
       title: 'Waiting for GitHub checks',
       text: 'Check that the required workflows run on the candidate branch and pass.',

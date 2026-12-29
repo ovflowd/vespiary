@@ -20,6 +20,8 @@ All notable changes to Vespiary are listed here.
   shutdown test with child readiness on Node 26.
 - Keep single-line inputs the same height in dashboard forms, including empty and
   monospace fields in project settings.
+- Clear the GitHub check wait across a tested merge batch once its checks pass and
+  show when work still needs individual approval.
 
 ## 0.1.2 (2026-12-28)
 

@@ -1184,3 +1184,48 @@ export const GrantCheckHistory = grantCheckState({
   checksWait: { candidate: 'a'.repeat(40), since: 1 },
 });
 export const GrantCheckSettled = grantCheckState({});
+
+/** @param {boolean} pending - Whether the batch tip's checks are pending
+ * @returns {StoryObj<typeof MergeTable>} Header for a batch with mixed approval */
+const mixedApprovalBatch = pending => ({
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_earlier', 'needs decision', {
+            title: 'Fix focus in the search box',
+            category: 'Waiting',
+            grantReview: 'waiting',
+            grantReason: 'Reviewed before approval.',
+            decisionRef: 'decision-earlier',
+          }),
+          entry('j_individual', 'needs decision', {
+            title: 'Update the shortcuts guide',
+            category: 'Waiting',
+            grantReview: 'covered',
+            approved: 'passkey:Robin',
+          }),
+          entry('j_covered', 'needs decision', {
+            title: 'Refresh the navigation',
+            category: 'Waiting',
+            grantReview: 'covered',
+            candidate,
+            reason: pending
+              ? `The standing approval waits for the required checks of ${candidate}`
+              : undefined,
+          }),
+        ],
+        standing
+      ),
+    ]),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(pending ? waitingNotice : individualNotice)
+    ).toBeVisible();
+    await expect(
+      canvas.queryByText(pending ? individualNotice : waitingNotice)
+    ).toBeNull();
+  },
+});
+export const MixedApprovalChecksPending = mixedApprovalBatch(true);
+export const MixedApprovalChecksPassed = mixedApprovalBatch(false);

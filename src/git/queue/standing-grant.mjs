@@ -366,11 +366,6 @@ async function holdChecks(
     const ready = await checkReader(ctx, project, lane.base);
     const passed = await ready(candidate, named, selected);
     if (passed) {
-      for (const item of items) {
-        if (hasCheckWaitReason(item)) {
-          delete item.reason;
-        }
-      }
       return false;
     }
   } catch (error) {
@@ -407,27 +402,31 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   );
   const selected = policy.requiredChecks;
   const explicit = Boolean(selected?.length);
-  if (!granted.length && !explicit) {
-    // Nothing waits any more once the grant ended or a person approved.
-    for (const item of units) {
-      if (hasCheckWaitReason(item)) {
-        delete item.reason;
-      }
+  if (granted.length || explicit) {
+    const refusedByHistory = await refuseHistory(ctx, lane, granted);
+    if (refusedByHistory) {
+      return true;
     }
-    return false;
+    const { candidate = '' } = landingTip(lane, entry);
+    const held = await holdChecks(ctx, project, {
+      lane,
+      candidate,
+      items: granted.length ? granted : units,
+      named: granted.length > 0,
+      selected,
+    });
+    if (held) {
+      return true;
+    }
   }
-  const refusedByHistory = await refuseHistory(ctx, lane, granted);
-  if (refusedByHistory) {
-    return true;
+  // The tip passed or no longer needs checks. Members that gained individual
+  // approval may still carry the reason from an earlier read of the same tip.
+  for (const item of units) {
+    if (hasCheckWaitReason(item)) {
+      delete item.reason;
+    }
   }
-  const { candidate = '' } = landingTip(lane, entry);
-  return holdChecks(ctx, project, {
-    lane,
-    candidate,
-    items: granted.length ? granted : units,
-    named: granted.length > 0,
-    selected,
-  });
+  return false;
 }
 
 /** @param {ModuleContext} ctx - Leader
