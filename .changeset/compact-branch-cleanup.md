@@ -2,6 +2,5 @@
 "vespiary": patch
 ---
 
-Make kept and archived branches easier to scan in the dashboard cleanup preview with
-compact, filterable rows, copyable short hashes and an icon to restore a branch. Show
-**Close** when the preview has nothing to delete.
+Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
+commits with copy controls, and the footer offers **Close** when nothing would be deleted.

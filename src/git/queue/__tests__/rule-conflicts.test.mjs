@@ -19,30 +19,53 @@ const theirs = '- Target entry that goes on\n  in a second line, too\n';
  * @param {Lab} repo - Checkout
  * @param {Record<string,string>} code - Another file of the work
  * @param {Record<string,string>} later - The same file on the target
+ * @param {boolean} [edit] - Also resolve an import conflict
  * @returns {Promise<string>}
  */
-async function bothSides(repo, code = {}, later = {}) {
+async function bothSides(repo, code = {}, later = {}, edit = false) {
   const { commit, work, publish, submit, review } = repo;
+  const a = "import a from 'a';\n";
+  const b = "import b from 'b';\n";
   const start = await commit('start', {
     'CHANGELOG.md': intro + older,
     'code.mjs': 'one\n',
+    'imports.mjs': '',
   });
   await publish('HEAD');
-  await commit('approved', { 'CHANGELOG.md': intro + ours + older, ...code });
+  await commit('approved', {
+    'CHANGELOG.md': intro + ours + older,
+    ...code,
+    ...(edit && { 'imports.mjs': a + b }),
+  });
   const item = await submit(start);
   await review(item);
   await work('switch', '-qC', 'target', start);
-  await commit('target', { 'CHANGELOG.md': intro + theirs + older, ...later });
+  await commit('target', {
+    'CHANGELOG.md': intro + theirs + older,
+    ...later,
+    ...(edit && { 'imports.mjs': b + a }),
+  });
   await publish('HEAD');
   return item.id;
 }
 
 for (const mergeMethod of ['squash', 'rebase', 'keep']) {
+  it(`lands exact list additions without a model (${mergeMethod})`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, { mergeMethod });
+    const id = await bothSides(repo, { 'new.mjs': 'new\n' });
+    const { entry, reviews } = await repo.drain(id);
+    assert.equal(reviews, 0, entry.reason);
+    assert.equal(entry.state, 'landed', entry.reason);
+    const log = await repo.run('show', 'main:CHANGELOG.md');
+    assert.equal(`${log}\n`, intro + theirs + ours + older);
+  });
+
   for (const verdict of ['APPROVED', 'BLOCKER']) {
-    it(`combines list entries without checks once a review allows it (${mergeMethod}, ${verdict})`, async () => {
+    it(`reviews list conflicts alongside an import conflict (${mergeMethod}, ${verdict})`, async () => {
       await using t = await createTestServices();
       const repo = await lab(t, { mergeMethod });
-      const id = await bothSides(repo, { 'new.mjs': 'new\n' });
+      const id = await bothSides(repo, { 'new.mjs': 'new\n' }, {}, true);
       const { entry, reviews } = await repo.drain(id, { verdict });
       assert.equal(reviews, 1, entry.reason);
       const log = await repo.run('show', 'main:CHANGELOG.md');
@@ -69,7 +92,7 @@ it('waits for a free slot instead of dropping the review', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { checks: [['npm', 'test']] });
   const { ctx, p } = repo;
-  const id = await bothSides(repo);
+  const id = await bothSides(repo, {}, {}, true);
   await processProject(ctx, p);
   await repo.serve();
   await processProject(ctx, p);
@@ -161,7 +184,8 @@ for (const [cause, policy, replies] of /** @type {const} */ ([
     const id = await bothSides(
       repo,
       agents ? { 'code.mjs': 'work\n' } : {},
-      agents ? { 'code.mjs': 'target\n' } : {}
+      agents ? { 'code.mjs': 'target\n' } : {},
+      true
     );
     const { entry } = await repo.drain(id, replies);
     assert.equal(entry.state, 'failed');

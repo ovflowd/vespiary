@@ -35,6 +35,12 @@ const SCANS = {
  */
 const ASSETS = [
   {
+    files: /^\.changeset\/[\w-]+\.md$/,
+    /** @returns {RegExp} Readers of changeset files */
+    names: () => /\.changeset\b/,
+    tests: ['scripts/__tests__/changesets.test.mjs'],
+  },
+  {
     files:
       /^(docs\/[\w./-]+\.(md|json|png|svg)|(README|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|CHANGELOG)\.md)$/,
     /**
@@ -116,7 +122,7 @@ const scansOf = path => SCANS[path.split('/')[0] ?? ''] ?? [];
  * @param {string[]} args - Read history from the checkout backing a review export.
  * @returns {string} Git's UTF-8 stdout.
  */
-function git(...args) {
+export function git(...args) {
   return execFileSync('git', args, {
     cwd: process.env.VESPIARY_GATE_REPO || process.cwd(),
     encoding: 'utf8',
@@ -128,18 +134,23 @@ function git(...args) {
 /**
  * Include staged, unstaged and newly created files.
  *
+ * @param {string} [base] - Shared commit
  * @returns {string[]}
  * Repository-relative paths from the working tree and index.
  */
-function changes() {
-  const base = git(
+export function changes(base = comparisonBase()) {
+  const tracked = git('diff', '--name-only', '--no-renames', '-z', base, '--');
+  const added = git('ls-files', '--others', '--exclude-standard', '-z');
+  return (tracked + added).split('\0').filter(Boolean);
+}
+
+/** @returns {string} Commit shared by the change and its target */
+export function comparisonBase() {
+  return git(
     'merge-base',
     'HEAD',
     process.env.VESPIARY_TEST_BASE || 'origin/main'
   ).trim();
-  const tracked = git('diff', '--name-only', '--no-renames', '-z', base, '--');
-  const added = git('ls-files', '--others', '--exclude-standard', '-z');
-  return (tracked + added).split('\0').filter(Boolean);
 }
 
 /**

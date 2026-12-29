@@ -75,10 +75,11 @@ const patch = async (run, from, to, files) => {
 /** @param {Run} run - Protected Git
  * @param {ReplayReport} report - Hunk evidence
  * @param {Range} range - Original and new range
+ * @param {boolean} listsOnly - Only ordinary Markdown conflicts without model answers or generation
  * @returns {Promise<ReplayReport>}
  * The replay report with the result of the equivalence check.
  */
-export async function compare(run, report, { base, head, fork }) {
+export async function compare(run, report, { base, head, fork }, listsOnly) {
   if (report.generate) {
     // The generator still has to replace a part of this commit.
     return report;
@@ -104,6 +105,10 @@ export async function compare(run, report, { base, head, fork }) {
   const actual = await patch(run, base, 'HEAD', report.files);
   if (/^\+(?:<<<<<<<|>>>>>>>)(?: |$)/m.test(actual)) {
     throw conflict('New conflict markers');
+  }
+  if (listsOnly && verifiedLists(report)) {
+    report.files = [];
+    return report;
   }
   // A lone commit that carries the whole approved change adds no evidence.
   const shown = commits.filter(
@@ -163,3 +168,22 @@ const compareCommits = async (run, { applied = [] }, base) => {
   }
   return { commits, files };
 };
+
+/** Only the list rule can resolve Markdown without answers. Keep all
+ * evidence for mixed repairs. Equivalence includes each rebased commit.
+ * @param {ReplayReport} report - Compared replay
+ * @returns {boolean} Whether all conflicts are independent list additions */
+function verifiedLists(report) {
+  return (
+    report.equivalent === true &&
+    report.hunks.length > 0 &&
+    report.hunks.every(
+      h =>
+        h.base === '' &&
+        h.main.trim() &&
+        h.incoming.trim() &&
+        h.resolution !== undefined
+    ) &&
+    report.files.every(path => report.hunks.some(h => h.path === path))
+  );
+}

@@ -8,6 +8,12 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup, style and the gate (`np
 local run of all checks), and read [docs/architecture.md](docs/architecture.md) before changing
 behavior. The [agent guides](.agents/README.md) add what agents most often get wrong.
 
+## Release notes for contributors and reviewers
+
+Add one new [changeset](CONTRIBUTING.md#changesets) per change. Leave `CHANGELOG.md` untouched
+until release preparation. This supersedes any instruction in the agent guides to edit it.
+Reviewers should request a changeset for missing notes and flag direct changelog edits.
+
 ## Rules that always hold
 
 - **Never touch an installed Vespiary**: not its port, home, database, config or logins. Run your

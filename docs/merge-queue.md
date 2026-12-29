@@ -430,10 +430,15 @@ lines from the incoming work. In the resolution, **Target** and **Work** label m
 **New** marks lines found on neither side and shared lines stay unmarked. The resulting diff
 below shows what changes on the target.
 
-The queue resolves some conflicts by rule. If every conflict is one of those, it needs no
-checks. The exact result gets the lightweight review and lands. This covers both sides adding
-entries to the same Markdown list, such as a changelog. The entries of the target come first.
-Two entries that end with the same wrapped line still count as a conflict.
+When both sides add complete entries to the same Markdown list, such as a changelog,
+the queue keeps the target entries first. If these are the only conflicts, all in existing
+regular non-executable files, and the result matches the reviewed change, it needs no
+lightweight review. Configured checks and landing approvals still apply. The queue checks
+each rebased commit and verifies the reviewed change again before pushing.
+
+Two entries that end with the same wrapped line still count as a conflict. Other rule
+resolutions, including ones alongside list additions, still go to lightweight review.
+The queue can apply its rules even when the project has no checks.
 
 An agent can write the text for other conflicts, but only if the project has checks to test it.
 Without any, the entry stops and names the files, for example **Conflicts with main in
@@ -500,7 +505,7 @@ than 15 minutes for a slot, check model availability and retry integration.
 Replies over 16,000 characters or 32,000 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
-commit lands. Unless lightweight review is disabled, a result that differs or had a conflict
+commit lands. Unless lightweight review is disabled, a result that differs or had a conflict beyond verified list additions
 needs an exact `APPROVED` verdict from a read-only worker. It receives the reviewed change, the
 later changes of the target and the result for each of these files. Configured checks run on
 the target and the candidate as usual. The audit links the original review to the tested SHA.

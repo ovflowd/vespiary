@@ -30,7 +30,7 @@ table there), and a style sheet every story. Shared setup, preview dependencies,
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
 An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
 
-The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
+The gate runs `changesets`, `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
 `test` and `test:storybook`. It finishes all steps and exits nonzero for
 unexpected failures. For quick feedback use `npm run gate -- --only lint,test`,
 `--skip-storybook`. Use `npm run --silent gate -- --json` for JSON on stdout.
@@ -205,6 +205,26 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
 - Dependabot does not bump `node_version` in `deploy/coder/vm-azure/main.tf`. Change it whenever
   you change the Dockerfile's Node.js version.
 
+## Changesets
+
+For each change, add one file with a unique descriptive name such as
+`.changeset/keep-queue-position.md`. Only release preparation edits `CHANGELOG.md`.
+This replaces the changelog instruction in the agent guides. Reviewers should check
+that the note matches the change and covers any upgrade steps, including node order.
+
+```md
+---
+"vespiary": patch
+---
+
+Keep a job's queue position when retrying it.
+```
+
+Use `patch`, `minor` or `major` as appropriate. Write the note as prose without a leading
+bullet. The release script supplies it and indents continued lines. The gate checks
+the files against the same merge base as the changed tests, even in a full run.
+Use `node scripts/changesets.mjs --check` to run just this check.
+
 ## Releasing
 
 Vespiary is not published to npm: GitHub releases are where it is installed from. A `v*` tag runs
@@ -223,15 +243,18 @@ To release:
    and `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries,
    replace the old version in the install guides and `deploy/compose/.env.example`, which
-   `git grep -n <old version>` finds, and turn the Unreleased section of `CHANGELOG.md` into
-   `## <version> (date)` above a new, empty Unreleased. Commit that to `main`.
-2. Wait for CI to pass on that commit.
-3. Tag that commit with a signed tag and push the tag:
+   `git grep -n <old version>` finds.
+2. Run `node scripts/changesets.mjs --release`. It uses the package version and UTC date,
+   carries forward existing Unreleased notes, adds changesets in filename order and removes
+   the consumed files. Review the new `## <version> (date)` section, add upgrade guidance
+   and leave Unreleased empty. Commit the release including the deletions to `main`.
+3. Wait for CI to pass on that commit.
+4. Tag that commit with a signed tag and push the tag:
    `git tag -s v<version> -m v<version> && git push origin v<version>`.
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`
-with the Unreleased items, then each pre-release's section demoted to a `###` heading. Its notes
+with the newly collected items, then each pre-release's section demoted to a `###` heading. Its notes
 then cover everything since the last release.
 
 ## AI assistants

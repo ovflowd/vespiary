@@ -24,10 +24,11 @@ import { sharedVersion } from './shared-version.mjs';
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
-/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[]}} Session */
+/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[],listsOnly:boolean}} Session */
 
 /** @param {Session} session - Failed three-way application */
-const conflicts = async ({ run, root, report, generated, answers }) => {
+const conflicts = async session => {
+  const { run, root, report, generated, answers } = session;
   const list = await run(['diff', '--name-only', '--diff-filter=U', '-z']);
   if (!list) {
     throw conflict('Replay failed without text conflicts');
@@ -35,6 +36,11 @@ const conflicts = async ({ run, root, report, generated, answers }) => {
   for (const path of list.split('\0').filter(Boolean)) {
     const stages = await run(['ls-files', '-u', '--', path]);
     const mode = mergedMode(stages);
+    const entries = stages.trimEnd().split('\n');
+    session.listsOnly &&=
+      /\.md$/i.test(path) &&
+      entries.length === 3 &&
+      entries.every(entry => entry.startsWith('100644 '));
     report.files.push(path);
     if (generated.has(path)) {
       report.generate = true;
@@ -172,15 +178,15 @@ export async function replay(context, input, options) {
   const rules = policy.regenerate.filter(
     rule => !m.generateFrom || rule.paths.some(p => report.files.includes(p))
   );
-  const generated = new Set(rules.flatMap(rule => rule.paths));
   const answers = z
     .array(z.string().max(16000))
     .max(64)
     .default([])
     .parse(m.answers);
   const session = {
+    listsOnly: !m.generateFrom && !answers.length,
     run,
-    generated,
+    generated: new Set(rules.flatMap(rule => rule.paths)),
     answers,
     report,
     root: input.workspace.root,
@@ -202,7 +208,7 @@ export async function replay(context, input, options) {
       return report;
     }
   }
-  return compare(run, report, { base, head, fork });
+  return compare(run, report, { base, head, fork }, session.listsOnly);
 }
 /** Whoever repairs a conflict also needs to know why the target changed.
  * @param {Run} run - Protected Git
