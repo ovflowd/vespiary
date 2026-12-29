@@ -135,7 +135,7 @@ export async function laneFor(ctx, p, target) {
     target === undefined
       ? policy.bases[0]
       : (policy.bases.find(address => address === target) ??
-        queueAddress(policy.bases, target));
+        queueAddress(policy.bases, qualifiedBranchName(target)));
   // No setting of the queue can change this, so it comes before those.
   if (p.sourceKind === 'path') {
     throw conflict(FOLDER_QUEUE);

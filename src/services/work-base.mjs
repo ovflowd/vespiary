@@ -72,13 +72,6 @@ async function step(store, project, row) {
     const from = await sourceOf(store, project, row, row.base_ref);
     return { from };
   }
-  const from = branchJob(ref);
-  if (from) {
-    return generatedBase(row, from);
-  }
-  if (ref.startsWith('vespiary-j_')) {
-    return {};
-  }
   return namedBase(store, project, row, ref);
 }
 
@@ -96,22 +89,8 @@ function matchesDefault(row, ref) {
   );
 }
 
-/** @param {Row} row - Job built on a generated branch
- * @param {string} from - Job named by the branch
- * @returns {{from?:string}} Stack source if recorded or distinguishable
- * from a promoted default */
-function generatedBase(row, from) {
-  if (
-    row.enqueue_default !== null ||
-    [row.follow_up, row.fix, row.rerun].includes(from)
-  ) {
-    return { from };
-  }
-  return {};
-}
-
-/** A custom work branch has no embedded job id. Only earlier work in
- * this repository can have supplied the checkout.
+/** Resolve a stack only from an earlier job that recorded this exact branch.
+ * A generated-looking name alone can belong to a hosted target.
  * @param {ServiceDeps['store']} store - Job history
  * @param {string} project - Repository id
  * @param {Row} row - Job built on the ref
@@ -123,16 +102,17 @@ async function namedBase(store, project, row, ref) {
     [project, ref, row.id]
   );
   if (!sources.length) {
-    return { base: ref };
+    return branchJob(ref) ? {} : { base: ref };
   }
-  // A queued stack has no checkout yet. Once built, the name alone
-  // cannot prove ancestry. Even a matching tip cannot distinguish a
-  // stack from a promoted default on jobs without an enqueue record.
+  const linked = [row.follow_up, row.fix, row.rerun].includes(sources[0].id);
+  // A generated checkout needs a recorded link until its tip is known.
+  // For legacy rows the link also distinguishes stacks from promoted defaults.
   if (
-    row.enqueue_default === null ||
+    (row.enqueue_default === null && !linked) ||
     sources.length !== 1 ||
-    (row.state === 'succeeded' &&
-      (!revision.test(row.base_commit) || row.base_commit !== sources[0].tip))
+    (row.state === 'succeeded'
+      ? !revision.test(row.base_commit) || row.base_commit !== sources[0].tip
+      : branchJob(ref) && !linked)
   ) {
     return {};
   }

@@ -1,4 +1,5 @@
 import { forbidden } from '#core/errors.mjs';
+import { queueAddress } from '#git/branches/work-target.mjs';
 import { control, controls } from '#git/queue/control.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 
@@ -129,7 +130,10 @@ async function readRefusals(ctx, queues) {
     const refused = await ctx.services.jobs.refusals(queues);
     const result = [];
     for (const [id, items] of Map.groupBy(refused, item => item.project)) {
-      if (!queues.some(queue => queue.project === id)) {
+      const addresses = queues
+        .filter(queue => queue.project === id)
+        .map(queue => queue.base);
+      if (!addresses.length) {
         continue;
       }
       const project = await ctx.services.projects.get(id);
@@ -138,7 +142,10 @@ async function readRefusals(ctx, queues) {
         items.map(item => item.id)
       );
       for (const item of items) {
-        result.push({ ...item, base: bases.get(item.id) });
+        result.push({
+          ...item,
+          base: queueAddress(addresses, bases.get(item.id)),
+        });
       }
     }
     return result;

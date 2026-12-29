@@ -240,3 +240,69 @@ for (const [ref, served, shorter] of /** @type {const} */ ([
     assert.deepEqual(list, shorter ? jobChecks : undefined);
   });
 }
+
+for (const [originalBase, fixBase, served, shorter] of /** @type {const} */ ([
+  ['main', 'next', 'next', false],
+  ['main', 'next', 'refs/heads/next', false],
+  ['main', 'next', 'refs/remotes/origin/next', false],
+  ['next', 'next', 'refs/heads/next', true],
+])) {
+  it(`requires recorded fix lineage for job checks (${originalBase}, ${fixBase}, ${served})`, async () => {
+    await using t = await createTestServices();
+    const { projects, queue: jobsQueue, jobs } = t.services;
+    const project = await projects.create({
+      name: 'web',
+      sourceKind: 'git',
+      source: 'https://git.example.com/acme/web.git',
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: {
+        mergeQueue: { ...queue, baseBranches: [served] },
+        gitPolicy: { delivery: 'branch' },
+      },
+    });
+    const input = { project: project.id, title: 'work', prompt: 'edit' };
+    const by = { by: 'test' };
+    const head = 'a'.repeat(40);
+    const original = await jobsQueue.enqueue(
+      { ...input, baseRef: originalBase },
+      by
+    );
+    const lease = await jobsQueue.lease({ nodeId: 'node' });
+    assert.ok(lease?.leaseToken);
+    assert.equal(lease.id, original.id);
+    await jobsQueue.complete(original.id, lease.leaseToken, {
+      metadata: { commit: head, checkedOutBase: originalBase },
+    });
+    const fix = await jobsQueue.enqueue(
+      { ...input, parentId: original.id, baseRef: fixBase },
+      by
+    );
+    assert.equal(fix.metadata.fixOf, original.id);
+    assert.equal(fix.baseRef, fixBase);
+    const grant = await buildGrant(
+      {
+        services: t.services,
+        host: { fetch, now: Date.now },
+        log: { warn() {} },
+      },
+      {
+        jobId: fix.id,
+        projectId: project.id,
+        purpose: 'job',
+        mode: fix.mode,
+        baseRef: fix.baseRef,
+        job: fix,
+      }
+    );
+    assert.deepEqual(grant.jobChecks, shorter ? jobChecks : undefined);
+    const fixLease = await jobsQueue.lease({ nodeId: 'node' });
+    assert.ok(fixLease?.leaseToken);
+    assert.equal(fixLease.id, fix.id);
+    await jobsQueue.complete(fix.id, fixLease.leaseToken, {
+      metadata: { commit: 'b'.repeat(40), checkedOutBase: fixBase },
+    });
+    const bases = await jobs.workBases(project, [fix.id]);
+    assert.equal(bases.get(fix.id), shorter ? fixBase : undefined);
+  });
+}

@@ -1,18 +1,14 @@
 import { conflict } from '#core/errors.mjs';
-import { queueAddress } from '#git/branches/work-target.mjs';
-import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
-import { digest, policyFor as queuePolicy } from '#git/queue/policy.mjs';
-import { landingHead, readLane } from '#git/queue/state.mjs';
+import { digest } from '#git/queue/policy.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
-import { latestRound, requestEnrollment } from '../merge-policy.mjs';
+import { assertOwnerEnrollment, requestEnrollment } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
-import { workBases } from '../work-base.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import {
   latestPinnedReview,
@@ -158,22 +154,11 @@ export async function assertOwnerChoice(deps, approval, decision) {
     throw conflict('Review decision is unavailable for this head');
   }
   if (choice === 'land' && actions.land) {
-    await landingHead(project, work, latestRound.bind(null, deps));
-    const bases = await workBases(deps, project, [work.id]);
-    const base = bases.get(work.id);
-    if (!base) {
-      throw conflict('Cannot determine the branch this work was built for');
-    }
-    const queue = await queuePolicy({ services: deps }, project);
-    const address = queueAddress(queue.bases, base);
-    if (!address) {
-      throw conflict('Choose a configured base to enroll this work');
-    }
-    const lane = await readLane({ services: deps }, project, address, {
-      autopilot: true,
-    });
-    assertIdle(lane.entries);
-    enrollmentOptions(lane.entries, work.id, actions.land.id);
+    await assertOwnerEnrollment(
+      { deps, project, work, data, policy },
+      actions.land.id,
+      approval.id
+    );
   }
 }
 

@@ -18,6 +18,7 @@ import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
+import { workBases } from '../work-base.mjs';
 import { matchesReview } from './children.mjs';
 import { independentReviewer } from './convergence.mjs';
 import { knownFindings } from './followup-filing.mjs';
@@ -154,11 +155,12 @@ async function childSpec(ctx, kind) {
     const jobs = {
       get: getJob.bind(null, deps),
       hasPull: hasPull.bind(null, deps),
+      workBases: workBases.bind(null, deps),
     };
     const shorter = await jobChecksFor(
       { settings: deps.settings, kv: { get: getValue.bind(null, deps) }, jobs },
       project,
-      { branch: work.branch, baseRef: fixBase(work) ?? null, metadata: {} }
+      { ...work, baseRef: fixBase(work) ?? null }
     );
     return {
       prompt: fixPrompt(work, policy, data.history, shorter ?? checks),

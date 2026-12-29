@@ -5,7 +5,7 @@ import { ActionButton } from '../components/buttons/action-button.mjs';
 import { ChildList } from '../components/child-list.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { Disclosure } from '../components/disclosure.mjs';
-import { SelectField } from '../components/fields/select-field.mjs';
+import { valueOf } from '../components/fields/field.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
 import { headingTarget } from '../components/markdown/heading-links.mjs';
@@ -24,6 +24,7 @@ import { gateFailureSummary } from '../lib/gate-failure.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { dropReason } from '../lib/merge-reasons.mjs';
+import { queueAddress } from '../lib/queue-address.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
@@ -358,11 +359,13 @@ function MergeAction({ job }) {
   const builtFor = job.queueTarget?.base;
   const base =
     job.merge?.target ??
-    [target, builtFor].find(name => job.bases.includes(name)) ??
+    job.bases.find((/** @type {string} */ name) => name === target) ??
+    queueAddress(job.bases, builtFor) ??
     job.bases[0];
   /** Apply the action to the displayed branch. */
   const change = async () => {
-    const mismatch = !job.merge && job.queueTarget && builtFor !== base;
+    const mismatch =
+      !job.merge && job.queueTarget && !queueAddress([base], builtFor);
     if (mismatch) {
       const source = builtFor
         ? `Built for ${builtFor}.`
@@ -384,8 +387,22 @@ function MergeAction({ job }) {
     });
     navigate('/queue?view=merge');
   };
-  return html`${!job.merge && job.bases.length > 1 && html`<${SelectField} label="Base branch" value=${base} options=${job.bases} onChange=${setTarget} />`}<${ActionButton}
-      onClick=${change}
+  return html` ${
+      !job.merge &&
+      job.bases.length > 1 &&
+      html`
+        <label class="row nowrap job-merge-base">
+          Base branch
+          <select
+            value=${base}
+            onChange=${(/** @type {Event} */ event) => setTarget(valueOf(event))}
+          >
+            ${job.bases.map((/** @type {string} */ name) => html`<option value=${name}>${name}</option>`)}
+          </select>
+        </label>
+      `
+    }
+    <${ActionButton} onClick=${change}
       >${job.merge ? 'Remove from merge queue' : 'Add to merge queue'}<//
     >`;
 }

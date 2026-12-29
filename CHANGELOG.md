@@ -8,6 +8,8 @@ All notable changes to Vespiary are listed here.
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below
   the notification text when they need more room.
+- Keep **Review terms** beside the notification title in the desktop dock while
+  reserving space for its spinner.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.
@@ -31,7 +33,10 @@ All notable changes to Vespiary are listed here.
   lack a record of the original default and need personal approval. Missing or conflicting
   base records leave the branch unknown. Automatic clean-up
   leaves those follow-ups open and continues with work on known branches. Work for an
-  unknown or unserved branch stays reviewed without a landing alert.
+  unknown or unserved branch stays reviewed without a landing alert. Generated branch names
+  require checkout evidence before the queue follows them to another branch. Owners can
+  accept findings and file follow-ups even when the branch has no queue. Qualified queue
+  addresses show enrollment refusals and are selected for same-branch adds on the job page.
   Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
   and need individual landing approval when their branch differs or is unknown. A pending
   request with an older branch warning is replaced once. Update the

@@ -76,14 +76,14 @@ async function targetOf(services, project, job) {
  * @param {string} target - Queue branch inferred for the work
  * @returns {Promise<boolean>} Whether this is the checkout or its recorded queue target */
 async function agreesWithEnrollment({ jobs }, project, job, target) {
-  if (!job.state || !job.id || !jobs.workBases) {
+  if (!job.state) {
     return true;
   }
+  if (!job.id || !jobs.workBases) {
+    return false;
+  }
   const recorded = await jobs.workBases(project, [job.id]);
-  // A named checkout can itself have a queue. Following a generated
-  // branch to a different target requires the same lineage as enrollment.
-  const checkout = requestedBranch(job.baseRef ?? project.defaultBranch ?? '');
-  return (recorded.get(job.id) ?? checkout) === target;
+  return recorded.get(job.id) === target;
 }
 
 /** @param {Lookup} services - Settings and jobs

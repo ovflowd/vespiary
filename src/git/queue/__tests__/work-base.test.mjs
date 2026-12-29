@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createLogger } from '#core/logger.mjs';
 import { gitEnv } from '#executor/git.mjs';
 import { createWorkspaceManager } from '#executor/workspace.mjs';
+import { jobChecksFor } from '#git/job-checks.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -94,6 +95,7 @@ for (const ref of [
     const child = await queue.enqueue({ ...input, baseRef }, actor);
     const commit = 'c'.repeat(40);
     await finish('done', {
+      baseCommit: ref === 'stack' ? head : undefined,
       commit,
       pushed: true,
       mergeBranch: `vespiary/${child.id}`,
@@ -617,7 +619,15 @@ for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
       const address = storage === 'earlier terms' ? 'next' : base;
       await adoptQueues(ctx, after, address);
       const current = await readLane(ctx, after, 'next');
-      assert.equal(current.base, address);
+      for (const target of [
+        'next',
+        'refs/heads/next',
+        'refs/remotes/origin/next',
+      ]) {
+        const resolved = await laneFor(ctx, after, target);
+        assert.equal(resolved.base, address, target);
+        assert.equal(resolved.key, current.key, target);
+      }
       if (storage !== 'earlier terms') {
         assert.equal(current.key, legacy.key);
         assert.equal(current.terms, legacy.terms);
@@ -649,4 +659,87 @@ for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
       assert.equal(needs, false);
     });
   }
+}
+
+for (const [prefix, suffix, evidence, target] of /** @type {const} */ ([
+  ['vespiary/', '-backup', 'same tip', 'checkout'],
+  ['vespiary-', '-backup', 'same tip', 'checkout'],
+  ['vespiary/', '', 'same tip', 'main'],
+  ['vespiary-', '', 'same tip', 'main'],
+  ['vespiary/', '-r1', 'same tip', 'main'],
+  ['vespiary/', '-r1', 'different tip', undefined],
+  ['vespiary/', '', 'missing tip', undefined],
+  ['vespiary/', '-r1', 'different name', undefined],
+  ['vespiary/', '', 'legacy with recorded rerun and matching tip', 'main'],
+])) {
+  it(`requires exact checkout lineage for enrollment (${prefix}, ${suffix || 'no suffix'}, ${evidence})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, finish, input, actor } = await enrollment(
+      t,
+      false
+    );
+    const { queue, projects, jobs } = t.services;
+    const branch = `${prefix}${work.id}${suffix}`;
+    const source =
+      suffix === '-backup' || evidence === 'different name'
+        ? `${prefix}${work.id}`
+        : branch;
+    await t.store.run('UPDATE jobs SET branch=? WHERE id=?', [source, work.id]);
+    const project = await projects.update(p.id, {
+      providerOverrides: {
+        land: {
+          enabled: true,
+          baseBranches: ['main', `refs/heads/${branch}`],
+          checks: [['npm', 'test']],
+          jobChecks: [['npm', 'run', 'test:changed']],
+        },
+        gitPolicy: { delivery: 'branch' },
+        review: { enabled: false },
+      },
+    });
+    const legacy = evidence === 'legacy with recorded rerun and matching tip';
+    const child = await queue.enqueue(
+      {
+        ...input,
+        baseRef: `refs/heads/${branch}`,
+        metadata: legacy ? { rerunOf: work.id } : undefined,
+      },
+      actor
+    );
+    if (legacy) {
+      await t.store.run('UPDATE jobs SET enqueue_default=NULL WHERE id=?', [
+        child.id,
+      ]);
+    }
+    const selected = await jobChecksFor(t.services, project, child);
+    assert.deepEqual(
+      selected,
+      target === 'checkout' ? [['npm', 'run', 'test:changed']] : undefined
+    );
+    const commit = 'c'.repeat(40);
+    const commits = new Map([
+      ['missing tip', undefined],
+      ['different tip', 'd'.repeat(40)],
+    ]);
+    await finish('done', {
+      baseCommit: commits.has(evidence) ? commits.get(evidence) : head,
+      checkedOutBase: branch,
+      commit,
+      pushed: true,
+      mergeBranch: `vespiary/${child.id}`,
+    });
+    await queue.enqueue(
+      { ...input, parentId: child.id, kind: 'review' },
+      actor
+    );
+    await finish('APPROVED', { baseCommit: commit });
+    await discover(ctx);
+    const bases = await jobs.workBases(project, [child.id]);
+    assert.equal(bases.get(child.id), target === 'checkout' ? branch : target);
+    const queues = await lanes(ctx);
+    assert.deepEqual(
+      queues.flatMap(l => l.entries.map(() => l.base)),
+      [target === 'checkout' ? `refs/heads/${branch}` : target].filter(Boolean)
+    );
+  });
 }
