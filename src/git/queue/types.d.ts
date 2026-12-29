@@ -2,7 +2,7 @@ import type { z } from 'zod';
 
 import type { ReplayReport, Hunk } from '#executor/conflict-hunks.mjs';
 import type { Range } from '#executor/shared-version.mjs';
-import type { SettingsService, Job } from '#services/types.d.ts';
+import type { SettingsService, KvService, Job } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { Batch } from './batch.mjs';
@@ -184,7 +184,7 @@ export interface QueuePosition {
   entry: Entry;
 }
 export interface QueueSettingsContext {
-  services: { settings: SettingsService };
+  services: { settings: SettingsService; kv: Pick<KvService, 'get'> };
 }
 export interface QueueControl {
   input: z.infer<typeof controls>;

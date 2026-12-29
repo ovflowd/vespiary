@@ -6,7 +6,9 @@ import { conflict, forbidden } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { publishableBranch } from '#services/job-branch.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
+import { branchWarning } from '#services/work-base.mjs';
 
+import { queueAddress } from '../branches/work-target.mjs';
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
 import { settleBatches } from './batch.mjs';
@@ -21,6 +23,7 @@ import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
+import { policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { grantStanding } from './standing-grant.mjs';
@@ -41,6 +44,7 @@ const projectActions = new Set([
   'retry-failed',
   'remove-failed',
 ]);
+const outcomeActions = new Set(['inspect', 'reconcile']);
 const publicActions = new Set(['add', 'up', 'down', 'priority', 'remove']);
 export const controls = z.strictObject({
   action: z.enum([
@@ -66,6 +70,7 @@ export const controls = z.strictObject({
   outcome: z.enum(['landed', 'landed-descendant', 'not-landed']).optional(),
   id: z.string().min(1).max(100),
   base: baseBranch.optional(),
+  confirmBase: z.boolean().optional(),
   priority: z.number().int().min(-1000).max(1000).optional(),
   depends: z.array(z.string().min(1).max(100)).max(50).optional(),
   scope: z
@@ -169,6 +174,35 @@ async function fix(ctx, lane, job, { actor, project }) {
   );
   e.fix = child.id;
 }
+/** Resolve an add again at pickup, including a retry from an older leader.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Repository
+ * @param {string} id - Latest work
+ * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
+ * @returns {Promise<Lane|undefined>} No lane for unrelated automatic work */
+async function commandLane(ctx, p, id, input) {
+  if (input.action !== 'add') {
+    return readLane(ctx, p, input.base);
+  }
+  const bases = await ctx.services.jobs.workBases(p, [id]);
+  const builtFor = bases.get(id);
+  const policy = await policyFor(ctx, p);
+  const served = builtFor && queueAddress(policy.bases, builtFor);
+  if (input.enrollment) {
+    if (!served) {
+      return;
+    }
+    return readLane(ctx, p, served, input.enrollment);
+  }
+  const lane = await readLane(ctx, p, input.base ?? (served || undefined));
+  const warning = branchWarning(builtFor, lane.base);
+  if (warning && !(input.base && input.confirmBase)) {
+    throw conflict(
+      `${warning} To add it anyway, specify the target branch and set confirmBase to true (--confirm-base).`
+    );
+  }
+  return lane;
+}
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment,batch?:{id:string,requested:number}}} input - Validated command
  * @param {string} actor - Caller
@@ -182,13 +216,16 @@ export async function control(ctx, input, actor, owner) {
   const job = await resolveWork(ctx, input);
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
-  const old = await readLane(ctx, p, input.base, input.enrollment);
+  const old = await commandLane(ctx, p, id, input);
+  if (!old) {
+    return;
+  }
   authorize(old, input, id, owner);
   if (action === 'revoke') {
     return revoke(ctx, p, old, { input, actor });
   }
   assertIdle(old.entries);
-  if (action === 'reconcile' || action === 'inspect') {
+  if (outcomeActions.has(action)) {
     return resolveOutcome(ctx, p, old, { input, actor });
   }
   const lane = structuredClone(old);

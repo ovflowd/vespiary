@@ -128,6 +128,17 @@ export function batchBinding(lane, e) {
 }
 
 /** @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {string} What else the same push would land */
+export const batchNotice = (lane, entry) => {
+  const { batch } = leaderOf(lane, entry);
+
+  return batch && batch.ids.length > 1
+    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')}, and only once each of them is approved. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
+    : '';
+};
+
+/** @param {Lane} lane - Current queue
  * @param {Entry} e - Member
  * @param {Partial<Entry>} [note] - Reason and restrictions for the next attempt */
 const release = (lane, e, note) => {

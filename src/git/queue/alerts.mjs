@@ -108,7 +108,7 @@ async function warn(ctx, lane, e) {
       text: `${lane.name} ${e.id} ${e.state} ${e.reason ?? e.candidate}`,
       alertTitle: `Merge ${e.state}`,
       sha: e.candidate,
-      details: { cause, message: e.reason },
+      details: { cause, base: lane.base, message: e.reason },
     },
   });
 }
@@ -157,7 +157,7 @@ async function stoppage(ctx, old, { project, name, base, pauseReason }) {
         kind: 'merge.paused',
         alertTitle: 'Merge queue paused',
         text: `${name} on ${base} stopped landing work. ${pauseReason}. Fix the branch, then resume the queue`,
-        details: { message: pauseReason },
+        details: { base, message: pauseReason },
       }
     : {
         level: 'info',

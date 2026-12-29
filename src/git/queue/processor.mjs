@@ -17,7 +17,7 @@ import { confirmLanding } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
 import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
-import { readyApprover } from './landing-decision.mjs';
+import { readyApprover } from './landing-readiness.mjs';
 import { leaseKey, leased } from './lease.mjs';
 import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';

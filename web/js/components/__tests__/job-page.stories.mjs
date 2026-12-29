@@ -744,6 +744,87 @@ export const NotQueued = {
   },
 };
 
+/** @param {string} address - Queue address for the branch the job was built for
+ * @returns {StoryObj<typeof JobHeader>} The owner adds reviewed work */
+const addOnBuiltBranch = address => ({
+  render: () =>
+    html`<${MergeContext.Provider}
+      value=${{
+        data: ['main', address].map(base =>
+          lane([], { project: PROJECT.id, base })
+        ),
+        loading: false,
+        error: null,
+        reload: async () => {},
+        replace: () => {},
+      }}
+    >
+      <${JobPage} id=${JOB.id} />
+    <//>`,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      switch (endpoint.split('?')[0]) {
+        case jobPath(JOB.id):
+          return {
+            ...JOB,
+            kind: 'agent',
+            metadata: { ...JOB.metadata, pushed: true },
+            queueTarget: { base: 'next' },
+          };
+        case `${jobPath(JOB.id)}/output`:
+          return { text: 'Finished', next: 8 };
+        case `/projects/${PROJECT.id}`:
+          return PROJECT;
+        case '/approvals':
+          return { approvals: [] };
+        default:
+          return [];
+      }
+    });
+    const post = spyOn(api, 'post').mockResolvedValue({ items: [] });
+    return restoreSpies(get, post);
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const picker = await canvas.findByRole('combobox', {
+      name: 'Base branch',
+    });
+    await expect(picker).toHaveValue(address);
+    const button = canvas.getByRole('button', { name: 'Add to merge queue' });
+    const original = window.location.href;
+    const originalRoute = location.value;
+    try {
+      await userEvent.selectOptions(picker, 'main');
+      await userEvent.click(button);
+      const dialog = await within(canvasElement).findByRole('dialog', {
+        name: 'Add to the queue for main?',
+      });
+      await expect(within(dialog).getByText(/Built for next/)).toBeVisible();
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Cancel' })
+      );
+      await expect(api.post).not.toHaveBeenCalledWith(
+        '/merge-queue',
+        expect.anything()
+      );
+      await userEvent.selectOptions(picker, address);
+      await userEvent.click(button);
+      await waitFor(() => {
+        expect(api.post).toHaveBeenCalledWith('/merge-queue', {
+          action: 'add',
+          id: JOB.id,
+          base: address,
+        });
+      });
+    } finally {
+      window.history.replaceState(null, '', original);
+      location.value = originalRoute;
+    }
+  },
+});
+
+export const AddOnHeadsLane = addOnBuiltBranch('refs/heads/next');
+export const AddOnTrackingLane = addOnBuiltBranch('refs/remotes/origin/next');
+
 /**
  * A finished job whose agent wrote nothing to stderr.
  *

@@ -1,6 +1,7 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { onOneLine } from '#core/text.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { NoRequiredChecks, RequiredCIFailed } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { resetCheckWait } from './edit-entry.mjs';
@@ -151,7 +152,11 @@ export async function warnUnseen(ctx, project, lane, selected = []) {
  * The check reader scoped to the selected project and base.
  */
 export const checkReader = (ctx, project, base) =>
-  (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
+  (ctx.requiredChecks ?? requiredCheckReader)(
+    ctx,
+    project,
+    qualifiedBranchName(base)
+  );
 
 const waits = 'The standing approval waits for the required checks of';
 const selectedWait = 'Waiting for successful GitHub checks';
