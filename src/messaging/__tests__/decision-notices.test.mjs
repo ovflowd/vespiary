@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import {
   digestLine,
   inboxOf,
@@ -19,6 +20,27 @@ const range = `${'c'.repeat(40)}...${'b'.repeat(40)}`;
 const PAGE = `https://github.com/acme/web/compare/${range}`;
 const OPEN = 'Open Approvals to see the change on GitHub.';
 const FAKE = 'See the change on GitHub: https://evil.example/x';
+const DASHBOARD = 'https://hive.example';
+
+/**
+ * Files a decision through the same service as the orchestrator.
+ * @param {Awaited<ReturnType<typeof createHarness>>} h - Messaging harness
+ * @param {string} title - Decision title
+ * @returns {Promise<Approval>} Pending decision
+ */
+const fileDecision = (h, title) =>
+  h.services.approvals.createDecision(
+    {
+      title,
+      context: 'Details from the work item.',
+      options: [
+        { label: 'Release', consequence: 'Proceed.' },
+        { label: 'Defer', consequence: 'Wait.' },
+      ],
+      expires_in: 7200,
+    },
+    { by: 'token:orchestrator' }
+  );
 
 /**
  * Files a landing decision as the merge queue does, with a remark of the
@@ -83,6 +105,128 @@ const announced = (h, ref) =>
         ? [message.text]
         : []
     );
+
+for (const reminder of [false, true]) {
+  const stage = reminder ? 'enabled reminder' : 'first notice';
+  it(`preserves the reference and link after title redaction in the ${stage}`, async t => {
+    const h = await createHarness({
+      messaging: { notifications: { reminderMinutes: 60 } },
+    });
+    t.after(() => h.stop());
+    await h.services.settings.update('instance', { publicUrl: DASHBOARD });
+    const { ref } = await fileDecision(h, 'Switch from Basic plan to Pro?');
+    await h.settle();
+    if (reminder) {
+      h.clock.advance(60 * MINUTE_MS);
+      await h.services.approvals.expireDue();
+      await h.settle();
+    }
+
+    const notices = announced(h, ref);
+    assert.equal(notices.length, reminder ? 2 : 1);
+    const text = notices.at(-1) ?? '';
+    assert.match(text, /Decision (?:requested|overdue): Title withheld/);
+    assert.ok(text.includes(`\`${ref}\``), text);
+    assert.ok(text.includes(`${DASHBOARD}/approvals/${ref}`), text);
+    assert.doesNotMatch(text, /Basic|redacted/);
+  });
+
+  it(`formats the title and action in the ${stage}`, async t => {
+    const h = await createHarness({
+      messaging: { notifications: { reminderMinutes: 60 } },
+    });
+    t.after(() => h.stop());
+    await h.services.settings.update('instance', { publicUrl: DASHBOARD });
+    const { ref } = await fileDecision(h, '🚀 Release the update?');
+    await h.settle();
+    if (reminder) {
+      h.clock.advance(60 * MINUTE_MS);
+      await h.services.approvals.expireDue();
+      await h.settle();
+    }
+
+    const notices = announced(h, ref);
+    assert.equal(notices.length, reminder ? 2 : 1);
+    const text = notices.at(-1) ?? '';
+    assert.match(
+      text,
+      /Decision (?:requested|overdue): `Release the update\?`/
+    );
+    assert.doesNotMatch(text, /🚀/);
+    assert.ok(
+      text.split('\n').some(line => line.startsWith('To do: open Approvals')),
+      text
+    );
+  });
+}
+
+for (const frequency of ['30m', 'immediate']) {
+  const quiet = frequency === 'immediate';
+  const timing = quiet ? 'end of quiet hours' : '30m interval';
+  it(`keeps decision details private in the digest at the ${timing}`, async t => {
+    const h = await createHarness({
+      channels: [
+        { id: 'wa', platform: 'whatsapp', group: GROUP },
+        {
+          id: 'public',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: ['approvals'],
+        },
+      ],
+      messaging: {
+        notifications: {
+          defaults: { approvals: frequency },
+          ...(quiet && { quietStart: '00:00', quietEnd: '00:30' }),
+        },
+      },
+    });
+    t.after(() => h.stop());
+    await h.services.settings.update('instance', { publicUrl: DASHBOARD });
+    const titles = quiet
+      ? ['Release this week?', 'Update the guide?']
+      : ['Release this week?'];
+    const decisions = [];
+    for (const title of titles) {
+      const approval = await fileDecision(h, title);
+      decisions.push(approval);
+    }
+    await h.settle();
+    assert.deepEqual(h.sent('wa'), []);
+    assert.deepEqual(h.sent('public'), []);
+    h.clock.advance(30 * MINUTE_MS);
+    await h.hub.drainOutbox();
+
+    const privateText = h
+      .sent('wa')
+      .flatMap(message =>
+        message.type === 'dm' && message.to === PHONES.alice
+          ? [message.text]
+          : []
+      );
+    const groupText = h
+      .sent('public')
+      .flatMap(message => (message.type === 'group' ? [message.text] : []));
+    assert.equal(privateText.length, 1);
+    assert.equal(groupText.length, 1);
+    assert.match(privateText[0], /Digest/);
+    for (const [index, { ref }] of decisions.entries()) {
+      const title = titles[index];
+      assert.ok(privateText[0].includes(title), privateText[0]);
+      assert.ok(
+        privateText[0].includes(`${DASHBOARD}/approvals/${ref}`),
+        privateText[0]
+      );
+      assert.ok(groupText[0].includes(ref), groupText[0]);
+      assert.ok(!groupText[0].includes(title), groupText[0]);
+    }
+    assert.doesNotMatch(
+      privateText[0],
+      /\b(?:yes|no|dismiss)\b|quote this message|react to/i
+    );
+    assert.doesNotMatch(groupText[0], /hive\.example/);
+  });
+}
 
 it('delivers the first decision privately and in the bell without reminders by default', async () => {
   const h = await createHarness();

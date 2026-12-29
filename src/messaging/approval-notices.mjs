@@ -19,7 +19,7 @@ import {
 import { mayReceiveApproval } from './notification-audience.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
-import { openPage, stamp, todo } from './style.mjs';
+import { openPage, plainText, stamp, todo } from './style.mjs';
 
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -191,6 +191,22 @@ const announcement = (approval, options) => {
   return (approvableInChat(approval) ? parts : parts.toReversed()).join('\n\n');
 };
 
+/** Formats the title separately so masking cannot consume the rest of the notice.
+ * @param {string} summary - The original decision title
+ * @returns {string} A safe title for chat
+ */
+const decisionTitle = summary => {
+  const title = plainText(
+    summary.replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ').replaceAll('`', 'ˋ')
+  ).trim();
+  const shown = detailValue(title);
+  return title &&
+    scrubText(summary, Infinity) === summary &&
+    scrubText(shown, Infinity) === shown
+    ? shown
+    : 'Title withheld';
+};
+
 /** Names the choice and links to the decision. A quoted landing's wording
  * stays on the Approvals page, where it is attributed to the orchestrator.
  * @param {Approval} approval - Decision
@@ -198,18 +214,15 @@ const announcement = (approval, options) => {
  * @param {boolean} overdue - Escalating reminder
  * @returns {string} Private text with a dashboard link when available.
  */
-const decisionNotice = (approval, publicUrl, overdue) => {
+export const decisionNotice = (approval, publicUrl, overdue) => {
   const what = overdue ? 'Decision overdue' : 'Decision requested';
   const path = `/approvals/${encodeURIComponent(approval.ref)}`;
   const title = isQuoted(approval)
     ? 'Whether to land the reviewed changes'
-    : detailValue(
-        scrubText(approval.summary, Infinity)
-          .replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ')
-          .trim()
-      );
+    : decisionTitle(approval.summary);
   return [
-    `${what}: ${title} (\`${approval.ref}\`) — ${openPage(publicUrl, path, 'Approvals')}`,
+    `${what}: ${title} (\`${approval.ref}\`)`,
+    todo(openPage(publicUrl, path, 'Approvals')),
     ...changeNotice(changeOf(approval)),
   ].join('\n');
 };

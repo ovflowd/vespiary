@@ -3,9 +3,9 @@ import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import { localTime } from './brief.mjs';
 
 /** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
-/** @import { Person } from '#services/types.d.ts' */
+/** @import { Approval, Person } from '#services/types.d.ts' */
 
-/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
+/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, decision?:Approval, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
 
 /** @typedef {{items:Pending[],createdAt:number,held?:boolean}} Batch */
 

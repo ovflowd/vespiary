@@ -4,10 +4,19 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Verify the live target before refreshing known conflicts and request a full review of
+  fixes that only received an incremental review. Check repair answers before replay.
+  Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
+  Update the leader first, then workers for target refreshes on rebase queues.
+- Retry branch verification when the merge queue lands work during branch creation.
+  Alerts for other protected ref changes show both IDs. Update the primary first so
+  workers can verify its landings. Inspect earlier alerts before retrying blocked work.
 - Send repeat reminders for pending decisions only when a reminder interval is configured.
-  Private decision notices say what is being decided, and the orchestrator leaves approval
-  reminders out of its updates. Update the primary first. Existing positive intervals still
-  enable reminders. Set the interval to zero after all nodes are updated to turn them off.
+  Private decision notices and digests name the decision and link to it when the dashboard
+  has a public URL. The orchestrator leaves approval reminders out of its updates.
+  Update the primary first. Existing positive intervals still enable reminders.
+  Set the interval to zero after all nodes are updated to turn them off.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below

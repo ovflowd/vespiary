@@ -111,7 +111,7 @@ const accessOf = async (deps, input) => {
  * @param {HubDeps} deps - Messaging
  * @param {OutboundMessage} input - Stored event
  * @param {string} [personId] - Recheck one destination just before sending
- * @returns {Promise<{message:OutboundMessage, people:Person[]}|null>} Current audience, or null for an obsolete delivery
+ * @returns {Promise<{message:OutboundMessage, people:Person[], approval?:Approval}|null>} Current audience and approval, or null for an obsolete delivery
  */
 export const currentAudience = async (deps, input, personId) => {
   if (input.requestId) {
@@ -147,7 +147,7 @@ export const currentAudience = async (deps, input, personId) => {
         )
       );
   if (!message.mentionSenderId) {
-    return { message, people: eligible };
+    return { message, people: eligible, approval };
   }
   const sender = everyone.find(person => person.id === message.mentionSenderId);
   if (!sender) {
