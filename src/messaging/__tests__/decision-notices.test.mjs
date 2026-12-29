@@ -112,8 +112,8 @@ it('delivers decisions through the bell and private messages, with a private rem
         .every(
           message =>
             message.type !== 'group' ||
-            !message.text.includes(approval.ref) ||
-            !message.text.includes('Private release choice')
+            (!message.text.includes(approval.ref) &&
+              !message.text.includes('Private release choice'))
         )
     );
     const first = h
@@ -161,6 +161,68 @@ it('delivers decisions through the bell and private messages, with a private rem
     await h.stop();
   }
 });
+
+for (const queue of ['current outbox', 'legacy outbox']) {
+  it(`keeps decisions private with group approvals enabled (${queue}, reminder at 120 minutes, expiry at 180 minutes)`, async t => {
+    const h = await createHarness({
+      messaging: { notifications: { reminderMinutes: 120 } },
+      channels: [
+        {
+          id: 'wa',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: ['approvals'],
+        },
+      ],
+    });
+    t.after(() => h.stop());
+    const { approvals, kv } = h.services;
+    const approval = await approvals.createDecision(
+      {
+        title: 'Private release choice',
+        context: 'Decide before the release window closes.',
+        options: [
+          { label: 'Release', consequence: 'Proceed.' },
+          { label: 'Defer', consequence: 'Wait.' },
+        ],
+        expires_in: 180 * 60,
+      },
+      { by: 'token:orchestrator' }
+    );
+    await h.settle();
+    assert.match(announced(h, approval.ref)[0], /Decision requested/);
+
+    h.clock.advance(HOUR_MS);
+    await approvals.expireDue();
+    await h.settle();
+    assert.equal(announced(h, approval.ref).length, 1);
+    const keys = await kv.keys(OUTBOX_NAMESPACE);
+    assert.equal(keys.length, 1);
+    const [key] = keys;
+    const entry = await kv.get(OUTBOX_NAMESPACE, key);
+    assert.equal(entry.message.approvalId, approval.id);
+    assert.equal(entry.schedule.reminder, true);
+    if (queue === 'legacy outbox') {
+      await kv.set(
+        OUTBOX_NAMESPACE,
+        key,
+        { ...entry, groupText: `Review approval \`${approval.ref}\`.` },
+        { encrypt: true }
+      );
+    }
+
+    h.clock.advance(HOUR_MS);
+    await approvals.expireDue();
+    await h.settle();
+    const messages = announced(h, approval.ref);
+    assert.equal(messages.length, 2);
+    assert.match(messages[1], /Decision overdue/);
+    assert.deepEqual(
+      h.sent().map(({ type }) => type),
+      ['dm', 'dm']
+    );
+  });
+}
 
 it('sends each approver one message per decision reminder', async () => {
   const h = await createHarness();

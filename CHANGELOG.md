@@ -138,6 +138,8 @@ coverage: run `vespiary messaging progress attention` to get only what needs you
   eligible channel. Daily items stay due across quiet hours.
   Progress digests keep their own hourly limit, including after delivery resumes.
   Held approvals recheck owner and decision permissions before delivery.
+  Human decision notices and reminders stay private even with group approval summaries enabled.
+  Update the messaging leader and any node that can take over to apply this to queued notices.
   Early decision reminders wait for their destination's delivery gap. Persistent store and
   terms notices keep their first-seen time across inbox sweeps. Queued warnings retain the
   previous version's preset behavior after rollback.

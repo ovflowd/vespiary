@@ -236,7 +236,8 @@ channel. Turning off progress also stops group progress and the daily brief. If 
 post, for example because the bot was removed or the group deleted, that notice goes out privately
 instead. Lost connections, timeouts and rate limits are retried in the group.
 
-Groups get approval references, job and system events, alert categories and daily counts.
+Groups get routine approval references, job and system events, alert categories and daily counts.
+Human decisions and their reminders go only to eligible people in private.
 Open Approvals to review the details before answering by reference. Group summaries do not accept
 reactions or quoted answers. The same permissions, project limits and expiry apply to answers.
 Commands awaiting approval, agent text, the board, personal messages, sign-in links, setup codes,
