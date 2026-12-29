@@ -111,6 +111,8 @@ for (const name of ['github.com', 'gitlab.com']) {
     await run('branch', '-f', 'main', base);
     const landed = await swap(options, pair, offline);
     assert.equal(landed.confirmed, true, landed.status);
+    const unchanged = await swap(options, pair, offline);
+    assert.equal(unchanged.confirmed, false);
     const tip = await run('rev-parse', 'main');
     assert.equal(tip, next);
   });

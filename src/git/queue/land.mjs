@@ -19,6 +19,7 @@ import { fastForward } from './fast-forward.mjs';
 import { ApprovalEnded, assertStands, takeBack } from './landing-approval.mjs';
 import { assertLease, leaseKey } from './lease.mjs';
 import { policyFor } from './policy.mjs';
+import { recordPublication } from './publications.mjs';
 import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
@@ -272,6 +273,7 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
   if (tip !== head) {
     return tip;
   }
+  await recordPublication(ctx, project.id, { ...target, ...result }, options);
   for (const item of units) {
     if (!result.confirmed) {
       item.reason = `landed (read-back), ${result.status}`;

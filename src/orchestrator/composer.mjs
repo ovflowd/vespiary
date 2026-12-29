@@ -1,4 +1,7 @@
 import { NO_PANE_HINTS } from './constants.mjs';
+import { withoutCode } from './markdown-fences.mjs';
+
+export { withoutCode } from './markdown-fences.mjs';
 
 /** @import { CursorCapture } from './tmux/types.d.ts' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
@@ -351,37 +354,6 @@ export const queuedPlaceholder = (lines, box, hints) =>
   lines.slice(0, box.start).some(line => matchesAny(hints?.queued ?? [], line));
 
 /**
- * @param {string[]} lines - Transcript rows
- * @param {{open?:boolean, keepOpener?:boolean}} [options] - Which fence rows to mask
- * @returns {string[]} Rows outside Markdown code fences
- */
-export const withoutCode = (
-  lines,
-  { open = false, keepOpener = false } = {}
-) => {
-  const visible = [...lines];
-  let fence = '';
-  let start = 0;
-  for (const [i, line] of lines.entries()) {
-    const marker = /^\s*(?:[⏺●•]\s*)?(`{3,}|~{3,})/u.exec(line)?.[1];
-    if (!marker) {
-      continue;
-    }
-    if (!fence) {
-      fence = marker;
-      start = i;
-    } else if (marker.startsWith(fence) && line.trim() === marker) {
-      visible.fill('', keepOpener ? start + 1 : start, i + 1);
-      fence = '';
-    }
-  }
-  if (fence && open) {
-    visible.fill('', start);
-  }
-  return visible;
-};
-
-/**
  * A spinner marks the end of the user turn but may precede a refusal.
  * @param {PaneHints} hints - Provider markers
  * @param {string[]} response - Provider rows up to the next turn
@@ -423,11 +395,34 @@ export const replyEvidence = (hints, response, hasComposer) => {
 };
 
 /**
+ * A left-margin completion footer followed by a fresh prompt ends the
+ * provider turn even if the reply left a Markdown fence open.
+ * @param {string[]} lines - Transcript rows
+ * @param {PaneHints} hints - Provider markers
+ * @param {boolean} [open] - Whether to mask an unfinished fence
+ * @returns {string[]} Rows eligible to contain prompt markers
+ */
+export const visibleTranscript = (lines, hints, open = false) => {
+  /**
+   * @param {number} i - Candidate footer row
+   * @returns {boolean} Whether a new turn follows the footer
+   */
+  const endTurn = i =>
+    i > 0 &&
+    !lines[i - 1].trim() &&
+    lines[i + 1]?.trim() === '' &&
+    matchesAny(hints.done ?? [], lines[i]) &&
+    PROMPT_PREFIX.test(lines.slice(i + 2).find(row => row.trim()) ?? '');
+  return withoutCode(lines, { open, endTurn });
+};
+
+/**
  * @param {string[]} lines - Rows after a submitted prompt
+ * @param {PaneHints} hints - Provider markers
  * @returns {string[]} Reply through the last row before the next prompt
  */
-export const responseRows = lines => {
-  const next = withoutCode(lines, { open: true }).findIndex(line =>
+export const responseRows = (lines, hints) => {
+  const next = visibleTranscript(lines, hints, true).findIndex(line =>
     PROMPT_PREFIX.test(line)
   );
   return lines.slice(0, next === -1 ? undefined : next);
@@ -483,7 +478,7 @@ export const recordedTurns = (lines, text, hints, hasComposer) => {
       matches &&= matchesAny(INPUT_DECORATIONS, lines[i].trim());
     }
     if (hasComposer || matchesAny(activity, lines[i + 1] ?? '')) {
-      const response = responseRows(lines.slice(i + 1));
+      const response = responseRows(lines.slice(i + 1), hints);
       const atComposer =
         hasComposer && i + 1 + response.length === lines.length;
       const evidence = matches

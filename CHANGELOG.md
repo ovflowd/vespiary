@@ -4,6 +4,14 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Verify the live target before refreshing known conflicts and request a full review of
+  fixes that only received an incremental review. Check repair answers before replay.
+  Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
+  Update the leader first, then workers for target refreshes on rebase queues.
+- Retry branch verification when the merge queue lands work during branch creation.
+  Alerts for other protected ref changes show both IDs. Update the primary first so
+  workers can verify its landings. Inspect earlier alerts before retrying blocked work.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below
@@ -22,9 +30,10 @@ All notable changes to Vespiary are listed here.
   away and the reset time changes on a wrapped row. A usage notice after a fenced reply
   holds the delivery for verification. Claude can also confirm or requeue a long paste
   after its prompt marker scrolls out, and keeps tracking replies that stream a quoted
-  usage notice inside a code fence. The first retained row may start mid-line.
-  Claude's completion footer confirms a reply with an unclosed fence, and receipt
-  tracking continues while a permission prompt waits for a human. OpenCode can confirm a
+  usage notice inside a code fence. The first retained row may start mid-line with a
+  prompt-like marker, including in a long single-line paste.
+  Claude's completion footer bounds replies with an unclosed fence so receipt tracking
+  can continue on the next turn and while a permission prompt waits for a human. OpenCode can confirm a
   delivered nudge from its wrapped ending and reply, even when the reply starts with the
   same line as the last turn.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated

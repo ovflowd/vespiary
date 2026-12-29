@@ -5,7 +5,6 @@ import {
   inputBox,
   matchedRows,
   matchesAny,
-  PROMPT_PREFIX,
   refusalRows,
   responseRows,
   transcriptContains,
@@ -109,7 +108,11 @@ const openCodeFrame = (lines, rows, hints) => {
  */
 const clippedRows = (rows, suffix) => {
   const fragment = rows[0].trim();
-  if (!fragment || suffix.slice(1).filter(row => row.trim()).length < 3) {
+  const singleLine = suffix.length === 1;
+  if (
+    !fragment ||
+    (!singleLine && suffix.slice(1).filter(row => row.trim()).length < 3)
+  ) {
     return 0;
   }
   const visible = [fragment, ...rows.slice(1)];
@@ -117,7 +120,12 @@ const clippedRows = (rows, suffix) => {
   let offset = first.indexOf(fragment, 1);
   while (offset !== -1) {
     const end = matchedRows(visible, [first.slice(offset), ...rest].join('\n'));
-    if (end) {
+    // A single logical line needs corroboration from additional soft wraps.
+    if (
+      end &&
+      (!singleLine ||
+        visible.slice(0, end).filter(row => row.trim()).length >= 3)
+    ) {
       return end;
     }
     offset = first.indexOf(fragment, offset + 1);
@@ -126,7 +134,7 @@ const clippedRows = (rows, suffix) => {
 };
 
 /**
- * A verified multiline Claude paste can occupy more rows than tmux captures.
+ * A verified Claude paste can occupy more rows than tmux captures.
  * Match a proper suffix at the top of the transcript, with enough retained
  * payload to distinguish it from an isolated output row. The provider's
  * response must follow the entire suffix and be new relative to the idle pane.
@@ -141,12 +149,13 @@ export const croppedClaudeReply = (before, text, hints) => {
   const activity = activityHints(hints);
   return snapshot => {
     const { lines, hasComposer } = transcriptOf(snapshot, hints);
-    if (!hasComposer || !lines.length || PROMPT_PREFIX.test(lines[0])) {
+    if (!hasComposer || !lines.length) {
       return null;
     }
     const first = Math.max(0, payload.length - lines.length);
     const rows = [lines[0].replace(/^ {2}/u, ''), ...lines.slice(1)];
-    for (let start = first; start <= payload.length - 3; start++) {
+    const last = payload.length === 1 ? 0 : payload.length - 3;
+    for (let start = first; start <= last; start++) {
       const suffix = payload.slice(start);
       const expected = suffix.join('\n');
       const intact =
@@ -163,7 +172,7 @@ export const croppedClaudeReply = (before, text, hints) => {
         return null;
       }
       const following = rest.slice(boundary);
-      const response = responseRows(following);
+      const response = responseRows(following, hints);
       if (response.length !== following.length) {
         return null;
       }

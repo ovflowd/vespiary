@@ -11,7 +11,7 @@ import {
   replyEvidence,
   transcriptOf,
   turnEvidence,
-  withoutCode,
+  visibleTranscript,
   withoutWhitespace,
 } from './composer.mjs';
 import { openCodeSubmitted } from './provider-frames.mjs';
@@ -124,7 +124,7 @@ export const laterEvidence = (before, after, texts, hints) => {
     const evidence = newest.find(Boolean);
     return evidence === 'refused' ? 'failed' : evidence || 'displaced';
   }
-  const visible = withoutCode(lines, { open: true });
+  const visible = visibleTranscript(lines, hints, true);
   if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
     return 'failed';
   }

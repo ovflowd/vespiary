@@ -436,6 +436,17 @@ export const createRemoteQueueClient = options => {
         leaseBody(id, leaseToken, { purpose })
       ),
 
+    /** Read the primary’s confirmed landings without requesting a credential.
+     * @param {string} id - Writable job
+     * @param {string} leaseToken - Active lease
+     * @returns {Promise<unknown>} Repository evidence for validation */
+    gitPublications: (id, leaseToken) =>
+      primary.request(
+        'POST',
+        '/cluster/git/grant',
+        leaseBody(id, leaseToken, { purpose: 'publications' })
+      ),
+
     /**
      * Asks the primary to revoke the tokens it minted for a job.
      *

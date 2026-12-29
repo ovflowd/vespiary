@@ -226,8 +226,8 @@ const restoresBase = (resolution, { main, incoming }, base) => {
 /** Refuse a proposal that discards either side.
  * @param {string} resolution - Proposed replacement
  * @param {Hunk} h - Two conflicting edits
- * @param {string} base - What both sides changed */
-const checkAnswer = (resolution, h, base) => {
+ * @param {string} [base] - What both sides changed */
+export const checkAnswer = (resolution, h, base = h.base ?? '') => {
   const answer = resolution.trim();
   const reviewed = h.incoming.trim() || base.trim();
   if (

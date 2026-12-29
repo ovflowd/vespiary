@@ -4,7 +4,12 @@ import { collapseWhitespace } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
-import { matchesAny, usageNoticeRows, withoutCode } from './composer.mjs';
+import {
+  matchesAny,
+  usageNoticeRows,
+  visibleTranscript,
+  withoutCode,
+} from './composer.mjs';
 import { NOTICE_LINES } from './constants.mjs';
 
 /** @import { Tmux } from './types.d.ts' */
@@ -37,7 +42,7 @@ export const limitNotice = (lines, hints, now) => {
   }
 
   return replyLimitNotice(
-    newestReply(lines, hints, withoutCode(lines)),
+    newestReply(lines, hints, visibleTranscript(lines, hints)),
     hints,
     now
   );
