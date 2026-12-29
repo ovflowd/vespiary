@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Reflow dashboard pages beside the open chat panel. Keep node charts, meters and running
+  jobs inside their cards, and move settings navigation above the form when space is tight.
+
 - Verify the live target before refreshing known conflicts and request a full review of
   fixes that only received an incremental review. Check repair answers before replay.
   Apply the conflict parking policy to unsupported conflicts and unreviewed parents.

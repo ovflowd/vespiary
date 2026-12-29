@@ -47,7 +47,7 @@
   grid-column: 4;
 }
 .chat-slot[data-open='true'] {
-  width: var(--chat-width, 28rem);
+  width: var(--dock-width, var(--chat-width, 28rem));
 }
 @starting-style {
   .chat-slot[data-open='true'] {
@@ -57,8 +57,20 @@
 .chat-slot:has(.chat-resize:active, .chat-resize:focus-visible) {
   transition: none;
 }
+/* Leave room for the page even when the sidebar and a dock are open. */
+@media (width > 960px) {
+  .shell {
+    --dock-page-min: 400px;
+  }
+  .shell > .chat-slot:not(:has(> .inbox-panel)) {
+    --dock-width: min(
+      var(--chat-width, 28rem),
+      max(320px, calc(100vw - var(--sidebar) - var(--dock-page-min)))
+    );
+  }
+}
 /* Too narrow to share: the panel lies over the page, which keeps its width. */
-@media (max-width: 80rem) {
+@media (width <= 960px) {
   .shell > .chat-slot[data-open='true'] {
     z-index: 25;
     width: 0;
@@ -72,6 +84,20 @@
   }
   .shell > .chat-slot.sheet-right > .chat-dock {
     inset-inline: auto 0;
+  }
+}
+/* Notifications keep room for their inline actions at laptop widths. */
+@media (960px < width <= 80rem) {
+  .shell > .chat-slot[data-open='true']:has(> .inbox-panel) {
+    z-index: 25;
+    width: 0;
+    overflow: visible;
+  }
+  .shell > .chat-slot > .inbox-panel {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    box-shadow: var(--dialog-shadow);
   }
 }
 @media (max-width: 900px) {
@@ -88,7 +114,7 @@
 .chat-dock {
   display: flex;
   flex: none;
-  width: var(--chat-width, min(28rem, 100vw));
+  width: var(--dock-width, var(--chat-width, min(28rem, 100vw)));
   height: 100dvh;
   background: var(--sheet-surface);
   border-inline-end: 1px solid var(--border);

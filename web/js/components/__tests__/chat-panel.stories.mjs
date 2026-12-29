@@ -965,26 +965,30 @@ export const OpeningReducedMotion = {
     if (sheet) {
       await expect(bounds.left).toBe(0);
       await expect(bounds.right).toBe(document.documentElement.clientWidth);
+      await expect(bounds.width).toBe(window.innerWidth);
     } else {
-      const sidebarBounds = sidebar.getBoundingClientRect();
       const pageBounds = page.getBoundingClientRect();
-      // On a small laptop the panel lies over the page, which keeps its width.
-      const over = matchMedia('(max-width: 80rem)').matches;
-      if (rtl) {
-        await expect(bounds.right).toBe(sidebarBounds.left);
-        await expect(pageBounds.right).toBe(
-          over ? sidebarBounds.left : bounds.left
-        );
+      if (matchMedia('(width <= 960px)').matches) {
+        await expect(pageBounds.left).toBe(left);
       } else {
-        await expect(bounds.left).toBe(sidebarBounds.right);
-        await expect(pageBounds.left).toBe(
-          over ? sidebarBounds.right : bounds.right
+        const sidebarBounds = sidebar.getBoundingClientRect();
+        if (rtl) {
+          await expect(bounds.right).toBe(sidebarBounds.left);
+          await expect(pageBounds.right).toBe(bounds.left);
+        } else {
+          await expect(bounds.left).toBe(sidebarBounds.right);
+          await expect(pageBounds.left).toBe(bounds.right);
+        }
+        await expect(pageBounds.width).toBeGreaterThanOrEqual(400);
+        const edge = canvas.getByRole('separator', { name: 'Resize the chat' });
+        await expect(edge).toHaveAttribute(
+          'aria-valuenow',
+          String(bounds.width)
         );
       }
     }
     await expect(bounds.top).toBe(0);
     await expect(bounds.height).toBe(window.innerHeight);
-    await expect(bounds.width).toBe(sheet ? window.innerWidth : 448);
     await expect(getComputedStyle(panel).backgroundColor).not.toBe(
       getComputedStyle(sidebar).backgroundColor
     );

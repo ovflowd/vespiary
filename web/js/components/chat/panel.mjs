@@ -71,14 +71,27 @@ const DOCK_ID = 'chat-dock';
 /** The most unread answers the button counts; more show as 9+. */
 const UNREAD_CAP = 9;
 
-/** @returns {number} Page width excluding the fixed desktop sidebar */
-const usableWidth = () => {
+/**
+ * Keep a dock within the space left by navigation and reserve room for the
+ * page when the dock sits beside it.
+ *
+ * @param {number} width - The preferred dock width
+ * @returns {number} The width the dock can use
+ */
+const clampDockWidth = width => {
   const sidebar = document.querySelector('.shell > .sidebar');
+  const style = sidebar ? getComputedStyle(sidebar) : null;
   const occupied =
-    sidebar && getComputedStyle(sidebar).position !== 'fixed'
+    sidebar && style?.position !== 'fixed'
       ? sidebar.getBoundingClientRect().width
       : 0;
-  return document.documentElement.clientWidth - occupied;
+  const available = document.documentElement.clientWidth - occupied;
+  const reserve =
+    Number.parseFloat(style?.getPropertyValue('--dock-page-min') ?? '') || 0;
+  return Math.min(
+    clampWidth(width, available),
+    Math.max(MIN_WIDTH, Math.floor(available - reserve))
+  );
 };
 
 /**
@@ -90,7 +103,7 @@ const usableWidth = () => {
  * @returns {Markup} The separator
  */
 const ResizeHandle = ({ width, onResize }) => {
-  const max = clampWidth(Number.MAX_SAFE_INTEGER, usableWidth());
+  const max = clampDockWidth(Number.MAX_SAFE_INTEGER);
 
   /** @param {PointerEvent} event - The press on the edge */
   const onPointerDown = event => {
@@ -103,9 +116,7 @@ const ResizeHandle = ({ width, onResize }) => {
      * @returns {void} No return value.
      */
     const onMove = move =>
-      onResize(
-        clampWidth(width + direction * (move.clientX - start), usableWidth())
-      );
+      onResize(clampDockWidth(width + direction * (move.clientX - start)));
     handle.setPointerCapture(event.pointerId);
 
     /** Stops following the pointer. */
@@ -132,7 +143,7 @@ const ResizeHandle = ({ width, onResize }) => {
 
     if (next !== undefined) {
       event.preventDefault();
-      onResize(clampWidth(next, usableWidth()));
+      onResize(clampDockWidth(next));
     }
   };
 
@@ -342,7 +353,7 @@ export const ChatPanel = props => {
 const savedWidth = () => {
   const saved = Number(chatPreference(WIDTH_KEY));
 
-  return clampWidth(saved || DEFAULT_WIDTH, usableWidth());
+  return clampDockWidth(saved || DEFAULT_WIDTH);
 };
 
 /**
@@ -366,8 +377,16 @@ const useDockWidth = () => {
      */
     const updateWidth = () => setWidth(savedWidth());
     updateWidth();
+    const sidebar = document.querySelector('.shell > .sidebar');
+    const observer = new ResizeObserver(updateWidth);
+    if (sidebar) {
+      observer.observe(sidebar);
+    }
     window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateWidth);
+    };
   }, []);
 
   /** @param {number} next - The new width */
