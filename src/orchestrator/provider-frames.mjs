@@ -101,6 +101,31 @@ const openCodeFrame = (lines, rows, hints) => {
 };
 
 /**
+ * tmux can start inside a wrapped row. Match that fragment and then the
+ * complete remaining payload with the same wrap handling as an intact echo.
+ * @param {string[]} rows - Rows at the start of the capture
+ * @param {string[]} suffix - Remaining payload, including the clipped row
+ * @returns {number} Rows consumed, or zero without a match
+ */
+const clippedRows = (rows, suffix) => {
+  const fragment = rows[0].trim();
+  if (!fragment || suffix.slice(1).filter(row => row.trim()).length < 3) {
+    return 0;
+  }
+  const visible = [fragment, ...rows.slice(1)];
+  const [first, ...rest] = suffix;
+  let offset = first.indexOf(fragment, 1);
+  while (offset !== -1) {
+    const end = matchedRows(visible, [first.slice(offset), ...rest].join('\n'));
+    if (end) {
+      return end;
+    }
+    offset = first.indexOf(fragment, offset + 1);
+  }
+  return 0;
+};
+
+/**
  * A verified multiline Claude paste can occupy more rows than tmux captures.
  * Match a proper suffix at the top of the transcript, with enough retained
  * payload to distinguish it from an isolated output row. The provider's
@@ -119,13 +144,17 @@ export const croppedClaudeReply = (before, text, hints) => {
     if (!hasComposer || !lines.length || PROMPT_PREFIX.test(lines[0])) {
       return null;
     }
-    const first = Math.max(1, payload.length - lines.length);
+    const first = Math.max(0, payload.length - lines.length);
     const rows = [lines[0].replace(/^ {2}/u, ''), ...lines.slice(1)];
     for (let start = first; start <= payload.length - 3; start++) {
       const suffix = payload.slice(start);
       const expected = suffix.join('\n');
-      const end = matchedRows(lines, expected) || matchedRows(rows, expected);
-      if (!end || suffix.filter(row => row.trim()).length < 3) {
+      const intact =
+        start > 0 &&
+        suffix.filter(row => row.trim()).length >= 3 &&
+        (matchedRows(lines, expected) || matchedRows(rows, expected));
+      const end = intact || clippedRows(lines, suffix);
+      if (!end) {
         continue;
       }
       const rest = lines.slice(end);

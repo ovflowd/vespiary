@@ -140,7 +140,7 @@ export const laterEvidence = (before, after, texts, hints) => {
  */
 const croppedEvidence = ({ driver, hints }, snapshot) => {
   const response = driver.croppedReply?.(snapshot);
-  return response ? replyEvidence(hints, response) : null;
+  return response ? replyEvidence(hints, response, true) : null;
 };
 
 /**

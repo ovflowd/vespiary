@@ -8,6 +8,8 @@ All notable changes to Vespiary are listed here.
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below
   the notification text when they need more room.
+- Keep **Review terms** beside the notification title in the desktop dock while
+  reserving space for its spinner.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.
@@ -20,8 +22,11 @@ All notable changes to Vespiary are listed here.
   away and the reset time changes on a wrapped row. A usage notice after a fenced reply
   holds the delivery for verification. Claude can also confirm or requeue a long paste
   after its prompt marker scrolls out, and keeps tracking replies that stream a quoted
-  usage notice inside a code fence. OpenCode can confirm a delivered nudge from its
-  wrapped ending and reply, even when the reply starts with the same line as the last turn.
+  usage notice inside a code fence. The first retained row may start mid-line.
+  Claude's completion footer confirms a reply with an unclosed fence, and receipt
+  tracking continues while a permission prompt waits for a human. OpenCode can confirm a
+  delivered nudge from its wrapped ending and reply, even when the reply starts with the
+  same line as the last turn.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group

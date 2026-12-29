@@ -142,7 +142,9 @@ const receiptCheck = (pane, input, wake) => {
     if (wake.messageKey && view.limited && turn.refused(snapshot)) {
       await releaseRefused(pane, wake.messageKey, session);
     }
-    return turn.accepted && asksHuman(view) ? 'pending' : 'stop';
+    // Permission controls can replace the composer before the submitted
+    // echo is readable. Keep observing without treating the dialog as proof.
+    return asksHuman(view) ? 'pending' : 'stop';
   };
   /**
    * @param {string} snapshot - Display after Enter
@@ -179,7 +181,7 @@ const receiptCheck = (pane, input, wake) => {
     const confirmed = await runtime.stillLeader(
       'recording orchestrator delivery'
     );
-    if (!confirmed || !leading()) {
+    if (!confirmed || !leading() || runtime.session !== session) {
       return 'stop';
     }
     runtime.guard = markTyped(runtime.guard, paneSignature(snapshot));

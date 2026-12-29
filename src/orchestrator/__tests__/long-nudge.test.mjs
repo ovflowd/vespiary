@@ -358,15 +358,21 @@ const useClaudePaste = h => {
   };
 };
 
-for (const outcome of [
-  'completed reply',
-  'usage refusal',
-  'reply after a running capture',
-  'old reply only',
-  'newer unrelated prompt',
-  'unrelated tail',
-]) {
-  it(`tracks the final 80 rows of a 160-line Claude paste (${outcome})`, async t => {
+for (const [crop, outcome] of /** @type {const} */ ([
+  ['complete row', 'completed reply'],
+  ['complete row', 'usage refusal'],
+  ['complete row', 'reply after a running capture'],
+  ['complete row', 'old reply only'],
+  ['complete row', 'newer unrelated prompt'],
+  ['complete row', 'unrelated tail'],
+  ['clipped row', 'completed reply'],
+  ['clipped row', 'usage refusal'],
+  ['clipped row', 'old reply only'],
+  ['clipped row', 'newer unrelated prompt'],
+  ['clipped row', 'unrelated tail'],
+  ['clipped row', 'unrelated first fragment'],
+])) {
+  it(`tracks the final 80 rows of a 160-line Claude paste (${crop}, ${outcome})`, async t => {
     const h = await createHarness();
     t.after(() => h.close());
     const { orchestrator, tmux } = h;
@@ -378,23 +384,26 @@ for (const outcome of [
       (_, i) => `Review report row ${i + 1}.`
     );
     const payload = rows.join('\n');
-    const tail = rows
+    const fullTail = rows
       .slice(-80)
       .map(row => `  ${row}`)
       .join('\n');
+    const tail = crop === 'clipped row' ? fullTail.slice(9) : fullTail;
     const refusal = outcome === 'usage refusal';
     const response = refusal
       ? "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)"
       : '⏺ Done with the report.';
     if (outcome === 'old reply only') {
-      tmux.state.pane = `> An earlier report\n${tail}\n\n${response}\n\n${claudeComposer}`;
+      tmux.state.pane = `> An earlier report\n${fullTail}\n\n${response}\n\n${claudeComposer}`;
     }
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
-      const visible =
-        outcome === 'unrelated tail'
-          ? tail.replace('row 160', 'row 999')
-          : tail;
+      let visible = tail;
+      if (outcome === 'unrelated tail') {
+        visible = tail.replace('row 160', 'row 999');
+      } else if (outcome === 'unrelated first fragment') {
+        visible = tail.replace(/^.+/u, 'Unrelated fragment');
+      }
       const first =
         outcome === 'reply after a running capture' ? '✻ Thinking…' : response;
       const newer =
@@ -424,8 +433,21 @@ for (const outcome of [
   });
 }
 
-for (const fence of ['```', '~~~']) {
-  it(`tracks a late manual Claude reply across an open ${fence} fence`, async t => {
+for (const [fence, ending, capture] of /** @type {const} */ ([
+  ['```', 'closing fence', 'full prompt'],
+  ['~~~', 'closing fence', 'full prompt'],
+  ['```', 'completion footer', 'full prompt'],
+  ['~~~', 'completion footer', 'full prompt'],
+  ['```', 'quoted completion', 'full prompt'],
+  ['~~~', 'quoted completion', 'full prompt'],
+  ['```', 'completion footer', 'cropped prompt'],
+  ['~~~', 'completion footer', 'cropped prompt'],
+  ['```', 'quoted completion', 'cropped prompt'],
+  ['~~~', 'quoted completion', 'cropped prompt'],
+  ['```', 'newer prompt completion', 'full prompt'],
+  ['~~~', 'newer prompt completion', 'cropped prompt'],
+])) {
+  it(`tracks a late manual Claude reply (${fence}, ${ending}, ${capture})`, async t => {
     const h = await createHarness();
     t.after(() => h.close());
     const { orchestrator, tmux } = h;
@@ -440,7 +462,11 @@ for (const fence of ['```', '~~~']) {
     assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 1);
     restore();
     const notice = "⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)";
-    const transcript = `❯ ${text}\n\n⏺ ${fence}text\n${notice}`;
+    const prompt =
+      capture === 'full prompt'
+        ? `❯ ${text}`
+        : text.split('\n').slice(-20).join('\n');
+    const transcript = `${prompt}\n\n⏺ ${fence}text\n${notice}`;
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
       tmux.state.pane = `${transcript}\n\n✻ Thinking…\n\n${claudeComposer}`;
@@ -450,15 +476,73 @@ for (const fence of ['```', '~~~']) {
     await advanceThenTick(h, 1, 60_000);
     const streaming = await listMessages(orchestrator.runtime);
     assert.equal(streaming[0]?.state, 'unconfirmed');
-    tmux.state.pane = `${transcript}\n  ${fence}\n\n${claudeComposer}`;
+    const end = {
+      'closing fence': `  ${fence}`,
+      'completion footer': '\n✻ Worked for 1m 5s',
+      'quoted completion': '\n  ✻ Worked for 1m 5s',
+      'newer prompt completion': '\n❯ Another prompt\n\n✻ Worked for 1m 5s',
+    }[ending];
+    tmux.state.pane = `${transcript}\n${end}\n\n${claudeComposer}`;
     await advanceThenTick(h, 3, 60_000);
     const remaining = await listMessages(orchestrator.runtime);
-    assert.deepEqual(remaining, []);
+    assert.deepEqual(
+      remaining.map(message => message.state),
+      ending === 'closing fence' || ending === 'completion footer'
+        ? []
+        : ['unconfirmed']
+    );
     assert.equal(enters(h), presses + 1);
     assert.deepEqual(
       tmux.typed.filter(entry => typeof entry === 'object' && 'paste' in entry),
       [{ paste: text }]
     );
+  });
+}
+
+for (const submission of ['automatic Enter', 'late manual Enter']) {
+  it(`keeps a queued Claude receipt through a permission prompt (${submission})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    useClaudePaste(h);
+    const dialog = `❯ ${text}\n\n Bash(echo hello)\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n enter to confirm · esc to cancel`;
+    const showDialog = async (/** @type {string[]} */ ...keys) => {
+      tmux.typed.push(keys);
+      tmux.state.pane = dialog;
+    };
+    const manual = submission === 'late manual Enter';
+    const restore = manual ? holdEnter(tmux) : null;
+    if (!manual) {
+      tmux.sendKeys = showDialog;
+    }
+    await queueMessage(orchestrator.runtime, { line: text, by: 'admin' });
+    await orchestrator.tick();
+    if (manual) {
+      tmux.state.pane = claude;
+      await advanceThenTick(h, 3, 60_000);
+      assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 1);
+      restore?.();
+      await showDialog('Enter');
+    }
+    const inputs = tmux.typed.slice();
+    await advanceThenTick(h, 4, 60_000);
+    assert.equal(tmux.state.pane, dialog);
+    assert.deepEqual(tmux.typed, inputs);
+    const waiting = await listMessages(orchestrator.runtime);
+    assert.deepEqual(
+      waiting.map(item => item.state),
+      ['unconfirmed']
+    );
+    assert.equal(h.countOf('orchestrator.nudged'), 0);
+
+    tmux.state.pane = `❯ ${text}\n\n⏺ Done.\n\n✻ Worked for 1m 5s\n\n${claudeComposer}`;
+    await advanceThenTick(h, 3, 60_000);
+    const remaining = await listMessages(orchestrator.runtime);
+    assert.deepEqual(remaining, []);
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+    assert.deepEqual(tmux.typed, inputs);
   });
 }
 
@@ -588,6 +672,7 @@ for (const boundary of /** @type {const} */ ([
   'retained scrollback',
   'scrolled past start',
   'wrapped final line after completion',
+  'clipped first gutter row after completion',
   'shared suffix after completion',
   'shared suffix before and after completion',
   'old turn only',
@@ -622,6 +707,7 @@ for (const boundary of /** @type {const} */ ([
       'retained scrollback': `${history}\n\n${latest}\n\n${working}`,
       'scrolled past start': `${latest}\n\n${working}`,
       'wrapped final line after completion': `${wrapped}\n\n${completed}`,
+      'clipped first gutter row after completion': `${block(`section\n${suffix}`)}\n\n${completed}`,
       'shared suffix after completion': `${shared}\n\n${completed}`,
       'shared suffix before and after completion': `${shared}\n\n${working}`,
       'old turn only': `${history}\n\n${working}`,

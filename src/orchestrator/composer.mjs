@@ -385,10 +385,11 @@ export const withoutCode = (
  * A spinner marks the end of the user turn but may precede a refusal.
  * @param {PaneHints} hints - Provider markers
  * @param {string[]} response - Provider rows up to the next turn
+ * @param {boolean} hasComposer - A live composer immediately follows this reply
  * @returns {"answered" | "failed" | "history" | "queued" | "refused"}
  * The strongest evidence in the reply so far.
  */
-export const replyEvidence = (hints, response) => {
+export const replyEvidence = (hints, response, hasComposer) => {
   const first = response.find(line => line.trim()) ?? '';
   if (matchesAny(hints.queued ?? [], first)) {
     return 'queued';
@@ -407,9 +408,16 @@ export const replyEvidence = (hints, response) => {
       matchesAny(hints.reply, line) &&
       !matchesAny([...hints.busy, ...hints.limited], line)
   );
-  // A turn can end without a word: only its done line follows the message.
+  // Claude's footer sits at the left margin below a blank row, even when
+  // a reply leaves a fence open. The fence may also hide a newer prompt.
+  const footer = /\n[ \t]*\n(\S[^\n]*)$/u.exec(response.join('\n').trimEnd());
+  const done = hints.done ?? [];
+  const atComposer =
+    hasComposer &&
+    matchesAny(done, footer?.[1] ?? '') &&
+    !response.some(line => PROMPT_PREFIX.test(line));
   const ended =
-    visible.some(line => matchesAny(hints.done ?? [], line)) &&
+    (atComposer || visible.some(line => matchesAny(done, line))) &&
     !visible.some(line => matchesAny(hints.limited, line));
   return answered || ended ? 'answered' : 'history';
 };
@@ -476,7 +484,11 @@ export const recordedTurns = (lines, text, hints, hasComposer) => {
     }
     if (hasComposer || matchesAny(activity, lines[i + 1] ?? '')) {
       const response = responseRows(lines.slice(i + 1));
-      const evidence = matches ? replyEvidence(hints, response) : false;
+      const atComposer =
+        hasComposer && i + 1 + response.length === lines.length;
+      const evidence = matches
+        ? replyEvidence(hints, response, atComposer)
+        : false;
       const end = evidence === 'refused' ? i + refusalRows(response) : i;
       turns.push({ evidence, end });
       i += response.length;
