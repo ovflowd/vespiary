@@ -271,7 +271,13 @@ export const linkWork = async (
   if (requested) {
     delete data.metadata.fixOf;
   }
-  const work = await resolveWork(deps, projectId, data, integration);
+  const rebuild = await queueRebuild(deps, data, by, managed);
+  const work = await resolveWork(
+    deps,
+    projectId,
+    data,
+    integration || Boolean(rebuild)
+  );
   const kept = await keepLocal(deps, data, work);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);
@@ -396,4 +402,25 @@ async function resumeSeries(deps, root, id) {
       data: series,
     });
   }
+}
+
+/** @param {QueueDeps} deps - Transaction
+ * @param {z.output<typeof enqueueSchema>} data - Job
+ * @param {string|undefined} by - Job creator
+ * @param {boolean} managed - Managed continuation
+ * @returns {Promise<boolean>} Whether this is separate work on the target */
+async function queueRebuild(deps, data, by, managed) {
+  const requested = data.parentId;
+  // The rejected ancestry must never become the starting point of a
+  // rebuild. Keep the parent, series, context and fix-slot checks.
+  const rebuild =
+    by === 'merge-queue' &&
+    data.metadata.rebuild === true &&
+    requested &&
+    data.metadata.mergeFix === requested;
+  if (rebuild && requested) {
+    await assertFixSlot(deps, requested, managed);
+    await assertReviewActive(deps, 'review', requested);
+  }
+  return Boolean(rebuild);
 }

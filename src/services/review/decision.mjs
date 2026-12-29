@@ -276,11 +276,9 @@ export async function refreshReview(ctx, job) {
   data.failures = 0;
   await retireParked(ctx, job);
   if (!ctx.policy.autoFix || data.baseRefreshId === work.id) {
-    return save(
-      ctx,
-      'blocked',
-      'Merge the current target into the work branch, resolve any conflicts and request a review of the new commit.'
-    );
+    data.reason =
+      'This work is stale and no longer merges with the target. Submit a rebased change for review.';
+    return save(ctx, 'blocked', data.reason);
   }
   return queueFix(ctx, true);
 }

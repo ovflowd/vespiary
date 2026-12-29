@@ -146,8 +146,8 @@ const pollLoops = ctx =>
     60000,
     async () => {
       if (ctx.isLeader()) {
-        await ctx.services.reviews.endFinished(sites =>
-          inspectLanded(ctx, sites)
+        await ctx.services.reviews.endFinished((sites, stale) =>
+          inspectLanded(ctx, sites, stale)
         );
       }
     },

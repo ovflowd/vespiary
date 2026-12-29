@@ -22,6 +22,7 @@ import { leaseKey, leased } from './lease.mjs';
 import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
+import { canRebuild, recoverEntries } from './rebuild.mjs';
 import { retryRepair } from './repair-dispatch.mjs';
 import { assertPolicy, verifyRepair } from './repair.mjs';
 import { requeue, retryTransient, settledWith, transient } from './retry.mjs';
@@ -206,6 +207,9 @@ const park = ({ lane, entry }, policy, error) => {
   delete entry.approved;
   entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
+  if (!lane.paused && canRebuild(lane, entry, policy)) {
+    entry.rebuild = 'pending';
+  }
 };
 
 /** One push carries a whole batch, so its outcome is unknown for every member.
@@ -234,6 +238,10 @@ async function processLane(ctx, p, { base, id }) {
   await sweep(ctx, p, lane, policy);
   await withdrawEnded(ctx, lane);
   restack(lane);
+  const recovered = await recoverEntries(ctx, p, { old, lane }, policy);
+  if (recovered) {
+    old = structuredClone(lane);
+  }
   const stopped = await advanceRepairs(ctx, p, lane, policy);
   const { entry, waiting } = await selectWork(ctx, lane, policy);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {

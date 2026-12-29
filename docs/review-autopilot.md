@@ -39,6 +39,19 @@ If a reviewer finishes but its report fails validation, the failed attempt shows
 The loop can retry twice with backoff on the same commit, since the failed attempt did not
 produce a usable verdict. These attempts do not count toward the review round limit.
 
+When the reviewer could not run, the job card shows the failure time and the Vespiary
+version that recorded it. Older cards say when the version was not recorded. Once a minute,
+the leader checks for landed or replaced work first. If the branch conflicts with the last
+fetched target, the loop reports it as stale. Otherwise, a change to the daemon version,
+`setupCommand` or `reviewInstall` allows one more review of the same commit per loop.
+An older failure without a recorded version gets that chance on upgrade. Restarting the
+daemon does not reset this limit. A newer manual review takes precedence.
+
+If setup reports a missing lockfile entry, automatic fixes can send the error to one
+writer instead. A writable repair can run a matching [merge queue regeneration
+rule](merge-queue.md) before the normal setup command. The new commit needs a fresh review.
+A failed recovery leaves an alert with the attempt and the action left to take.
+
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.

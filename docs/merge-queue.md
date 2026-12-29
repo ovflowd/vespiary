@@ -155,6 +155,14 @@ priority, queue a fix or open the review and logs. Drag the handle of a waiting 
 focus the handle and press the up or down arrow key. Hover over or select an underlined status for
 the original message and the tested commits.
 
+If keeping both parents would bring in commits outside the reviewed range, the queue can
+start a fix on the current target. It asks for just the reviewed diff. The same applies
+when setup on the change reports a missing lockfile entry. This includes failed entries
+from before an upgrade. Review autopilot and automatic fixes must be enabled, with
+`conflicts` on and `parkStoppedConflicts` off. These jobs count against the fix limit below.
+The original entry stays until the reviewed replacement joins the queue. Its dependencies
+move to the replacement. Checks and landing approval apply to the new commit as usual.
+
 An entry gets one fix job, and Retry is refused until that job fails or is cancelled. If the fix
 goes on in another round or its review runs, the row links to that job instead. To try the
 fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue starts

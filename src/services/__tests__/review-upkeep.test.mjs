@@ -622,3 +622,117 @@ it('recognizes a retry of an unsuccessful replacement once it takes over', async
     t.eventsOf('alert').some(event => event.data.kind === 'review.findings')
   );
 });
+
+/** @param {TestServices} t - Service fixture
+ * @param {string} [error] - Setup failure
+ * @returns {Promise<Job>} Original work */
+async function exhaustSetup(
+  t,
+  error = 'setup command failed (1): store is read-only'
+) {
+  const root = await setup(t);
+  const { queue, reviews } = t.services;
+  await reviews.tick();
+  for (const delay of [15000, 30000, 0]) {
+    const job = await queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await queue.fail(job.id, job.leaseToken, { retryable: true, error });
+    await reviews.tick();
+    if (delay) {
+      t.clock.advance(delay);
+      await reviews.tick();
+    }
+  }
+  return root;
+}
+
+for (const change of ['setup', 'version', 'legacy', 'manual', 'landed']) {
+  it(`rechecks exhausted review setup once after ${change}`, async () => {
+    await using t = await createTestServices();
+    const root = await exhaustSetup(t);
+    const { queue, reviews, projects } = t.services;
+    const stuck = await loopOf(t, root.id);
+    assert.ok(stuck.failureVersion);
+    assert.equal(stuck.failureAt, t.clock.now());
+    await upkeep(t);
+    const before = await queue.list();
+    assert.equal(before.length, 0);
+    if (change === 'manual') {
+      await reviewAgain(t, root);
+      await finish(t, approved);
+    }
+    if (change === 'legacy' || change === 'version') {
+      const row = await t.store.get('SELECT review_data FROM jobs WHERE id=?', [
+        root.id,
+      ]);
+      const data = fromJson(row?.review_data, {});
+      data.failureVersion = change === 'version' ? '0.0.1' : undefined;
+      await t.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+        JSON.stringify(data),
+        root.id,
+      ]);
+    } else {
+      await projects.update(root.projectId, { setupCommand: 'npm ci' });
+    }
+    await upkeep(t, change === 'landed' ? allLanded : undefined);
+    await upkeep(t);
+    const queued = await queue.list();
+    if (change === 'landed' || change === 'manual') {
+      assert.equal(queued.length, 0);
+      return;
+    }
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].metadata.reviewCommit, head);
+    const job = await queue.lease({ nodeId: 'node' });
+    assert.ok(job);
+    await queue.fail(job.id, job.leaseToken, {
+      retryable: false,
+      error: 'setup command failed (1): still read-only',
+    });
+    await reviews.tick();
+    await projects.update(root.projectId, {
+      setupCommand: 'npm ci --ignore-scripts',
+    });
+    await upkeep(t);
+    const after = await loopOf(t, root.id);
+    assert.equal(after.status, 'stuck');
+    assert.match(after.reason ?? '', /one recovery attempt/);
+    const remaining = await alerts(t);
+    assert.equal(remaining.open.length, 1);
+  });
+}
+
+it('sends a missing lock entry to a writer and reviews the repaired commit', async () => {
+  await using t = await createTestServices();
+  const root = await exhaustSetup(
+    t,
+    'setup command failed (1): No entry for pkg@1 in the lockfile'
+  );
+  const { queue, reviews } = t.services;
+  const [fix] = await queue.list();
+  assert.equal(fix.parentId, root.id);
+  assert.equal(fix.mode, 'rw');
+  assert.match(fix.prompt, /pkg@1/);
+  await finish(t, 'updated lockfile', {
+    commit: 'b'.repeat(40),
+    committed: true,
+  });
+  await reviews.tick();
+  const [review] = await queue.list();
+  assert.equal(review.metadata.reviewCommit, 'b'.repeat(40));
+});
+
+it('reports a confirmed stale branch once without dismissing it', async () => {
+  await using t = await createTestServices();
+  const root = await exhaustSetup(t);
+  await t.services.reviews.endFinished(async (_, stale) => {
+    stale.add(root.id);
+    return new Set();
+  });
+  await upkeep(t);
+  const loop = await loopOf(t, root.id);
+  assert.equal(loop.status, 'blocked');
+  const remaining = await alerts(t);
+  assert.equal(remaining.open.length, 1);
+  assert.match(remaining.open[0], /stale.*Submit a rebased change/);
+});

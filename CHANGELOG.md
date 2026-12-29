@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Retry an infrastructure failure once after a version or project setup change. Show when
+  review failed and on which version. Rebuild changes with unreviewed parents on the target
+  and send missing lockfile entries for repair. Update workers before the primary so writable
+  fixes can regenerate lockfiles before setup.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below

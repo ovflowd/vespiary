@@ -92,6 +92,9 @@ export function ReviewProblem({ job, owner, publish, reload }) {
       ><${Recovery} key=${reason} reason=${reason} job=${job} reload=${reload}
     /><//>`;
   }
+  if (phase === 'stuck' && reason.startsWith('Review infrastructure failed')) {
+    return failedReview(job, owner);
+  }
   const summary = reason.split(/(?<=\.)\s/)[0];
   return html`<${Notice}
     tone=${owner ? 'warn' : 'info'}
@@ -101,6 +104,25 @@ export function ReviewProblem({ job, owner, publish, reload }) {
       ${summary.length > 140 || /[jn]_[a-z0-9]{10,}|[a-f0-9]{40}/i.test(summary) ? 'See details for the full review report.' : summary}
     </p>
     ${owner && html`<p>Check the latest review and resolve outstanding blockers before landing.</p>`}
+    <${Details} reason=${reason} />
+  <//>`;
+}
+
+/** @param {any} job - Loop with an exhausted reviewer
+ * @param {boolean} owner - May request a review
+ * @returns {Markup} Last failure, including older undated reports */
+function failedReview(job, owner) {
+  const { failureAt, failureVersion, history, reviewCutoffAt, reason } =
+    job.autopilot;
+  const at =
+    failureAt ?? history?.at(-1)?.finishedAt ?? reviewCutoffAt ?? job.updatedAt;
+  return html`<${Notice} tone=${owner ? 'warn' : 'info'} title="Review failed">
+    <p>
+      ${at ? new Date(at).toLocaleString() : 'Time unknown'} ·
+      ${failureVersion ? `Vespiary ${failureVersion}` : 'Version not recorded'}
+    </p>
+    <p>${reason.split(/(?<=\.)\s/)[0]}</p>
+    ${owner && html`<p>Request a new review once the problem is fixed.</p>`}
     <${Details} reason=${reason} />
   <//>`;
 }

@@ -24,6 +24,7 @@ import {
   recoverPushes,
   waitForPublication,
 } from './publication.mjs';
+import { lockRepairFailed, recoverReview } from './retry.mjs';
 import {
   activeSeries,
   endedByOwner,
@@ -43,7 +44,7 @@ import { sha } from './verdict.mjs';
 /** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean,lockfileFix?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
@@ -159,11 +160,17 @@ const lockWork = (deps, row, data) =>
 /** Re-read under lock so two leaders cannot advance the same series.
  * @param {Deps} deps - Services
  * @param {string} id - Root work id
+ * @param {{row:Row,stale:boolean}} [stuck] - Snapshot already checked for landing and replacement
  * @returns {Promise<void>} Settles when the series has been advanced.
  */
-async function step(deps, id) {
+async function step(deps, id, stuck) {
   const row = await lockJob(deps, id);
-  if (!polled.includes(row.review_status)) {
+  if (
+    stuck
+      ? row.review_status !== 'stuck' ||
+        row.review_data !== stuck.row.review_data
+      : !polled.includes(row.review_status)
+  ) {
     return;
   }
   const root = toJob(row);
@@ -194,6 +201,9 @@ async function step(deps, id) {
     root.metadata.mergeSource !== digest(project.source)
   ) {
     return save(ctx, 'stopped', 'The project source changed during review.');
+  }
+  if (stuck) {
+    return recoverReview(ctx, stuck.stale);
   }
   const attached = await reattach(deps, row, work, data);
   if (attached) {
@@ -384,7 +394,10 @@ export const createReviewService = deps => ({
    * @returns {ReturnType<typeof endFinishedLoops>} Settles once landed or
    * superseded loops are closed.
    */
-  endFinished: inspect => endFinishedLoops(deps, inspect),
+  endFinished: inspect =>
+    endFinishedLoops(deps, inspect, (row, stale) =>
+      step(deps, row.id, { row, stale })
+    ),
   /**
    * @param {string} id - Series root
    * @returns {ReturnType<typeof manualCutoff>} Since when manual reviews count,
@@ -462,6 +475,9 @@ function failedFix({ work, root }) {
 function recoverFix(ctx) {
   if (ctx.work.state === 'cancelled') {
     return save(ctx, 'review cancelled');
+  }
+  if (ctx.work.metadata.repairLockfile && ctx.data.lockfileFix) {
+    return lockRepairFailed(ctx);
   }
   if (ctx.work.error?.startsWith('blocked: gate failing')) {
     return save(ctx, 'blocked', ctx.work.error);

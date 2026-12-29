@@ -1,6 +1,7 @@
 import { isVespiaryError } from '#core/errors.mjs';
 
 import { stamp } from './digest.mjs';
+import { rebuildFailure } from './failure-cause.mjs';
 import { saveFinished } from './finished-work.mjs';
 import { live, retire } from './hygiene.mjs';
 import { replacementHistory } from './range-approval.mjs';
@@ -36,6 +37,9 @@ async function existing(read) {
  */
 async function held(ctx, e) {
   const { approvals, jobs } = ctx.services;
+  if (awaitingRebuild(e)) {
+    return true;
+  }
   if (e.approved) {
     return true;
   }
@@ -109,4 +113,16 @@ export async function tidy(ctx, p, lane, { historyDays, staleDays }) {
     await saveFinished(ctx.services, p, lane, e);
   }
   lane.entries = lane.entries.filter(e => kept.has(e.id));
+}
+
+/** Give failures from before the upgrade a pass through recovery. While
+ * a replacement awaits its review, the original still owns dependencies.
+ * @param {Entry} e - Failed work
+ * @returns {boolean} Whether a rebuild can still replace this entry */
+function awaitingRebuild(e) {
+  return (
+    e.rebuild === 'started' ||
+    e.rebuild === 'pending' ||
+    (!e.rebuild && !e.fix && rebuildFailure(e))
+  );
 }

@@ -610,6 +610,19 @@ export const Converging = {
 };
 
 /** @type {StoryObj} */
+export const FailedSetup = {
+  render: () =>
+    html`<${ReviewProblem}
+      owner
+      job=${{ autopilot: { status: 'stuck', failureAt: Date.UTC(2026, 11, 15, 12), failureVersion: '0.1.2', reason: 'Review infrastructure failed after two retries. Setup could not write to the package store.' } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/2026.*Vespiary 0.1.2/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj} */
 export const StuckPublish = {
   beforeEach: () => {
     const mock = spyOn(api, 'get').mockResolvedValue({

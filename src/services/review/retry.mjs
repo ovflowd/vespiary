@@ -1,6 +1,12 @@
+import { missingLockEntry } from '#core/lockfile.mjs';
+import { VERSION } from '#core/version.mjs';
+import { digest } from '#git/queue/policy.mjs';
+
+import { endAlerts } from '../alert-lifecycle.mjs';
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
+import { latestRound } from '../merge-policy.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
-import { reviewStage } from './dispatch.mjs';
+import { latestPinnedReview, queueFix, reviewStage } from './dispatch.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
 import { retireParked, save } from './state.mjs';
 
@@ -51,12 +57,7 @@ export async function failedReview(ctx, job, round) {
         return;
       }
     }
-    const stage = round ? 'Review infrastructure' : 'Independent triage';
-    return save(
-      ctx,
-      'stuck',
-      `${stage} failed after ${spent}. ${failureReason(job, round)}`
-    );
+    return exhausted(ctx, job, spent, round);
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
   return save(ctx, round ? reviewStage(data) : 'triage');
@@ -109,4 +110,138 @@ function failureReason(job, round) {
   return round?.reviewFailure
     ? `Invalid review output. ${round.reviewFailure}`
     : (job.error ?? 'Invalid review output.');
+}
+
+/** @param {Context} ctx - Current project
+ * @returns {string} Setup identity without publishing the setup command */
+const setupOf = ({ project }) =>
+  digest(JSON.stringify([project.setupCommand, project.reviewInstall]));
+
+/** @param {Context} ctx - Locked series
+ * @returns {Promise<boolean>} Whether a fix took over */
+async function repairLock(ctx) {
+  const { data, policy } = ctx;
+  if (
+    !policy.autoFix ||
+    data.lockfileFix ||
+    data.history.length >= (data.standingLimit ?? Infinity)
+  ) {
+    return false;
+  }
+  data.lockfileFix = ctx.work.id;
+  delete data.reason;
+  await queueFix(ctx);
+  return true;
+}
+
+/** Reopen only the exhausted attempt. A later manual review or new work
+ * owns the decision, even if it has no verdict yet.
+ * @param {Context} ctx - Locked series after landing and replacement checks
+ * @param {boolean} stale - Git confirmed a conflict with the target */
+export async function recoverReview(ctx, stale) {
+  const { data, work, deps } = ctx;
+  const last = data.history.at(-1);
+  if (!last || !eligible(ctx, last)) {
+    return;
+  }
+  const lock = missingLockEntry(last.reviewFailure);
+  if (
+    !stale &&
+    !lock &&
+    data.failureVersion === VERSION &&
+    data.failureSetup === setupOf(ctx)
+  ) {
+    return;
+  }
+  const latest = await latestPinnedReview(deps, work);
+  const current = await latestRound(deps, work);
+  if (
+    current.id !== work.id ||
+    latest?.id !== last.reviewId ||
+    !['failed', 'cancelled'].includes(latest.state)
+  ) {
+    return;
+  }
+  if (stale) {
+    await endAlerts(
+      deps,
+      { kind: 'review.autopilot', jobId: ctx.root.id, status: 'stuck' },
+      'Work conflicts with the target'
+    );
+    data.reason =
+      'This work is stale. After two failed review retries, Git found a conflict with the target. Submit a rebased change for review.';
+    await save(ctx, 'blocked', data.reason);
+    return;
+  }
+  if (lock) {
+    await repairLock(ctx);
+    return;
+  }
+  await endAlerts(
+    deps,
+    { kind: 'review.autopilot', jobId: ctx.root.id, status: 'stuck' },
+    'Retrying after a setup or version change'
+  );
+  data.recoveryTried = true;
+  data.failures = Math.max(3, data.failures ?? 0);
+  delete data.reason;
+  await requestReview(ctx, true);
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Round} last - Last failed attempt
+ * @returns {boolean} Whether the same work still needs a review */
+function eligible({ work, data }, last) {
+  return !(
+    last.verdict !== 'review failed' ||
+    last.head !== work.metadata.commit ||
+    last.workId !== work.id ||
+    data.reviewId !== last.reviewId ||
+    data.approvalId ||
+    data.triageId ||
+    work.state !== 'succeeded' ||
+    data.contractFailures ||
+    data.dismissed
+  );
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Job} job - Last attempt
+ * @param {string} spent - Exhausted budget
+ * @param {Round} [round] - Absent for triage
+ * @returns {Promise<void>} Terminal outcome or repair */
+async function exhausted(ctx, job, spent, round) {
+  const { data, deps } = ctx;
+  if (round) {
+    data.failureAt = job.finishedAt ?? deps.clock.now();
+    data.failureVersion = VERSION;
+    data.failureSetup = setupOf(ctx);
+    if (missingLockEntry(job.error)) {
+      const repairing = await repairLock(ctx);
+      if (repairing) {
+        return;
+      }
+    }
+  }
+  const stage = round ? 'Review infrastructure' : 'Independent triage';
+  const tried = round && data.recoveryTried ? ' and one recovery attempt' : '';
+  const action = round
+    ? ' Request a new review once the problem is fixed.'
+    : '';
+  return save(
+    ctx,
+    'stuck',
+    `${stage} failed after ${spent}${tried}. ${failureReason(job, round)}${action}`
+  );
+}
+
+/** @param {Context} ctx - Failed lockfile repair
+ * @returns {Promise<void>} A single alert after the writer failed */
+export async function lockRepairFailed(ctx) {
+  await retireParked(ctx, ctx.work);
+  return save(
+    ctx,
+    'stuck',
+    `Review setup failed after two retries. The lockfile fix also failed. ${ctx.work.error ?? ''} Repair the branch lockfile before requesting a review.`
+  );
 }

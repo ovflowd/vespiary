@@ -2,12 +2,12 @@ import { conflict } from '#core/errors.mjs';
 import { git, gitTry, runGit } from '#executor/git.mjs';
 import { assertReviewed, unlikeCommit } from '#executor/landing-rule.mjs';
 
+import { unreviewedParents } from './failure-cause.mjs';
+
 /** @import { Run } from '#executor/conflict-hunks.mjs' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[]}} Candidate */
 
-const unreviewedParents =
-  'Keeping both parents would add commits outside the reviewed range to the target';
 const unknownRange =
   'Cannot establish the reviewed range. Queue a fix or submit the complete change for a new review';
 

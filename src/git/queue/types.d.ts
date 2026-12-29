@@ -59,6 +59,7 @@ export type Entry = {
   decisionRef?: string;
   retries?: number;
   fix?: string;
+  rebuild?: 'pending' | 'started' | 'stopped';
   sourceBranch?: string;
   /** Starting revision of the change inspected by review. */
   reviewedBase?: string;

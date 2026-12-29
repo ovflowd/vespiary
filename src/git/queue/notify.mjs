@@ -34,6 +34,7 @@ const wantsFix = (entry, policy) => {
   if (
     entry.state !== 'failed' ||
     entry.fix ||
+    entry.rebuild ||
     entry.gate ||
     entry.needsPerson ||
     // No fix helps work that only waits for a node to take jobs again.

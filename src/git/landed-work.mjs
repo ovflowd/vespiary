@@ -2,6 +2,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { hasErrorCode } from '#core/errors.mjs';
+import { openConflicts } from '#executor/conflict-hunks.mjs';
 import { git, gitEnvironmentFrom, gitTry } from '#executor/git.mjs';
 import { hostBranches } from '#executor/host-branches.mjs';
 
@@ -26,13 +27,13 @@ const RETRIES = 5;
 
 /** Results by clone and target. They hold until the target moves.
  * Null means that the comparison failed.
- * @type {Map<string,{tip:string,heads:Map<string,boolean|null>}>} */
+ * @type {Map<string,{tip:string,heads:Map<string,boolean|'stale'|null>}>} */
 const compared = new Map();
 
 /** @param {string} repo - Clone
  * @param {string} base - Target branch
  * @param {string} tip - Its commit
- * @returns {Map<string,boolean|null>} What is known about that commit */
+ * @returns {Map<string,boolean|'stale'|null>} What is known about that commit */
 const resultsOf = (repo, base, tip) => {
   const key = JSON.stringify([repo, base]);
   const known = compared.get(key);
@@ -74,13 +75,13 @@ const borrow = async (ctx, repo, work) => {
 /** @param {ModuleContext} ctx - Daemon
  * @param {string} repo - Clone of one project
  * @param {(Site & {base:string})[]} sites - Commits
- * @param {{left:number,retries:number}} budget - Comparisons left in this pass
+ * @param {{left:number,retries:number,stale:Set<string>}} budget - Comparisons left in this pass
  * @returns {Promise<string[]>} Loops whose change is on the target */
 const inspectClone = async (ctx, repo, sites, budget) => {
   const host = await hostBranches(repo);
   /** @type {string[]} */
   const landed = [];
-  /** @type {{id:string,head:string,tip:string,heads:Map<string,boolean|null>}[]} */
+  /** @type {{id:string,head:string,tip:string,heads:Map<string,boolean|'stale'|null>}[]} */
   const open = [];
   for (const { id, base, head } of sites) {
     const tip = host?.branches.get(base);
@@ -89,6 +90,10 @@ const inspectClone = async (ctx, repo, sites, budget) => {
     }
     const heads = resultsOf(repo, base, tip);
     const known = heads.get(head);
+    if (known === 'stale') {
+      budget.stale.add(id);
+      continue;
+    }
     if (known) {
       landed.push(id);
       continue;
@@ -102,18 +107,11 @@ const inspectClone = async (ctx, repo, sites, budget) => {
   if (open.length) {
     await borrow(ctx, repo, async options => {
       for (const { id, head, tip, heads } of open) {
-        // Another node may hold the commit.
-        const known = await gitTry(['cat-file', '-t', head], options);
-        let reason;
-        if (known?.trim() === 'commit') {
-          try {
-            reason = await onTarget(options, tip, head);
-          } catch {
-            reason = null;
-          }
-        }
-        heads.set(head, reason === null ? null : Boolean(reason));
-        if (reason) {
+        const result = await comparison(options, tip, head);
+        heads.set(head, result);
+        if (result === 'stale') {
+          budget.stale.add(id);
+        } else if (result) {
           landed.push(id);
         }
       }
@@ -177,11 +175,12 @@ const seenAfterReview = async (ctx, site, base, seen) => {
  * fetched. Somebody can land work without the merge queue.
  * @param {ModuleContext} ctx - Daemon
  * @param {Site[]} sites - Commits of review loops
+ * @param {Set<string>} [stale] - Receives confirmed merge conflicts
  * @returns {Promise<Set<string>>} Loops whose change is on the target */
-export async function inspectLanded(ctx, sites) {
+export async function inspectLanded(ctx, sites, stale = new Set()) {
   /** @type {Set<string>} */
   const landed = new Set();
-  const budget = { left: BATCH, retries: RETRIES };
+  const budget = { left: BATCH, retries: RETRIES, stale };
   /** Record verified sightings before spending the comparison budget.
    * @param {Site[]} group - Sites for one project
    * @param {Project['defaultBranch']} defaultBranch - Fallback target
@@ -222,4 +221,31 @@ export async function inspectLanded(ctx, sites) {
     }
   }
   return landed;
+}
+
+/** Only a conflict against the actual target says the work is stale.
+ * The synthetic starts used for equivalence cannot establish that.
+ * @param {GitOptions} options - Isolated comparison
+ * @param {string} tip - Last observed target
+ * @param {string} head - Work under review
+ * @returns {Promise<boolean|'stale'|null>} Landed, open, conflicting or unknown */
+async function comparison(options, tip, head) {
+  const known = await gitTry(['cat-file', '-t', head], options);
+  if (known?.trim() !== 'commit') {
+    return false;
+  }
+  try {
+    const reason = await onTarget(options, tip, head);
+    if (reason !== undefined) {
+      return reason === null ? null : true;
+    }
+    const conflicts = await openConflicts(
+      (args, input) => git(args, { ...options, input }),
+      tip,
+      head
+    );
+    return conflicts.length ? 'stale' : false;
+  } catch {
+    return null;
+  }
 }

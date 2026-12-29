@@ -5,9 +5,11 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { readTextFile } from '#core/fs.mjs';
+import { missingLockEntry } from '#core/lockfile.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
+import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import {
@@ -113,6 +115,7 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
     return null;
   }
   command = lockfileFirst(command, job.metadata);
+  command = await prepareLock(runtime, { job, project, workspace }, command);
 
   const marker = await readTextFile(
     join(runtime.paths.job(jobId).dir, SETUP_MARKER)
@@ -362,3 +365,38 @@ const configureHooks = async (runtime, item, input, spec) => {
     }
   }
 };
+
+/** A frozen install would fail before the writer could repair the lock.
+ * Run only a current project rule and still require normal setup.
+ * @param {ExecutorRuntime} runtime - Worker
+ * @param {{job:Job,project:Project,workspace:Workspace}} input - Writable fix
+ * @param {string} command - Normal setup
+ * @returns {Promise<string>} Setup with any lockfile regeneration first */
+async function prepareLock(runtime, { job, project, workspace }, command) {
+  const repair =
+    job.createdBy === 'review-autopilot' && job.metadata?.repairLockfile;
+  if (
+    job.mode !== 'rw' ||
+    job.kind !== 'agent' ||
+    job.createdBy === 'merge-queue' ||
+    !(repair || missingLockEntry(job.error))
+  ) {
+    return command;
+  }
+  const policy = await queuePolicy(runtime.ctx, project);
+  for (const rule of policy.enabled ? policy.regenerate : []) {
+    for (const path of rule.paths) {
+      if (
+        /^(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/.test(
+          path
+        )
+      ) {
+        const exists = await pathExists(join(workspace.cwd, path));
+        if (exists) {
+          return `${shellJoin(rule.command)} || exit; ${command}`;
+        }
+      }
+    }
+  }
+  return command;
+}

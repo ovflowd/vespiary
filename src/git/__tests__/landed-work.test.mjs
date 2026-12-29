@@ -365,3 +365,25 @@ it('uses an exact host sighting on a primary with no clone, only after the revie
     );
   }
 });
+
+it('distinguishes a stale review from landed work and forgets the conflict when the target moves', async () => {
+  await using t = await createTestServices();
+  const { commit, fetched, waiting } = await clone(t);
+  const base = await commit('', { file: 'before\n' });
+  const head = await commit(base, { file: 'ours\n' });
+  const tip = await commit(base, { file: 'theirs\n' });
+  const id = await waiting(
+    { baseRef: 'main', branch: 'topic' },
+    { commit: head, baseCommit: base }
+  );
+  const { projectId } = await t.services.jobs.get(id);
+  const site = { id, projectId, branches: ['topic'], head };
+  const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
+  for (const target of [tip, tip, head]) {
+    await fetched(target);
+    const stale = new Set();
+    const landed = await inspectLanded(ctx, [site], stale);
+    assert.equal(stale.has(id), target === tip);
+    assert.equal(landed.has(id), target === head);
+  }
+});

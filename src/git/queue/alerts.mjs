@@ -1,3 +1,4 @@
+import { rebuildFailure } from './failure-cause.mjs';
 import { group } from './summary.mjs';
 /** @import {LaneContext} from './types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
@@ -94,6 +95,10 @@ async function warn(ctx, lane, e) {
       return;
     }
   }
+  const next =
+    rebuildFailure(e) && !e.rebuild
+      ? '. Automatic rebuild unavailable or out of attempts. Submit a corrected change for review.'
+      : '';
   e.alerted = cause;
   await eventsLog.append('alert', {
     subject: { kind: 'job', id: e.id },
@@ -102,7 +107,7 @@ async function warn(ctx, lane, e) {
       kind: 'merge.failure',
       jobId: e.id,
       cta: 'Open job',
-      text: `${lane.name} ${e.id} ${e.state} ${e.reason ?? e.candidate}`,
+      text: `${lane.name} ${e.id} ${e.state} ${e.reason ?? e.candidate}${next}`,
       alertTitle: `Merge ${e.state}`,
       sha: e.candidate,
       details: { cause, message: e.reason },
@@ -137,6 +142,7 @@ export async function recordRetirement(ctx, lane, e) {
  * False for superseded work or uncertain entries covered by a leader.
  */
 const needsAlert = e =>
+  !['pending', 'started'].includes(e.rebuild ?? '') &&
   e.cause !== 'superseded' &&
   (e.state === 'failed' || (e.state === 'unknown: verify' && !e.leader));
 
@@ -179,6 +185,7 @@ const integrated = new Set(['needs decision', 'approved', 'landing']);
  */
 function settled(before, e) {
   return (
+    e.rebuild === 'started' ||
     e.cause === 'superseded' ||
     before.review !== e.review ||
     group(e) === 'Retired' ||
@@ -195,8 +202,19 @@ export async function incidents(ctx, old, lane) {
   const current = new Map(lane.entries.map(item => [item.id, item]));
   for (const before of old.entries) {
     const e = current.get(before.id);
-    if (!e || (before.state === e.state && before.review === e.review)) {
+    if (
+      !e ||
+      (before.state === e.state &&
+        before.review === e.review &&
+        before.rebuild === e.rebuild)
+    ) {
       continue;
+    }
+    if (e.rebuild === 'started' && before.rebuild !== 'started') {
+      await ctx.services.eventsLog.endAlerts(
+        { kind: 'merge.failure', jobId: e.id },
+        'Rebuilding on the target'
+      );
     }
     if (needsAlert(e)) {
       await warn(ctx, lane, e);

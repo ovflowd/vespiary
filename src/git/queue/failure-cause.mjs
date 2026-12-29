@@ -1,6 +1,8 @@
 import { conflict, VespiaryError, isVespiaryError } from '#core/errors.mjs';
+import { missingLockEntry } from '#core/lockfile.mjs';
 import { sortingText } from '#executor/git-said.mjs';
 
+/** @import {Entry} from './types.d.ts' */
 /** @import { Lost } from './unjudged.mjs' */
 
 /** What Git and the signers print when a key is missing or another one. */
@@ -74,3 +76,13 @@ export const lostWork = ({ what, next }) =>
  * @returns {string|undefined} What happened to the job, if it was lost */
 export const lostText = error =>
   isVespiaryError(error) ? /** @type {any} */ (error.details)?.lost : undefined;
+
+export const unreviewedParents =
+  'Keeping both parents would add commits outside the reviewed range to the target';
+
+/** @param {Entry} e - Stored entry
+ * @returns {boolean} Whether a rebuild can address the recorded failure */
+export function rebuildFailure(e) {
+  const reason = (e.reason ?? '').replace(/^(?:\w*Error:\s*)+/, '');
+  return reason === unreviewedParents || missingLockEntry(reason);
+}

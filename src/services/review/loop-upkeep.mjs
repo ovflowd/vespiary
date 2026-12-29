@@ -12,7 +12,7 @@ import { transition, withdrawOwnerRequest } from './state.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Deps,Series} from './autopilot.mjs' */
 /** @typedef {{id:string,projectId:string,branches:string[],head:string}} Site Commit of a loop, by its first job, and the branches the loop itself writes to */
-/** @typedef {(sites:Site[])=>Promise<Set<string>>} Inspect Finds the loops whose change is on their target */
+/** @typedef {(sites:Site[],stale:Set<string>)=>Promise<Set<string>>} Inspect Finds the loops whose change is on their target */
 /** @typedef {{root:Row,data:Series,rounds:Row[],since:number,again:boolean}} Loop A loop with its jobs, when the last of them was queued, and whether somebody asked for another review of approved work */
 /** @typedef {'landed'|'superseded'|'review cancelled'|'cancelled'|'unchanged'} Outcome */
 
@@ -296,8 +296,9 @@ async function preserveFindings(deps, row, data, outcome) {
 /** End the loops whose work is done, so neither they nor their alerts wait for
  * anybody.
  * @param {Deps} deps - Services
- * @param {Inspect} inspect - Reads the target branches */
-export async function endFinishedLoops(deps, inspect) {
+ * @param {Inspect} inspect - Reads the target branches
+ * @param {(row:Row,stale:boolean)=>Promise<void>} recover - Recheck a failed review under lock */
+export async function endFinishedLoops(deps, inspect, recover) {
   const roots = await waitingLoops(deps);
   if (!roots.length) {
     return;
@@ -326,13 +327,31 @@ export async function endFinishedLoops(deps, inspect) {
       await deps.tx.run(() => end(deps, loop, outcome));
     }
   }
-  const found = await inspect([...open].flatMap(loop => siteOf(loop) ?? []));
+  const stale = new Set();
+  const found = await inspect(
+    [...open].flatMap(loop => siteOf(loop) ?? []),
+    stale
+  );
   for (const loop of open) {
     const outcome = found.has(String(loop.root.id))
       ? 'landed'
       : outcomes.get(loop);
     if (outcome) {
       await deps.tx.run(() => end(deps, loop, outcome));
+    }
+  }
+
+  for (const { root, data } of loops) {
+    if (
+      root.review_status === 'stuck' &&
+      !data.recoveryTried &&
+      data.reason?.startsWith('Review infrastructure failed after two retries')
+    ) {
+      try {
+        await deps.tx.run(() => recover(root, stale.has(root.id)));
+      } catch (err) {
+        deps.log.warn({ err, jobId: root.id }, 'Could not recover a review');
+      }
     }
   }
 }

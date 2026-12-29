@@ -7,6 +7,7 @@ import { backfill } from '#store/migrations/063_merge_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
+import { discover } from '../enrollment.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
@@ -608,3 +609,84 @@ for (const mergeMethod of /** @type {const} */ (['squash', 'rebase', 'keep'])) {
     });
   }
 }
+
+it('rebuilds only the reviewed range on the current target once', async () => {
+  await using t = await createTestServices();
+  const repo = await setup(t, { mergeMethod: 'keep' });
+  const { p, add, step, run, base } = repo;
+  const b = await addFile(repo, base, 'b');
+  const c = await addFile(repo, b, 'c');
+  await run('branch', '-f', 'main', base);
+  const id = await add(c, 'c', b);
+  const { projects, queue } = t.services;
+  const updated = await projects.update(p.id, {
+    providerOverrides: {
+      ...p.providerOverrides,
+      review: { enabled: true, convergence: 'strict' },
+    },
+  });
+  Object.assign(p, updated);
+  const failed = await step(id);
+  assert.equal(failed.state, 'failed');
+  const repairing = await step(id);
+  await step(id);
+  const jobs = await queue.list();
+  assert.equal(jobs.length, 1, repairing.reason);
+  const [fix] = jobs;
+  assert.equal(fix.id, repairing.fix);
+  assert.equal(fix.baseRef, 'main');
+  assert.equal(fix.metadata.fixCommit, undefined);
+  assert.equal(fix.metadata.fixBranch, undefined);
+  assert.equal(fix.metadata.mergeFix, id);
+  assert.ok(fix.prompt.includes(`${b}..${c}`));
+  const result = await addFile(repo, base, 'rebuilt');
+  await run('branch', '-f', String(fix.branch), result);
+  await repo.finish('rebuilt', {
+    commit: result,
+    baseCommit: base,
+    pushed: true,
+    mergeBranch: fix.branch ?? 'rebuilt',
+  });
+  await t.services.reviews.tick();
+  const [review] = await queue.list();
+  assert.equal(review.metadata.reviewCommit, result);
+  await repo.finish(`VERDICT: APPROVED ${result}`, { baseCommit: result });
+  await t.services.reviews.tick();
+  await discover(repo.ctx);
+  const lane = await readLane(repo.ctx, p);
+  assert.equal(lane.entries.find(e => e.id === id)?.supersededBy, fix.id);
+});
+
+it('recovers a stored lockfile failure and raises one alert when its rebuild fails', async () => {
+  await using t = await createTestServices();
+  const { p, add, step, ctx } = await setup(t);
+  const id = await add();
+  const updated = await t.services.projects.update(p.id, {
+    providerOverrides: { ...p.providerOverrides, review: { enabled: true } },
+  });
+  Object.assign(p, updated);
+  const old = await readLane(ctx, p);
+  const lane = structuredClone(old);
+  const reason =
+    'setup command failed (1): No entry for pkg@1 in pnpm-lock.yaml';
+  Object.assign(lane.entries[0], { state: 'failed', reason });
+  await saveLane(ctx, old, lane);
+  t.clock.advance(80 * 3600000);
+  const repairing = await step(id);
+  const fix = await t.services.queue.lease({ nodeId: 'node' });
+  assert.ok(fix, repairing.reason);
+  assert.ok(fix.prompt.includes(reason));
+  await t.services.queue.fail(fix.id, fix.leaseToken, {
+    retryable: false,
+    error: 'could not fix lock',
+  });
+  await step(id);
+  await step(id);
+  const alerts = await t.services.eventsLog.recent({ alerts: 'open' });
+  const failures = alerts.filter(event => event.data.kind === 'merge.failure');
+  assert.equal(failures.length, 1);
+  assert.match(
+    String(failures[0].data.text),
+    /pkg@1.*rebuild failed.*could not fix lock.*Submit a corrected change/
+  );
+});

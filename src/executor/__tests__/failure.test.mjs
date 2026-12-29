@@ -220,3 +220,12 @@ describe('failureLog', () => {
     }
   });
 });
+
+it('keeps a missing lock entry ahead of package manager help', () => {
+  const text = describeFailure(
+    item(),
+    status({ reason: 'setup-error' }),
+    `npm error Missing: demo@1.2.3 from lock file\n${'usage\n'.repeat(10)}`
+  );
+  assert.match(text, /Missing: demo@1.2.3 from lock file/);
+});

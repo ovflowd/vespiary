@@ -1,6 +1,7 @@
 import { basename } from 'node:path';
 
 import { readTail } from '#core/file-tail.mjs';
+import { lockEntry } from '#core/lockfile.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
 import { checkName } from '#git/check-name.mjs';
@@ -180,12 +181,11 @@ export const describeFailure = (item, status, rawTail) => {
   }
 
   if (status.reason === 'setup-error') {
-    const said = shortTail(
-      stderrTail
-        .split('\n')
-        .filter(line => !line.startsWith('[vespiary] '))
-        .join('\n')
-    );
+    const lines = stderrTail
+      .split('\n')
+      .filter(line => !line.startsWith('[vespiary] '));
+    const missing = lines.find(line => lockEntry.test(line));
+    const said = shortTail(missing ?? lines.join('\n'));
 
     return scrubText(
       `${status.error ?? 'the setup command failed'}${said ? `: ${said}` : ''}`,
