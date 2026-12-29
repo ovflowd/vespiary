@@ -13,10 +13,11 @@ import { NOTICE_LINES } from './constants.mjs';
 /**
  * @param {string[]} lines - Transcript above the composer
  * @param {PaneHints} hints - Provider markers
+ * @param {string[]} [visible] - Rows eligible to contain a prompt marker
  * @returns {string[]} Reply rows after the newest user turn, or an empty list.
  */
-export const newestReply = (lines, hints) => {
-  const turn = lines.findLastIndex(line => matchesAny(hints.prompt, line));
+export const newestReply = (lines, hints, visible = lines) => {
+  const turn = visible.findLastIndex(line => matchesAny(hints.prompt, line));
   return turn < 0 ? [] : lines.slice(turn + 1);
 };
 
@@ -35,7 +36,21 @@ export const limitNotice = (lines, hints, now) => {
     return null;
   }
 
-  const reply = newestReply(withoutCode(lines), hints);
+  return replyLimitNotice(
+    newestReply(lines, hints, withoutCode(lines)),
+    hints,
+    now
+  );
+};
+
+/**
+ * @param {string[]} rows - Reply after a known submission boundary
+ * @param {PaneHints} hints - Provider markers
+ * @param {number} now - The current time, to read a reset without a date
+ * @returns {UsageLimit | null} The notice ending this reply, if any
+ */
+export const replyLimitNotice = (rows, hints, now) => {
+  const reply = withoutCode(rows, { open: true });
   // Claude's indented refusal can be the first response to a prompt.
   // Inside an assistant reply, the same row can be a quoted continuation.
   const at = reply.findLastIndex(

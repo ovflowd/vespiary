@@ -8,6 +8,7 @@ import {
   matchesAny,
   PROMPT_PREFIX,
   recordedTurns,
+  replyEvidence,
   transcriptOf,
   turnEvidence,
   withoutCode,
@@ -123,13 +124,23 @@ export const laterEvidence = (before, after, texts, hints) => {
     const evidence = newest.find(Boolean);
     return evidence === 'refused' ? 'failed' : evidence || 'displaced';
   }
-  const visible = withoutCode(lines);
+  const visible = withoutCode(lines, { open: true });
   if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
     return 'failed';
   }
   return visible.some(line => matchesAny(hints.limited, line))
     ? null
     : 'scrolled';
+};
+
+/**
+ * @param {Reader} pane - Terminal holding the verified submission boundary
+ * @param {string} snapshot - Captured transcript
+ * @returns {TurnEvidence} Evidence after the retained suffix of the paste
+ */
+const croppedEvidence = ({ driver, hints }, snapshot) => {
+  const response = driver.croppedReply?.(snapshot);
+  return response ? replyEvidence(hints, response) : null;
 };
 
 /**
@@ -143,7 +154,8 @@ export const laterEvidence = (before, after, texts, hints) => {
  * TurnEvidence;
  * }} A stateful reader that records acceptance as later captures arrive.
  */
-export const turnWatch = ({ hints }, { before, text, chip }) => {
+export const turnWatch = (pane, { before, text, chip }) => {
+  const { hints } = pane;
   const texts = chip ? [text, chip] : [text];
   let worked = false;
   let answered = false;
@@ -176,9 +188,10 @@ export const turnWatch = ({ hints }, { before, text, chip }) => {
     refused(snapshot) {
       return (
         !answered &&
-        texts.some(
-          shape => turnEvidence(before, snapshot, shape, hints) === 'refused'
-        )
+        (croppedEvidence(pane, snapshot) === 'refused' ||
+          texts.some(
+            shape => turnEvidence(before, snapshot, shape, hints) === 'refused'
+          ))
       );
     },
     /**
@@ -195,9 +208,10 @@ export const turnWatch = ({ hints }, { before, text, chip }) => {
       ) {
         return 'history';
       }
-      const [shown] = texts
-        .map(shape => turnEvidence(before, snapshot, shape, hints))
-        .filter(Boolean);
+      const shown =
+        texts
+          .map(shape => turnEvidence(before, snapshot, shape, hints))
+          .find(Boolean) ?? croppedEvidence(pane, snapshot);
       if (shown === 'refused') {
         return null;
       }

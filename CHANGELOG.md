@@ -6,6 +6,11 @@ All notable changes to Vespiary are listed here.
 
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
+- Keep notification action labels inside their buttons in the dashboard. Actions move below
+  the notification text when they need more room.
+- Use the same diff for automatic review instructions and report validation after a branch
+  merges a newer target. Update the primary and review workers in either order. If a loop
+  stopped after rejecting the report, rerun the review after upgrading.
 - Long orchestrator nudges keep their line breaks and retry Enter without duplicating a
   paste. Check held deliveries with `vespiary orchestrator messages` and remove one with
   `vespiary orchestrator drop <message-id>`. Update the primary first, then any node that
@@ -13,7 +18,9 @@ All notable changes to Vespiary are listed here.
   requires an upgraded leader.
   Claude can return a refused nudge to the queue when an earlier identical prompt scrolls
   away and the reset time changes on a wrapped row. A usage notice after a fenced reply
-  holds the delivery for verification. OpenCode can confirm a delivered nudge from its
+  holds the delivery for verification. Claude can also confirm or requeue a long paste
+  after its prompt marker scrolls out, and keeps tracking replies that stream a quoted
+  usage notice inside a code fence. OpenCode can confirm a delivered nudge from its
   wrapped ending and reply, even when the reply starts with the same line as the last turn.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
@@ -21,6 +28,8 @@ All notable changes to Vespiary are listed here.
   shutdown test with child readiness on Node 26.
 - Keep single-line inputs the same height in dashboard forms, including empty and
   monospace fields in project settings.
+- Restore the wrapper test's original umask after a shared job and skip the headless
+  zombie test when the sandbox's `/proc` cannot see its PIDs.
 
 ## 0.1.2 (2026-12-28)
 

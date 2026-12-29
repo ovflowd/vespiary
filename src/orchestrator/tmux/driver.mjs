@@ -29,7 +29,7 @@ import {
   saveStart,
   startTmuxSession,
 } from './launch.mjs';
-import { settleUncertain } from './receipt.mjs';
+import { resetReceipts, settleUncertain } from './receipt.mjs';
 
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
 /** @import { SessionSetup } from '../setup.mjs' */
@@ -62,6 +62,9 @@ export class TmuxDriver {
 
   /** @type {TmuxDriver['pendingTurn']} Read-only check for a late manual submission. */
   lateReceipt = null;
+
+  /** @type {((snapshot: string) => string[] | null) | null} Verified Claude paste boundary. */
+  croppedReply = null;
 
   /** @type {Set<string>} Work left pending for verification in this session. */
   unconfirmed = new Set();
@@ -145,9 +148,7 @@ export class TmuxDriver {
     await runtime.kvSet('node', runtime.nodeId);
     runtime.launches += 1;
     this.captureInput = inputReader(this.tmux);
-    this.pendingTurn = this.retryTurn = this.lateReceipt = null;
-    this.unconfirmed.clear();
-    this.uncertain = false;
+    resetReceipts(this);
     await endAlerts(
       runtime,
       'orchestrator.delivery_uncertain',

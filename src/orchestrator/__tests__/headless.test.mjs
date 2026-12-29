@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { isProcessAlive } from '#core/proc.mjs';
+import { isProcessAlive, procSupported } from '#core/proc.mjs';
 import { listProcesses } from '#core/process-tree.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
@@ -435,6 +435,12 @@ describe('headless turns', () => {
     'ends a stopped turn at once when only a zombie is left in its group',
     { timeout: 15_000, skip: process.platform !== 'linux' },
     async t => {
+      const supported = await procSupported();
+      if (!supported) {
+        t.skip('requires /proc to expose PIDs from the test process namespace');
+        return;
+      }
+
       // The shell starts a command in the group, then leaves the group itself
       // and never reaps that command, as a container without an init.
       const run = await turnWithCommand(

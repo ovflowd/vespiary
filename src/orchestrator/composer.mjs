@@ -45,7 +45,7 @@ const INPUT_DECORATIONS = [
  * @param {string} text - Expected submission
  * @returns {number} Rows consumed, or zero if the text does not match
  */
-const matchedRows = (rows, text) => {
+export const matchedRows = (rows, text) => {
   const expected = text.replaceAll(/[^\S\n]+$/gmu, '');
   let offset = 0;
   for (const [i, row] of rows.entries()) {
@@ -352,9 +352,13 @@ export const queuedPlaceholder = (lines, box, hints) =>
 
 /**
  * @param {string[]} lines - Transcript rows
+ * @param {{open?:boolean, keepOpener?:boolean}} [options] - Which fence rows to mask
  * @returns {string[]} Rows outside Markdown code fences
  */
-export const withoutCode = lines => {
+export const withoutCode = (
+  lines,
+  { open = false, keepOpener = false } = {}
+) => {
   const visible = [...lines];
   let fence = '';
   let start = 0;
@@ -367,9 +371,12 @@ export const withoutCode = lines => {
       fence = marker;
       start = i;
     } else if (marker.startsWith(fence) && line.trim() === marker) {
-      visible.fill('', start, i + 1);
+      visible.fill('', keepOpener ? start + 1 : start, i + 1);
       fence = '';
     }
+  }
+  if (fence && open) {
+    visible.fill('', start);
   }
   return visible;
 };
@@ -381,7 +388,7 @@ export const withoutCode = lines => {
  * @returns {"answered" | "failed" | "history" | "queued" | "refused"}
  * The strongest evidence in the reply so far.
  */
-const replyEvidence = (hints, response) => {
+export const replyEvidence = (hints, response) => {
   const first = response.find(line => line.trim()) ?? '';
   if (matchesAny(hints.queued ?? [], first)) {
     return 'queued';
@@ -391,19 +398,19 @@ const replyEvidence = (hints, response) => {
   if (matchesAny(hints.limited, first)) {
     return 'refused';
   }
-  const visible = withoutCode(response);
+  const visible = withoutCode(response, { open: true, keepOpener: true });
   if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
     return 'failed';
   }
-  const answered = response.some(
+  const answered = visible.some(
     line =>
       matchesAny(hints.reply, line) &&
       !matchesAny([...hints.busy, ...hints.limited], line)
   );
   // A turn can end without a word: only its done line follows the message.
   const ended =
-    response.some(line => matchesAny(hints.done ?? [], line)) &&
-    !response.some(line => matchesAny(hints.limited, line));
+    visible.some(line => matchesAny(hints.done ?? [], line)) &&
+    !visible.some(line => matchesAny(hints.limited, line));
   return answered || ended ? 'answered' : 'history';
 };
 
@@ -411,8 +418,10 @@ const replyEvidence = (hints, response) => {
  * @param {string[]} lines - Rows after a submitted prompt
  * @returns {string[]} Reply through the last row before the next prompt
  */
-const responseRows = lines => {
-  const next = lines.findIndex(line => PROMPT_PREFIX.test(line));
+export const responseRows = lines => {
+  const next = withoutCode(lines, { open: true }).findIndex(line =>
+    PROMPT_PREFIX.test(line)
+  );
   return lines.slice(0, next === -1 ? undefined : next);
 };
 
@@ -420,12 +429,21 @@ const responseRows = lines => {
  * @param {PaneHints} hints - Provider markers
  * @returns {RegExp[]} Patterns that indicate activity after a matching prompt.
  */
-const activityHints = hints => [
+export const activityHints = hints => [
   ...hints.busy,
   ...hints.reply,
   ...(hints.failed ?? []),
   ...(hints.done ?? []),
 ];
+
+/**
+ * @param {string[]} response - Reply that begins with a usage refusal
+ * @returns {number} Rows through the notice, including wrapped reset text
+ */
+export const refusalRows = response => {
+  const start = response.findIndex(row => row.trim());
+  return start + usageNoticeRows(response, start).length;
+};
 
 /**
  * Match up to the next prompt or reply. A quoted prompt in a multi-line
@@ -459,11 +477,7 @@ export const recordedTurns = (lines, text, hints, hasComposer) => {
     if (hasComposer || matchesAny(activity, lines[i + 1] ?? '')) {
       const response = responseRows(lines.slice(i + 1));
       const evidence = matches ? replyEvidence(hints, response) : false;
-      let end = i;
-      if (evidence === 'refused') {
-        const start = response.findIndex(row => row.trim());
-        end += start + usageNoticeRows(response, start).length;
-      }
+      const end = evidence === 'refused' ? i + refusalRows(response) : i;
       turns.push({ evidence, end });
       i += response.length;
     }

@@ -1,8 +1,13 @@
 import {
+  activityHints,
   boxText,
   CODEX_FRAME,
   inputBox,
+  matchedRows,
   matchesAny,
+  PROMPT_PREFIX,
+  refusalRows,
+  responseRows,
   transcriptContains,
   transcriptOf,
   withoutWhitespace,
@@ -93,6 +98,55 @@ const openCodeFrame = (lines, rows, hints) => {
     border
   );
   return lines.join('\n');
+};
+
+/**
+ * A verified multiline Claude paste can occupy more rows than tmux captures.
+ * Match a proper suffix at the top of the transcript, with enough retained
+ * payload to distinguish it from an isolated output row. The provider's
+ * response must follow the entire suffix and be new relative to the idle pane.
+ * @param {string} before - Idle snapshot before the verified paste
+ * @param {string} text - Verified pasted payload
+ * @param {PaneHints} hints - Claude's pane markers
+ * @returns {(snapshot: string) => string[] | null} Reader for the cropped reply
+ */
+export const croppedClaudeReply = (before, text, hints) => {
+  const earlier = transcriptOf(before, hints).lines;
+  const payload = text.split('\n');
+  const activity = activityHints(hints);
+  return snapshot => {
+    const { lines, hasComposer } = transcriptOf(snapshot, hints);
+    if (!hasComposer || !lines.length || PROMPT_PREFIX.test(lines[0])) {
+      return null;
+    }
+    const first = Math.max(1, payload.length - lines.length);
+    const rows = [lines[0].replace(/^ {2}/u, ''), ...lines.slice(1)];
+    for (let start = first; start <= payload.length - 3; start++) {
+      const suffix = payload.slice(start);
+      const expected = suffix.join('\n');
+      const end = matchedRows(lines, expected) || matchedRows(rows, expected);
+      if (!end || suffix.filter(row => row.trim()).length < 3) {
+        continue;
+      }
+      const rest = lines.slice(end);
+      const boundary = rest.findIndex(row => row.trim());
+      if (boundary < 0 || !matchesAny(activity, rest[boundary])) {
+        return null;
+      }
+      const following = rest.slice(boundary);
+      const response = responseRows(following);
+      if (response.length !== following.length) {
+        return null;
+      }
+      const proof = matchesAny(hints.limited, response[0])
+        ? refusalRows(response)
+        : response.length;
+      return transcriptContains(earlier, lines.slice(0, end + boundary + proof))
+        ? null
+        : response;
+    }
+    return null;
+  };
 };
 
 /**

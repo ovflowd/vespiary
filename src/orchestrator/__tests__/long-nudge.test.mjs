@@ -255,6 +255,7 @@ for (const scenario of /** @type {const} */ ([
   'new prompt refused',
   'new prompt replied',
   'fenced reply before refusal',
+  'fenced reply before indented refusal',
   'limit quoted inside fenced reply',
   'identical prompt replaced by refusal',
   'wrapped refusal with changed reset',
@@ -273,15 +274,18 @@ for (const scenario of /** @type {const} */ ([
     const line = paste ? text : 'a queued admin nudge';
     const notice = "⎿  You've hit your weekly limit";
     const oldRefusal = `${notice}\n   · resets Dec 19, 12am (UTC)`;
+    const indent =
+      scenario === 'fenced reply before indented refusal' ? '  ' : '';
     const refusal =
       scenario === 'wrapped refusal with changed reset'
         ? `${notice}\n   · resets Jan 3, 12am (UTC)`
-        : oldRefusal;
+        : indent + oldRefusal;
     const quoted = scenario === 'limit quoted inside fenced reply';
     const fencedReply = `⏺ \`\`\`text\n${notice}\n  \`\`\`\n\n`;
     const responses = {
       'new prompt replied': '⏺ I started processing your request.\n',
       'fenced reply before refusal': fencedReply,
+      'fenced reply before indented refusal': fencedReply,
       'limit quoted inside fenced reply': fencedReply,
     };
     const replay =
@@ -335,6 +339,126 @@ for (const scenario of /** @type {const} */ ([
     );
     const remaining = await queuedMessages(orchestrator.runtime);
     assert.equal(remaining.length, Number(!replay && !quoted));
+  });
+}
+
+const claudeComposer = claude.slice(claude.indexOf('──'));
+
+/**
+ * @param {Awaited<ReturnType<typeof createHarness>>} h - Test harness
+ */
+const useClaudePaste = h => {
+  const provider = listProviders().find(item => item.id === 'claude');
+  assert.ok(provider);
+  h.provider.paneHints = provider.paneHints;
+  h.tmux.state.pane = claude;
+  h.tmux.pasteText = async line => {
+    h.tmux.typed.push({ paste: line });
+    h.tmux.state.pane = h.tmux.state.pane.replace('❯ ', '❯ [Pasted text #1]');
+  };
+};
+
+for (const outcome of [
+  'completed reply',
+  'usage refusal',
+  'reply after a running capture',
+  'old reply only',
+  'newer unrelated prompt',
+  'unrelated tail',
+]) {
+  it(`tracks the final 80 rows of a 160-line Claude paste (${outcome})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    useClaudePaste(h);
+    const rows = Array.from(
+      { length: 160 },
+      (_, i) => `Review report row ${i + 1}.`
+    );
+    const payload = rows.join('\n');
+    const tail = rows
+      .slice(-80)
+      .map(row => `  ${row}`)
+      .join('\n');
+    const refusal = outcome === 'usage refusal';
+    const response = refusal
+      ? "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)"
+      : '⏺ Done with the report.';
+    if (outcome === 'old reply only') {
+      tmux.state.pane = `> An earlier report\n${tail}\n\n${response}\n\n${claudeComposer}`;
+    }
+    tmux.sendKeys = async (...keys) => {
+      tmux.typed.push(keys);
+      const visible =
+        outcome === 'unrelated tail'
+          ? tail.replace('row 160', 'row 999')
+          : tail;
+      const first =
+        outcome === 'reply after a running capture' ? '✻ Thinking…' : response;
+      const newer =
+        outcome === 'newer unrelated prompt'
+          ? '❯ A different prompt\n\n⏺ A different reply.\n\n'
+          : '';
+      tmux.state.pane = `${visible}\n\n${first}\n\n${newer}${claudeComposer}`;
+    };
+    await queueMessage(orchestrator.runtime, { line: payload, by: 'admin' });
+    await orchestrator.tick();
+    if (outcome === 'reply after a running capture') {
+      await advanceThenTick(h, 1, 60_000);
+      const pending = await listMessages(orchestrator.runtime);
+      assert.equal(pending[0]?.state, 'unconfirmed');
+      tmux.state.pane = `${tail}\n\n${response}\n\n${claudeComposer}`;
+    }
+    await advanceThenTick(h, 3, 60_000);
+    const remaining = await listMessages(orchestrator.runtime);
+    assert.deepEqual(
+      remaining.map(message => message.state),
+      outcome === 'completed reply' ||
+        outcome === 'reply after a running capture'
+        ? []
+        : [refusal ? 'queued' : 'unconfirmed']
+    );
+    assert.deepEqual(tmux.typed, [{ paste: payload }, ['Enter']]);
+  });
+}
+
+for (const fence of ['```', '~~~']) {
+  it(`tracks a late manual Claude reply across an open ${fence} fence`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    useClaudePaste(h);
+    const restore = holdEnter(tmux);
+    await queueMessage(orchestrator.runtime, { line: text, by: 'admin' });
+    await orchestrator.tick();
+    tmux.state.pane = claude;
+    await advanceThenTick(h, 3, 60_000);
+    assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 1);
+    restore();
+    const notice = "⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)";
+    const transcript = `❯ ${text}\n\n⏺ ${fence}text\n${notice}`;
+    tmux.sendKeys = async (...keys) => {
+      tmux.typed.push(keys);
+      tmux.state.pane = `${transcript}\n\n✻ Thinking…\n\n${claudeComposer}`;
+    };
+    const presses = enters(h);
+    await tmux.sendKeys('Enter');
+    await advanceThenTick(h, 1, 60_000);
+    const streaming = await listMessages(orchestrator.runtime);
+    assert.equal(streaming[0]?.state, 'unconfirmed');
+    tmux.state.pane = `${transcript}\n  ${fence}\n\n${claudeComposer}`;
+    await advanceThenTick(h, 3, 60_000);
+    const remaining = await listMessages(orchestrator.runtime);
+    assert.deepEqual(remaining, []);
+    assert.equal(enters(h), presses + 1);
+    assert.deepEqual(
+      tmux.typed.filter(entry => typeof entry === 'object' && 'paste' in entry),
+      [{ paste: text }]
+    );
   });
 }
 

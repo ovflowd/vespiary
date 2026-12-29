@@ -136,12 +136,10 @@ const receiptCheck = (pane, input, wake) => {
    * @returns {Promise<'pending'|'stop'>} Whether to await a human answer
    */
   const refusedVerdict = async (snapshot, view) => {
-    if (
-      wake.messageKey &&
-      view.limited &&
-      !view.busy &&
-      turn.refused(snapshot)
-    ) {
+    if (view.limited && view.busy) {
+      return 'pending';
+    }
+    if (wake.messageKey && view.limited && turn.refused(snapshot)) {
       await releaseRefused(pane, wake.messageKey, session);
     }
     return turn.accepted && asksHuman(view) ? 'pending' : 'stop';
@@ -463,6 +461,16 @@ export const confirmation = async (pane, input, wake, pressEnter) => {
   }
   return { sent: false, after };
 };
+/**
+ * @param {Reader['driver']} driver - Driver starting a new session
+ */
+export const resetReceipts = driver => {
+  driver.pendingTurn = driver.retryTurn = driver.lateReceipt = null;
+  driver.croppedReply = null;
+  driver.unconfirmed.clear();
+  driver.uncertain = false;
+};
+
 /**
  * Update the watcher even when tmux cannot supply the latest rows.
  * @param {Reader['driver']} driver - Active session

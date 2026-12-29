@@ -42,6 +42,7 @@ export const writeInput = async (pane, text, wake, paste) => {
       return null;
     }
     driver.lateReceipt = null;
+    driver.croppedReply = null;
     if (wake.messageKey) {
       watchManualSubmit(pane, { before, text, chip: '' }, wake);
     }

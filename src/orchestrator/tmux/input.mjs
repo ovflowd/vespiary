@@ -1,7 +1,7 @@
 import { matchesTurn } from '../composer.mjs';
 import { PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
-import { paneSignature } from '../pane-capture.mjs';
+import { paneSignature, replyLimitNotice } from '../pane-capture.mjs';
 import {
   blocksTyping,
   classifyPane,
@@ -12,6 +12,7 @@ import {
   promptInput,
   typedLine,
 } from '../pane-input.mjs';
+import { croppedClaudeReply } from '../provider-frames.mjs';
 import { retireInput } from '../wake.mjs';
 import {
   confirmation,
@@ -71,6 +72,22 @@ export const observeInput = (guard, pane, hints) => {
 };
 
 /**
+ * @param {TmuxDriver} driver - Active interactive session
+ * @param {string} snapshot - Captured pane
+ * @param {PaneHints} hints - Provider patterns
+ * @param {number} now - Time used to interpret reset notices
+ * @returns {PaneView} Live controls with the verified boundary used for cropped notices
+ */
+const classifyInput = (driver, snapshot, hints, now) => {
+  const view = classifyPane(snapshot, hints, now);
+  const reply = driver.croppedReply?.(snapshot);
+  if (reply) {
+    view.limited = replyLimitNotice(reply, hints, now);
+  }
+  return view;
+};
+
+/**
  * Advance pending receipts before the guard decides whether the pane can
  * receive a wake.
  * @param {TmuxDriver} driver - Interactive session
@@ -98,7 +115,7 @@ export const readForGuard = async (driver, provider, activity) => {
   const input = observeInput(runtime.guard, text, hints);
   const { outstanding } = runtime.guard;
   const stuck = outstanding?.kind === 'direct' ? undefined : outstanding?.input;
-  const view = classifyPane(text, hints, now);
+  const view = classifyInput(driver, text, hints, now);
   return {
     now,
     view,
@@ -186,7 +203,8 @@ const reader = (driver, hints, usageRetry) => {
    * @param {string} pane - Captured terminal
    * @returns {PaneView} The pane state using this session's provider hints.
    */
-  const classify = pane => classifyPane(pane, hints, runtime.clock.now());
+  const classify = pane =>
+    classifyInput(driver, pane, hints, runtime.clock.now());
   /**
    * @param {PaneView} view - Controls after Enter
    * @returns {boolean | PanePrompt | UsageLimit | SetupScreen | null}
@@ -290,6 +308,16 @@ const typeText = async (pane, text, wake) => {
     return null;
   }
 
+  if (paste && hints.composer === 'claude') {
+    const cropped = croppedClaudeReply(before, text, hints);
+    const session = runtime.session;
+    /**
+     * @param {string} snapshot - Terminal capture
+     * @returns {string[] | null} The bounded reply under the submitting term
+     */
+    driver.croppedReply = snapshot =>
+      pane.leading() && runtime.session === session ? cropped(snapshot) : null;
+  }
   if (wake.messageKey && chip) {
     watchManualSubmit(pane, { before, text, chip }, wake);
   }
