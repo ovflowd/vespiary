@@ -59,24 +59,31 @@
 .merge-lane tbody th.merge-work {
   font-weight: 400;
 }
-/* The handle stands before the row's words, which all start at one edge. */
-.merge-work > .merge-line {
-  position: relative;
+.merge-table {
+  --merge-grip-size: var(--control-sm);
+}
+/* Give the grip and its outline their own space inside the work cell. */
+.merge-table:has(.merge-grip) .merge-work-layout {
+  display: grid;
+  grid-template-columns: var(--merge-grip-size) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0.5rem;
+}
+.merge-work-content {
+  grid-column: 2;
 }
 .merge-lane button.merge-grip {
-  position: absolute;
-  inset-inline-start: -1.2rem;
-  flex: none;
-  width: 1.25rem;
-  min-height: 1.5rem;
-  padding: 0;
-  border: 0;
-  background: none;
+  --icon-height: var(--merge-grip-size);
   color: var(--muted);
   cursor: grab;
 }
 .merge-lane button.merge-grip:hover {
   color: var(--text);
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .merge-table {
+    --merge-grip-size: var(--control-touch);
+  }
 }
 
 /* The job behind an entry. */
@@ -104,8 +111,8 @@
   .merge-lane tbody th.merge-work {
     padding-block: 0.15rem;
   }
-  .merge-lane button.merge-grip {
-    display: none;
+  .merge-lane tbody th.merge-work:has(.merge-grip) {
+    padding-block: 0.35rem;
   }
 }
 

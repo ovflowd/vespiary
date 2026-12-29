@@ -64,6 +64,8 @@ again.
 
 - The merge queue header groups the standing approval, lane rules and blockers. Confirming a grant
   shows the local checks, the target branch's GitHub status and the reviews it covers.
+- Keep the dashboard merge queue’s drag handle and keyboard focus ring fully visible beside
+  the row title. Stack rows sooner so titles stay visible when selection is enabled.
 - Pages reflow beside the chat panel.
 - Badges, inputs, busy buttons and notification actions keep their alignment.
 - The branch cleanup preview can be filtered.
