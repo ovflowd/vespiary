@@ -16,7 +16,10 @@ import {
   THUMBS_DOWN,
   THUMBS_UP,
 } from './constants.mjs';
-import { mayReceiveApproval } from './notification-audience.mjs';
+import {
+  mayReceiveApproval,
+  privateDecision,
+} from './notification-audience.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
 import { openPage, stamp, todo } from './style.mjs';
@@ -260,9 +263,13 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
       kind: 'approval',
       category: 'approvals',
       reminder: event.data.reminder === true,
-      groupText: todo(
-        `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
-      ),
+      ...(privateDecision(approval)
+        ? {}
+        : {
+            groupText: todo(
+              `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
+            ),
+          }),
       text,
       approvalId: approval.id,
       ref: approval.ref,
@@ -282,18 +289,6 @@ const outcomeNotice = event => {
   const data = /** @type {Record<string, any>} */ (event.data);
   const ref = `\`${String(data.ref)}\``;
 
-  if (isDecision({ kind: data.kind })) {
-    if (event.type === 'approval.expired') {
-      return { kind: 'expired', text: `Decision ${ref} expired.` };
-    }
-
-    let outcome = data.state === 'cancelled' ? 'withdrawn' : 'answered';
-    if (data.dismissed) {
-      outcome = 'dismissed';
-    }
-
-    return { kind: 'info', text: `Decision ${ref} was ${outcome}.` };
-  }
   if (event.type === 'approval.expired') {
     return {
       kind: 'expired',
@@ -339,6 +334,10 @@ export const announceOutcome = async ({ services, hub, clock }, event) => {
     return;
   }
 
+  if (privateDecision({ kind: data.kind })) {
+    await services.kv.delete(APPROVAL_MESSAGES_NAMESPACE, approvalId);
+    return;
+  }
   await enqueueInternal(
     services,
     {

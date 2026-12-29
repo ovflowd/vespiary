@@ -6,7 +6,7 @@ import { inRotation } from '../account-selection.mjs';
 import { toJob } from '../job-model.mjs';
 import { automatic, automaticSpecs, independentTarget } from './automatic.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
-import { fallbackTarget, selectNodeTarget } from './model.mjs';
+import { fallbackTarget, routing, selectNodeTarget } from './model.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -18,6 +18,25 @@ import { fallbackTarget, selectNodeTarget } from './model.mjs';
  * @returns {string} A key unique to the provider and model.
  */
 export const targetKey = (provider, model) => JSON.stringify([provider, model]);
+
+/**
+ * @param {LeaseRequest} request - Worker offer
+ * @returns {Map<string,string>} Providers refusing new jobs on the node
+ */
+export const offeredReasons = request => {
+  const reasons = new Map(
+    (request.signedOut ?? []).map(id => [id, 'is signed out'])
+  );
+  for (const [id, reason] of Object.entries(request.unavailable ?? {})) {
+    reasons.set(id, reason);
+  }
+  for (const [id, limit] of Object.entries(request.providerLimits ?? {})) {
+    if (limit === 0 && !reasons.has(id)) {
+      reasons.set(id, 'is unavailable');
+    }
+  }
+  return reasons;
+};
 
 /**
  * Reuse the account picker’s eligibility checks without marking an account used.
@@ -35,14 +54,8 @@ export const fallbackPolicy = async (deps, request) => {
       return null;
     }
   }
-  const reasons = new Map(
-    (request.signedOut ?? []).map(id => [id, 'is signed out'])
-  );
-  if (request.unavailable) {
-    for (const [id, reason] of Object.entries(request.unavailable)) {
-      reasons.set(id, reason);
-    }
-  } else if (!request.noFileProjects) {
+  const reasons = offeredReasons(request);
+  if (!request.unavailable && !request.noFileProjects) {
     await accountReasons(deps.accounts, reasons);
   }
   return {
@@ -64,6 +77,9 @@ const PROVIDER_DOWN = /^is (?:disabled|unavailable|signed out)$/;
 export const accountReasons = async (service, reasons) => {
   const accounts = await service.list();
   for (const provider of new Set(accounts.map(a => a.provider))) {
+    if (reasons.has(provider)) {
+      continue;
+    }
     const { reason, until } = await service.resolve(provider);
     if (!reason) {
       continue;
@@ -163,43 +179,48 @@ async function replacementOrder(
 }
 
 /**
+ * @param {Row} row - Current target
+ * @param {Row} metadata - Scheduling history
+ * @param {string} provider - Candidate provider
+ * @returns {boolean} Whether the job may use a replacement from this provider
+ */
+const canReplace = (row, metadata, provider) =>
+  provider === row.provider
+    ? rejected(row, metadata)
+    : !providerPinned(row, metadata);
+
+/** @typedef {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],ready?:(target:Row)=>Promise<boolean>}} FallbackOptions */
+
+/**
  * Resolve a replacement before claiming, preserving node and role restrictions.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Queued job
- * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[]}} options - Policy and availability
+ * @param {FallbackOptions} options - Policy and availability
  * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,skipped:string[]}|{park:string}|null>} First eligible target or permanent incompatibility
  */
-const replacement = async (
-  deps,
-  row,
-  { nodeId, fallbacks, reasons, skip, reported }
-) => {
+const replacement = async (deps, row, options) => {
+  const { nodeId, reasons, skip, reported, ready } = options;
   const project = await deps.projects.get(row.project_id);
-  const providers = await deps.settings.get('providers');
+  const config = await routing(deps.settings);
   const metadata = schedulingMetadata(row);
-  const swarm = await deps.settings.get('swarm');
   const skipped = [];
   let waiting = false;
   const retryModel = rejected(row, metadata);
   const independent = await independentTarget(deps, row);
-  const choices = await replacementOrder(
-    deps,
-    row,
-    { swarm, providers },
-    { fallbacks, reported, retryModel, project, nodeId }
-  );
+  const choices = await replacementOrder(deps, row, config, {
+    ...options,
+    retryModel,
+    project,
+  });
   for (const spec of choices) {
     const target = fallbackTarget(
-      { providers, swarm },
+      config,
       project.providerOverrides,
       spec,
       nodeId
     );
     const { provider, model, problem } = target;
-    if (
-      (!retryModel && provider === row.provider) ||
-      (providerPinned(row, metadata) && provider !== row.provider)
-    ) {
+    if (!canReplace(row, metadata, provider)) {
       continue;
     }
     if (problem) {
@@ -209,16 +230,16 @@ const replacement = async (
     if (!independent(target) || rejected(target, metadata)) {
       continue;
     }
-    if (
-      reasons.has(provider) ||
-      skip.includes(provider) ||
-      exhausted(metadata, provider, model, deps.clock.now())
-    ) {
+    const blocked = reasons.has(provider) || skip.includes(provider);
+    const limited = exhausted(metadata, provider, model, deps.clock.now());
+    if (blocked || limited) {
       waiting = true;
-      continue;
-    }
-    if (roleAllows(providers, row, target, reported)) {
-      return { ...target, skipped };
+    } else if (roleAllows(config.providers, row, target, reported)) {
+      const accepted = await ready?.({ ...row, provider });
+      if (accepted !== false) {
+        return { ...target, skipped };
+      }
+      waiting = true;
     }
   }
   if (skipped.length && !waiting) {
@@ -233,25 +254,29 @@ const replacement = async (
  * A limit on Automatic accounts says nothing about a pin, which is checked on
  * its own before the claim.
  * @param {Row} row - Queued job
- * @param {Map<string,string>} reasons - Excluded providers
+ * @param {FallbackOptions} options - Node's availability and capacity
  * @returns {Map<string, string>} The exclusions that apply to this job.
  */
-const reasonsFor = (row, reasons) =>
-  row.account_id
+const reasonsFor = (row, { reasons, skip }) => {
+  const relevant = row.account_id
     ? new Map([...reasons].filter(([, reason]) => PROVIDER_DOWN.test(reason)))
     : reasons;
+  return skip.includes(row.provider)
+    ? new Map([...relevant, [row.provider, 'is unavailable']])
+    : relevant;
+};
 
 /**
  * A null result keeps the job queued. A job that hit its own CLI limit
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Queued job
- * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],now:number}} options - Routing constraints
+ * @param {FallbackOptions & {now:number}} options - Routing constraints
  * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,reason:string}|{park:string}|false|null>} Replacement, false for original, null to wait
  */
 const routeUnavailable = async (deps, candidate, options) => {
   const { now } = options;
-  const reasons = reasonsFor(candidate, options.reasons);
+  const reasons = reasonsFor(candidate, options);
   const metadata = schedulingMetadata(candidate);
   if (candidate.created_by === 'merge-queue' && metadata.hunkOnly) {
     return reasons.has(candidate.provider) ? null : false;
@@ -322,12 +347,12 @@ export const lacksModel = async (deps, row) => {
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Queued job
  * @param {string} nodeId - Leasing node
- * @param {Parameters<typeof routeUnavailable>[2]|null} routing - Optional fallback policy
+ * @param {Parameters<typeof routeUnavailable>[2]|null} policy - Optional fallback policy
  * @returns {Promise<false | { provider: string, model: string | null, effort:
  * string | null, targets: string | null, reason: string } | { park: string } |
  * null>} False when the job cannot run, null to wait, else what to change.
  */
-export const routeJob = async (deps, candidate, nodeId, routing) => {
+export const routeJob = async (deps, candidate, nodeId, policy) => {
   try {
     selectNodeTarget(candidate, nodeId);
     if (
@@ -340,8 +365,8 @@ export const routeJob = async (deps, candidate, nodeId, routing) => {
       const settings = await deps.settings.getAll();
       checkWorker(toJob(candidate), project, settings);
     }
-    if (routing) {
-      const decision = await routeUnavailable(deps, candidate, routing);
+    if (policy) {
+      const decision = await routeUnavailable(deps, candidate, policy);
       if (decision !== false) {
         return decision;
       }

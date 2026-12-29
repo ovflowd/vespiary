@@ -3,11 +3,13 @@ import { KV_NAMESPACE } from '#updates/constants.mjs';
 
 import { ACTIVE_STATES_SQL, LEASE_TOKEN_BYTES } from '../constants.mjs';
 import { getValue } from '../kv.mjs';
+import { online } from './fleet.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { claim } from './rows.mjs';
 
+/** @import { NodePolicy } from './node-holds.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { LeaseRequest, QueueDeps } from '../types.d.ts' */
+/** @import { LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
 
 /** Candidate jobs of the merge queue that were queued for one node. */
 const OWN = `created_by = 'merge-queue' AND mode = 'rw' AND node_affinity = ?`;
@@ -49,6 +51,50 @@ const updates = async (deps, nodeId) => {
 };
 
 /**
+ * @param {QueueDeps} deps - Queue store
+ * @param {string} nodeId - Signing node
+ * @returns {Promise<boolean>} Whether this node can start a signing job.
+ */
+const signingRoom = async (deps, nodeId) => {
+  const active = await deps.store.all(
+    `SELECT metadata FROM jobs WHERE lease_node = ? AND ${OWN} AND state IN ${ACTIVE_STATES_SQL}`,
+    [nodeId, nodeId]
+  );
+  const updating = await updates(deps, nodeId);
+  return !active.some(signsHere) && !updating;
+};
+
+/**
+ * @param {QueueDeps} deps - Queue store
+ * @param {Row} row - Waiting job
+ * @param {NodeInfo[]} nodes - Worker heartbeats
+ * @param {Pick<NodePolicy,'now'|'offerOf'|'hookedOn'>} policy - Signing node's offer
+ * @returns {Promise<boolean>} Whether this job has the signing-only path.
+ */
+export const signingPath = async (deps, row, nodes, policy) => {
+  if (
+    row.created_by !== 'merge-queue' ||
+    row.mode !== 'rw' ||
+    !signsHere(row) ||
+    Number(row.available_at) > policy.now
+  ) {
+    return false;
+  }
+  const node = nodes.find(item => item.id === row.node_affinity);
+  if (!node || !online(node, policy.now)) {
+    return false;
+  }
+  const offer = await policy.offerOf(node.id);
+  if (offer?.noGitHooks) {
+    const hooked = await policy.hookedOn(node.role);
+    if (hooked.includes(String(row.project_id))) {
+      return false;
+    }
+  }
+  return signingRoom(deps, node.id);
+};
+
+/**
  * Leases a merge queue candidate that only this node may sign and that needs
  * nothing but Git, for a node that takes no other job now: it drains or is at
  * its job limit.
@@ -78,12 +124,8 @@ export const claimSignedCandidate = async (deps, request, { now, hooked }) => {
     return undefined;
   }
 
-  const active = await store.all(
-    `SELECT metadata FROM jobs WHERE lease_node = ? AND ${OWN} AND state IN ${ACTIVE_STATES_SQL}`,
-    [nodeId, nodeId]
-  );
-  const updating = await updates(deps, nodeId);
-  if (active.some(signsHere) || updating) {
+  const available = await signingRoom(deps, nodeId);
+  if (!available) {
     return undefined;
   }
 

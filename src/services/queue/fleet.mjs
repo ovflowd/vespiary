@@ -5,6 +5,7 @@ import { fromJson } from '#store/columns.mjs';
 import { list, runsProviderJobs } from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
+import { targetReady } from './target-readiness.mjs';
 
 /** @import { NodeInfo,QueueDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -13,9 +14,10 @@ import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
  * Only blame a node when every matching executor is blocked.
  * @param {NodeInfo[]} nodes - Live executors
  * @param {Row} row - Queued job
+ * @param {boolean} [fallbacks] - Consider other providers on the same node
  * @returns {NodeInfo[]} The nodes able to run the job.
  */
-export const matching = (nodes, row) => {
+export const matching = (nodes, row, fallbacks = false) => {
   const labels = /** @type {string[]} */ (fromJson(row.labels, []));
   return nodes.filter(
     node =>
@@ -24,10 +26,17 @@ export const matching = (nodes, row) => {
         node.role === 'satellite' &&
         isFileProject({ sourceKind: row.source_kind })
       ) &&
-      runsProviderJobs(node.platform, row.provider) &&
+      (fallbacks || runsProviderJobs(node.platform, row.provider)) &&
       labels.every(label => node.labels.includes(label))
   );
 };
+
+/**
+ * @param {NodeInfo} node - Worker
+ * @param {number} now - Snapshot time
+ * @returns {boolean} Whether the worker's heartbeat is recent.
+ */
+export const online = (node, now) => now - node.lastSeenAt <= STALE_AFTER_MS;
 
 /**
  * @param {NodeInfo[]} nodes - Node heartbeats
@@ -38,7 +47,7 @@ export const matching = (nodes, row) => {
 export const liveNodes = (nodes, now, settings) =>
   nodes.filter(
     node =>
-      now - node.lastSeenAt <= STALE_AFTER_MS &&
+      online(node, now) &&
       jobTotal(
         viewedJobCapacity(node, {
           settings: node.role === 'satellite' ? null : settings,
@@ -84,44 +93,22 @@ export async function canRun(deps, row) {
     now,
     fallbacks: [],
   };
+  const candidate = {
+    ...row,
+    metadata: { providerLocked: true, accountFailover: row.accountFailover },
+  };
   for (const node of ready) {
-    const hold = await nodeHold(
-      deps,
-      {
-        ...row,
-        metadata: {
-          providerLocked: true,
-          accountFailover: row.accountFailover,
-        },
-      },
-      [node],
-      policy
-    );
+    const hold = await nodeHold(deps, candidate, [node], policy);
     if (hold) {
       continue;
     }
     if (node.role === 'satellite') {
       return true;
     }
-    const accepted = await localReady(deps, row);
+    const accepted = await targetReady(deps, {}, candidate);
     if (accepted) {
       return true;
     }
   }
   return false;
-}
-
-/** Preview the local account without recording use or a terms request.
- * @param {QueueDeps} deps - Account picker
- * @param {Row} row - Proposed target
- * @returns {Promise<boolean>} Whether this login can run */
-async function localReady(deps, row) {
-  const selected = await deps.accounts.resolve(row.provider, {
-    pinned: row.account_id,
-    accountFailover: row.accountFailover,
-  });
-  return (
-    !selected.reason &&
-    deps.accounts.ready(row.provider, selected.account?.id ?? null, false)
-  );
 }

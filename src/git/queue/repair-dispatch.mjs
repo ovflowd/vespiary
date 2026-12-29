@@ -1,5 +1,5 @@
 import { providerId } from '#config/fields.mjs';
-import { conflict, unavailable } from '#core/errors.mjs';
+import { conflict, hasErrorCode, unavailable } from '#core/errors.mjs';
 
 import {
   MERGE_QUEUE_ACTOR,
@@ -81,15 +81,26 @@ export async function otherReviewer(request, r) {
   }
   delete r.review;
   delete r.reviewer;
-  let target = reviewTarget(r);
+  const choices = { ...r, unfit: [...r.unfit] };
+  let waiting = false;
+  let target = reviewTarget(choices);
   while (target) {
     try {
       await dispatch(request, r, target, true);
       return;
-    } catch {
-      r.unfit.push(target);
+    } catch (error) {
+      if (hasErrorCode(error, 'E_UNAVAILABLE')) {
+        waiting = true;
+      } else if (!hasErrorCode(error, 'E_INVALID')) {
+        throw error;
+      }
+      choices.unfit.push(target);
     }
-    target = reviewTarget(r);
+    target = reviewTarget(choices);
+  }
+  if (waiting) {
+    r.stage = 'waiting for reviewer';
+    return;
   }
   await retryRepair(request, NO_REVIEWER, { rejected: true });
 }

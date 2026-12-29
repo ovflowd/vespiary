@@ -136,8 +136,10 @@ providers, the queue can only check the information it has.
 When a worker asks for a waiting automatic job whose provider it cannot run, the
 queue considers configured fallbacks, accounts, the swarm default and preferred
 models. Triage and tie-breaks still require a different provider, model or account
-from the original review. Account pins stay in place. Conflict repairs and their
-lightweight reviews use their own ordered list of models and independence checks.
+from the original review. If the independent targets are temporarily unavailable, the
+review queues and resumes when a worker can run it. Account pins stay in place.
+Conflict repairs and their lightweight reviews use their own ordered list of models
+and independence checks.
 
 A dispute sends the previous report and evidence to a fresh read-only reviewer. The
 daemon prefers a different configured provider or model when available. That reviewer

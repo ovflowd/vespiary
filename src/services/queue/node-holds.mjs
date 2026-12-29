@@ -4,9 +4,10 @@ import { getProvider } from '#providers/registry.mjs';
 
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { lacksModel, routeJob } from './fallbacks.mjs';
+import { platformSkips } from '../nodes.mjs';
+import { lacksModel, offeredReasons, routeJob } from './fallbacks.mjs';
 import { hookProjects } from './git-hooks.mjs';
-import { schedulingMetadata } from './metadata.mjs';
+import { NO_PIN, targetHold, targetReady } from './target-readiness.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
@@ -24,7 +25,6 @@ import { schedulingMetadata } from './metadata.mjs';
 export const noWorker = row =>
   `No matching node taking jobs can run ${getProvider(row.provider).label}. Enable it and sign in on a matching worker or change the job provider.`;
 
-const NO_PIN = 'no node has a usable account for this pin';
 export const NO_HOOKS =
   'no matching node has the agent user that Git hooks need';
 
@@ -57,23 +57,11 @@ export const recordOffer = async (deps, request) => {
   }
   /** @type {LeaseOffer} */
   const offer = {
-    unavailable:
-      request.unavailable ??
-      Object.fromEntries((signedOut ?? []).map(id => [id, 'is signed out'])),
+    unavailable: Object.fromEntries(offeredReasons(request)),
     remote: Boolean(noFileProjects),
     pendingTerms,
     noGitHooks,
   };
-  for (const [provider, limit] of Object.entries(
-    request.providerLimits ?? {}
-  )) {
-    if (limit === 0 && !offer.unavailable[provider]) {
-      offer.unavailable = {
-        ...offer.unavailable,
-        [provider]: 'is unavailable',
-      };
-    }
-  }
   const previous = await getValue(deps, LEASE_OFFERS, nodeId);
   if (JSON.stringify(previous) !== JSON.stringify(offer)) {
     await setValue(deps, {
@@ -193,47 +181,56 @@ const unavailableReason = (
  * @param {NodePolicy} policy - Scheduling state
  * @returns {Promise<string|null>} Why this node leaves the job queued
  */
-const refusal = async (deps, row, { id: nodeId, role }, policy) => {
+const refusal = async (deps, row, node, policy) => {
+  const { id: nodeId, role } = node;
   const { offerOf, hookedOn, fallbacks, now } = policy;
-  const offer = await offerOf(nodeId);
-  if (!offer) {
+  const offered = await offerOf(nodeId);
+  const skip = platformSkips(node);
+  const unsupported = skip.includes(row.provider);
+  if (!offered && !unsupported) {
     return null;
   }
+  const offer = offered ?? { unavailable: {}, remote: role === 'satellite' };
   if (offer.noGitHooks && row.mode === 'rw') {
     const hooked = await hookedOn(role);
     if (hooked.includes(row.project_id)) {
       return NO_HOOKS;
     }
   }
-  const decision = await routeJob(deps, row, nodeId, {
-    reported: true,
+  const { satelliteReady, held } = satelliteReadiness(offer.pendingTerms);
+  const request = { satelliteReady, noFileProjects: offer.remote };
+  const reasons = new Map(Object.entries(offer.unavailable));
+  for (const provider of skip) {
+    reasons.set(provider, 'is unavailable');
+  }
+  const candidate = { ...row };
+  const decision = await routeJob(deps, candidate, nodeId, {
+    reported: Boolean(offered),
     nodeId,
     fallbacks,
-    reasons: new Map(Object.entries(offer.unavailable)),
-    skip: [],
+    reasons,
+    skip,
     now,
+    /** @param {Row} target - Candidate fallback
+     * @returns {Promise<boolean>} Whether this account can run now */
+    ready: target => targetReady(deps, request, target),
   });
   if (decision === null) {
-    const waits = await lacksModel(deps, row);
+    const waits = await lacksModel(deps, candidate);
     return waits
       ? noModel(row.provider)
-      : unavailableReason(row, offer, policy);
+      : (unavailableReason(
+          row,
+          { ...offer, unavailable: Object.fromEntries(reasons) },
+          policy
+        ) ??
+          `${getProvider(row.provider).label} has no eligible target on its node`);
   }
-  if (!offer.remote || (decision && 'park' in decision)) {
+  if (decision) {
+    // The fallback passed readiness, or the next poll can park the bad target.
     return null;
   }
-  const { satelliteReady, held } = satelliteReadiness(offer.pendingTerms);
-  if (!satelliteReady) {
-    return row.account_id ? NO_PIN : null;
-  }
-  const provider = decision ? decision.provider : row.provider;
-  const { accountFailover } = schedulingMetadata(row);
-  if (satelliteReady(provider, row.account_id, accountFailover === true)) {
-    return null;
-  }
-  return held.size
-    ? `${getProvider(provider).label} account terms need review on its node`
-    : NO_PIN;
+  return targetHold(deps, request, row, { held });
 };
 
 /**

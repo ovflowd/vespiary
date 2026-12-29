@@ -1,4 +1,3 @@
-import { PROVIDER_IDS } from '#config/constants.mjs';
 import { notFound } from '#core/errors.mjs';
 import { toJson } from '#store/columns.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
@@ -6,7 +5,7 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { ACTIVE_STATES_SQL, LEASE_REQUESTS } from '../../constants.mjs';
 import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
-import { lockNodeLeases, runsAgents, runsProviderJobs } from '../../nodes.mjs';
+import { lockNodeLeases, platformSkips, runsAgents } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
 import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
@@ -95,20 +94,6 @@ const hasRoom = async ({ store }, { nodeId, capacity }, node) => {
 };
 
 /**
- * The providers whose jobs the node's platform never runs (a Mac runs local
- * models only), whatever limits its request sent. A job on a Mac runs as the
- * daemon's user and can read the node's token, so the primary holds this
- * line, not the node, by the platform in the node's row, which a satellite's
- * join takes from its token's first join: neither such a job nor an older
- * build that sends no limits leases another provider's job there.
- *
- * @param {Row | undefined} node - The node's row
- * @returns {string[]} The providers to skip
- */
-const platformSkips = node =>
-  PROVIDER_IDS.filter(provider => !runsProviderJobs(node?.platform, provider));
-
-/**
  * The providers this node already runs as many jobs of as its limit allows.
  *
  * @param {QueueDeps} deps - The store
@@ -161,12 +146,14 @@ const roomFor = async (deps, request, node) => {
  */
 const claimWithRoom = async (deps, request, { node, now, hooked }) => {
   const full = await fullProviders(deps, request);
-  const skip = [...new Set([...platformSkips(node), ...full])];
+  const unsupported = platformSkips(node);
+  const skip = [...new Set([...unsupported, ...full])];
   const gpuWaits = await gpuFull(deps, request);
   const turns = await leaseTurns(deps, request.nodeId);
   const row = await claimFirst(deps, request, {
     now,
     skip,
+    unsupported,
     gpuWaits,
     hooked,
     turns,

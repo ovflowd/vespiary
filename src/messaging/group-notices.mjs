@@ -175,7 +175,11 @@ export const postNotice = async (
 const stillVisible = async (deps, originals) => {
   for (const item of originals) {
     const fresh = await currentAudience(deps, item);
-    if (!fresh?.people.length || fresh.message.projectId !== item.projectId) {
+    if (
+      !fresh?.people.length ||
+      !fresh.message.groupText ||
+      fresh.message.projectId !== item.projectId
+    ) {
       return false;
     }
   }

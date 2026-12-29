@@ -197,6 +197,40 @@ it('withholds approval when triage or a tie-break lacks an independent reviewer'
   }
 });
 
+for (const stage of ['triage', 'tie-break']) {
+  it(`resumes after the only independent reviewer signs back in (${stage})`, async () => {
+    await using t = await createTestServices();
+    const { queue, nodes, jobs, reviews } = t.services;
+    const worker = await nodes.register({
+      id: 'node',
+      name: 'worker',
+      role: 'member',
+      version: '1',
+    });
+    const offer = {
+      nodeId: worker.id,
+      unavailable: { claude: 'is signed out' },
+    };
+    await queue.lease(offer);
+    const started =
+      stage === 'triage' ? startTriage(t) : startTieBreak(t, true);
+    const { root } = await started;
+    const [child] = await queue.list({ state: 'queued' });
+    assert.equal(child?.provider, 'claude');
+    const refused = await queue.lease(offer);
+    assert.equal(refused, null);
+    const reason = await queue.jobHold(child.id, [worker]);
+    assert.match(reason ?? '', /Claude/i);
+    const resumed = await queue.lease({ ...offer, unavailable: {} });
+    assert.equal(resumed?.id, child.id);
+    assert.equal(resumed.provider, 'claude');
+    await reviews.tick();
+    const saved = await jobs.get(root.id);
+    assert.equal(saved.autopilot?.status, stage);
+    assert.equal(saved.autopilot?.approvalId, undefined);
+  });
+}
+
 it('requires an approved review even after automatic triage approval', async t => {
   for (const autoQueue of [false, true]) {
     await t.test(`autoQueue ${autoQueue}`, async () => {

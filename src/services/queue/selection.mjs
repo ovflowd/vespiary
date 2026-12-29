@@ -1,10 +1,10 @@
-import { effort } from '#config/effort.mjs';
 import { isVespiaryError, unavailable } from '#core/errors.mjs';
 
 import { KEEPER } from '../review/followup-rules.mjs';
+import { reviewPolicy } from '../review/policy.mjs';
 import { automaticSpecs } from './automatic.mjs';
 import { canRun } from './fleet.mjs';
-import { fallbackTarget, resolveTarget, routing } from './model.mjs';
+import { fallbackInput, resolveTarget, routing } from './model.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -36,6 +36,23 @@ function choosesProvider(data, swarm, actor, project) {
   );
 }
 
+/** Track whether the queue can consider targets outside the fallback list.
+ * @param {z.output<typeof enqueueSchema>} data - Job
+ * @param {Actor} actor - Creator
+ * @param {{swarm:Settings['swarm'],choose:boolean,project:Project}} options - Selection policy
+ * @returns {boolean} Whether routing is scheduler-owned
+ */
+function allowsAutomatic(data, actor, { swarm, choose, project }) {
+  return (
+    actor.by === 'review-triage' ||
+    (actor.by === 'review-autopilot' &&
+      data.kind === 'review' &&
+      !swarm.review.provider &&
+      !reviewPolicy.parse(project.providerOverrides.review ?? {}).reviewer) ||
+    (choose && ['review-autopilot', 'merge-queue', KEEPER].includes(actor.by))
+  );
+}
+
 /** Choose a worker after applying the job's source and node restrictions.
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
@@ -52,15 +69,14 @@ export async function selectProvider(
   const swarm = await deps.settings.get('swarm');
   const repair = actor.by === 'merge-queue' && data.metadata.hunkOnly === true;
   const choose = choosesProvider(data, swarm, actor, project);
-  const automatic =
-    choose && ['review-autopilot', 'merge-queue', KEEPER].includes(actor.by);
+  const automatic = allowsAutomatic(data, actor, { swarm, choose, project });
   const target = await resolveTarget(
     deps,
     project.providerOverrides,
     provider,
     input
   );
-  if (automatic || repair || (choose && swarm.fallbacks.length)) {
+  if ((choose && (automatic || swarm.fallbacks.length)) || repair) {
     const row = {
       provider,
       project_id: project.id,
@@ -102,18 +118,8 @@ async function alternative(deps, project, row, automatic) {
     specs = await automaticSpecs(deps, config);
   }
   for (const spec of specs) {
-    const {
-      provider,
-      model,
-      effort: level,
-      problem,
-    } = fallbackTarget(
-      config,
-      project.providerOverrides,
-      spec,
-      row.node_affinity
-    );
-    if (provider === row.provider || problem) {
+    const { provider, ...input } = fallbackInput(config, spec);
+    if (provider === row.provider) {
       continue;
     }
     try {
@@ -122,8 +128,7 @@ async function alternative(deps, project, row, automatic) {
         project.providerOverrides,
         provider,
         {
-          model,
-          effort: effort.parse(level),
+          ...input,
           nodeAffinity: row.node_affinity,
           labels: row.labels,
           job: { kind: row.kind, mode: row.mode },

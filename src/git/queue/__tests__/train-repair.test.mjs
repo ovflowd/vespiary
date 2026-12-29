@@ -15,6 +15,72 @@ import { addFile, patches, setup } from './train-fixture.mjs';
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry } from '../merge.mjs' */
 
+for (const outage of ['is signed out', 'is unavailable']) {
+  it(`keeps a proposed repair while its only reviewer ${outage}`, async () => {
+    await using t = await createTestServices();
+    const { queue, nodes } = t.services;
+    const { add, run, step, finish, moved, head } = await setup(t, {
+      requireLightweightReview: true,
+      checks: [['npm', 'test']],
+      repairModels: ['codex', 'claude'],
+      maxRepairAttempts: 1,
+    });
+    const worker = await nodes.register({
+      id: 'node',
+      name: 'worker',
+      role: 'member',
+      version: '1',
+    });
+    await add();
+    await run('branch', '-f', 'main', moved);
+    await step();
+    const hunk = {
+      path: 'a',
+      before: '',
+      after: '',
+      main: 'one',
+      incoming: 'two',
+    };
+    const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
+    await finish('INTEGRATED', { baseCommit: moved, committed: false, replay });
+    await step();
+    await finish('["one two"]', reported('gpt-5.4'));
+    const applying = await step();
+    await finish('INTEGRATED', {
+      baseCommit: moved,
+      commit: head,
+      committed: true,
+      pushed: true,
+      commits: 1,
+      mergeBranch: 'candidate',
+      replay: {
+        ...replay,
+        hunks: [{ ...hunk, resolution: 'one two' }],
+        comparison: 'combined',
+        equivalent: false,
+      },
+    });
+    await queue.lease({ nodeId: worker.id, unavailable: { claude: outage } });
+    for (let poll = 0; poll < 2; poll++) {
+      const waiting = await step();
+      assert.equal(waiting.state, 'rebasing', waiting.reason);
+      assert.equal(waiting.integration, applying.integration);
+      assert.equal(waiting.repair?.stage, 'waiting for reviewer');
+      assert.deepEqual(
+        waiting.repair.attempts.map(attempt => attempt.status),
+        ['proposed']
+      );
+    }
+    await queue.lease({ nodeId: worker.id, unavailable: {} });
+    const reviewing = await step();
+    assert.equal(reviewing.repair?.reviewer, 'claude');
+    await finish('APPROVED', reported('claude-sonnet-4-6'));
+    const accepted = await step();
+    assert.equal(accepted.repair?.approved, head);
+    assert.equal(accepted.repair.attempts.length, 1);
+  });
+}
+
 it('queues a single repair only for verified squash conflicts', async () => {
   for (const conflict of [true, false]) {
     await using t = await createTestServices();

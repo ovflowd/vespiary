@@ -269,6 +269,10 @@ button.preference-switch[aria-checked='true'] {
 .inbox-row-content > .inbox-copy {
   flex: 1 1 12rem;
 }
+.inbox-row[data-kind='terms'] .inbox-copy {
+  /* The terms button reserves space for its spinner. */
+  flex-basis: 11rem;
+}
 .inbox-row-actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,4 +1,3 @@
-import { satelliteReadiness } from '#cluster/lease-terms.mjs';
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { fromJson } from '#store/columns.mjs';
 
@@ -25,8 +24,6 @@ export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
   // A satellite keeps its own accounts. Only the provider names are needed.
   const offered = new Set();
   let ids;
-  /** @type {ReturnType<typeof satelliteReadiness>['satelliteReady']} */
-  let ready;
   if (nodeId) {
     ids = [nodeId];
   } else {
@@ -40,9 +37,6 @@ export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
   }
   for (const id of ids) {
     const offer = await getValue(deps, LEASE_OFFERS, id);
-    if (nodeId) {
-      ready = satelliteReadiness(offer?.pendingTerms).satelliteReady;
-    }
     for (const key of offer?.pendingTerms ?? []) {
       const [state, provider] = key.split(':');
       if (
@@ -67,8 +61,7 @@ export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
       ),
     ]),
   ];
-  // A held first fallback must not hide a later runnable one.
-  return specs.filter(spec => ready?.(spec.split(':')[0], null) !== false);
+  return specs;
 }
 
 /** Recover independence from the series, including jobs queued before upgrade.
@@ -102,11 +95,13 @@ export async function independentTarget({ store }, row) {
  * @returns {boolean} Whether the scheduler may look beyond normal fallbacks */
 export function automatic(row, project, swarm) {
   const meta = schedulingMetadata(row);
-  if (providerPinned(row, meta) || meta.automaticProvider === false) {
+  if (providerPinned(row, meta)) {
     return false;
   }
+  if (typeof row.automatic_provider === 'number') {
+    return row.automatic_provider === 1;
+  }
   if (
-    meta.automaticProvider === true ||
     row.created_by === 'review-triage' ||
     (row.created_by === KEEPER && meta.followups)
   ) {

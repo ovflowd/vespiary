@@ -6,11 +6,16 @@ All notable changes to Vespiary are listed here.
 
 - Check worker availability when choosing providers for automatic jobs. Waiting reviews
   can switch to an independent target. The queue and stall alert explain how to restore
-  a missing provider. Update the primary first. Existing workers can keep running.
+  a missing provider. Conflict repair, triage, and tie-breaks wait for an independent
+  reviewer through a temporary outage. Review owner decisions go to private chat.
+  Update the primary first, then workers that share its database. Existing satellite
+  workers can keep running.
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below
   the notification text when they need more room.
+- Keep **Review terms** beside the notification title in the desktop dock while
+  reserving space for its spinner.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.

@@ -192,7 +192,7 @@ const candidateTarget = (config, overrides, provider, input) => {
  * targetChoices>[0]['swarm']['fallbackEfforts']>[string] | undefined }} The
  * provider, model and effort
  */
-const fallbackInput = (config, spec) => {
+export const fallbackInput = (config, spec) => {
   const [provider, ...parts] = spec.split(':');
   return {
     provider,
@@ -437,12 +437,6 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
       throw conflict('Only queued jobs can change model');
     }
     const metadata = schedulingMetadata(row);
-    if (
-      metadata.automaticProvider ||
-      ['review-triage', 'review-autopilot'].includes(row.created_by)
-    ) {
-      metadata.automaticProvider = false;
-    }
     const account = accountEdit(row, metadata, patch, actor);
     await changeAccount(deps, row, metadata, account);
     const edit = await resolveModelEdit(deps, row, provider, {
@@ -452,7 +446,7 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
     const { model, effort: level, targets } = edit;
     const available = resetProviderWait(row, metadata, provider);
     await deps.store.run(
-      'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
+      'UPDATE jobs SET provider = ?, model = ?, effort = ?, node_targets = ?, automatic_provider = 0, available_at = ?, metadata = ?, updated_at = ? WHERE id = ?',
       [
         provider,
         model,

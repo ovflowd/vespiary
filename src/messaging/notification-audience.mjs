@@ -14,6 +14,13 @@ import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 /** @import { HubDeps, OutboundMessage } from './types.d.ts' */
 /** @import { AccessEvent } from '#access/index.mjs' */
 
+/** Whether the approval contains a choice reserved for a private channel.
+ * @param {Pick<Approval,'kind'>} approval - Approval category
+ * @returns {boolean} Whether a group may not receive its notice
+ */
+export const privateDecision = approval =>
+  isDecision(approval) || ['approval', 'review-cap'].includes(approval.kind);
+
 /** Additional restrictions beyond project approval access.
  * @param {Approval} approval - Current approval
  * @param {Person} person - Current candidate
@@ -73,7 +80,12 @@ const accessOf = async (deps, input) => {
     const { approval, projectId, resource } = access;
     return {
       approval,
-      message: { ...input, approvalId: approval.id, projectId },
+      message: {
+        ...input,
+        approvalId: approval.id,
+        projectId,
+        groupText: privateDecision(approval) ? undefined : input.groupText,
+      },
       event: { permission: 'notifications.receive:approval', resource },
     };
   }

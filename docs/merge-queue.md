@@ -495,8 +495,10 @@ lines, commit messages, a diff summary, the messages of the target's commits to 
 conflicting files and, after a refused attempt, why it was refused. The executor accepts ordered replacements
 only inside conflict boundaries. It rejects a replacement that restores a line the
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
-start and to answer, then the next model takes over. If the lightweight reviewer waits more
-than 15 minutes for a slot, check model availability and retry integration.
+start and to answer, then the next model takes over. If a temporary worker outage prevents
+dispatching a lightweight review, the queue keeps the proposed patch and retries dispatch
+without spending a repair attempt. If a queued lightweight reviewer waits more than
+15 minutes for a slot, check model availability and retry integration.
 Replies over 16,000 characters or 32,000 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each

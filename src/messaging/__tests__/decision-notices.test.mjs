@@ -84,6 +84,53 @@ const announced = (h, ref) =>
         : []
     );
 
+for (const kind of ['approval', 'review-cap', 'decision']) {
+  it(`keeps the reference and title of owner decisions private (${kind})`, async () => {
+    await using h = await createHarness({
+      channels: [
+        {
+          id: 'wa',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: ['approvals'],
+        },
+      ],
+    });
+    const title = 'Private release choice';
+    const approval =
+      kind === 'decision'
+        ? h.services.approvals.createDecision(
+            {
+              title,
+              context: 'Details from the work item.',
+              options: [
+                { label: 'Release', consequence: 'Return the go-ahead.' },
+                { label: 'Defer', consequence: 'Wait.' },
+              ],
+            },
+            { by: 'token:orchestrator' }
+          )
+        : h.services.approvals.create(
+            {
+              kind,
+              summary: title,
+              detail: {},
+              requestedBy: 'review-autopilot',
+            },
+            { system: true }
+          );
+    const pending = await approval;
+    await h.settle();
+    assert.equal(announced(h, pending.ref).length, 1);
+    h.clock.advance(3600_000);
+    await h.services.approvals.expireDue();
+    await h.settle();
+    const group = h.sent().filter(message => message.type === 'group');
+    assert.ok(group.every(message => !message.text.includes(pending.ref)));
+    assert.ok(group.every(message => !message.text.includes(title)));
+  });
+}
+
 it('delivers decisions through the bell and private messages, with a private reminder', async () => {
   const h = await createHarness();
   try {
@@ -110,8 +157,8 @@ it('delivers decisions through the bell and private messages, with a private rem
         .every(
           message =>
             message.type !== 'group' ||
-            !message.text.includes(approval.ref) ||
-            !message.text.includes('Private release choice')
+            (!message.text.includes(approval.ref) &&
+              !message.text.includes('Private release choice'))
         )
     );
     const first = h

@@ -7,14 +7,16 @@ import {
   OTHER_NODE_WAIT_MS,
 } from '../constants.mjs';
 import { jobSearch } from '../job-search.mjs';
-import { list, runsAgents } from '../nodes.mjs';
+import { list, platformSkips, runsAgents } from '../nodes.mjs';
 import { childRoot } from '../review/children.mjs';
 import { routeJob } from './fallbacks.mjs';
-import { liveNodes, matching } from './fleet.mjs';
+import { liveNodes, matching, online } from './fleet.mjs';
 import { boundToNode } from './job-node.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, noWorker, offerReader } from './node-holds.mjs';
 import { possibleTarget } from './node-target.mjs';
+import { signingPath } from './signed-candidate.mjs';
+import { targetReady } from './target-readiness.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
 /** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
@@ -47,6 +49,33 @@ export const reviewHold = async (deps, candidate, paused) => {
 const NAMED = 5;
 
 /**
+ * @param {Row} row - Waiting job
+ * @param {Fleet} fleet - Worker heartbeats
+ * @param {number} now - Snapshot time
+ * @returns {Hold|null} Why no node matches the job
+ */
+const noMatchingNode = (row, { nodes, live }, now) => {
+  const node = nodes.find(item => item.id === row.node_affinity);
+  if (node && !live.includes(node)) {
+    const state =
+      runsAgents(node) && !online(node, now) ? 'is offline' : 'runs no jobs';
+    return { reason: `${node.name} ${state}`, node };
+  }
+  if (row.node_affinity || !nodes.length) {
+    return null;
+  }
+  const available = matching(
+    nodes.filter(item => online(item, now)),
+    row
+  );
+  const zeroCapacity =
+    available.length && available.every(item => !live.includes(item));
+  return {
+    reason: zeroCapacity ? 'no matching node has job capacity' : noWorker(row),
+  };
+};
+
+/**
  * Why no live node takes a job. With others around, name the one it needs.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Queued job
@@ -58,17 +87,9 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
   if (Number(row.available_at) > policy.now) {
     return null;
   }
-  const targets = matching(live, row);
+  const targets = matching(live, row, true);
   if (!targets.length) {
-    const node = nodes.find(item => item.id === row.node_affinity);
-    if (!node || live.includes(node)) {
-      return nodes.length && !row.node_affinity
-        ? { reason: noWorker(row) }
-        : null;
-    }
-    const state =
-      runsAgents(node) && node.capacity !== 0 ? 'is offline' : 'runs no jobs';
-    return { reason: `${node.name} ${state}`, node };
+    return noMatchingNode(row, { nodes, live }, policy.now);
   }
   const node = live.length > 1 && targets.length === 1 ? targets[0] : undefined;
   const ready = targets.filter(item => !item.draining);
@@ -105,17 +126,22 @@ export const jobHold = async (deps, id, nodes) => {
   const now = deps.clock.now();
   const { fallbacks, maxConcurrentJobs } = await deps.settings.get('swarm');
   const accounts = await deps.accounts.list();
+  const policy = {
+    offerOf: offerReader(deps),
+    hookedOn: hookReader(deps),
+    accounts,
+    fallbacks,
+    now,
+  };
+  const signs = await signingPath(deps, row, nodes, policy);
+  if (signs) {
+    return null;
+  }
   const hold = await waitsForNode(
     deps,
     row,
     { nodes, live: liveNodes(nodes, now, maxConcurrentJobs) },
-    {
-      offerOf: offerReader(deps),
-      hookedOn: hookReader(deps),
-      accounts,
-      fallbacks,
-      now,
-    }
+    policy
   );
   return hold?.reason ?? null;
 };
@@ -143,12 +169,12 @@ export const avoidsNode = async (deps, row, nodeId) => {
     'SELECT source_kind FROM projects WHERE id = ?',
     [row.project_id]
   );
-  const sourceKind = String(project?.source_kind);
   const { maxConcurrentJobs } = await deps.settings.get('swarm');
-  const others = matching(liveNodes(nodes, now, maxConcurrentJobs), {
-    ...row,
-    source_kind: sourceKind,
-  }).filter(({ id }) => id !== nodeId);
+  const live = liveNodes(nodes, now, maxConcurrentJobs);
+  const candidate = { ...row, source_kind: String(project?.source_kind) };
+  const others = matching(live, candidate, true).filter(
+    node => node.id !== nodeId
+  );
   if (!others.length) {
     return false;
   }
@@ -173,7 +199,11 @@ const waitingFor = async (deps, row, { nodes, live, node }, policy) => {
     live: live.filter(item => item.id !== node.id),
   };
   let movable = false;
-  if (row.node_affinity && !bound && matching(others.live, anywhere).length) {
+  if (
+    row.node_affinity &&
+    !bound &&
+    matching(others.live, anywhere, true).length
+  ) {
     const target = await possibleTarget(deps, row, null);
     const elsewhere = { ...anywhere, ...target };
     const hold = await waitsForNode(deps, elsewhere, others, policy);
@@ -262,7 +292,7 @@ const queuedRows = async (deps, query) => {
   return deps.store.all(
     `SELECT id, title, project_id, kind, mode, parent_id, review_root, created_by, labels,
       (SELECT source_kind FROM projects WHERE id=jobs.project_id) AS source_kind,
-      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at
+      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at, automatic_provider
       FROM jobs ${where}`,
     params
   );
@@ -280,7 +310,11 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
   if (review) {
     return { reason: review };
   }
-  const targets = matching(fleet.live, row);
+  const signs = await signingPath(deps, row, fleet.nodes, policy);
+  if (signs) {
+    return null;
+  }
+  const targets = matching(fleet.live, row, true);
   const ready = targets.filter(node => !node.draining);
   const node = await waitsForNode(deps, row, fleet, policy);
   if (node && !ready.length) {
@@ -292,10 +326,7 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
   ) {
     return { reason: 'memory pressure' };
   }
-  const reason = await providerHold(deps, row, {
-    ...policy,
-    nodeId: ready[0]?.id ?? row.node_affinity ?? '',
-  });
+  const reason = await providerHold(deps, row, policy, ready);
   return reason ? { reason } : node;
 }
 
@@ -341,40 +372,88 @@ async function providerLimits(deps, now) {
   };
 }
 
-/** A pin without a hold of its own can run while Automatic jobs wait.
+/** Resolve provider and account cooldowns for this job.
  * @param {Row} row - Queued job
  * @param {string|undefined} hold - What stops its pin
- * @param {Map<string,string>} reasons - Holds of Automatic jobs by provider
- * @returns {string | null} The provider-wide hold that applies to the job.
+ * @param {Awaited<ReturnType<typeof providerLimits>> & NodePolicy} policy - Current availability
+ * @returns {string|null} Blocking reason
  */
-const sharedHold = (row, hold, reasons) =>
-  row.account_id && !hold ? null : (reasons.get(row.provider) ?? null);
-
-/** Allow an eligible fallback to bypass a primary provider hold.
- * @param {QueueDeps} deps - Scheduling services
- * @param {Row} row - Queued job
- * @param {Awaited<ReturnType<typeof providerLimits>> & {now:number,nodeId:string,fallbacks:string[]}} policy - Current availability
- * @returns {Promise<string|null>} Blocking reason
- */
-async function providerHold(deps, row, policy) {
-  const { limited, reasons, now, nodeId, fallbacks } = policy;
+function cooldownReason(row, hold, { now, limited, reasons }) {
   const metadata = schedulingMetadata(row);
-  const hold = await policy.accountHold(row, metadata.accountFailover === true);
-  let reason = sharedHold(row, hold, reasons);
+  const reason =
+    row.account_id && !hold ? null : (reasons.get(row.provider) ?? null);
   const limitedPin = limited.has(row.account_id) && !metadata.accountFailover;
   if (hold && (!reason || !limitedPin)) {
     return hold;
   }
   if (limitedPin || Number(metadata.usageLimitUntil) > now) {
-    reason = USAGE_LIMIT;
-  } else if (Number(metadata.providerCooldowns?.[row.provider]) > now) {
-    reason = 'provider cooldown';
+    return USAGE_LIMIT;
   }
-  if (!reason || !fallbacks.length || row.account_id) {
-    return reason;
+  return Number(metadata.providerCooldowns?.[row.provider]) > now
+    ? 'provider cooldown'
+    : reason;
+}
+
+/** Allow an eligible fallback to bypass a primary provider hold.
+ * @param {QueueDeps} deps - Scheduling services
+ * @param {Row} row - Queued job
+ * @param {Awaited<ReturnType<typeof providerLimits>> & NodePolicy} policy - Current availability
+ * @param {NodeInfo[]} ready - Matching live workers that are taking jobs
+ * @returns {Promise<string|null>} Blocking reason
+ */
+async function providerHold(deps, row, policy, ready) {
+  const metadata = schedulingMetadata(row);
+  const hold = await policy.accountHold(row, metadata.accountFailover === true);
+  const reason = cooldownReason(row, hold, policy);
+  if (!reason) {
+    return null;
   }
-  const decision = await routeJob(deps, row, nodeId, { ...policy, skip: [] });
-  return decision && !('park' in decision) ? null : reason;
+  if (!ready.length) {
+    const possible = await localFallback(deps, row, policy);
+    return possible ? null : reason;
+  }
+  for (const worker of ready) {
+    const offer = await policy.offerOf(worker.id);
+    if (offer && Number(row.available_at) <= policy.now) {
+      const refusal = await nodeHold(deps, row, [worker], policy);
+      if (!refusal) {
+        return null;
+      }
+    } else {
+      const possible = await localFallback(deps, row, policy, worker);
+      if (possible) {
+        return null;
+      }
+    }
+  }
+  return reason;
+}
+
+/**
+ * @param {QueueDeps} deps - Scheduling services
+ * @param {Row} row - Waiting job
+ * @param {NodePolicy & {reasons:Map<string,string>}} policy - Primary account availability
+ * @param {NodeInfo} [worker] - Candidate node, when registered
+ * @returns {Promise<boolean>} Whether a configured fallback is available
+ */
+async function localFallback(deps, row, policy, worker) {
+  if (
+    worker?.role === 'satellite' ||
+    !policy.fallbacks.length ||
+    row.account_id
+  ) {
+    return false;
+  }
+  const nodeId = worker?.id ?? row.node_affinity ?? '';
+  const decision = await routeJob(deps, { ...row }, nodeId, {
+    ...policy,
+    nodeId,
+    skip: platformSkips(worker),
+    /** @param {Row} target - Candidate fallback
+     * @returns {Promise<boolean>} Whether this account can run now */
+    ready: target => targetReady(deps, {}, target),
+  });
+  return Boolean(decision && !('park' in decision));
 }
 
 /** Share credential and window reads across all jobs in a queue snapshot.

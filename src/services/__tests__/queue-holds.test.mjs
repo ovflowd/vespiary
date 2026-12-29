@@ -84,6 +84,187 @@ queueSuite(
       );
     });
 
+    for (const role of /** @type {const} */ (['member', 'satellite'])) {
+      it(`walks past a fallback with pending terms before leasing (${role})`, async () => {
+        const { accounts, queue } = t.services;
+        const worker = await join('worker', role);
+        await accounts.create({
+          provider: 'claude',
+          label: 'Claude',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        await reviewedAccount(t.services, {
+          provider: 'grok',
+          label: 'Grok',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        const job = await queue.enqueue(
+          {
+            project: project.id,
+            title: 'Review',
+            prompt: 'inspect',
+            kind: 'review',
+          },
+          { by: 'review-autopilot' }
+        );
+        assert.equal(job.provider, 'codex');
+        const unavailable = { codex: 'is signed out', grok: 'is unavailable' };
+        const pendingTerms = ['claude', 'ready:grok:grok'];
+        const offer = {
+          nodeId: worker.id,
+          ...(role === 'satellite' && {
+            noFileProjects: true,
+            pendingTerms,
+            satelliteReady: satelliteReadiness(pendingTerms).satelliteReady,
+          }),
+        };
+        const refused = await queue.lease({ ...offer, unavailable });
+        assert.equal(refused, null);
+        const reason = await queue.jobHold(job.id, [worker]);
+        assert.match(reason ?? '', /Codex/i);
+        await queue.lease({
+          ...offer,
+          capacity: 0,
+          unavailable: { codex: 'is signed out' },
+        });
+        const runnable = await queue.jobHold(job.id, [worker]);
+        assert.equal(runnable, null);
+        const snapshot = await queue.holds([worker]);
+        assert.equal(snapshot.total, 0);
+        const lease = await queue.lease({
+          ...offer,
+          unavailable: { codex: 'is signed out' },
+        });
+        assert.equal(lease?.id, job.id);
+        assert.equal(lease.provider, 'grok');
+      });
+    }
+
+    for (const [fallback, model] of [
+      ['claude', 'claude-sonnet-4-6'],
+      ['claude:claude-haiku-4-5', 'claude-haiku-4-5'],
+    ]) {
+      it(`keeps the effective worker model for enqueue fallback ${fallback}`, async () => {
+        const { queue, settings } = t.services;
+        const worker = await join('worker', 'member');
+        await settings.update('swarm', {
+          fallbacks: [fallback],
+          nodeModels: [
+            {
+              nodeId: worker.id,
+              provider: 'claude',
+              model: 'claude-sonnet-4-6',
+            },
+          ],
+        });
+        const offer = {
+          nodeId: worker.id,
+          unavailable: { codex: 'is signed out' },
+        };
+        await queue.lease(offer);
+        const job = await enqueue('default');
+        assert.equal(job.provider, 'claude');
+        const lease = await queue.lease(offer);
+        assert.equal(lease?.id, job.id);
+        assert.equal(lease.model, model);
+      });
+    }
+
+    for (const flag of [true, false]) {
+      it(`ignores the legacy client automaticProvider flag (${flag})`, async () => {
+        const { queue } = t.services;
+        const worker = await join('worker', 'member');
+        await reviewedAccount(t.services, {
+          provider: 'claude',
+          label: 'ready',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        const job = await enqueue('explicit', { provider: 'codex' });
+        await t.store.run(
+          'UPDATE jobs SET automatic_provider=NULL, metadata=? WHERE id=?',
+          [JSON.stringify({ automaticProvider: flag }), job.id]
+        );
+        const offer = {
+          nodeId: worker.id,
+          unavailable: { codex: 'is signed out' },
+        };
+        const refused = await queue.lease(offer);
+        assert.equal(refused, null);
+        const held = await queue.jobHold(job.id, [worker]);
+        assert.match(held ?? '', /Codex/i);
+        const lease = await queue.lease({ ...offer, unavailable: {} });
+        assert.equal(lease?.id, job.id);
+        assert.equal(lease.provider, 'codex');
+      });
+    }
+
+    for (const scenario of [
+      'pinned zero capacity',
+      'unpinned zero capacity',
+      'signing only',
+      'macOS Ollama fallback',
+    ]) {
+      it(`agrees with leasing on worker eligibility (${scenario})`, async () => {
+        const { nodes, queue, settings } = t.services;
+        const mac = scenario === 'macOS Ollama fallback';
+        const signing = scenario === 'signing only';
+        const worker = await nodes.register({
+          id: 'worker',
+          name: 'worker',
+          role: 'member',
+          capabilities: ['agents'],
+          platform: mac ? 'darwin' : 'linux',
+          version: '1',
+        });
+        const job = signing
+          ? queue.enqueue(
+              {
+                project: project.id,
+                title: 'Sign',
+                prompt: 'sign',
+                mode: 'rw',
+                nodeAffinity: worker.id,
+                metadata: { requireSignature: true, deterministic: true },
+              },
+              { by: 'merge-queue' }
+            )
+          : enqueue(
+              'default',
+              scenario === 'pinned zero capacity'
+                ? { nodeAffinity: worker.id }
+                : {}
+            );
+        const queued = await job;
+        await settings.update(
+          'swarm',
+          mac ? { fallbacks: ['ollama:qwen:8b'] } : { maxConcurrentJobs: 0 }
+        );
+        const hold = await queue.jobHold(queued.id, [worker]);
+        const held = await queue.holds([worker]);
+        const capacityHold =
+          scenario === 'unpinned zero capacity'
+            ? 'no matching node has job capacity'
+            : 'worker runs no jobs';
+        assert.equal(hold, mac || signing ? null : capacityHold);
+        assert.equal(held.total, mac || signing ? 0 : 1);
+        const lease = await queue.lease({
+          nodeId: worker.id,
+          capacity: mac ? 1 : 0,
+          signedOnly: signing,
+          unavailable: {},
+        });
+        if (mac || signing) {
+          assert.equal(lease?.id, queued.id);
+          assert.equal(lease.provider, mac ? 'ollama' : queued.provider);
+        } else {
+          assert.equal(lease, null);
+        }
+      });
+    }
+
     it('does not count a satellite login for a file project', async () => {
       const worker = await join('worker', 'satellite');
       const { queue } = t.services;

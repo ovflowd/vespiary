@@ -104,6 +104,13 @@ export const runsProviderJobs = (platform, provider) => {
 };
 
 /**
+ * @param {Row | Pick<NodeInfo,'platform'> | undefined} node - Worker
+ * @returns {string[]} Providers the worker platform never runs.
+ */
+export const platformSkips = node =>
+  PROVIDER_IDS.filter(provider => !runsProviderJobs(node?.platform, provider));
+
+/**
  * Sorts capabilities into their canonical order and drops repeats, so a set
  * compares and reads the same however it was given.
  *

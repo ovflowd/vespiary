@@ -6,9 +6,9 @@ import { routeJob, recordFallback, fallbackPolicy } from '../fallbacks.mjs';
 import { avoidsNode, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
 import { estimateMemory } from '../memory.mjs';
-import { schedulingMetadata } from '../metadata.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { claim } from '../rows.mjs';
+import { targetReady } from '../target-readiness.mjs';
 import { findCandidates } from './candidates.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -68,32 +68,6 @@ const canClaim = async (deps, candidate, { nodeId, paused }) => {
 const candidateEstimate = (deps, row, offer, learned) =>
   offer ? estimateMemory(deps, row, offer, learned) : undefined;
 
-/** @param {QueueDeps} deps - Local accounts
- * @param {LeaseRequest} request - Executing node's offer
- * @param {Row} row - Routed job
- * @returns {Promise<boolean>} Whether the node may use the account under its
- * terms.
- */
-const termsCheck = async (deps, request, row) => {
-  const { provider, account_id: pinned } = row;
-  const accountFailover = schedulingMetadata(row).accountFailover === true;
-  if (request.satelliteReady) {
-    return request.satelliteReady(provider, pinned, accountFailover);
-  }
-  // Legacy satellites cannot confirm a pin from their own store.
-  if (request.noFileProjects) {
-    return !pinned;
-  }
-  const selected = await deps.accounts.resolve(provider, {
-    pinned,
-    accountFailover,
-  });
-  return (
-    !selected.reason &&
-    deps.accounts.ready(provider, selected.account?.id ?? null)
-  );
-};
-
 /**
  * Claim a job if its memory fits. If not, the turns say what comes next.
  * @param {QueueDeps} deps - Services
@@ -126,15 +100,47 @@ const claimFitting = async (deps, request, routed, turns) => {
 };
 
 /**
+ * @param {QueueDeps} deps - Queue services
+ * @param {LeaseRequest} request - Worker offer
+ * @param {Row} candidate - Queued job
+ * @param {Parameters<typeof routeJob>[3]} policy - Routing restrictions
+ * @returns {ReturnType<typeof routeJob>} Lease target or wait
+ */
+const routeCandidate = async (deps, request, candidate, policy) => {
+  /** @type {Row|undefined} */
+  let held;
+  const routing = policy && {
+    ...policy,
+    /** @param {Row} target - Candidate fallback
+     * @returns {Promise<boolean>} Whether this account can run now */
+    ready: async target => {
+      const ready = await targetReady(deps, request, target);
+      if (!ready) {
+        held ??= target;
+      }
+      return ready;
+    },
+  };
+  const decision = await routeJob(deps, candidate, request.nodeId, routing);
+  if (decision === null && held) {
+    await targetReady(deps, request, held, true);
+  }
+  return decision;
+};
+
+/**
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{now:number,skip:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, time and whose turn it is
+ * @param {{now:number,skip:string[],unsupported:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, time and whose turn it is
  * @returns {Promise<Row|undefined>} Claimed job
  */
 export const claimFirst = async (deps, request, filter) => {
   const { now, skip } = filter;
   const policy = await fallbackPolicy(deps, request);
+  for (const provider of filter.unsupported) {
+    policy?.reasons.set(provider, 'is unavailable');
+  }
   const { review } = await deps.settings.get('swarm');
   const routing = policy && { ...policy, skip, now };
   const scheduling = { nodeId: request.nodeId, paused: review.paused };
@@ -152,7 +158,7 @@ export const claimFirst = async (deps, request, filter) => {
       if (!allowed) {
         continue;
       }
-      const decision = await routeJob(deps, candidate, request.nodeId, routing);
+      const decision = await routeCandidate(deps, request, candidate, routing);
       if (decision === null) {
         continue;
       }
@@ -164,7 +170,7 @@ export const claimFirst = async (deps, request, filter) => {
       const target = decision
         ? { ...candidate, provider: decision.provider }
         : candidate;
-      const ready = await termsCheck(deps, request, target);
+      const ready = await targetReady(deps, request, target, true);
       if (!ready) {
         continue;
       }
