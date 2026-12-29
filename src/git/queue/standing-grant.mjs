@@ -334,7 +334,15 @@ function clearCheckWait(item) {
  * @param {boolean} named - Whether the standing approval timer also applies */
 function recordCheckWait(item, candidate, now, named) {
   if (item.ciWait?.candidate !== candidate) {
-    item.ciWait = { candidate, since: now };
+    // Older rows kept the standing approval timer even after the wait ended.
+    const previous =
+      named &&
+      !item.ciWait &&
+      waitsForChecks(item) &&
+      item.checksWait?.candidate === candidate
+        ? item.checksWait.since
+        : now;
+    item.ciWait = { candidate, since: previous };
   }
   if (named && item.checksWait?.candidate !== candidate) {
     item.checksWait = { candidate, since: now };
@@ -372,13 +380,13 @@ async function holdChecks(
       : `${waiting}. ${why}`;
   }
   for (const item of items) {
-    item.reason = reason;
     if (refused) {
       delete item.ciWait;
       item.unproven = item.candidate;
     } else {
       recordCheckWait(item, candidate, now, named);
     }
+    item.reason = reason;
   }
   return true;
 }

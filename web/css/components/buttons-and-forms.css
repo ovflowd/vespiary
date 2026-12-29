@@ -17,6 +17,13 @@ button,
   text-decoration: none;
   white-space: nowrap;
 }
+/* Let a constrained label wrap inside the control. */
+:is(button, .button).wrap-label {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 button:hover,
 .button:hover {
   background: var(--surface-2);
@@ -63,7 +70,10 @@ button.danger.solid {
 button:is(.primary, .danger.solid)[aria-busy='true'] {
   opacity: 1;
 }
-button:is(.primary, .danger.solid)[aria-busy='true'] > .spinner {
+button:is(.primary, .danger.solid)[aria-busy='true'] > .spinner,
+button:is(.primary, .danger.solid)[aria-busy='true']
+  > .action-progress
+  > .spinner {
   border-color: color-mix(in srgb, currentColor 30%, transparent);
   border-top-color: currentColor;
 }
@@ -128,7 +138,24 @@ button.icon.copy-compact:hover {
 button[aria-busy='true'] {
   cursor: progress;
 }
-/* A busy button's spinner takes the place of its icon. */
+/* Leave the label as the first flex item so it still sets the baseline. */
+.action-progress {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  position: relative;
+}
+.action-progress > .spinner {
+  position: absolute;
+}
+/* A leading icon already has space for the spinner. Match its footprint. */
+button:has(> svg.icon:first-child) > .action-progress {
+  order: -1;
+}
+button:not([aria-busy='true']):has(> svg.icon:first-child) > .action-progress,
+button[aria-busy='true']:has(> .action-progress) > svg.icon:first-child,
 button[aria-busy='true'] > .spinner + svg.icon {
   display: none;
 }
@@ -208,7 +235,7 @@ button[aria-busy='true'] > .spinner + svg.icon {
   inset: calc(-0.3rem - 1px) 0 auto;
   border-top: 1px solid var(--border);
 }
-.menu svg.icon {
+.menu :is(svg.icon, button:has(> svg.icon:first-child) > .action-progress) {
   width: 1rem;
   height: 1rem;
 }
@@ -221,9 +248,12 @@ button[aria-busy='true'] > .spinner + svg.icon {
   }
 }
 
-svg.icon {
+svg.icon,
+:where(button:has(> svg.icon:first-child)) > .action-progress {
   width: 1.1em;
   height: 1.1em;
+}
+svg.icon {
   flex: none;
   stroke: currentColor;
   fill: none;
@@ -264,6 +294,24 @@ textarea {
   min-height: 2.25rem;
   width: 100%;
   min-width: 0;
+}
+/* Give single-line inputs the control height regardless of font metrics. */
+input:where(
+    :not([type]),
+    [type='text'],
+    [type='search'],
+    [type='email'],
+    [type='password'],
+    [type='tel'],
+    [type='url'],
+    [type='number'],
+    [type='date'],
+    [type='datetime-local'],
+    [type='time']
+  ):where(:not(.tag-input > input)) {
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding-block: 0;
 }
 select {
   min-height: var(--control-height);

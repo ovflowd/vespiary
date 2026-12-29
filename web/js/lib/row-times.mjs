@@ -50,11 +50,10 @@ function checkWait({ state, reason, ciWait, checksWait }) {
  * @param {number} [recordedAt] - Timestamp from the retirement audit record
  * @returns {number|undefined} Time of the current state transition */
 function transitionTime(entry, recordedAt) {
-  const { state, stateAt, failedAt, finishedAt } = entry;
+  const { state, stateAt, finishedAt } = entry;
   const landed = state === 'landed' || state === 'landed-equivalent';
-  const failure =
-    state === 'failed' && !entry.failedAtEstimated ? failedAt : undefined;
-  return stateAt ?? recordedAt ?? failure ?? (landed ? finishedAt : undefined);
+  // Older servers could set failedAt during a later retention pass.
+  return stateAt ?? recordedAt ?? (landed ? finishedAt : undefined);
 }
 
 /** Use older timestamps only when their provenance is clear.

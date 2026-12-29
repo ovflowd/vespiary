@@ -27,7 +27,7 @@ import { assertPolicy, verifyRepair } from './repair.mjs';
 import { requeue, retryTransient, settledWith, transient } from './retry.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 import { saveStopped } from './revocation.mjs';
-import { ciReady } from './standing-grant.mjs';
+import { ciReady, waitsForChecks } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
@@ -395,6 +395,9 @@ function assertReady(entry) {
 async function decide(ctx, p, work, { source, policy, waiting }) {
   const { entry: e, lane } = work;
   if (e.state === 'checking') {
+    // Judging local checks clears the reason. Keep evidence of an existing
+    // standing-approval wait until the required-check reader checks it again.
+    const waitReason = waitsForChecks(e) ? e.reason : undefined;
     try {
       await judge(ctx, p, e, policy);
     } catch (error) {
@@ -415,6 +418,9 @@ async function decide(ctx, p, work, { source, policy, waiting }) {
     }
     if (e.state === 'checking') {
       return;
+    }
+    if (waitReason && !e.reason) {
+      e.reason = waitReason;
     }
   }
   await verifyRepair(ctx, e);

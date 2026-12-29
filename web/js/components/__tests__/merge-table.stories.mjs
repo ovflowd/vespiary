@@ -362,6 +362,89 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   ).toBeVisible();
 });
 
+const hour = 3600000;
+const reviewedAt = Date.now() - 3 * hour;
+const failedAt = reviewedAt + hour;
+const stateAt = failedAt + hour / 2;
+const clockRepair = {
+  stage: 'parked',
+  attempts: [],
+  report: { files: ['app.mjs'] },
+};
+const failureClockCases = [
+  {
+    title: 'Legacy failure with a retention timestamp',
+    fields: { failedAt },
+    at: reviewedAt,
+    event: 'Reviewed',
+  },
+  {
+    title: 'Legacy failure with conflict details',
+    fields: { failedAt, repair: clockRepair },
+    at: reviewedAt,
+    event: 'Reviewed',
+  },
+  {
+    title: 'Failure with a recorded transition',
+    fields: { failedAt, stateAt },
+    at: stateAt,
+    event: 'Failed',
+  },
+];
+const removedFailure = retired('j_clock_removed', 'removed', {
+  title: 'Removed failure with conflict details',
+  reviewedAt,
+  repair: clockRepair,
+  stateAt,
+});
+
+export const LegacyFailureClocks = tab(
+  'failed',
+  [
+    ...failureClockCases.map(({ title, fields }, i) =>
+      entry(`j_clock_${i}`, 'failed', { title, reviewedAt, ...fields })
+    ),
+    removedFailure,
+  ],
+  async ({ canvas }) => {
+    for (const { title, fields, at, event } of failureClockCases) {
+      const row = canvas.getByRole('row', { name: new RegExp(title) });
+      const clock = within(row).getByRole('time');
+      await expect(clock).toHaveAttribute(
+        'datetime',
+        new Date(at).toISOString()
+      );
+      await userEvent.hover(clock);
+      const tip = await canvas.findByRole('tooltip');
+      await expect(tip).toHaveTextContent(new RegExp(`^${event} ·`));
+      await userEvent.unhover(clock);
+      if (fields.repair) {
+        await expect(
+          within(row).getByRole('button', { name: /^Conflict in 1 file/ })
+        ).toBeVisible();
+      }
+    }
+
+    await open(canvas, 'History');
+    const row = await canvas.findByRole('row', {
+      name: /Removed failure with conflict details/,
+    });
+    await expect(within(row).getByRole('time')).toHaveAttribute(
+      'datetime',
+      new Date(stateAt).toISOString()
+    );
+    await expect(within(row).getByText('Robin')).toBeVisible();
+    await expect(within(row).queryByText('Time not recorded')).toBeNull();
+    await userEvent.click(
+      within(row).getByRole('button', { name: /^Conflict in 1 file/ })
+    );
+    const dialog = await within(document.body).findByRole('dialog', {
+      name: 'Conflict in 1 file',
+    });
+    await expect(dialog).toHaveTextContent('app.mjs');
+  }
+);
+
 const rejection =
   'The lightweight review rejected the result in CHANGELOG.md. Queue a fix or submit the change on the current target for a new review';
 export const LongReason = tab(

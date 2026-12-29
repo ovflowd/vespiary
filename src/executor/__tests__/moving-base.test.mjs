@@ -405,16 +405,18 @@ for (const [convergence, fixed] of /** @type {const} */ ([
 
     const { job, workspace } = await run.review();
     assert.equal(job.parentId, refresh.id);
-    assert.match(job.prompt, new RegExp(`against ${base}\\.`));
+    assert.equal(job.metadata.reviewBase, base);
+    assert.match(
+      job.prompt,
+      new RegExp(`Otherwise compare against ${base}\\.`)
+    );
     assert.deepEqual(workspace.reviewFiles, [
       ...Object.keys(conflicting),
       ...(fixed ? ['feature'] : []),
     ]);
-    const [, from, named] =
-      /Use (\w+) as the base of the diff, not (\w+)\./.exec(
-        workspace.baseUpdate ?? ''
-      ) ?? [];
-    assert.equal(named, base);
+    const [, from] =
+      /Use (\w+) as the base of the diff\./.exec(workspace.baseUpdate ?? '') ??
+      [];
     const target = git(source, ['rev-parse', 'HEAD']);
     git(source, [
       'merge-base',

@@ -16,7 +16,6 @@ import { inlineMarkdown } from './markdown.mjs';
 import { textOfMarkdown } from './markdown/parse.mjs';
 import { icons, Occurrences } from './notification-controls.mjs';
 import { ProjectLink } from './project-link.mjs';
-import { ActionsCell } from './row-actions.mjs';
 import { reviewExisting } from './terms.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
 import { workTitle } from './truncated-text.mjs';
@@ -143,10 +142,12 @@ export const Row = ({ row, project, change, active, check }) => {
       <${Badge} tone=${severityTone(row.severity)}>${row.severity}<//>
     </td>
     <td>
-      <${RowCopy} ...${{ row, project, visit, expanded }} />
+      <div class="inbox-row-content">
+        <${RowCopy} ...${{ row, project, visit, expanded }} />
+        ${actions}
+      </div>
       <${History} row=${row} expanded=${expanded} visit=${visit} />
     </td>
-    <${ActionsCell}>${actions}<//>
   </tr>`;
 };
 
@@ -155,7 +156,7 @@ export const Row = ({ row, project, change, active, check }) => {
 const Destination = ({ row, visit, expanded, expand }) => {
   if (alertSummary(row)) {
     return html`<button
-      class="small"
+      class="small wrap-label"
       aria-expanded=${expanded}
       onClick=${() => expand(!expanded)}
     >
@@ -165,14 +166,17 @@ const Destination = ({ row, visit, expanded, expand }) => {
   if (row.review) {
     return html`<${ActionButton}
       opensDialog
-      class="small"
+      class="small wrap-label"
       onClick=${() => reviewExisting([/** @type {any} */ (row.review)])}
       >Review terms<//
     >`;
   }
   return (
     row.path &&
-    html`<a class="button small" href=${href(row.path)} onClick=${visit}
+    html`<a
+      class="button small wrap-label"
+      href=${href(row.path)}
+      onClick=${visit}
       >${actionLabel(row)}</a
     >`
   );
@@ -273,16 +277,10 @@ function RowCopy({ row, project, visit, expanded }) {
         ${inlineMarkdown(row.detail, false)}${row.requestedBy ? html` · Asked by <${UserLink} personId=${row.requesterPersonId} actor=${row.requestedBy} />` : null}
       </p>`
     }
-    <div class="inbox-row-footer">
-      <div
-        class="inbox-buttons control-row"
-        data-size="small"
-        data-project=${row.projectId ? 'true' : undefined}
-      >
-        ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
-        ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
-        ${!grouped && (row.kind !== 'job' && row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
-      </div>
+    <div class="inbox-row-footer inbox-buttons control-row" data-size="small">
+      ${row.projectId && html`<${ProjectLink} project=${project} fallback=${row.projectName ?? row.projectId} onClick=${visit} />`}
+      ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
+      ${!grouped && (row.kind !== 'job' && row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
     </div>
   </div>`;
 }

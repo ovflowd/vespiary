@@ -45,7 +45,6 @@ it('labels the merge state transition and falls back to known milestones', () =>
       reviewed: false,
     });
   }
-  assert.equal(mergeRowTime({ state: 'failed', failedAt: 3 }).at, 3);
   assert.equal(mergeRowTime({ state: 'landed', finishedAt: 4 }).at, 4);
   assert.equal(mergeRowTime({ state: 'removed' }, 5).at, 5);
 });
@@ -86,9 +85,15 @@ for (const [name, fields, at, event] of /** @type {const} */ ([
   ],
   ['older failure without a timestamp', { state: 'failed' }, 1, 'Reviewed'],
   [
-    'older failure with a timestamp',
+    'legacy failure with unmarked failedAt',
     { state: 'failed', failedAt: 2 },
-    2,
+    1,
+    'Reviewed',
+  ],
+  [
+    'recorded failure with stateAt and failedAt',
+    { state: 'failed', failedAt: 2, stateAt: 3 },
+    3,
     'Failed',
   ],
 ])) {

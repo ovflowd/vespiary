@@ -52,6 +52,10 @@
     min-height: var(--control-height);
     font-size: var(--control-font);
     padding: 0 var(--control-padding);
+    &.wrap-label {
+      height: auto;
+      padding-block: 0.15rem;
+    }
     /* Joined buttons share their edges. */
     &:not(
       :is(.split-button, .job-moves, .page-buttons) > button,
@@ -73,7 +77,8 @@
   }
   :scope.control-row
     :is(button, .button, .chip)
-    > :is(svg.icon, .integration-icon, .integration-icon > svg) {
+    > :is(svg.icon, .integration-icon, .integration-icon > svg),
+  :scope.control-row button:has(> svg.icon:first-child) > .action-progress {
     width: var(--control-icon);
     height: var(--control-icon);
   }

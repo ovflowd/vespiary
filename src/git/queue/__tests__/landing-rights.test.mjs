@@ -701,6 +701,60 @@ for (const driver of DRIVERS) {
     });
   });
 
+  describe(`CI clock upgrade (${driver})`, () => {
+    for (const [
+      stored,
+      sameCandidate,
+      stillWaiting,
+      waitForRequiredCI,
+      names,
+    ] of /** @type {const} */ ([
+      ['same candidate still waiting', true, true, false, ['one']],
+      ['different candidate still waiting', false, true, false, ['one']],
+      ['same candidate but no active wait', true, false, false, ['one']],
+      ['same candidate held by mandatory CI', true, true, true, ['one']],
+      ['same batch tip still waiting', true, true, false, ['one', 'two']],
+    ])) {
+      it(`restores the CI clock from a legacy row with ${stored}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t, [...names], {
+          waitForRequiredCI,
+          batchSize: names.length,
+          batchWaitSeconds: 0,
+          checks: [['npm', 'test']],
+        });
+        repo.hooks.required = async () => false;
+        await passes(repo, 12);
+        const old = await readLane(repo.ctx, repo.p);
+        const lane = structuredClone(old);
+        const legacy = new Map();
+        for (const row of lane.entries) {
+          assert.ok(row.checksWait);
+          legacy.set(row.id, { ...row.checksWait });
+          delete row.ciWait;
+          if (!sameCandidate) {
+            row.checksWait.candidate = 'a'.repeat(40);
+          }
+          if (!stillWaiting) {
+            delete row.reason;
+          }
+        }
+        await saveLane(repo.ctx, old, lane);
+
+        t.clock.advance(15 * MINUTE_MS);
+        await passes(repo, 1);
+        for (const name of names) {
+          const waiting = await entry(repo, name);
+          const start = legacy.get(waiting.id);
+          assert.deepEqual(waiting.ciWait, {
+            candidate: start.candidate,
+            since: sameCandidate && stillWaiting ? start.since : t.clock.now(),
+          });
+        }
+      });
+    }
+  });
+
   describe(`Checks behind a standing approval (${driver})`, () => {
     for (const requiredChecks of [[], ['test']]) {
       it(`requires a host rule for automatic landing with ${JSON.stringify(requiredChecks)}`, async () => {

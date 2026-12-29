@@ -145,7 +145,8 @@ vespiary merge-queue remove-failed demo --base main
 Tabs with more than one page have page controls, and the address remembers the tab, page and
 page size. A selection covers every page of its tab until you change tabs. Each row has the work
 with its position, age and priority, the status with its reason, and the commit with CI, the
-review verdict and the landing approval, if there is one. A failure says what went wrong and what
+review verdict and the landing approval, if there is one. Older failed rows show the review time
+when the failure time was never recorded. A failure says what went wrong and what
 to do next. While a job works on an entry, the row links to it and says how far it got, such as
 **Fix running, 4 min** or **Checks failed**, and how many tries there were, such as **Try 2 of 4**.
 Retry, Remove, **Approve Land** and **Check remote history** stay visible when they apply. If

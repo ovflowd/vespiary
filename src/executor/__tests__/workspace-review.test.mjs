@@ -1,13 +1,19 @@
 /** @import { Workspace } from '../workspace-types.d.ts' */
+/** @import { LeasedJob } from '#services/types.d.ts' */
+/** @import { Policy } from '#services/review/prompts.mjs' */
 
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { validateFindings } from '#src/review/contract.mjs';
+import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { git } from '#test/executor.mjs';
+import { report } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { promptText } from '../prompt.mjs';
 import { job, project, setup } from './workspace-fixture.mjs';
 
 it('leases a queued review after main advances without changing the reviewed diff', async t => {
@@ -103,11 +109,14 @@ const commit = async (dir, files) => {
 
 for (const conflict of [false, true]) {
   it(`reviews only a fix's own changes after it took in the target (conflict ${conflict})`, async t => {
-    const { source, manager } = await setup(t);
+    const { source, manager, deps } = await setup(t);
     const repo = project(source);
     const start = git(source, ['rev-parse', 'HEAD']);
     const { root } = await manager.prepare(job('j_work'), repo);
-    const reviewed = await commit(root, { feature: 'work\n' });
+    const reviewed = await commit(root, {
+      feature: 'work\n',
+      original: 'keep this branch change\n',
+    });
     const target = await commit(source, {
       upstream: 'main\n',
       ...(conflict && { feature: 'main\n' }),
@@ -133,14 +142,95 @@ for (const conflict of [false, true]) {
     const verify = await check(reviewed, 'j_verify');
     assert.deepEqual(verify.reviewFiles, ['feature']);
     const [, from] =
-      /Use (\w+) as the base of the diff, not (\w+)\./.exec(
-        verify.baseUpdate ?? ''
-      ) ?? [];
+      /Use (\w+) as the base of the diff\./.exec(verify.baseUpdate ?? '') ?? [];
     const diff = git(verify.root, ['diff', from, head]);
     assert.match(diff, /^\+fixed$/m);
     assert.doesNotMatch(diff, /upstream/);
     const whole = await check(start, 'j_whole');
-    assert.deepEqual(whole.reviewFiles, ['feature']);
+    const work = job('j_fix', {
+      branch: 'topic',
+      metadata: { baseCommit: start, commit: head },
+    });
+    const prior = {
+      verdict: 'CHANGES REQUESTED',
+      reviewedSha: reviewed,
+      blockers: ['feature needs a fix'],
+      minors: [],
+      reviewId: 'j_previous',
+      workId: 'j_work',
+      head: reviewed,
+    };
+    const policy = /** @type {Policy} */ ({ convergence: 'converge' });
+    const prompt = promptText(deps.paths, {
+      job: /** @type {LeasedJob} */ (
+        job('j_whole', {
+          kind: 'review',
+          mode: 'ro',
+          parentId: 'j_fix',
+          createdBy: 'review-autopilot',
+          prompt: reviewPrompt(work, policy, [prior], { repair: true }),
+        })
+      ),
+      project: repo,
+      workspace: whole,
+      push: false,
+    });
+    const [, base] = /Use (\w+) as the base of the diff/.exec(prompt) ?? [];
+    assert.match(prompt, new RegExp(`Otherwise compare against ${start}\\.`));
+    assert.match(prompt, /R01 verification/);
+    assert.doesNotMatch(prompt, new RegExp(`changed since ${start}`));
+    assert.match(prompt, /the same comparison base used to review the code/);
+    /**
+     * @param {string} comparison - Comparison base named in the instructions
+     * @returns {string[]} Changed paths in index order.
+     */
+    const files = comparison =>
+      git(whole.root, [
+        'diff',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--name-only',
+        '-z',
+        comparison,
+        head,
+        '--',
+      ])
+        .slice(0, -1)
+        .split('\0');
+    const changed = files(base);
+    const inherited = files(start);
+    assert.deepEqual(changed, ['feature', 'original']);
+    assert.deepEqual(whole.reviewFiles, changed);
+    assert.deepEqual(inherited, ['feature', 'original', 'upstream']);
+    /**
+     * @param {string[] | number[]} inspected - Reported paths or indices
+     * @returns {ReturnType<typeof validateFindings>} The validated report or rejection.
+     */
+    const validate = inspected =>
+      validateFindings(
+        report(head, [], inspected),
+        head,
+        whole.reviewFiles,
+        whole.baseCommit
+      );
+    assert.deepEqual(validate(changed), { findings: [] });
+    assert.deepEqual(validate(changed.map((_, i) => i)), { findings: [] });
+    assert.equal(
+      validate(inherited).reason,
+      'inspected.files[2] is outside the changed paths.'
+    );
+    assert.equal(
+      validate(inherited.map((_, i) => i)).reason,
+      'inspected.files[2] is an out-of-range index.'
+    );
+    assert.equal(
+      validate(['feature']).reason,
+      'inspected.files covers 1 of 2 changed files.'
+    );
+    assert.equal(
+      validate([0]).reason,
+      'inspected.files covers 1 of 2 changed files.'
+    );
 
     await commit(source, { later: 'main\n' });
     const behind = await check(reviewed, 'j_behind');

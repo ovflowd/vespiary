@@ -4,15 +4,27 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep dashboard action buttons in place when they show a spinner, including
+  **Include waiting work** in the merge queue.
+- Keep notification action labels inside their buttons in the dashboard. Actions move below
+  the notification text when they need more room.
+- Use the same diff for automatic review instructions and report validation after a branch
+  merges a newer target. Update the primary and review workers in either order. If a loop
+  stopped after rejecting the report, rerun the review after upgrading.
 - Job and merge queue rows show compact, labeled times and P0–P3 priority badges. Open
   conflict details from the Status column. Update the primary to start recording the time
-  of each merge queue state change and required-check wait. Older history can show a
-  stored departure time when the original transition is unavailable.
-
+  of each merge queue state change and required-check wait. Ongoing standing-approval waits
+  keep their start time through the upgrade. Older failed rows without a recorded failure
+  transition show the review time. Older history can show a stored departure time when the
+  original transition is unavailable.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
+- Restore the wrapper test's original umask after a shared job and skip the headless
+  zombie test when the sandbox's `/proc` cannot see its PIDs.
 
 ## 0.1.2 (2026-12-28)
 
