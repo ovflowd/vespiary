@@ -19,10 +19,15 @@ const theirs = '- Target entry that goes on\n  in a second line, too\n';
  * @param {Lab} repo - Checkout
  * @param {Record<string,string>} code - Another file of the work
  * @param {Record<string,string>} later - The same file on the target
- * @param {boolean} [edit] - Also resolve an import conflict
+ * @param {{edit?:boolean,initial?:Record<string,string>}} [options] - Other shared files and conflicts
  * @returns {Promise<string>}
  */
-async function bothSides(repo, code = {}, later = {}, edit = false) {
+async function bothSides(
+  repo,
+  code = {},
+  later = {},
+  { edit = false, initial = {} } = {}
+) {
   const { commit, work, publish, submit, review } = repo;
   const a = "import a from 'a';\n";
   const b = "import b from 'b';\n";
@@ -30,6 +35,7 @@ async function bothSides(repo, code = {}, later = {}, edit = false) {
     'CHANGELOG.md': intro + older,
     'code.mjs': 'one\n',
     'imports.mjs': '',
+    ...initial,
   });
   await publish('HEAD');
   await commit('approved', {
@@ -49,6 +55,32 @@ async function bothSides(repo, code = {}, later = {}, edit = false) {
   return item.id;
 }
 
+for (const [context, prefix, suffix] of [
+  ['backtick fence', '```yaml\n', '```\n'],
+  ['tilde fence', '~~~~yaml\n~~~\n', '~~~~\n'],
+  ['HTML block', '<!--\n', '-->\n'],
+  ['YAML front matter', '---\nroutes:\n', '---\n'],
+]) {
+  it(`requires lightweight review for list-shaped additions in a ${context}`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, { mergeMethod: 'squash' });
+    const guide = '- path: /reports/public\n  allow: true\n';
+    const incoming = '- path: /reports/private\n  allow: false\n';
+    const target = '- path: /reports/*\n  allow: true\n';
+    const wrap = (/** @type {string} */ extra) => ({
+      'guide.md': prefix + guide + extra + suffix,
+    });
+    const id = await bothSides(repo, wrap(incoming), wrap(target), {
+      initial: wrap(''),
+    });
+    const { entry, reviews } = await repo.drain(id, { verdict: 'BLOCKER' });
+    assert.equal(reviews, 1, entry.reason);
+    assert.equal(entry.state, 'failed');
+    const actual = await repo.run('show', 'main:guide.md');
+    assert.equal(`${actual}\n`, wrap(target)['guide.md']);
+  });
+}
+
 for (const mergeMethod of ['squash', 'rebase', 'keep']) {
   it(`lands exact list additions without a model (${mergeMethod})`, async () => {
     await using t = await createTestServices();
@@ -65,7 +97,12 @@ for (const mergeMethod of ['squash', 'rebase', 'keep']) {
     it(`reviews list conflicts alongside an import conflict (${mergeMethod}, ${verdict})`, async () => {
       await using t = await createTestServices();
       const repo = await lab(t, { mergeMethod });
-      const id = await bothSides(repo, { 'new.mjs': 'new\n' }, {}, true);
+      const id = await bothSides(
+        repo,
+        { 'new.mjs': 'new\n' },
+        {},
+        { edit: true }
+      );
       const { entry, reviews } = await repo.drain(id, { verdict });
       assert.equal(reviews, 1, entry.reason);
       const log = await repo.run('show', 'main:CHANGELOG.md');
@@ -92,7 +129,7 @@ it('waits for a free slot instead of dropping the review', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { checks: [['npm', 'test']] });
   const { ctx, p } = repo;
-  const id = await bothSides(repo, {}, {}, true);
+  const id = await bothSides(repo, {}, {}, { edit: true });
   await processProject(ctx, p);
   await repo.serve();
   await processProject(ctx, p);
@@ -185,7 +222,7 @@ for (const [cause, policy, replies] of /** @type {const} */ ([
       repo,
       agents ? { 'code.mjs': 'work\n' } : {},
       agents ? { 'code.mjs': 'target\n' } : {},
-      true
+      { edit: true }
     );
     const { entry } = await repo.drain(id, replies);
     assert.equal(entry.state, 'failed');

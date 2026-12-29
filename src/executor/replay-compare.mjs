@@ -182,7 +182,7 @@ function verifiedLists(report) {
         h.base === '' &&
         h.main.trim() &&
         h.incoming.trim() &&
-        h.resolution !== undefined
+        h.verifiedList === true
     ) &&
     report.files.every(path => report.hunks.some(h => h.path === path))
   );

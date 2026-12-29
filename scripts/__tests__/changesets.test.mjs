@@ -70,65 +70,150 @@ it('rejects invalid notes before changing any files', async () => {
   }
 });
 
-it('checks new files and committed edits against the review checkout', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'notes-'));
-  const root = dir.path;
-  const write = fixture(root);
-  const options = {
-    cwd: root,
-    env: { PATH: process.env.PATH, HOME: root },
-    timeout: 5000,
-    stdio: /** @type {const} */ ('pipe'),
-  };
-  /** @param {string[]} args - Fixture Git arguments */
-  const git = (...args) => {
-    execFileSync('git', args, options);
-  };
-  git('init', '-q', '-b', 'main');
-  git('add', '.');
-  git(
-    '-c',
-    'user.name=Test',
-    '-c',
-    'user.email=test@example.org',
-    'commit',
-    '-qm',
-    'start'
-  );
-  git('switch', '-qc', 'topic');
-  const check = () =>
-    execFileSync(
-      process.execPath,
-      [join(import.meta.dirname, '../changesets.mjs'), '--check'],
-      {
-        ...options,
-        cwd: import.meta.dirname,
-        env: {
-          ...options.env,
-          VESPIARY_TEST_BASE: 'main',
-          VESPIARY_GATE_REPO: root,
-        },
-      }
+for (const prerelease of ['1.0.1-rc.1', '1.0.1-beta.2', '1.0.2-rc.1']) {
+  it(`prepares 1.0.1 with only ${prerelease} notes in history`, async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'notes-'));
+    const history = `## ${prerelease} (2026-01-02)\n\n- Candidate note.\n\n${old}`;
+    const changelog = `# Notes\n\n## Unreleased\n\n${history}`;
+    const log = join(dir.path, 'CHANGELOG.md');
+    writeFileSync(log, changelog);
+    writeFileSync(join(dir.path, 'package.json'), '{"version":"1.0.1"}');
+    if (prerelease === '1.0.2-rc.1') {
+      assert.throws(
+        () => prepare(dir.path, '2026-01-03'),
+        /No changes to release/
+      );
+      assert.equal(readFileSync(log, 'utf8'), changelog);
+      return;
+    }
+    prepare(dir.path, '2026-01-03');
+    assert.equal(
+      readFileSync(log, 'utf8'),
+      `# Notes\n\n## Unreleased\n\n## 1.0.1 (2026-01-03)\n\n${history}`
     );
-  check();
-  write('work', 'change');
-  assert.throws(check, /Add a new/);
-  write('.changeset/new.md', `${header}Work.`);
-  check();
-  write('CHANGELOG.md', `${start}edited`);
-  git('add', '.');
-  git(
-    '-c',
-    'user.name=Test',
-    '-c',
-    'user.email=test@example.org',
-    'commit',
-    '-qm',
-    'edit'
-  );
-  assert.throws(check, /Only releases/);
-  write('CHANGELOG.md', start);
-  write('package.json', '{"version":"1.0.1"}');
-  prepare(root);
-  check();
-});
+  });
+}
+
+for (const [separator, whitespace] of [
+  ['blank line', '\n\n'],
+  ['blank line with trailing spaces', '  \n  \n'],
+]) {
+  it(`deduplicates a legacy bullet before a ${separator}`, async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'notes-'));
+    const write = fixture(dir.path);
+    const legacy = `- Fixed a bug.${whitespace}- Another note.`;
+    write('CHANGELOG.md', `# Notes\n\n## Unreleased\n\n${legacy}\n\n${old}`);
+    write('.changeset/a.md', `${header}Fixed a bug.`);
+    prepare(dir.path, '2026-01-02');
+    assert.equal(
+      readFileSync(join(dir.path, 'CHANGELOG.md'), 'utf8'),
+      `# Notes\n\n## Unreleased\n\n## 1.0.1-rc.1 (2026-01-02)\n\n${legacy}\n- Last.\n\n${old}`
+    );
+  });
+}
+
+for (const base of ['local main', 'explicit main ref', 'pending main merge']) {
+  it(`checks new files and committed edits against the review checkout using ${base}`, async () => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'notes-'));
+    const root = dir.path;
+    const write = fixture(root);
+    const options = {
+      cwd: root,
+      env: { PATH: process.env.PATH, HOME: root },
+      timeout: 5000,
+      stdio: /** @type {const} */ ('pipe'),
+    };
+    /** @param {string[]} args - Fixture Git arguments */
+    const git = (...args) => {
+      execFileSync('git', args, options);
+    };
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.org',
+      'commit',
+      '-qm',
+      'start'
+    );
+    git('switch', '-qc', 'topic');
+    const checkBase = (/** @type {string} */ ref) =>
+      execFileSync(
+        process.execPath,
+        [join(import.meta.dirname, '../changesets.mjs'), '--check'],
+        {
+          ...options,
+          cwd: import.meta.dirname,
+          env: {
+            ...options.env,
+            VESPIARY_TEST_BASE: ref,
+            VESPIARY_GATE_REPO: root,
+          },
+        }
+      );
+    if (base === 'pending main merge') {
+      git('switch', '-q', 'main');
+      const updated = start.replace('- Already listed.', '- On main.');
+      write('CHANGELOG.md', updated);
+      git('add', 'CHANGELOG.md');
+      git(
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.org',
+        'commit',
+        '-qm',
+        'update main'
+      );
+      git('switch', '-q', 'topic');
+      git('branch', 'MERGE_HEAD', 'main');
+      write('CHANGELOG.md', updated);
+      assert.throws(() => checkBase(''), /Only releases/);
+      write('CHANGELOG.md', start);
+      git('branch', '-D', 'MERGE_HEAD');
+      git(
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.org',
+        'merge',
+        '--no-commit',
+        '--no-ff',
+        'main'
+      );
+      checkBase('');
+      git('merge', '--abort');
+      return;
+    }
+    const check = () => checkBase(base === 'local main' ? '' : 'main');
+    check();
+    write('work', 'change');
+    assert.throws(check, /Add a new/);
+    write('.changeset/new.md', `${header}Work.`);
+    check();
+    write('CHANGELOG.md', `${start}edited`);
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.org',
+      'commit',
+      '-qm',
+      'edit'
+    );
+    assert.throws(check, /Only releases/);
+    write('CHANGELOG.md', start);
+    write('package.json', '{"version":"1.0.1"}');
+    prepare(root);
+    check();
+    assert.throws(
+      () => checkBase('missing-target'),
+      /missing-target.*VESPIARY_TEST_BASE/
+    );
+    git('branch', '-D', 'main');
+    assert.throws(() => checkBase(''), /refs\/heads\/main.*VESPIARY_TEST_BASE/);
+  });
+}

@@ -3,6 +3,7 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { combined, rewrite, terminated } from './conflict-hunks.mjs';
 import { markedConflicts } from './conflict-markers.mjs';
 import { MAX_CONFLICT_BYTES } from './constants.mjs';
+import { verifiedListEdits } from './markdown-list-edits.mjs';
 import { mergeTree } from './merge-work.mjs';
 
 /** @import {WorkspaceContext,GitOptions} from './types.d.ts' */
@@ -33,6 +34,7 @@ async function resolveLists({ entries, base }, replace) {
       await replace(path, async text => {
         let out = '';
         let cursor = 0;
+        const edits = [];
         for (const [ours, middle, divider, theirs] of markedConflicts(text)) {
           const main = text.slice(divider.end, theirs.start);
           const incoming = text.slice(ours.end, middle.start);
@@ -48,10 +50,15 @@ async function resolveLists({ entries, base }, replace) {
           ) {
             throw conflict('Ambiguous list edit');
           }
-          out +=
-            text.slice(cursor, ours.start) +
-            terminated(merged, text.slice(ours.start, theirs.end));
+          const start = ours.start;
+          const end = theirs.end;
+          const resolution = terminated(merged, text.slice(start, end));
+          edits.push({ start, end, main, incoming, resolution });
+          out += text.slice(cursor, start) + resolution;
           cursor = theirs.end;
+        }
+        if (verifiedListEdits(text, edits).size !== edits.length) {
+          throw conflict('Ambiguous list edit');
         }
         return out + text.slice(cursor);
       });

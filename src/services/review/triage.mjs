@@ -1,6 +1,7 @@
 import { parseTriage } from '#src/review/triage.mjs';
 
 import { inheritContext } from '../queue/continuation.mjs';
+import { partialFixReview } from './children.mjs';
 import {
   canShipAfterTriage,
   independentReviewer,
@@ -107,6 +108,7 @@ async function readTriage(ctx, job, round) {
   const { work } = ctx;
   if (
     job.state !== 'succeeded' ||
+    partialFixReview(ctx, job) ||
     !independentReviewer(round, reviewerEvidence(job)) ||
     job.metadata.baseCommit !== work.metadata.commit ||
     job.metadata.reviewCommit !== work.metadata.commit ||

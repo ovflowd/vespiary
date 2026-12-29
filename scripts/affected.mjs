@@ -146,11 +146,37 @@ export function changes(base = comparisonBase()) {
 
 /** @returns {string} Commit shared by the change and its target */
 export function comparisonBase() {
-  return git(
-    'merge-base',
-    'HEAD',
-    process.env.VESPIARY_TEST_BASE || 'origin/main'
-  ).trim();
+  const remote = 'refs/remotes/origin/main';
+  const local = 'refs/heads/main';
+  const override = process.env.VESPIARY_TEST_BASE;
+  const ref =
+    override ||
+    (git('for-each-ref', '--format=%(refname)', remote)
+      .split('\n')
+      .includes(remote)
+      ? remote
+      : local);
+  try {
+    const tip = git(
+      'rev-parse',
+      '--verify',
+      '--end-of-options',
+      `${ref}^{commit}`
+    );
+    // Include the pending target parent when checking an uncommitted merge.
+    const root = process.env.VESPIARY_GATE_REPO || process.cwd();
+    const mergeHead = resolve(
+      root,
+      git('rev-parse', '--git-path', 'MERGE_HEAD').trim()
+    );
+    const parents = existsSync(mergeHead) ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
+    return git('merge-base', tip.trim(), ...parents).trim();
+  } catch (cause) {
+    throw new Error(
+      `Cannot find a comparison base with ${ref}. Make ${remote} and its history available or set VESPIARY_TEST_BASE to a target ref or commit with shared history.`,
+      { cause }
+    );
+  }
 }
 
 /**

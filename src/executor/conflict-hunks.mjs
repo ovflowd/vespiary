@@ -1,4 +1,5 @@
 /** @import * as oxfmt from 'oxfmt' */
+/** @import { ListEdit } from './markdown-list-edits.mjs' */
 import { basename, dirname, join } from 'node:path';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
@@ -7,8 +8,9 @@ import { pinFolder, readPinned, replacePinned } from './checkout-files.mjs';
 import { linesBefore, markedConflicts } from './conflict-markers.mjs';
 import { MAX_CONFLICT_BYTES, CONFLICT_NEWLINE } from './constants.mjs';
 import { MergeConflictError } from './git.mjs';
+import { verifiedListEdits } from './markdown-list-edits.mjs';
 
-/** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
+/** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string,verifiedList?:boolean}} Hunk */
 /** @typedef {{files:string[],hunks:Hunk[],intent:string,targetLog?:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
 /** @typedef {(args:string[],input?:string)=>Promise<string>} Run - Git with these arguments and standard input */
 
@@ -226,8 +228,8 @@ const restoresBase = (resolution, { main, incoming }, base) => {
 /** Refuse a proposal that discards either side.
  * @param {string} resolution - Proposed replacement
  * @param {Hunk} h - Two conflicting edits
- * @param {string} base - What both sides changed */
-const checkAnswer = (resolution, h, base) => {
+ * @param {string} [base] - What both sides changed */
+export const checkAnswer = (resolution, h, base = h.base ?? '') => {
   const answer = resolution.trim();
   const reviewed = h.incoming.trim() || base.trim();
   if (
@@ -256,6 +258,8 @@ const checkAnswer = (resolution, h, base) => {
  * The full file text, retaining original text outside the hunks.
  */
 export async function resolveHunks(text, path, hunks, answers) {
+  /** @type {ListEdit[]} */
+  const edits = [];
   let cursor = 0;
   let out = '';
   for (const [ours, middle, divider, theirs] of markedConflicts(text)) {
@@ -279,12 +283,21 @@ export async function resolveHunks(text, path, hunks, answers) {
     }
     hunks.push({ ...h, resolution });
     const block = text.slice(start, end);
-    out += text.slice(cursor, start) + terminated(resolution, block);
+    const replacement = terminated(resolution, block);
+    out += text.slice(cursor, start) + replacement;
     cursor = end;
+    edits.push({ ...h, start, end, resolution: replacement });
   }
   out += text.slice(cursor);
   if (/^(?:<{7}|\|{7}|={7}|>{7})(?:\s|$)/m.test(out)) {
     throw conflict('Unsupported conflict markers');
+  }
+  if (/\.md$/i.test(path)) {
+    const verified = verifiedListEdits(text, edits);
+    hunks.slice(-edits.length).forEach((hunk, index) => {
+      hunk.verifiedList =
+        verified.has(edits[index].start) && Boolean(hunk.resolution?.trim());
+    });
   }
   return out;
 }
@@ -328,7 +341,10 @@ const mergesAlone = async (run, path, { tree, entries }) => {
     /** @type {Hunk[]} */
     const hunks = [];
     await resolveHunks(text, path, hunks, []);
-    return hunks.every(h => h.resolution !== undefined);
+    return hunks.every(
+      h =>
+        h.resolution !== undefined && (!/\.md$/i.test(path) || h.verifiedList)
+    );
   } catch (error) {
     if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
       throw error;

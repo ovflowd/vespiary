@@ -88,18 +88,23 @@ export function prepare(root, date = new Date().toISOString().slice(0, 10)) {
   // Existing Unreleased notes predate changesets. Keep them once, including
   // entries without a corresponding file.
   const legacy = current.slice('Unreleased\n'.length).trim();
-  const existing = new Set(legacy.split(/\n(?=- )/));
+  const existing = new Set(
+    legacy.split(/\n(?=- )/).map(entry => entry.trimEnd())
+  );
   const additions = [...notes.values()].filter(note => !existing.has(note));
   const body = [legacy, ...additions].filter(Boolean).join('\n');
-  if (!body) {
+  const promotion =
+    !version.includes('-') &&
+    history.some(section => section.startsWith(`${version}-`));
+  if (!body && !promotion) {
     throw new Error('No changes to release');
   }
   const heading = `## ${version} (${z.iso.date().parse(date)})`;
   const previous = history.map(section => `## ${section}`).join('');
-  const suffix = previous ? `\n${previous}` : '';
+  const notesText = body ? `\n${body}\n` : '';
   writeFileSync(
     file,
-    `${intro}${unreleased}\n${heading}\n\n${body}\n${suffix}`
+    `${intro}${unreleased}\n${heading}\n${notesText}${previous ? `\n${previous}` : ''}`
   );
   for (const path of notes.keys()) {
     unlinkSync(join(root, path));

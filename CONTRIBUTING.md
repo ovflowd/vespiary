@@ -21,7 +21,9 @@ In a review export Vespiary sets `VESPIARY_GATE_REPO` to the read-only checkout 
 compares the reviewed files even when the export has different agent instructions.
 
 The changed gate compares the working tree (including untracked files) with the merge base of
-HEAD and `origin/main`. Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node
+HEAD and `origin/main`, falling back to local `main` when `origin/main` is absent.
+For a pending merge the comparison includes the merge parent alongside HEAD.
+Set `VESPIARY_TEST_BASE` for another base. The gate follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
 read the whole source tree are listed in `scripts/affected.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
@@ -29,6 +31,9 @@ Documents, style sheets, workflow files and type files run what names them (the 
 table there), and a style sheet every story. Shared setup, preview dependencies, package or
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
 An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
+The changeset check still requires a shared commit. If none is available, restore
+`refs/remotes/origin/main` and its history or set `VESPIARY_TEST_BASE` to an available
+target ref or commit that shares history with HEAD.
 
 The gate runs `changesets`, `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
 `test` and `test:storybook`. It finishes all steps and exits nonzero for
@@ -255,7 +260,9 @@ To release:
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`
 with the newly collected items, then each pre-release's section demoted to a `###` heading. Its notes
-then cover everything since the last release.
+then cover everything since the last release. When there are no new notes, the script
+creates an empty stable section so you can add the intro, upgrade guidance and
+pre-release notes before running CI.
 
 ## AI assistants
 
