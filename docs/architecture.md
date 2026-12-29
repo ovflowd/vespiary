@@ -289,8 +289,9 @@ twice. For a paste or queued message the guard can retry Enter once more on the 
 It checks the same input again before every attempt. A queued message gets a durable
 reservation before typing. A matching turn, including one submitted by hand, can settle it.
 When the start of a verified paste scrolls away, the guard can match the retained display
-rows and a new provider response. A wrapped Claude completion footer can mark the end of
-an earlier reply that left a code fence open.
+rows and a new provider response, even when Claude's display wraps omit spaces.
+A standalone wrapped Claude completion footer can confirm a delivery by itself or mark
+the end of an earlier reply that left a code fence open.
 An uncertain delivery raises `orchestrator.delivery_uncertain` and stays on hold across
 restarts. A definite refusal before a reply returns the message to the queue for recovery.
 The guard can clear an unchanged, verified draft of a held message to let other work through.

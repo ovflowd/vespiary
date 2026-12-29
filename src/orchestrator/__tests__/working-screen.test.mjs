@@ -237,6 +237,12 @@ describe('delivery to a working Claude Code', () => {
       '✻ Sautéed for 1h 55m 50s · done',
       ' 12:25 PM',
     ],
+    'scrolled out with a footer wrapped before done': () => [
+      ...long,
+      '',
+      '✻ Sautéed for 1h 55m 50s ·',
+      ' done 12:25 PM',
+    ],
   })) {
     it(`confirms a turn of several minutes when it ends (${end})`, async () => {
       await start();

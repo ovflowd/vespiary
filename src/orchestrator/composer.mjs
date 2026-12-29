@@ -1,5 +1,6 @@
 import { NO_PANE_HINTS } from './constants.mjs';
 import { withoutCode } from './markdown-fences.mjs';
+import { matchedRows } from './transcript-match.mjs';
 
 export { withoutCode } from './markdown-fences.mjs';
 
@@ -40,42 +41,6 @@ const INPUT_DECORATIONS = [
   /^(?:esc to interrupt|paste again to expand)$/iu,
   /^(?:tab agents\s+)?ctrl\+p commands$|^tab agents$/iu,
 ];
-
-/**
- * A soft wrap can split a word. A hard break belongs to the message,
- * including when the next row starts with a quoted prompt marker.
- * @param {string[]} rows - Rows starting after the prompt marker
- * @param {string} text - Expected submission
- * @returns {number} Rows consumed, or zero if the text does not match
- */
-export const matchedRows = (rows, text) => {
-  const expected = text.replaceAll(/[^\S\n]+$/gmu, '');
-  let offset = 0;
-  for (const [i, row] of rows.entries()) {
-    let part = row.trimEnd();
-    if (i) {
-      if (expected[offset] === '\n') {
-        offset++;
-        if (!expected.startsWith(part, offset)) {
-          part = part.replace(/^ {2}/u, '');
-        }
-      } else {
-        if (expected[offset] === ' ') {
-          offset++;
-        }
-        part = part.trimStart();
-      }
-    }
-    if (!expected.startsWith(part, offset)) {
-      return 0;
-    }
-    offset += part.length;
-    if (offset === expected.length) {
-      return i + 1;
-    }
-  }
-  return 0;
-};
 
 /**
  * @param {string} turn - Between two prompt markers
@@ -353,7 +318,8 @@ export const queuedPlaceholder = (lines, box, hints) =>
   matchesAny(hints?.queuedPrompt ?? [], boxText(lines, box)) &&
   lines.slice(0, box.start).some(line => matchesAny(hints?.queued ?? [], line));
 
-const COMPLETION_CLOCK = /^(?:· done )?\d{1,2}:\d{2} [AP]M$/u;
+const COMPLETION_CONTINUATION = /^(?:(?:· )?done )?(?:\d{1,2}:\d{2} )?[AP]M$/u;
+const COMPLETION_TIMESTAMP = / · done \d{1,2}:\d{2} [AP]M$/u;
 
 /**
  * Read a standalone completion footer ending at this row. Claude's clock
@@ -366,17 +332,23 @@ const COMPLETION_CLOCK = /^(?:· done )?\d{1,2}:\d{2} [AP]M$/u;
 export const completionFooterAt = (lines, end, hints) => {
   const row = lines[end] ?? '';
   const previous = lines[end - 1];
-  let footer = row;
-  let gap = previous;
-  if (hints.composer === 'claude' && COMPLETION_CLOCK.test(row.trim())) {
-    footer = `${previous?.trimEnd() ?? ''} ${row.trim()}`;
-    gap = lines[end - 2];
+  const done = hints.done ?? [];
+  if (previous?.trim() === '' && /^\S/u.test(row) && matchesAny(done, row)) {
+    return row;
   }
-  return gap?.trim() === '' &&
-    /^\S/u.test(footer) &&
-    matchesAny(hints.done ?? [], footer)
-    ? footer
-    : '';
+  if (
+    hints.composer === 'claude' &&
+    lines[end - 2]?.trim() === '' &&
+    previous &&
+    /^\S/u.test(previous) &&
+    COMPLETION_CONTINUATION.test(row.trim())
+  ) {
+    const footer = `${previous.trimEnd()} ${row.trim()}`;
+    if (COMPLETION_TIMESTAMP.test(footer) && matchesAny(done, footer)) {
+      return footer;
+    }
+  }
+  return '';
 };
 
 /**
@@ -456,12 +428,28 @@ export const responseRows = (lines, hints) => {
  * @param {PaneHints} hints - Provider markers
  * @returns {RegExp[]} Patterns that indicate activity after a matching prompt.
  */
-export const activityHints = hints => [
+const activityHints = hints => [
   ...hints.busy,
   ...hints.reply,
   ...(hints.failed ?? []),
   ...(hints.done ?? []),
 ];
+
+/**
+ * A wrapped footer can be the entire response. Use both display rows and
+ * the preceding blank, and require it to be the last thing above the composer.
+ * @param {string[]} lines - Transcript above the live composer
+ * @param {number} start - Candidate first response row
+ * @param {PaneHints} hints - Provider markers
+ * @param {boolean} hasComposer - A live composer follows the transcript
+ * @returns {boolean} Whether a provider response starts at this row
+ */
+export const responseStartsAt = (lines, start, hints, hasComposer) =>
+  matchesAny(activityHints(hints), lines[start] ?? '') ||
+  (hasComposer &&
+    Boolean(lines[start]?.trim()) &&
+    completionFooterAt(lines, start + 1, hints) !== '' &&
+    lines.slice(start + 2).every(row => !row.trim()));
 
 /**
  * @param {string[]} response - Reply that begins with a usage refusal
@@ -483,8 +471,6 @@ export const refusalRows = response => {
  * Each turn's evidence and its boundary, including the full notice if refused.
  */
 export const recordedTurns = (lines, text, hints, hasComposer) => {
-  const activity = activityHints(hints);
-  const boundaries = [PROMPT_PREFIX, ...activity];
   /** @type {ReturnType<typeof recordedTurns>} */
   const turns = [];
   for (let i = 0; i < lines.length; i++) {
@@ -495,22 +481,30 @@ export const recordedTurns = (lines, text, hints, hasComposer) => {
     rows[0] = rows[0].replace(PROMPT_PREFIX, '');
     const consumed = matchedRows(rows, text);
     i += Math.max(0, consumed - 1);
+    const promptEnd = i;
     let matches = consumed > 0;
     // Only rows beyond the complete match may be decorations or delimiters.
-    while (i + 1 < lines.length && !matchesAny(boundaries, lines[i + 1])) {
+    while (
+      i + 1 < lines.length &&
+      !PROMPT_PREFIX.test(lines[i + 1]) &&
+      !responseStartsAt(lines, i + 1, hints, hasComposer)
+    ) {
       i++;
       matches &&= matchesAny(INPUT_DECORATIONS, lines[i].trim());
     }
-    if (hasComposer || matchesAny(activity, lines[i + 1] ?? '')) {
-      const response = responseRows(lines.slice(i + 1), hints);
+    if (hasComposer || responseStartsAt(lines, i + 1, hints, false)) {
+      // Keep the blank row that separates a standalone footer from the prompt.
+      const start = i > promptEnd && !lines[i].trim() ? i : i + 1;
+      const response = responseRows(lines.slice(start), hints);
       const atComposer =
-        hasComposer && i + 1 + response.length === lines.length;
+        hasComposer && start + response.length === lines.length;
       const evidence = matches
         ? replyEvidence(hints, response, atComposer)
         : false;
-      const end = evidence === 'refused' ? i + refusalRows(response) : i;
+      const end =
+        evidence === 'refused' ? start + refusalRows(response) - 1 : i;
       turns.push({ evidence, end });
-      i += response.length;
+      i = Math.max(i, start + response.length - 1);
     }
   }
   return turns;

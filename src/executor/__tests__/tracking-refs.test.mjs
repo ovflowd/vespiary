@@ -253,11 +253,11 @@ for (const format of /** @type {const} */ (['files', 'reftable'])) {
         const main = advance();
         await fetch();
         assert.deepEqual(tracked(), hosted());
-        const base = await resolveBase(context, repo, {
+        const { baseCommit } = await resolveBase(context, repo, {
           baseRef: 'main',
           remote: true,
         });
-        assert.equal(base, main);
+        assert.equal(baseCommit, main);
         // Nothing went to what a link led to.
         assert.equal(git(repo, ['for-each-ref', 'refs/heads/']), own);
         if (format === 'files') {
@@ -297,8 +297,11 @@ it('works with what the host said, also when a job changes the clone after the f
   await fetch();
   change();
   for (const baseRef of ['main', null]) {
-    const base = await resolveBase(context, repo, { baseRef, remote: true });
-    assert.equal(base, old);
+    const { baseCommit } = await resolveBase(context, repo, {
+      baseRef,
+      remote: true,
+    });
+    assert.equal(baseCommit, old);
   }
   await assert.rejects(
     resolveBase(context, repo, { baseRef: 'more', remote: true }),
@@ -659,8 +662,11 @@ it('starts a new clone of a project from its own host', async t => {
   const main = advance();
   await fetch();
   for (const baseRef of ['main', null]) {
-    const base = await resolveBase(context, repo, { baseRef, remote: true });
-    assert.equal(base, main);
+    const { baseCommit } = await resolveBase(context, repo, {
+      baseRef,
+      remote: true,
+    });
+    assert.equal(baseCommit, main);
   }
   assert.equal(main, git(host, ['rev-parse', 'HEAD']));
 });
@@ -752,5 +758,42 @@ for (const { name, defaultBranch, ref } of [
     git(clone, ['symbolic-ref', ref, 'refs/heads/mine']);
     const second = await review(parents[1]);
     assert.deepEqual(second, files);
+  });
+}
+
+for (const selected of ['next', 'origin/next']) {
+  it(`retains the selected remote branch on retry (${selected})`, async t => {
+    const { checkout, context, fetch, host, repo } = await cloned(t);
+    git(host, ['branch', 'next', 'main']);
+    if (selected === 'origin/next') {
+      git(host, ['branch', selected, 'work']);
+    }
+    await fetch();
+    const fields = {
+      id: 'j_retry',
+      mode: /** @type {const} */ ('rw'),
+      baseRef: 'origin/next',
+    };
+    const first = await checkout(fields);
+    assert.equal(first.workspace.checkedOutBase, selected);
+
+    const retry = await checkout(fields);
+    assert.equal(retry.workspace.created, false);
+    assert.equal(retry.workspace.checkedOutBase, selected);
+    assert.equal(retry.workspace.baseCommit, first.workspace.baseCommit);
+
+    if (selected === 'next') {
+      git(host, ['branch', 'origin/next', 'work']);
+    } else {
+      git(host, ['branch', '-D', 'origin/next']);
+    }
+    await fetch();
+    const retained = await checkout(fields);
+    assert.equal(retained.workspace.checkedOutBase, selected);
+    assert.equal(retained.workspace.baseCommit, first.workspace.baseCommit);
+
+    context.sources.set(repo, pathToFileURL(join(host, 'replacement')).href);
+    const remapped = await checkout(fields);
+    assert.equal(remapped.workspace.checkedOutBase, undefined);
   });
 }

@@ -366,8 +366,9 @@ const useClaudePaste = h => {
  */
 const claudeCrop = crop => {
   if (crop.startsWith('wrapped')) {
-    const wrapped = Array.from({ length: 100 }, (_, i) =>
-      `Column ${i} in the single-line report. `.padEnd(40, '.')
+    const padded = crop.includes('padded with spaces');
+    const wrapped = Array.from({ length: padded ? 96 : 100 }, (_, i) =>
+      `Column ${i} in the single-line report. `.padEnd(40, padded ? ' ' : '.')
     );
     const single = crop === 'wrapped single line';
     const line = wrapped.join('');
@@ -375,7 +376,8 @@ const claudeCrop = crop => {
     return {
       payload: single ? line : `Report heading\n${line}`,
       fullTail,
-      tail: single ? fullTail : fullTail.slice(9),
+      tail:
+        single || crop.endsWith('intact row') ? fullTail : fullTail.slice(9),
     };
   }
   const rows = Array.from(
@@ -425,6 +427,15 @@ for (const [crop, outcome] of /** @type {const} */ ([
   ['wrapped final line after a heading', 'old reply only'],
   ['wrapped final line after a heading', 'newer unrelated prompt'],
   ['wrapped final line after a heading', 'too few wrapped rows'],
+  ['wrapped final line padded with spaces', 'completed reply'],
+  ['wrapped final line padded with spaces', 'usage refusal'],
+  ['wrapped final line padded with spaces', 'old reply only'],
+  ['wrapped final line padded with spaces', 'newer unrelated prompt'],
+  ['wrapped final line padded with spaces', 'too few wrapped rows'],
+  [
+    'wrapped final line padded with spaces from an intact row',
+    'completed reply',
+  ],
 ])) {
   it(`tracks a cropped Claude paste (${crop}, ${outcome})`, async t => {
     const h = await createHarness();
@@ -433,7 +444,14 @@ for (const [crop, outcome] of /** @type {const} */ ([
     await orchestrator.start();
     await orchestrator.tick();
     useClaudePaste(h);
-    const { payload, fullTail, tail } = claudeCrop(crop);
+    const fixture = claudeCrop(crop);
+    const { fullTail } = fixture;
+    let { payload, tail } = fixture;
+    if (crop.endsWith('intact row')) {
+      payload = `Report heading\n${fullTail.replaceAll('\n', '')}`;
+      // The first retained row is a Claude continuation, not a crop within it.
+      tail = `  ${fullTail}`;
+    }
     const refusal = outcome === 'usage refusal';
     const response = refusal
       ? "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)"
@@ -480,29 +498,37 @@ for (const [crop, outcome] of /** @type {const} */ ([
   });
 }
 
-for (const [fence, ending, outcome] of /** @type {const} */ ([
+const footerStart = '✻ Sautéed for 1h 55m 50s';
+const completionFooters = {
+  'before separator': `${footerStart}\n · done 12:25 PM`,
+  'before done': `${footerStart} ·\n done 12:25 PM`,
+  'before clock': `${footerStart} · done\n 12:25 PM`,
+  'before meridiem': `${footerStart} · done 12:25\n PM`,
+};
+
+for (const [fence, ending, outcome, wrap] of /** @type {const} */ ([
   ['```', 'unclosed fence', 'completed reply'],
   ['~~~', 'unclosed fence', 'usage refusal'],
   ['```', 'closed fence', 'completed reply'],
   ['~~~', 'closed fence', 'usage refusal'],
   ['```', 'quoted footer', 'held'],
-  ['```', 'wrapped footer', 'completed reply'],
-  ['~~~', 'wrapped footer', 'usage refusal'],
-  ['```', 'indented wrapped footer', 'held'],
-  ['~~~', 'wrapped footer inside a paragraph', 'held'],
+  ['```', 'wrapped footer', 'completed reply', 'before separator'],
+  ['~~~', 'wrapped footer', 'usage refusal', 'before clock'],
+  ['```', 'wrapped footer', 'completed reply', 'before done'],
+  ['~~~', 'wrapped footer', 'usage refusal', 'before done'],
+  ['```', 'wrapped footer', 'completed reply', 'before meridiem'],
+  ['```', 'indented wrapped footer', 'held', 'before done'],
+  ['~~~', 'wrapped footer inside a paragraph', 'held', 'before done'],
 ])) {
-  it(`tracks the next Claude turn (${fence}, ${ending}, ${outcome})`, async t => {
+  it(`tracks the next Claude turn (${fence}, ${ending}, ${outcome}${wrap ? `, ${wrap}` : ''})`, async t => {
     const h = await createHarness();
     t.after(() => h.close());
     const { orchestrator, tmux } = h;
     await orchestrator.start();
     await orchestrator.tick();
     useClaudePaste(h);
-    const wrapped = ending.includes('wrapped footer');
     const quoted = ending === 'quoted footer' || ending.startsWith('indented');
-    const footer = wrapped
-      ? '✻ Sautéed for 1h 55m 50s · done\n 12:25 PM'
-      : '✻ Worked for 1m 5s';
+    const footer = wrap ? completionFooters[wrap] : '✻ Worked for 1m 5s';
     const close = ending === 'closed fence' ? `\n  ${fence}` : '';
     const history = `❯ Earlier report\n\n⏺ ${fence}text\n  Old reply.${close}`;
     tmux.state.pane = `${history}\n\n${footer}\n\n${claudeComposer}`;
@@ -532,6 +558,52 @@ for (const [fence, ending, outcome] of /** @type {const} */ ([
       expected[outcome]
     );
     assert.deepEqual(tmux.typed, [{ paste: text }, ['Enter']]);
+  });
+}
+
+for (const [capture, wrap, placement] of /** @type {const} */ ([
+  ['full prompt', 'before separator', 'standalone'],
+  ['full prompt', 'before done', 'standalone'],
+  ['full prompt', 'before clock', 'standalone'],
+  ['full prompt', 'before meridiem', 'standalone'],
+  ['cropped prompt', 'before clock', 'standalone'],
+  ['cropped prompt', 'before done', 'standalone'],
+  ['full prompt', 'before done', 'indented'],
+  ['cropped prompt', 'before done', 'without blank row'],
+  ['cropped prompt', 'before done', 'old footer'],
+  ['cropped prompt', 'before done', 'newer prompt'],
+])) {
+  it(`tracks a Claude footer-only reply (${capture}, ${wrap}, ${placement})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    useClaudePaste(h);
+    const { payload, fullTail, tail } = claudeCrop(
+      'wrapped final line after a heading'
+    );
+    const prompt = capture === 'full prompt' ? `❯ ${payload}` : tail;
+    const footer = completionFooters[wrap];
+    if (placement === 'old footer') {
+      tmux.state.pane = `❯ Earlier report\n${fullTail}\n\n${footer}\n\n${claudeComposer}`;
+    }
+    tmux.sendKeys = async (...keys) => {
+      tmux.typed.push(keys);
+      const gap = placement === 'without blank row' ? '\n' : '\n\n';
+      const indent = placement === 'indented' ? '  ' : '';
+      const newer = placement === 'newer prompt' ? '❯ Another prompt\n\n' : '';
+      tmux.state.pane = `${prompt}${gap}${indent}${footer}\n\n${newer}${claudeComposer}`;
+    };
+    await queueMessage(orchestrator.runtime, { line: payload, by: 'admin' });
+    await orchestrator.tick();
+    await advanceThenTick(h, 3, 60_000);
+    const remaining = await listMessages(orchestrator.runtime);
+    assert.deepEqual(
+      remaining.map(message => message.state),
+      placement === 'standalone' ? [] : ['unconfirmed']
+    );
+    assert.deepEqual(tmux.typed, [{ paste: payload }, ['Enter']]);
   });
 }
 

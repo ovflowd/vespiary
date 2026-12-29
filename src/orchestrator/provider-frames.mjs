@@ -1,16 +1,16 @@
 import {
-  activityHints,
   boxText,
   CODEX_FRAME,
   inputBox,
-  matchedRows,
   matchesAny,
   refusalRows,
   responseRows,
+  responseStartsAt,
   transcriptContains,
   transcriptOf,
   withoutWhitespace,
 } from './composer.mjs';
+import { matchedRows } from './transcript-match.mjs';
 
 /** @import { terminalRows } from '#web/lib/terminal.mjs' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
@@ -132,7 +132,11 @@ const clippedRows = (rows, suffix) => {
   const [first, ...rest] = suffix;
   let offset = first.indexOf(fragment, 1);
   while (offset !== -1) {
-    const end = matchedRows(visible, [first.slice(offset), ...rest].join('\n'));
+    const end = matchedRows(
+      visible,
+      [first.slice(offset), ...rest].join('\n'),
+      true
+    );
     if (end && corroboratedSuffix(visible.slice(0, end))) {
       return end;
     }
@@ -154,7 +158,6 @@ const clippedRows = (rows, suffix) => {
 export const croppedClaudeReply = (before, text, hints) => {
   const earlier = transcriptOf(before, hints).lines;
   const payload = text.split('\n');
-  const activity = activityHints(hints);
   return snapshot => {
     const { lines, hasComposer } = transcriptOf(snapshot, hints);
     if (!hasComposer || !lines.length) {
@@ -167,7 +170,8 @@ export const croppedClaudeReply = (before, text, hints) => {
       const expected = suffix.join('\n');
       const matched =
         start > 0 &&
-        (matchedRows(lines, expected) || matchedRows(rows, expected));
+        (matchedRows(lines, expected, true) ||
+          matchedRows(rows, expected, true));
       const intact =
         matched && corroboratedSuffix(lines.slice(0, matched)) ? matched : 0;
       const end = intact || clippedRows(lines, suffix);
@@ -176,18 +180,20 @@ export const croppedClaudeReply = (before, text, hints) => {
       }
       const rest = lines.slice(end);
       const boundary = rest.findIndex(row => row.trim());
-      if (boundary < 0 || !matchesAny(activity, rest[boundary])) {
+      if (
+        boundary < 0 ||
+        !responseStartsAt(rest, boundary, hints, hasComposer)
+      ) {
         return null;
       }
-      const following = rest.slice(boundary);
-      const response = responseRows(following, hints);
-      if (response.length !== following.length) {
+      const response = responseRows(rest, hints);
+      if (response.length !== rest.length) {
         return null;
       }
-      const proof = matchesAny(hints.limited, response[0])
+      const proof = matchesAny(hints.limited, response[boundary])
         ? refusalRows(response)
         : response.length;
-      return transcriptContains(earlier, lines.slice(0, end + boundary + proof))
+      return transcriptContains(earlier, lines.slice(0, end + proof))
         ? null
         : response;
     }
