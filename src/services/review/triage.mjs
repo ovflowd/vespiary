@@ -10,6 +10,7 @@ import {
 } from './convergence.mjs';
 import { afterReview, refreshReview, resultText } from './decision.mjs';
 import { queueFix } from './dispatch.mjs';
+import { fileSettled } from './followup-filing.mjs';
 import { approve, escalate, reviewForDecision } from './owner.mjs';
 import { failedReview } from './retry.mjs';
 import { retireParked, save } from './state.mjs';
@@ -44,7 +45,7 @@ export async function finishTriage(ctx, job) {
   await inheritContext(deps, ctx.root.id, new Set([job.id]));
   if (round.findings.some(item => item.rule === 'inconclusive')) {
     await retireParked(ctx, job);
-    return resolveOpinion(ctx, round);
+    return resolveOpinion(ctx, job, round);
   }
   if (!answers && job.state !== 'cancelled') {
     return failedReview(ctx, job);
@@ -122,19 +123,31 @@ async function readTriage(ctx, job, round) {
     return;
   }
   const report = await resultText(ctx, job);
-  const ids = questions(round).map(item => item.id);
-  return parseTriage(
+  const items = questions(round);
+  const answers = parseTriage(
     report,
     work.metadata.commit,
-    ids,
+    items.map(item => item.id),
     job.metadata.reviewFiles
   );
+  const opinion = items.some(item => item.rule === 'inconclusive');
+  if (answers?.every(item => 'outcome' in item === opinion)) {
+    return answers;
+  }
 }
 
+const rules = {
+  fixed: 'already-fixed',
+  'base-existing': 'predates-change',
+  'accepted-with-follow-up': 'independent-follow-up',
+  upheld: 'independent-blocker',
+};
+
 /** @param {Context} ctx - Locked series
+ * @param {Job} job - Independent reviewer
  * @param {Round} round - Provisional decision
  * @returns {Promise<void>} Reapply the normal gate to the resolved findings */
-async function resolveOpinion(ctx, round) {
+async function resolveOpinion(ctx, job, round) {
   const { data } = ctx;
   const answers = round.triage?.answers;
   delete data.triageId;
@@ -149,18 +162,25 @@ async function resolveOpinion(ctx, round) {
   ) {
     return escalate(
       ctx,
-      'The independent model could not settle the reproduction evidence. Review the uncertain findings before continuing.'
+      'The independent model could not settle the reproduction evidence. Review the uncertain findings or request another read-only review when automatic fixes are disabled.'
     );
   }
-  for (const item of questions(round)) {
+  const resolved = questions(round);
+  for (const item of resolved) {
     const answer = answers.find(entry => entry.id === item.id);
-    if (answer) {
-      item.blocks = !answer.ship;
-      item.rule = answer.ship ? 'independent-follow-up' : 'independent-blocker';
+    if (answer && 'outcome' in answer) {
+      item.rule = rules[answer.outcome];
+      item.blocks =
+        answer.outcome === 'upheld' ||
+        answer.outcome === 'accepted-with-follow-up';
       item.severity = answer.severity;
       item.reachable = answer.reachable;
     }
   }
   await persistReview(ctx, review, round);
+  await fileSettled(ctx, round, resolved);
+  if (canShipAfterTriage(round)) {
+    return shipAfterTriage(ctx, job, round);
+  }
   return afterReview(ctx, review, round);
 }

@@ -209,7 +209,7 @@ export const complete = async (deps, id, token, result = {}) => {
     await startUsage(deps, row, result.attempt);
 
     const now = clock.now();
-    const { issueText, ...rest } = result.metadata ?? {};
+    const { issueText, checkedOutBase, ...rest } = result.metadata ?? {};
     const outcome = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, ...push } = completionOutcome(row, outcome);
     await published(deps, row.project_id, result.metadata ?? {});
@@ -217,8 +217,7 @@ export const complete = async (deps, id, token, result = {}) => {
     await onCompletion(deps, { ...row, branch }, { ...result, metadata }, now);
     await store.run(
       `UPDATE jobs SET state = 'succeeded', branch = ?, exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
-         updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?
-       WHERE id = ? AND lease_token = ?`,
+         updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?, checked_out_base = ? WHERE id = ? AND lease_token = ?`,
       [
         branch,
         result.exitCode ?? 0,
@@ -226,6 +225,7 @@ export const complete = async (deps, id, token, result = {}) => {
         now,
         now,
         toJson(metadata),
+        typeof checkedOutBase === 'string' ? checkedOutBase : null,
         id,
         token,
       ]

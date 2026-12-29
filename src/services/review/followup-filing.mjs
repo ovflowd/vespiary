@@ -87,13 +87,13 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
     head: String(round.head),
     source_digest: digest(project.source),
     finding: JSON.stringify(item),
-    reason: rule,
+    reason: rule === 'tracked-follow-up' && saved ? saved.reason : rule,
     private_context: Number(hidden),
     seen_at: clock.now(),
     // Reviewers call a defect out of scope when the target has it too.
     landed: Number(
       item.rule === 'predates-change' ||
-        (item.origin === 'out-of-scope' && !item.comparison)
+        (item.rule === 'out-of-scope' && !item.comparison)
     ),
   };
   if (!saved) {
@@ -178,15 +178,19 @@ function updated(saved, latest, item) {
 
 /** @param {Context} ctx - Locked work item
  * @param {Round} round - Review that reported them
- * @param {FindingDecision[]} items - Findings that belong on a list */
-async function file(ctx, round, items) {
+ * @param {FindingDecision[]} items - Findings that belong on a list
+ * @param {boolean} [refresh] - A current report, before any acceptance */
+async function file(ctx, round, items, refresh = false) {
   if (!items.length) {
     return;
   }
   const hidden = await readsPersonal(ctx);
   for (const item of items) {
     const own = item.class === 'failing-check' ? KNOWN_CHECK : item.rule;
-    const rule = item.blocks ? TRIAGED : own;
+    let rule = own;
+    if (item.blocks) {
+      rule = refresh ? 'tracked-follow-up' : TRIAGED;
+    }
     const id = await report(ctx, round, item, { rule, hidden });
     round.filed = { ...round.filed, [item.id]: id };
   }
@@ -248,6 +252,7 @@ const outsideLoop = item =>
     'predates-change',
   ].includes(item.rule) ||
     item.origin === 'out-of-scope' ||
+    item.followupId !== undefined ||
     item.class === 'failing-check');
 
 /** File what this loop will not touch: defects outside its scope, and failed
@@ -257,18 +262,32 @@ const outsideLoop = item =>
  * @param {Round} round - Effective review */
 export async function fileRound(ctx, round) {
   await recordOutcomes(ctx, round);
-  await file(
-    ctx,
-    round,
-    (round.findings ?? []).filter(
-      item =>
-        !['already-fixed', 'not-reproduced', 'tracked-follow-up'].includes(
-          item.rule
-        ) &&
-        outsideLoop(item) &&
-        (item.class === 'failing-check' || worthFiling(item))
-    )
-  );
+  await fileSettled(ctx, round, round.findings ?? []);
+}
+
+/** Refresh linked records and file settled findings outside the fix loop.
+ * @param {Context} ctx - Locked work item
+ * @param {Round} round - Effective review
+ * @param {FindingDecision[]} items - Newly considered findings */
+export async function fileSettled(ctx, round, items) {
+  const outcomes = followupOutcomes(round.report ?? '');
+  const updates = items.filter(item => {
+    if (['already-fixed', 'not-reproduced'].includes(item.rule)) {
+      return false;
+    }
+    if (item.blocks) {
+      return (
+        item.followupId &&
+        !round.filed?.[item.id] &&
+        outcomes.get(refOf(item.id))?.status === 'open'
+      );
+    }
+    return (
+      outsideLoop(item) &&
+      (item.followupId || item.class === 'failing-check' || worthFiling(item))
+    );
+  });
+  await file(ctx, round, updates, true);
 }
 
 /** Findings that did not block and that no later round fixed, newest report

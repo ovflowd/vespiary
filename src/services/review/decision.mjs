@@ -8,6 +8,7 @@ import {
   recordConvergence,
 } from './convergence.mjs';
 import { queueFix } from './dispatch.mjs';
+import { fileRound } from './followup-filing.mjs';
 import { approve, escalate, requestReview, requestTriage } from './owner.mjs';
 import { outcomes } from './reports.mjs';
 import { failedReview } from './retry.mjs';
@@ -170,6 +171,9 @@ export async function decide(ctx, job) {
         data.history.findLast(r => r.reviewedSha)
       );
   data.history.push(round);
+  if (round.findings) {
+    await fileRound(ctx, round);
+  }
   return afterReview(ctx, job, round);
 }
 
@@ -179,10 +183,10 @@ export async function decide(ctx, job) {
  * @returns {Promise<void>} Settles after approval, triage, escalation or a new
  * fix. */
 export async function afterReview(ctx, job, round) {
+  const triage = recordConvergence(ctx, round);
   if (round.findings?.some(item => item.rule === 'inconclusive')) {
     return requestTriage(ctx);
   }
-  const triage = await recordConvergence(ctx, round);
   if (!round.blockers.length) {
     return approve(ctx, job);
   }

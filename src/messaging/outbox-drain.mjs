@@ -121,7 +121,12 @@ const drainEntry = async (deps, key, entry, pass) => {
     held: entry.held,
   };
   const result = await deps.deliver(
-    { ...entry.message, ...entry.schedule, groupText: entry.groupText },
+    {
+      ...entry.message,
+      ...entry.schedule,
+      groupText: entry.groupText,
+      warningKey: entry.warningKey,
+    },
     done,
     batch
   );

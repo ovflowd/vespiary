@@ -60,11 +60,20 @@ from a finding. Missing prerequisites and timeouts cannot prove a pass.
 
 When evidence conflicts or a comparison cannot settle the decision, the
 finding stays provisionally blocking under `inconclusive`. One read-only job
-asks another model about just those findings together. A complete answer
-records `independent-blocker` or `independent-follow-up` for each one. The
-daemon updates the original pinned verdict and continues automatically.
+asks another model about just those findings together. Each answer gives an
+`outcome`. A `fixed` finding is recorded as `already-fixed`, and a
+`base-existing` finding is recorded as `predates-change`. The daemon updates
+the pinned verdict for factual clearance. An `upheld` finding is recorded as
+`independent-blocker`. An `accepted-with-follow-up` recommendation is recorded
+as `independent-follow-up` and uses the same owner decision and auto-shipping
+setting as release triage. The daemon files the outstanding defect when the
+work is accepted, even at low severity. Settled findings and follow-up outcomes
+are recorded before the independent opinion is requested.
+
 If no different model can answer, or the answer is incomplete, one owner
-request includes the evidence and a recommendation. Other work continues.
+request includes the evidence and a recommendation. When automatic fixes are
+disabled, the owner can request a fresh read-only review of the pinned head.
+Other work continues.
 Round limits, required checks and landing permissions still apply.
 
 When a blocker class recurs within the same component, the next fix gets the

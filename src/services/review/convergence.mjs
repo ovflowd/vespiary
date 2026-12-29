@@ -3,7 +3,7 @@ import { describe, needsTriage, sweepSites } from '#src/review/convergence.mjs';
 import { reconcile } from '#src/review/reconcile.mjs';
 import { toJson } from '#store/columns.mjs';
 
-import { fileRound, tracked } from './followup-filing.mjs';
+import { tracked } from './followup-filing.mjs';
 import { structuredVerdict } from './reports.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -51,7 +51,7 @@ export async function readRound(ctx, job, report) {
   if (findings) {
     const links = await tracked(
       ctx,
-      history.length ? findings.map(item => item.id) : []
+      findings.map(item => item.id)
     );
     round.findings = findings.map(item =>
       reconcile(item, history, {
@@ -96,18 +96,17 @@ export async function persistReview({ deps }, job, round) {
 }
 
 /**
- * Persist the decision and the sweep scope before dispatching more jobs.
+ * Record the sweep scope before dispatching more jobs.
  * @param {Context} ctx - Locked work
  * @param {Round} round - Valid attempt
- * @returns {Promise<boolean>} Whether the loop should ask for a triage
+ * @returns {boolean} Whether the loop should ask for a triage
  */
-export async function recordConvergence(ctx, round) {
+export function recordConvergence(ctx, round) {
   if (!round.findings) {
     return false;
   }
   const previous = ctx.data.history.filter(item => item.reviewedSha);
   round.sweep = sweepSites(previous.map(item => item.findings ?? []));
-  await fileRound(ctx, round);
   const counts = previous
     .filter(item => item.findings)
     .map(item => item.blockers.length);
@@ -168,15 +167,27 @@ export function independentReviewer(original, candidate) {
  */
 export function canShipAfterTriage(round) {
   const evidence = round?.triage;
-  return (
-    evidence &&
-    !round.findings?.some(item => item.rule === 'inconclusive') &&
-    independentReviewer(round, evidence) &&
-    evidence.answers?.length === round.blockers.length &&
-    evidence.answers.every(
+  const answers = evidence?.answers;
+  const blockers = round?.findings?.filter(item => item.blocks) ?? [];
+  if (
+    !round ||
+    !evidence ||
+    !answers ||
+    !blockers.length ||
+    !independentReviewer(round, evidence)
+  ) {
+    return;
+  }
+  return blockers.every(item =>
+    answers.some(
       answer =>
-        answer.ship &&
-        round.findings?.some(item => item.blocks && item.id === answer.id)
+        answer.id === item.id &&
+        ('ship' in answer
+          ? answer.ship &&
+            answers.length === blockers.length &&
+            item.rule !== 'inconclusive'
+          : answer.outcome === 'accepted-with-follow-up' &&
+            item.rule === 'independent-follow-up')
     )
   );
 }

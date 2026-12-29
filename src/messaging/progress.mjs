@@ -178,7 +178,9 @@ const onAlert = async (deps, event) => {
   }
 
   const project = await alertProject(deps.services, event);
+  const projectId = project?.id;
   const text = await alertBody(deps, event, data, category);
+  const { cause, base } = data.details ?? {};
   const kind = classify(
     String(data.kind ?? 'Alert'),
     String(data.text ?? ''),
@@ -188,6 +190,20 @@ const onAlert = async (deps, event) => {
     deps.services,
     {
       kind: 'alert',
+      warningKey:
+        category === 'warnings'
+          ? JSON.stringify([
+              projectId,
+              source,
+              event.subjectKind,
+              event.subjectId,
+              data.accountId,
+              data.orchestratorId,
+              cause,
+              text,
+              ...(base === undefined ? [] : [base]),
+            ])
+          : undefined,
       category,
       presets,
       requestId: source === 'request.blocker' ? data.requestId : undefined,
@@ -196,7 +212,7 @@ const onAlert = async (deps, event) => {
       text,
       to: alertLevel === 0 && !project ? ['role:owner'] : [],
       ownerOnly: !project,
-      projectId: project?.id,
+      projectId,
       requiredPermission: project ? `notifications.receive:${kind}` : undefined,
     },
     deps.clock.now()
@@ -555,6 +571,10 @@ const alertPolicy = (deps, data) => {
       ? category === 'questions' || category === 'errors'
       : alertLevel <= PROGRESS_LEVELS[preset] || data.broadcast === true
   );
-  const enabled = presets.includes(deps.hub.messagingSettings().progress.level);
+  const { level } = deps.hub.messagingSettings().progress;
+  // An older leader reads these presets from the shared outbox.
+  const enabled =
+    presets.includes(level) ||
+    (level === 'attention' && category === 'warnings');
   return { name, alertLevel, source, category, presets, enabled };
 };

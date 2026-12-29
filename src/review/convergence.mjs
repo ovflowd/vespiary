@@ -31,6 +31,18 @@ export const carried = (item, prior) =>
           known.class === item.class))
   );
 
+/** @param {Finding} item - Current finding
+ * @param {boolean} baseConfirmed - Whether the out-of-scope claim can stand
+ * @returns {string|undefined} Release exclusion, if any */
+export function releaseExclusion(item, baseConfirmed) {
+  if (baseConfirmed && item.origin === 'out-of-scope') {
+    return 'out-of-scope';
+  }
+  if (item.reachable === 'multi-actor race') {
+    return 'concurrent-actors';
+  }
+}
+
 /** Apply the owner's release bar before considering whether an issue recurred.
  * After the first review only a carried blocker, a regression of the fix or a
  * release class that is reproduced or high impact in an ordinary flow can
@@ -47,11 +59,9 @@ export function classify(item, first, prior) {
    * The finding annotated with the release decision and its basis.
    */
   const result = (blocks, rule) => ({ ...item, blocks, rule });
-  if (origin === 'out-of-scope') {
-    return result(false, 'out-of-scope');
-  }
-  if (reachable === 'multi-actor race') {
-    return result(false, 'concurrent-actors');
+  const exclusion = releaseExclusion(item, true);
+  if (exclusion) {
+    return result(false, exclusion);
   }
   if (first) {
     if (item.class === 'test-gap' && origin === 'pre-existing-in-branch') {

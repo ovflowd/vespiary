@@ -274,16 +274,16 @@ async function pushProject(settings, project, { account, repo }) {
  * No job pushes to its target. Without either of them, the branch it leaves is
  * the last thing Vespiary checks, and a person or the Git host merges it.
  *
- * @param {Services['settings']} settings - Instance settings
+ * @param {Pick<Services,'settings'|'kv'>} services - Instance settings and queues
  * @param {Project} project - The job's project
  * @param {string | null | undefined} target - Branch the work is for, or
  * null for the default
  * @param {GitGrant} grant - Carries the effective queue requirements to the executor
  */
-async function publicationChecks(settings, project, target, grant) {
-  const review = await reviewPolicyFor(settings, project);
+async function publicationChecks(services, project, target, grant) {
+  const review = await reviewPolicyFor(services.settings, project);
   const lane = await laneFor(
-    { services: { settings } },
+    { services },
     project,
     target ?? project.defaultBranch ?? undefined
   ).catch(() => null);
@@ -324,7 +324,7 @@ export const buildGrant = async (
   };
   const { settings } = deps.services;
   if (purpose === 'job') {
-    await publicationChecks(settings, project, baseRef, grant);
+    await publicationChecks(deps.services, project, baseRef, grant);
     grant.jobChecks = await jobChecksFor(deps.services, project, job);
   } else {
     grant.branchRules = await currentBranchRules(project, settings);

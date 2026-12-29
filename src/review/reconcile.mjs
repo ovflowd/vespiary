@@ -1,8 +1,10 @@
-import { carried, classify } from './convergence.mjs';
+import { carried, classify, releaseExclusion } from './convergence.mjs';
 
 /** @import {Finding} from './contract.mjs' */
 /** @import {FindingDecision} from './convergence.mjs' */
 /** @import {Round} from '#services/review/prompts.mjs' */
+
+const uncertain = { blocks: true, rule: 'inconclusive' };
 
 const serious = new Set([
   'access-control',
@@ -59,8 +61,9 @@ function comparePrevious({ head: now, previous: before }, previous) {
  * @returns {FindingDecision} Effective decision and supporting links */
 export function reconcile(item, history, { head, base, followupId }) {
   const previous = history.at(-1);
+  const registry = followupId ? { followupId } : {};
   if (!previous) {
-    return classify(item, true, []);
+    return { ...classify(item, true, []), ...registry };
   }
   const prior = previous.findings?.filter(entry => entry.blocks) ?? [];
   const known = history.findLast(round =>
@@ -69,48 +72,72 @@ export function reconcile(item, history, { head, base, followupId }) {
   const result = compare(item, head, previous.head, base);
   const links = {
     ...(known && { linkedReview: known.reviewId }),
-    ...(followupId && { followupId }),
+    ...registry,
   };
+  const decision = verification(item, result);
+  if (decision) {
+    return { ...item, ...links, ...decision };
+  }
   if (carried(item, prior)) {
     const index = prior.findIndex(entry => entry.id === item.id);
     const fixed = previous.responses?.[index]?.status === 'fixed';
     return {
       ...item,
+      ...links,
       linkedReview: previous.reviewId,
       ...carriedDecision(result, fixed),
     };
   }
-  const decision =
-    linkDecision(item, result, known, followupId) ??
-    newFinding(item, result, history.length >= 2);
-  return { ...item, ...links, ...decision };
+  if (result === 'not-reproduced') {
+    return {
+      ...item,
+      ...links,
+      blocks: false,
+      rule: known ? 'already-fixed' : result,
+    };
+  }
+  const decisionForNew = newFinding(
+    item,
+    result,
+    history.length >= 2,
+    Boolean(known ?? followupId)
+  );
+  return {
+    ...item,
+    ...links,
+    ...decisionForNew,
+    rule:
+      followupId && !decisionForNew.blocks
+        ? 'tracked-follow-up'
+        : decisionForNew.rule,
+  };
 }
 
-/** A proven regression supersedes a stale link.
+/** Apply evidence and exclusions before considering any historical link.
  * @param {Finding} item - Current finding
  * @param {string|undefined} result - Current observations
- * @param {Round|undefined} known - Previous occurrence
- * @param {string|undefined} followupId - Open record
- * @returns {{blocks:boolean,rule:string}|undefined} Decision if already settled */
-function linkDecision(item, result, known, followupId) {
-  if (result === 'fix-regression') {
-    return { blocks: true, rule: result };
+ * @returns {{blocks:boolean,rule:string}|undefined} Decision if settled or conflicting */
+function verification(item, result) {
+  const exclusion = releaseExclusion(item, !result && !item.blocking);
+  if (exclusion) {
+    return { blocks: false, rule: exclusion };
+  }
+  if (result === 'inconclusive') {
+    return uncertain;
+  }
+  if (result === 'predates-change') {
+    return { blocks: false, rule: result };
   }
   if (
-    !result &&
-    known?.findings?.some(
-      entry => entry.id === item.id && entry.rule === 'already-fixed'
-    )
+    item.origin === 'out-of-scope' &&
+    ((!item.blocking &&
+      (result === 'fix-regression' || result === 'branch-defect')) ||
+      (!result && item.blocking))
   ) {
-    return { blocks: false, rule: 'already-fixed' };
+    return uncertain;
   }
-  if (followupId) {
-    return { blocks: false, rule: 'tracked-follow-up' };
-  }
-  if (result === 'not-reproduced' || result === 'predates-change') {
-    const rule =
-      result === 'not-reproduced' && known ? 'already-fixed' : result;
-    return { blocks: false, rule };
+  if (result === 'fix-regression') {
+    return { blocks: true, rule: result };
   }
 }
 
@@ -119,38 +146,46 @@ function linkDecision(item, result, known, followupId) {
  * @returns {{blocks:boolean,rule:string}} Decision for a former blocker */
 function carriedDecision(result, fixed) {
   if (result === 'not-reproduced') {
-    return { blocks: !fixed, rule: fixed ? 'already-fixed' : 'inconclusive' };
+    return fixed ? { blocks: false, rule: 'already-fixed' } : uncertain;
   }
   return { blocks: true, rule: 'previous-unfixed' };
+}
+
+/** @param {Finding} item - Current finding
+ * @returns {boolean} Whether the defect category is always a release blocker */
+function isSerious(item) {
+  return (
+    serious.has(item.class) ||
+    (item.class === 'crash-wedge' &&
+      item.reachable === 'ordinary single-user flow')
+  );
 }
 
 /** @param {Finding} item - Newly reported defect
  * @param {string|undefined} result - Comparison outcome
  * @param {boolean} late - At least two completed structured reviews
+ * @param {boolean} linked - Historical review or registry record exists
  * @returns {{blocks:boolean,rule:string}} Release bar for a new defect */
-function newFinding(item, result, late) {
-  const uncertain = { blocks: true, rule: 'inconclusive' };
-  if (result === 'inconclusive') {
+function newFinding(item, result, late, linked) {
+  if (linked && !result && item.blocking) {
     return uncertain;
   }
   const ordinary = item.reachable === 'ordinary single-user flow';
   const high = ordinary && ['critical', 'high'].includes(item.severity);
-  if (serious.has(item.class) || (ordinary && item.class === 'crash-wedge')) {
+  if (isSerious(item)) {
     return { blocks: true, rule: 'serious-defect' };
   }
-  if (!result && item.origin === 'introduced-by-fix') {
+  if (result === 'branch-defect') {
+    if (high) {
+      return { blocks: true, rule: 'reproduced-high-impact' };
+    }
+    return late ? { blocks: false, rule: 'late-finding' } : secondRound(item);
+  }
+  if (item.origin === 'introduced-by-fix') {
     return uncertain;
   }
-  if (result && high) {
-    return { blocks: true, rule: 'reproduced-high-impact' };
-  }
-  if (late) {
-    if (!result && (high || (item.blocking && item.reproduction))) {
-      return uncertain;
-    }
-    return { blocks: false, rule: 'late-finding' };
-  }
-  return secondRound(item);
+  const second = secondRound(item);
+  return late && (item.blocking || high || second.blocks) ? uncertain : second;
 }
 
 /** @param {Finding} item - Newly reported after the first fix
