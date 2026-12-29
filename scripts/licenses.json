@@ -32,6 +32,38 @@
       "source": "Vespiary dashboard with demo data",
       "license": "BUSL-1.1"
     },
+    "docs/assets/screenshots/branch-cleanup/after-desktop-dark.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/branch-cleanup/after-desktop-light.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/branch-cleanup/after-phone-dark.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/branch-cleanup/after-phone-light.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/branch-cleanup/before-desktop-dark.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/branch-cleanup/before-desktop-light.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/branch-cleanup/before-phone-dark.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/branch-cleanup/before-phone-light.png": {
+      "source": "Vespiary dashboard branch-cleanup preview with demo data",
+      "license": "BUSL-1.1"
+    },
     "docs/assets/screenshots/integrations-add-dark.png": {
       "source": "Vespiary dashboard with demo data",
       "license": "BUSL-1.1"

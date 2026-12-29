@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'vespiary/**', 'vespiary-*']
   pull_request:
   workflow_dispatch:
   # The release workflow runs these same checks on the tag before it publishes anything.

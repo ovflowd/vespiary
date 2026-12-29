@@ -245,6 +245,7 @@ const checkReader = (ctx, project, base) =>
   (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
 
 const waits = 'The standing approval waits for the required checks of';
+const selectedWaits = 'Waiting for successful GitHub checks';
 
 /** After this long a person is asked too, because a check may never report. */
 const ASK_AFTER_MS = 30 * MINUTE_MS;
@@ -253,6 +254,11 @@ const ASK_AFTER_MS = 30 * MINUTE_MS;
  * @returns {boolean} Whether its standing approval waits for checks */
 export const waitsForChecks = ({ reason }) =>
   Boolean(reason?.startsWith(waits));
+
+/** @param {Entry} entry - Queue entry
+ * @returns {boolean} Whether the current reason is a required check wait */
+const hasCheckWaitReason = entry =>
+  waitsForChecks(entry) || Boolean(entry.reason?.startsWith(selectedWaits));
 
 /** @param {Entry} entry - Work that waits for checks
  * @param {number} now - Current time
@@ -352,7 +358,7 @@ async function holdChecks(
 ) {
   const now = ctx.clock.now();
   const waiting = !named
-    ? `Waiting for successful GitHub checks: ${selected?.join(', ')}`
+    ? `${selectedWaits}: ${selected?.join(', ')}`
     : `${waits} ${candidate}`;
   let reason = waiting;
   let refused = false;
@@ -361,7 +367,7 @@ async function holdChecks(
     const passed = await ready(candidate, named, selected);
     if (passed) {
       for (const item of items) {
-        if (item.reason?.startsWith('Waiting for successful GitHub checks')) {
+        if (hasCheckWaitReason(item)) {
           delete item.reason;
         }
       }
@@ -404,7 +410,7 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   if (!granted.length && !explicit) {
     // Nothing waits any more once the grant ended or a person approved.
     for (const item of units) {
-      if (item.reason?.startsWith(waits)) {
+      if (hasCheckWaitReason(item)) {
         delete item.reason;
       }
     }

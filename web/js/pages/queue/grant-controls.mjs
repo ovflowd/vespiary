@@ -15,7 +15,6 @@ import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import {Markup} from '../../types.d.ts' */
 
-const hour = 3600000;
 const dateTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -23,34 +22,48 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
 
 /** @param {any} lane - Saved branch policy
  * @param {boolean} active - Whether the window is open
- * @param {string} end - Proposed end of a standing grant
  * @returns {string} What the owner is authorizing */
-function confirmationTitle(lane, active, end) {
+function confirmationTitle(lane, active) {
   const target = `${lane.name} → ${lane.base}`;
   if (lane.approvalMode === 'automatic') {
     return active
       ? `Include waiting work for ${target}?`
       : `Enable automatic landing for ${target} until revoked?`;
   }
-  return `${active ? 'Renew' : 'Start'} standing approval for ${target} until ${end}?`;
+  return `${active ? 'Renew' : 'Start'} standing approval for ${target} for ${plural(lane.approvalHours, 'hour')}?`;
 }
 
 /** @param {any} lane - Saved policy
- * @param {any[]} waiting - Earlier reviews offered for inclusion
- * @param {{includeWaiting:boolean,active:boolean,covered:number,end:string}} options - What the replacement grant includes
+ * @returns {string} The checks that apply to landing under the grant */
+function checkPolicy(lane) {
+  const github =
+    'Required GitHub checks must pass. GitHub must require at least one status check.';
+  if (!lane.checks.length) {
+    return github;
+  }
+  if (lane.pauseOnRedBase || lane.allowBaselineFailures === false) {
+    return `${github} Local checks must pass.`;
+  }
+  if (lane.allowBaselineFailures === true) {
+    return `${github} Local checks must pass or match existing failures on the target branch.`;
+  }
+  return `${github} Local checks follow the saved queue policy.`;
+}
+
+/** @param {any} lane - Saved policy
+ * @param {any[]} reviews - All waiting reviews in the replacement scope
+ * @param {{includeWaiting:boolean,active:boolean,covered:number}} options - What the replacement grant includes
  * @returns {Promise<boolean>} Whether a new grant was confirmed and stored */
-async function activate(
-  lane,
-  waiting,
-  { includeWaiting, active, covered, end }
-) {
+async function activate(lane, reviews, { includeWaiting, active, covered }) {
   const automatic = lane.approvalMode === 'automatic';
+  const scope = includeWaiting ? lane.waitingScope : lane.scope;
   const ok = await confirmAction({
-    title: confirmationTitle(lane, active, end),
+    title: confirmationTitle(lane, active),
     body: html`<div class="stack">
+      ${!automatic && html`<p>The approval window starts when the grant is saved.</p>`}
       <p>
-        Eligible changes reviewed after confirmation can land once all required
-        checks pass. GitHub must require at least one status check.
+        Eligible changes reviewed after the grant is saved can land under this
+        grant. ${checkPolicy(lane)}
         ${lane.requiredChecks?.length ? `Additional required GitHub checks: ${lane.requiredChecks.join(', ')}.` : ''}
       </p>
       ${lane.checks.map((/** @type {string[]} */ c) => html`<code>${c.join(' ')}</code>`)}
@@ -58,9 +71,8 @@ async function activate(
         includeWaiting
           ? html`<strong>Include these waiting reviews</strong>
               <ul>
-                ${waiting.map(e => html`<li>${mergeEntryName(e)} · <code>${e.head?.slice(0, 12)}</code></li>`)}
-              </ul>
-              ${covered > 0 && html`<p>The new grant also covers the ${plural(covered, 'waiting review')} already included.</p>`}`
+                ${reviews.map(e => html`<li>${mergeEntryName(e)} · <code>${e.head?.slice(0, 12)}</code></li>`)}
+              </ul>`
           : covered > 0 &&
             html`<p>
               The ${plural(covered, 'waiting review')} covered by the current
@@ -79,7 +91,7 @@ async function activate(
     id: lane.project,
     base: lane.base,
     action: 'grant',
-    scope: includeWaiting ? lane.waitingScope : lane.scope,
+    scope,
     includeWaiting,
     hours: automatic ? undefined : lane.approvalHours,
   });
@@ -124,20 +136,9 @@ function blocker(lane, active, blocked) {
   if (
     live.some(
       e =>
-        e.checksWait ||
-        e.reason?.startsWith('Waiting for successful GitHub checks')
-    )
-  ) {
-    return {
-      title: 'Waiting for GitHub checks',
-      text: 'Check that the required workflows run on the candidate branch and pass.',
-    };
-  }
-  if (
-    live.some(
-      e =>
         !e.approved &&
-        (e.unproven || (e.grantReview === 'covered' && e.grantReason))
+        ((e.unproven && e.unproven === e.candidate) ||
+          (e.grantReview === 'covered' && e.grantReason))
     )
   ) {
     return {
@@ -146,24 +147,29 @@ function blocker(lane, active, blocked) {
       text: 'Review the reason on each waiting entry and approve its candidate when ready.',
     };
   }
+  if (
+    live.some(
+      e =>
+        e.reason?.startsWith(
+          'The standing approval waits for the required checks of '
+        ) || e.reason?.startsWith('Waiting for successful GitHub checks')
+    )
+  ) {
+    return {
+      title: 'Waiting for GitHub checks',
+      text: 'Check that the required workflows run on the candidate branch and pass.',
+    };
+  }
 }
 
-/** @param {{automatic:boolean,active:boolean,hours:number,end:string,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>,revoke:()=>Promise<void>}} props - Available grant actions
+/** @param {{automatic:boolean,active:boolean,hours:number,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>,revoke:()=>Promise<void>}} props - Available grant actions
  * @returns {Markup} Approval actions followed by the revoke control */
-function GrantActions({
-  automatic,
-  active,
-  hours,
-  end,
-  waiting,
-  grant,
-  revoke,
-}) {
+function GrantActions({ automatic, active, hours, waiting, grant, revoke }) {
   let label = `Approve for ${hours} h`;
   if (automatic) {
     label = 'Enable automatic landing';
   } else if (active) {
-    label = `Renew until ${end}`;
+    label = `Renew for ${hours} h`;
   }
   const canApprove = !active || !automatic;
   return html`<div class="row merge-grant-actions">
@@ -185,18 +191,19 @@ export function GrantControls({ lane, reload, rules, blocked = false }) {
   const automatic = lane.approvalMode === 'automatic';
   const now = Date.now();
   const active = lane.grant?.until > now;
-  const end = automatic ? '' : dateTime.format(now + lane.approvalHours * hour);
   const entries = /** @type {any[]} */ (lane.entries);
   const waiting = entries.filter(e => e.grantReview === 'waiting');
-  const covered = entries.filter(e => e.grantReview === 'covered').length;
+  const reviews = entries.filter(
+    e => e.grantReview === 'waiting' || e.grantReview === 'covered'
+  );
+  const covered = reviews.length - waiting.length;
   const obstacle = blocker(lane, active, blocked);
   /** @param {boolean} includeWaiting - Confirm inclusion of earlier reviews */
   async function grant(includeWaiting) {
-    const saved = await activate(lane, waiting, {
+    const saved = await activate(lane, reviews, {
       includeWaiting,
       active,
       covered,
-      end,
     });
     if (saved) {
       setIncluded(includeWaiting ? waiting.length : 0);
@@ -229,14 +236,13 @@ export function GrantControls({ lane, reload, rules, blocked = false }) {
       html`<${Notice} tone="ok" role="status" title="Waiting work included">
         <p>
           The grant now includes ${plural(included, 'additional review')}.
-          Landing still requires passing GitHub
-          checks${lane.checks.length ? ' and local checks' : ''}.
+          ${checkPolicy(lane)}
         </p>
       <//>`
     }
     ${obstacle && html`<${Notice} tone=${obstacle.tone} title=${obstacle.title}><p>${obstacle.text}</p><//>`}
     <${GrantActions}
-      ...${{ automatic, active, end, grant, revoke }}
+      ...${{ automatic, active, grant, revoke }}
       hours=${lane.approvalHours}
       waiting=${waiting.length}
     />

@@ -767,7 +767,15 @@ export const ExpiredGrant = {
       canvas.getByRole('button', { name: 'Approve for 8 h' })
     );
     const screen = within(canvasElement.ownerDocument.body);
-    const confirm = await screen.findByRole('button', {
+    const dialog = screen.getByRole('dialog', {
+      name: /Start standing approval.*for 8 hours/,
+    });
+    await expect(
+      within(dialog).getByText(
+        'The approval window starts when the grant is saved.'
+      )
+    ).toBeVisible();
+    const confirm = await within(dialog).findByRole('button', {
       name: 'Confirm with passkey',
     });
     await expect(confirm).toBeVisible();
@@ -819,7 +827,7 @@ export const StandingApproval = {
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('5 local checks')).toBeVisible();
     await expect(canvas.getByText('No required GitHub check')).toBeVisible();
-    const renew = canvas.getByRole('button', { name: /^Renew until/ });
+    const renew = canvas.getByRole('button', { name: 'Renew for 168 h' });
     const include = canvas.getByRole('button', {
       name: 'Include waiting work (9)',
     });
@@ -834,7 +842,7 @@ export const StandingApproval = {
     await userEvent.click(renew);
     const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog');
     await expect(dialog).toHaveAccessibleName(
-      /^Renew standing approval.*until/
+      /^Renew standing approval.*for 168 hours/
     );
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Cancel' })
@@ -842,10 +850,17 @@ export const StandingApproval = {
   },
 };
 
+const savedUntil = Date.now() + 168 * 3600000 + 5 * 60000;
+
 /** Reproduce the refreshed queue after the server saves the included review.
- * @returns {VNode} The standing grant with zero local checks */
-function IncludesWaitingStory() {
+ * @param {{approvalMode:string,allowBaselineFailures?:boolean}} props - Saved queue policy
+ * @returns {VNode} The replacement grant with its saved expiry */
+function IncludesWaitingStory({ approvalMode, allowBaselineFailures }) {
   const [included, setIncluded] = useState(false);
+  let until = included ? savedUntil : standing.grant.until;
+  if (approvalMode === 'automatic') {
+    until = Number.MAX_SAFE_INTEGER;
+  }
   return page(
     [
       lane(
@@ -855,16 +870,30 @@ function IncludesWaitingStory() {
             ? { ...earlierReview, grantReview: 'covered' }
             : earlierReview,
         ],
-        { ...standing, checks: [] }
+        {
+          ...standing,
+          approvalMode,
+          allowBaselineFailures,
+          checks: allowBaselineFailures === undefined ? [] : [['npm', 'test']],
+          grant: {
+            ...standing.grant,
+            until,
+          },
+        }
       ),
     ],
     async () => setIncluded(true)
   );
 }
 
-/** @type {StoryObj<typeof MergeTable>} */
-export const IncludesWaitingWork = {
-  render: () => html`<${IncludesWaitingStory} />`,
+/** @param {'standing'|'automatic'} approvalMode - Grant to replace
+ * @param {boolean} [allowBaselineFailures] - Local checks when specified
+ * @returns {StoryObj<typeof MergeTable>} Confirmation and save of the complete snapshot */
+const includesWaiting = (approvalMode, allowBaselineFailures) => ({
+  render: () =>
+    html`<${IncludesWaitingStory}
+      ...${{ approvalMode, allowBaselineFailures }}
+    />`,
   beforeEach: () => {
     const previous = authState.peek();
     const get = api.get;
@@ -899,7 +928,8 @@ export const IncludesWaitingWork = {
           action: 'grant',
           includeWaiting: true,
           scope: standing.waitingScope,
-          hours: standing.approvalHours,
+          hours:
+            approvalMode === 'standing' ? standing.approvalHours : undefined,
         });
         return { ok: true };
       }
@@ -913,23 +943,59 @@ export const IncludesWaitingWork = {
     };
   },
   play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByText('No local checks run')).toBeVisible();
+    let policy =
+      'Required GitHub checks must pass. GitHub must require at least one status check.';
+    if (allowBaselineFailures !== undefined) {
+      policy = allowBaselineFailures
+        ? 'Local checks must pass or match existing failures on the target branch.'
+        : 'Local checks must pass.';
+    }
+    await expect(
+      canvas.getByText(
+        allowBaselineFailures === undefined
+          ? 'No local checks run'
+          : '1 local check'
+      )
+    ).toBeVisible();
     await expectNoOverflow(canvasElement);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Include waiting work (1)' })
     );
-    const dialog = within(canvasElement.ownerDocument.body).getByRole('dialog');
+    const dialog = within(canvasElement.ownerDocument.body).getByRole(
+      approvalMode === 'automatic' ? 'alertdialog' : 'dialog'
+    );
     const confirmation = within(dialog);
+    const listed = confirmation.getAllByRole('listitem');
+    await expect(listed).toHaveLength(2);
+    await expect(listed[0]).toHaveTextContent('Update the shortcuts guide');
+    await expect(listed[1]).toHaveTextContent('Fix focus in the search box');
     await expect(
-      confirmation.getByText(/Fix focus in the search box/)
+      confirmation.getByText(policy, { exact: false })
     ).toBeVisible();
-    await expect(
-      confirmation.queryByText(/Update the shortcuts guide/)
-    ).toBeNull();
+    if (approvalMode === 'standing') {
+      await expect(dialog).toHaveAccessibleName(
+        /^Renew standing approval.*for 168 hours/
+      );
+      await expect(
+        confirmation.getByText(
+          'The approval window starts when the grant is saved.'
+        )
+      ).toBeVisible();
+    }
     await userEvent.click(
       confirmation.getByRole('button', { name: 'Confirm with passkey' })
     );
-    await canvas.findByText('Waiting work included');
+    const notice = await canvas.findByText('Waiting work included');
+    await expect(notice.parentElement).toHaveTextContent(policy);
+    if (approvalMode === 'standing') {
+      const expires = new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(savedUntil);
+      await expect(
+        canvas.getByText(`until ${expires}`, { exact: false })
+      ).toBeVisible();
+    }
     await expect(
       canvas.getByText(/includes 1 additional review/)
     ).toBeVisible();
@@ -940,4 +1006,74 @@ export const IncludesWaitingWork = {
     );
     await expect(canvas.getByText('No required GitHub check')).toBeVisible();
   },
-};
+});
+export const IncludesWaitingWork = includesWaiting('standing');
+export const IncludesWaitingWorkAutomatic = includesWaiting('automatic');
+export const IncludesWaitingWorkMatchingFailures = includesWaiting(
+  'standing',
+  true
+);
+export const IncludesWaitingWorkPassingChecks = includesWaiting(
+  'standing',
+  false
+);
+
+const candidate = 'b'.repeat(40);
+const individualNotice = 'Some work needs individual approval';
+const waitingNotice = 'Waiting for GitHub checks';
+
+/** @param {object} state - Candidate check state on the queue row
+ * @param {string} [notice] - Expected header notice, if any
+ * @returns {StoryObj<typeof MergeTable>} Header uses the current candidate state */
+const grantCheckState = (state, notice) => ({
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_check', 'needs decision', {
+            category: 'Waiting',
+            grantReview: 'covered',
+            candidate,
+            checksWait: { candidate, since: 1 },
+            ...state,
+          }),
+        ],
+        standing
+      ),
+    ]),
+  play: async ({ canvas }) => {
+    for (const title of [individualNotice, waitingNotice]) {
+      if (title === notice) {
+        await expect(canvas.getByText(title)).toBeVisible();
+      } else {
+        await expect(canvas.queryByText(title)).toBeNull();
+      }
+    }
+  },
+});
+export const GrantCheckFailed = grantCheckState(
+  {
+    unproven: candidate,
+    reason:
+      'The standing approval does not apply, so a person has to approve this. Required CI failed.',
+  },
+  individualNotice
+);
+export const GrantCheckPending = grantCheckState(
+  {
+    reason: `The standing approval waits for the required checks of ${candidate}`,
+  },
+  waitingNotice
+);
+export const GrantSelectedCheckPending = grantCheckState(
+  {
+    checksWait: undefined,
+    reason: 'Waiting for successful GitHub checks: build',
+  },
+  waitingNotice
+);
+export const GrantCheckHistory = grantCheckState({
+  unproven: 'a'.repeat(40),
+  checksWait: { candidate: 'a'.repeat(40), since: 1 },
+});
+export const GrantCheckSettled = grantCheckState({});

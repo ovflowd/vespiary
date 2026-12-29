@@ -7,6 +7,15 @@
 .merge-lane > .merge-head::before {
   content: none;
 }
+.merge-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+}
+.merge-heading-actions {
+  flex-wrap: nowrap;
+}
 .merge-name > h2 {
   min-width: 0;
 }

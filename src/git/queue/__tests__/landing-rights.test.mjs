@@ -859,6 +859,12 @@ for (const driver of DRIVERS) {
           const held = await main(repo);
           assert.equal(held, before);
           Object.assign(answer, passing);
+          if (!waitForRequiredCI) {
+            await passes(repo, 1);
+            const ready = await entry(repo);
+            assert.equal(ready.state, 'landing');
+            assert.equal(ready.reason, undefined);
+          }
           await passes(repo);
           const done = await entry(repo);
           assert.equal(done.state, 'landed');

@@ -80,23 +80,26 @@ export function MergeHead(props) {
   const grant = ['standing', 'automatic'].includes(lane.approvalMode);
   const policies = rules(lane, grant);
   return html`<div class="merge-toolbar merge-head">
-    <div class="row merge-name">
-      <h2 class="job-line">
-        <${ProjectLink} project=${project} fallback=${lane.name} /> →
-        <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
-      </h2>
-      <${Badge}
-        tone=${paused ? 'warn' : tone}
-        detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}
-        >${paused ? 'Paused' : status}<//
-      >
+    <div class="merge-heading">
+      <div class="row merge-name">
+        <h2 class="job-line">
+          <${ProjectLink} project=${project} fallback=${lane.name} /> →
+          <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
+        </h2>
+        <${Badge}
+          tone=${paused ? 'warn' : tone}
+          detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}
+          >${paused ? 'Paused' : status}<//
+        >
+      </div>
+      ${!approvals && html`<div class="row control-row merge-heading-actions" data-size="small"><${Controls} ...${{ lane, run, paused, blocked }} /></div>`}
     </div>
     ${grant ? html`<${GrantControls} lane=${lane} reload=${props.reload} rules=${policies} blocked=${blocked} />` : policies}
     ${
       !approvals &&
+      lane.automatic !== undefined &&
       html`<div class="row control-row merge-controls" data-size="small">
-        ${lane.automatic !== undefined && html`<${Automatic} ...${{ lane, run }} />`}
-        <${Controls} ...${{ lane, run, paused, blocked }} />
+        <${Automatic} ...${{ lane, run }} />
       </div>`
     }
   </div>`;
