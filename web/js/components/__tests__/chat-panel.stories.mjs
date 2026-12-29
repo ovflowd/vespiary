@@ -968,7 +968,7 @@ export const OpeningReducedMotion = {
       await expect(bounds.width).toBe(window.innerWidth);
     } else {
       const pageBounds = page.getBoundingClientRect();
-      if (matchMedia('(width <= 960px)').matches) {
+      if (getComputedStyle(panel).position === 'absolute') {
         await expect(pageBounds.left).toBe(left);
       } else {
         const sidebarBounds = sidebar.getBoundingClientRect();
@@ -1000,6 +1000,107 @@ export const OpeningReducedMotion = {
     await expect(page.getBoundingClientRect().left).toBe(left);
   },
 };
+
+/**
+ * Checks the dock with the inline space of a classic scrollbar taken out of
+ * the shell. The fixture reserves that space even in browsers with overlays.
+ * @param {number} width - Viewport width in pixels
+ * @param {boolean} startsScrolling - Whether the page scrolls before chat opens
+ * @returns {StoryObj<typeof ChatPanel>} The dashboard story
+ */
+const chatWithGutter = (width, startsScrolling) => ({
+  ...Closed,
+  parameters: {
+    layout: 'fullscreen',
+    viewport: {
+      options: {
+        laptop: {
+          name: `${width} px`,
+          styles: { width: `${width}px`, height: '768px' },
+        },
+      },
+    },
+  },
+  globals: { viewport: { value: 'laptop' } },
+  beforeEach: () => {
+    const restoreDashboard = dashboard(false)();
+    const saved = chatPreference(WIDTH_KEY);
+    saveChatPreference(WIDTH_KEY, '448');
+    return () => {
+      if (saved === null) {
+        localStorage.removeItem(`${WIDTH_KEY}.person_story`);
+      } else {
+        saveChatPreference(WIDTH_KEY, saved);
+      }
+      restoreDashboard();
+    };
+  },
+  render: () =>
+    html`<div
+      data-gutter-fixture
+      data-motion="reduce"
+      style=${startsScrolling ? 'padding-inline-end: 15px' : undefined}
+    >
+      <${Shell}>
+        <h1>Queue</h1>
+        <div
+          data-page-length
+          style=${startsScrolling ? 'height: 120vh' : undefined}
+        >
+          No queued jobs.
+        </div>
+      <//>
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    const fixture = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[data-gutter-fixture]')
+    );
+    const shell = /** @type {HTMLElement} */ (fixture.querySelector('.shell'));
+    const page = canvas.getByRole('main');
+    await userEvent.click(canvas.getByRole('button', { name: 'Chat' }));
+    const dock = await canvas.findByRole('complementary', { name: 'Chat' });
+    const edge = canvas.getByRole('separator', { name: 'Resize the chat' });
+
+    if (startsScrolling) {
+      await waitFor(() =>
+        expect(page.getBoundingClientRect().width).toBe(shell.clientWidth - 240)
+      );
+      await expect(dock.getBoundingClientRect().right).toBeGreaterThan(
+        page.getBoundingClientRect().left
+      );
+      return;
+    }
+
+    /** Verify that the remaining space and resize bounds use the same width. */
+    const checkDock = async () => {
+      const expected = shell.clientWidth - 240 - 400;
+      await expect(dock.getBoundingClientRect().width).toBe(expected);
+      await expect(page.getBoundingClientRect().width).toBe(400);
+      await expect(edge).toHaveAttribute('aria-valuenow', String(expected));
+      await expect(edge).toHaveAttribute('aria-valuemax', String(expected));
+    };
+
+    await waitFor(checkDock);
+    const initialWidth = shell.clientWidth;
+    const content = /** @type {HTMLElement} */ (
+      fixture.querySelector('[data-page-length]')
+    );
+    fixture.style.paddingInlineEnd = '15px';
+    content.style.height = '120vh';
+    await expect(shell.clientWidth).toBeLessThanOrEqual(initialWidth - 15);
+    await waitFor(checkDock);
+    fixture.style.paddingInlineEnd = '';
+    content.style.height = '';
+    await expect(shell.clientWidth).toBe(initialWidth);
+    await waitFor(checkDock);
+  },
+});
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const GutterBeforeChatAt961 = chatWithGutter(961, true);
+
+/** @type {StoryObj<typeof ChatPanel>} */
+export const GutterAfterChatAt1024 = chatWithGutter(1024, false);
 
 /** @type {StoryObj<typeof ChatPanel>} */
 export const OpeningRightToLeft = {
