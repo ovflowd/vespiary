@@ -59,6 +59,7 @@ export interface Job {
   updatedAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  cancelledAt?: number;
   availableAt: number | null;
   leaseNode: string | null;
   leaseExpiresAt: number | null;
@@ -388,6 +389,7 @@ export type JobLink = Pick<
   | 'createdBy'
   | 'createdAt'
   | 'finishedAt'
+  | 'cancelledAt'
   | 'startedAt'
   | 'branch'
 > & {

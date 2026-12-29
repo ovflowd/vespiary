@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { stamp } from '#git/queue/digest.mjs';
+
 import { priorityTier } from '../../components/job-priority.mjs';
 import { shortAgo } from '../format.mjs';
 import { jobRowTime, mergeRowTime } from '../row-times.mjs';
@@ -46,14 +48,106 @@ it('labels the merge state transition and falls back to known milestones', () =>
   assert.equal(mergeRowTime({ state: 'failed', failedAt: 3 }).at, 3);
   assert.equal(mergeRowTime({ state: 'landed', finishedAt: 4 }).at, 4);
   assert.equal(mergeRowTime({ state: 'removed' }, 5).at, 5);
-  assert.deepEqual(
-    mergeRowTime({ state: 'landed', reviewedAt: 1, leftAt: 2 }),
+});
+
+for (const [name, fields, at, event] of /** @type {const} */ ([
+  [
+    'standing approval',
+    { state: 'needs decision', stateAt: 2, ciWait: { since: 3 } },
+    3,
+    'Waiting for required checks since',
+  ],
+  [
+    'selected checks',
+    { state: 'approved', stateAt: 2, ciWait: { since: 3 } },
+    3,
+    'Waiting for required checks since',
+  ],
+  [
+    'older standing approval',
     {
+      state: 'needs decision',
+      stateAt: 2,
+      reason: 'The standing approval waits for the required checks of a',
+      checksWait: { since: 3 },
+    },
+    3,
+    'Waiting for required checks since',
+  ],
+  [
+    'older selected checks',
+    {
+      state: 'approved',
+      stateAt: 2,
+      reason: 'Waiting for successful GitHub checks: test',
+    },
+    1,
+    'Reviewed',
+  ],
+  ['older failure without a timestamp', { state: 'failed' }, 1, 'Reviewed'],
+  [
+    'older failure with a timestamp',
+    { state: 'failed', failedAt: 2 },
+    2,
+    'Failed',
+  ],
+])) {
+  it(`labels the merge clock for ${name} after a retention pass`, () => {
+    const entry = { reviewedAt: 1, ...fields };
+    stamp(/** @type {any} */ ({ entries: [entry] }), 5);
+    assert.deepEqual(mergeRowTime(entry), {
+      at,
+      event,
+      reviewed: event === 'Reviewed',
+    });
+  });
+}
+
+for (const state of [
+  'removed',
+  'retired',
+  'superseded',
+  'landed',
+  'landed-equivalent',
+]) {
+  it(`distinguishes stored and estimated departure times for ${state}`, () => {
+    const stored = { state, reviewedAt: 1, leftAt: 2 };
+    const estimated = { state, reviewedAt: 1 };
+    stamp(/** @type {any} */ ({ entries: [stored, estimated] }), 5);
+    assert.deepEqual(mergeRowTime(stored), {
+      at: 2,
+      event: 'Departure time from older queue data',
+      reviewed: false,
+    });
+    assert.deepEqual(mergeRowTime(estimated), {
       at: 1,
       event: 'Reviewed',
       reviewed: true,
-    }
-  );
+    });
+    assert.equal(mergeRowTime(estimated, 3).at, 3);
+  });
+}
+
+for (const [name, cancelledAt, at] of /** @type {const} */ ([
+  ['parked then cancelled', 4, 4],
+  ['older cancellation', undefined, 3],
+])) {
+  it(`uses the cancellation clock for ${name}`, () => {
+    assert.deepEqual(
+      jobRowTime({ state: 'cancelled', finishedAt: 3, cancelledAt }),
+      { at, event: 'Cancelled' }
+    );
+  });
+}
+
+it('keeps retention timestamps when the original event is unknown', () => {
+  const failed = { state: 'failed', reviewedAt: 1 };
+  const removed = { state: 'removed', reviewedAt: 1 };
+  const lane = /** @type {any} */ ({ entries: [failed, removed] });
+  stamp(lane, 5);
+  stamp(lane, 6);
+  assert.equal(lane.entries[0].failedAt, 5);
+  assert.equal(lane.entries[1].leftAt, 5);
 });
 
 it('uses the job timestamp that matches its current state', () => {

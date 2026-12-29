@@ -811,11 +811,51 @@ export const ConflictNeedsAPerson = tab(
     await expect(work).toHaveTextContent('P0');
     await expect(work).not.toHaveTextContent(/conflict/i);
     await expect(status).toHaveTextContent('Fix cancelled');
+    await expect(status).toHaveTextContent(
+      'Run it again, or retry this entry.'
+    );
     const conflicts = within(status).getByRole('button', {
       name: 'Conflicts with main in 3 files · stopped, needs a person',
     });
     await userEvent.click(conflicts);
     const dialog = canvas.getByRole('dialog', { name: 'Conflict in 3 files' });
-    await expect(within(dialog).getByText(/docs\/README.md/)).toBeVisible();
+    await expect(
+      within(dialog).getByText('docs/README.md · 1 conflict')
+    ).toBeVisible();
+  }
+);
+
+const signingReason =
+  "Conflicts with main in package-lock.json: only node n_test, which holds the project's signing key, may run the command that regenerates them, but it takes no jobs (drained). Let it take jobs and retry, or turn off requireSignature so that another node builds it.";
+
+export const SigningNodeConflict = tab(
+  'failed',
+  [
+    entry('j_generated_conflict', 'failed', {
+      title: 'Update dependencies',
+      reason: signingReason,
+      repair: {
+        stage: 'parked',
+        attempts: [],
+        report: { files: ['package-lock.json'], hunks: [] },
+      },
+    }),
+  ],
+  async ({ canvas }) => {
+    await expect(
+      canvas.getByText(
+        'Let it take jobs and retry, or turn off requireSignature so that another node builds it.'
+      )
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', {
+        name: 'Conflicts with main in 1 file · stopped, needs a person',
+      })
+    );
+    const dialog = canvas.getByRole('dialog', { name: 'Conflict in 1 file' });
+    await expect(within(dialog).getByText(signingReason)).toBeVisible();
+    await expect(
+      within(dialog).getByText('package-lock.json', { selector: 'code' })
+    ).toBeVisible();
   }
 );

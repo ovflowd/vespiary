@@ -1,7 +1,7 @@
 import { textOfMarkdown } from '../components/markdown/parse.mjs';
 import { actorOf, actorText } from './actors.mjs';
 import { SYSTEM_APPROVAL_KINDS } from './constants.mjs';
-import { plural, platformLabel } from './format.mjs';
+import { plural, platformLabel, sentenceCase } from './format.mjs';
 
 /** @import { NoticeTone } from '../types.d.ts' */
 
@@ -192,6 +192,11 @@ export const stateLabel = (state, dismissed) => {
   }
   return dismissed ? 'dismissed' : 'withdrawn';
 };
+
+/** @param {{state:string,dismissed?:boolean}} approval - Recorded decision
+ * @returns {string} The decision as a timestamp label */
+export const approvalOutcome = ({ state, dismissed }) =>
+  sentenceCase(stateLabel(state, dismissed));
 
 /**
  * How a decided approval ended, by whom and where.

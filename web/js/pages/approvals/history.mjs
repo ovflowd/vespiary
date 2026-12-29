@@ -16,6 +16,7 @@ import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import {
+  approvalOutcome,
   approvalPath,
   kindsReading,
   stateLabel,
@@ -73,7 +74,9 @@ const HistoryRow = ({ approval }) =>
       />
     </td>
     <td><${Decider} approval=${approval} /></td>
-    <td class="nowrap"><${Time} at=${approval.decidedAt} event="Decided" /></td>
+    <td class="nowrap">
+      <${Time} at=${approval.decidedAt} event=${approvalOutcome(approval)} />
+    </td>
   </tr>`;
 
 /** @param {{ approval: any }} props - The approval

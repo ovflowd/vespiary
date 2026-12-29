@@ -1,4 +1,4 @@
-import { expect, userEvent } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { RepairDetails } from '../../pages/queue/repair-details.mjs';
 
@@ -102,3 +102,36 @@ export const Approved = {
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
   },
 };
+
+/** @param {string[]} files - Recorded paths
+ * @param {any[]} hunks - Text conflicts, when recorded
+ * @param {string} title - Expected count in the control and dialog
+ * @returns {StoryObj<typeof RepairDetails>} Recorded file coverage */
+const recordedPaths = (files, hunks, title) => ({
+  args: { repair: { stage: 'parked', attempts: [], report: { files, hunks } } },
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: `${title} · stopped, needs a person` })
+    );
+    const dialog = canvas.getByRole('dialog', { name: title });
+    await expect(
+      within(dialog).getAllByText('package-lock.json', { selector: 'code' })
+    ).toHaveLength(1);
+    if (hunks.length) {
+      await expect(
+        within(dialog).getByText('CHANGELOG.md · 2 conflicts')
+      ).toBeVisible();
+    }
+  },
+});
+
+export const GeneratedFileOnly = recordedPaths(
+  ['package-lock.json'],
+  [],
+  'Conflict in 1 file'
+);
+export const MixedAndDuplicatePaths = recordedPaths(
+  ['package-lock.json', 'CHANGELOG.md', 'package-lock.json'],
+  [hunk, hunk],
+  'Conflict in 2 files'
+);

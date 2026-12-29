@@ -6,7 +6,8 @@ All notable changes to Vespiary are listed here.
 
 - Job and merge queue rows show compact, labeled times and P0–P3 priority badges. Open
   conflict details from the Status column. Update the primary to start recording the time
-  of each merge queue state change.
+  of each merge queue state change and required-check wait. Older history can show a
+  stored departure time when the original transition is unavailable.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.

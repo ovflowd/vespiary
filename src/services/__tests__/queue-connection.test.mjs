@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { viewJobs } from '#services/list-view.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 /** @import { LeasedJob } from '../models.js' */
@@ -260,7 +261,8 @@ for (const driver of DRIVERS) {
     ])) {
       it(`keeps the error and end of a parked job that is ${name}`, async () => {
         const { queue, jobs } = t.services;
-        const { id } = await enqueue();
+        const { id: parentId } = await enqueue();
+        const { id } = await enqueue({ parentId, priority: 1 });
         const { leaseToken } = await start('n1');
         const parked = await queue.fail(id, leaseToken, { error: 'exit 3' });
         assert.equal(parked.state, 'parked');
@@ -274,6 +276,11 @@ for (const driver of DRIVERS) {
         assert.equal(job.state, 'cancelled');
         assert.equal(job.error, 'exit 3');
         assert.equal(job.finishedAt, parked.finishedAt);
+        const listed = await queue.list({ state: 'cancelled' });
+        const [summary] = viewJobs(listed, 'summary');
+        const parent = await jobs.get(parentId);
+        assert.equal(summary?.cancelledAt, t.clock.now());
+        assert.equal(parent.children?.[0]?.cancelledAt, t.clock.now());
         assert.deepEqual(job.metadata.cancelled, {
           at: t.clock.now(),
           reason: end,

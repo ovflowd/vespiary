@@ -99,13 +99,19 @@ export type Entry = {
   solo?: boolean;
   unproven?: string;
   checksWait?: { candidate: string; since: number };
+  /** The current required-check hold, including checks selected without a grant. */
+  ciWait?: { candidate: string; since: number };
   gate?: Gate;
   comparedAt?: number;
   overlap?: Coverage;
   needsPerson?: boolean;
   failedAt?: number;
+  /** Set when retention assigns a starting point for an undated failure. */
+  failedAtEstimated?: true;
   /** Time the entry entered the retired group, in epoch milliseconds. */
   leftAt?: number;
+  /** Set when retention assigns a starting point for undated history. */
+  leftAtEstimated?: true;
   /** Confirmed landing time in epoch milliseconds, absent on older entries. */
   finishedAt?: number;
 };

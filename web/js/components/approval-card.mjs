@@ -3,7 +3,7 @@ import {
   excerpt,
   kindLabel,
   REVIEW_CHOICES,
-  stateLabel,
+  approvalOutcome,
   summaryVoice,
   vespiaryWorded,
 } from '../lib/approvals.mjs';
@@ -20,7 +20,7 @@ import { Evidence, ReviewDetails } from './approval-review.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
-import { CopyTime } from './exact-time.mjs';
+import { Ago, CopyTime } from './exact-time.mjs';
 import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { LandingChange, QuotedText } from './landing-change.mjs';
@@ -89,7 +89,7 @@ export const ApprovalState = ({ state, dismissed }) =>
   state === 'pending'
     ? html`<${StateBadge} state=${state} />`
     : html`<${Badge} tone=${END_TONES[state] ?? 'neutral'}
-        >${sentenceCase(stateLabel(state, dismissed))}<//
+        >${approvalOutcome({ state, dismissed })}<//
       >`;
 
 /**
@@ -159,7 +159,7 @@ const Facts = ({ approval, facts }) => {
     <${Entry} term="Asked"><${Exact} at=${approval.createdAt} /><//>
     ${
       approval.decidedAt
-        ? html`<${Entry} term="Decided"
+        ? html`<${Entry} term=${approvalOutcome(approval)}
             ><${Exact} at=${approval.decidedAt}
           /><//>`
         : html`<${Entry} term="Expires">${dateTime(approval.expiresAt)}<//>`
@@ -211,7 +211,7 @@ const Outcome = ({ approval: a }) =>
         actor=${a.decidedBy}
         via=${a.decidedVia}
       />
-      ${a.decidedAt && html`<${Time} at=${a.decidedAt} event="Decided" />`}
+      ${a.decidedAt && html`<${Time} at=${a.decidedAt} event=${approvalOutcome(a)} />`}
     </span>
     <${Result} approval=${a} />
   </div>`;
@@ -308,7 +308,7 @@ const Meta = ({ id, approval: a, titled }) =>
       ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} />`}
     </span>
     <span>
-      <${Time} at=${a.createdAt} event="Requested" />
+      <${Ago} at=${a.createdAt} />
       ${['pending', 'expired'].includes(a.state) && html`<${Expiry} approval=${a} />`}
     </span>
   </div>`;

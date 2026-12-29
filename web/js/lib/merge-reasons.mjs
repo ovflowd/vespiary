@@ -1,4 +1,5 @@
 import { plural } from './format.mjs';
+import { mergeRowTime } from './row-times.mjs';
 
 /** @import { Tone } from '../types.d.ts' */
 
@@ -210,7 +211,7 @@ export const beingFixed = ({ work }) =>
 /** What a Git host out of reach leaves behind. */
 const network =
   /git (?:transport|fetch) failed|branch protection|did not answer|HTTP (?:408|429|5\d\d)|ECONNRESET|ETIMEDOUT|could not resolve host|timed out|connection reset/i;
-const nextStep = /, then retry$|\. (?:Choose|Retry) /;
+const nextStep = /, then retry$|\. (?:Choose|Let it take jobs|Retry) /;
 
 /** @param {any} e - Failed entry
  * @param {string} text - What went wrong
@@ -383,7 +384,7 @@ export const newestFirst = (entries, records) => {
    * @param {any} e - Retired entry
    * @returns {number} The saved timestamp for an entry, falling back to zero.
    */
-  const at = e => records.get(e.id)?.at ?? e.leftAt ?? e.reviewedAt ?? 0;
+  const at = e => mergeRowTime(e, records.get(e.id)?.at).at ?? 0;
   return entries.toSorted((a, b) => at(b) - at(a));
 };
 

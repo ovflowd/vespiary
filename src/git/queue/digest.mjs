@@ -127,14 +127,24 @@ export function stampLandings(old, next, now) {
 export function stamp(lane, now) {
   for (const e of lane.entries) {
     if (e.state === 'failed') {
-      e.failedAt ??= now;
+      if (e.failedAt === undefined) {
+        e.failedAt = now;
+        e.failedAtEstimated = true;
+      }
     } else {
       delete e.failedAt;
+      delete e.failedAtEstimated;
     }
     if (group(e) === 'Retired') {
-      e.leftAt ??= e.finishedAt ?? now;
+      if (e.leftAt === undefined) {
+        e.leftAt = e.finishedAt ?? now;
+        if (e.finishedAt === undefined) {
+          e.leftAtEstimated = true;
+        }
+      }
     } else {
       delete e.leftAt;
+      delete e.leftAtEstimated;
     }
   }
 }

@@ -103,6 +103,30 @@ function conflictTitle(count, target) {
   };
 }
 
+/** @param {{files:string[],byPath:Map<string,any[]>}} props - All recorded paths and their text conflicts
+ * @returns {Markup} Each path, including files with no text hunks */
+const ConflictFiles = ({ files, byPath }) =>
+  files.map((path, index) => {
+    const hunks = byPath.get(path);
+    return hunks
+      ? html`<${FileConflicts}
+          key=${path}
+          path=${path}
+          hunks=${hunks}
+          open=${index === 0}
+        />`
+      : html`<p key=${path}>
+          <code>${path}</code> · No conflicting lines were recorded.
+        </p>`;
+  });
+
+/** @param {{diff?:string,files:string[],byPath:Map<string,any[]>}} props - Recorded conflicts and result
+ * @returns {Markup} Paths and resulting changes, if available */
+const ConflictEvidence = ({ diff, files, byPath }) =>
+  html`<${ConflictFiles} files=${files} byPath=${byPath} />
+    ${diff && html`<${Result} diff=${diff} />`}
+    ${!files.length && !diff && html`<p>No conflicting lines were recorded.</p>`}`;
+
 /**
  * @param {{repair:any,target?:string,reason?:string}} props - Stored repair evidence of a queue entry
  * @returns {Markup} A button and dialog for inspecting repair conflicts
@@ -110,9 +134,9 @@ function conflictTitle(count, target) {
 export const RepairDetails = ({ repair, target, reason }) => {
   const [open, setOpen] = useState(false);
   const { report, attempts, stage } = repair;
-  const files = [
-    ...Map.groupBy(report.hunks ?? [], (/** @type {any} */ hunk) => hunk.path),
-  ];
+  const hunks = report.hunks ?? [];
+  const byPath = Map.groupBy(hunks, (/** @type {any} */ hunk) => hunk.path);
+  const files = [...new Set([...byPath.keys(), ...(report.files ?? [])])];
   const status = stages[stage] ?? stage;
   const tone = stage === 'verified' ? 'ok' : 'info';
   const proposal = attempts.findLast((/** @type {any} */ a) =>
@@ -120,12 +144,10 @@ export const RepairDetails = ({ repair, target, reason }) => {
   );
   const automatic =
     !attempts.length &&
-    files.length &&
-    report.hunks.every((/** @type {any} */ h) => h.resolution !== undefined);
-  const { title, label } = conflictTitle(
-    files.length,
-    reason ? target : undefined
-  );
+    files.length === byPath.size &&
+    hunks.length &&
+    hunks.every((/** @type {any} */ h) => h.resolution !== undefined);
+  const { title, label } = conflictTitle(files.length, target);
   return html`<${Tooltip} content=${reason} toggleOnClick=${false} selectable>
       <button
         type="button"
@@ -150,10 +172,13 @@ export const RepairDetails = ({ repair, target, reason }) => {
           ${automatic ? 'Resolved by queue rules' : null}
           ${proposal && `Proposed by ${proposal.target}`}
         </div>
+        ${reason && html`<p>${reason}</p>`}
         ${attempts.map((/** @type {any} */ a) => html`<p class="small muted">${a.target} · ${a.status} · ${compact(a.tokens ?? 0)} tokens · ${duration(a.duration ?? 0)}</p>`)}
-        ${files.map(([path, hunks], index) => html`<${FileConflicts} key=${path} path=${path} hunks=${hunks} open=${index === 0} />`)}
-        ${report.diff && html`<${Result} diff=${report.diff} />`}
-        ${!files.length && !report.diff && html`<p>No conflicting lines were recorded.</p>`}
+        <${ConflictEvidence}
+          diff=${report.diff}
+          files=${files}
+          byPath=${byPath}
+        />
       </div>
     <//>`;
 };

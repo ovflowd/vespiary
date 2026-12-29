@@ -354,7 +354,7 @@ export const Decided = {
       'href',
       '#/people?person=person_story'
     );
-    const badge = canvas.getByText('Denied');
+    const badge = canvas.getByText('Denied', { selector: '.badge' });
     const when = badge.previousElementSibling;
     if (!when) {
       throw new Error('Missing approval metadata');

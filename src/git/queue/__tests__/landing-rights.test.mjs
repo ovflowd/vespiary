@@ -280,9 +280,13 @@ for (const driver of DRIVERS) {
       const selected = await entry(repo);
       assert.equal(selected.state, 'landing');
       repo.hooks.required = async () => false;
+      t.clock.advance(1000);
+      const since = t.clock.now();
       await passes(repo, 1);
       t.clock.advance(31 * MINUTE_MS);
       await passes(repo, 2);
+      const waiting = await entry(repo);
+      assert.equal(waiting.ciWait?.since, since);
       const pending = await open(repo);
       assert.equal(pending, 0);
       const held = await main(repo);
@@ -854,6 +858,10 @@ for (const driver of DRIVERS) {
           if (!waitForRequiredCI) {
             assert.match(String(waiting.reason), reason);
           }
+          assert.deepEqual(waiting.ciWait, {
+            candidate: waiting.candidate,
+            since: t.clock.now(),
+          });
           const requests = await open(repo);
           assert.equal(requests, 0);
           const held = await main(repo);
@@ -862,6 +870,7 @@ for (const driver of DRIVERS) {
           await passes(repo);
           const done = await entry(repo);
           assert.equal(done.state, 'landed');
+          assert.equal(done.ciWait, undefined);
           const landed = await main(repo);
           assert.equal(landed, done.candidate);
           assert.equal(asked().at(-1), landed);

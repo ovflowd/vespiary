@@ -1,6 +1,8 @@
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson, num } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
+
+import { cancellationTime } from './job-model.mjs';
 /** @import { Job, ServiceDeps, SqlCondition } from './types.d.ts' */
 /** @import {JobLink} from './models.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -12,7 +14,11 @@ LEFT JOIN jobs review_target ON j.kind='review' AND review_target.id=COALESCE(j.
 /** @param {Row} row - Linked job and edge
  * @returns {JobLink} Display fields only. */
 function link(row) {
-  const { verdict, reviewRound, findingKey } = fromJson(row.metadata, {});
+  const { verdict, reviewRound, findingKey, cancelled } = fromJson(
+    row.metadata,
+    {}
+  );
+  const cancelledAt = cancellationTime(row, cancelled);
   const title =
     row.original ||
     row.title.replace(/^(?:(?:(?:Fix|Review) )+round \d+:\s*)+/u, '') ||
@@ -34,6 +40,7 @@ function link(row) {
     createdAt: Number(row.born),
     startedAt: num(row.started_at),
     finishedAt: num(row.finished_at),
+    ...(cancelledAt !== undefined && { cancelledAt }),
     branch: row.branch,
     type: row.relation,
     reason: row.reason,

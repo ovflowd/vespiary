@@ -177,11 +177,15 @@ function statusDetails(entry, byId) {
   const reason = statusReason(entry, byId);
   const conflict =
     repair &&
-    /^(?:(?:Repair attempts exhausted|No repair model could run)\. )?Conflicts with /i.test(
-      reason ?? ''
+    reason?.match(
+      /^(?:(?:Repair attempts exhausted|No repair model could run)\. )?(Conflicts with .*)/i
     );
-  return html` ${reason && !conflict && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} />`}
-  ${repair && html`<${RepairDetails} repair=${repair} target=${target} reason=${conflict ? reason : undefined} />`}`;
+  const recovery = conflict?.[1]?.match(/\. (?=[A-Z])(.*)/u)?.[1];
+  return html`
+    ${reason && !conflict && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} />`}
+    ${repair && html`<${RepairDetails} repair=${repair} target=${conflict ? target : undefined} reason=${reason} />`}
+    ${recovery && html`<div class="small">${recovery}</div>`}
+  `;
 }
 
 const tones = /** @type {Record<string,string>} */ ({
@@ -247,13 +251,17 @@ export function retiredCell(props) {
     removed &&
     record &&
     html`<${UserLink} actor=${record.actor} personId=${record.personId} />`;
-  const missing = removed
-    ? 'Who and when are no longer on record'
-    : 'Time not recorded';
+  const { reviewed } = mergeRowTime(e, record?.at);
+  let missing = reviewed ? 'Time not recorded' : '';
+  if (removed && !record) {
+    missing = reviewed
+      ? 'Who and when are no longer on record'
+      : 'Who removed it is no longer on record';
+  }
   return html`<td class="merge-state">
     <div class="merge-line merge-meta small muted">
       <${Badge} detail=${details(e)} tone=${tone}>${label}<//>
-      ${recorded && mergeRowTime(e, record?.at).reviewed && missing}
+      ${recorded && missing}
     </div>
     <div class="merge-line merge-meta small">
       ${(!removed || record) && html`<${Reason} text=${why} />`} ${by}

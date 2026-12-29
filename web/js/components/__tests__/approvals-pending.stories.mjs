@@ -216,15 +216,25 @@ export const CardSpacing = {
       { name: 'Select deploy A100' }
     );
     await expect(first).toBeVisible();
-    first.focus();
-    await userEvent.tab();
-    const clock = cards[0].querySelector('time.row-time');
-    await expect(clock).toHaveFocus();
-    await expect(canvas.getByRole('tooltip')).toHaveTextContent(/Requested · /);
-    await userEvent.tab();
+    for (const [card, ref] of [
+      [cards[0], 'A100'],
+      [cards[2], 'A102'],
+    ]) {
+      const row = within(/** @type {HTMLElement} */ (card));
+      row.getByRole('checkbox', { name: `Select deploy ${ref}` }).focus();
+      await userEvent.tab();
+      await expect(
+        row.getByRole('button', { name: `Approve ${ref}` })
+      ).toHaveFocus();
+    }
+    const details = canvas.getByRole('button', { name: 'Details of A100' });
+    await userEvent.click(details);
     await expect(
-      canvas.getByRole('button', { name: 'Approve A100' })
-    ).toHaveFocus();
+      within(/** @type {HTMLElement} */ (cards[0])).getByRole('button', {
+        name: 'Copy the time (ISO 8601)',
+      })
+    ).toBeVisible();
+    await userEvent.click(details);
     await expect(canvasElement.querySelector('.paging-footer')).toBeNull();
     await expect(cards[0].scrollWidth).toBeLessThanOrEqual(
       cards[0].clientWidth + 1

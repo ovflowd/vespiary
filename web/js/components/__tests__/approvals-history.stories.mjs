@@ -71,7 +71,7 @@ export default {
   args: { state: '' },
   // As on the page, which spaces the filters and the list.
   decorators: [story => html`<div class="stack">${story()}</div>`],
-  beforeEach: () => {
+  beforeEach: ({ parameters }) => {
     const real = globalThis.fetch;
     globalThis.fetch = async input => {
       const url = new URL(String(input), location.href);
@@ -86,7 +86,18 @@ export default {
         return real(input);
       }
 
-      return Response.json({ approvals: page(url) });
+      const approvals = page(url).map(item =>
+        parameters.expiredClock && item.ref === 'R001'
+          ? {
+              ...item,
+              state: 'expired',
+              decidedBy: null,
+              deciderPersonId: null,
+              decidedVia: null,
+            }
+          : item
+      );
+      return Response.json({ approvals });
     };
 
     return () => {
@@ -327,5 +338,29 @@ export const RequesterKind = {
     // People type the reference in a chat, so it stays in one piece.
     const reference = within(table).getByText('R001');
     await expect(reference.getClientRects()).toHaveLength(1);
+  },
+};
+
+/** @type {StoryObj<typeof HistoryView>} */
+export const OutcomeClocks = {
+  parameters: { expiredClock: true },
+  play: async ({ canvas, canvasElement }) => {
+    for (const [ref, outcome] of [
+      ['R000', 'Approved'],
+      ['R001', 'Expired'],
+    ]) {
+      const row = await canvas.findByRole('row', { name: new RegExp(ref) });
+      const time = row.querySelector('time');
+      if (!time) {
+        throw new Error(`Missing decision clock for ${ref}`);
+      }
+      await userEvent.tab();
+      time.focus();
+      const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
+        'tooltip'
+      );
+      await expect(tooltip).toHaveTextContent(`${outcome} · `);
+      await userEvent.keyboard('{Escape}');
+    }
   },
 };

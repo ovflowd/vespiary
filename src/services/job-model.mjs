@@ -108,19 +108,28 @@ const jobError = error =>
   );
 
 /**
- * The metadata of a job. An older node leaves the note about an earlier cancel
- * on a job that it queues again.
+ * Include the cancellation note only on the job it still describes. Older
+ * nodes can leave a note behind when they queue the job again.
  * @param {Row} row - Job data
- * @returns {Record<string,any>} Its metadata, with that note only on the job it is about
+ * @returns {Pick<Job,'metadata'|'pushError'|'pushSkipped'|'cancelledAt'>} Recorded outcomes
  */
-const jobMetadata = row => {
+const jobOutcome = row => {
   const { cancelled, ...metadata } = fromJson(row.metadata, {}) ?? {};
-  return cancelled &&
-    row.state === 'cancelled' &&
-    cancelled.at >= Number(row.finished_at)
-    ? { ...metadata, cancelled }
-    : metadata;
+  const cancelledAt = cancellationTime(row, cancelled);
+  return cancelledAt === undefined
+    ? branchOutcome(metadata)
+    : { ...branchOutcome({ ...metadata, cancelled }), cancelledAt };
 };
+
+/** @param {Row} row - Job data
+ * @param {any} cancelled - Stored cancellation note
+ * @returns {number|undefined} The cancellation recorded separately from execution */
+export const cancellationTime = (row, cancelled) =>
+  row.state === 'cancelled' &&
+  typeof cancelled?.at === 'number' &&
+  cancelled.at >= Number(row.finished_at)
+    ? cancelled.at
+    : undefined;
 
 /**
  * Maps the persisted review series onto the job.
@@ -190,7 +199,7 @@ export const toJob = row => ({
   pid: num(row.pid),
   ...memoryOutcome(row),
   ...failureKind(row),
-  ...branchOutcome(jobMetadata(row)),
+  ...jobOutcome(row),
   ...reviewOutcome(row),
 });
 

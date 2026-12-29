@@ -318,6 +318,29 @@ export async function needsReviewDecision(ctx, lane, entry) {
   return false;
 }
 
+const selectedWait = 'Waiting for successful GitHub checks';
+
+/** @param {Entry} item - Work whose required checks no longer hold it */
+function clearCheckWait(item) {
+  delete item.ciWait;
+  if (waitsForChecks(item) || item.reason?.startsWith(selectedWait)) {
+    delete item.reason;
+  }
+}
+
+/** @param {Entry} item - Work waiting for proof
+ * @param {string} candidate - Tested tip
+ * @param {number} now - Leader time
+ * @param {boolean} named - Whether the standing approval timer also applies */
+function recordCheckWait(item, candidate, now, named) {
+  if (item.ciWait?.candidate !== candidate) {
+    item.ciWait = { candidate, since: now };
+  }
+  if (named && item.checksWait?.candidate !== candidate) {
+    item.checksWait = { candidate, since: now };
+  }
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned project
  * @param {{lane:Lane,candidate:string,items:Entry[],named:boolean,selected?:string[]}} target - Exact tip and checks
@@ -329,7 +352,7 @@ async function holdChecks(
 ) {
   const now = ctx.clock.now();
   const waiting = !named
-    ? `Waiting for successful GitHub checks: ${selected?.join(', ')}`
+    ? `${selectedWait}: ${selected?.join(', ')}`
     : `${waits} ${candidate}`;
   let reason = waiting;
   let refused = false;
@@ -337,11 +360,7 @@ async function holdChecks(
     const ready = await checkReader(ctx, project, lane.base);
     const passed = await ready(candidate, named, selected);
     if (passed) {
-      for (const item of items) {
-        if (item.reason?.startsWith('Waiting for successful GitHub checks')) {
-          delete item.reason;
-        }
-      }
+      items.forEach(clearCheckWait);
       return false;
     }
   } catch (error) {
@@ -355,9 +374,10 @@ async function holdChecks(
   for (const item of items) {
     item.reason = reason;
     if (refused) {
+      delete item.ciWait;
       item.unproven = item.candidate;
-    } else if (named && item.checksWait?.candidate !== candidate) {
-      item.checksWait = { candidate, since: now };
+    } else {
+      recordCheckWait(item, candidate, now, named);
     }
   }
   return true;
@@ -378,24 +398,27 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   );
   const selected = policy.requiredChecks;
   const explicit = Boolean(selected?.length);
+  const checked = granted.length ? granted : units;
+  for (const item of units) {
+    if (!checked.includes(item)) {
+      clearCheckWait(item);
+    }
+  }
   if (!granted.length && !explicit) {
     // Nothing waits any more once the grant ended or a person approved.
-    for (const item of units) {
-      if (item.reason?.startsWith(waits)) {
-        delete item.reason;
-      }
-    }
+    units.forEach(clearCheckWait);
     return false;
   }
   const refusedByHistory = await refuseHistory(ctx, lane, granted);
   if (refusedByHistory) {
+    checked.forEach(clearCheckWait);
     return true;
   }
   const { candidate = '' } = landingTip(lane, entry);
   return holdChecks(ctx, project, {
     lane,
     candidate,
-    items: granted.length ? granted : units,
+    items: checked,
     named: granted.length > 0,
     selected,
   });
