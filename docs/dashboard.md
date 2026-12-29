@@ -33,8 +33,22 @@ Escape closes the panel. On phones the panel fills the screen.
 
 Open the gear in the panel header or select your name in the sidebar and choose
 **Notifications** (`#/profile/notifications`). Extra private digests start off. Choose
-a connected channel and use **Send test** to check it. **Only critical** limits one
-category to critical alerts.
+Dashboard chat, WhatsApp, Slack, Telegram or Discord. For a chat app, send a fresh
+[link code](messaging.md#people-and-identities) privately to the bot from the first account
+listed for you on that platform. Even if you already get messages there, an identity added
+in People or linked in a group still needs private confirmation. Choose **Check connection**
+and **Send test**. Removing the identity clears its confirmation.
+
+Turn on the channels you want. **Categories** shows connected channels side by side,
+or one at a time down the page on phones. Choose **All**, **Only critical** or **Off** for
+each category on each channel. Your previous choices apply until you edit that channel.
+Under **Summaries**, keep **As available** or collect unread items for 15 minutes, an hour
+or 24 hours. An interval starts with the oldest waiting item and limits how often that
+channel gets a summary. Tests do not turn on summaries.
+
+The [messaging schedule](messaging.md#notification-settings) can delay or silence delivery.
+Group chats have their own rules in **Settings → Messaging → Notifications**. Owners choose
+what a group may receive under **Integrations → Chat**.
 
 The leader checks every minute. Quiet hours are off by default. Choose local start and end
 times, including across midnight. The schedule is stored in UTC, so the displayed times can

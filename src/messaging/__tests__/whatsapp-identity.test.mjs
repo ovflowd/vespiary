@@ -410,6 +410,18 @@ const syncHistory = (socket, phone) => {
 const listed = socket => socket.signalRepository.lidMapping.getPNForLID(LID);
 
 describe('who a WhatsApp message is from', () => {
+  it('confirms a private link when the directory resolves a device LID to the linked phone', async test => {
+    const { services, receive } = await setup(test);
+    const { code } = await services.people.createLinkCode('Alice');
+    await receive(`/link ${code}`, { from: ALICE_LID.replace('@', ':7@') });
+    const alice = await services.people.get('Alice');
+    const verified = await services.people.verifiedDm(alice, 'whatsapp', {
+      channelId: 'wa',
+      id: PHONES.alice,
+    });
+    assert.equal(verified, true);
+  });
+
   for (const [kind, attrs, chat] of /** @type {const} */ ([
     ['a private message', { from: ALICE_LID }, ALICE_LID],
     ['another device', { from: ALICE_LID.replace('@', ':7@') }, ALICE_LID],

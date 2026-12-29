@@ -233,7 +233,10 @@ class SlackPlatform extends PlatformBase {
     try {
       const opened = await call('conversations.open', { users: to });
       const { channel } = /** @type {{ channel?: { id?: string } }} */ (opened);
-      return await this.#post(call, String(channel?.id), text, null);
+      if (!channel?.id?.startsWith('D')) {
+        throw forbidden('Slack did not open a private conversation');
+      }
+      return await this.#post(call, channel.id, text, null);
     } catch (error) {
       const code = slackError(error);
       if (code === DISPATCH_INTERRUPTED) {

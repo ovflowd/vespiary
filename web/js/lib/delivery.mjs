@@ -15,8 +15,9 @@ export const categories = {
   store: ['Storage', 'Problems with the database or its files.'],
 };
 
-/** @typedef {{channels:string[],kinds:string[],onlyCritical:string[],allowCritical:boolean,quiet:boolean,start:string,end:string}} Preferences */
-/** @typedef {{channels:string[],kinds:string[],onlyCritical?:string[],allowCritical?:boolean,start:number,end:number,startMinute?:number,endMinute?:number}} Stored */
+/** @typedef {{kinds:string[],onlyCritical?:string[],intervalMinutes?:number}} Subscription */
+/** @typedef {{channels:string[],byChannel:Record<string,Subscription>,kinds:string[],onlyCritical:string[],allowCritical:boolean,quiet:boolean,start:string,end:string}} Preferences */
+/** @typedef {{channels:string[],byChannel?:Record<string,Subscription>,kinds:string[],onlyCritical?:string[],allowCritical?:boolean,start:number,end:number,startMinute?:number,endMinute?:number}} Stored */
 
 const day = 1440;
 /**
@@ -52,6 +53,7 @@ export const localDelivery = (
   const end = prefs.end * 60 + (prefs.endMinute ?? 0);
   return {
     channels: prefs.channels,
+    byChannel: prefs.byChannel ?? {},
     kinds: prefs.kinds,
     onlyCritical: prefs.onlyCritical ?? [],
     allowCritical: prefs.allowCritical ?? false,
@@ -63,7 +65,7 @@ export const localDelivery = (
 
 /** @param {Preferences} draft - Valid local settings
  * @param {number} [offset] - Minutes from local time to UTC
- * @returns {{ action: string; channels: string[]; kinds: string[]; onlyCritical: string[]; allowCritical: boolean; start: number; end: number; startMinute: number; endMinute: number }} The delivery preference payload with quiet hours converted to UTC.
+ * @returns {{ action: string; byChannel: Record<string,Subscription>; channels: string[]; kinds: string[]; onlyCritical: string[]; allowCritical: boolean; start: number; end: number; startMinute: number; endMinute: number }} The delivery preference payload with quiet hours converted to UTC.
  */
 export const utcDelivery = (draft, offset = new Date().getTimezoneOffset()) => {
   /**
@@ -79,6 +81,7 @@ export const utcDelivery = (draft, offset = new Date().getTimezoneOffset()) => {
   return {
     action: 'delivery',
     channels: draft.channels,
+    byChannel: draft.byChannel,
     kinds: draft.kinds,
     onlyCritical: draft.onlyCritical,
     allowCritical: draft.allowCritical,

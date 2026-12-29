@@ -3,6 +3,7 @@ import { createHash, hash } from 'node:crypto';
 import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
+import { PLATFORMS } from '#config/constants.mjs';
 import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
@@ -48,11 +49,22 @@ const kinds = z
     ])
   )
   .max(14);
-const channels = z.array(z.enum(['web', 'telegram', 'discord'])).max(3);
+export const deliveryPlatforms = /** @type {const} */ (['web', ...PLATFORMS]);
+const channels = z
+  .array(z.enum(deliveryPlatforms))
+  .max(deliveryPlatforms.length);
+const subscription = z.strictObject({
+  kinds,
+  onlyCritical: kinds.optional(),
+  intervalMinutes: z
+    .union([z.literal(0), z.literal(15), z.literal(60), z.literal(1440)])
+    .optional(),
+});
 export const deliverySchema = z.strictObject({
   action: z.literal('delivery'),
   kinds,
   channels,
+  byChannel: z.partialRecord(channels.element, subscription).optional(),
   onlyCritical: kinds.optional(),
   allowCritical: z.boolean().optional(),
   startMinute: z.number().int().min(0).max(59).optional(),

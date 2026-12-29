@@ -36,14 +36,15 @@ export const Defaults = {
     ).toHaveAttribute('href', '#/profile/notifications?connect=telegram');
     await userEvent.click(web);
     await canvas.findByText('Saved');
-    await userEvent.click(
-      canvas.getByRole('checkbox', { name: 'Only critical for Jobs' })
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Jobs for Dashboard chat' }),
+      'Only critical'
     );
     await expect(api.post).toHaveBeenLastCalledWith(
       '/notifications',
       expect.objectContaining({
         channels: ['web'],
-        onlyCritical: ['job'],
+        byChannel: { web: expect.objectContaining({ onlyCritical: ['job'] }) },
         action: 'delivery',
       })
     );
@@ -169,4 +170,59 @@ export const MemberRecords = {
       })
     ).toBeNull();
   },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const PersonalChannels = {
+  args: {
+    connected: ['web', 'whatsapp', 'slack'],
+    dmDisabled: ['discord'],
+    delivery: {
+      channels: ['slack', 'whatsapp'],
+      kinds: ['job'],
+      onlyCritical: ['job'],
+      start: 0,
+      end: 0,
+      byChannel: { whatsapp: { kinds: ['request'], intervalMinutes: 60 } },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Private messages disabled')).toBeVisible();
+    await expect(canvas.queryByLabelText('Jobs for Telegram')).toBeNull();
+    await expect(canvas.getByLabelText('Jobs for WhatsApp')).toHaveValue('Off');
+    await expect(canvas.getByLabelText('Jobs for Slack')).toHaveValue(
+      'Only critical'
+    );
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Summaries for Slack'),
+      '15'
+    );
+    await expect(api.post).toHaveBeenLastCalledWith(
+      '/notifications',
+      expect.objectContaining({
+        byChannel: {
+          whatsapp: { kinds: ['request'], intervalMinutes: 60 },
+          slack: { kinds: ['job'], onlyCritical: ['job'], intervalMinutes: 15 },
+        },
+      })
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Send test to WhatsApp' })
+    );
+    await expect(api.post).toHaveBeenLastCalledWith('/notifications', {
+      action: 'test',
+      channel: 'whatsapp',
+    });
+  },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const AllConnected = {
+  args: { connected: ['web', 'telegram', 'discord', 'whatsapp', 'slack'] },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
+export const AwaitingConfirmation = {
+  args: { connected: [], unconfirmedChats: ['whatsapp', 'slack'] },
 };

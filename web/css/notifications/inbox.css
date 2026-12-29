@@ -199,6 +199,19 @@
 .preference-card {
   max-width: 56rem;
 }
+.delivery-categories :is(th, td) {
+  padding-inline: 0.3rem;
+}
+.delivery-categories select {
+  min-width: 7.8rem;
+  padding-inline: 0.35rem;
+}
+.delivery-categories th .muted {
+  font-weight: 400;
+}
+.delivery-categories + .delivery-categories {
+  margin-top: 1.5rem;
+}
 .preference-row {
   display: flex;
   flex-wrap: wrap;

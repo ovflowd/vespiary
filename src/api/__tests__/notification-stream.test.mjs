@@ -134,6 +134,21 @@ it(
       const saved = await change(prefs);
       assert.equal(saved.statusCode, 200);
       assert.deepEqual(saved.json().delivery, prefs);
+      const byChannel = {
+        whatsapp: { kinds: ['usage'], intervalMinutes: 60 },
+        slack: { kinds: [] },
+      };
+      const channels = ['web', 'slack', 'whatsapp'];
+      const subscriptions = await change({
+        action: 'delivery',
+        channels,
+        byChannel,
+      });
+      assert.deepEqual(subscriptions.json().delivery, {
+        ...prefs,
+        channels,
+        byChannel,
+      });
       const invalid = await change({ ...prefs, personId: 'another' });
       assert.equal(invalid.statusCode, 400);
       const refused = await change({ action: 'test', channel: 'telegram' });

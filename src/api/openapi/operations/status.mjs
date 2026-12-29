@@ -80,7 +80,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Manage personal notifications and test delivery',
     description:
-      'Use readSelected with up to 1000 visible keys and a read boolean to mark them read or undo that change. Required reviews are excluded.',
+      'Use readSelected with up to 1000 visible keys and a read boolean to mark them read or undo that change. Required reviews are excluded. For delivery, use channels to enable private destinations. The optional byChannel map replaces the personal overrides. Each entry supplies kinds, optional onlyCritical and intervalMinutes (0 for as available, 15, 60 or 1440). Omitted channels inherit the shared kinds and onlyCritical. Quiet hours apply to all channels. A test requires a connected private destination.',
     roles: READ,
     projects: 'scoped',
     body: notificationChange,

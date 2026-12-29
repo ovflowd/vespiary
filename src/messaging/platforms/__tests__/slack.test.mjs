@@ -29,7 +29,7 @@ const CHANNEL = 'C0123456789';
 const BOT_USER = 'U0BOT';
 
 /**
- * @param {{ checked?: Promise<void>, startError?: any, openError?: any }} [options]
+ * @param {{ checked?: Promise<void>, startError?: any, openError?: any, openedId?: string }} [options]
  * @returns {{ lib: { App: new (...args: never[]) => object; SocketModeReceiver: new (...args: never[]) => object; }; calls: any[]; app: () => any; }}
  */
 function fakeBolt(options = {}) {
@@ -63,7 +63,7 @@ function fakeBolt(options = {}) {
             }
             return Response.json({
               ok: true,
-              channel: { id: `D_${args.get('users')}` },
+              channel: { id: options.openedId ?? `D_${args.get('users')}` },
             });
           }
           if (method === 'reactions.add') {
@@ -545,6 +545,14 @@ describe('slack platform', () => {
       'reactions.add',
       { channel: CHANNEL, timestamp: '9', name: 'incoming_envelope' },
     ]);
+  });
+
+  it('refuses a group returned by a private conversation lookup', async () => {
+    const { platform, fake } = await setup({ openedId: 'G123' });
+    await assert.rejects(platform.sendDm({ to: 'U123', text: 'private' }), {
+      code: 'E_FORBIDDEN',
+    });
+    assert.deepEqual(fake.calls, []);
   });
 
   it('maps refused DMs to E_FORBIDDEN', async () => {

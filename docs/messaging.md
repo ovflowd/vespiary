@@ -289,8 +289,9 @@ The same decision cannot remind the same destination within `reminderMinutes` of
 delivery. A longer digest interval delays reminders too. Delayed items expire after three days.
 
 Only answers to what you wrote, `vespiary messaging brief --send` and channel tests go out
-regardless of these rules. Personal inbox subscriptions choose what you get, and the rules above
-still decide when: a category set to `never` is left out, intervals and daily delivery hold
+regardless of these rules. [Personal inbox subscriptions](dashboard.md#notifications) choose
+what you get privately on each connected platform and how often. These extra summaries
+never go to a group. A category set to `never` is left out. Intervals and daily delivery hold
 entries back, and nothing goes out in the instance's quiet hours. The hourly rate limit still
 applies separately to progress and ordinary messages. A digest uses one slot from each
 limit it covers. Approvals and alerts are exempt.

@@ -103,7 +103,8 @@ export const settleSender = async (ctx, runtime, raw) => {
 
   return {
     ...event,
-    sender: byLid && !byNumber ? { ...sender, platformId: lid } : sender,
+    sender:
+      byLid && !byNumber ? { ...sender, platformId: lid } : { ...sender, lid },
   };
 };
 

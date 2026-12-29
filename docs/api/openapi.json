@@ -689,7 +689,7 @@
           "Status"
         ],
         "summary": "Manage personal notifications and test delivery",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse readSelected with up to 1000 visible keys and a read boolean to mark them read or undo that change. Required reviews are excluded.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nUse readSelected with up to 1000 visible keys and a read boolean to mark them read or undo that change. Required reviews are excluded. For delivery, use channels to enable private destinations. The optional byChannel map replaces the personal overrides. Each entry supplies kinds, optional onlyCritical and intervalMinutes (0 for as available, 15, 60 or 1440). Omitted channels inherit the shared kinds and onlyCritical. Quiet hours apply to all channels. A test requires a connected private destination.",
         "parameters": [
           {
             "name": "kind",
@@ -802,15 +802,105 @@
                         }
                       },
                       "channels": {
-                        "maxItems": 3,
+                        "maxItems": 5,
                         "type": "array",
                         "items": {
                           "type": "string",
                           "enum": [
                             "web",
+                            "whatsapp",
                             "telegram",
-                            "discord"
+                            "discord",
+                            "slack"
                           ]
+                        }
+                      },
+                      "byChannel": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "web",
+                            "whatsapp",
+                            "telegram",
+                            "discord",
+                            "slack"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "kinds": {
+                              "maxItems": 14,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "job",
+                                  "request",
+                                  "approval",
+                                  "security",
+                                  "update",
+                                  "account",
+                                  "node",
+                                  "usage",
+                                  "activity",
+                                  "terms",
+                                  "ci",
+                                  "alert",
+                                  "store",
+                                  "doctor"
+                                ]
+                              }
+                            },
+                            "onlyCritical": {
+                              "maxItems": 14,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "job",
+                                  "request",
+                                  "approval",
+                                  "security",
+                                  "update",
+                                  "account",
+                                  "node",
+                                  "usage",
+                                  "activity",
+                                  "terms",
+                                  "ci",
+                                  "alert",
+                                  "store",
+                                  "doctor"
+                                ]
+                              }
+                            },
+                            "intervalMinutes": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "const": 0
+                                },
+                                {
+                                  "type": "number",
+                                  "const": 15
+                                },
+                                {
+                                  "type": "number",
+                                  "const": 60
+                                },
+                                {
+                                  "type": "number",
+                                  "const": 1440
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kinds"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "onlyCritical": {
@@ -983,8 +1073,10 @@
                         "type": "string",
                         "enum": [
                           "web",
+                          "whatsapp",
                           "telegram",
-                          "discord"
+                          "discord",
+                          "slack"
                         ]
                       }
                     },

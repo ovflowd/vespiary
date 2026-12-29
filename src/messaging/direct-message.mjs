@@ -37,13 +37,10 @@ export const verifiedDestination = async (services, person, config) => {
   if (String(platform) === 'web') {
     return canUseWebChat(person);
   }
-  return (
-    (platform === 'telegram' || platform === 'discord') &&
-    services.people.verifiedDm(person, platform, {
-      channelId,
-      id: identityOn(person, platform),
-    })
-  );
+  return services.people.verifiedDm(person, platform, {
+    channelId,
+    id: identityOn(person, platform),
+  });
 };
 
 /** @import { DirectMessage, DispatchDm } from './direct-message.d.ts' */

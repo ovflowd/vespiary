@@ -8,6 +8,7 @@ import type {
   NotificationVisibility,
   Person,
   PersonAction,
+  Platform as ChatPlatform,
   Services,
 } from '#services/types.d.ts';
 
@@ -18,13 +19,7 @@ import type { notifySchema } from './model.mjs';
 import type { internalNotifySchema } from './outbox.mjs';
 import type { Transcriber } from './voice.mjs';
 
-export type PlatformName =
-  | 'whatsapp'
-  | 'telegram'
-  | 'discord'
-  | 'slack'
-  | 'memory'
-  | 'web';
+export type PlatformName = ChatPlatform | 'memory' | 'web';
 
 export type ChannelStatus =
   | 'connecting'
@@ -74,6 +69,8 @@ export interface Sender {
    */
   platformId: string;
   displayName: string | null;
+  /** WhatsApp account resolved to this number by its directory. */
+  lid?: string;
   /** The sender's handle, without `@`, where the platform has one. */
   username?: string | null;
 }

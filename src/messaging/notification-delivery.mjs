@@ -1,14 +1,15 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
+import { MINUTE_MS, NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
 import {
+  deliveryPlatforms as platforms,
   deliverySchema,
   digestBatch,
   digestLine,
   inboxOf,
 } from '#services/notifications.mjs';
-import { effectivePermissions, listensTo } from '#services/permissions.mjs';
+import { effectivePermissions } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
 
 import {
@@ -24,13 +25,26 @@ import { due, frequencyFor, quiet, silent } from './schedule.mjs';
 import { marked } from './style.mjs';
 import { channelsWithWeb } from './web-chat.mjs';
 
-/** @import {ChannelRuntime, HubDeps} from './types.d.ts' */
+/** @import {ChannelConfig, ChannelRuntime, HubDeps} from './types.d.ts' */
 /** @import {DispatchDm} from './direct-message.d.ts' */
 /** @import {Person} from '#services/types.d.ts' */
 
 export { quiet };
 
-const platforms = /** @type {const} */ (['web', 'telegram', 'discord']);
+/** Find the confirmed bot even when several bots share a platform.
+ * @param {HubDeps['services']} services - Current data
+ * @param {Person} person - Current recipient
+ * @param {ChannelConfig[]} bots - Candidate bots
+ * @returns {Promise<ChannelConfig | undefined>} A confirmed route
+ */
+const confirmedBot = async (services, person, bots) => {
+  for (const bot of bots) {
+    const verified = await verifiedDestination(services, person, bot);
+    if (verified) {
+      return bot;
+    }
+  }
+};
 
 /**
  * Resolve the same permitted bot as the digest, without returning chat IDs.
@@ -38,7 +52,7 @@ const platforms = /** @type {const} */ (['web', 'telegram', 'discord']);
  * @param {string} personId - Signed-in person
  * @param {{channel:typeof platforms[number], now:number}} [test] - Single private test
  * @returns
- * {Promise<{ connected: string[]; unconfirmedChats: string[]; offline: string[]; }>}
+ * {Promise<{ connected: string[]; unconfirmedChats: string[]; offline: string[]; dmDisabled: string[]; }>}
  * Platform labels grouped by connection and verification status.
  */
 export const deliveryStatus = async (services, personId, test) => {
@@ -47,20 +61,21 @@ export const deliveryStatus = async (services, personId, test) => {
   const channels = channelsWithWeb(settings);
   const connected = [];
   const offline = [];
+  const dmDisabled = [];
   const unconfirmedChats = [];
   for (const platform of platforms) {
-    const bot = channels.find(
-      channel =>
-        channel.platform === platform &&
-        channel.enabled &&
-        channel.dm &&
-        listensTo(person, { channelId: channel.id, chatKind: 'dm' })
+    const configured = channels.filter(
+      c => c.platform === platform && c.enabled
     );
-    if (!bot) {
+    if (!configured.length) {
       continue;
     }
-    const verified = await verifiedDestination(services, person, bot);
-    if (verified) {
+    if (configured.every(c => !c.dm)) {
+      dmDisabled.push(platform);
+      continue;
+    }
+    const bot = await confirmedBot(services, person, configured);
+    if (bot) {
       const report = await services.eventsLog.latest('messaging.status', {
         subjectId: bot.id,
       });
@@ -89,7 +104,7 @@ export const deliveryStatus = async (services, personId, test) => {
   if (test && !connected.includes(test.channel)) {
     throw forbidden('Connect this channel before sending a test.');
   }
-  return { connected, unconfirmedChats, offline };
+  return { connected, unconfirmedChats, offline, dmDisabled };
 };
 
 /** @param {HubDeps['services']} services - Current data
@@ -108,20 +123,13 @@ export const unconfirmedChats = async (services, personId) => {
  * @returns {Promise<ChannelRuntime | null>} The eligible connected runtime, if one exists.
  */
 const privateRuntime = async ({ services, hub }, person, channel) => {
-  const runtime = hub
-    .runtimes()
-    .find(
-      r =>
-        r.config.platform === channel &&
-        r.config.enabled &&
-        r.config.dm &&
-        listensTo(person, { channelId: r.id, chatKind: 'dm' })
-    );
-  if (!runtime) {
-    return null;
-  }
-  const verified = await verifiedDestination(services, person, runtime.config);
-  return verified ? runtime : null;
+  const runtimes = hub.runtimes().filter(r => r.config.platform === channel);
+  const bot = await confirmedBot(
+    services,
+    person,
+    runtimes.map(r => r.config)
+  );
+  return runtimes.find(r => r.config === bot) ?? null;
 };
 
 /** @param {{kind:string,severity:string,activity?:string}} row - Inbox entry
@@ -304,6 +312,73 @@ const sendBatch = (deps, prepared, { text, keys, prefs, pending }) => {
   });
 };
 
+/** Send eligible entries and record only the keys actually delivered.
+ * @param {HubDeps} deps - Leader messaging
+ * @param {Omit<PreparedDigest,"projectIds">} prepared - Destination and authorization snapshot
+ * @param {ReturnType<typeof deliverySchema.parse>} prefs - Effective filters
+ * @param {{id:string,interval:number,now:number,started?:number}} timing - Channel schedule
+ */
+const deliverChannel = async (
+  deps,
+  prepared,
+  prefs,
+  { id, interval, now, started }
+) => {
+  const { services } = deps;
+  const { person, channel, runtime } = prepared;
+  const previous = await services.kv.get('notification-sent', id);
+  const { items, projectIds } = await inboxOf(services, person, now);
+  const eligible = deliveryFilter(prefs, now);
+  const seen = new Set(previous);
+  const chosen = items.filter(
+    row => !row.read && eligible(row) && !seen.has(row.key)
+  );
+  const unsent = scheduled(deps, runtime.id, chosen);
+  if (!unsent.length) {
+    if (started !== undefined) {
+      await services.kv.delete('notification-interval', id);
+    }
+    return;
+  }
+  // Some sources, including pending terms, have no creation time and
+  // report "now" on every sweep. Anchor the first interval in the store.
+  if (interval && started === undefined) {
+    const oldest = Math.min(now, ...unsent.map(row => row.at));
+    if (now - oldest < interval) {
+      await services.kv.set('notification-interval', id, oldest);
+      return;
+    }
+  }
+  const { text, count } = digestBatch(
+    // The dashboard rebuilds its copy from the entries themselves.
+    unsent
+      .slice(0, 10)
+      .map(row =>
+        channel === 'web'
+          ? digestLine(row)
+          : marked(inboxCategory(row), digestLine(row))
+      ),
+    Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
+  );
+  const pending = unsent.slice(0, count);
+  const keys = pending.map(row => row.key);
+  const outcome = await sendBatch(
+    deps,
+    { ...prepared, projectIds },
+    { text, keys, prefs, pending }
+  );
+  if (outcome === 'sent') {
+    await services.kv.set(
+      'notification-sent',
+      id,
+      [...seen, ...keys].slice(-1000)
+    );
+    if (interval) {
+      await services.kv.set('notification-interval', id, deps.clock.now());
+    }
+  }
+};
+
 /**
  * Send at most one digest per platform per minute, privately. Recheck
  * visibility before each send so queued items cannot survive a role change.
@@ -318,14 +393,24 @@ const deliverPerson = async (deps, personId) => {
   const initial = deliverySchema.safeParse(raw).data;
   for (const channel of new Set(initial?.channels)) {
     const id = `${owner}:${channel}`;
-    const previous = await services.kv.get('notification-sent', id);
     const person = await lookupRecipient(services, personId);
     if (!person) {
       return;
     }
     const current = await services.kv.get('notification-delivery', owner);
-    const prefs = deliverySchema.safeParse(current).data;
-    if (!prefs?.kinds.length || !prefs.channels.includes(channel)) {
+    const stored = deliverySchema.safeParse(current).data;
+    if (!stored?.channels.includes(channel)) {
+      continue;
+    }
+    const subscription = stored.byChannel?.[channel];
+    const prefs = subscription
+      ? {
+          ...stored,
+          kinds: subscription.kinds,
+          onlyCritical: subscription.onlyCritical,
+        }
+      : stored;
+    if (!prefs.kinds.length) {
       continue;
     }
     const runtime = await privateRuntime(deps, person, channel);
@@ -333,39 +418,20 @@ const deliverPerson = async (deps, personId) => {
       continue;
     }
     const now = deps.clock.now();
-    const { items, projectIds } = await inboxOf(services, person, now);
-    const eligible = deliveryFilter(prefs, now);
-    const seen = new Set(previous);
-    const chosen = items.filter(
-      row => !row.read && eligible(row) && !seen.has(row.key)
-    );
-    const unsent = scheduled(deps, runtime.id, chosen).slice(0, 10);
-    if (!unsent.length) {
+    const interval = (subscription?.intervalMinutes ?? 0) * MINUTE_MS;
+    let started;
+    if (interval) {
+      started = await services.kv.get('notification-interval', id);
+    }
+    if (started !== undefined && now - started < interval) {
       continue;
     }
-    const { text, count } = digestBatch(
-      // The dashboard rebuilds its copy from the entries themselves.
-      unsent.map(row =>
-        channel === 'web'
-          ? digestLine(row)
-          : marked(inboxCategory(row), digestLine(row))
-      ),
-      Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
-    );
-    const pending = unsent.slice(0, count);
-    const keys = pending.map(row => row.key);
-    const outcome = await sendBatch(
+    await deliverChannel(
       deps,
-      { person, channel, runtime, projectIds, preferences: current },
-      { text, keys, prefs, pending }
+      { person, channel, runtime, preferences: current },
+      prefs,
+      { id, interval, now, started }
     );
-    if (outcome === 'sent') {
-      await services.kv.set(
-        'notification-sent',
-        id,
-        [...seen, ...keys].slice(-1000)
-      );
-    }
   }
 };
 

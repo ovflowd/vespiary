@@ -1,6 +1,7 @@
 import { useRef, useState } from 'preact/hooks';
 
 import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
@@ -8,20 +9,24 @@ import {
   PreferenceRow,
 } from '../../components/preference-card.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
+import { DataTable } from '../../components/ui/data-table.mjs';
 import { api } from '../../lib/api.mjs';
 import { categories, localDelivery, utcDelivery } from '../../lib/delivery.mjs';
+import { useMedia } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href, location } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 
-/** @import {Preferences,Stored} from '../../lib/delivery.mjs' */
+/** @import {Preferences,Stored,Subscription} from '../../lib/delivery.mjs' */
 /** @import {Markup} from '../../types.d.ts' */
 
 const channels = {
   web: 'Dashboard chat',
   telegram: 'Telegram',
   discord: 'Discord',
+  whatsapp: 'WhatsApp',
+  slack: 'Slack',
 };
 
 /** Serialize writes and restore the last confirmed draft on failure.
@@ -29,8 +34,7 @@ const channels = {
  * @returns {{
  * draft: Preferences;
  * status: string;
- * toggle: (field: "channels" | "kinds" | "onlyCritical", key: string) => ()
- * => void;
+ * toggle: (key:string) => () => void;
  * edit: (patch: Partial<Preferences>) => void
  * }} The delivery preferences draft, status, and editing controls
  */
@@ -73,14 +77,13 @@ const usePreferences = delivery => {
     queue.current = write();
   };
 
-  /** @param {'channels'|'kinds'|'onlyCritical'} field - List
-   * @param {string} key - Choice
+  /** @param {string} key - Choice
    * @returns {() => void} A handler that toggles the given preference value
    */
-  const toggle = (field, key) => () => {
-    const values = latest.current[field];
+  const toggle = key => () => {
+    const values = latest.current.channels;
     edit({
-      [field]: values.includes(key)
+      channels: values.includes(key)
         ? values.filter(value => value !== key)
         : [...values, key],
     });
@@ -89,7 +92,7 @@ const usePreferences = delivery => {
 };
 
 /** @typedef {ReturnType<typeof usePreferences>} Editor */
-/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],unconfirmedChats?:string[],refresh:()=>Promise<void>}} Props */
+/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],dmDisabled?:string[],unconfirmedChats?:string[],refresh:()=>Promise<void>}} Props */
 
 /** @param {{platform:string,name:string,refresh:Props['refresh']}} props - Private channel setup
  * @returns {Markup} Help for the signed-in person */
@@ -122,6 +125,7 @@ const Channels = ({ editor, settings }) => {
   const {
     connected = [],
     offline = [],
+    dmDisabled = [],
     unconfirmedChats = [],
     refresh,
   } = settings;
@@ -132,11 +136,14 @@ const Channels = ({ editor, settings }) => {
   >
     ${Object.entries(channels).map(([platform, name]) => {
       const ready = connected.includes(platform);
+      const disabled = dmDisabled.includes(platform);
       const unavailable = offline.includes(platform);
       const missing = unconfirmedChats.includes(platform)
         ? 'Confirmation needed'
         : 'Not connected';
       const status = unavailable ? 'Offline' : missing;
+      const badge = disabled ? 'Private messages disabled' : status;
+      const connect = ![disabled, ready, unavailable].some(Boolean);
       /** Queue a private test independently of automatic delivery. */
       const test = async () => {
         await api.post('/notifications', { action: 'test', channel: platform });
@@ -146,48 +153,109 @@ const Channels = ({ editor, settings }) => {
           key=${platform}
           label=${name}
           icon=${platform === 'web' ? html`<${Icon} name="monitor" />` : html`<${IntegrationIcon} kind=${platform} size="small" />`}
-          description=${html`<${Badge} tone=${ready ? 'ok' : 'neutral'}>${ready ? 'Connected' : status}<//>`}
+          description=${html`<${Badge} tone=${ready ? 'ok' : 'neutral'}>${ready ? 'Connected' : badge}<//>`}
           checked=${draft.channels.includes(platform)}
-          onToggle=${toggle('channels', platform)}
+          onToggle=${disabled && !draft.channels.includes(platform) ? undefined : toggle(platform)}
         >
           ${unavailable && html`<${ActionButton} class="small" onClick=${refresh}>Check connection<//>`}
-          ${!ready && !unavailable && html`<a href=${href(`/profile/notifications?connect=${platform}`)} aria-label=${`Connect ${name}`}>Connect</a>`}
+          ${connect && html`<a href=${href(`/profile/notifications?connect=${platform}`)} aria-label=${`Connect ${name}`}>Connect</a>`}
           ${ready && html`<${ActionButton} class="small" label=${`Send test to ${name}`} onClick=${test}>Send test<//>`}
         <//>
-        ${!ready && !unavailable && location.value.query.get('connect') === platform && html`<${Connect} platform=${platform} name=${name} refresh=${refresh} />`}`;
+        ${connect && location.value.query.get('connect') === platform && html`<${Connect} platform=${platform} name=${name} refresh=${refresh} />`}`;
     })}
   <//>`;
 };
 
-/** @param {{editor:Editor}} props - Private digest filters
- * @returns {Markup} Severity and category controls */
-const Categories = ({ editor: { draft, toggle } }) =>
-  html` <${PreferenceCard}
+const intervals = [
+  { value: '0', label: 'As available' },
+  { value: '15', label: '15 minutes' },
+  { value: '60', label: 'Hourly' },
+  { value: '1440', label: '24 hours' },
+];
+
+/** @param {{editor:Editor,platform:string,name:string,kind:string,label:string}} props - One channel setting
+ * @returns {Markup} A category or frequency selector */
+const Choice = ({ editor: { draft, edit }, platform, name, kind, label }) => {
+  /** @type {Subscription} */
+  const subscription = draft.byChannel[platform] ?? draft;
+  const { kinds, onlyCritical = [], intervalMinutes = 0 } = subscription;
+  const frequency = kind === 'interval';
+  const enabled = onlyCritical.includes(kind) ? 'Only critical' : 'All';
+  const mode = kinds.includes(kind) ? enabled : 'Off';
+  /** @param {string[]} list - Selected categories
+   * @param {boolean} include - Keep this category
+   * @returns {string[]} Updated list */
+  const set = (list, include) =>
+    include
+      ? [...new Set([...list, kind])]
+      : list.filter(item => item !== kind);
+  /** @param {string} value - New selection */
+  const change = value => {
+    const next = frequency
+      ? { kinds, onlyCritical, intervalMinutes: Number(value) }
+      : {
+          kinds: set(kinds, value !== 'Off'),
+          onlyCritical: set(onlyCritical, value === 'Only critical'),
+          intervalMinutes,
+        };
+    edit({ byChannel: { ...draft.byChannel, [platform]: next } });
+  };
+  return html`<${SelectField}
+    label=${html`<span class="sr-only">${label} for ${name}</span>`}
+    value=${frequency ? String(intervalMinutes) : mode}
+    options=${frequency ? intervals : ['Off', 'All', 'Only critical']}
+    onChange=${change}
+  />`;
+};
+
+/** @param {{editor:Editor,connected:string[]}} props - Private digest filters
+ * @returns {Markup} One column per connected platform, stacked on phones */
+const Categories = ({ editor, connected }) => {
+  const phone = useMedia('(width < 760px)');
+  const available = Object.entries(channels).filter(([id]) =>
+    connected.includes(id)
+  );
+  const groups = phone ? available.map(entry => [entry]) : [available];
+  const rows = {
+    interval: [
+      'Summaries',
+      'The messaging schedule can delay or silence a category.',
+    ],
+    ...categories,
+  };
+  return html`<${PreferenceCard}
     title="Categories"
-    description="All categories start on. Select “Only critical” to skip lower-severity messages in a category."
+    description="Choose what each connected channel receives. Turn the channel on above to start delivery."
   >
-    ${Object.entries(categories).map(
-      ([key, [label, description]]) =>
-        html` <${PreferenceRow}
-          key=${key}
-          label=${label}
-          description=${description}
-          checked=${draft.kinds.includes(key)}
-          onToggle=${toggle('kinds', key)}
-        >
-          <label class="check small"
-            ><input
-              type="checkbox"
-              aria-label=${`Only critical for ${label}`}
-              checked=${draft.onlyCritical.includes(key)}
-              disabled=${!draft.kinds.includes(key)}
-              onChange=${toggle('onlyCritical', key)}
-            />
-            Only critical</label
+    ${!available.length && html`<p>Connect a private channel to choose categories.</p>`}
+    ${
+      available.length > 0 &&
+      groups.map(
+        group =>
+          html` <${DataTable}
+            class="table-wrap delivery-categories"
+            caption=${`Categories for ${group.map(([, name]) => name).join(', ')}`}
+            columns=${['Category', ...group.map(([, name]) => name)]}
           >
-        <//>`
-    )}
+            ${Object.entries(rows).map(
+              ([kind, [label, hint]]) =>
+                html`<tr key=${kind}>
+                  <th scope="row">
+                    ${label}
+                    <div class="small muted">${hint}</div>
+                  </th>
+                  ${group.map(([platform, name]) => html`<td key=${platform}><${Choice} editor=${editor} platform=${platform} name=${name} kind=${kind} label=${label} /></td>`)}
+                </tr>`
+            )}
+          <//>`
+      )
+    }
+    <p>
+      Group chats have separate settings under
+      ${isAdmin() ? html`<a href=${href('/settings/messaging')}>Settings → Messaging → Notifications</a>` : 'Settings → Messaging → Notifications. Ask an owner to change them'}.
+    </p>
   <//>`;
+};
 
 /** @param {{editor:Editor}} props - Local schedule
  * @returns {Markup} Quiet interval and exception */
@@ -235,7 +303,7 @@ export const DeliverySettings = settings => {
       ><strong role="status">${editor.status}</strong>
     </div>
     <${Channels} editor=${editor} settings=${settings} />
-    <${Categories} editor=${editor} />
+    <${Categories} editor=${editor} connected=${settings.connected ?? []} />
     <${QuietHours} editor=${editor} />
   </div>`;
 };

@@ -1,3 +1,4 @@
+import { PLATFORMS } from '#config/constants.mjs';
 import { newShortCode } from '#core/ids.mjs';
 
 import { LINK_CODE_LENGTH, LINK_CODE_TTL_MS } from './constants.mjs';
@@ -13,7 +14,7 @@ import { getValue, setValue } from './kv.mjs';
  * @param {Identities} next - Replacement identities
  */
 export const forgetRemoved = async (deps, person, next) => {
-  for (const platform of /** @type {const} */ (['telegram', 'discord'])) {
+  for (const platform of PLATFORMS) {
     for (const id of person.identities[platform] ?? []) {
       if (!next[platform]?.includes(id)) {
         await deps.store.run('DELETE FROM kv WHERE namespace = ? AND key = ?', [
@@ -32,7 +33,7 @@ export const forgetRemoved = async (deps, person, next) => {
  * @returns {{ createLinkCode: (deps: ServiceDeps, idOrName: string, options?: {
  * ttlMs?: number }) => Promise<{ code: string, expiresAt: number, personId:
  * string }>, redeemLinkCode: (deps: ServiceDeps, code: string, platform:
- * Platform, sender: string | { id: string, channelId: string, chatId: string })
+ * Platform, sender: string | { id: string, channelId: string, chatId: string, lid?: string })
  * => Promise<Person | null> }} The two halves of the linking flow.
  */
 export const linkCodes = (get, link) => {
@@ -69,7 +70,7 @@ export const linkCodes = (get, link) => {
    * @param {ServiceDeps} deps - The store, transactor and clock
    * @param {string} code - The code, in any case
    * @param {Platform} platform - The chat platform it was sent from
-   * @param {string|{id:string,channelId:string,chatId:string}} sender - Sender id or bot-confirmed private chat
+   * @param {string|{id:string,channelId:string,chatId:string,lid?:string}} sender - Sender id or bot-confirmed private chat
    * @returns {Promise<Person | null>} The person, or null for an unknown or
    * expired code
    */
@@ -90,10 +91,7 @@ export const linkCodes = (get, link) => {
         platform,
         typeof sender === 'string' ? sender : sender.id
       );
-      if (
-        typeof sender !== 'string' &&
-        (platform === 'telegram' || platform === 'discord')
-      ) {
+      if (typeof sender !== 'string') {
         await setValue(deps, {
           namespace: 'private-chat',
           key: `${person.id}:${platform}:${sender.id}`,
@@ -101,6 +99,7 @@ export const linkCodes = (get, link) => {
             kind: 'dm',
             channelId: sender.channelId,
             chatId: sender.chatId,
+            ...(sender.lid && { lid: sender.lid }),
           },
         });
       }
@@ -110,17 +109,36 @@ export const linkCodes = (get, link) => {
   return { createLinkCode, redeemLinkCode };
 };
 
+/** @param {string} id - Confirmed WhatsApp sender
+ * @param {string} chatId - Private conversation
+ * @param {string} [lid] - Account resolved by the WhatsApp directory
+ * @returns {boolean} Whether the sender matches this direct chat
+ */
+const whatsappChat = (id, chatId, lid) => {
+  const chat = /^([1-9]\d*)(?::\d+)?@(lid|s\.whatsapp\.net)$/.exec(chatId);
+  if (!chat) {
+    return false;
+  }
+  if (chat[2] === 'lid') {
+    // The adapter resolves a LID to a number only through WhatsApp's
+    // directory. Never treat the digits of a LID as a phone number.
+    const account = `${chat[1]}@lid`;
+    return id === account || (lid === account && /^[1-9]\d{0,14}$/.test(id));
+  }
+  return id === chat[1];
+};
+
 /**
  * Check the bot's proof for the precise identity used by the DM adapter.
  * @param {ServiceDeps} deps - Store
  * @param {Person} person - Recipient
- * @param {'telegram'|'discord'} platform - External platform
+ * @param {Platform} platform - External platform
  * @param {{channelId:string,id:string|null}} destination - Bot and destination user
  * @returns {Promise<boolean>} Whether the destination matches the confirmed
  * private chat.
  */
 export const verifiedDm = async (deps, person, platform, { channelId, id }) => {
-  if (!id || !/^[1-9]\d*$/.test(id)) {
+  if (!id || !person.identities[platform]?.includes(id)) {
     return false;
   }
   const proof = await getValue(
@@ -128,11 +146,24 @@ export const verifiedDm = async (deps, person, platform, { channelId, id }) => {
     'private-chat',
     `${person.id}:${platform}:${id}`
   );
+  if (
+    proof?.kind !== 'dm' ||
+    proof.channelId !== channelId ||
+    typeof proof.chatId !== 'string'
+  ) {
+    return false;
+  }
+  const { chatId } = proof;
+  if (platform === 'slack') {
+    return /^[UW][A-Z0-9]+$/.test(id) && /^D[A-Z0-9]+$/.test(chatId);
+  }
+  if (platform === 'whatsapp') {
+    return whatsappChat(id, chatId, proof.lid);
+  }
   return (
-    proof?.kind === 'dm' &&
-    proof.channelId === channelId &&
+    /^[1-9]\d*$/.test(id) &&
     (platform === 'telegram'
-      ? proof.chatId === id
-      : /^[1-9]\d*$/.test(proof.chatId))
+      ? chatId === id
+      : platform === 'discord' && /^[1-9]\d*$/.test(chatId))
   );
 };

@@ -32,6 +32,7 @@ const redeem = async ({ services }, { runtime, message }, code) => {
             id: message.sender.platformId,
             channelId: runtime.id,
             chatId: message.chatId,
+            lid: message.sender.lid,
           }
         : message.sender.platformId
     );

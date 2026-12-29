@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- **Profile → Notifications** now includes WhatsApp and Slack. Confirm your account
+  by sending a link code privately to the bot. Choose categories, critical alerts and
+  summary intervals separately for each channel. Existing choices carry over. Update
+  the primary first, then every satellite before editing these settings.
+
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
