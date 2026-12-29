@@ -10,6 +10,8 @@ All notable changes to Vespiary are listed here.
   shutdown test with child readiness on Node 26.
 - Merge queue fix jobs show why they switched providers when claimed and clear the previous
   provider's usage-limit wait. Nodes can update in either order.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
 
 ## 0.1.2 (2026-12-28)
 

@@ -265,6 +265,24 @@ textarea {
   width: 100%;
   min-width: 0;
 }
+/* Give single-line inputs the control height regardless of font metrics. */
+input:where(
+    :not([type]),
+    [type='text'],
+    [type='search'],
+    [type='email'],
+    [type='password'],
+    [type='tel'],
+    [type='url'],
+    [type='number'],
+    [type='date'],
+    [type='datetime-local'],
+    [type='time']
+  ):where(:not(.tag-input > input)) {
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding-block: 0;
+}
 select {
   min-height: var(--control-height);
   padding-block: 0;
