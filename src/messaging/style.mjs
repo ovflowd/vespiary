@@ -180,9 +180,11 @@ export const localizeTimes = (text, timezone) =>
 // Plain symbols such as ↔ and ✔ are pictographs to Unicode too, as are ©, ®
 // and ™, and stay.
 const PICTOGRAPH = String.raw`(?![©®™])(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=[\uFE0F\p{Emoji_Modifier}]))(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic}\uFE0F?)*`;
-const EMOJI_SEQUENCE = String.raw`(?:[0-9#*]\uFE0F?\u20E3|${PICTOGRAPH})`;
+// Inbox titles can already have had the black flag removed, leaving its tags.
+const TAG_FLAG = String.raw`\u{1F3F4}?[\u{E0020}-\u{E007F}]+`;
+const EMOJI_SEQUENCE = String.raw`(?:[0-9#*]\uFE0F?\u20E3|${TAG_FLAG}|${PICTOGRAPH})`;
 
-const EMOJI = new RegExp(`${EMOJI_SEQUENCE}[ \\t]?`, 'gu');
+const EMOJI = new RegExp(`${EMOJI_SEQUENCE}+([ \\t]?)`, 'gu');
 
 // Emoji with space before them. Each repetition needs both, so a run splits one
 // way only, and the match takes a whole run whatever follows it, so no part of
@@ -212,9 +214,15 @@ const trimLineEnds = text =>
  * @returns {string} The text without emoji, or the fallback when empty
  */
 export const plainText = (text, fallback = text) => {
-  const plain = outsideCode(text, prose =>
-    trimLineEnds(prose).replaceAll(EMOJI, '')
-  );
+  const plain = outsideCode(text, prose => {
+    const trimmed = trimLineEnds(prose);
+    return trimmed.replaceAll(EMOJI, (run, space, at) =>
+      /\S/u.test(trimmed.charAt(at - 1)) &&
+      /\S/u.test(trimmed.charAt(at + run.length))
+        ? space
+        : ''
+    );
+  });
 
   return plain.trim() ? plain : fallback;
 };

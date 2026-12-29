@@ -9,6 +9,7 @@ import {
   due,
   frequencyFor,
   remember,
+  reminderKey,
   silent,
 } from './schedule.mjs';
 import { headerKey, marked, todo } from './style.mjs';
@@ -105,6 +106,37 @@ const standalone = (deps, first) =>
         first.person ? first.message.text : (first.message.groupText ?? '')
       )) && !deliveredOffset(first);
 
+/** Keep matching warnings on one line when it can be delivered whole.
+ * @param {HubDeps} deps - Leader
+ * @param {Pending[]} items - One audience and interval
+ * @param {string|null} publicUrl - Dashboard address
+ * @returns {Generator<{originals:Pending[],line:string}>} Lines and the notices they cover
+ */
+function* digestLines(deps, items, publicUrl) {
+  const groups = Map.groupBy(
+    items,
+    item => item.message.approvalId ?? item.message.warningKey ?? item
+  );
+  for (const originals of groups.values()) {
+    const [item] = originals;
+    const { message } = item;
+    const line = entry(item, publicUrl);
+    if (!message.warningKey || originals.length === 1) {
+      yield { originals, line };
+      continue;
+    }
+    const counted = `${line} (${originals.length} occurrences)`;
+    if (fits(deps, item, counted) && !originals.some(deliveredOffset)) {
+      yield { originals, line: counted };
+      continue;
+    }
+    // A partial line must retain its original text and offset across retries.
+    for (const original of originals) {
+      yield { originals: [original], line: entry(original, publicUrl) };
+    }
+  }
+}
+
 /** Pack whole originals together. A long original travels alone, with its
  * successful prefix recorded per destination across retries and route changes.
  * @param {HubDeps} deps - Leader
@@ -118,13 +150,11 @@ function* chunks(deps, items, publicUrl) {
     yield { items, message: first.message };
     return;
   }
-  const lines = Map.groupBy(items, item => item.message.approvalId ?? item);
   let text = '';
   /** @type {Pending[]} */
   let batch = [];
-  for (const originals of lines.values()) {
+  for (const { originals, line } of digestLines(deps, items, publicUrl)) {
     const [item] = originals;
-    const line = entry(item, publicUrl);
     let start = deliveredOffset(item);
     const combined = `${text}\n${line.slice(start)}`;
     if (batch.length && fits(deps, first, combined)) {
@@ -232,7 +262,7 @@ const retry = (deps, item) => {
  * @param {Chunk} chunk - Delivered content
  */
 const acknowledge = async (deps, chunk) => {
-  const delivered = [];
+  const reminders = new Set();
   for (const { done, message, target } of chunk.items) {
     const prefix = `offset:${target}:`;
     for (const key of done) {
@@ -244,11 +274,12 @@ const acknowledge = async (deps, chunk) => {
       done.add(`${prefix}${chunk.offset}`);
     } else {
       done.add(target);
-      delivered.push({ message, target });
+      const key = reminderKey(message, target);
+      if (key && !reminders.has(key)) {
+        reminders.add(key);
+        await remember(deps, message, target);
+      }
     }
-  }
-  for (const { message, target } of delivered) {
-    await remember(deps, message, target);
   }
 };
 

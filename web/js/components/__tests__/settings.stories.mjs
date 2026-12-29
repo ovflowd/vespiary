@@ -777,8 +777,8 @@ export const Notifications = {
           groupMessages: ['alerts'],
         },
       ],
+      progress: { level: 'attention', dailyBrief: null },
       notifications: {
-        defaults: { warnings: '30m' },
         quietStart: '22:00',
         quietEnd: '07:00',
       },
@@ -793,6 +793,15 @@ export const Notifications = {
     await userEvent.clear(reminders);
     await userEvent.type(reminders, '60');
     const target = await canvas.findByLabelText('Send to');
+    await expect(
+      canvas.getByRole('option', { name: 'Default · Digest after 60 minutes' })
+    ).toBeInTheDocument();
+    await expect(canvas.getByLabelText('Daily brief at')).toHaveValue('');
+    await expect(
+      canvas.getByLabelText('Daily brief at')
+    ).toHaveAccessibleDescription(/11:00/);
+    await expect(reminders).toHaveValue(60);
+    await expect(reminders).toHaveAccessibleDescription(/doubles/);
     await userEvent.selectOptions(target, 'wa:dm');
     await userEvent.selectOptions(
       canvas.getByLabelText('Finished jobs'),

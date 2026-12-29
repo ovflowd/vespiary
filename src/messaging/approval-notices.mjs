@@ -3,7 +3,7 @@ import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutMark, cutText } from '#core/text.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
-import { isDecision } from '#services/decision-input.mjs';
+import { DECISION_OVERDUE, isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { senderById } from '#web/lib/actors.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
@@ -195,7 +195,7 @@ const announcement = (approval, options) => {
  * @param {string} summary - The original decision title
  * @returns {string} A safe title for chat
  */
-const decisionTitle = summary => {
+export const decisionTitle = summary => {
   const title = plainText(
     summary.replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ').replaceAll('`', 'ˋ'),
     ''
@@ -215,7 +215,7 @@ const decisionTitle = summary => {
  * @returns {string} Private text with a dashboard link when available.
  */
 export const decisionNotice = (approval, publicUrl, overdue) => {
-  const what = overdue ? 'Decision overdue' : 'Decision requested';
+  const what = overdue ? DECISION_OVERDUE : 'Decision requested';
   const path = `/approvals/${encodeURIComponent(approval.ref)}`;
   const title = isQuoted(approval)
     ? 'Whether to land the reviewed changes'
@@ -264,7 +264,8 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
   }
 
   const instance = await services.settings.get('instance');
-  const text = isDecision(approval)
+  const decision = isDecision(approval);
+  const text = decision
     ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
     : announcement(approval, {
         timezone: instance.timezone,
@@ -279,9 +280,11 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
       kind: 'approval',
       category: 'approvals',
       reminder: event.data.reminder === true,
-      groupText: todo(
-        `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
-      ),
+      groupText: decision
+        ? undefined
+        : todo(
+            `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
+          ),
       text,
       approvalId: approval.id,
       ref: approval.ref,

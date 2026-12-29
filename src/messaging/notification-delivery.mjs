@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { DECISION_KIND } from '#services/constants.mjs';
+import { DECISION_OVERDUE } from '#services/decision-input.mjs';
 import {
   deliverySchema,
   digestBatch,
@@ -11,6 +13,7 @@ import {
 import { effectivePermissions, listensTo } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
 
+import { decisionTitle } from './approval-notices.mjs';
 import {
   dmOn,
   guardDispatch,
@@ -170,7 +173,13 @@ const scheduled = (deps, channel, rows) => {
   const settings = deps.hub.messagingSettings();
   const ruled = rows.map(row => {
     const category = inboxCategory(row);
-    const frequency = frequencyFor(settings, { category }, channel, false);
+    // Terms keep the saved warning rules but need immediate attention by default.
+    const frequency = frequencyFor(
+      settings,
+      { category, fallback: row.kind === 'terms' ? 'immediate' : undefined },
+      channel,
+      false
+    );
     return { row, category, frequency };
   });
   const open = new Set(
@@ -304,6 +313,21 @@ const sendBatch = (deps, prepared, { text, keys, prefs, pending }) => {
   });
 };
 
+/** Formats a subscribed digest item for a chat platform.
+ * @param {Parameters<typeof digestLine>[0]} row - Visible inbox item
+ * @returns {string} The line with its category marker
+ */
+const chatDigestLine = row => {
+  const decision =
+    row.kind === 'approval' &&
+    (row.detail === DECISION_KIND || row.detail === DECISION_OVERDUE);
+  const line =
+    decision && row.digest === undefined
+      ? digestLine({ ...row, digest: decisionTitle(row.title) })
+      : digestLine(row);
+  return marked(inboxCategory(row), line);
+};
+
 /**
  * Send at most one digest per platform per minute, privately. Recheck
  * visibility before each send so queued items cannot survive a role change.
@@ -345,11 +369,7 @@ const deliverPerson = async (deps, personId) => {
     }
     const { text, count } = digestBatch(
       // The dashboard rebuilds its copy from the entries themselves.
-      unsent.map(row =>
-        channel === 'web'
-          ? digestLine(row)
-          : marked(inboxCategory(row), digestLine(row))
-      ),
+      unsent.map(channel === 'web' ? digestLine : chatDigestLine),
       Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
     );
     const pending = unsent.slice(0, count);

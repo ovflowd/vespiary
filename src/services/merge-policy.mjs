@@ -9,19 +9,26 @@ import {
 } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
+import { conflict } from '#core/errors.mjs';
+import { queueAddress } from '#git/branches/work-target.mjs';
+import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
+import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
+import { landingHead, readLane } from '#git/queue/state.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
-import { setValue } from './kv.mjs';
+import { getValue, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
-import { reviewPolicy } from './review/policy.mjs';
+import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
+import { workBases, outsideQueue } from './work-base.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @import { Job, JobResult, ServiceDeps } from './types.d.ts' */
+/** @import {Context} from './review/autopilot.mjs' */
+/** @import { ApprovalsDeps, Job, JobResult, ServiceDeps, QueueDeps, Project } from './types.d.ts' */
 /**
  * A fix branch may have a different job ID from the root of its series, and a
  * different name from the branch of the first round. A round that failed or was
@@ -121,7 +128,103 @@ export async function pinReview(store, data) {
     }
   }
 }
-/** @param {ServiceDeps} deps - Queue store
+/** Check the branch before recording a pickup request. The leader checks it
+ * again, including requests left by previous releases.
+ * @param {ServiceDeps & Pick<QueueDeps,'settings'>} deps - Completion transaction
+ * @param {Project} project - Repository
+ * @param {{id:string,head:unknown,review:string,autopilot?:boolean}} work - Approval
+ * @param {{now:number|null,automatic:boolean}} request - Review finish and eligibility
+ * @returns {Promise<string|undefined>} Why no landing is expected */
+async function submitReview(deps, project, work, { now, automatic }) {
+  if (project.sourceKind === 'git') {
+    const services = {
+      settings: deps.settings,
+      kv: { get: getValue.bind(null, deps) },
+    };
+    const queue = await queuePolicy({ services }, project);
+    const bases = await workBases(deps, project, [work.id]);
+    const reason = outsideQueue(bases.get(work.id), queue.bases);
+    if (reason) {
+      return reason;
+    }
+  }
+  if (automatic) {
+    await setValue(deps, {
+      namespace: 'merge.reviews',
+      key: `${now}-${work.review}`,
+      value: { project: project.id, ...work },
+    });
+  }
+}
+
+/** @param {Context['data']} data - Review series
+ * @param {Context['policy']} policy - Effective review settings
+ * @param {string|undefined} owner - Explicit owner decision
+ * @returns {boolean} Whether approval requests enrollment */
+const willEnrollApproval = (data, policy, owner) =>
+  data.history.at(-1)?.verdict === 'APPROVED' &&
+  enrollOnApproval(policy, owner);
+
+/** Validate enrollment only for an owner decision that requests it.
+ * @param {Pick<Context,'project'|'work'|'data'|'policy'> & {deps:ApprovalsDeps}} ctx - Locked work
+ * @param {string} review - Reviewed job
+ * @param {string} owner - Owner approval */
+export async function assertOwnerEnrollment(
+  { deps, project, work, data, policy },
+  review,
+  owner
+) {
+  if (!willEnrollApproval(data, policy, owner)) {
+    const latest = await latestRound(deps, work);
+    if (latest.id !== work.id) {
+      throw conflict('Superseded by another fix round');
+    }
+    return;
+  }
+  await landingHead(project, work, latestRound.bind(null, deps));
+  const bases = await workBases(deps, project, [work.id]);
+  const base = bases.get(work.id);
+  if (!base) {
+    throw conflict('Cannot determine the branch this work was built for');
+  }
+  const queue = await queuePolicy({ services: deps }, project);
+  const address = queueAddress(queue.bases, base);
+  if (!address) {
+    throw conflict('Choose a configured base to enroll this work');
+  }
+  const lane = await readLane({ services: deps }, project, address, {
+    autopilot: true,
+  });
+  assertIdle(lane.entries);
+  enrollmentOptions(lane.entries, work.id, review);
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Job} job - Latest reviewer
+ * @param {string} [owner] - Owner decision
+ * @returns {Promise<string|undefined>} Why no landing is expected */
+export async function requestEnrollment(
+  { data, project, work, policy, deps },
+  job,
+  owner
+) {
+  if (data.history.at(-1)?.verdict !== 'APPROVED') {
+    return;
+  }
+  return submitReview(
+    deps,
+    project,
+    {
+      id: work.id,
+      head: work.metadata.commit,
+      review: job.id,
+      autopilot: true,
+    },
+    { now: job.finishedAt, automatic: willEnrollApproval(data, policy, owner) }
+  );
+}
+
+/** @param {QueueDeps} deps - Queue store
  * @param {Row} row - Completed job
  * @param {JobResult} result - Executor outcome
  * @param {number} now - Finish time
@@ -134,18 +237,19 @@ export async function enrollReview(deps, row, result, now) {
     (result.metadata?.verdict === 'APPROVED' ||
       result.resultSummary?.startsWith('APPROVED'));
   if (approved) {
-    await setValue(deps, {
-      namespace: 'merge.reviews',
-      key: `${now}-${row.id}`,
-      value: {
-        project: row.project_id,
+    const project = await deps.projects.get(row.project_id, { idOnly: true });
+    await submitReview(
+      deps,
+      project,
+      {
         id: row.parent_id,
         head:
           fromJson(row.metadata, {}).reviewCommit ??
           result.metadata?.baseCommit,
         review: row.id,
       },
-    });
+      { now, automatic: true }
+    );
   }
   return Boolean(approved);
 }

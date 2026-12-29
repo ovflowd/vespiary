@@ -65,6 +65,7 @@ export const decisionAnswer = z.strictObject({
 });
 
 export const STALE_DECISION_MS = 60 * 60_000;
+export const DECISION_OVERDUE = 'Decision overdue';
 
 /** The orchestrator's own choice whose answer is the note. */
 export const NOTE_CHOICE = 'Answer in note';

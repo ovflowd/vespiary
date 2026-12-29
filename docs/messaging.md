@@ -236,7 +236,8 @@ channel. Turning off progress also stops group progress and the daily brief. If 
 post, for example because the bot was removed or the group deleted, that notice goes out privately
 instead. Lost connections, timeouts and rate limits are retried in the group.
 
-Groups get approval references, job and system events, alert categories and daily counts.
+Groups get routine approval references, job and system events, alert categories and daily counts.
+Human decisions and their reminders go only to eligible people in private.
 Open Approvals to review the details before answering by reference. Group summaries do not accept
 reactions or quoted answers. The same permissions, project limits and expiry apply to answers.
 Commands awaiting approval, agent text, the board, personal messages, sign-in links, setup codes,
@@ -260,23 +261,27 @@ The **Needs attention only** preset (`attention`) is the default for new configu
 | Category    | What it covers                                                                                                        | Default                       |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | `approvals` | Pending approvals, decisions and their reminders                                                                      | Immediate                     |
-| `questions` | Questions and blockers sent to people, including requests handed to a human                                           | Immediate                     |
+| `questions` | Questions and blockers sent to people, including human-owned requests                                                 | Immediate                     |
 | `errors`    | Critical and error alerts, WhatsApp identity problems, failed or stale orchestrators and prompts needing intervention | Immediate                     |
 | `failed`    | Failed or parked jobs                                                                                                 | Immediate except manual holds |
 | `finished`  | Successful jobs                                                                                                       | Never                         |
 | `progress`  | Other job and system progress, general announcements                                                                  | Never                         |
-| `warnings`  | Warning alerts                                                                                                        | Never                         |
+| `warnings`  | Non-urgent warning alerts                                                                                             | 60-minute digest              |
 | `info`      | Informational alerts                                                                                                  | Never                         |
 | `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never                         |
 | `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never                         |
 | `messages`  | Notes the orchestrator or an admin addresses to people, and mentions                                                  | Immediate                     |
 
+A saved `warnings` rule also applies to terms reviews. With no such rule, subscribed terms
+reviews are immediate.
+
 Use `immediate`, an interval such as `30m` (1–1440 minutes), `daily` or `never`.
 An interval starts with the first waiting item. Notices for the same destination and interval
-share a digest, checked each minute. Daily items go out at `messaging.progress.dailyBrief`
-(11:00 by default), even if the full overview is off. Set the time to `null` to disable daily
-delivery. The overview is generated once a day. Choosing an interval for it delays that copy.
-The overview has its own setting and includes job counts and alert summaries.
+share a digest, checked each minute. Repeats of the same warning in a digest share one line
+with an occurrence count. Daily items go out at `messaging.progress.dailyBrief` in the
+instance time zone. Set the time to `null` to turn off the overview and deliver other daily
+items at 11:00. The overview is generated once a day when enabled. Choosing an interval for
+it delays that copy. The overview has its own setting and includes job counts and alert summaries.
 Long digests arrive in several messages. If a private delivery fails, Vespiary tries the
 next eligible channel on that channel’s schedule. If the channel or schedule changes partway
 through a long notice, delivery resumes at the first unsent part.
@@ -289,8 +294,9 @@ Vespiary sends one first notice per decision. Private notices name the choice an
 when `instance.publicUrl` is set. Repeat reminders for pending decisions are off by default.
 Set **Decision reminders (minutes)** in **Settings → Messaging → Notifications**
 or set `messaging.notifications.reminderMinutes` with the CLI to enable them.
-This is the minimum time between deliveries about the same decision to the same destination.
-Vespiary first checks for a reminder after an hour and checks again every four hours.
+The interval sets the starting gap between deliveries about the same decision to the same
+destination. In the `attention` preset, the gap doubles after each successful reminder, up to
+24 hours or the configured starting gap if it is longer. Other presets keep the gap fixed.
 Delivery rules and quiet hours still apply. Set the interval to `0` to turn reminders off.
 Delayed items expire after three days.
 
@@ -309,7 +315,7 @@ including usage recovery and provider broadcasts, and the daily overview unless 
 It also sends errors and jobs parked after their last attempt. Normal adds successful and
 failed jobs and warnings. Verbose adds starts, retries, cancellations and agent progress.
 Without custom rules, normal and verbose retain the old batched progress and waiting-request
-reminders. Choose `attention` to stop routine broadcasts. Existing explicit rules still apply.
+reminders. Choose `attention` for direct requests, errors and a warning digest. Existing explicit rules still apply.
 
 ```sh
 vespiary messaging progress attention --brief 09:00
