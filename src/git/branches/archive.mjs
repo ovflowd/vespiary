@@ -40,17 +40,18 @@ export async function archive(home, project, env) {
 
 /** @param {GitOptions} options - Local archive
  * @param {string} url - Remote
- * @param {string} target - Queue or default branch
+ * @param {string|null} target - Branch, or null for the remote HEAD
  * @returns {Promise<string | undefined>}
  * Undefined when the response names another ref or has an invalid object ID.
  */
 export async function targetTip(options, url, target) {
-  const ref = `refs/heads/${target}`;
-  const output = await git(
-    [...flags, 'ls-remote', '--heads', '--', url, ref],
-    options
-  );
-  const [tip, name] = output.trim().split('\t');
+  const ref = target === null ? 'HEAD' : `refs/heads/${target}`;
+  const output = await git([...flags, 'ls-remote', '--', url, ref], options);
+  const line = output
+    .trim()
+    .split('\n')
+    .find(row => row.endsWith(`\t${ref}`));
+  const [tip, name] = line?.split('\t') ?? [];
   return name === ref && /^[a-f0-9]{40}$/.test(tip) ? tip : undefined;
 }
 

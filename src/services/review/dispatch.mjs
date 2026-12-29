@@ -1,13 +1,9 @@
 import { z } from 'zod';
 
-import { effort as level } from '#config/effort.mjs';
-import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
-import { independentOfWriters } from '#git/queue/fix-lineage.mjs';
-import { identity } from '#git/queue/model-identity.mjs';
-import { roleProblem } from '#providers/roles.mjs';
+import { liveReviewTarget } from '#git/review-target.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
@@ -15,149 +11,18 @@ import { triagePrompt } from '#src/review/triage.mjs';
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
+import { setValue } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
-import { accountTarget } from '../queue/account.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
-import { fallbackTarget } from '../queue/model.mjs';
-import { matchesReview } from './children.mjs';
-import { independentReviewer } from './convergence.mjs';
+import { matchesReview, partialFixReview } from './children.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
+import { reviewChoice } from './reviewer-choice.mjs';
 import { retireParked, save } from './state.mjs';
 
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
-/** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
-
-/** Prefer a non-writer for queue fixes while preserving tie-break requirements.
- * @param {Context} ctx - Review series
- * @param {boolean} triage - Independent release triage
- * @returns {Promise<Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>> | null>} Null if a required independent review is unavailable */
-async function reviewChoice(ctx, triage) {
-  const { data, work, deps, policy } = ctx;
-  const prior = data.history.findLast(round => round.reviewedSha);
-  const disputed = prior?.responses?.some(item => item.status === 'disputed');
-  if (!triage && work.metadata.mergeFix) {
-    const swarm = await deps.settings.get('swarm');
-    const preferred = accountTarget(swarm, {
-      kind: 'review',
-      ...policy.reviewer,
-    });
-    if (!preferred.accountId) {
-      const eligible = await independentOfWriters(
-        getJob.bind(null, deps),
-        work
-      );
-      const first = policy.reviewer?.model
-        ? `${preferred.provider}:${policy.reviewer.model}`
-        : preferred.provider;
-      const independent = await reviewer(ctx, disputed ? prior : undefined, {
-        eligible,
-        first,
-      });
-      if (independent) {
-        return { accountId: policy.reviewer?.accountId, ...independent };
-      }
-    }
-  }
-  if (triage || disputed) {
-    const independent = await reviewer(ctx, prior);
-    return independent ?? null;
-  }
-  return policy.reviewer;
-}
-
-/** @param {Round|undefined} prior - Disputed review
- * @param {ReturnType<typeof fallbackTarget>} target - Resolved choice
- * @param {(model:string|undefined)=>boolean} [eligible] - Queue writer constraint
- * @returns {boolean} Whether both independence requirements hold */
-function independentTarget(prior, { model, provider }, eligible) {
-  return (
-    (!eligible ||
-      eligible(identity(model ? `${provider}:${model}` : provider))) &&
-    (!prior || independentReviewer(prior, { provider, model, accountId: null }))
-  );
-}
-
-/** Prefer independent configured targets without pinning an account or
- * overriding the normal lease-time availability checks.
- * @param {Context} ctx - Current work
- * @param {Round|undefined} prior - Original reviewer
- * @param {{eligible:(model:string|undefined)=>boolean,first:string}} [choice] - Queue fix constraints
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
- * z.infer<typeof level> | null, accountId?: string | null } | undefined>} A reviewer
- * independent of the prior one, if configured. */
-async function reviewer({ deps, project, root, work, policy }, prior, choice) {
-  const { eligible, first } = choice ?? {};
-  if (!prior && !eligible) {
-    return;
-  }
-  const swarm = await deps.settings.get('swarm');
-  const providers = await deps.settings.get('providers');
-  const accounts = await deps.accounts.list();
-  const specs = new Set([
-    ...(first ? [first] : []),
-    ...swarm.fallbacks,
-    ...accounts
-      .filter(account => account.enabled)
-      .map(account => account.provider),
-    swarm.provider,
-    ...Object.entries(providers).flatMap(([name, p]) =>
-      p.preferredModels.map(model => `${name}:${model}`)
-    ),
-  ]);
-  const node = await nextNode(deps, root, work);
-  for (const spec of specs) {
-    const target = fallbackTarget(
-      { swarm, providers },
-      project.providerOverrides,
-      spec,
-      node
-    );
-    const provider = providerId.parse(target.provider);
-    if (accounts.some(account => account.provider === provider)) {
-      const available = await deps.accounts.candidates(provider);
-      if (!available.length) {
-        continue;
-      }
-    }
-    const { model, effort, problem } = target;
-    if (
-      problem ||
-      !independentTarget(prior, target, eligible) ||
-      roleProblem(provider, { providers, model, role: 'review', jobMode: 'ro' })
-    ) {
-      continue;
-    }
-    const selected =
-      spec === first ? policy.reviewer?.effort : level.parse(effort);
-    return { provider, model, effort: selected };
-  }
-  return prior && !eligible ? anotherAccount(deps, prior) : undefined;
-}
-
-/** @param {Context['deps']} deps - Services
- * @param {Round} prior - Original reviewer
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model: string | null | undefined,
- * accountId: string } | undefined>} Same provider and model under another
- * account. */
-async function anotherAccount(deps, prior) {
-  if (prior.provider && prior.accountId) {
-    const provider = providerId.parse(prior.provider);
-    const candidates = await deps.accounts.candidates(provider);
-    const account = candidates.find(item =>
-      independentReviewer(prior, {
-        provider,
-        model: prior.model ?? null,
-        accountId: item.id,
-      })
-    );
-    if (account) {
-      return { provider, model: prior.model, accountId: account.id };
-    }
-  }
-}
 
 /** @param {Context} ctx - Locked series
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
@@ -325,6 +190,21 @@ export function reviewStage(data) {
   return tie ? 'tie-break' : 'reviewing';
 }
 
+/** @param {Context} ctx - Work to review
+ * @returns {Promise<boolean>} Whether recorded conflicts apply to the live target */
+async function stillConflicts({ work, deps, project }) {
+  const { targetCommit, targetConflicts } = work.metadata;
+  if (
+    typeof targetCommit !== 'string' ||
+    !Array.isArray(targetConflicts) ||
+    !targetConflicts.length
+  ) {
+    return false;
+  }
+  const live = await liveReviewTarget(deps, project, work.baseRef);
+  return live === targetCommit;
+}
+
 /** @param {Context} ctx - Current series
  * @param {boolean} [retry] - Fresh attempt
  * @returns {Promise<boolean>} False when no reviewer could be dispatched. */
@@ -332,6 +212,18 @@ export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
+  if (!child) {
+    const conflicted = await stillConflicts(ctx);
+    if (conflicted) {
+      await queueFix(ctx, true);
+      return true;
+    }
+  }
+  if (child && partialFixReview(ctx, child)) {
+    data.reason =
+      'The previous review covered only part of the fix. Reviewing the complete change from the original base.';
+    child = undefined;
+  }
   const replaced = retry ? ['cancelled', 'failed', 'succeeded'] : ['cancelled'];
   if (child && replaced.includes(child.state)) {
     child = undefined;
@@ -357,6 +249,15 @@ export async function queueReview(ctx, retry = false) {
  * @returns {Promise<void>} Settles once the fix is queued or the series is
  * blocked. */
 export async function queueFix(ctx, refresh = false) {
+  if (
+    refresh &&
+    (!ctx.policy.autoFix || ctx.data.baseRefreshId === ctx.work.id)
+  ) {
+    const reason =
+      'Merge the current target into the work branch, resolve any conflicts and request a review of the new commit.';
+    ctx.data.reason = reason;
+    return save(ctx, 'blocked', reason);
+  }
   if (!ctx.policy.autoFix) {
     return save(ctx, 'blocked', 'Blockers require a manual fix.');
   }
@@ -368,6 +269,8 @@ export async function queueFix(ctx, refresh = false) {
   ctx.data.workId = child.id;
   if (refresh) {
     ctx.data.baseRefreshId = child.id;
+    ctx.data.reason =
+      'Resolving target conflicts before reviewing the updated commit.';
   }
   delete ctx.data.retryAt;
   delete ctx.data.fixFailures;
@@ -411,4 +314,20 @@ export async function queueTriage(ctx) {
   }
   // An unavailable target is distinct from a dispatch failure recorded as stuck.
   return child !== null;
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Job} job - Review that approved the current head */
+export async function enrollApproved({ deps, work }, job) {
+  await setValue(deps, {
+    namespace: 'merge.reviews',
+    key: `${job.finishedAt}-${job.id}`,
+    value: {
+      project: work.projectId,
+      id: work.id,
+      head: work.metadata.commit,
+      review: job.id,
+      autopilot: true,
+    },
+  });
 }
