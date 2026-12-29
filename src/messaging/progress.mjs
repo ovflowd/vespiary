@@ -568,11 +568,13 @@ const alertPolicy = (deps, data) => {
   const category = alertCategory(source, alertLevel);
   const presets = presetsWhere(preset =>
     preset === 'attention'
-      ? category === 'questions' ||
-        category === 'errors' ||
-        category === 'warnings'
+      ? category === 'questions' || category === 'errors'
       : alertLevel <= PROGRESS_LEVELS[preset] || data.broadcast === true
   );
-  const enabled = presets.includes(deps.hub.messagingSettings().progress.level);
+  const { level } = deps.hub.messagingSettings().progress;
+  // An older leader reads these presets from the shared outbox.
+  const enabled =
+    presets.includes(level) ||
+    (level === 'attention' && category === 'warnings');
   return { name, alertLevel, source, category, presets, enabled };
 };

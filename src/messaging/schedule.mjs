@@ -8,6 +8,8 @@ import {
 } from '#web/lib/notification-defaults.mjs';
 
 import { localTime } from './brief.mjs';
+import { OUTBOX_RETRY_MS } from './constants.mjs';
+import { retryAt } from './notification-budget.mjs';
 
 /** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
 /** @import { Person } from '#services/types.d.ts' */
@@ -205,7 +207,7 @@ export const deliveredOffset = ({ target, done }) => {
  * @returns {Promise<'send'|'skip'|'queued'>} Whether to try another route
  */
 export const schedule = async (deps, batch, item) => {
-  const { message, runtime, person, target, done } = item;
+  const { message, runtime, person, target, done, result } = item;
   if (!batch || !message.category) {
     return 'send';
   }
@@ -220,7 +222,12 @@ export const schedule = async (deps, batch, item) => {
   }
   const duplicate = await repeated(deps, message, target);
   if (duplicate) {
-    done.add(target);
+    if (message.reminder) {
+      // Recheck the live decision, schedule and destination on the next pass.
+      retryAt(result, deps.clock.now() + OUTBOX_RETRY_MS);
+    } else {
+      done.add(target);
+    }
     return 'queued';
   }
   if (frequency === 'immediate') {

@@ -109,14 +109,11 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
     if (loaded) {
       start = await ownChanges(context, options, reviewBase, merged);
     }
-
-    if (start !== reviewBase) {
-      notes.push(
-        `Use ${start} as the base of the diff, not ${reviewBase}. That leaves out what the branch took in from the target, which is not part of this work either. Conflict markers in the base show what the branch had to resolve.`
-      );
-    }
-  } else {
-    notes.push(`Review the pinned commit against merge base ${start}.`);
+  }
+  if (start !== reviewBase) {
+    notes.push(
+      `Use ${start} as the base of the diff. This base takes precedence over the queued task's comparison base for the review, inspected paths and zero-based file indices. It excludes changes inherited from the target. Conflict markers in the base show what the branch had to resolve.`
+    );
   }
   if (!notes.length) {
     return workspace;

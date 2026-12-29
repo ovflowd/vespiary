@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { HOUR_MS } from '#core/constants.mjs';
+import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import {
   digestLine,
   inboxOf,
   notifications,
 } from '#services/notifications.mjs';
 
+import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { formatMessage } from '../format.mjs';
 import { enqueueNotification } from '../outbox.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
@@ -201,6 +202,60 @@ it('sends each approver one message per decision reminder', async () => {
     await h.stop();
   }
 });
+
+for (const [expires, withdrawAt, delivered] of /** @type {const} */ ([
+  [270, null, 1],
+  [180, null, 0],
+  [270, 180, 0],
+])) {
+  it(`rechecks the one-hour reminder at minute 240 (expires at ${expires}, withdrawal ${withdrawAt ?? 'none'})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.stop());
+    const { approvals } = h.services;
+    const approval = await approvals.createDecision(
+      {
+        title: 'Release choice',
+        context: 'Decide before the release window closes.',
+        options: [
+          { label: 'Release', consequence: 'Proceed.' },
+          { label: 'Defer', consequence: 'Wait.' },
+        ],
+        expires_in: expires * 60,
+      },
+      { by: 'token:orchestrator' }
+    );
+    await h.settle();
+    assert.equal(announced(h, approval.ref).length, 1);
+    const overdue = () =>
+      announced(h, approval.ref).filter(text =>
+        text.includes('Decision overdue')
+      );
+    h.clock.advance(HOUR_MS);
+    await approvals.expireDue();
+    await h.settle();
+    assert.equal(overdue().length, 0);
+    const queued = await h.services.kv.keys(OUTBOX_NAMESPACE);
+    assert.equal(queued.length, 1);
+    const reminder = await h.services.kv.get(OUTBOX_NAMESPACE, queued[0]);
+    assert.equal(reminder.schedule.reminder, true);
+    assert.equal(reminder.message.approvalId, approval.id);
+    let previous = 60;
+    for (const minute of [180, 239, 240, 269, 270]) {
+      h.clock.advance((minute - previous) * MINUTE_MS);
+      if (minute === withdrawAt) {
+        await approvals.cancel(approval.id, { by: 'token:orchestrator' });
+      }
+      await approvals.expireDue();
+      await h.settle();
+      assert.equal(overdue().length, minute < 240 ? 0 : delivered);
+      previous = minute;
+    }
+    const remaining = await h.services.kv.get(OUTBOX_NAMESPACE, queued[0]);
+    assert.equal(remaining, undefined);
+    const final = await approvals.get(approval.id);
+    assert.equal(final.state, withdrawAt === null ? 'expired' : 'cancelled');
+  });
+}
 
 /** @type {[string, LandingChange | null, string][]} */
 const announcements = [

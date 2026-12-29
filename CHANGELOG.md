@@ -6,6 +6,11 @@ All notable changes to Vespiary are listed here.
 
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
+- Keep notification action labels inside their buttons in the dashboard. Actions move below
+  the notification text when they need more room.
+- Use the same diff for automatic review instructions and report validation after a branch
+  merges a newer target. Update the primary and review workers in either order. If a loop
+  stopped after rejecting the report, rerun the review after upgrading.
 - Attention-mode chat batches non-urgent warnings and counts repeats in the digest. Decision
   reminders start at four hours by default and back off after each delivery. Package rollback
   preserves the last delivery time. Terms reviews are immediate by default and honor saved warning
@@ -17,6 +22,8 @@ All notable changes to Vespiary are listed here.
   shutdown test with child readiness on Node 26.
 - Keep single-line inputs the same height in dashboard forms, including empty and
   monospace fields in project settings.
+- Restore the wrapper test's original umask after a shared job and skip the headless
+  zombie test when the sandbox's `/proc` cannot see its PIDs.
 
 ## 0.1.2 (2026-12-28)
 
@@ -131,6 +138,9 @@ coverage: run `vespiary messaging progress attention` to get only what needs you
   eligible channel. Daily items stay due across quiet hours.
   Progress digests keep their own hourly limit, including after delivery resumes.
   Held approvals recheck owner and decision permissions before delivery.
+  Early decision reminders wait for their destination's delivery gap. Persistent store and
+  terms notices keep their first-seen time across inbox sweeps. Queued warnings retain the
+  previous version's preset behavior after rollback.
   A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
 - Chat messages share one layout: a header per category, the same state words, a `To do:` line
   when you have to act and times in the instance time zone. The orchestrator's notes and mentions

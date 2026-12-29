@@ -5,6 +5,7 @@ import { messagingSchema } from '#config/sections/messaging.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { createProject } from '#test/services.mjs';
 
+import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { REMINDERS } from '../schedule.mjs';
 import { dms, groups } from './delivery-helpers.mjs';
 import { createHarness, GROUP } from './fixtures/harness.mjs';
@@ -60,8 +61,11 @@ it('defaults to human requests and errors without progress, broadcasts or the da
   assert.match(messages, /answer it under Requests/);
 });
 
-for (const group of [false, true]) {
-  it(`counts main twice and release once in ${group ? 'group' : 'private'} warning digests`, async t => {
+for (const [group, broadcast, presets] of /** @type {const} */ ([
+  [false, false, ['normal', 'verbose']],
+  [true, true, ['quiet', 'normal', 'verbose']],
+])) {
+  it(`preserves rollback presets and counts main twice and release once in ${group ? 'group' : 'private'} warning digests (broadcast ${broadcast})`, async t => {
     const h = await createHarness({
       channels: [
         {
@@ -82,12 +86,17 @@ for (const group of [false, true]) {
           projectId: project.id,
           level: 'warn',
           alertTitle: 'No local merge checks selected',
+          broadcast,
           text: `${project.name}/${base} has standing approval with no local checks.`,
           details: { base },
         },
       });
     await warn('main');
     await h.settle();
+    const keys = await h.services.kv.keys(OUTBOX_NAMESPACE);
+    assert.equal(keys.length, 1);
+    const queued = await h.services.kv.get(OUTBOX_NAMESPACE, keys[0]);
+    assert.deepEqual(queued.schedule.presets, presets);
     h.clock.advance(30 * MINUTE_MS);
     await warn('main');
     await warn('release');
