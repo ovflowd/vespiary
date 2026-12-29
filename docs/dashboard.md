@@ -253,7 +253,9 @@ screen, tap a read-only model name to open its tooltip.
 
 In the merge queue, use the copy icon to copy the full commit hash. Long status reasons fit on
 one line. Hover, focus or tap the summary to read and select the full text. Use **Approve Land**
-when a row is waiting for your approval.
+when a row is waiting for your approval. Hover, focus or tap a clock to see what happened
+and its exact time. Merge entries also show when the review finished. Select the conflict
+summary in **Status** to inspect the recorded conflicts or diff.
 
 When waiting jobs cannot start, a notice on Overview and Queue says why. For a job that waits for
 one node it names both, with the step that helps: **Run on another node** when one could take it
@@ -261,9 +263,10 @@ one node it names both, with the step that helps: **Run on another node** when o
 is saved only on its node cannot leave it.
 
 You can queue a job, move one up, down, to the top or bottom (passing a job of another
-priority takes its priority), set its priority with **Priority** (a job above or below 0 has a
-**High** or **Low** flag), and cancel, park, resume, retry or rerun it, clear the queue and delete
-history.
+priority takes its priority), set its numeric priority with **Priority**, and cancel, park, resume, retry or rerun it, clear the queue and delete
+history. Jobs and merge entries show **P0** for 900 or higher, **P1** for 1–899, **P2** for
+the default 0 and **P3** for negative priorities. Hover, focus or tap the badge for the exact
+number. Higher numbers run first.
 
 A job's page has its live log, stderr, the setup command's log and the result, its timeline, tokens and cost, CPU and memory,
 the job it reviews or reruns, the approvals it waits for and why its branch was not pushed, with

@@ -3,9 +3,11 @@ import { useState } from 'preact/hooks';
 import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { jobRowTime } from '../lib/row-times.mjs';
 import { ChildActions } from './child-actions.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { FilteredEmpty } from './filtered-empty.mjs';
+import { PriorityBadge } from './job-priority.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Progress, RelationBadge, names } from './relations.mjs';
 import { JobTitle } from './truncated-text.mjs';
@@ -31,15 +33,13 @@ function ChildRow({ job, row: r }) {
       </div>
       <div class="small muted">
         ${r.provider} ${r.model} · <${UserLink} actor=${r.createdBy} /> ·
-        <${Time} at=${r.createdAt} />
+        <${Time} ...${jobRowTime(r)} />
+        <${PriorityBadge} priority=${r.priority} />
       </div>
       ${r.resultSummary && html`<div>${r.resultSummary}</div>`}
     </td>
     <td class="nowrap">
       <${StateBadge} state=${r.state} startedAt=${r.startedAt} />
-      <div class="small muted">
-        ${r.startedAt ? `${Math.round(((r.finishedAt ?? Date.now()) - r.startedAt) / 1000)}s` : 'Pending'}
-      </div>
     </td>
   </tr>`;
 }

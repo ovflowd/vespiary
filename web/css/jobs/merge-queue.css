@@ -193,3 +193,9 @@
     display: none;
   }
 }
+
+.merge-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+}

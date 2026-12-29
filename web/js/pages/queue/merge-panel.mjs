@@ -189,7 +189,8 @@ function Refused({ refused }) {
               html`<li key=${r.id} class="merge-work">
                 <${JobTitle} job=${r} href=${href(jobPath(r.id))} />
                 <span class="small muted"
-                  >${sentenceCase(dropReason(r.reason))} · <${Time} at=${r.at}
+                  >${sentenceCase(dropReason(r.reason))} ·
+                  <${Time} at=${r.at} event="Enrollment declined"
                 /></span>
               </li>`
           )}

@@ -73,7 +73,7 @@ const HistoryRow = ({ approval }) =>
       />
     </td>
     <td><${Decider} approval=${approval} /></td>
-    <td class="nowrap"><${Time} at=${approval.decidedAt} /></td>
+    <td class="nowrap"><${Time} at=${approval.decidedAt} event="Decided" /></td>
   </tr>`;
 
 /** @param {{ approval: any }} props - The approval

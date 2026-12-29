@@ -162,13 +162,24 @@ describe('queue job row', () => {
     assert.deepEqual(picked, [['j_1', false]]);
   });
 
-  it('shows a priority as a badge only when it is not 0, in no cell of its own', () => {
-    const plain = textPieces(cells(job({}))).join(' ');
-    assert.doesNotMatch(plain, /\b(High|Low)\b/);
-    const raised = cells(job({ priority: 3 }));
-    assert.match(textPieces(raised).join(' '), /\bHigh\b/);
-    // #, job, project, state, agent, created and actions: no priority cell.
-    assert.equal(raised.length, 7);
-    assert.match(textPieces(cells(job({ priority: -2 }))).join(' '), /\bLow\b/);
+  it('shows the priority tier with the job title, including the default', () => {
+    for (const [priority, tier] of [
+      [900, 'P0'],
+      [3, 'P1'],
+      [0, 'P2'],
+      [-2, 'P3'],
+    ]) {
+      const row = cells(job({ priority }));
+      const title = row.find(item => item.props.class?.includes('job-title'));
+      assert.match(textPieces(title).join(' '), new RegExp(`\\b${tier}\\b`));
+      assert.equal(row.length, 7);
+    }
+  });
+
+  it('labels the time using the current job state', () => {
+    const row = cells(job({ state: 'running', startedAt: 123 }));
+    const time = nodes(row).find(node => node.type?.name === 'Time');
+    assert.equal(time?.props.at, 123);
+    assert.equal(time?.props.event, 'Started');
   });
 });

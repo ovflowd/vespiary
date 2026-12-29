@@ -1,5 +1,6 @@
 import { CiChip, CommitHash } from '../../components/ci.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
+import { PriorityBadge } from '../../components/job-priority.mjs';
 import { ChangeLink } from '../../components/landing-change.mjs';
 import { Tooltip, useTruncated } from '../../components/tooltip.mjs';
 import { JobTitle, TruncatedText } from '../../components/truncated-text.mjs';
@@ -26,6 +27,7 @@ import {
 } from '../../lib/merge-reasons.mjs';
 import { sourceIcon } from '../../lib/project-sources.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { mergeRowTime } from '../../lib/row-times.mjs';
 import { useTick } from '../../lib/use-poll.mjs';
 import { needsReconciliation } from './merge-actions.mjs';
 import { Grip } from './merge-grip.mjs';
@@ -39,7 +41,12 @@ import { RepairDetails } from './repair-details.mjs';
  * @returns {Markup} The work title cell with its drag handle and source details
  */
 export function workCell(props) {
-  const { e, index, project, history } = props;
+  const { e, index, project, records } = props;
+  const { at, event, reviewed } = mergeRowTime(e, records?.get(e.id)?.at);
+  const review =
+    !reviewed && typeof e.reviewedAt === 'number'
+      ? `Reviewed · ${format.dateTime(e.reviewedAt)}`
+      : undefined;
   return html`<th scope="row" class="merge-work">
     <div class="merge-line">
       ${index >= 0 && html`<${Grip} ...${props} />`}
@@ -50,13 +57,9 @@ export function workCell(props) {
       <${JobTitle} job=${e} href=${href(jobPath(e.id))} />
     </div>
     <div class="merge-line merge-meta small muted">
-      ${
-        history
-          ? html`<span>Reviewed <${Time} at=${e.reviewedAt} /></span>`
-          : html`${e.position && html`<span>#${e.position}</span>`}
-              <span>Age ${format.duration(Date.now() - e.reviewedAt)}</span>
-              <span>Priority ${e.priority}</span>`
-      }
+      ${e.position && html`<span>#${e.position}</span>`}
+      <${PriorityBadge} priority=${e.priority} />
+      ${typeof at === 'number' && html`<span class="merge-time">${reviewed && 'Reviewed '}<${Time} at=${at} event=${event} detail=${review} /></span>`}
       ${
         e.parentId &&
         html`<${Tooltip} content=${`Parent job ${e.parentId}`}
@@ -64,7 +67,6 @@ export function workCell(props) {
         >`
       }
     </div>
-    ${e.repair && html`<${RepairDetails} repair=${e.repair} />`}
   </th>`;
 }
 
@@ -167,6 +169,21 @@ function reasonLink(entry) {
     : null;
 }
 
+/** @param {any} entry - Merge queue row
+ * @param {Map<string,any>} byId - Other entries in its queue
+ * @returns {Markup} Status reason with the conflict details control where available */
+function statusDetails(entry, byId) {
+  const { repair, target } = entry;
+  const reason = statusReason(entry, byId);
+  const conflict =
+    repair &&
+    /^(?:(?:Repair attempts exhausted|No repair model could run)\. )?Conflicts with /i.test(
+      reason ?? ''
+    );
+  return html` ${reason && !conflict && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} />`}
+  ${repair && html`<${RepairDetails} repair=${repair} target=${target} reason=${conflict ? reason : undefined} />`}`;
+}
+
 const tones = /** @type {Record<string,string>} */ ({
   failed: 'danger',
   blocked: 'warn',
@@ -184,7 +201,6 @@ export function statusCell({ e, active, byId }) {
     (e.state === 'waiting' && e.status?.startsWith('Blocked'));
   const visible = queued(e) ? 'waiting' : e.state;
   const status = blocked ? 'blocked' : visible;
-  const reason = statusReason(e, byId);
   const link = reasonLink(e);
   const tries = triesText(e, Date.now());
   const notes = [mostlyLanded(e), company(e)].filter(Boolean);
@@ -197,8 +213,7 @@ export function statusCell({ e, active, byId }) {
       >
       ${tries && html`<span>${tries}</span>`}
     </div>
-    ${reason && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} />`}
-    ${link && html`<div class="small">${link}</div>`}
+    ${statusDetails(e, byId)} ${link && html`<div class="small">${link}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}
     ${notes.map(note => html`<div class="small muted">${note}</div>`)}
   </td>`;
@@ -227,7 +242,6 @@ export function retiredCell(props) {
   const { e, records, recorded } = props;
   const { label, tone, why } = retirement(e);
   const record = records?.get(e.id);
-  const at = record?.at ?? e.leftAt;
   const removed = e.state === 'removed';
   const by =
     removed &&
@@ -239,12 +253,13 @@ export function retiredCell(props) {
   return html`<td class="merge-state">
     <div class="merge-line merge-meta small muted">
       <${Badge} detail=${details(e)} tone=${tone}>${label}<//>
-      ${at ? html`<${Time} at=${at} />` : recorded && missing}
+      ${recorded && mergeRowTime(e, record?.at).reviewed && missing}
     </div>
     <div class="merge-line merge-meta small">
       ${(!removed || record) && html`<${Reason} text=${why} />`} ${by}
       ${e.state === 'superseded' && e.supersededBy && replacement(props)}
     </div>
+    ${e.repair && html`<${RepairDetails} repair=${e.repair} />`}
   </td>`;
 }
 

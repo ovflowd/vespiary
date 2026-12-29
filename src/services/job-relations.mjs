@@ -5,7 +5,7 @@ import { sqlList } from '#store/sql.mjs';
 /** @import {JobLink} from './models.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 
-const columns = `r.*,j.id,j.title,j.kind,j.provider,j.model,j.state,j.created_by AS creator,j.created_at AS born,j.started_at,j.finished_at,j.branch,j.base_ref,j.stack_detached,j.metadata,j.result_summary,j.review_root,root.title AS original,review_target.id AS review_target`;
+const columns = `r.*,j.id,j.title,j.kind,j.provider,j.model,j.state,j.priority,j.created_by AS creator,j.created_at AS born,j.started_at,j.finished_at,j.branch,j.base_ref,j.stack_detached,j.metadata,j.result_summary,j.review_root,root.title AS original,review_target.id AS review_target`;
 const roots = `LEFT JOIN jobs root ON root.id=j.review_root AND root.project_id=j.project_id
 LEFT JOIN jobs review_target ON j.kind='review' AND review_target.id=COALESCE(j.review_root,j.parent_id) AND review_target.project_id=j.project_id`;
 
@@ -29,6 +29,7 @@ function link(row) {
     provider: row.provider,
     model: row.model,
     state: row.state,
+    priority: Number(row.priority),
     createdBy: row.creator,
     createdAt: Number(row.born),
     startedAt: num(row.started_at),

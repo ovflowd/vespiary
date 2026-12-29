@@ -12,23 +12,38 @@ import { Badge } from './ui/badge.mjs';
 /** @import { RefObject } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
-/**
- * A job's priority as a badge, only when it is not the default 0: high or
- * low, the number in the tooltip.
- *
- * @param {{ priority: number }} props - The priority
- * @returns {Markup} The badge, or nothing at 0
- */
+/** @param {number} priority - Stored numerical priority
+ * @returns {'P0'|'P1'|'P2'|'P3'} Display tier, most urgent first */
+export function priorityTier(priority) {
+  if (priority >= 900) {
+    return 'P0';
+  }
+  if (priority > 0) {
+    return 'P1';
+  }
+  return priority < 0 ? 'P3' : 'P2';
+}
+
+const priorityTones = /** @type {const} */ ({
+  P0: 'danger',
+  P1: 'warn',
+  P2: 'neutral',
+  P3: 'neutral',
+});
+
+/** @param {{priority?:number}} props - Stored priority, if supplied
+ * @returns {Markup} Shared priority badge with its exact value */
 export const PriorityBadge = ({ priority }) => {
-  if (!priority) {
+  if (priority === undefined) {
     return null;
   }
-
+  const tier = priorityTier(priority);
   return html`<${Badge}
-    tone=${priority > 0 ? 'warn' : 'neutral'}
-    plain=${true}
+    tone=${priorityTones[tier]}
+    plain
+    focusable
     detail=${`Priority ${priority}. Larger numbers run first.`}
-    >${priority > 0 ? 'High' : 'Low'}<//
+    >${tier}<//
   >`;
 };
 

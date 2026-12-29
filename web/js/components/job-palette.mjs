@@ -3,10 +3,12 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { jobRowTime } from '../lib/row-times.mjs';
 import { useDebounced } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { Modal } from './dialog.mjs';
 import { runAgainAction } from './job-actions.mjs';
+import { PriorityBadge } from './job-priority.mjs';
 import { RowActions } from './row-actions.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
@@ -60,9 +62,10 @@ const JobCommands = ({ close }) => {
             />
             <div class="row small muted">
               <${StateBadge} state=${job.state} startedAt=${job.startedAt} />
+              <${PriorityBadge} priority=${job.priority} />
               <span>
                 ${projectNames.get(job.projectId)}
-                <${Time} at=${job.createdAt} compact />
+                <${Time} ...${jobRowTime(job)} />
               </span>
             </div>
           </div>

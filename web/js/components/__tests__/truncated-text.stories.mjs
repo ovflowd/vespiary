@@ -99,8 +99,8 @@ export const Compact = {
     await userEvent.unhover(link);
     const review = canvas.getByRole('link', { name: 'Review' });
     await expect(review).toHaveAccessibleDescription(/Source job/);
-    const priority = canvas.getByText('High');
-    await expect(priority).toHaveAccessibleDescription(/Priority 3/);
+    const priority = canvas.getByText('P1');
+    await expect(priority).toHaveTextContent(/Priority 3/);
     const name = 'Show 3 more job details';
     const more = canvas.getByRole('button', { name });
     for (const item of [review, more, priority]) {

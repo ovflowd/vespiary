@@ -1,7 +1,7 @@
-import { Ago } from '../../components/exact-time.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RequestState } from '../../components/request-state.mjs';
 import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { senderText } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
@@ -127,7 +127,7 @@ export const RequestList = ({ items, selected, status }) => {
                 <div class="request-line muted small">
                   <${Requester} item=${item} />
                   <span class="truncate">${item.text}</span>
-                  <${Ago} at=${item.updatedAt} />
+                  <${Time} at=${item.updatedAt} event="Last updated" />
                 </div>
               </li>`
           )}

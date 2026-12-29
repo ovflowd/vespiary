@@ -29,7 +29,7 @@ const stateLabel = children => {
  * An `icon` takes the dot's place, so a state reads without its colour.
  *
  * @param
- * {{ tone?: Tone, plain?: boolean, icon?: string, children: Markup, detail?: Markup, title?: string }}
+ * {{ tone?: Tone, plain?: boolean, icon?: string, children: Markup, detail?: Markup, focusable?: boolean, title?: string }}
  * props - Tone, `plain` for an outline, an icon, text, the detail and an optional hint
  * @returns {Markup} The badge
  */
@@ -39,19 +39,20 @@ export const Badge = ({
   icon,
   children,
   detail,
+  focusable,
   title,
 }) => {
   const names = classes('badge', tone, plain && 'plain', icon && 'iconic');
   const label = plain ? children : stateLabel(children);
   const content = icon ? html`<${Icon} name=${icon} />${label}` : label;
   if (detail) {
-    const warns = tone === 'warn' || tone === 'danger';
+    const tab = focusable || tone === 'warn' || tone === 'danger';
     return html`<${Tooltip}
       content=${detail}
       description=${null}
-      focusable=${warns}
+      focusable=${tab}
     >
-      <span class=${`${names} explained`} tabindex=${warns ? 0 : undefined}
+      <span class=${`${names} explained`} tabindex=${tab ? 0 : undefined}
         >${content}<span class="sr-only">, ${detail}</span></span
       >
     <//>`;

@@ -2,7 +2,6 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { inboxOpen as open } from '../lib/chat/state.mjs';
-import { ago } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
 import { href } from '../lib/router.mjs';
@@ -194,9 +193,7 @@ const History = ({ row, expanded, visit }) =>
           <a href=${href(line.path)} onClick=${visit}
             >${inlineMarkdown(line.title)}</a
           >
-          <time datetime=${new Date(line.at).toISOString()}
-            >${ago(line.at)}</time
-          >
+          <${Time} at=${line.at} event="Reported" />
           <div>${inlineMarkdown(line.detail)}</div>
         </li>`
     )}
@@ -265,7 +262,10 @@ function RowCopy({ row, project, visit, expanded }) {
       ${title}
     <//>
     <div class="inbox-meta">
-      <${Time} at=${row.at} title=${new Date(row.at).toLocaleString()} />
+      <${Time}
+        at=${row.at}
+        event=${row.history?.length ? 'Latest occurrence' : 'Reported'}
+      />
     </div>
     ${
       !grouped &&

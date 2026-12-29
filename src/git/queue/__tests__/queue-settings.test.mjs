@@ -802,3 +802,24 @@ it('restoring ownership cannot revive a landing grant', async test => {
     }
   }
 });
+
+it('records when a merge state changes and keeps the time through other edits', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { timed } = await submitAll(repo, ['timed']);
+  const queued = await entryOf(repo, timed);
+  assert.equal(queued.stateAt, t.clock.now());
+
+  t.clock.advance(1000);
+  await reach(repo, timed, 'needs decision');
+  const approval = await entryOf(repo, timed);
+  assert.equal(approval.stateAt, t.clock.now());
+  assert.equal(approval.reviewedAt, queued.reviewedAt);
+
+  t.clock.advance(1000);
+  await patch(repo, ([e]) => {
+    e.reason = 'Waiting for an owner';
+  });
+  const edited = await entryOf(repo, timed);
+  assert.equal(edited.stateAt, approval.stateAt);
+});

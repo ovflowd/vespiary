@@ -31,6 +31,8 @@ export type Entry = {
   priority: number;
   depends: string[];
   state: string;
+  /** When this entry entered its current state, in epoch milliseconds. */
+  stateAt?: number;
   base?: string;
   integration?: string;
   baseline?: string[];

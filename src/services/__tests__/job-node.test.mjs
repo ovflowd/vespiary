@@ -160,6 +160,8 @@ for (const driver of DRIVERS) {
         {
           id: review.id,
           title: review.title,
+          priority: review.priority,
+          createdAt: review.createdAt,
           provider: 'claude',
           node: { id: 'sat', name: 'build-1' },
           signedOut: true,

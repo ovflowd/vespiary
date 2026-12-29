@@ -291,3 +291,10 @@ a.project-link:is(:hover, :focus-visible) {
 tbody tr:last-child > :is(td, th) {
   border-bottom: 0;
 }
+
+.row-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  white-space: nowrap;
+}

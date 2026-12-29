@@ -20,7 +20,7 @@ import { Evidence, ReviewDetails } from './approval-review.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
-import { Ago, CopyTime } from './exact-time.mjs';
+import { CopyTime } from './exact-time.mjs';
 import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { LandingChange, QuotedText } from './landing-change.mjs';
@@ -30,6 +30,7 @@ import { ProjectLink } from './project-link.mjs';
 import { JobTitle, TruncatedText } from './truncated-text.mjs';
 import { Badge } from './ui/badge.mjs';
 import { StateBadge } from './ui/state-badge.mjs';
+import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
@@ -210,7 +211,7 @@ const Outcome = ({ approval: a }) =>
         actor=${a.decidedBy}
         via=${a.decidedVia}
       />
-      ${a.decidedAt && html`<${Ago} at=${a.decidedAt} />`}
+      ${a.decidedAt && html`<${Time} at=${a.decidedAt} event="Decided" />`}
     </span>
     <${Result} approval=${a} />
   </div>`;
@@ -307,7 +308,7 @@ const Meta = ({ id, approval: a, titled }) =>
       ${a.requestedBy && html`<${UserLink} personId=${a.requesterPersonId} actor=${a.requestedBy} displayOnly=${a.kind === 'request'} />`}
     </span>
     <span>
-      <${Ago} at=${a.createdAt} />
+      <${Time} at=${a.createdAt} event="Requested" />
       ${['pending', 'expired'].includes(a.state) && html`<${Expiry} approval=${a} />`}
     </span>
   </div>`;

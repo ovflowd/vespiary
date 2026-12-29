@@ -527,3 +527,10 @@ dialog.pool-memory {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.pool-jobs li > .pool-job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 0.25em;
+}

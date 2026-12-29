@@ -384,6 +384,7 @@ export type JobLink = Pick<
   | 'provider'
   | 'model'
   | 'state'
+  | 'priority'
   | 'createdBy'
   | 'createdAt'
   | 'finishedAt'

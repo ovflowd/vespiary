@@ -216,8 +216,11 @@ export const CardSpacing = {
       { name: 'Select deploy A100' }
     );
     await expect(first).toBeVisible();
-    // Nothing between the choice and the decision takes a Tab stop.
     first.focus();
+    await userEvent.tab();
+    const clock = cards[0].querySelector('time.row-time');
+    await expect(clock).toHaveFocus();
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(/Requested · /);
     await userEvent.tab();
     await expect(
       canvas.getByRole('button', { name: 'Approve A100' })

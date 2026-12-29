@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { Modal } from '../../components/dialog.mjs';
 import { DiffContent } from '../../components/diff-view.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { conflictLines } from '../../lib/conflict-lines.mjs';
 import { compact, duration } from '../../lib/format.mjs';
@@ -88,11 +89,25 @@ const FileConflicts = ({ path, hunks, open }) =>
     )}
   <//>`;
 
+/** @param {number} count - Number of files with conflicts
+ * @param {string} [target] - Branch named by the conflict reason
+ * @returns {{title:string,label:string}} Dialog title and status button label */
+function conflictTitle(count, target) {
+  const countText = count
+    ? ` in ${count} ${count === 1 ? 'file' : 'files'}`
+    : '';
+  const title = countText ? `Conflict${countText}` : 'Conflict repair';
+  return {
+    title,
+    label: target ? `Conflicts with ${target}${countText}` : title,
+  };
+}
+
 /**
- * @param {{repair:any}} props - Stored repair evidence of a queue entry
+ * @param {{repair:any,target?:string,reason?:string}} props - Stored repair evidence of a queue entry
  * @returns {Markup} A button and dialog for inspecting repair conflicts
  */
-export const RepairDetails = ({ repair }) => {
+export const RepairDetails = ({ repair, target, reason }) => {
   const [open, setOpen] = useState(false);
   const { report, attempts, stage } = repair;
   const files = [
@@ -107,17 +122,20 @@ export const RepairDetails = ({ repair }) => {
     !attempts.length &&
     files.length &&
     report.hunks.every((/** @type {any} */ h) => h.resolution !== undefined);
-  const title = files.length
-    ? `Conflict in ${files.length} ${files.length === 1 ? 'file' : 'files'}`
-    : 'Conflict repair';
-  return html`<button
-      type="button"
-      class="ghost small conflict-open"
-      aria-haspopup="dialog"
-      onClick=${() => setOpen(true)}
-    >
-      ${title} · ${status}
-    </button>
+  const { title, label } = conflictTitle(
+    files.length,
+    reason ? target : undefined
+  );
+  return html`<${Tooltip} content=${reason} toggleOnClick=${false} selectable>
+      <button
+        type="button"
+        class="ghost small conflict-open"
+        aria-haspopup="dialog"
+        onClick=${() => setOpen(true)}
+      >
+        ${label} · ${status}
+      </button>
+    <//>
     <${Modal}
       wide="full"
       class="conflict-dialog"

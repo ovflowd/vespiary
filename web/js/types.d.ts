@@ -189,6 +189,8 @@ export interface UsageWindow {
 export interface WaitingJob {
   id: string;
   title: string;
+  priority?: number;
+  createdAt?: number;
   provider: string;
   node: { id: string; name: string };
   signedOut: boolean;

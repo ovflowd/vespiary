@@ -87,6 +87,22 @@ export async function sendDigest(ctx, old, next) {
   });
 }
 
+/** Record persisted transitions while leaving older unchanged states undated.
+ * @param {Lane} old - Stored queue
+ * @param {Lane} next - Updated copy
+ * @param {number} now - Leader time */
+export function stampTransitions(old, next, now) {
+  const before = new Map(old.entries.map(e => [e.id, e]));
+  for (const e of next.entries) {
+    const prior = before.get(e.id);
+    if (prior?.state !== e.state || prior?.review !== e.review) {
+      e.stateAt = now;
+    } else if (prior.stateAt !== undefined) {
+      e.stateAt = prior.stateAt;
+    }
+  }
+}
+
 /** Unlike `leftAt`, this is never set for a landing from before the update that
  * nobody recorded the time of.
  * @param {Lane} old - Stored queue

@@ -39,6 +39,7 @@ export const SameTitle = {
       title,
       state: 'succeeded',
       createdAt: now,
+      priority: 0,
       attempts: 1,
       maxAttempts: 1,
     };
@@ -58,7 +59,8 @@ export const SameTitle = {
                 id: 'j_other',
                 projectId: 'api',
                 state: 'failed',
-                createdAt: now - 7200000,
+                createdAt: now - 10800000,
+                finishedAt: now - 7500000,
               },
               { ...same, id: 'j_short', title: 'Build', projectId: 'api' },
             ],
@@ -82,7 +84,11 @@ export const SameTitle = {
     await expect(first).toHaveAttribute('href', '#/jobs/j_demo');
     await expect(second).toHaveAttribute('href', '#/jobs/j_other');
     await within(dialog).findByText(/acme-web/);
-    await expect(second.parentElement).toHaveTextContent(/acme-api · 2 h ago/);
+    const result = within(/** @type {HTMLElement} */ (second.parentElement));
+    const clock = result.getByText('2h ago');
+    await expect(clock).toHaveAccessibleDescription(/Failed · /);
+    await expect(result.getByText('P2')).toBeVisible();
+    await expect(search).toHaveFocus();
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     await expect(searches()).toEqual(['']);
     await userEvent.keyboard('build');

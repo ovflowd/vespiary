@@ -1,8 +1,10 @@
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { PriorityBadge } from '../../components/job-priority.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -43,7 +45,7 @@ async function activate(lane, waiting, includeWaiting, reload) {
         includeWaiting &&
         html`<strong>Also include these waiting reviews</strong>
           <ul>
-            ${waiting.map(e => html`<li>${mergeEntryName(e)} · <code>${e.head?.slice(0, 12)}</code></li>`)}
+            ${waiting.map(e => html`<li>${mergeEntryName(e)} · <code>${e.head?.slice(0, 12)}</code> <${PriorityBadge} priority=${e.priority} /> <${Time} at=${e.reviewedAt} event="Reviewed" /></li>`)}
           </ul>`
       }
     </div>`,

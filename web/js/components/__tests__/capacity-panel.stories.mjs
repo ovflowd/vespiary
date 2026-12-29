@@ -17,8 +17,9 @@ import { JobTitle, TruncatedText } from '../truncated-text.mjs';
 /** @import { CapacityPool } from '../capacity-panel.mjs' */
 
 const gib = 2 ** 30;
+const now = Date.now();
 const pool = {
-  at: 600000,
+  at: now,
   max: 12 * gib,
   used: 4 * gib,
   reserved: gib,
@@ -35,7 +36,8 @@ const pool = {
       effort: 'high',
       accountId: 'team-west',
       leaseNode: 'builder',
-      startedAt: 40000,
+      startedAt: now - 560000,
+      priority: 1,
       title: 'Build UI',
       current: 3 * gib,
       estimate: 4 * gib,
@@ -45,7 +47,8 @@ const pool = {
     {
       id: 'j_review',
       provider: 'claude',
-      startedAt: 550000,
+      startedAt: now - 50000,
+      priority: 0,
       title: 'Review UI',
       current: gib,
       estimate: gib,
@@ -95,7 +98,7 @@ export const Healthy = {
     await expect(
       details.getByRole('link', { name: 'Build UI' })
     ).toHaveAttribute('href', '#/jobs/j_build');
-    await expect(details.getByText('9m 20s')).toBeVisible();
+    await expect(details.getByText('9m ago')).toBeVisible();
     const icon = details.getByRole('img', { name: 'OpenAI Codex' });
     await expect(canvasElement.querySelector('[title]')).toBeNull();
     await userEvent.hover(icon);

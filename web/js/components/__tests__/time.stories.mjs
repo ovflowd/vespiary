@@ -52,3 +52,20 @@ export const Epoch = {
     await expect(time).toHaveTextContent(/ago/);
   },
 };
+
+/** @type {StoryObj<typeof Time>} */
+export const StateChange = {
+  args: {
+    at: Date.now() - 28 * 60 * MINUTE,
+    event: 'Failed',
+    detail: 'Reviewed · Dec 26, 2026, 12:00:00 PM UTC',
+  },
+  play: async ({ canvas }) => {
+    const clock = canvas.getByText('1d ago');
+    clock.focus();
+    await expect(clock).toHaveFocus();
+    const tooltip = await canvas.findByRole('tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveTextContent(/Failed · .+Reviewed · /);
+  },
+};

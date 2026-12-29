@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { bytes, duration } from '../lib/format.mjs';
+import { bytes } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import {
@@ -11,10 +11,12 @@ import {
   leading,
 } from './capacity-details.mjs';
 import { Modal } from './dialog.mjs';
+import { PriorityBadge } from './job-priority.mjs';
 import { KeyValues } from './key-values.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 
@@ -27,6 +29,7 @@ import { Card } from './ui/card.mjs';
  * @property {string|null} [effort] - Selected effort
  * @property {string|null} [accountId] - Configured provider account
  * @property {string|null} [leaseNode] - Node running the job
+ * @property {number} [priority] - Scheduling priority
  * @property {number|null} [startedAt] - Launch time
  * @property {number|null} current - Current memory bytes
  * @property {string} [nodeName] - Host name
@@ -70,8 +73,12 @@ const JobMemory = ({ pool }) =>
       (job, index) =>
         html`<li key=${job.id}>
           <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
-          <span class=${job.nodeName ? 'muted node-name' : 'muted'}>
-            ${job.nodeName ?? (typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt))}
+          <span
+            class=${job.nodeName ? 'muted node-name pool-job-meta' : 'muted pool-job-meta'}
+          >
+            ${job.nodeName && html`<span>${job.nodeName}</span>`}
+            <${PriorityBadge} priority=${job.priority} />
+            ${typeof job.startedAt === 'number' ? html`<${Time} at=${job.startedAt} event="Started" />` : 'Starting'}
           </span>
           <${JobUsage} job=${job} index=${index} />
         </li>`

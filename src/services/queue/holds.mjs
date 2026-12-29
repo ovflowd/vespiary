@@ -69,7 +69,7 @@ const liveNodes = (nodes, now) =>
 /** @typedef {ImportedNodePolicy} NodePolicy */
 /** @typedef {{nodes:NodeInfo[],live:NodeInfo[]}} Fleet All heartbeats, and the executors among them that still report */
 /** @typedef {{reason:string,node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */
-/** @typedef {{id:string,title:string,provider:string,node:{id:string,name:string},signedOut:boolean,bound:boolean,movable:boolean}} Waiting A job that waits for one node: whether its provider is signed out there, whether its work is saved only there, and whether another node could run it */
+/** @typedef {{id:string,title:string,priority:number,createdAt:number,provider:string,node:{id:string,name:string},signedOut:boolean,bound:boolean,movable:boolean}} Waiting A job that waits for one node: whether its provider is signed out there, whether its work is saved only there, and whether another node could run it */
 
 /** Jobs named in one answer. The total still counts all of them. */
 const NAMED = 5;
@@ -202,6 +202,8 @@ const waitingFor = async (deps, row, { nodes, live, node }, policy) => {
   return {
     id: row.id,
     title: row.title,
+    priority: Number(row.priority),
+    createdAt: Number(row.created_at),
     provider: row.provider,
     node: { id: node.id, name: node.name },
     signedOut:
@@ -280,7 +282,7 @@ const queuedRows = async (deps, query) => {
   ]);
   return deps.store.all(
     `SELECT id, title, project_id, kind, mode, parent_id, review_root, labels,
-      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at
+      node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at, priority, created_at
       FROM jobs ${where}`,
     params
   );

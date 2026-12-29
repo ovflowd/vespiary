@@ -31,7 +31,8 @@ export default {
   subcomponents: { PriorityDialog },
   render: () =>
     html`<p>
-        ${JOB.title} <${PriorityBadge} priority=${2} />
+        ${JOB.title} <${PriorityBadge} priority=${900} />
+        <${PriorityBadge} priority=${2} />
         <${PriorityBadge} priority=${-1} />
         <${PriorityBadge} priority=${0} />
       </p>
@@ -40,8 +41,7 @@ export default {
 };
 
 /**
- * Priority 0 has no badge; others read high or low, the number in the
- * tooltip. The move buttons say a move can change the priority, and the
+ * All four tiers have badges with their stored number in the tooltip. The move buttons say a move can change the priority, and the
  * priority itself changes in a small dialog.
  *
  * @type {StoryObj<typeof PriorityBadge>}
@@ -49,12 +49,21 @@ export default {
 export const QueuedJob = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('High')).toHaveTextContent(
-      'High, Priority 2. Larger numbers run first.'
-    );
-    await expect(canvas.getByText('Low')).toHaveTextContent(
-      'Low, Priority -1. Larger numbers run first.'
-    );
+    for (const [tier, value] of [
+      ['P0', 900],
+      ['P1', 2],
+      ['P2', 0],
+      ['P3', -1],
+    ]) {
+      const badge = canvas.getByText(String(tier));
+      await expect(badge).toHaveTextContent(
+        `${tier}, Priority ${value}. Larger numbers run first.`
+      );
+    }
+    const normal = canvas.getByText('P2');
+    normal.focus();
+    await expect(normal).toHaveFocus();
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent('Priority 0');
 
     const menu = canvas.queryByRole('button', { name: /^Actions for / });
     if (menu) {

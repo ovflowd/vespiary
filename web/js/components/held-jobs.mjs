@@ -8,7 +8,9 @@ import { refreshStatus, status } from '../lib/status.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { CliCommands } from './cli-commands.mjs';
 import { countWords } from './count-label.mjs';
+import { PriorityBadge } from './job-priority.mjs';
 import { Notice } from './notice.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup, Status, WaitingJob } from '../types.d.ts' */
 
@@ -73,6 +75,8 @@ const Step = ({ item: { id, title, provider, node, ...item } }) => {
 const Waiting = ({ item, admin }) =>
   html`<li class="row control-row" data-size="small">
     <a class="break-anywhere" href=${href(jobPath(item.id))}>${item.title}</a>
+    <${PriorityBadge} priority=${item.priority} />
+    ${typeof item.createdAt === 'number' && html`<${Time} at=${item.createdAt} event="Created" />`}
     ${item.bound ? html`<span class="muted small">Its work is saved only on ${item.node.name}.</span>` : null}
     ${admin ? html`<${Step} item=${item} />` : null}
   </li>`;

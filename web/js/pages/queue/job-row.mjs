@@ -1,6 +1,6 @@
 import { CiChip } from '../../components/ci.mjs';
-import { Icon } from '../../components/icons.mjs';
 import { JobActions } from '../../components/job-actions.mjs';
+import { PriorityBadge } from '../../components/job-priority.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
@@ -15,6 +15,7 @@ import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { jobRowTime } from '../../lib/row-times.mjs';
 import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { JobMore } from './job-more.mjs';
 import { PushBadge } from './push-badge.mjs';
@@ -86,32 +87,16 @@ const JobLine = ({ job }) => {
   return html`<div class="job-line">
       <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
     </div>
-    ${
-      relations || job.priority || attempt > 1
-        ? html`<div class="queue-job-meta small muted">
-            ${relations}
-            ${
-              job.priority
-                ? html`<${Tooltip}
-                    content=${`Priority ${job.priority}. Larger numbers run first.`}
-                  >
-                    <span
-                      ><${Icon}
-                        name="flag"
-                      />${job.priority > 0 ? 'High' : 'Low'}</span
-                    >
-                  <//>`
-                : null
-            }
-            ${
-              attempt > 1 &&
-              html`<${Tooltip} content=${attemptLabel(job)}>
-                <span>${`${attempt}/${job.maxAttempts}`}</span>
-              <//>`
-            }
-          </div>`
-        : null
-    }`;
+    <div class="queue-job-meta small muted">
+      <${PriorityBadge} priority=${job.priority} />
+      ${relations}
+      ${
+        attempt > 1 &&
+        html`<${Tooltip} content=${attemptLabel(job)}>
+          <span>${`${attempt}/${job.maxAttempts}`}</span>
+        <//>`
+      }
+    </div>`;
 };
 
 /**
@@ -186,7 +171,7 @@ export const JobRow = ({
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
     </td>
     <td class="job-time small nowrap">
-      <${Time} at=${active ? job.createdAt : job.finishedAt} compact />
+      <${Time} ...${jobRowTime(job)} />
     </td>
     <td class="actions-cell">
       <${JobActions}

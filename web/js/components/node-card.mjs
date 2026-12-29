@@ -2,7 +2,9 @@ import { bytes, duration, pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { jobsText, nodeMetrics } from '../lib/node-stats.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { jobRowTime } from '../lib/row-times.mjs';
 import { JobActions } from './job-actions.mjs';
+import { PriorityBadge } from './job-priority.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { ListCard } from './list-card.mjs';
 import { JobModelButton } from './model-picker.mjs';
@@ -215,9 +217,9 @@ export const ActiveJobList = ({ jobs, label, reload }) => {
           <span class="muted"
             ><${JobModelButton} key=${job.id} job=${job} reload=${reload} />
             <span class="nowrap"
-              >${job.startedAt ? html`<${Time} at=${job.startedAt} />` : 'starting'}</span
-            ></span
-          >
+              ><${PriorityBadge} priority=${job.priority} />
+              <${Time} ...${jobRowTime(job)} /></span
+          ></span>
           ${reload ? html`<${JobActions} job=${job} reload=${reload} />` : null}
         </li>`
     )}

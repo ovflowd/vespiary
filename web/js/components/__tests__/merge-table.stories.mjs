@@ -429,7 +429,9 @@ export const History = tab('history', outcomes, async ({ canvasElement }) => {
   const removed = status('Update the setup guide');
   await expect(removed).toHaveTextContent('By');
   await expect(removed).toHaveTextContent('Robin');
-  await expect(removed).toHaveTextContent('1 hour ago');
+  await expect(
+    removed.closest('tr')?.querySelector('.merge-work')
+  ).toHaveTextContent('1h ago');
   await userEvent.hover(within(removed).getByText('Removed'));
   await waitFor(() =>
     expect(canvas.getByRole('tooltip')).toHaveTextContent(
@@ -766,3 +768,54 @@ export const ExpiredGrant = {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   },
 };
+
+export const ConflictNeedsAPerson = tab(
+  'failed',
+  [
+    entry('j_repair_stopped', 'failed', {
+      title: 'Update the queue guide',
+      stateAt: Date.now() - 6.5 * 3600000,
+      priority: 901,
+      reason:
+        'Conflicts with main in docs/README.md, web/README.md, src/README.md.',
+      work: {
+        kind: 'fix',
+        job: 'j_fix',
+        state: 'cancelled',
+        text: 'Fix cancelled',
+        note: 'Run it again, or retry this entry.',
+      },
+      repair: {
+        stage: 'parked',
+        attempts: [],
+        report: {
+          hunks: ['docs', 'web', 'src'].map(dir => ({
+            path: `${dir}/README.md`,
+            main: 'old',
+            incoming: 'new',
+          })),
+        },
+      },
+    }),
+  ],
+  async ({ canvas }) => {
+    const row = canvas
+      .getByRole('link', { name: 'Update the queue guide' })
+      .closest('tr');
+    const work = row?.querySelector('.merge-work');
+    const status = row?.querySelector('.merge-state');
+    if (!(status instanceof HTMLElement)) {
+      throw new Error('Missing status');
+    }
+    await expect(work).toHaveTextContent('6h ago');
+    await expect(work).toHaveTextContent('P0');
+    await expect(work).not.toHaveTextContent(/conflict/i);
+    await expect(status).toHaveTextContent('Fix cancelled');
+    const conflicts = within(status).getByRole('button', {
+      name: 'Conflicts with main in 3 files · stopped, needs a person',
+    });
+    await userEvent.click(conflicts);
+    const dialog = canvas.getByRole('dialog', { name: 'Conflict in 3 files' });
+    await expect(within(dialog).getByText(/docs\/README.md/)).toBeVisible();
+  }
+);

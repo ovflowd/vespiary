@@ -13,7 +13,13 @@ import {
   resolveApproval,
 } from './alerts.mjs';
 import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from './constants.mjs';
-import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
+import {
+  sendDigest,
+  stamp,
+  stampLandings,
+  stampTransitions,
+  tally,
+} from './digest.mjs';
 import { missingOrConflict } from './errors.mjs';
 import { dismiss } from './gate-workers.mjs';
 import { digest, joinsByItself, laneFor } from './policy.mjs';
@@ -177,6 +183,7 @@ export async function saveLane(ctx, old, next) {
     }
   }
   const now = ctx.clock.now();
+  stampTransitions(stored ?? old, next, now);
   stampLandings(old, next, now);
   stamp(next, now);
   tally(old, next, now);

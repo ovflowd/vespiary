@@ -207,6 +207,28 @@ export const ago = (at, brief = false) => {
   return format(DAY_S, 'day', 'd');
 };
 
+/** @param {number} at - Event timestamp in milliseconds
+ * @returns {string} Relative time using a single whole unit */
+export function shortAgo(at) {
+  const now = Date.now();
+  const seconds = Math.floor(Math.abs(now - at) / SECOND_MS);
+  if (seconds === 0) {
+    return 'now';
+  }
+
+  const past = at <= now;
+  if (seconds >= DAY_S) {
+    return briefly(`${Math.floor(seconds / DAY_S)}d`, past);
+  }
+  if (seconds >= HOUR_S) {
+    return briefly(`${Math.floor(seconds / HOUR_S)}h`, past);
+  }
+  if (seconds >= MINUTE_S) {
+    return briefly(`${Math.floor(seconds / MINUTE_S)}m`, past);
+  }
+  return briefly(`${seconds}s`, past);
+}
+
 /**
  * A moment as date and time.
  *
