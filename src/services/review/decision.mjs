@@ -1,10 +1,9 @@
-import { toJson } from '#store/columns.mjs';
-
 import { inheritContext } from '../queue/continuation.mjs';
 import { partialFixReview } from './children.mjs';
 import { recurring } from './consolidation.mjs';
 import {
   independentReviewer,
+  persistReview,
   readRound,
   recordConvergence,
 } from './convergence.mjs';
@@ -144,7 +143,7 @@ export async function decide(ctx, job) {
       ? { ...ctx, policy: { ...ctx.policy, convergence: 'strict' } }
       : ctx;
   delete data.strictReviewId;
-  const round = readRound(sent, job, report);
+  const round = await readRound(sent, job, report);
   for (const id of new Set([work.id, ctx.root.id])) {
     await inheritContext(deps, id, new Set([job.id]));
   }
@@ -159,19 +158,7 @@ export async function decide(ctx, job) {
     return failedReview(ctx, job, round);
   }
   if (round.findings) {
-    const { verdict, reviewedSha, blockers, minors } = round;
-    Object.assign(job.metadata, {
-      verdict,
-      reviewedSha,
-      blockers,
-      minors,
-      reviewBlocked: blockers.length > 0,
-      classifiedReview: true,
-    });
-    await deps.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
-      toJson(job.metadata),
-      job.id,
-    ]);
+    await persistReview(ctx, job, round);
   }
   data.failures = 0;
   delete data.contractFailures;
@@ -191,7 +178,10 @@ export async function decide(ctx, job) {
  * @param {Round} round - Daemon verdict
  * @returns {Promise<void>} Settles after approval, triage, escalation or a new
  * fix. */
-async function afterReview(ctx, job, round) {
+export async function afterReview(ctx, job, round) {
+  if (round.findings?.some(item => item.rule === 'inconclusive')) {
+    return requestTriage(ctx);
+  }
   const triage = await recordConvergence(ctx, round);
   if (!round.blockers.length) {
     return approve(ctx, job);

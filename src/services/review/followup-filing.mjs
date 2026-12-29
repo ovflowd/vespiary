@@ -27,6 +27,23 @@ import { reportersOf, withReporter } from './followup-work.mjs';
 /** @import {FindingDecision} from '#src/review/convergence.mjs' */
 /** @import {Row,SqlValue} from '#store/types.d.ts' */
 
+/** Only link public records on the same source, visible on this branch.
+ * @param {Context} ctx - Locked work
+ * @param {string[]} ids - Validated fingerprints
+ * @returns {Promise<Map<string,string>>} Open follow-ups by fingerprint */
+export async function tracked({ deps, root, project }, ids) {
+  if (!ids.length) {
+    return new Map();
+  }
+  const rows = await deps.store.all(
+    `SELECT f.id,f.fingerprint FROM review_followups f WHERE f.project_id=? AND f.source_digest=?
+     AND f.duplicate=0 AND f.private_context=0 AND ${openCondition}
+     AND (f.landed=1 OR f.works LIKE ?) AND f.fingerprint IN ${sqlList(ids)}`,
+    [root.projectId, digest(project.source), `%${root.id}%`, ...ids]
+  );
+  return new Map(rows.map(row => [String(row.fingerprint), String(row.id)]));
+}
+
 /** Findings a prompt lists, the work's own and the most severe first. */
 const LISTED = 20;
 
@@ -74,7 +91,10 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
     private_context: Number(hidden),
     seen_at: clock.now(),
     // Reviewers call a defect out of scope when the target has it too.
-    landed: Number(item.origin === 'out-of-scope'),
+    landed: Number(
+      item.rule === 'predates-change' ||
+        (item.origin === 'out-of-scope' && !item.comparison)
+    ),
   };
   if (!saved) {
     const id = hash('sha256', JSON.stringify([root.projectId, item.id]));
@@ -221,7 +241,14 @@ async function recordOutcomes(ctx, round) {
  */
 const outsideLoop = item =>
   !item.blocks &&
-  (item.origin === 'out-of-scope' || item.class === 'failing-check');
+  ([
+    'already-fixed',
+    'not-reproduced',
+    'tracked-follow-up',
+    'predates-change',
+  ].includes(item.rule) ||
+    item.origin === 'out-of-scope' ||
+    item.class === 'failing-check');
 
 /** File what this loop will not touch: defects outside its scope, and failed
  * checks its change did not cause. The rest waits, since a later round can
@@ -235,6 +262,9 @@ export async function fileRound(ctx, round) {
     round,
     (round.findings ?? []).filter(
       item =>
+        !['already-fixed', 'not-reproduced', 'tracked-follow-up'].includes(
+          item.rule
+        ) &&
         outsideLoop(item) &&
         (item.class === 'failing-check' || worthFiling(item))
     )

@@ -23,40 +23,57 @@ project. The daemon records the selected mode when the chain starts.
 
 ## Release policy
 
-The daemon applies the first matching rule.
+The first full review still blocks wrong results and violations of recorded
+decisions in scope, even when the reviewer marked them non-blocking. Missing
+coverage alone, out-of-scope findings and races requiring multiple actors
+remain follow-ups. For other findings the first review uses the blocker flag.
+Strict reviews use their own verdict rules throughout.
 
-| Condition                                                                                                                                    | Decision                                             | Recorded rule               |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------- |
-| Finding is out of scope                                                                                                                      | Follow-up                                            | `out-of-scope`              |
-| Finding requires concurrent actors, such as two tabs or a concurrent refresh and save                                                        | Follow-up                                            | `concurrent-actors`         |
-| First review, missing test coverage alone (`test-gap` with origin `pre-existing-in-branch`)                                                  | Follow-up                                            | `missing-coverage`          |
-| First review, wrong result or violation of a recorded decision                                                                               | Block even when the reviewer marked it non-blocking  | `release-correctness`       |
-| First review                                                                                                                                 | Use the reviewer's blocker flag across the full diff | `full-review`               |
-| Previous blocker remains, identified by fingerprint, or reported as previous in the same file with the symbol or class of a previous blocker | Block                                                | `previous-unfixed`          |
-| Finding was introduced by the fix                                                                                                            | Block                                                | `introduced-by-fix`         |
-| Release class with a reproduction and demonstrated reachability                                                                              | Block                                                | `reproduced-release-class`  |
-| One of those classes with critical or high severity in an ordinary single-user flow                                                          | Block                                                | `high-impact-ordinary-flow` |
-| Other findings                                                                                                                               | Follow-up                                            | `below-release-bar`         |
+Later converge reviews compare the finding with earlier decisions and the
+open follow-ups visible on this branch. The fingerprint uses file, symbol and
+class, so moving a line or rewording a report keeps its identity. The round
+records the rule, the evidence and any matching review or follow-up ID.
 
-Release classes cover access control, data or draft loss, upgrade breakage,
-crashes or hangs, failing checks, wrong results and violations of recorded decisions.
+| Evidence                                                                                                   | Decision                               | Recorded rule                        |
+| ---------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------ |
+| A prior blocker remains, even if its label changed                                                         | Block                                  | `previous-unfixed`                   |
+| The fix was verified or the issue is already tracked                                                       | Link it                                | `already-fixed`, `tracked-follow-up` |
+| The focused check passes on the reviewed head                                                              | Keep it in the report                  | `not-reproduced`                     |
+| The same failure occurs on the original base                                                               | Follow up                              | `predates-change`                    |
+| The check passes on the base and previous head but fails now                                               | Block even with a stale follow-up link | `fix-regression`                     |
+| Access control, data or draft loss, upgrade breakage, a crash or hang in a normal flow, or a failing check | Block                                  | `serious-defect`                     |
+| A reproduced high or critical defect in an ordinary single-user flow                                       | Block                                  | `reproduced-high-impact`             |
+| Another new defect already present before the fix, from review three on                                    | Follow up                              | `late-finding`                       |
 
-After the first review, a new finding blocks only when the fix introduced it,
-or it is a release class that is reproduced or has critical or high severity in
-an ordinary single-user flow. Every other new finding does not block, whatever
-its severity, so later rounds cannot widen the scope. Triage and the
-round limits only weigh the blockers these rules keep. The review panel marks a
-reviewer blocker that does not block as downgraded by policy. The table says
-**Follow-up** for these. Only some of them reach the list of
-[follow-ups](#follow-ups).
+On review two, a reachable, reproduced wrong result or decision violation
+still blocks. Only completed structured reviews count toward the third review.
+A fix claim alone cannot clear a blocker that the reviewer still reports.
+
+The reviewer runs a focused test in scratch against the pinned head, the
+previous reviewed head and the original base when available. The executor
+prepares up to two extra exports without installing dependencies there.
+The sandbox helper runs the same argument vector in each export, up to four
+cases per review and 30 seconds per run. It prints exit statuses. The reviewer
+reports those observations and the specific diagnostic. The daemon checks
+the pins and compares the reported results. It never runs a command copied
+from a finding. Missing prerequisites and timeouts cannot prove a pass.
+
+When evidence conflicts or a comparison cannot settle the decision, the
+finding stays provisionally blocking under `inconclusive`. One read-only job
+asks another model about just those findings together. A complete answer
+records `independent-blocker` or `independent-follow-up` for each one. The
+daemon updates the original pinned verdict and continues automatically.
+If no different model can answer, or the answer is incomplete, one owner
+request includes the evidence and a recommendation. Other work continues.
+Round limits, required checks and landing permissions still apply.
 
 When a blocker class recurs within the same component, the next fix gets the
 associated findings. Search for every site, fix the shared helper and add a
 parameterized regression test covering the affected sites. Report each covered
 site with a `Sweep site: file#symbol` line and describe its coverage.
 
-Three consecutive reviews with one or two blockers, or reaching
-`swarm.review.softLimit` (four by default), triggers independent release triage.
+For blockers without comparisons, three consecutive reviews with one or two blockers, or reaching
+`swarm.review.softLimit` (four by default), can trigger independent release triage. A resolved opinion, verified regression or carried blocker does not go through this extra triage.
 The daemon prefers another provider or model, then another account on the
 original provider. The daemon checks the executed targets and asks the owner to
 decide when independent evidence is unavailable. Triage returns severity, reachability and a justified ship
@@ -118,6 +135,12 @@ Every finding contains the following fields.
 | `reproduction` | Steps, a test path or null when unavailable                                                                                                                                                                                |
 | `location`     | Object with repo-relative `file`, stable `symbol`, stable subsystem `component` and positive integer `line`                                                                                                                |
 | `suggestion`   | How to resolve the finding                                                                                                                                                                                                 |
+
+On verification rounds a finding can also include `comparison`, with one
+`command` and runs named `head`, `previous` and `base`. Each run gives
+`sha`, `exit` (0 for pass, 1 for the specific failure or null for unknown)
+and `output` (a stable diagnostic of up to 400 characters). Use null for a
+missing previous or base run. Two failures must have the same diagnostic.
 
 For a wrong result, use `wrong-result` and give the expected and actual output.
 For a violation of a recorded decision, use `decision-violation` and cite the decision.

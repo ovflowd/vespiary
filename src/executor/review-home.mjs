@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import { CONFIG_FOLDERS } from '#providers/constants.mjs';
@@ -35,6 +35,12 @@ export const freshHome = async ({ spec, env, files }) => {
     return;
   }
   const home = await mkdtemp(join(files.scratch, 'home-'));
+  if (spec.review.comparisons) {
+    await installComparison(home, [
+      spec.review.commit,
+      ...spec.review.comparisons,
+    ]);
+  }
   env.HOME = home;
   // The sandbox hides the one it names.
   delete env.XDG_RUNTIME_DIR;
@@ -53,3 +59,16 @@ export const freshHome = async ({ spec, env, files }) => {
     }
   }
 };
+
+/** The agent supplies only the test command. Keep the revision order from the
+ * executor and use the same command runner as other jobs.
+ * @param {string} home - Fresh review home
+ * @param {string[]} pins - Validated revision IDs */
+export async function installComparison(home, pins) {
+  const url = new URL('./reproduce.mjs', import.meta.url);
+  await writeFile(
+    join(home, 'reproduce.mjs'),
+    `import {reproduce} from ${JSON.stringify(url.href)}\nawait reproduce(import.meta.dirname, ${JSON.stringify(pins)})\n`,
+    { flag: 'wx', mode: 0o600 }
+  );
+}

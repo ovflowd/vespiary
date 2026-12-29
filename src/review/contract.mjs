@@ -49,6 +49,19 @@ const inspectionPath = z
       !path.includes('\\') &&
       !path.split('/').some(part => ['', '.', '..'].includes(part))
   );
+export const comparisonLimit = 4;
+const run = z.strictObject({
+  sha,
+  exit: z.union([z.literal(0), z.literal(1), z.null()]),
+  output: field,
+});
+const comparison = z.strictObject({
+  command: singleLine,
+  head: run,
+  previous: run.nullable(),
+  base: run.nullable(),
+});
+
 export const finding = z.strictObject({
   id: z.string().regex(/^[a-f0-9]{64}$/),
   class: z.enum(classes),
@@ -61,6 +74,7 @@ export const finding = z.strictObject({
   ]),
   reachable: reachability,
   blocking: z.boolean(),
+  comparison: comparison.optional(),
   reproduction: explanation
     .refine(value => !/^(?:none|n\/?a|unknown|todo)$/i.test(value))
     .nullable(),
@@ -286,6 +300,9 @@ export function validateFindings(report, head, paths, actual) {
   const reason = inspectionFailure(inspected, head, paths);
   if (reason) {
     return { reason };
+  }
+  if (findings.filter(item => item.comparison).length > comparisonLimit) {
+    return { reason: 'Too many reproduction comparisons.' };
   }
   const ids = findings.map(fingerprint);
   if (new Set(ids).size !== ids.length) {

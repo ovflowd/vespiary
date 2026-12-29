@@ -250,6 +250,9 @@ function ownerRequest({ deps, data, work, root }, reason, actions, ruleId) {
         minors: data.history.flatMap(r => r.minors),
         report: data.history.at(-1)?.report,
         triage: data.history.at(-1)?.triage,
+        uncertain: data.history
+          .at(-1)
+          ?.findings?.filter(item => item.rule === 'inconclusive'),
       },
     },
     { system: true, silent: Boolean(ruleId) }

@@ -11,7 +11,7 @@ const releaseClasses = new Set([
   'failing-check',
 ]);
 
-/** @typedef {Finding & {blocks:boolean,rule:string}} FindingDecision */
+/** @typedef {Finding & {blocks:boolean,rule:string,linkedReview?:string,followupId?:string}} FindingDecision */
 
 /** Whether a later finding is a blocker of the previous round. A claimed
  * origin alone is not enough: it must stay in the same file and keep either
@@ -21,7 +21,7 @@ const releaseClasses = new Set([
  * @returns {boolean}
  * Whether the finding corresponds to a blocker from the prior round.
  */
-const carried = (item, prior) =>
+export const carried = (item, prior) =>
   prior.some(
     known =>
       known.id === item.id ||

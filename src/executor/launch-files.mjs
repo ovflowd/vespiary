@@ -9,6 +9,7 @@ import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
+import { sha } from '#services/review/verdict.mjs';
 
 import {
   LAUNCH_FILE,
@@ -140,6 +141,17 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
  */
 const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
 
+/** @param {Job} job - Pinned review
+ * @returns {{comparisons?:string[]}} At most two extra historical exports */
+function comparisonPins(job) {
+  const previous = sha.safeParse(job.metadata.comparisonHead).data;
+  if (job.createdBy !== 'review-autopilot' || !previous) {
+    return {};
+  }
+  const base = sha.safeParse(job.metadata.reviewBase).data;
+  return { comparisons: [...new Set(base ? [previous, base] : [previous])] };
+}
+
 /**
  * @param {TrackedJob} item - The review
  * @param {Workspace} workspace - Its detached checkout
@@ -148,6 +160,7 @@ const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
 const reviewSpec = (item, { root, baseCommit, instructions = [] }) => ({
   root,
   commit: baseCommit ?? '',
+  ...comparisonPins(item.state.job),
   account: Boolean(item.state.lentLogin),
   instructions,
 });

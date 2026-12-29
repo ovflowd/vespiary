@@ -20,7 +20,7 @@ import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { matchesReview, partialFixReview } from './children.mjs';
-import { independentReviewer } from './convergence.mjs';
+import { independentReviewer, comparisonMetadata } from './convergence.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
 import { retireParked, save } from './state.mjs';
@@ -40,6 +40,7 @@ async function reviewer({ deps, project, root, work }, prior) {
   if (!prior) {
     return;
   }
+  const opinion = prior.findings?.some(item => item.rule === 'inconclusive');
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
   const accounts = await deps.accounts.list();
@@ -71,6 +72,7 @@ async function reviewer({ deps, project, root, work }, prior) {
     const { model, effort, problem } = target;
     if (
       !problem &&
+      !(opinion && model && model === prior.model) &&
       independentReviewer(prior, { provider, model, accountId: null }) &&
       !roleProblem(provider, {
         providers,
@@ -82,7 +84,7 @@ async function reviewer({ deps, project, root, work }, prior) {
       return { provider, model, effort: level.parse(effort) };
     }
   }
-  return anotherAccount(deps, prior);
+  return opinion ? undefined : anotherAccount(deps, prior);
 }
 
 /** @param {Context['deps']} deps - Services
@@ -215,10 +217,7 @@ async function enqueueChild(ctx, kind) {
       title: childTitle(ctx, kind),
       reason: fix ? 'Address review blockers' : 'Review the current commit',
       metadata: {
-        ...(fix && {
-          originalBase: ctx.root.metadata.baseCommit,
-          lastReviewed: reviewed?.head ?? null,
-        }),
+        ...comparisonMetadata(ctx, kind, reviewed),
         reviewRound:
           data.history.filter(r => r.reviewedSha).length + Number(!fix),
       },

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { policyFields } from '#config/sections/git-policy.mjs';
+import { sha } from '#services/review/verdict.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
@@ -47,6 +48,7 @@ export const launchSpecSchema = z.strictObject({
     .strictObject({
       root: z.string().min(1),
       commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+      comparisons: z.array(sha).max(2).optional(),
       account: z.boolean(),
       // What the reviewer may follow. The export has none of the reviewed ones.
       instructions: z

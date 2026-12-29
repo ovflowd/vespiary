@@ -1,17 +1,18 @@
-import { parseTriage } from '#src/review/triage.mjs';
+import { parseTriage, questions } from '#src/review/triage.mjs';
 
 import { inheritContext } from '../queue/continuation.mjs';
 import { partialFixReview } from './children.mjs';
 import {
   canShipAfterTriage,
   independentReviewer,
+  persistReview,
   reviewerEvidence,
 } from './convergence.mjs';
-import { refreshReview, resultText } from './decision.mjs';
+import { afterReview, refreshReview, resultText } from './decision.mjs';
 import { queueFix } from './dispatch.mjs';
 import { approve, escalate, reviewForDecision } from './owner.mjs';
 import { failedReview } from './retry.mjs';
-import { save } from './state.mjs';
+import { retireParked, save } from './state.mjs';
 
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
@@ -41,6 +42,10 @@ export async function finishTriage(ctx, job) {
     answers,
   };
   await inheritContext(deps, ctx.root.id, new Set([job.id]));
+  if (round.findings.some(item => item.rule === 'inconclusive')) {
+    await retireParked(ctx, job);
+    return resolveOpinion(ctx, round);
+  }
   if (!answers && job.state !== 'cancelled') {
     return failedReview(ctx, job);
   }
@@ -117,13 +122,45 @@ async function readTriage(ctx, job, round) {
     return;
   }
   const report = await resultText(ctx, job);
-  const ids = (round.findings ?? [])
-    .filter(item => item.blocks)
-    .map(item => item.id);
+  const ids = questions(round).map(item => item.id);
   return parseTriage(
     report,
     work.metadata.commit,
     ids,
     job.metadata.reviewFiles
   );
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Round} round - Provisional decision
+ * @returns {Promise<void>} Reapply the normal gate to the resolved findings */
+async function resolveOpinion(ctx, round) {
+  const { data } = ctx;
+  const answers = round.triage?.answers;
+  delete data.triageId;
+  delete data.triageFailures;
+  const review = await reviewForDecision(ctx, round);
+  if (
+    !answers ||
+    !review ||
+    !round.model ||
+    !round.triage?.model ||
+    round.model === round.triage.model
+  ) {
+    return escalate(
+      ctx,
+      'The independent model could not settle the reproduction evidence. Review the uncertain findings before continuing.'
+    );
+  }
+  for (const item of questions(round)) {
+    const answer = answers.find(entry => entry.id === item.id);
+    if (answer) {
+      item.blocks = !answer.ship;
+      item.rule = answer.ship ? 'independent-follow-up' : 'independent-blocker';
+      item.severity = answer.severity;
+      item.reachable = answer.reachable;
+    }
+  }
+  await persistReview(ctx, review, round);
+  return afterReview(ctx, review, round);
 }

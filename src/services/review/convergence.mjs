@@ -1,12 +1,9 @@
 import { validateFindings } from '#src/review/contract.mjs';
-import {
-  classify,
-  describe,
-  needsTriage,
-  sweepSites,
-} from '#src/review/convergence.mjs';
+import { describe, needsTriage, sweepSites } from '#src/review/convergence.mjs';
+import { reconcile } from '#src/review/reconcile.mjs';
+import { toJson } from '#store/columns.mjs';
 
-import { fileRound } from './followup-filing.mjs';
+import { fileRound, tracked } from './followup-filing.mjs';
 import { structuredVerdict } from './reports.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -16,8 +13,9 @@ import { structuredVerdict } from './reports.mjs';
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Completed reviewer
  * @param {string} report - Reviewer output
- * @returns {Round} Attempt with daemon decision */
-export function readRound({ work, data, policy }, job, report) {
+ * @returns {Promise<Round>} Attempt with daemon decision */
+export async function readRound(ctx, job, report) {
+  const { work, data, policy, root } = ctx;
   const head = work.metadata.commit;
   const parsed = structuredVerdict(report, head, job.metadata.baseCommit);
   /** @type {Round} */
@@ -40,7 +38,7 @@ export function readRound({ work, data, policy }, job, report) {
     return round;
   }
   const valid = data.history.filter(item => item.reviewedSha);
-  const previous = valid.at(-1)?.findings ?? [];
+  const history = valid.filter(item => item.findings);
   const { findings, reason } = validateFindings(
     report,
     head,
@@ -51,16 +49,50 @@ export function readRound({ work, data, policy }, job, report) {
   round.reviewedSha = null;
   round.verdict = 'review failed';
   if (findings) {
-    const prior = previous.filter(item => item.blocks);
-    const first = !valid.some(item => item.findings);
-    const decisions = findings.map(item => classify(item, first, prior));
-    round.findings = decisions;
-    round.blockers = decisions.filter(item => item.blocks).map(describe);
-    round.minors = decisions.filter(item => !item.blocks).map(describe);
+    const links = await tracked(
+      ctx,
+      history.length ? findings.map(item => item.id) : []
+    );
+    round.findings = findings.map(item =>
+      reconcile(item, history, {
+        head,
+        base: root.metadata.baseCommit,
+        followupId: links.get(item.id),
+      })
+    );
     round.reviewedSha = String(head);
-    round.verdict = round.blockers.length ? 'CHANGES REQUESTED' : 'APPROVED';
+    summarize(round);
   }
   return round;
+}
+
+/** @param {Round} round - Effective review */
+function summarize(round) {
+  const decisions = round.findings ?? [];
+  round.blockers = decisions.filter(item => item.blocks).map(describe);
+  round.minors = decisions.filter(item => !item.blocks).map(describe);
+  round.verdict = round.blockers.length ? 'CHANGES REQUESTED' : 'APPROVED';
+}
+
+/** Keep the pinned job and the series in agreement after each decision.
+ * @param {Context} ctx - Locked series
+ * @param {Job} job - Original review
+ * @param {Round} round - Effective findings */
+export async function persistReview({ deps }, job, round) {
+  summarize(round);
+  const { verdict, reviewedSha, blockers, minors } = round;
+  Object.assign(job.metadata, {
+    verdict,
+    reviewedSha,
+    blockers,
+    minors,
+    reviewBlocked: blockers.length > 0,
+    classifiedReview: true,
+  });
+  await deps.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    toJson(job.metadata),
+    job.id,
+  ]);
 }
 
 /**
@@ -80,6 +112,11 @@ export async function recordConvergence(ctx, round) {
     .filter(item => item.findings)
     .map(item => item.blockers.length);
   return (
+    !round.triage &&
+    !round.findings.some(
+      item =>
+        item.blocks && (item.comparison || item.rule === 'previous-unfixed')
+    ) &&
     needsTriage(counts, Math.min(ctx.policy.softLimit, ctx.policy.maxRounds)) &&
     previous.at(-2)?.triage === undefined
   );
@@ -133,8 +170,34 @@ export function canShipAfterTriage(round) {
   const evidence = round?.triage;
   return (
     evidence &&
+    !round.findings?.some(item => item.rule === 'inconclusive') &&
     independentReviewer(round, evidence) &&
     evidence.answers?.length === round.blockers.length &&
-    evidence.answers.every(item => item.ship)
+    evidence.answers.every(
+      answer =>
+        answer.ship &&
+        round.findings?.some(item => item.blocks && item.id === answer.id)
+    )
   );
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {string} kind - Child role
+ * @param {Round|undefined} reviewed - Last completed review
+ * @returns {Record<string,unknown>} Review history pins for the executor */
+export function comparisonMetadata(ctx, kind, reviewed) {
+  if (kind === 'fix' || kind === 'refresh') {
+    return {
+      originalBase: ctx.root.metadata.baseCommit,
+      lastReviewed: reviewed?.head ?? null,
+    };
+  }
+  if (
+    kind === 'review' &&
+    ctx.policy.convergence === 'converge' &&
+    reviewed?.findings
+  ) {
+    return { comparisonHead: reviewed.head };
+  }
+  return {};
 }

@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { mkdir, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
@@ -51,6 +51,21 @@ export const exportReview = async ({ spec, files, env }) => {
   }
   await materialize(review.root, review.commit, scratch, env.PATH ?? '');
   await assertDirectory(root, spec.cwd);
+  for (const commit of review.comparisons ?? []) {
+    // Publish only complete exports. Missing history need not fail the review.
+    const temp = join(scratch, `comparison-${commit}`);
+    const tree = join(temp, 'export');
+    try {
+      await mkdir(temp, { mode: 0o700 });
+      await mkdir(tree, { mode: 0o700 });
+      await materialize(review.root, commit, temp, env.PATH ?? '');
+      await assertDirectory(tree, join(tree, below));
+      await clearInstructions(tree, join(tree, below));
+      await rename(tree, join(scratch, commit));
+    } catch {
+      await rm(temp, { recursive: true, force: true });
+    }
+  }
   if (spec.setup?.reviewInstall) {
     await checkInstallTree(root, spec.cwd);
   }
