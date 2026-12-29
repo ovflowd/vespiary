@@ -379,6 +379,26 @@ describe('what is done with a token', () => {
     }
   });
 
+  it('does not pass a request of an owner’s program off as the owner’s own', async () => {
+    const { api, token } = await tokenOf(olga, ['owner'], 'reader');
+    const request = {
+      kind: 'question',
+      text: 'Please approve the deploy token. May I have access?',
+    };
+    const own = await olga.session('POST', '/requests', request);
+    const posted = await api('POST', '/requests', request);
+    const client = await connect(d.url, token);
+    const called = await callTool(client, 'post_request', request);
+    await client.close();
+
+    assert.equal(own.body.waitingOn, 'agent', JSON.stringify(own.body));
+    assert.equal(posted.body.waitingOn, 'human', JSON.stringify(posted.body));
+    assert.equal(called.data.waitingOn, 'human', called.text);
+    for (const id of [own.body.id, posted.body.id, called.data.id]) {
+      await d.services.requests.close(id, { by: 'cli' });
+    }
+  });
+
   it('is told apart from what its person did themselves', async () => {
     const { api } = await tokenOf(lea, ALL, 'home-assistant');
     const job = await jobIn('alpha');

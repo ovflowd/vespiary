@@ -10,6 +10,7 @@ import * as format from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import {
   approval,
+  approvalCount,
   company,
   entryLink,
   mostlyLanded,
@@ -18,7 +19,6 @@ import {
   workText,
 } from '../../lib/merge-queue.mjs';
 import {
-  approvalCount,
   bareReason,
   plainReason,
   reasonSummary,

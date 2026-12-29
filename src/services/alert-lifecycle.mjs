@@ -3,6 +3,11 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
+import {
+  loopOutcome,
+  readRecoveryReviews,
+  reviewAlertWork,
+} from './alert-review.mjs';
 import { isNotice, screenStates } from './alerts.mjs';
 
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
@@ -13,7 +18,7 @@ import { isNotice, screenStates } from './alerts.mjs';
  * @typedef {{id:number,at:number,kind:string|null,ref:string|null,reason:string|null,data:Record<string,any>}} StoredAlert
  * An alert the daemon still checks, `kind` and `ref` naming its subject
  * @typedef {{id:number,orchestrator:string,state:string}} StateChange
- * @typedef {{subjects:Map<string,Map<string,Row>>,states:StateChange[],now:number}} Current
+ * @typedef {{subjects:Map<string,Map<string,Row>>,reviews:Map<string,Row[]>,states:StateChange[],now:number}} Current
  * @typedef {{reason:string|null,final:boolean,silent:boolean,ids:number[]}} Verdict
  */
 
@@ -33,7 +38,7 @@ export const ALERT_VIEWS = {
 
 /** What an alert's subject has to say about it, by the kind of subject. */
 const SUBJECTS = Object.entries({
-  job: 'SELECT id, state, metadata, review_status, review_data FROM jobs',
+  job: 'SELECT id, project_id, state, metadata, review_status, review_data FROM jobs',
   request: 'SELECT id, waiting_on FROM requests',
   node: 'SELECT id, started_at FROM nodes',
   runner: 'SELECT id FROM runner_pools',
@@ -88,7 +93,9 @@ const readSubjects = async (store, alerts, satellite) => {
     if (satellite && ELSEWHERE.has(kind)) {
       continue;
     }
-    const refs = alerts.filter(a => a.kind === kind).map(a => a.ref);
+    const refs = alerts.flatMap(a =>
+      a.kind === kind ? [a.ref, ...reviewAlertWork(a)] : []
+    );
     const ids = [...new Set(refs)];
     /** @type {Row[]} */
     let rows = [];
@@ -150,37 +157,17 @@ const orchestratorOutcome = ({ id, data }, states) => {
 };
 
 /**
- * Says why a review loop alert no longer applies.
- *
- * @param {Row} job - Root of a review loop
- * @param {Record<string,any>} data - Alert about the loop
- * @returns {string | null} The resolution, or null while it applies
- */
-const loopOutcome = (job, data) => {
-  // Releases up to 0.3.0-rc.5 raised one for this.
-  if (data.status === 'review cancelled') {
-    return 'Cancelled on purpose';
-  }
-  const series = fromJson(job.review_data, {});
-  const status =
-    job.review_status === 'paused' ? series.pausedFrom : job.review_status;
-  const moved =
-    status !== data.status ||
-    (status === 'approved' && series.approvedSha !== data.sha) ||
-    (status === 'needs owner' && series.approvalId !== data.approvalId);
-  return moved ? 'Review moved on' : null;
-};
-
-/**
  * Says why an alert about a job no longer applies.
  *
  * @param {Row} job - Current job
- * @param {Record<string,any>} data - Alert about it
+ * @param {StoredAlert} alert - Alert about it
+ * @param {Current} current - Current jobs and completed manual reviews
  * @returns {string | null} The resolution, or null while it applies
  */
-const jobOutcome = (job, data) => {
+const jobOutcome = (job, alert, current) => {
+  const { data } = alert;
   if (data.kind === 'review.autopilot') {
-    return loopOutcome(job, data);
+    return loopOutcome(job, alert, current);
   }
   if (data.kind === 'branch.unsaved') {
     return fromJson(job.metadata, {}).pushed === true ? 'Branch saved' : null;
@@ -211,11 +198,12 @@ const pinnedSince = (remote, at) => {
  * Checks the current row an alert is about.
  *
  * @param {StoredAlert} alert - Alert to check
- * @param {Map<string,Map<string,Row>>} subjects - Rows by kind and id
+ * @param {Current} current - Rows by kind and id
  * @returns {string | null} The resolution, or null while the alert stands
  */
-const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
-  const rows = subjects.get(String(kind));
+const subjectOutcome = (alert, current) => {
+  const { at, kind, ref, data } = alert;
+  const rows = current.subjects.get(String(kind));
   // A login alert names its node by name, which is no row's id.
   if (!rows || data.kind === 'merge.login') {
     return null;
@@ -226,7 +214,7 @@ const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
   }
   switch (kind) {
     case 'job':
-      return jobOutcome(row, data);
+      return jobOutcome(row, alert, current);
     case 'request':
       return row.waiting_on === 'human' ? null : 'No longer needs an answer';
     case 'file-remote':
@@ -257,12 +245,13 @@ const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
  * @param {Current} current - What the alerts are about
  * @returns {string | null} The reason, or null while it is open
  */
-const reasonOf = (alert, ended, { subjects, states, now }) => {
+const reasonOf = (alert, ended, current) => {
   const { at, data } = alert;
+  const { states, now } = current;
   const known =
     ended.get(keyOf(data.kind, data.workId ?? refOf(alert))) ??
     orchestratorOutcome(alert, states) ??
-    subjectOutcome(alert, subjects);
+    subjectOutcome(alert, current);
   if (known) {
     return known;
   }
@@ -368,9 +357,10 @@ export const sweepAlerts = async (deps, { satellite = false } = {}) => {
   }));
   const open = alerts.filter(({ data }) => !isNotice(data));
   const subjects = await readSubjects(store, open, satellite);
+  const reviews = await readRecoveryReviews(store, satellite ? [] : open);
   const states = await readStates(store, open);
   const now = clock.now();
-  const verdicts = judge(alerts, { subjects, states, now });
+  const verdicts = judge(alerts, { subjects, reviews, states, now });
   if (!verdicts.length) {
     return 0;
   }

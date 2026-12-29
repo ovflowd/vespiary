@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location as route, navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
@@ -258,5 +259,65 @@ export const ProjectCpu = {
     await expect(
       canvas.getByRole('textbox', { name: 'CPU affinity' })
     ).toHaveValue('0-3,6');
+  },
+};
+
+/** @type {StoryObj<typeof EnqueueForm>} */
+export const AutomaticAccount = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/settings/swarm') {
+        return { value: { provider: 'claude' } };
+      }
+      if (path === '/accounts') {
+        return {
+          accounts: [
+            { id: 'ac_team', provider: 'claude', label: 'Team', enabled: true },
+          ],
+        };
+      }
+      if (path === '/providers/claude/models') {
+        return {
+          provider: 'claude',
+          efforts: [],
+          defaults: { cliModel: 'claude-sonnet-4-6' },
+          models: [
+            { name: 'sonnet', resolvedModel: 'claude-sonnet-4-6' },
+            { name: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
+          ],
+        };
+      }
+      return { nodes: [], providers: [], models: [] };
+    });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const team = await canvas.findByRole('option', { name: 'Team' });
+    const account = canvas.getByLabelText('Account');
+    await userEvent.selectOptions(account, team);
+    await waitFor(() =>
+      expect(api.get).toHaveBeenCalledWith(
+        '/providers/claude/models?account=ac_team'
+      )
+    );
+    await userEvent.selectOptions(
+      account,
+      canvas.getByRole('option', { name: 'Automatic (failover)' })
+    );
+    const trigger = await canvas.findByRole('button', {
+      name: /Job model and effort.*Sonnet 4.6/,
+    });
+    await userEvent.click(trigger);
+    const panel = within(
+      canvas.getByRole('dialog', { name: 'Job model and effort' })
+    );
+    const control = await panel.findByRole('button', {
+      name: /default .*Sonnet 4.6/,
+    });
+    await userEvent.click(control);
+    await panel.findByRole('option', { name: /^Claude Sonnet 4.6/ });
+    await expect(api.get).not.toHaveBeenCalledWith(
+      '/providers/claude/models?account=auto'
+    );
   },
 };

@@ -5,6 +5,33 @@ does, the CLI does too. `vespiary <command> --help` lists every subcommand and f
 
 ## Merge queue
 
+Set the cadence and checks on the project. For a time window use `"approvalMode":"standing"`
+and `"approvalHours":8`. Use `"per-entry"` for individual approval.
+
+```sh
+vespiary merge-queue settings --project demo '{"approvalMode":"automatic","requiredChecks":["build","test"]}'
+vespiary merge-queue ls --json
+```
+
+Check the branch, rules and waiting work before granting. Supply the branch's `scope` from that
+listing. To cover earlier reviews too, pass `--include-waiting` and use its `waitingScope` instead.
+Each authorization needs its own fresh owner dashboard session. Read the session from standard
+input with `--session -`, or use `@file` or `env:NAME`. Use HTTPS for a remote dashboard and no token.
+
+```sh
+vespiary merge-queue grant demo --base main --scope "$scope" --url https://dashboard.example --session -
+vespiary merge-queue revoke demo --base main
+```
+
+To approve several individual landings, use the listed `decisionRef` values.
+
+```sh
+vespiary approvals bulk-decide land ABCD EFGH --url https://dashboard.example --session -
+```
+
+`merge-queue automatic` controls enrollment only. See [standing approvals](merge-queue.md#standing-approvals)
+before choosing an empty check list.
+
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
 each waiting entry and why work is blocked. It also shows which entries land together and
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
@@ -212,6 +239,9 @@ The rest are groups of subcommands:
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
+  Use `messaging progress attention` for actionable notices and
+  `config set messaging.notifications.channels.wa.dm.finished 30m` for a half-hourly digest
+  on the channel named `wa`. See [notification settings](messaging.md#what-vespiary-sends).
   Use `messaging set <id> groupMessages approvals,progress,alerts,brief` with any of those kinds.
   Everyone in the group will see the selected summaries. Use `none` to return to private delivery.
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
@@ -567,6 +597,13 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 project. Only an owner sends a message with them: it is typed into the session as an administrator's,
 including another orchestrator's, so over `--url` it needs a token that can do everything an owner
 can. Orchestrator tokens rely on automatic wakes and cannot use this control.
+
+A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
+a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+
+A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
+orchestrator, whatever words it uses. It waits on a person only when it is an approval
+(`--kind approval`).
 
 `main` is the orchestrator the `orchestrator` section configures; `vespiary orchestrator …` acts on
 it. Add more, each with its own provider, model and account, to share the work and the usage limits

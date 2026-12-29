@@ -92,7 +92,7 @@
   table-layout: fixed;
   width: 100%;
 }
-.inbox-list th:first-child {
+.inbox-list th.inbox-status {
   width: 5.5rem;
 }
 .inbox-list th:last-child {
@@ -103,10 +103,10 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.inbox-row td:first-child {
+.inbox-row td.inbox-status {
   text-align: center;
 }
-.inbox-row td:first-child > * {
+.inbox-row td.inbox-status > * {
   margin-inline: auto;
 }
 .inbox-row:has(input:checked) {
@@ -303,7 +303,7 @@ button.preference-switch[aria-checked='true'] {
   display: none;
 }
 @container inbox (max-width: 26rem) {
-  .inbox-list th:first-child {
+  .inbox-list th.inbox-status {
     width: 4.7rem;
   }
   .inbox-list th:last-child {

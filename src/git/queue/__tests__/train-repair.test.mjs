@@ -3,14 +3,16 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { grantCovers } from '../approvals.mjs';
 import { control } from '../control.mjs';
 import { validateIntegration } from '../evidence.mjs';
+import { grantCovers } from '../grant-cover.mjs';
 import { trainKey } from '../lease.mjs';
 import { digest } from '../policy.mjs';
+import { reviewTarget, vetted } from '../repair-policy.mjs';
 import { readLane } from '../state.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
 
+/** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry } from '../merge.mjs' */
 
 it('queues a single repair only for verified squash conflicts', async () => {
@@ -42,15 +44,264 @@ it('queues a single repair only for verified squash conflicts', async () => {
   }
 });
 
-for (const scenario of ['retry', 'disabled', 'exhausted']) {
+it('rejects alias pairs for review and standing approval', () => {
+  for (const [first, second] of [
+    ['claude:sonnet', 'claude:claude-sonnet-4-6'],
+    ['claude:sonnet[1m]', 'opencode:anthropic/claude-sonnet-4-6'],
+    ['claude:claude-sonnet-4-6', 'copilot:claude-sonnet-4.6'],
+    ['claude:custom', 'codex:custom'],
+    ['claude:best', 'claude:haiku'],
+    ['claude:opusplan', 'claude:sonnet'],
+    ['claude:claude-haiku-4-5', 'claude:claude-haiku-4-5-20251001'],
+    ['ollama:qwen3', 'ollama:qwen3:latest'],
+    ['codex:gpt-5.4', 'opencode:openai/gpt-5.4'],
+  ]) {
+    for (const [writer, reviewer] of [
+      [first, second],
+      [second, first],
+    ]) {
+      const repair = {
+        models: [writer, reviewer],
+        policy: '',
+        stage: 'verified',
+        report: { files: ['a'], hunks: [], intent: '' },
+        attempts: [
+          {
+            target: writer,
+            id: 'worker',
+            status: 'proposed',
+            tokens: 1,
+            duration: 1,
+          },
+        ],
+        review: 'review',
+        reviewer,
+        reviewIdentity: reviewer,
+        approved: 'head',
+      };
+      assert.equal(reviewTarget(repair), undefined, writer);
+      assert.equal(vetted(repair, 'head'), false, writer);
+    }
+  }
+});
+
+/** @param {string} model - Sole model in the worker's usage
+ * @returns {{model:string, repairModel:string}} Executor evidence */
+const reported = model => ({ model, repairModel: model });
+
+for (const [
+  scenario,
+  repairModels,
+  writer,
+  reviewer,
+  allowed,
+] of /** @type {const} */ ([
+  [
+    'equivalent tags',
+    ['ollama:qwen3:latest', 'ollama:qwen3:8b'],
+    reported('qwen3:latest'),
+    reported('qwen3:8b'),
+    false,
+  ],
+  [
+    'same reported model',
+    ['claude:sonnet', 'claude:opus'],
+    reported('claude-opus-4-6'),
+    reported('claude-opus-4-6'),
+    false,
+  ],
+  [
+    'reviewer mismatch',
+    ['claude:sonnet', 'claude:opus'],
+    reported('claude-sonnet-4-6'),
+    reported('claude-haiku-4-5'),
+    false,
+  ],
+  [
+    'conflicting completion evidence',
+    ['claude', 'codex'],
+    reported('claude-sonnet-4-6'),
+    { model: 'gpt-5.4', repairModel: 'gpt-5.4-mini' },
+    false,
+  ],
+  [
+    'writer fallback',
+    ['claude', 'codex'],
+    { model: 'claude-sonnet-4-6' },
+    reported('gpt-5.4'),
+    false,
+  ],
+  [
+    'reviewer fallback',
+    ['claude', 'codex'],
+    reported('claude-sonnet-4-6'),
+    { model: 'gpt-5.4' },
+    false,
+  ],
+  [
+    'distinct releases',
+    ['claude:sonnet', 'claude:opus'],
+    reported('claude-sonnet-4-6'),
+    reported('claude-opus-4-6'),
+    true,
+  ],
+])) {
+  it(`requires independent execution identities for standing repair approval (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, add, run, step, finish, moved, head } = await setup(t, {
+      approvalMode: 'standing',
+      autoLandAfterRepair: true,
+      requireLightweightReview: true,
+      checks: [['npm', 'test']],
+      repairModels,
+    });
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+    await add();
+    await run('branch', '-f', 'main', moved);
+    await step();
+    const hunk = {
+      path: 'a',
+      before: '',
+      after: '',
+      main: 'one',
+      incoming: 'two',
+    };
+    const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
+    await finish('INTEGRATED', { baseCommit: moved, committed: false, replay });
+    const start = await step();
+    if (scenario === 'equivalent tags') {
+      // Neither model could ever pass the review, so none is asked.
+      assert.equal(start.state, 'failed', start.reason);
+      assert.match(String(start.reason), /eligible review model/);
+      return;
+    }
+    assert.ok(start.repair?.active, start.reason);
+    await finish('["one two"]', writer);
+    const applying = await step();
+    if (applying.repair?.attempts[0]?.status === 'invalid') {
+      // The next model is asked instead of reviewing an unconfirmed answer.
+      assert.equal(allowed, false);
+      assert.equal(applying.repair.attempts.length, 2, applying.reason);
+      assert.equal(vetted(applying.repair, head), false);
+      return;
+    }
+    assert.ok(applying.integration, applying.reason);
+    await finish('INTEGRATED', {
+      baseCommit: moved,
+      commit: head,
+      committed: true,
+      pushed: true,
+      commits: 1,
+      mergeBranch: 'candidate',
+      replay: {
+        ...replay,
+        hunks: [{ ...hunk, resolution: 'one two' }],
+        comparison: 'combined',
+        equivalent: false,
+      },
+    });
+    let entry = await step();
+    if (entry.repair?.review) {
+      await finish('APPROVED', reviewer);
+      entry = await step();
+    }
+    if (allowed) {
+      entry = await step();
+      assert.equal(entry.state, 'checking', entry.reason);
+      await finish('', { baseCommit: head, mergeReport: ['ok'] });
+      entry = await step();
+      assert.equal(entry.state, 'landing', entry.reason);
+    } else {
+      assert.equal(entry.repair?.approved, undefined, entry.reason);
+      assert.deepEqual(entry.repair?.unfit, [repairModels[1]], entry.reason);
+    }
+    assert.ok(entry.repair);
+    assert.equal(vetted(entry.repair, head), allowed);
+    if (allowed) {
+      const repair = entry.repair;
+      const [attempt] = repair.attempts;
+      assert.equal(vetted({ ...repair, reviewModel: undefined }, head), false);
+      const legacy = { ...attempt, reported: undefined };
+      assert.equal(vetted({ ...repair, attempts: [legacy] }, head), false);
+      const prefix = {
+        ...repair,
+        prefix: ['saved'],
+        attempts: [legacy, attempt],
+      };
+      assert.equal(vetted(prefix, head), false);
+    }
+  });
+}
+
+/** @param {string} scenario - Expected outcome
+ * @returns {string[]} Repair models of the project */
+function ladder(scenario) {
+  if (scenario.endsWith('timeout')) {
+    return ['claude', 'codex:gpt-5.4-mini', 'codex:gpt-5.4'];
+  }
+  return scenario === 'limited' ? ['codex:mini', 'codex'] : ['claude', 'codex'];
+}
+
+/** @param {TestServices} t - Test clock and services
+ * @param {Awaited<ReturnType<typeof setup>>} repo - Active train
+ * @param {string} scenario - Expected outcome
+ * @returns {Promise<boolean>} Whether checks should start */
+async function reviewRepair(t, { step, finish }, scenario) {
+  const timeout = scenario.endsWith('timeout');
+  if (scenario !== 'manual') {
+    const reviewing = await step();
+    assert.ok(reviewing.repair?.review, reviewing.reason);
+    const reviewer = await t.services.jobs.get(reviewing.repair.review);
+    assert.equal(reviewer.provider, timeout ? 'codex' : 'claude');
+    if (timeout) {
+      assert.equal(reviewer.model, 'gpt-5.4');
+    }
+    if (scenario === 'review timeout') {
+      t.clock.advance(901000);
+      await step();
+      const stopped = await step();
+      assert.equal(stopped.state, 'failed');
+      assert.match(String(stopped.reason), /review.*retry integration/i);
+      return false;
+    }
+    await finish(
+      'APPROVED',
+      reported(timeout ? 'gpt-5.4' : 'claude-sonnet-4-6')
+    );
+    await step();
+  }
+  return true;
+}
+
+for (const scenario of [
+  'retry',
+  'worker timeout',
+  'review timeout',
+  'disabled',
+  'exhausted',
+  'limited',
+  'manual',
+]) {
   it(`verifies hunk workers and queue policy (${scenario})`, async () => {
     await using t = await createTestServices();
+    const timeout = scenario.endsWith('timeout');
+    const repairModels = ladder(scenario);
     const repo = await setup(t, {
       checks: [['npm', 'test']],
-      repairModels: ['claude', 'codex'],
+      repairModels,
+      requireLightweightReview: scenario !== 'manual',
+      approvalMode: scenario === 'manual' ? 'standing' : 'per-entry',
       maxRepairAttempts: scenario === 'exhausted' ? 1 : 2,
     });
     const { p, add, step, finish, head, run } = repo;
+    if (scenario === 'manual') {
+      await control(
+        repo.ctx,
+        { action: 'grant', id: p.id },
+        'person:operator',
+        true
+      );
+    }
     // A diverged target needs integration instead of a fast-forward.
     const base = repo.moved;
     await add();
@@ -66,10 +317,17 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
     const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
     await finish('INTEGRATED', { baseCommit: base, committed: false, replay });
     const start = await step();
+    if (scenario === 'limited') {
+      // Neither model could be told apart from the other, so none is asked.
+      assert.equal(start.state, 'failed', start.reason);
+      assert.match(String(start.reason), /review model/);
+      assert.equal(start.repair?.active, undefined);
+      return;
+    }
     assert.ok(start.repair?.active, start.reason);
     const worker = await t.services.jobs.get(start.repair.active);
     assert.equal(worker.mode, 'ro');
-    assert.equal(worker.provider, 'claude');
+    assert.equal(worker.provider, repairModels[0].split(':')[0]);
     if (scenario === 'disabled') {
       await t.services.projects.update(p.id, {
         providerOverrides: { land: { enabled: true, conflicts: false } },
@@ -78,7 +336,12 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
       assert.equal(next, null);
       return;
     }
-    await finish('invalid', {});
+    if (timeout) {
+      t.clock.advance(181000);
+      await step();
+    } else {
+      await finish('invalid', {});
+    }
     const next = await step();
     if (scenario === 'exhausted') {
       assert.equal(next.state, 'failed');
@@ -88,11 +351,13 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
       assert.deepEqual(requests, []);
       const alerts = t.eventsOf('alert').map(e => e.data.kind);
       assert.ok(alerts.includes('merge.failure'));
-      assert.equal(next.fix, undefined);
+      // The stopped repair hands the conflict to one fix job.
+      const after = await step();
+      assert.ok(after.fix, after.reason);
       return;
     }
-    assert.equal(next.repair?.attempts[1].target, 'codex', next.reason);
-    await finish('["one two"]', {});
+    assert.equal(next.repair?.attempts[1].target, repairModels[1], next.reason);
+    await finish('["one two"]', reported(timeout ? 'gpt-5.4-mini' : 'gpt-5.4'));
     const applying = await step();
     const job = await t.services.jobs.get(String(applying.integration));
     assert.deepEqual(job.metadata.answers, ['one two'], applying.reason);
@@ -107,13 +372,13 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
         ...replay,
         hunks: [{ ...hunk, resolution: 'one two' }],
         comparison: 'combined',
-        equivalent: false,
+        equivalent: scenario === 'manual',
       },
     });
-    const reviewing = await step();
-    assert.ok(reviewing.repair?.review, reviewing.reason);
-    await finish('APPROVED', {});
-    await step();
+    const proceed = await reviewRepair(t, repo, scenario);
+    if (!proceed) {
+      return;
+    }
     const checking = await step();
     assert.equal(checking.state, 'checking', checking.reason);
     await finish('', { baseCommit: head, mergeReport: ['ok'] });
@@ -161,61 +426,95 @@ it('refuses a repaired rebase that was compared only as a whole', () => {
   assert.equal(entry.candidate, commit);
 });
 
-it('limits standing grants to vetted repairs', () => {
-  const entry = {
-    id: 'a',
-    priority: 0,
-    review: 'r',
-    head: 'head',
-    reviewedAt: 10,
-    depends: [],
-    state: 'needs decision',
-    candidate: 'new',
-  };
-  const policy = /** @type {const} */ ({
-    approvalMode: 'standing',
-    autoLandAfterRepair: true,
+for (const approvalMode of /** @type {const} */ (['standing', 'automatic'])) {
+  it(`limits ${approvalMode} grants to vetted repairs`, () => {
+    const entry = {
+      id: 'a',
+      priority: 0,
+      review: 'r',
+      head: 'head',
+      reviewedAt: 10,
+      depends: [],
+      state: 'needs decision',
+      candidate: 'new',
+    };
+    const policy = {
+      approvalMode,
+      autoLandAfterRepair: true,
+      checks: [['npm', 'test']],
+    };
+    const strict = { ...policy, autoLandAfterRepair: false };
+    const lane = {
+      name: 'demo',
+      key: 'key',
+      terms: 't',
+      project: 'demo',
+      base: 'main',
+      paused: false,
+      entries: [entry],
+      grant: {
+        automatic: approvalMode === 'automatic',
+        actor: 'owner',
+        since: 0,
+        until: 20,
+      },
+    };
+    /** @param {Parameters<typeof grantCovers>[3]} rules - Queue settings
+     * @param {Entry} work - Tested work
+     * @returns {boolean}
+     */
+    const granted = (rules, work) =>
+      grantCovers(lane, work, 15, rules) === 'owner';
+    /** @param {boolean} equivalent - Patch comparison
+     * @param {string} [approved] - Commit seen by the reviewer
+     * @returns {Entry}
+     */
+    const repaired = (equivalent, approved) => ({
+      ...entry,
+      repair: {
+        policy: '',
+        models: ['codex'],
+        review: 'review',
+        reviewer: 'codex',
+        reviewIdentity: 'codex',
+        reviewModel: 'gpt-5.4',
+        stage: 'verified',
+        attempts: [],
+        report: { files: [], intent: '', hunks: [], equivalent },
+        approved,
+      },
+    });
+    assert.equal(granted(policy, repaired(false)), false);
+    assert.equal(granted(policy, repaired(false, 'old')), false);
+    assert.equal(granted(policy, repaired(false, 'new')), true);
+    assert.equal(granted(policy, repaired(true)), true);
+    assert.equal(granted(strict, repaired(true)), false);
+    assert.equal(granted(strict, entry), true);
+    const work = repaired(true);
+    assert.ok(work.repair);
+    work.repair.attempts.push({
+      target: 'codex',
+      effective: 'codex',
+      reported: 'gpt-5.4',
+      id: 'worker',
+      status: 'proposed',
+      tokens: 10,
+      duration: 1,
+    });
+    assert.equal(granted(policy, work), false);
+    work.repair.approved = work.candidate;
+    assert.equal(granted(policy, work), false);
+    work.repair.models.push('claude');
+    delete work.repair.reviewer;
+    assert.equal(granted(policy, work), false);
+    work.repair.reviewer = 'claude';
+    assert.equal(granted(policy, work), false);
+    work.repair.reviewIdentity = 'claude';
+    assert.equal(granted(policy, work), false);
+    work.repair.reviewModel = 'claude-sonnet-4-6';
+    assert.equal(granted(policy, work), true);
   });
-  const strict = { ...policy, autoLandAfterRepair: false };
-  const lane = {
-    name: 'demo',
-    key: 'key',
-    terms: 't',
-    project: 'demo',
-    base: 'main',
-    paused: false,
-    entries: [entry],
-    grant: { actor: 'owner', since: 0, until: 20 },
-  };
-  /** @param {Parameters<typeof grantCovers>[3]} rules - Queue settings
-   * @param {Entry} work - Tested work
-   * @returns {boolean}
-   */
-  const granted = (rules, work) =>
-    grantCovers(lane, work, 15, rules) === 'owner';
-  /** @param {boolean} equivalent - Patch comparison
-   * @param {string} [approved] - Commit seen by the reviewer
-   * @returns {{ repair: { policy: string; models: never[]; stage: string; attempts: never[]; report: { files: never[]; intent: string; hunks: never[]; equivalent: boolean; }; approved: string | undefined; }; id: string; priority: number; review: string; head: string; reviewedAt: number; depends: never[]; state: string; candidate: string; }}
-   */
-  const repaired = (equivalent, approved) => ({
-    ...entry,
-    repair: {
-      policy: '',
-      models: [],
-      stage: 'verified',
-      attempts: [],
-      report: { files: [], intent: '', hunks: [], equivalent },
-      approved,
-    },
-  });
-  assert.equal(granted(policy, repaired(false)), false);
-  assert.equal(granted(policy, repaired(false, 'old')), false);
-  assert.equal(granted(policy, repaired(false, 'new')), true);
-  assert.equal(granted(policy, repaired(true)), true);
-  assert.equal(granted(strict, repaired(true)), false);
-  assert.equal(granted(strict, entry), true);
-});
-
+}
 it('records a regeneration as the integration worker of its entry', async () => {
   await using t = await createTestServices();
   const { p, add, step, finish, head, moved, run } = await setup(t, {
@@ -314,7 +613,7 @@ it('defers a rejected speculative repair until its predecessor changes', async (
   await using t = await createTestServices();
   const { add, step, finish, base, head, moved, run, ctx, p } = await setup(t, {
     checks: [['npm', 'test']],
-    repairModels: ['claude'],
+    repairModels: ['claude', 'codex'],
     maxRepairAttempts: 1,
     approvalMode: 'standing',
   });
@@ -337,7 +636,7 @@ it('defers a rejected speculative repair until its predecessor changes', async (
   await finish('INTEGRATED', { baseCommit: head, committed: false, replay });
   await finish('', { baseCommit: head, mergeReport: ['ok'] });
   await step(id);
-  await finish('["one two"]', {});
+  await finish('["one two"]', reported('claude-sonnet-4-6'));
   await step(id);
   await finish('INTEGRATED', {
     baseCommit: head,

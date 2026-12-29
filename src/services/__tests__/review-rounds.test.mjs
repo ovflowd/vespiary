@@ -182,7 +182,7 @@ it('freezes the extended limit even when project settings later increase', async
   assert.deepEqual(pending, []);
 });
 
-it('requests a full R00 and limits verification to the previous reviewed SHA', async () => {
+it('uses the previous reviewed SHA when the original checkout is unknown', async () => {
   await using t = await createTestServices();
   await setup(t);
   const { reviews, queue } = t.services;

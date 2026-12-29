@@ -43,7 +43,7 @@ const gitlabDeadline = (body, now) => {
     !Number.isSafeInteger(body?.resource_owner_id) ||
     body.resource_owner_id <= 0 ||
     !Number.isSafeInteger(seconds) ||
-    seconds <= 0
+    seconds < 0
   ) {
     return 0;
   }

@@ -1,7 +1,7 @@
 /* The head of a queue: what it is, what can be done, and its rules below. */
 .merge-lane > .merge-head {
   display: grid;
-  grid-template: 'name automatic controls' auto 'rules rules rules' auto / minmax(
+  grid-template: 'name automatic controls' auto 'rules rules rules' auto 'grant grant grant' auto / minmax(
       0,
       1fr
     ) auto auto;
@@ -29,6 +29,10 @@
 .merge-rules {
   grid-area: rules;
   flex-wrap: wrap;
+}
+/* The state of the lane's grant takes a line of its own below the badges. */
+.merge-grant {
+  grid-area: grant;
 }
 .merge-controls {
   grid-area: controls;
@@ -99,7 +103,8 @@
     grid-template:
       'name controls' auto
       'automatic automatic' auto
-      'rules rules' auto / minmax(0, 1fr) auto;
+      'rules rules' auto
+      'grant grant' auto / minmax(0, 1fr) auto;
     align-items: start;
   }
   .merge-name > h2 {

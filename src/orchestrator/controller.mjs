@@ -475,22 +475,23 @@ export class Orchestrator {
    * Wakes the orchestrator now: with `text`, that line (marked as from this
    * admin); without, the standard nudge for the waiting work, or a heartbeat
    * when nothing waits. Refused while it is disabled or stopped, so a nudge
-   * never starts an agent the owner switched off.
+   * never starts an agent the owner switched off. A prompt that cannot take it
+   * now gets it once it is free.
    *
    * @param {{ by: string, text?: string }} options - Who nudges, and their text
-   * @returns {Promise<{ ok: true }>} Done
+   * @returns {Promise<{ ok: true, queued?: true }>} Done, or queued
    */
   async nudge({ by, text }) {
     this.#ensureActive();
-    await this.runtime.serial(async () => {
+    const queued = await this.runtime.serial(async () => {
       await this.#ensureReady();
       if (this.runtime.manualStop) {
         throw conflict(STOPPED);
       }
-      await manualWake(this.tmuxDriver, this.headless, { by, text });
+      return manualWake(this.tmuxDriver, this.headless, { by, text });
     });
 
-    return { ok: true };
+    return queued ? { ok: true, queued } : { ok: true };
   }
 
   /**

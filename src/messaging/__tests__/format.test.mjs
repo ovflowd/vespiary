@@ -115,15 +115,16 @@ describe('formatMessage', () => {
     assert.doesNotMatch(info, /ref/);
   });
 
-  it('returns the bare body without a header', () => {
+  it('leaves the dashboard conversation without a header', () => {
+    for (const kind of ['reply', 'info']) {
+      assert.equal(
+        formatMessage('web', { kind, text: '**hi**', at: AT }),
+        '**hi**'
+      );
+    }
     assert.equal(
-      formatMessage('whatsapp', {
-        kind: 'info',
-        text: '**hi**',
-        at: AT,
-        header: false,
-      }),
-      '*hi*'
+      formatMessage('whatsapp', { kind: 'reply', text: '**hi**', at: AT }),
+      '\u{1F4AC} *Reply*\n*hi*\n\n_14:05 UTC_'
     );
   });
 
@@ -135,16 +136,19 @@ describe('formatMessage', () => {
       at: AT,
       timezone: 'Europe/Berlin',
     });
-    assert.equal(out, '❓ <b>A &lt;question&gt;</b>\nx\n\n<i>15:05 CET</i>');
+    assert.equal(
+      out,
+      '❓ <b>Question: A &lt;question&gt;</b>\nx\n\n<i>15:05 CET</i>'
+    );
   });
 
-  it('falls back to a notice for unknown kinds and truncates long bodies', () => {
+  it('falls back to a message header for unknown kinds and truncates long bodies', () => {
     const out = formatMessage('discord', {
       kind: 'weird',
       text: 'a'.repeat(5000),
       at: AT,
     });
-    assert.match(out, /^ℹ️ \*\*Notice\*\*\n/);
+    assert.match(out, /^\u{1F4AC} \*\*Message\*\*\n/u);
     assert.ok(out.length < 1800);
   });
 

@@ -39,6 +39,7 @@
 /* A setting with a few choices. Filters are chips, and what is on has one
    colour in both. */
 .policy-segments {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   min-width: 0;

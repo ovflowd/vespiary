@@ -17,6 +17,7 @@ import {
 } from './constants.mjs';
 import { forgetGitOf } from './git-personal.mjs';
 import { learnIdentityName, normalizeId } from './identity-names.mjs';
+import { endAuthority } from './landing-revisions.mjs';
 import { accessValues, membershipList, nextAccess } from './memberships.mjs';
 import {
   assertAliasesFree,
@@ -403,6 +404,7 @@ const update = async (deps, idOrName, patch, options = {}) => {
     );
 
     if (person.roles.includes('owner') && !access.roles.includes('owner')) {
+      await endAuthority(deps, person.id);
       await revokeOwnedBy(deps, person.id);
     }
 
@@ -444,6 +446,7 @@ const remove = (deps, personId, options = {}) =>
 
     await forgetRemoved(deps, person, {});
     const git = await forgetGitOf(deps, person.id);
+    await endAuthority(deps, person.id);
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
     const tokens = await revokeOwnedBy(deps, person.id, { gone: true });

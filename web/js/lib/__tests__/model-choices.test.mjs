@@ -6,6 +6,7 @@ import { effortLevels } from '#config/effort.mjs';
 
 import {
   display,
+  modelChoice,
   modelEffort,
   modelGroups,
   prettyModelName,
@@ -121,4 +122,79 @@ it('puts the level of the settings before the one the CLI picks', () => {
   assert.equal(display({ ...list, defaultEffort: 'low' }, '', '').index, 0);
   assert.equal(display({ ...list, efforts: ['high'] }, '', 'stale').index, 0);
   assert.equal(display(list, 'special', 'low').index, 0);
+});
+
+it('groups aliases before search, keeping the saved id and distinct windows', () => {
+  const name = 'claude-sonnet-4-6';
+  const base = { name, label: 'Claude Sonnet 4.6', context: 200000 };
+  const list = {
+    provider: 'claude',
+    efforts: [],
+    preferredModels: ['sonnet', 'haiku'],
+    models: [
+      { ...base, name: 'sonnet', resolvedModel: name },
+      { ...base, name: 'sonnet[1m]', resolvedModel: name, context: 1000000 },
+      base,
+      { name: 'haiku' },
+    ],
+  };
+  assert.deepEqual(
+    modelGroups(list, '', '')[0].models.map(m => m.name),
+    [name, 'sonnet[1m]']
+  );
+  const rows = modelGroups(list, 'sonnet', '4.6')[0].models;
+  assert.deepEqual(
+    rows.map(m => m.name),
+    ['sonnet', 'sonnet[1m]']
+  );
+  assert.deepEqual(
+    rows.map(m => m.context),
+    [200000, 1000000]
+  );
+  assert.equal(modelGroups(list, 'haiku', 'haiku').length, 0);
+});
+
+it('collapses native 1M variants and preserves provider namespaces', () => {
+  const base = { name: 'claude-opus-5', context: 1000000 };
+  const list = {
+    provider: 'claude',
+    efforts: [],
+    models: [base, { ...base, name: 'opus[1m]', resolvedModel: base.name }],
+  };
+  assert.equal(modelGroups(list, '', '')[0].models.length, 1);
+  assert.equal(modelGroups(list, 'opus[1m]', '')[0].models[0].name, 'opus[1m]');
+  const names = ['a/model-1', 'b/model-1'];
+  const other = {
+    provider: 'opencode',
+    efforts: [],
+    models: names.map(name => ({ name, label: 'Model 1' })),
+  };
+  assert.deepEqual(
+    modelGroups(other, '', '')[0].models.map(m => m.name),
+    names
+  );
+});
+
+it('caps unlisted extended Claude selections and defaults at the configured window', () => {
+  const name = 'claude-sonnet-4-6';
+  const id = `${name}[1m]`;
+  const list = {
+    provider: 'claude',
+    efforts: [],
+    extendedContext: 200000,
+    models: [
+      { name: 'sonnet', resolvedModel: name, context: 200000 },
+      { name: 'sonnet[1m]', resolvedModel: name, context: 200000 },
+    ],
+  };
+  const rows = modelGroups(list, id, '')[0].models;
+  assert.deepEqual(
+    rows.map(row => [row.name, row.context]),
+    [[id, 200000]]
+  );
+  assert.equal(modelChoice(list, 'private[1m]').context, 200000);
+  assert.equal(
+    modelChoice({ ...list, extendedContext: undefined }, id).context,
+    1000000
+  );
 });

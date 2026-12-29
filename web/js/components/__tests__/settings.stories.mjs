@@ -138,7 +138,13 @@ export default {
         if (init?.method === 'PATCH') {
           const patch = JSON.parse(String(init.body));
           save(patch);
+          const previousRules = /** @type {any} */ (value).notifications;
           Object.assign(value, patch);
+          if (patch.notifications) {
+            Object.assign(value, {
+              notifications: { ...previousRules, ...patch.notifications },
+            });
+          }
         }
         return Response.json({
           value,
@@ -464,7 +470,7 @@ export const SharedProviders = sharedSettings(
 export const SharedMessaging = sharedSettings(
   'messaging',
   'progress',
-  'For every chat channel: progress, approvals, attachments, voice notes and rate limits. View chat channels',
+  'For every chat channel: what reaches it, approvals, attachments, voice notes and rate limits. View chat channels',
   '/integrations/chat'
 );
 export const SharedRunners = sharedSettings(
@@ -842,3 +848,41 @@ export const MergeQueueSpacing = sectionSpacing('mergeQueue', 2);
 export const SecuritySpacing = sectionSpacing('security', 1);
 export const JanitorSpacing = sectionSpacing('janitor', 1);
 export const RunnersSpacing = sectionSpacing('runners', 1);
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const Notifications = {
+  args: { section: 'messaging', tab: 'notifications' },
+  parameters: {
+    stored: {
+      channels: [
+        {
+          id: 'wa',
+          label: 'WhatsApp',
+          platform: 'whatsapp',
+          group: 'example',
+          groupMessages: ['alerts'],
+        },
+      ],
+      notifications: {
+        defaults: { warnings: '30m' },
+        quietStart: '22:00',
+        quietEnd: '07:00',
+      },
+    },
+  },
+  async play({ canvasElement }) {
+    const canvas = within(canvasElement);
+    const target = await canvas.findByLabelText('Send to');
+    await userEvent.selectOptions(target, 'wa:dm');
+    await userEvent.selectOptions(
+      canvas.getByLabelText('Finished jobs'),
+      'daily'
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        notifications: { channels: { wa: { dm: { finished: 'daily' } } } },
+      })
+    );
+  },
+};

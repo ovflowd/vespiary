@@ -146,6 +146,23 @@ async function queueChild(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked work
+ * @param {Parameters<typeof jobChecksFor>[0]} lookup - Settings and jobs
+ * @returns {Promise<{ target: any, prompt: string }>} Prompt and target of a fix */
+async function fixSpec({ deps, work, policy, project, data }, lookup) {
+  const defaults = await deps.settings.get('mergeQueue');
+  const { checks } = resolveQueue(defaults, project.providerOverrides);
+  const shorter = await jobChecksFor(lookup, project, {
+    branch: work.branch,
+    baseRef: fixBase(work) ?? null,
+    metadata: {},
+  });
+  return {
+    prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
+    target: policy.fix,
+  };
+}
+
+/** @param {Context} ctx - Locked work
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
  * @returns {Promise<{ target: any, prompt: string } | null | undefined>} Prompt and
  * target of the child, if one is available. */
@@ -164,17 +181,7 @@ async function childSpec(ctx, kind) {
   };
   const lookup = { settings: deps.settings, jobs };
   if (kind === 'fix') {
-    const defaults = await deps.settings.get('mergeQueue');
-    const { checks } = resolveQueue(defaults, project.providerOverrides);
-    const shorter = await jobChecksFor(lookup, project, {
-      branch: work.branch,
-      baseRef: fixBase(work) ?? null,
-      metadata: {},
-    });
-    return {
-      prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
-      target: policy.fix,
-    };
+    return fixSpec(ctx, lookup);
   }
   const triage = kind === 'triage';
   const prior = data.history.findLast(round => round.reviewedSha);
@@ -196,13 +203,19 @@ async function childSpec(ctx, kind) {
     }
   }
   if (triage) {
-    return { target, prompt: triagePrompt(data.history, reviewBase(work)) };
+    return {
+      target,
+      prompt: triagePrompt(data.history, reviewBase(work, ctx.root)),
+    };
   }
   let passed;
   if (policy.autoQueue) {
     passed = await passedChecksFor(lookup, project, work);
   }
-  const prompt = reviewPrompt(work, policy, data.history, passed);
+  const prompt = reviewPrompt(work, policy, data.history, {
+    passed,
+    root: ctx.root,
+  });
   if (policy.convergence === 'strict') {
     return { target, prompt };
   }

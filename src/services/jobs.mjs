@@ -15,6 +15,7 @@ import {
   PROGRESS_TEXT_MAX,
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
+import { workRoot } from './decisions.mjs';
 import { failureKind, toJob, visibleError } from './job-model.mjs';
 import { hasPull, recordPullState, recordPush } from './job-push.mjs';
 import {
@@ -37,7 +38,11 @@ import {
   jobDigest,
   removeSchema,
 } from './job-set.mjs';
-import { latestReview, latestRound } from './merge-policy.mjs';
+import {
+  independentReview,
+  latestReview,
+  latestRound,
+} from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
 import { clampLimit } from './pagination.mjs';
 import { refusals } from './refusals.mjs';
@@ -429,8 +434,9 @@ const removeOne = async (deps, id, actor, options) => {
  * @returns {BoundOperations<{ get: typeof get, tree: typeof tree, setStack:
  * typeof setStack, mergeLabels: typeof mergeLabels, projectsOf: typeof
  * projectsOf, branchHistory: typeof branchHistory, continuedWork: typeof
- * continuedWork, reviewContext: typeof
- * reviewContext, latestReview: typeof latestReview, latestRound: typeof
+ * continuedWork, workRoot: typeof workRoot, reviewContext: typeof
+ * reviewContext, independentReview: typeof independentReview, latestReview:
+ * typeof latestReview, latestRound: typeof
  * latestRound, refusals: typeof refusals, list: typeof list, notices: typeof
  * notices, count: typeof count, page: typeof page, counts: typeof counts,
  * files: typeof files, readOutput: typeof readOutput, readFile: typeof
@@ -452,7 +458,9 @@ export const createJobsService = (deps, { projects }) =>
       projectsOf,
       branchHistory,
       continuedWork,
+      workRoot,
       reviewContext,
+      independentReview,
       latestReview,
       latestRound,
       refusals,

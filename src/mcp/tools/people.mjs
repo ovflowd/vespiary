@@ -1,17 +1,22 @@
 import { z } from 'zod';
 
 import { readScope } from '#api/auth/scope/visibility.mjs';
+import {
+  notificationSettings,
+  progressSchema,
+} from '#config/sections/messaging.mjs';
 import { invalid } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
 import { enqueueNotification } from '#messaging/outbox.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
-import { clarify } from '#orchestrator/decisions.mjs';
 import { projectJobBranches } from '#services/job-branch.mjs';
 
 import { audit } from './audit.mjs';
+import { confirmThen, confirmInput } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { result } from './result.mjs';
 import { senderLine, senderView } from './sender-view.mjs';
+import { confirmedSettings } from './sensitive.mjs';
 
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
@@ -39,7 +44,71 @@ const notifyHumansInput = z.strictObject({
     .describe('channel id; default: every enabled channel'),
 });
 
+const settingsInput = z.strictObject({
+  ...confirmInput,
+  patch: z
+    .strictObject({
+      notifications: notificationSettings.optional(),
+      progress: z
+        .strictObject({
+          level: progressSchema.unwrap().shape.level.removeDefault().optional(),
+          dailyBrief: progressSchema
+            .unwrap()
+            .shape.dailyBrief.removeDefault()
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
 export const peopleTools = [
+  defineTool({
+    name: 'notification_settings',
+    title: 'Chat notifications',
+    description:
+      'Read chat schedules or patch messaging.notifications and progress. Frequencies are immediate, 1m to 1440m, daily, never or inherit. Changes require approval.',
+    access: 'admin',
+    confirm: 'ask',
+    input: settingsInput,
+    annotations: { destructiveHint: true, openWorldHint: false },
+    /** @param {z.output<typeof settingsInput>} args - Schedule and confirmation
+     * @param {ToolCall} call - Administrator
+     * @returns {Promise<ToolResult>} Notification settings only
+     */
+    async run({ patch, approval_ref, wait_sec }, call) {
+      /** @returns {Promise<ToolResult>} Approved settings */
+      const act = async () => {
+        const { settings } = call.services;
+        if (patch) {
+          await settings.update('messaging', patch, {
+            ...call.actor,
+            check: confirmedSettings(call),
+          });
+          await audit(call, 'messaging.notifications', 'global', {
+            keys: Object.keys(patch),
+          });
+        }
+        const { notifications, progress } = await settings.get('messaging');
+        const value = { notifications: notifications ?? {}, progress };
+        return result(JSON.stringify(value), { value });
+      };
+      if (!patch) {
+        return act();
+      }
+      return confirmThen(call, {
+        owner: true,
+        tool: 'notification_settings',
+        target: 'global',
+        summary: `Change chat notifications to ${JSON.stringify(patch)}`,
+        args: { patch },
+        waitSec: wait_sec,
+        ref: approval_ref,
+        act,
+      });
+    },
+  }),
+
   defineTool({
     name: 'list_projects',
     title: 'Projects',
@@ -128,8 +197,10 @@ export const peopleTools = [
     description:
       'Send a private message to people over the configured chat channels, never to the group. kind: info (FYI), ' +
       'question (needs an answer; replies come back as requests), blocked (you cannot continue without them), alert ' +
-      '(something is wrong), progress. to: person names or role:owner, role:approver etc. who get it (default: the owners). ' +
-      'Orchestrators use decision_request for all human decisions. Keep notices short and never ask for credentials.',
+      '(something is wrong), progress. It is only a message and never an approval. to: person names or role:owner, role:approver etc. who get it (default: the owners). ' +
+      'Orchestrators use decision_request when a human must choose. Vespiary adds the header, emoji and time, and ' +
+      'these follow each person’s notification settings: write one or two plain sentences saying what happened and, ' +
+      'only if the person must act, a line starting "To do:". No emoji or headings. Never ask for credentials.',
     access: 'steer',
     input: notifyHumansInput,
     annotations: { destructiveHint: false, openWorldHint: true },
@@ -141,22 +212,6 @@ export const peopleTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      if (
-        call.auth.role === 'orchestrator' &&
-        ['question', 'blocked'].includes(args.kind)
-      ) {
-        const approval = await call.services.approvals.createDecision(
-          {
-            ...clarify(args.text),
-            title: 'Orchestrator decision',
-          },
-          { by: call.auth.actor }
-        );
-        const where = approval.dismissed
-          ? 'was dismissed: do not ask it again'
-          : 'is waiting in Approvals';
-        return result(`Decision ${approval.ref} ${where}.`, { approval });
-      }
       const recipients = args.to ?? [];
       if (args.dm && recipients.length === 0) {
         throw invalid('dm needs at least one name or role in to');

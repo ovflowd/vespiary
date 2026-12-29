@@ -114,8 +114,8 @@ const registerProgress = (io, messaging) => {
     .command('progress')
     .argument(
       '<level>',
-      'quiet|normal|verbose',
-      choice(['quiet', 'normal', 'verbose'], 'level')
+      'attention|quiet|normal|verbose',
+      choice(['attention', 'quiet', 'normal', 'verbose'], 'level')
     )
     .option('--brief <time>', 'daily brief time HH:MM, or off')
     .description('how much job progress is sent to chat');

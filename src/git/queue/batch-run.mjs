@@ -320,7 +320,7 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
 async function decide(ctx, p, { lane, entry: e }, policy) {
   const units = landingUnits(lane, e);
   const held = await holdGranted(ctx, p, { lane, entry: e }, policy);
-  const actors = await askFor(ctx, p, { lane, units, held }, policy);
+  const actors = await askFor(ctx, { lane, units, held }, policy);
   if (!actors.every(Boolean)) {
     stepOut(lane, units, actors);
     return;

@@ -553,6 +553,26 @@ describe('MCP for people: the operator role and its tools', () => {
     await d.services.git.removeAccount(account.id);
   });
 
+  it('confirms chat schedule changes without exposing channels', async () => {
+    const input = {
+      patch: { notifications: { defaults: { finished: '45m' } } },
+    };
+    const refused = await call(operator, 'notification_settings', input);
+    assert.equal(refused.isError, true);
+    const asked = await ok(admin, 'notification_settings', input);
+    assert.equal(asked.data.status, 'pending');
+    await approve(d, asked.data.ref);
+    const changed = await ok(admin, 'notification_settings', {
+      ...input,
+      approval_ref: asked.data.ref,
+    });
+    assert.deepEqual(
+      changed.data.value.notifications,
+      input.patch.notifications
+    );
+    assert.equal(changed.data.value.channels, undefined);
+  });
+
   it('confirms policy changes for the admin and refuses operators', async () => {
     const input = { project: 'demo', set: { retentionDays: 27 } };
     const refused = await call(operator, 'git_policy', input);

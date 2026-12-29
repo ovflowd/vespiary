@@ -5,6 +5,7 @@ import { APPROVAL_STATES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatTime } from '../format.mjs';
 import { listViewOf } from '../jobs.mjs';
+import { passkeyOptions } from './merge-queue.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, Io } from '../types.d.ts' */
@@ -142,22 +143,34 @@ export const registerApprovalCommands = (io, program) => {
 function registerBulk(io, approvals) {
   const decide = approvals
     .command('bulk-decide')
-    .argument('<action>', 'deny, cancel, dismiss, review or choose')
+    .argument('<action>', 'deny, cancel, dismiss, review, land or choose')
     .argument('<ids...>', 'approval ids or references')
     .option('--review-choice <choice>', 'another, three, sweep or land')
     .option('--option <label>', 'shared decision option')
     .option('--note <text>', 'note for each decision option')
+    .option(
+      '--session <source>',
+      'for land, fresh owner passkey session from -, @file or env:NAME'
+    )
     .description('apply one explicit decision to selected requests');
   bind(io, clientOptions(decide), async (ctx, action, ids) => {
     const client = await ctx.client();
     const { reviewChoice, option, note } = ctx.opts;
-    const result = await client.post('/approvals/bulk-decide', {
-      ids,
-      action,
-      reviewChoice,
-      option,
-      note,
-    });
+    let options;
+    if (action === 'land') {
+      options = await passkeyOptions(ctx, client);
+    }
+    const result = await client.post(
+      '/approvals/bulk-decide',
+      {
+        ids,
+        action,
+        reviewChoice,
+        option,
+        note,
+      },
+      options
+    );
     ctx.out.result(result);
   });
   const bulk = approvals

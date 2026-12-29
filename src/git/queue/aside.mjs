@@ -1,21 +1,22 @@
 // Work that waits for a person steps aside, so the rest of its branch lands.
 // It is neither built nor checked again until enough people approved it.
 
+import { NoRequiredChecks } from '../required-ci.mjs';
 import { approver } from './approvals.mjs';
 import { landingUnits, releaseAll } from './batch.mjs';
 import { isAside, needsReconciliation, resetEntry } from './edit-entry.mjs';
 import { givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { remote } from './land.mjs';
-import { requestLanding } from './landing-decision.mjs';
+import { landingDecision, requestLanding } from './landing-decision.mjs';
 import { nextEntry } from './merge.mjs';
 import { requeue } from './retry.mjs';
-import { holdGranted } from './standing-grant.mjs';
+import { ciReady, holdGranted } from './standing-grant.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { policyFor } from './policy.mjs' */
 /** @import { QueueWork } from './land.mjs' */
-/** @import { Entry, Lane } from './types.d.ts' */
+/** @import { Entry, Lane, QueuePosition } from './types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
 
 const again = 'Approved. The checks run again on the target before it lands';
@@ -48,17 +49,48 @@ export function allowLanding(leader, units, actors) {
   }
 }
 
+/** Ask about an entry outside a batch once required CI allows it, and let it
+ * land or step aside.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueuePosition} work - Checked entry
+ * @param {Policy} policy - Queue policy */
+export async function settleAlone(ctx, p, work, policy) {
+  const { lane, entry } = work;
+  const held = await holdGranted(ctx, p, work, policy);
+  if (policy.waitForRequiredCI) {
+    try {
+      const ready = await ciReady(ctx, p, lane, entry);
+      if (!ready) {
+        entry.state = 'checking';
+        return;
+      }
+    } catch (error) {
+      // A refused standing approval can fall back to a person. Mandatory
+      // checks still apply before landing with that person's approval.
+      const refused = entry.unproven && entry.unproven === entry.candidate;
+      const who = await approver(ctx, lane, entry, policy);
+      if (!(error instanceof NoRequiredChecks) || who || !refused) {
+        throw error;
+      }
+      await landingDecision(ctx, lane, entry);
+      conclude(lane, entry, { who, held });
+      return;
+    }
+  }
+  await requestLanding(ctx, { ...work, held }, policy);
+  const who = await approver(ctx, lane, entry, policy);
+  conclude(lane, entry, { who, held });
+}
+
 /** @param {Lane} lane - Current queue
  * @param {Entry} entry - Entry that was just checked
  * @param {{who:string|undefined,held:boolean}} standing - Who allows it to
- * land, and whether a standing approval waits for required checks */
-export function conclude(lane, entry, { who, held }) {
-  if (held) {
-    return;
-  }
+ * land, and whether that still waits for checks */
+function conclude(lane, entry, { who, held }) {
   if (!who) {
     stepAside(entry);
-  } else if (nextEntry(lane) === entry) {
+  } else if (!held && nextEntry(lane) === entry) {
     allowLanding(entry, [entry], [who]);
   }
 }
@@ -83,18 +115,15 @@ export function startsLanding(lane, entry) {
  * on its own, so nothing new is filed just before it does: that request would
  * stay open beside the next one.
  * @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
  * @param {{lane:Lane,units:Entry[],held:boolean}} asked - The work, and whether
  * a standing approval waits for required checks
  * @param {Policy} policy - Queue settings
  * @returns {Promise<(string|undefined)[]>} Who allows each of them to land */
-export async function askFor(ctx, p, { lane, units, held }, policy) {
-  // The required checks passed for it alone, or for the tip of its batch.
-  const rules = { ...policy, waitForRequiredCI: false };
+export async function askFor(ctx, { lane, units, held }, policy) {
   /** @param {boolean} open - Whether to read open requests or to file new ones */
   const ask = async open => {
     for (const entry of units.filter(e => Boolean(e.decisionRef) === open)) {
-      await requestLanding(ctx, p, { lane, entry, held }, rules);
+      await requestLanding(ctx, { lane, entry, held }, policy);
     }
   };
   /** @returns {Promise<(string|undefined)[]>} Who allows each, as it stands */
@@ -204,7 +233,7 @@ async function tendAside(ctx, p, lane, policy) {
       const units = landingUnits(lane, leader);
       const work = { lane, entry: leader };
       const held = await holdGranted(ctx, p, work, policy);
-      const actors = await askFor(ctx, p, { lane, units, held }, policy);
+      const actors = await askFor(ctx, { lane, units, held }, policy);
       if (!actors.every(Boolean)) {
         stepOut(lane, units, actors);
       } else if (!held) {

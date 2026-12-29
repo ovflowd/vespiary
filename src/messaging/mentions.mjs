@@ -46,6 +46,7 @@ export const notifyMentions = async (deps, text, sender, projectId) => {
         deps.services,
         {
           kind: 'info',
+          category: 'messages',
           text: 'You were mentioned in Vespiary.',
           recipientIds,
           mentionSenderId: author.id,

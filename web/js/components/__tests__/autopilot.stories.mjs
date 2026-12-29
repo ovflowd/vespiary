@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect, spyOn, within, userEvent } from 'storybook/test';
+import { expect, spyOn, within, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -57,6 +57,9 @@ export const NeedsOwner = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Needs owner')).toBeVisible();
     await expect(
+      canvas.queryByRole('button', { name: /Show \d+ more/ })
+    ).toBeNull();
+    await expect(
       canvas.getByRole('button', { name: 'Run another round' })
     ).toBeVisible();
     await expect(
@@ -86,6 +89,26 @@ export const NeedsOwner = {
       job=${{ id: 'j_work', commitRoot: 'https://example.org/commit/', autopilot: { root: 'j_work', round: 9, limit: 12, automatic: true, status: 'needs owner', history: [round] } }}
       reload=${() => {}}
     />`,
+};
+
+/** Who may only close the request sees no choice of its own.
+ * @type {StoryObj} */
+export const DismissOnly = {
+  parameters: {
+    rights: { admin: false, actions: ['steer'], projects: null },
+  },
+  render: () =>
+    html`<${ReviewHistory}
+      approval=${{ detail: { choices: ['another', 'land', 'cancel'] }, may: { approve: false, dismiss: true } }}
+      job=${{ id: 'j_work', autopilot: { root: 'j_work', round: 3, limit: 3, status: 'needs owner', history: [round] } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /another round|Accept findings/ })
+    ).toBeNull();
+  },
 };
 export const Automatic = {
   render: () =>
@@ -434,21 +457,147 @@ export const StrictPolicy = {
 export const Loading = {
   render: () => html`<${ReviewHistory} job=${null} reload=${() => {}} />`,
 };
+const longHistory = Array.from({ length: 3 }, (_, i) => ({
+  ...round,
+  reviewId: `j_long_review_${i}`,
+  blockers: [
+    'src/store.mjs:90 Restore the saved edit',
+    'src/queue.mjs:35 Preserve queue order',
+    'src/session.mjs:42 Keep the session active',
+  ],
+  minors: [
+    'src/store.mjs:98 Clarify the save action',
+    'src/view.mjs:18 Explain the empty state\nShow which filters are active.',
+    ...Array.from(
+      { length: 5 },
+      (_finding, j) =>
+        `src/view.mjs:${30 + j} Clarify the label for filter ${j + 1}`
+    ),
+  ],
+}));
+
+/** @type {StoryObj} */
 export const ManyFindings = {
-  render: () =>
-    loop('fixing', {
-      history: [
-        {
-          ...round,
-          findings: Array.from({ length: 24 }, (_, i) => ({
-            ...finding,
-            blocks: i < 3,
-            blocking: i < 3,
-            location: { ...finding.location, line: 90 + i },
-          })),
-        },
-      ],
-    }),
+  render: () => loop('fixing', { history: longHistory }),
+  play: async ({ canvas }) => {
+    const history = canvas.getByRole('region', {
+      name: 'Review round history',
+    });
+    await expect(history.scrollHeight).toBeGreaterThan(history.clientHeight);
+    await expect(history.scrollWidth).toBe(history.clientWidth);
+    await expect(history.tabIndex).toBe(0);
+    const firstRound = within(
+      canvas.getByRole('region', { name: 'Review round 1' })
+    );
+    await expect(
+      firstRound.getAllByText(/^(Blocker|Minor)$/).map(node => node.textContent)
+    ).toEqual(['Blocker', 'Blocker', 'Blocker', 'Minor']);
+    await expect(firstRound.getByText('Clarify the save action')).toBeVisible();
+    await expect(firstRound.queryByText('Explain the empty state')).toBeNull();
+    await expect(
+      canvas.getAllByRole('button', { name: 'Show 6 more' })
+    ).toHaveLength(3);
+
+    const more = firstRound.getByRole('button', { name: 'Show 6 more' });
+    more.focus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = canvas.getByRole('dialog', {
+      name: 'More findings in round 1',
+    });
+    await expect(within(dialog).getByRole('heading')).toHaveFocus();
+    await expect(within(dialog).getAllByText('Minor')).toHaveLength(6);
+    await expect(within(dialog).getAllByText('Open')).toHaveLength(6);
+    await expect(
+      within(dialog).getByRole('link', { name: 'src/view.mjs:18' })
+    ).toHaveAttribute(
+      'href',
+      `https://example.org/blob/${head}/src/view.mjs#L18`
+    );
+    await userEvent.tab();
+    await expect(
+      within(dialog).getByRole('button', { name: 'Close' })
+    ).toHaveFocus();
+    await userEvent.tab();
+    await expect(
+      within(dialog).getByText('Explain the empty state').closest('summary')
+    ).toHaveFocus();
+    await userEvent.click(within(dialog).getByText('Explain the empty state'));
+    await expect(
+      within(dialog).getByText('Show which filters are active.')
+    ).toBeVisible();
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    await waitFor(() => expect(more).toHaveFocus());
+  },
+};
+
+/** @type {StoryObj} */
+export const ManyFindingsDialog = {
+  render: ManyFindings.render,
+  play: async ({ canvas }) => {
+    const firstRound = within(
+      canvas.getByRole('region', { name: 'Review round 1' })
+    );
+    await userEvent.click(
+      firstRound.getByRole('button', { name: 'Show 6 more' })
+    );
+    await expect(
+      canvas.getByRole('dialog', { name: 'More findings in round 1' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj} */
+export const FollowUpDraftsSurviveClosingBothDialogs = {
+  render: ManyFindings.render,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ accounts: [] });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const firstRound = within(
+      canvas.getByRole('region', { name: 'Review round 1' })
+    );
+    const more = firstRound.getByRole('button', { name: 'Show 6 more' });
+    const action = 'Create follow-up job';
+    for (const edit of [true, false]) {
+      for (const heading of [
+        'Explain the empty state',
+        'Clarify the label for filter 1',
+      ]) {
+        await userEvent.click(more);
+        const outer = canvas.getByRole('dialog', {
+          name: 'More findings in round 1',
+        });
+        const summary = within(outer).getByText(heading);
+        const details = summary.closest('details');
+        if (!details) {
+          throw new Error('Missing finding disclosure');
+        }
+        if (!details.open) {
+          await userEvent.click(summary);
+        }
+        await userEvent.click(
+          within(details).getByRole('button', { name: action })
+        );
+        const editor = canvas.getByRole('dialog', { name: action });
+        for (const label of ['Title', 'Prompt']) {
+          const field = within(editor).getByLabelText(label);
+          const draft = `Edited ${label} for ${heading}`;
+          if (edit) {
+            await userEvent.clear(field);
+            await userEvent.type(field, draft);
+          } else {
+            await expect(field).toHaveValue(draft);
+          }
+        }
+        for (const dialog of [editor, outer]) {
+          dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+          await waitFor(() => expect(dialog).not.toBeVisible());
+        }
+      }
+    }
+  },
 };
 
 /** @type {StoryObj} */
@@ -608,6 +757,7 @@ export const RetriedReview = {
           head,
           reviewedSha: null,
           verdict: 'review failed',
+          reviewFailure: 'inspected.files covers 1 of 2 changed files.',
           blockers: [],
           minors: [],
         },
@@ -618,6 +768,9 @@ export const RetriedReview = {
   play: async ({ canvas }) => {
     await expect(
       canvas.getByRole('heading', { name: 'Round 1, failed attempt' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByText('inspected.files covers 1 of 2 changed files.')
     ).toBeVisible();
     await expect(
       canvas.getByRole('heading', { name: 'Round 1' })

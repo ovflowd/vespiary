@@ -763,3 +763,115 @@ const atWidth = width => ({
 export const Width1280 = atWidth(1280);
 export const Width900 = atWidth(900);
 export const Width390 = atWidth(390);
+
+/** @type {StoryObj<typeof MergeTable>} */
+export const AutomaticLanding = {
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_review', 'needs decision', {
+            title: 'Improve keyboard navigation',
+            candidate: 'b'.repeat(40),
+            decisionRef: 'LAND',
+            change: landingChange,
+            grantReason:
+              'Reviewed before approval. Include waiting work or approve this landing separately.',
+          }),
+        ],
+        {
+          approvalMode: 'automatic',
+          requiredChecks: ['build', 'test'],
+          grant: {
+            actor: 'person:owner',
+            automatic: true,
+            until: Number.MAX_SAFE_INTEGER,
+          },
+        }
+      ),
+    ]),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Automatic landing · On')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Revoke' })).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /Approve all waiting/ })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof MergeTable>} */
+export const ExpiredGrant = {
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_review', 'needs decision', {
+            title: 'Improve keyboard navigation',
+          }),
+        ],
+        {
+          approvalMode: 'standing',
+          approvalHours: 8,
+          grant: { actor: 'person:owner', until: 1 },
+        }
+      ),
+    ]),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('Approval window expired')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Approve for 8 h' })
+    );
+    const screen = within(canvasElement.ownerDocument.body);
+    const confirm = await screen.findByRole('button', {
+      name: 'Confirm with passkey',
+    });
+    await expect(confirm).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+/** Who operates the project can stop a grant, and only an owner can give one.
+ * @type {StoryObj<typeof MergeTable>} */
+export const GrantForOperator = {
+  parameters: {
+    rights: { admin: false, actions: ['operate'], projects: null },
+  },
+  render: () =>
+    page(
+      [{ until: Number.MAX_SAFE_INTEGER }, { until: 1 }].map((grant, i) =>
+        lane(
+          [
+            entry('j_review', 'needs decision', {
+              decisionRef: 'LAND',
+              landingDenied: 'Only an owner can approve landings here.',
+              grantReason: 'Reviewed before approval.',
+            }),
+          ],
+          {
+            key: `lane${i}`,
+            base: i ? 'next' : 'main',
+            approvalMode: 'automatic',
+            grant: { actor: 'person:owner', automatic: true, ...grant },
+          }
+        )
+      )
+    ),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByRole('button', { name: 'Revoke' })).toBeVisible();
+    await expect(canvas.getByText('Approval window expired')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', {
+        name: /Enable automatic|Include waiting|Approve/,
+      })
+    ).toBeNull();
+    await expect(
+      canvas.getAllByText('Only an owner can approve landings here.')
+    ).toHaveLength(2);
+    // Without the automatic switch its row is empty, and stays so.
+    const [rules, grant] = ['rules', 'grant'].map(name =>
+      canvasElement.querySelector(`.merge-${name}`)?.getBoundingClientRect()
+    );
+    await expect(grant?.top).toBeGreaterThanOrEqual(rules?.bottom ?? Infinity);
+    await expectNoOverflow(canvasElement);
+  },
+};

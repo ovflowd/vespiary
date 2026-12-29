@@ -16,6 +16,7 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   checks: 'Check commands',
   jobChecks: 'Shorter checks for jobs',
   baseBranches: 'Base branches',
+  requiredChecks: 'Required GitHub checks',
   approvalMode: 'Approval needed',
   approvalHours: 'An approval lasts (hours)',
   requireSignature: 'Only signed commits',
@@ -40,6 +41,7 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   failedRetentionHours: 'Retire failed work after (hours)',
   historyDays: 'Keep history for (days)',
   queueFixOnFailure: 'Queue a fix on failure',
+  parkStoppedConflicts: 'Park stopped conflicts',
   delivery: 'Deliver work as',
   rules: 'Rules',
   fallback: 'If no rule matches',
@@ -223,6 +225,7 @@ const ANY_CHOICES = /** @type {Record<string, string>} */ ({
   pr: 'The pull request',
   'per-entry': 'For each change',
   standing: 'Standing',
+  automatic: 'Automatic',
 });
 
 /**

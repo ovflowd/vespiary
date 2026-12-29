@@ -83,10 +83,10 @@ export const alertSummary = row =>
     : undefined;
 
 /**
- * @param {{row:Entry,check?:Markup,project?:Project,change:Change}} props - Notice, its resolved project and state writer
+ * @param {{row:Entry,active?:boolean,check?:Markup,project?:Project,change:Change}} props - Notice, its resolved project and state writer
  * @returns {Markup} A single destination with independent controls
  */
-export const Row = ({ row, project, change, check }) => {
+export const Row = ({ row, project, change, active, check }) => {
   const [expanded, expand] = useState(false);
   /** Follow the target even when saving the read state fails. */
   const visit = () => {
@@ -130,15 +130,12 @@ export const Row = ({ row, project, change, check }) => {
     data-tone=${row.severity}
     data-quiet=${quiet || undefined}
   >
-    <td>
-      ${
-        check ||
-        html`<span
-          class="inbox-symbol"
-          data-tone=${quiet ? undefined : row.severity}
-          ><${Icon} name=${icons[row.kind] ?? 'bell'}
-        /></span>`
-      } <${Badge} tone=${severityTone(row.severity)}>${row.severity}<//>
+    ${active && html`<td class="select-cell">${check}</td>`}
+    <td class="inbox-status">
+      <span class="inbox-symbol" data-tone=${quiet ? undefined : row.severity}
+        ><${Icon} name=${icons[row.kind] ?? 'bell'}
+      /></span>
+      <${Badge} tone=${severityTone(row.severity)}>${row.severity}<//>
     </td>
     <td>
       <${RowCopy} ...${{ row, project, visit, expanded }} />

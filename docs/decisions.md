@@ -44,7 +44,9 @@ The original requester and the principal who escalated it are recorded separatel
 requires an independent decision.
 
 A completed orchestrator reply that looks like an owner question is converted to a decision
-when the orchestrator has no pending decision. Its card identifies the source. Automated
+when the orchestrator has no pending decision. An explicit final sentence such as “Waiting
+for the owner.” also counts. Mentioning that wait in a progress summary does not.
+The card identifies the source. Automated
 questions offer a written answer or deferral. Use the tool to supply precise choices.
 `vespiary doctor` flags a detected wait when Vespiary could not file the approval.
 

@@ -257,9 +257,8 @@ it('approves disputed fixes using the correct Git comparison', async t => {
       await reviews.tick();
       const [child] = await queue.list({ state: 'queued' });
       assert.notEqual(child.provider, original.provider);
-      const base = commit === changed ? initial : baseCommit;
-      assert.match(child.prompt, new RegExp(`against ${base}`));
-      assert.equal(child.metadata.reviewBase, base);
+      assert.match(child.prompt, new RegExp(`against ${baseCommit}`));
+      assert.equal(child.metadata.reviewBase, baseCommit);
       assert.equal(child.metadata.reviewCommit, commit);
       const reviewFiles = await reviewPaths(
         child.metadata.reviewBase,

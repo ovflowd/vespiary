@@ -18,6 +18,7 @@ const OPEN_SETTINGS = [
   'instance.timezone',
   'instance.issueBase',
   'messaging.progress',
+  'messaging.notifications',
   'messaging.approvals',
   'messaging.attachments',
   'messaging.rateLimit',
@@ -239,6 +240,7 @@ export const protectedSettings = (section, before, after) => {
 const OWNERS_SETTINGS = [
   'cluster',
   'messaging.channels',
+  'messaging.notifications',
   'orchestrator.instances',
 ].map(path => path.split('.'));
 

@@ -1,7 +1,7 @@
 import { cloneElement } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { html } from '../lib/html.mjs';
+import { html, wordsOf } from '../lib/html.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { VNode } from 'preact' */
@@ -37,7 +37,7 @@ const isCut = (part, multiline) =>
 /**
  * Attach the overflow tooltip to the original control so focus and clicks
  * keep working. Composite controls mark their shrinking parts with .truncate.
- * @param {{text:string, original?:string, detail?:string, composite?:boolean, multiline?:boolean, children:VNode<any>}} props - Visible value, stored title, control description and trigger
+ * @param {{text:string, original?:string, detail?:Markup, composite?:boolean, multiline?:boolean, toggleOnClick?:boolean, children:VNode<any>}} props - Visible value, stored title, control description and trigger
  * @returns {Markup} Trigger and its overflow tooltip
  */
 export const TruncatedText = ({
@@ -46,6 +46,7 @@ export const TruncatedText = ({
   detail,
   composite,
   multiline,
+  toggleOnClick,
   children,
 }) => {
   const ref = useRef(/** @type {HTMLElement|null} */ (null));
@@ -63,17 +64,25 @@ export const TruncatedText = ({
      * @returns {void} No return value.
      */
     const measure = () => setCut(parts.some(part => isCut(part, multiline)));
-    const observer = new ResizeObserver(measure);
+    let frame = 0;
+    // Updating the tooltip can change layout during the observer's delivery.
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     parts.forEach(part => observer.observe(part));
     measure();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [text, composite, multiline]);
   const changed = original && original !== text;
-  let content = /** @type {Markup} */ (detail);
+  let content = detail;
   if (changed) {
     content = html`${text}<br />Full title:
       ${original}${detail && html`<br />${detail}`}`;
-  } else if (cut && !detail?.includes(text)) {
+  } else if (cut && !wordsOf(detail).includes(text)) {
     content = detail ? html`${text}<br />${detail}` : text;
   }
   const interactive = children.type === 'a' || children.type === 'button';
@@ -87,7 +96,7 @@ export const TruncatedText = ({
     content=${content}
     preferBelow=${multiline}
     description=${children.props['aria-description'] ? null : (detail ?? null)}
-    toggleOnClick=${!interactive}
+    toggleOnClick=${toggleOnClick ?? !interactive}
     >${trigger}<//
   >`;
 };

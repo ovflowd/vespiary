@@ -193,7 +193,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Reject, withdraw, dismiss or decide selected approvals',
     description:
-      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. Landing a tested candidate requires a fresh dashboard passkey.',
+      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation of the last ten minutes covers the batch.',
     roles: ADMIN,
     action: 'approve',
     person: 'may `steer` in the project',

@@ -40,6 +40,8 @@ const conversation = async person => {
         .slice(before)
         .map(item => ('text' in item ? item.text : item.type))
         .join(' | ')
+        // Every message has a header since 0.1.2.
+        .replace(/^\S+ \*(?:Reply|Approval update)\*\n+/, '')
         .replaceAll(/_\d\d:\d\d.*?_/g, '')
         .replaceAll(new RegExp([open, closed].join('|'), 'g'), 'REF')
         .replaceAll(/`[a-z0-9_]{6,}`|\bj_[a-z0-9]+/g, 'JOB')
@@ -84,7 +86,8 @@ describe('a private chat of people from before groups', () => {
   });
   afterEach(() => h.stop());
 
-  // What c754bf834, before groups, answered to the same messages.
+  // What c754bf834, before groups, answered to the same messages. How a denial
+  // is worded changed in 0.1.2.
   for (const [name, person, before] of /** @type {const} */ ([
     [
       'member',
@@ -136,7 +139,7 @@ describe('a private chat of people from before groups', () => {
         '0 /park: `/park` needs the queue permission.',
         '0 /prio: `/prio` needs the queue permission.',
         '0 /cancel: `/cancel` needs the queue permission.',
-        '0 no: 🚫 *Rejected*',
+        '0 no: Carol denied ref `REF`.',
         '1 yes: There is no pending approval `REF`.',
         '1 /approve: There is no pending approval `REF`.',
         '1 /job: `/job` needs the ask permission.',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { recordPage } from '../github-pages.mjs';
 import { connect, Limited, MissingAccess, reasonOf } from './client.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
@@ -185,7 +186,7 @@ export function aggregate(commit, runs, missing = []) {
 /**
  * Refuse a list GitHub did not give in full.
  * @template {{total_count?:number}} T
- * @template U
+ * @template {{id:number}} U
  * @param {Client} client - Project
  * @param {string} endpoint - First page
  * @param {z.ZodType<T>} schema - List response
@@ -194,10 +195,20 @@ export function aggregate(commit, runs, missing = []) {
  */
 async function pages(client, endpoint, schema, items) {
   const rows = [];
+  const seen = new Set();
   for (let n = 1; n <= 10; n++) {
     const url = n === 1 ? endpoint : `${endpoint}&page=${n}`;
     const data = await client.get(url, schema);
-    rows.push(...items(data));
+    const batch = items(data);
+    if (
+      !recordPage(
+        seen,
+        batch.map(item => item.id)
+      )
+    ) {
+      throw new Error('GitHub returned duplicate results');
+    }
+    rows.push(...batch);
     if (rows.length >= (data.total_count ?? rows.length)) {
       return rows;
     }

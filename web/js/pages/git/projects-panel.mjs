@@ -11,7 +11,10 @@ import { ProjectLink } from '../../components/project-link.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
 import { Card } from '../../components/ui/card.mjs';
-import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
+import {
+  ACTIONS_COLUMN,
+  SELECT_COLUMN,
+} from '../../components/ui/data-table.mjs';
 import { Empty } from '../../components/ui/empty.mjs';
 import { Loaded } from '../../components/ui/loaded.mjs';
 import { SectionHeader } from '../../components/ui/section-header.mjs';
@@ -142,14 +145,15 @@ const resetMapping = async row => {
 /**
  * One project row.
  *
- * @param {{ row: any,check:Markup, data: any, onEdit: (row: any) => void }} props - The
+ * @param {{ row: any,active:boolean,check:Markup, data: any, onEdit: (row: any) => void }} props - The
  * project, GET /git and the edit handler
  * @returns {Markup} The row
  */
-const ProjectRow = ({ row, check, data, onEdit }) =>
+const ProjectRow = ({ row, active, check, data, onEdit }) =>
   html`<tr>
+    ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
-      ${check}<${ProjectLink}
+      <${ProjectLink}
         project=${{ id: row.projectId, name: row.project, sourceKind: row.repo ? 'git' : 'path', source: row.repo ? `https://${row.repo.host}/${row.repo.path}` : '' }}
       />
     </th>
@@ -248,9 +252,9 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
         busy=${loading}
         card=${true}
         caption="Repositories"
-        columns=${['Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}
+        columns=${[bulk.active ? SELECT_COLUMN : null, 'Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}
       >
-        ${rows.map(row => html`<${ProjectRow} key=${row.projectId} check=${row.mapped && bulk.check({ id: row.projectId, name: row.project })} row=${row} data=${data} onEdit=${setEditing} />`)}
+        ${rows.map(row => html`<${ProjectRow} key=${row.projectId} active=${bulk.active} check=${row.mapped && bulk.check({ id: row.projectId, name: row.project })} row=${row} data=${data} onEdit=${setEditing} />`)}
       <//>
     <//>
     <${Modal}

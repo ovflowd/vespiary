@@ -111,6 +111,14 @@ describe('settings for owners', () => {
     assert.ok(isProtected(['requests2', 'brandNew']));
   });
 
+  it('are the chat notifications, without a passkey', () => {
+    const after = { notifications: { defaults: { approvals: 'never' } } };
+    assert.deepEqual(protectedSettings('messaging', {}, after), []);
+    assert.deepEqual(ownerSettings('messaging', {}, after), [
+      'messaging.notifications.defaults.approvals',
+    ]);
+  });
+
   it('are what starts an agent, for every provider', () => {
     const open = new Set(
       all

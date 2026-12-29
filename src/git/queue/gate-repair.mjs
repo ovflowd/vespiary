@@ -92,6 +92,7 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
     mode: 'rw',
     maxAttempts: 1,
     title: `Repair checks of ${e.id}`,
+    priority: source.priority,
     baseRef: gate.candidate,
     prompt,
     metadata: {
@@ -295,6 +296,8 @@ async function review({ ctx, p }, gate, job) {
     mode: 'ro',
     maxAttempts: 1,
     title: `Review check repair of ${job.parentId}`,
+    priority: job.priority,
+    metadata: { queueRepair: true },
     prompt: `${scope}\n\n${reviewPrompt(work, { ...policy, convergence: 'strict' }, [])}`,
     ...policy.reviewer,
   });

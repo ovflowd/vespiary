@@ -7,7 +7,9 @@ export const testPath = path =>
     path
   );
 
+const correctness = new Set(['wrong-result', 'decision-violation']);
 const releaseClasses = new Set([
+  ...correctness,
   'access-control',
   'data-loss',
   'draft-loss',
@@ -35,6 +37,17 @@ const carried = (item, prior) =>
         (known.location.symbol === item.location.symbol ||
           known.class === item.class))
   );
+
+/** @param {Finding} item - Finding of the full initial review
+ * @returns {Pick<FindingDecision,'blocks'|'rule'>} Whether it blocks, and why */
+const firstVerdict = item => {
+  if (item.class === 'test-gap' && item.origin === 'pre-existing-in-branch') {
+    return { blocks: false, rule: 'missing-coverage' };
+  }
+  return correctness.has(item.class)
+    ? { blocks: true, rule: 'release-correctness' }
+    : { blocks: item.blocking, rule: 'full-review' };
+};
 
 /** Apply the owner's release bar before considering whether an issue recurred.
  * After the first review only a carried blocker, a regression of the fix or a
@@ -66,7 +79,7 @@ export function classify(item, first, prior) {
     return result(true, 'reproduced-release-class');
   }
   if (first) {
-    return result(item.blocking, 'full-review');
+    return { ...item, ...firstVerdict(item) };
   }
   if (carried(item, prior)) {
     return result(true, 'previous-unfixed');

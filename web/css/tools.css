@@ -106,6 +106,25 @@
     border: 0;
     text-align: start;
   }
+  .row-cards tbody tr:has(> .select-cell) {
+    position: relative;
+    padding-inline-start: 2rem;
+  }
+  .row-cards > .card.table-wrap tbody tr:has(> .select-cell),
+  .card.flush > .row-cards tbody tr:has(> .select-cell) {
+    padding-inline-start: 3.1rem;
+  }
+  .row-cards tbody tr > .select-cell {
+    position: absolute;
+    grid-column: auto;
+    inset-inline-start: 0.125rem;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+  }
+  .row-cards > .card.table-wrap tbody tr > .select-cell,
+  .card.flush > .row-cards tbody tr > .select-cell {
+    inset-inline-start: 1.1rem;
+  }
   .row-cards tbody tr > th[scope='row'] {
     grid-area: 1 / 1;
   }
@@ -222,7 +241,7 @@
     min-height: 2.75rem;
   }
   .agent-account .card-actions.control-row {
-    --control-height: 2.75rem;
+    --control-height: var(--control-touch);
   }
   /* Fewer of these fit than the smaller ones tables.css counts. */
   .agent-account .card-action-row {
@@ -391,11 +410,6 @@
 .log-list .sk-row td:nth-child(2) {
   width: 100%;
   min-width: 12rem;
-}
-@media (max-width: 900px), (pointer: coarse) {
-  .log-list .actions-cell > button.icon.small {
-    --icon-height: 2.75rem;
-  }
 }
 /* On a phone: what happened, how bad and when, and below it about what. */
 @container log-list (width < 40rem) {

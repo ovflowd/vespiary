@@ -8,24 +8,72 @@ import { currentApproval } from './state.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project, Job } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
-/** @typedef {{base:string,net:boolean,reworked:boolean}} Origin */
+/** @typedef {{base:string,net:boolean,reworked:boolean,parent?:string}} Origin */
+
+/**
+ * @param {Lane} lane - Stored queue
+ * @param {string} id - Historical entry
+ * @returns {Entry | undefined} Last replacement, if every link stays in the series
+ */
+export function currentReplacement(lane, id) {
+  let row = lane.entries.find(item => item.id === id);
+  const seen = new Set();
+  while (row?.supersededBy) {
+    const { state, series, supersededBy } = row;
+    if (
+      seen.has(row.id) ||
+      !['removed', 'superseded'].includes(state) ||
+      !series
+    ) {
+      return;
+    }
+    seen.add(row.id);
+    row = lane.entries.find(item => item.id === supersededBy);
+    if (row?.series !== series) {
+      return;
+    }
+  }
+  return row;
+}
+
+/**
+ * Reviews can enroll in a different order from job creation. Follow the
+ * recorded links, visiting each id once even if a link closes a cycle.
+ * @param {Pick<Lane,'entries'>} lane - Stored queue
+ * @param {Entry[]} roots - Entries whose history is needed
+ * @param {boolean} [includeRepairs] - Also retain every repair's review chain
+ * @returns {Map<string, Entry>} Roots followed by their predecessors
+ */
+export function replacementHistory(lane, roots, includeRepairs = false) {
+  const prior = Map.groupBy(lane.entries, row => row.supersededBy);
+  const history = new Map(roots.map(row => [row.id, row]));
+  const byId =
+    includeRepairs && new Map(lane.entries.map(row => [row.id, row]));
+  // Map iteration includes additions. Updating an existing key never revisits it.
+  for (const row of history.values()) {
+    for (const earlier of prior.get(row.id) ?? []) {
+      history.set(earlier.id, earlier);
+    }
+    if (byId) {
+      for (const id of row.gate?.chain ?? []) {
+        const origin = byId.get(id);
+        if (origin) {
+          history.set(id, origin);
+        }
+      }
+    }
+  }
+  return history;
+}
 
 /** @param {Pick<Lane,'entries'>} lane - Stored replacement links
  * @param {Entry} entry - Latest approved work
- * @returns {Entry[]} Prior entries linked to this work, newest first.
+ * @returns {Entry[]} Prior entries linked to this work, closest first.
  */
 export function replaced(lane, entry) {
-  const ids = new Set([entry.id]);
-  // An entry can only be replaced by newer work.
-  return lane.entries
-    .toSorted((a, b) => b.id.localeCompare(a.id))
-    .filter(row => {
-      const linked = Boolean(row.supersededBy && ids.has(row.supersededBy));
-      if (linked) {
-        ids.add(row.id);
-      }
-      return linked;
-    });
+  const history = replacementHistory(lane, [entry]);
+  history.delete(entry.id);
+  return [...history.values()];
 }
 
 /** Replacing an entry must not revive an approval that expired or was revoked.
@@ -63,18 +111,48 @@ const approvalStands = async (ctx, p, row, rows) => {
   }
 };
 
+/**
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - New continuation
+ * @param {Origin} origin - Exact parent and reviewed base
+ * @returns {{parent:Entry, terminal:Entry} | undefined} Approval and last removal
+ */
+function removedParent(lane, entry, origin) {
+  const parent = lane.entries.find(item => item.id === origin.parent);
+  if (
+    parent?.state !== 'removed' ||
+    parent.gate?.of ||
+    !entry.series ||
+    parent.series !== entry.series ||
+    parent.head !== origin.base
+  ) {
+    return;
+  }
+  // Check the exact parent's approval, but redirect only the last
+  // removal so intervening replacement links remain auditable.
+  const terminal = currentReplacement(lane, parent.id);
+  if (terminal?.state === 'removed' && !terminal.gate?.of) {
+    return { parent, terminal };
+  }
+}
+
 /** Extend a review only onto the exact head approved before it. Anything
  * between the two was never reviewed, even if both belong to one series.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Entry} entry - Latest approved work
- * @param {Entry[]} rows - Work it replaced
- * @returns {Promise<{bases:string[],net:boolean,reworked:boolean}>} Range starts, newest first */
-export async function contiguous(ctx, p, entry, rows) {
+ * @param {{rows:Entry[],lane?:Lane}} prior - Replaced work and, only during
+ * inspection, the queue to link removed predecessors in
+ * @returns {Promise<{bases:string[],net:boolean,reworked:boolean,removed:Entry[]}>} Range starts, newest first */
+export async function contiguous(ctx, p, entry, prior) {
+  const { lane } = prior;
+  const rows = [...prior.rows];
   const { jobs } = ctx.services;
   const pending = new Set(rows);
   /** @type {string[]} */
   const bases = [];
+  /** @type {Entry[]} */
+  const removed = [];
   let net = false;
   let reworked = false;
   /** @type {Entry|undefined} */
@@ -88,22 +166,41 @@ export async function contiguous(ctx, p, entry, rows) {
       origin = await originalBase(ctx, job);
     }
     if (!origin) {
-      return { bases: [], net: false, reworked: false };
+      return { bases: [], removed: [], net: false, reworked: false };
     }
     const { base } = origin;
     bases.push(base);
     net ||= origin.net;
     reworked ||= origin.reworked;
     row = [...pending].find(item => item.head === base);
+    // Removal stops that entry landing on its own. Only a continuation
+    // of its exact head can use its review. Keep the link for standing
+    // grants and the independent approval check before the push.
+    let terminal;
+    if (!row && lane && origin.parent) {
+      const match = removedParent(lane, entry, origin);
+      if (match && !rows.includes(match.parent)) {
+        row = match.parent;
+        terminal = match.terminal;
+        rows.push(row);
+        for (const earlier of replaced(lane, row)) {
+          rows.push(earlier);
+          pending.add(earlier);
+        }
+      }
+    }
     if (row) {
       pending.delete(row);
       const stands = await approvalStands(ctx, p, row, rows);
       if (!stands) {
         break;
       }
+      if (terminal) {
+        removed.push(terminal);
+      }
     }
   }
-  return { bases, net, reworked };
+  return { bases, net, reworked, removed };
 }
 
 /** An approval inside a combined range can expire or be revoked while the
@@ -116,7 +213,9 @@ export async function assertApprovals(ctx, p, lane, entry) {
   if (!entry.range) {
     return;
   }
-  const { bases } = await contiguous(ctx, p, entry, replaced(lane, entry));
+  const { bases } = await contiguous(ctx, p, entry, {
+    rows: replaced(lane, entry),
+  });
   if (bases.join() !== entry.range.bases.join()) {
     throw conflict('An earlier approval in the reviewed range no longer holds');
   }
@@ -151,7 +250,8 @@ async function originalBase(ctx, job) {
   // omits files that work added and this one deleted, so an unchanged target
   // cannot prove that both landed.
   const net = Boolean(fixOf && (fixOf !== work.parentId || fixCommit !== base));
+  const parent = !net && fixOf ? fixOf : undefined;
   // The approval covers a later round. The head an earlier one rejected is
   // still among the commits below it.
-  return { base, net, reworked: net || root !== job.id };
+  return { base, net, reworked: net || root !== job.id, parent };
 }

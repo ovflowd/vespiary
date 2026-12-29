@@ -1,3 +1,4 @@
+import { clock, plural } from './format.mjs';
 import { plainReason } from './merge-reasons.mjs';
 
 /**
@@ -236,3 +237,18 @@ export function queueViews(jobs, lanes, admin) {
   }
   return views;
 }
+
+/** How far the approvals of a landing are, if there is anything to count.
+ * @param {{counted?:{name:string,at?:number,standing?:boolean}[],needed?:number}} view - As the API answers it
+ * @returns {string|undefined} E.g. `1 of 2 approvals (Ada, 10:42)` */
+export const approvalCount = ({ counted = [], needed }) => {
+  if (!needed) {
+    return;
+  }
+  const who = counted.map(({ name, at, standing }) => {
+    const when = standing ? 'standing' : at && clock(at);
+    return when ? `${name}, ${when}` : name;
+  });
+  const total = `${counted.length} of ${plural(needed, 'approval')}`;
+  return who.length ? `${total} (${who.join('; ')})` : total;
+};

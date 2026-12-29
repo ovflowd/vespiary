@@ -328,6 +328,16 @@ export const OWNER_APPROVAL_KINDS = Object.freeze([
   GATE_OWNER_KIND,
 ]);
 
+/** Approval kinds that mean something only while the job that needs them runs. */
+export const JOB_BOUND_KINDS = Object.freeze([
+  'gate',
+  GATE_OWNER_KIND,
+  'mcp-server',
+  MCP_CONFIRM_KIND,
+  ISSUE_WRITE_KIND,
+  RUNNER_JOB_KIND,
+]);
+
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   ...CATALOG_APPROVAL_KINDS,

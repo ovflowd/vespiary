@@ -14,7 +14,7 @@ import { control } from '../control.mjs';
 import { leased, leaseKey } from '../lease.mjs';
 import { readLane } from '../state.mjs';
 import { summary } from '../summary.mjs';
-import { patches, setup } from './train-fixture.mjs';
+import { addFile, patches, setup } from './train-fixture.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry } from '../types.d.ts' */
@@ -286,6 +286,127 @@ it('detects a two-commit change squashed onto main after integration failed', as
   assert.equal(done.state, 'landed-equivalent');
   assert.equal(done.observedBase, squash);
 });
+
+for (const scenario of ['valid', 'cycle', 'revoked']) {
+  it(`preserves dependencies of a removed predecessor (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, { mergeMethod: 'keep' });
+    const { add, ctx, p, base } = repo;
+    const before = await addFile(repo, base, 'before');
+    const prerequisite = await add(before, 'before');
+    const head = await addFile(repo, base, 'first');
+    const first = await add(head, 'first', base, { depends: [prerequisite] });
+    const after = await addFile(repo, base, 'after');
+    const dependent = await add(after, 'after', base, { depends: [first] });
+    await control(ctx, { action: 'remove', id: first }, 'owner', true);
+    if (scenario === 'revoked') {
+      const review = await t.services.jobs.latestReview(first);
+      assert.ok(review);
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify({ ...review.metadata, verdict: 'CHANGES REQUESTED' }),
+        review.id,
+      ]);
+    }
+    const fix = await addFile(repo, head, 'fix');
+    const prior = await readLane(ctx, p);
+    if (scenario === 'cycle') {
+      await assert.rejects(
+        add(fix, 'fix', head, { parentId: first, depends: [dependent] }),
+        /dependency cycle/
+      );
+      const unchanged = await readLane(ctx, p);
+      assert.deepEqual(unchanged, prior);
+      return;
+    }
+    const next = await add(fix, 'fix', head, { parentId: first });
+    const { entries } = await readLane(ctx, p);
+    const valid = scenario === 'valid';
+    assert.deepEqual(
+      entries.find(e => e.id === next)?.depends,
+      valid ? [prerequisite] : []
+    );
+    assert.deepEqual(entries.find(e => e.id === dependent)?.depends, [
+      valid ? next : first,
+    ]);
+    assert.equal(
+      entries.find(e => e.id === first)?.supersededBy,
+      valid ? next : undefined
+    );
+  });
+}
+
+for (const scenario of ['single', 'multiple', 'removed replacement', 'cycle']) {
+  it(`follows replacements of a removed predecessor's prerequisite (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, {
+      mergeMethod: 'keep',
+      approvalMode: 'standing',
+      checks: [],
+    });
+    const { add, ctx, p, base, step } = repo;
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+    const before = await addFile(repo, base, 'before');
+    const prerequisite = await add(before, 'before');
+    const head = await addFile(repo, base, 'first');
+    const first = await add(head, 'first', base, { depends: [prerequisite] });
+    const after = await addFile(repo, base, 'after');
+    const dependent = await add(after, 'after', base, { depends: [first] });
+    await control(ctx, { action: 'remove', id: first }, 'owner', true);
+    const update = await addFile(repo, before, 'update');
+    let current = await add(update, 'update', before, {
+      parentId: prerequisite,
+      depends: scenario === 'cycle' ? [dependent] : [],
+    });
+    if (scenario === 'multiple') {
+      const latest = await addFile(repo, update, 'latest');
+      current = await add(latest, 'latest', update, { parentId: current });
+    }
+    let previous = first;
+    if (scenario === 'removed replacement') {
+      const interim = await addFile(repo, head, 'interim');
+      previous = await add(interim, 'interim', head, { parentId: first });
+      await control(ctx, { action: 'remove', id: previous }, 'owner', true);
+    }
+    const fix = await addFile(repo, head, 'fix');
+    const prior = await readLane(ctx, p);
+    const enroll = () => add(fix, 'fix', head, { parentId: first });
+    if (scenario === 'cycle') {
+      await assert.rejects(enroll(), /dependency cycle/);
+      const unchanged = await readLane(ctx, p);
+      assert.deepEqual(unchanged, prior);
+      return;
+    }
+    const next = await enroll();
+    const { entries } = await readLane(ctx, p);
+    assert.deepEqual(entries.find(e => e.id === first)?.depends, [
+      prerequisite,
+    ]);
+    const links = new Map(entries.map(e => [e.id, e.supersededBy]));
+    if (previous !== first) {
+      assert.equal(links.get(first), previous);
+    }
+    assert.equal(links.get(previous), next);
+    assert.deepEqual(entries.find(e => e.id === next)?.depends, [current]);
+    assert.deepEqual(entries.find(e => e.id === dependent)?.depends, [next]);
+    await control(
+      ctx,
+      { action: 'priority', id: next, priority: 999 },
+      'owner',
+      true
+    );
+    // Once the prerequisite lands the worker can rebase the fix onto it.
+    for (let i = 0; i < 9; i++) {
+      const active = await step(next);
+      if (active.state === 'rebasing') {
+        break;
+      }
+    }
+    const final = await readLane(ctx, p);
+    assert.equal(final.entries.find(e => e.id === current)?.state, 'landed');
+    assert.equal(final.entries.find(e => e.id === next)?.state, 'rebasing');
+    assert.equal(final.entries.find(e => e.id === dependent)?.state, 'waiting');
+  });
+}
 
 for (const depth of [1, 2]) {
   it(`rejects cyclic supersession at dependency depth ${depth}`, async () => {

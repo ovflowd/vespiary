@@ -234,6 +234,7 @@ describe('local model browser', () => {
       name: 'qwen3:8b',
       sizeBytes: 5_200_000_000,
       detail: '8.2B Q4_K_M',
+      context: '40K',
       modifiedAt: Date.parse('2026-12-01T10:00:00Z'),
       loaded: true,
       lastUsedAt: 1_700_000_000_000,

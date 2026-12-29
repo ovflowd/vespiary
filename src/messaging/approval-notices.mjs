@@ -12,13 +12,14 @@ import { changeOf } from '#web/lib/landing-change.mjs';
 import {
   APPROVAL_DETAIL_SHOWN,
   APPROVAL_MESSAGES_NAMESPACE,
+  ROUTINE_PRESETS,
   SUMMARY_CHARS,
   THUMBS_DOWN,
   THUMBS_UP,
 } from './constants.mjs';
-import { stamp } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
+import { openPage, stamp, todo } from './style.mjs';
 
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -148,29 +149,39 @@ const answerLine = (approval, { timezone, inDm, reactions, passkeyAt }) => {
     const yes =
       Array.isArray(approval.detail.choices) &&
       approval.detail.choices.includes('another')
-        ? `Use \`yes ${approval.ref}\`${where} for one more round. `
+        ? `use \`yes ${approval.ref}\`${where} for one more round, or `
         : '';
-    return `${yes}Use \`no ${approval.ref}\`${where} to cancel. All options are in Approvals. ${expires}`;
+    return todo(
+      `${yes || 'use '}\`no ${approval.ref}\`${where} to cancel. All options are in Approvals. ${expires}`
+    );
   }
 
   const whole = approvableInChat(approval);
 
   if (passkeyAt) {
-    return `${whole ? '' : 'Chat shows only part of this. '}Deny it with \`no ${approval.ref}\`${where}. ${expires} To approve it, ${whole ? '' : 'read the whole of it and '}use your passkey ${passkeyAt}`;
+    return todo(
+      `${whole ? 'deny' : 'chat shows only part of this. Deny'} it with \`no ${approval.ref}\`${where}. ${expires} To approve it, ${whole ? '' : 'read the whole of it and '}use your passkey ${passkeyAt}`
+    );
   }
   if (!whole) {
-    return `Chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`;
+    return todo(
+      `chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`
+    );
   }
-
+  const unanswered = `\`dismiss ${approval.ref}\` closes it unanswered.`;
   if (!inDm) {
-    return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires}`;
+    return todo(
+      `answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires} ${unanswered}`
+    );
   }
 
   const how = reactions
     ? `, quote this message with yes/no, or react ${THUMBS_UP}/${THUMBS_DOWN}`
     : ' or quote this message with yes/no';
 
-  return `Answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. ${expires}`;
+  return todo(
+    `answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. ${expires} ${unanswered}`
+  );
 };
 
 /**
@@ -200,13 +211,11 @@ const announcement = (approval, options) => {
  * @returns {string} Public-safe text with a dashboard link when available.
  */
 const decisionNotice = (approval, publicUrl, overdue) => {
-  const title = overdue ? 'Decision overdue' : 'Decision requested';
+  const what = overdue ? 'Decision overdue' : 'Decision requested';
   const path = `/approvals/${encodeURIComponent(approval.ref)}`;
-  const link = publicUrl
-    ? `[Open Approvals](${new URL(path, publicUrl).href})`
-    : 'Open the dashboard’s Approvals tab';
   return [
-    `${title} · ${approval.ref}. ${link} to choose an option.`,
+    `${what}: approval \`${approval.ref}\`.`,
+    todo(`${openPage(publicUrl, path, 'Approvals')} and choose an option.`),
     ...changeNotice(changeOf(approval)),
   ].join('\n');
 };
@@ -265,7 +274,11 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
     services,
     {
       kind: 'approval',
-      groupText: `Review ${approval.ref} on the dashboard’s Approvals page before answering.`,
+      category: 'approvals',
+      reminder: event.data.reminder === true,
+      groupText: todo(
+        `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
+      ),
       text,
       approvalId: approval.id,
       ref: approval.ref,
@@ -300,14 +313,14 @@ const outcomeNotice = event => {
   if (event.type === 'approval.expired') {
     return {
       kind: 'expired',
-      text: `Ref ${ref} expired without an answer, so the action was denied.`,
+      text: `Approval ${ref} expired without an answer, so the action was denied.`,
     };
   }
 
   if (data.state === 'cancelled') {
     return {
       kind: 'info',
-      text: `Ref ${ref} was ${data.dismissed ? 'dismissed' : 'withdrawn'}; nothing to answer.`,
+      text: `Approval ${ref} was ${data.dismissed ? 'dismissed' : 'withdrawn'}; nothing to answer.`,
     };
   }
 
@@ -316,7 +329,7 @@ const outcomeNotice = event => {
 
   return {
     kind: data.approved ? 'approved' : 'rejected',
-    text: `Ref ${ref} was ${verdict} by ${data.by ? actorName(String(data.by)) : 'someone'}${via}.`,
+    text: `Approval ${ref} was ${verdict} by ${data.by ? actorName(String(data.by)) : 'someone'}${via}.`,
   };
 };
 
@@ -344,7 +357,12 @@ export const announceOutcome = async ({ services, hub, clock }, event) => {
 
   await enqueueInternal(
     services,
-    { ...outcomeNotice(event), replyTo: sentTo },
+    {
+      ...outcomeNotice(event),
+      category: 'progress',
+      presets: [...ROUTINE_PRESETS],
+      replyTo: sentTo,
+    },
     clock.now(),
     decidedIn ? [`group:${decidedIn.id}`] : []
   );

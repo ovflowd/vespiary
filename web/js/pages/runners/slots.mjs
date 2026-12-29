@@ -2,7 +2,10 @@ import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
-import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
+import {
+  ACTIONS_COLUMN,
+  SELECT_COLUMN,
+} from '../../components/ui/data-table.mjs';
 import { StateBadge } from '../../components/ui/state-badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { DASH, sentenceCase } from '../../lib/format.mjs';
@@ -23,12 +26,12 @@ export const capitalized = word =>
 /**
  * A slot's number, with what it is where no column title says so.
  *
- * @param {{ unit: string, n: number,check?:Markup }} props - e.g. `slot`, and its number
+ * @param {{ unit: string, n: number }} props - e.g. `slot`, and its number
  * @returns {Markup} The first cell of its row
  */
-export const UnitCell = ({ unit, n, check }) =>
+export const UnitCell = ({ unit, n }) =>
   html`<th scope="row">
-    ${check}<span class="card-only">${capitalized(unit)} </span>${n}
+    <span class="card-only">${capitalized(unit)} </span>${n}
   </th>`;
 
 /**
@@ -62,6 +65,7 @@ export const SlotTable = props => {
   return html`<${RowCards}
     caption=${`${capitalized(kind.unit)}s of ${pool.name}`}
     columns=${[
+      props.active ? SELECT_COLUMN : null,
       capitalized(kind.unit),
       'State',
       'Desired',
@@ -73,11 +77,8 @@ export const SlotTable = props => {
     ${(pool.slots ?? []).map(
       (/** @type {any} */ slot) =>
         html`<tr>
-          <${UnitCell}
-            check=${props.check?.(slot)}
-            unit=${kind.unit}
-            n=${slot.n}
-          />
+          ${props.active && html`<td class="select-cell">${props.check?.(slot)}</td>`}
+          <${UnitCell} unit=${kind.unit} n=${slot.n} />
           <td class="row-state">
             <${StateBadge}
               state=${slot.status?.state}

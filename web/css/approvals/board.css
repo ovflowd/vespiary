@@ -108,6 +108,9 @@
   }
 }
 @container (max-width: 45.999rem) {
+  .approval-header.control-row {
+    row-gap: 0.2rem;
+  }
   .approval-header > :not(.approval-heading, .approval-details) {
     grid-column: 1 / -1;
   }

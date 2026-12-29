@@ -5,7 +5,7 @@ import { unapprove } from './entry-approvals.mjs';
 import { laneFor } from './policy.mjs';
 import { group } from './summary.mjs';
 
-/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { LaneContext } from './types.d.ts' */
 /** @import { Lane, Entry } from './types.d.ts' */
 
 const restarted =
@@ -76,7 +76,7 @@ export function underTerms(lane, terms) {
   };
 }
 
-/** @param {ModuleContext} ctx - Leader
+/** @param {LaneContext} ctx - Leader
  * @param {Lane} lane - Queue as this pass read it
  * @returns {Promise<boolean>} Whether other settings apply by now, or none */
 export async function settingsChanged(ctx, lane) {

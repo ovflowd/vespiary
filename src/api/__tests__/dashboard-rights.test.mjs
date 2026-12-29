@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { readLane, saveLane } from '#git/queue/state.mjs';
 import { proposeChannel } from '#messaging/channel-proposal.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
@@ -9,6 +11,7 @@ import { ageSessions } from '#test/sessions.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
 
+/** @import {Entry} from '#git/queue/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /** @type {TestDaemon} */
@@ -906,3 +909,169 @@ for (const method of ['POST', 'PATCH', 'decision']) {
     }
   });
 }
+
+it('binds automatic landing to one owner passkey and saved project rules', async () => {
+  const { projects, tokens, audit } = d.services;
+  const mergeQueue = {
+    enabled: true,
+    approvalMode: 'automatic',
+    requiredChecks: ['test'],
+  };
+  const project = await projects.create({
+    name: 'automatic',
+    sourceKind: 'git',
+    source: 'https://example.test/team/app.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: { mergeQueue },
+  });
+  const path = '/api/v1/merge-queue';
+  const owner = await signIn('Automatic owner', { roles: ['owner'] });
+  const listed = await send(owner.headers, 'GET', path);
+  const lane = listed.body.find(
+    (/** @type {any} */ item) => item.project === project.id
+  );
+  assert.equal(lane.grant, undefined);
+  const body = { action: 'grant', id: project.id, scope: lane.scope };
+  const socket = await d.adminFetch(path, { method: 'POST', body });
+  assert.equal(socket.status, 403);
+  for (const role of /** @type {const} */ ([
+    'admin',
+    'orchestrator',
+    'agent',
+  ])) {
+    const { token } = await tokens.create({ label: `fake-${role}`, role });
+    const denied = await send(
+      { authorization: `Bearer ${token}` },
+      'POST',
+      path,
+      body
+    );
+    assert.equal(denied.status, 403);
+  }
+  const granted = await send(owner.headers, 'POST', path, body);
+  assert.equal(granted.status, 200, JSON.stringify(granted.body));
+  await ageSessions(d, 11 * MINUTE_MS);
+  const replay = await send(owner.headers, 'POST', path, body);
+  assert.equal(replay.body.error.code, 'E_CONFIRM');
+  const lasting = `Let the merge queue of ${project.id} land without asking until somebody revokes it`;
+  assert.equal(replay.body.error.message, lasting);
+  const wider = await send(owner.headers, 'POST', path, {
+    ...body,
+    includeWaiting: true,
+  });
+  assert.equal(
+    wider.body.error.message,
+    `${lasting}, including the work that waits now`
+  );
+  const log = await audit.list({ action: 'merge.grant' });
+  assert.ok(
+    log.some(
+      record =>
+        record.target === project.id && record.actor === `person:${owner.id}`
+    )
+  );
+  const active = await readLane(d.daemon.ctx, project);
+  assert.ok(active.grant?.automatic);
+  const changed = await projects.update(project.id, {
+    providerOverrides: { mergeQueue: { ...mergeQueue, requiredChecks: [] } },
+  });
+  const inactive = await readLane(d.daemon.ctx, changed);
+  assert.equal(inactive.grant, undefined);
+  const second = await signIn('Second automatic owner', { roles: ['owner'] });
+  const stale = await send(second.headers, 'POST', path, body);
+  assert.equal(stale.status, 409);
+  const restored = await projects.update(project.id, {
+    providerOverrides: { mergeQueue },
+  });
+  const again = await readLane(d.daemon.ctx, restored);
+  assert.equal(again.grant, undefined);
+});
+
+it('approves only the listed landing decisions with one fresh passkey', async () => {
+  const { ctx } = d.daemon;
+  const project = await d.services.projects.create({
+    name: 'bulk-landing',
+    sourceKind: 'git',
+    source: 'https://example.test/team/bulk.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: { mergeQueue: { enabled: true } },
+  });
+  const original = await readLane(ctx, project);
+  const lane = structuredClone(original);
+  const ids = [];
+  for (const letter of ['a', 'b', 'c']) {
+    const job = await d.services.queue.enqueue(
+      {
+        project: project.id,
+        title: `Review ${letter}`,
+        prompt: 'Implement it',
+      },
+      { by: 'worker' }
+    );
+    const candidate = letter.repeat(40);
+    const base = 'f'.repeat(40);
+    const entry = /** @type {Entry} */ ({
+      id: job.id,
+      review: `review${letter}`,
+      reviewedAt: ctx.clock.now(),
+      state: 'needs decision',
+      priority: 0,
+      depends: [],
+      head: candidate,
+      candidate,
+      base,
+      checkedHead: candidate,
+      checkedBase: base,
+      people: [],
+    });
+    lane.entries.push(entry);
+    await landingDecision(ctx, lane, entry);
+    ids.push(entry.decisionRef);
+  }
+  await saveLane(ctx, original, lane);
+  const other = await d.services.approvals.create({
+    kind: 'shell',
+    summary: 'Unrelated',
+    requestedBy: 'worker',
+  });
+  const path = '/api/v1/approvals/bulk-decide';
+  const [write, elsewhere] = await Promise.all([
+    signIn('Landing batch writer', {
+      groups: [{ group: 'write', projects: [project.id] }],
+    }),
+    signIn('Landing batch developer', {
+      groups: [{ group: 'developer', projects: ['site'] }],
+    }),
+  ]);
+  const refused = await send(write.headers, 'POST', path, {
+    action: 'land',
+    ids: [ids[0]],
+  });
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+  const hidden = await send(elsewhere.headers, 'POST', path, {
+    action: 'land',
+    ids: [ids[0]],
+  });
+  assert.deepEqual(hidden.body.decided, [], JSON.stringify(hidden.body));
+  const owner = await signIn('Landing batch owner', { roles: ['owner'] });
+  const result = await send(owner.headers, 'POST', path, {
+    action: 'land',
+    ids: [ids[0], ids[1], other.id],
+  });
+  assert.deepEqual(
+    result.body.decided,
+    ids.slice(0, 2),
+    JSON.stringify(result.body)
+  );
+  assert.equal(result.body.skipped.length, 1);
+  await ageSessions(d, 11 * MINUTE_MS);
+  const late = await send(owner.headers, 'POST', path, {
+    action: 'land',
+    ids: [ids[2]],
+  });
+  assert.equal(late.body.error.code, 'E_CONFIRM', JSON.stringify(late.body));
+  const waiting = await d.services.approvals.get(String(ids[2]));
+  assert.equal(waiting.state, 'pending');
+});

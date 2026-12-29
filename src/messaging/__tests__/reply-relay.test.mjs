@@ -7,6 +7,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 import {
+  bare,
   cleanupHarness,
   dms,
   groups,
@@ -95,7 +96,10 @@ describe('reply relay', () => {
     await h.hub.sweepReplies();
     const answer = dms(h).at(-1);
     assert.equal(answer?.to, PHONES.bob);
-    assert.equal(answer?.text, 'Yes.');
+    assert.match(
+      answer?.text ?? '',
+      /^\u{1F4AC} \*Reply\*\nYes\.\n\n_00:00 UTC_$/u
+    );
     assert.equal(groups(h).length, 0);
   });
 
@@ -436,7 +440,7 @@ it('authorizes private command and deferred replies at the actual submission', a
             const stored = await services.approvals.get(approval.id);
             assert.equal(stored.state, 'approved');
             assert.deepEqual(
-              groups(harness, 'dc').map(item => item.text),
+              groups(harness, 'dc').map(item => bare(item.text)),
               [groupAcknowledgment(dm)]
             );
           }
