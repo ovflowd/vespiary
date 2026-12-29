@@ -5,7 +5,9 @@ import { it } from 'node:test';
 
 import { providerId } from '#config/fields.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
+import { discover } from '#git/queue/enrollment.mjs';
 import { digest } from '#git/queue/policy.mjs';
+import { readLane, reviewed as queueReview } from '#git/queue/state.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import {
   approved as approvalReport,
@@ -23,6 +25,8 @@ import { createTestServices } from '#test/services.mjs';
 
 import { shipAnswer, startTieBreak, startTriage } from './review-fixture.mjs';
 
+/** @import {ModuleContext} from '#src/types.d.ts' */
+
 it('opens an owner decision after triage and files blockers only when accepted', async () => {
   await using t = await createTestServices();
   const { reviews, queue, approvals, jobs, followups, settings, projects } =
@@ -30,7 +34,7 @@ it('opens an owner decision after triage and files blockers only when accepted',
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
-    source: 'https://example.org/repo',
+    source: `file://${t.paths.home}/missing.git`,
     defaultBranch: 'main',
     pushBranches: true,
     providerOverrides: {
@@ -90,18 +94,49 @@ it('opens an owner decision after triage and files blockers only when accepted',
   const scope = { projects: [root.projectId] };
   const before = await followups.list(scope, { limit: 1 });
   assert.equal(before.items.length, 0);
-  await approvals.decide(approval.id, {
-    by: 'owner',
+  const person = await t.services.people.create({
+    name: 'Owner',
     roles: ['owner'],
-    via: 'test',
-    approve: true,
-    reviewChoice: 'land',
   });
+  const choice = /** @type {const} */ ({ reviewChoice: 'land', approve: true });
+  const decision = {
+    ...choice,
+    by: 'passkey:owner',
+    principal: person.id,
+    roles: ['owner'],
+    via: 'web',
+  };
+  await assert.rejects(approvals.decide(approval.id, decision), /passkey/);
+  await approvals.decide(approval.id, { ...decision, passkeyConfirmed: true });
   await reviews.tick();
   const approved = await jobs.get(root.id);
   assert.equal(approved.autopilot?.approvedSha, head);
   const after = await followups.list(scope, { limit: 1 });
   assert.equal(after.items[0].rule, 'triaged-release');
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, log: console })
+  );
+  await discover(ctx);
+  const lane = await readLane(ctx, project);
+  assert.deepEqual(
+    lane.entries.map(e => [e.id, e.review, e.head]),
+    [[root.id, approval.detail.reviewId, head]]
+  );
+  const review = await queueReview(ctx, project, approved);
+  assert.equal(review.metadata.verdict, 'CHANGES REQUESTED');
+  assert.equal(review.metadata.reviewBlocked, true);
+  const independent = await jobs.independentReview(lane.entries[0]);
+  assert.equal(independent, false);
+  await assert.rejects(
+    queueReview(ctx, project, {
+      ...approved,
+      metadata: { ...approved.metadata, commit: 'e'.repeat(40) },
+    }),
+    /different round/
+  );
+  await t.services.people.create({ name: 'Other owner', roles: ['owner'] });
+  await t.services.people.update(person.id, { roles: ['member'] });
+  await assert.rejects(queueReview(ctx, project, approved), /owner/);
 });
 
 it('keeps the round and the owner request when a triage job runs again', async () => {

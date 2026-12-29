@@ -32,6 +32,7 @@ import {
 } from './decisions.mjs';
 import { assertLandDecision } from './land-decision.mjs';
 import { settleRequest } from './request-thread.mjs';
+import { reviewOffer } from './review/owner-choices.mjs';
 import { assertOwnerChoice } from './review/owner.mjs';
 import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
 
@@ -385,7 +386,7 @@ export const cancel = async (deps, idOrRef, actor) => {
  * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'], removeEntry: ApprovalsDeps['removeEntry'] }} services - Settings and queue
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
- * @returns {BoundOperations<{ get: typeof get, askedBy: typeof askedBy, create:
+ * @returns {BoundOperations<{ get: typeof get, reviewOffer: typeof reviewOffer, askedBy: typeof askedBy, create:
  * typeof create, createDecision: typeof createDecision, reviewAllowance: typeof
  * reviewAllowance, staleDecisions: typeof staleDecisions, decisionAnswers:
  * typeof decisionAnswers, recordDecisionWake: typeof recordDecisionWake, list:
@@ -415,6 +416,7 @@ export const createApprovalsService = (
     },
     {
       get,
+      reviewOffer,
       askedBy,
       create,
       createDecision,

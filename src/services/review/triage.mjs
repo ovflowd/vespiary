@@ -9,7 +9,8 @@ import {
 } from './convergence.mjs';
 import { refreshReview, resultText } from './decision.mjs';
 import { queueFix } from './dispatch.mjs';
-import { approve, escalate, reviewForDecision } from './owner.mjs';
+import { reviewForDecision } from './owner-choices.mjs';
+import { approve, escalate } from './owner.mjs';
 import { failedReview } from './retry.mjs';
 import { save } from './state.mjs';
 

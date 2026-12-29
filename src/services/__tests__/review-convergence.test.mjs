@@ -294,10 +294,16 @@ it("keeps the owner's land choice when an upgrade moves a strict chain to conver
   await backfill(t.store);
   const upgraded = await jobs.get(root.id);
   assert.equal(upgraded.autopilot?.policy, 'converge');
+  const person = await t.services.people.create({
+    name: 'Owner',
+    roles: ['owner'],
+  });
   /** @type {ApprovalDecision} */
   const decision = {
     approve: true,
     reviewChoice: 'land',
+    principal: person.id,
+    passkeyConfirmed: true,
     roles: ['owner'],
     by: 'human',
     via: 'web',

@@ -474,12 +474,8 @@ for (const scenario of [
       assert.ok(pilot.approvalId);
       const request = await approvals.get(pilot.approvalId);
       assert.equal(request.detail.reviewId, replacement.id);
-      assert.deepEqual(request.detail.choices, [
-        'land',
-        'another',
-        'three',
-        'cancel',
-      ]);
+      assert.match(request.summary, /Cannot queue.*pushed work/);
+      assert.deepEqual(request.detail.choices, ['another', 'three', 'cancel']);
     } else {
       assert.equal(pilot.approvalId, undefined);
       assert.equal(pilot.approvedSha, commit);

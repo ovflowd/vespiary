@@ -19,8 +19,7 @@ import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** Accepting the findings ends the loop, but the merge queue still wants an
- * approved review. A blocker then remains in the last round.
+/** An accepted review keeps the original blockers in its history.
  * @param {any} pilot - Review loop
  * @returns {boolean} Whether the check passes for review loop.
  */
@@ -242,7 +241,7 @@ function LoopActions({
   const paused = pilot.status === 'paused';
   const view = html`<${Icon} name="clock" /> View rounds`;
   return html`${!child && owner && isAdmin() && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
-  ${!child && accepted(pilot) && isAdmin() && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
+  ${!child && accepted(pilot) && !pilot.ownerDecision && isAdmin() && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
   ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
   ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
@@ -334,6 +333,17 @@ function reviewTarget({ state, metadata, id }, pilot) {
  */
 const stopped = ({ reason = 'The review loop stopped.' }) => reason;
 
+/** @param {any} pilot - Approved loop
+ * @returns {string} What the approval allows */
+function approvalDescription(pilot) {
+  if (pilot.ownerDecision) {
+    return 'The owner accepted the findings for this commit. Check the merge queue for progress or add the accepted work if it is missing.';
+  }
+  return accepted(pilot)
+    ? 'Findings accepted. The merge queue still needs a fresh approved review of this commit.'
+    : 'Review approved. The work is ready to land.';
+}
+
 /** @param {any} job - Visible job
  * @param {any} pilot - Current phase
  * @returns {Markup} Markup for the description.
@@ -357,9 +367,7 @@ function description(job, pilot) {
     case 'needs owner decision':
       return 'The owner needs to decide how to proceed.';
     case 'approved':
-      return accepted(pilot)
-        ? 'Findings accepted. The merge queue still needs a fresh approved review of this commit.'
-        : 'Review approved. The work is ready to land.';
+      return approvalDescription(pilot);
     case 'stopped':
       return stopped(pilot);
     case 'fix failed':

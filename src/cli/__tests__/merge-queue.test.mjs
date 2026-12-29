@@ -282,6 +282,16 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   for (const command of [
     ['merge-queue', 'grant', 'demo', '--scope', scope, '--include-waiting'],
     ['approvals', 'bulk-decide', 'land', 'ONE', 'TWO'],
+    ['approvals', 'approve', 'ONE', '--land-as-is'],
+    [
+      'approvals',
+      'bulk-decide',
+      'review',
+      'ONE',
+      'TWO',
+      '--review-choice',
+      'land',
+    ],
   ]) {
     const result = await cli([...command, ...args], {
       stdin: 'fake-session\n',
@@ -292,5 +302,7 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   assert.deepEqual(bodies, [
     { action: 'grant', includeWaiting: true, id: 'demo', scope },
     { action: 'land', ids: ['ONE', 'TWO'] },
+    { reviewChoice: 'land', confirm: 'ONE' },
+    { action: 'review', ids: ['ONE', 'TWO'], reviewChoice: 'land' },
   ]);
 });

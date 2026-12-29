@@ -60,12 +60,14 @@ export function manualCutoff({ store, tx }, id) {
   });
 }
 
-/** Work with accepted findings still needs an approved review.
+/** Automatic triage alone cannot authorize queue enrollment.
  * @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds
  * @returns {boolean} Whether the latest verdict approves the work. */
 const canLand = (status, data) =>
-  status === 'approved' && data?.history?.at(-1)?.verdict === 'APPROVED';
+  status === 'approved' &&
+  (Boolean(data?.ownerDecision) ||
+    data?.history?.at(-1)?.verdict === 'APPROVED');
 
 /** @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds

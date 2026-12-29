@@ -174,7 +174,8 @@ it('escalates after two claimed fixes of a recurring defect even if line numbers
   assert.equal(request.kind, 'approval');
   assert.match(String(request.detail.report), /:128/);
   assert.ok(Array.isArray(request.detail.options));
-  assert.equal(request.detail.options.length, 4);
+  assert.deepEqual(request.detail.choices, ['another', 'three', 'cancel']);
+  assert.match(request.summary, /Cannot queue/);
   assert.match(String(request.detail.rootCauses), /crash/);
   const pending = await queue.list();
   assert.deepEqual(pending, []);
@@ -298,7 +299,7 @@ async function prepareLanding(t, pushed) {
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
-    source: 'https://example.org/repo',
+    source: `file://${t.paths.home}/missing.git`,
     defaultBranch: 'main',
     pushBranches: true,
     providerOverrides: landingOverrides,
@@ -344,10 +345,19 @@ for (const [scenario, patch] of Object.entries({
     } else {
       await control(ctx, { action: 'manual', id: project.id }, 'owner', true);
     }
+    const person = await t.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
+    const blocked = await approvals.reviewOffer(request);
+    assert.match(blocked.summary, /Cannot queue/);
+    assert.deepEqual(blocked.detail.choices, ['another', 'three', 'cancel']);
     /** @type {ApprovalDecision} */
     const decision = {
       approve: true,
       reviewChoice: 'land',
+      principal: person.id,
+      passkeyConfirmed: true,
       roles: ['owner'],
       by: 'human',
       via: 'web',
@@ -375,16 +385,48 @@ for (const [scenario, patch] of Object.entries({
         true
       );
     }
+    const restored = await approvals.reviewOffer(request);
+    assert.deepEqual(restored.detail.choices, [
+      'land',
+      'another',
+      'three',
+      'cancel',
+    ]);
     await approvals.decide(request.id, decision);
     await reviews.tick();
     await tick(ctx);
     const lane = await readLane(ctx, project);
     assert.deepEqual(
       lane.entries.map(entry => entry.id),
-      []
+      [job.id]
     );
   });
 }
+
+it('explains a duplicate head before the owner can accept it', async () => {
+  await using t = await createTestServices();
+  const { job, request } = await prepareLanding(t, true);
+  const { projects, queue, kv, approvals } = t.services;
+  const project = await projects.get(job.projectId);
+  const lane = await readLane(t, project);
+  const other = await queue.enqueue(
+    { project: project.id, title: 'Other', prompt: 'edit' },
+    by
+  );
+  lane.entries.push({
+    id: other.id,
+    head,
+    review: 'older',
+    reviewedAt: 1,
+    state: 'waiting',
+    depends: [],
+    priority: 0,
+  });
+  await kv.set('merge.queue', lane.key, lane);
+  const offer = await approvals.reviewOffer(request);
+  assert.match(offer.summary, /already queued/);
+  assert.deepEqual(offer.detail.choices, ['another', 'three', 'cancel']);
+});
 
 it('keeps unavailable queue entries pending for Land as is', async () => {
   await using t = await createTestServices();
@@ -433,17 +475,23 @@ it('keeps unavailable queue entries pending for Land as is', async () => {
   }
 });
 
-it('files owner follow-ups without enrolling a changes-requested review', async () => {
+it('recovers a previously accepted head through manual add and invalidates it on re-review', async () => {
   await using t = await createTestServices();
   const { job, request } = await prepareLanding(t, true);
   const { reviews, approvals, jobs, kv } = t.services;
   const before = await kv.keys('merge.reviews');
   assert.deepEqual(before, []);
+  const person = await t.services.people.create({
+    name: 'Owner',
+    roles: ['owner'],
+  });
   await approvals.decide(request.id, {
     approve: true,
     reviewChoice: 'land',
     roles: ['owner'],
-    by: 'human',
+    by: 'passkey:owner',
+    principal: person.id,
+    passkeyConfirmed: true,
     via: 'web',
   });
   await reviews.tick();
@@ -451,10 +499,19 @@ it('files owner follow-ups without enrolling a changes-requested review', async 
   assert.equal(root.autopilot?.ownerDecision, request.id);
   assert.deepEqual(root.autopilot?.followUps, [note]);
   const after = await kv.keys('merge.reviews');
-  assert.equal(after.length, 0);
+  assert.equal(after.length, 1);
+  // Earlier versions stored the owner decision without an enrollment.
+  await kv.delete('merge.reviews', after[0]);
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, log: console })
+  );
+  await control(ctx, { action: 'add', id: job.id }, 'owner', true);
+  const project = await t.services.projects.get(job.projectId);
+  const lane = await readLane(ctx, project);
+  assert.equal(lane.entries[0].head, head);
   const alert = t.eventsOf('alert').findLast(e => e.data.status === 'approved');
-  assert.equal(alert?.data.cta, 'Review', 'it cannot land yet');
-  // Running the review again is how the owner gets the approval the queue needs.
+  assert.equal(alert?.data.cta, 'Land');
+  // A new attempt supersedes the earlier acceptance even on the same head.
   const { mode, job: fresh } = await runAgain(
     t.services,
     String(root.autopilot?.reviewId),
@@ -468,6 +525,10 @@ it('files owner follow-ups without enrolling a changes-requested review', async 
   const reopened = await jobs.get(job.id);
   assert.equal(reopened.autopilot?.status, 'reviewing');
   assert.equal(reopened.autopilot?.reviewId, fresh.id);
+  await assert.rejects(
+    control(ctx, { action: 'add', id: job.id }, 'owner', true),
+    /review loop is reviewing/
+  );
 });
 
 for (const scenario of ['unpublished', 'superseded']) {
@@ -478,6 +539,10 @@ for (const scenario of ['unpublished', 'superseded']) {
       scenario !== 'unpublished'
     );
     const { approvals, queue, kv } = t.services;
+    if (scenario === 'unpublished') {
+      assert.match(request.summary, /Cannot queue.*pushed work/);
+      assert.deepEqual(request.detail.choices, ['another', 'three', 'cancel']);
+    }
     if (scenario === 'superseded') {
       await queue.enqueue(
         {
@@ -635,9 +700,7 @@ for (const scenario of ['land', 'another', 'stop', 'stale rejection']) {
       assert.equal(pending.state, 'pending');
       assert.deepEqual(
         request.detail.choices,
-        scenario === 'land'
-          ? ['another', 'three', 'cancel']
-          : ['land', 'cancel']
+        scenario === 'land' ? ['another', 'three', 'cancel'] : ['cancel']
       );
     }
   });

@@ -205,6 +205,7 @@ const createWorkflowServices = (deps, options, actions) => {
     reviews: createReviewService({
       ...projectDeps,
       ...services,
+      kv,
       approvals,
       queue,
     }),

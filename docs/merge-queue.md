@@ -100,9 +100,17 @@ remain protected from ordinary job pushes even if the queue is off.
 review id and exact approved commit. Its read-only reviewer must use the
 [reviewer contract](review-convergence.md#reviewer-contract) or the
 [strict verdict format](review-prompt.md), depending on the review mode. A new review or a changed branch invalidates
-the old decision. Only a successful read-only review with an APPROVED verdict for that
-commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
-Integration, checks, signatures and landing authorization still apply.
+the old decision. The latest successful read-only review must approve that commit or an owner
+must [accept its findings](review-autopilot.md) with a passkey. Automatic triage alone cannot
+approve a changes-requested review for the queue. The queue checks the original decision and
+the owner’s current role again before landing. Integration, checks, signatures and landing
+authorization still apply. The original verdict still counts when checking a standing approval.
+
+If you already accepted findings in the dashboard and the queue is empty, run
+`vespiary merge-queue add <job-id>` for the reviewed work. This uses the recorded owner decision
+without filing the follow-ups again. If the owner, review or commit can no longer be verified,
+request a fresh review.
+
 Autopilot requests enrollment on the first base by default. To keep it manual, set
 `review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
 the lane to manual. You can also request reviews manually.

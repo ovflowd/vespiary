@@ -187,11 +187,13 @@ automatically. Owners have 24 hours to choose.
   three rounds, even beyond the unattended ceiling.
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
   If the next step is a fix, automatic fixes must be enabled.
-- **Accept findings** and file follow-ups (`vespiary approvals approve REF --land-as-is`)
-  accepts the listed findings from the current completed review for this SHA and files the
-  MINOR list on the original work item. This does not land the work: the merge queue still
-  needs a fresh approved review, which **Request a fresh review** on the job page starts.
-  Merge checks, signature requirements and landing approvals still apply.
+- **Accept findings** asks you to confirm with a fresh owner passkey. It approves the listed
+  findings for this review and commit, files follow-ups and submits the work to the merge queue.
+  The reviewer’s verdict stays in the history. A new review or a different commit needs its own
+  approval. Checks, signatures and any separate landing decision still apply.
+  If the queue cannot take the work, the request explains why and leaves out this choice.
+  Resolve the problem and reopen the request to see the available choices.
+  See [CLI approval and recovery](cli.md#merge-queue).
 - **Cancel loop** (`vespiary approvals deny REF`) stops the series without an alert. Expiry also
   stops it and leaves one.
 

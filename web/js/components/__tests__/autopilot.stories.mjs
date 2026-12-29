@@ -760,6 +760,24 @@ export const RetriedReview = {
 };
 
 /** @type {StoryObj} */
+export const OwnerAccepted = {
+  render: () =>
+    loop('approved', {
+      counts: [1],
+      reviewId: 'j_review',
+      ownerDecision: 'ap_example',
+    }),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/The owner accepted the findings/)
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Request a fresh review' })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj} */
 export const FindingsAccepted = {
   render: () =>
     html`<${AutopilotBadge}

@@ -63,8 +63,9 @@ decide when independent evidence is unavailable. Triage returns severity, reacha
 decision for each remaining blocker. When every answer recommends shipping,
 the owner can accept the findings, run another fix round, request a class sweep
 or cancel. `swarm.review.autoShipWhenTriaged` defaults to false. Enabling it
-records approval and files follow-ups on the exact triaged commit. The merge
-queue still applies its landing policy and required checks. Set
+records the triage outcome and files follow-ups on the exact triaged commit. Automatic triage
+cannot put changes-requested work in the queue. An owner’s passkey acceptance or a new approving
+review is required. The merge queue still applies its landing policy and required checks. Set
 `providerOverrides.review.autoQueue` to false for manual queue enrollment.
 
 The daemon retries failed fixes and reviews twice with backoff and marks the work
