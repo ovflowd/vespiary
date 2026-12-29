@@ -500,6 +500,16 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(enterPresses(h), 1);
     assert.equal(h.tmux.typed.length, 2);
 
+    assert.equal(pastedTexts(h).length, 1);
+    // The preserved line breaks leave a login screen in the fake history.
+    // The real CLI redraws after sign-in.
+    h.tmux.state.pane = signInPaste;
+    await assert.rejects(
+      h.orchestrator.nudge({ by: 'user:admin', text: 'wait' }),
+      /sign-in/
+    );
+    assert.equal(enterPresses(h), 1);
+    h.tmux.state.pane = READY_PANE;
     await h.orchestrator.nudge({ by: 'user:admin', text: 'hello' });
     assert.equal(enterPresses(h), 2, 'the next message goes through');
   });

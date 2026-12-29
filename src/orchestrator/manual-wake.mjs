@@ -16,7 +16,7 @@ import { queueMessage } from './wake-events.mjs';
  * @returns {Promise<boolean>} True while the agent works
  */
 const agentWorking = async driver => {
-  if (driver.pendingTurn) {
+  if (driver.pendingTurn || driver.retryTurn) {
     return true;
   }
   const { session } = driver.runtime;
@@ -49,6 +49,17 @@ const typeNudge = async (driver, line, requests, onReply) => {
     onReply,
   });
   if (typed === 'uncertain') {
+    const leading = await driver.runtime.stillLeader(
+      'reporting a manual nudge'
+    );
+    if (leading) {
+      await driver.runtime.raise({
+        type: 'alert',
+        kind: 'orchestrator.nudge_pending',
+        level: 'warn',
+        text: 'Manual nudge delivery is uncertain. Check the orchestrator pane before retrying.',
+      });
+    }
     throw conflict(
       'Delivery uncertain. Check the orchestrator pane before retrying.'
     );
@@ -71,7 +82,7 @@ const typeNudge = async (driver, line, requests, onReply) => {
  * @param {TmuxDriver} tmux - Interactive driver
  * @param {HeadlessDriver} headless - Headless driver
  * @param {{ by: string, text?: string }} options - Owner's optional message
- * @returns {Promise<boolean>} Whether it was queued for later
+ * @returns {Promise<string|false>} Queue identifier when deferred
  */
 export const manualWake = async (tmux, headless, { by, text }) => {
   const { runtime } = tmux;
@@ -79,7 +90,7 @@ export const manualWake = async (tmux, headless, { by, text }) => {
   const line = nudgeLine({ by, text }, pending);
   const reason = text ? 'message' : 'manual';
   /** Keep the line for the next moment it can be typed.
-   * @returns {Promise<void>} Once stored */
+   * @returns {Promise<string>} Queue identifier */
   const queued = () =>
     queueMessage(runtime, {
       line: text ? adminLine(by, text) : line,
@@ -98,7 +109,5 @@ export const manualWake = async (tmux, headless, { by, text }) => {
   if (typed) {
     return false;
   }
-  await queued();
-
-  return true;
+  return queued();
 };

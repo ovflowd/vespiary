@@ -21,11 +21,16 @@ export const NudgeDialog = ({ id, open, onClose }) => {
   const send = async () => {
     try {
       const message = text.trim();
-      await api.post(
+      const result = await api.post(
         `/orchestrators/${encodeURIComponent(id)}/nudge`,
         message ? { text: message } : {}
       );
-      toast('Nudged.', 'ok');
+      toast(
+        result?.queued
+          ? 'Nudge queued. Check alerts for delivery problems.'
+          : 'Nudged.',
+        'ok'
+      );
       onClose();
       setText('');
     } catch (error) {
@@ -45,7 +50,7 @@ export const NudgeDialog = ({ id, open, onClose }) => {
       onInput=${setText}
       multiline=${true}
       rows=${3}
-      hint="Typed into its session as a one-line wake-up. Empty sends the standard “check your inbox” nudge."
+      hint="Line breaks are preserved. Leave blank for the standard “check your inbox” nudge."
     />
     <${DialogActions} onCancel=${onClose} label="Nudge" />
   <//>`;

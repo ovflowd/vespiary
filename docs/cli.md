@@ -148,9 +148,9 @@ The rest are groups of subcommands:
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
   `remove`, `reset`, `edit`, `export`, `import`, `schema`
 - `orchestrator`, the default orchestrator `main`: `status`, `doctor`, `start`, `stop`, `restart`, `nudge`,
-  `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
+  `messages`, `drop`, `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
-  `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
+  `start`, `stop`, `restart`, `nudge`, `messages`, `drop`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
@@ -575,8 +575,17 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 type arbitrary text into a session as an administrator, including another orchestrator's
 session. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
-A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
-a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+A nudge keeps line breaks and accepts up to 4,000 characters. A busy terminal queues the
+message and returns its ID. A dialog, sign-in screen or draft needs you, so the nudge is
+refused there.
+
+With an admin token, run `vespiary orchestrator messages` to see IDs, kinds, lengths and
+delivery states. A queued message waits for its turn. An unconfirmed message has had a
+delivery attempt. Check `vespiary orchestrator pane` and alerts before sending it again.
+Vespiary holds uncertain messages across restarts. To discard one, run
+`vespiary orchestrator drop <message-id>`. This cannot recall a submitted turn or close a chat
+request. For another instance use `vespiary orchestrators messages <id>` and
+`vespiary orchestrators drop <id> <message-id>`.
 
 A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
 orchestrator, whatever words it uses. It waits on a person only when it is an approval

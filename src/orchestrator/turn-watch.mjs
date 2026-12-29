@@ -12,6 +12,7 @@ import {
   turnEvidence,
   withoutCode,
 } from './composer.mjs';
+import { openCodeSubmitted } from './provider-frames.mjs';
 
 /** @import { PaneHints } from '#providers/types.d.ts' */
 /** @import { Reader } from './tmux/input.mjs' */
@@ -175,6 +176,15 @@ export const turnWatch = ({ hints }, { before, text, chip }) => {
      * @returns {TurnEvidence} Evidence for the submitted turn
      */
     read(snapshot, { busy, ready }) {
+      if (
+        !hints.composer &&
+        !hints.limited.length &&
+        busy &&
+        ready &&
+        openCodeSubmitted(before, snapshot, text)
+      ) {
+        return 'history';
+      }
       const [shown] = texts
         .map(shape => turnEvidence(before, snapshot, shape, hints))
         .filter(Boolean);

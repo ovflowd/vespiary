@@ -257,6 +257,35 @@ describe('orchestrator module routes', () => {
     assert.equal(badView.status, 400);
   });
 
+  it('lets an admin identify and drop a queued message without exposing its contents', async () => {
+    tmux.state.pane = 'working\n* Thinking (esc to interrupt)\n';
+    const sent = await post('/orchestrator/nudge', { text: 'private text' });
+    assert.equal(sent.status, 200);
+    const { messageId } = /** @type {any} */ (await sent.json());
+    const list = await daemon.adminFetch('/api/v1/orchestrators/main/messages');
+    const data = await list.text();
+    assert.doesNotMatch(data, /private text/u);
+    assert.deepEqual(
+      JSON.parse(data).messages.map((/** @type {any} */ item) => [
+        item.id,
+        item.state,
+      ]),
+      [[messageId, 'queued']]
+    );
+    const invalid = await post('/orchestrator/messages/drop', {
+      messageId: 'guard',
+    });
+    assert.equal(invalid.status, 400);
+    const drop = await post('/orchestrators/main/messages/drop', { messageId });
+    assert.equal(drop.status, 200);
+    const missing = await post('/orchestrator/messages/drop', { messageId });
+    assert.equal(missing.status, 404);
+    const empty = await daemon.adminFetch('/api/v1/orchestrator/messages');
+    const body = await empty.json();
+    assert.deepEqual(body, { messages: [] });
+    tmux.state.pane = '> \n';
+  });
+
   it('lets observers read the status but not act or see the pane', async () => {
     const status = await daemon.httpFetch('/api/v1/orchestrator/status', {
       token: observerToken,
@@ -275,6 +304,17 @@ describe('orchestrator module routes', () => {
       token: observerToken,
     });
     assert.equal(start.status, 403);
+    const list = await daemon.httpFetch('/api/v1/orchestrator/messages', {
+      token: observerToken,
+    });
+    assert.equal(list.status, 403);
+    const drop = await daemon.httpFetch('/api/v1/orchestrator/messages/drop', {
+      method: 'POST',
+      token: observerToken,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messageId: 'guard' }),
+    });
+    assert.equal(drop.status, 403);
   });
 });
 

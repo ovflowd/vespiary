@@ -477,7 +477,7 @@ export class Orchestrator {
    * now gets it once it is free.
    *
    * @param {{ by: string, text?: string }} options - Who nudges, and their text
-   * @returns {Promise<{ ok: true, queued?: true }>} Done, or queued
+   * @returns {Promise<{ ok: true, queued?: true, messageId?:string }>} Done, or queued
    */
   async nudge({ by, text }) {
     this.#ensureActive();
@@ -489,7 +489,7 @@ export class Orchestrator {
       return manualWake(this.tmuxDriver, this.headless, { by, text });
     });
 
-    return queued ? { ok: true, queued } : { ok: true };
+    return { ok: true, ...(queued && { queued: true, messageId: queued }) };
   }
 
   /**

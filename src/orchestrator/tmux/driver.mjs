@@ -57,6 +57,12 @@ export class TmuxDriver {
   /** @type {((snapshot: string) => Promise<boolean>) | null} */
   pendingTurn = null;
 
+  /** @type {TmuxDriver['pendingTurn']} Final retry for an unchanged draft. */
+  retryTurn = null;
+
+  /** @type {TmuxDriver['pendingTurn']} Read-only check for a late manual submission. */
+  lateReceipt = null;
+
   /** @type {Set<string>} Work left pending for verification in this session. */
   unconfirmed = new Set();
 
@@ -139,7 +145,7 @@ export class TmuxDriver {
     await runtime.kvSet('node', runtime.nodeId);
     runtime.launches += 1;
     this.captureInput = inputReader(this.tmux);
-    this.pendingTurn = null;
+    this.pendingTurn = this.retryTurn = this.lateReceipt = null;
     this.unconfirmed.clear();
     this.uncertain = false;
     await endAlerts(

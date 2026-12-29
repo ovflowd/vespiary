@@ -1,17 +1,25 @@
 import { matchesTurn } from '../composer.mjs';
-import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
+import { PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
+import { reserveMessage } from '../message-queue.mjs';
 import { paneSignature } from '../pane-capture.mjs';
 import {
   blocksTyping,
   classifyPane,
   emptyPrompt,
   pasteChip,
+  renderedChip,
+  needsPaste,
   promptInput,
   typedLine,
 } from '../pane-input.mjs';
 import { retireInput } from '../wake.mjs';
-import { confirmation, followTurn } from './receipt.mjs';
+import {
+  confirmation,
+  followTurn,
+  observeReceipt,
+  watchManualSubmit,
+} from './receipt.mjs';
 
 /** @import { PanePrompt, Tmux } from './types.d.ts' */
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
@@ -52,7 +60,7 @@ export const observeInput = (guard, pane, hints) => {
     }
     if (
       owned.provisional &&
-      (matchesTurn(input, owned.input) || pasteChip(input, owned.input))
+      (matchesTurn(input, owned.input) || pasteChip(input, owned.input, hints))
     ) {
       guard.outstanding = { ...owned, input, provisional: false };
     } else if (input !== owned.input) {
@@ -60,20 +68,6 @@ export const observeInput = (guard, pane, hints) => {
     }
   }
   return input;
-};
-
-/**
- * Update the watcher even when tmux cannot supply the latest rows.
- * @param {TmuxDriver} driver - Active session
- * @param {string} snapshot - Terminal rows, if readable
- */
-const observeReceipt = async (driver, snapshot) => {
-  if (driver.pendingTurn) {
-    const waiting = await driver.pendingTurn(snapshot);
-    if (!waiting) {
-      driver.pendingTurn = null;
-    }
-  }
 };
 
 /**
@@ -267,25 +261,42 @@ const captureEcho = async ({ driver, capture, hints }, before, paste) => {
 
 /**
  * @param {Reader} pane - Terminal
+ * @param {Wake} wake - Message to track
+ * @returns {Promise<boolean>} Whether delivery may begin
+ */
+const mayType = async ({ runtime }, wake) => {
+  const verified = await runtime.maySend('typing into the orchestrator');
+  if (!verified) {
+    return false;
+  }
+  const valid = await wake.valid?.();
+  if (valid === false) {
+    return false;
+  }
+  return wake.messageKey ? reserveMessage(runtime, wake.messageKey) : true;
+};
+
+/**
+ * @param {Reader} pane - Terminal
  * @param {string} text - Expected input
  * @param {Wake} wake - Message to track
  * @returns {Promise<{before:string,input:string,chip:string}|null>} Verified rendering and pre-typing snapshot
  */
 const typeText = async (pane, text, wake) => {
   const { runtime, tmux, driver, capture, idle, leading, hints } = pane;
-  const paste = text.includes('\n') || text.length > MAX_TYPED_LINE;
+  const paste = needsPaste(text);
 
-  const verified = await runtime.maySend('typing into the orchestrator');
+  const verified = await mayType(pane, wake);
   if (!verified) {
-    return null;
-  }
-  const valid = await wake.valid?.();
-  if (valid === false) {
     return null;
   }
   const before = await capture();
   if (!idle(before) || !leading()) {
     return null;
+  }
+  driver.lateReceipt = null;
+  if (wake.messageKey) {
+    watchManualSubmit(pane, { before, text, chip: '' }, wake);
   }
   if (paste) {
     await tmux.pasteText(text, leading);
@@ -306,7 +317,7 @@ const typeText = async (pane, text, wake) => {
   await driver.sleep(driver.typeDelayMs);
   const pasted = await captureEcho(pane, before, paste);
   const input = promptInput(pasted, hints) ?? '';
-  const chip = paste && pasteChip(input, text) ? input : '';
+  const chip = paste ? renderedChip(hints, before, pasted, text) : '';
   if (
     pane.blocked(pane.classify(pasted)) ||
     (!chip && !typedLine(pasted, text, hints))
@@ -314,6 +325,9 @@ const typeText = async (pane, text, wake) => {
     return null;
   }
 
+  if (wake.messageKey && chip) {
+    watchManualSubmit(pane, { before, text, chip }, wake);
+  }
   const { kind, messageKey } = wake;
   runtime.guard.outstanding = { kind, messageKey, input };
   return { before, input, chip };
@@ -452,11 +466,10 @@ export const submitLine = async (
   text,
   wake = { kind: 'direct' }
 ) => {
-  if (driver.pendingTurn) {
+  if (driver.pendingTurn || driver.retryTurn) {
     return 'deferred';
   }
   const pane = reader(driver, hints, wake.kind === 'usage');
-  const { runtime, unchanged } = pane;
   const prepared = await prepare(pane, wake.recover);
   if (!prepared) {
     return 'deferred';
@@ -485,7 +498,7 @@ export const submitLine = async (
     }
     const { sent, after } = await confirmation(
       pane,
-      { ...typed, text },
+      { ...typed, text, last: attempt === 2 },
       wake,
       pressEnter
     );
@@ -497,7 +510,10 @@ export const submitLine = async (
     }
     if (after === typed.before) {
       typed = null;
-    } else if (!unchanged(after, typed.input) || !runtime.guard.outstanding) {
+    } else if (
+      !pane.unchanged(after, typed.input) ||
+      !pane.runtime.guard.outstanding
+    ) {
       return 'uncertain';
     }
   }

@@ -34,9 +34,10 @@ const replayable = ({ outstanding }, input) =>
  * sign-in screen or a usage limit, which another account clears.
  * @param {Orchestrator['tmuxDriver']} driver - Active session
  * @param {Session} session - Running provider
+ * @param {string[]} drafts - Verified drafts seen before replacement
  * @returns {Promise<string|undefined>} Why the session must stay for now
  */
-const promptBlocker = async (driver, session) => {
+const promptBlocker = async (driver, session, drafts) => {
   const { hints, text, view } = await captureSessionView(driver, session);
 
   // A CLI signed out beside its live prompt can still hold a draft.
@@ -58,7 +59,11 @@ const promptBlocker = async (driver, session) => {
   }
   const input = promptInput(text, hints);
   if (input) {
-    return replayable(driver.runtime.guard, input) ? undefined : DRAFT;
+    if (!replayable(driver.runtime.guard, input)) {
+      return DRAFT;
+    }
+    drafts.push(input);
+    return undefined;
   }
   return view.ready && input === '' ? undefined : UNREADABLE;
 };
@@ -78,15 +83,17 @@ export const endSession = async (controller, session, current) => {
     return undefined;
   }
   const { tmuxDriver, runtime } = controller;
+  /** @type {string[]} */
+  const drafts = [];
   try {
-    const first = await promptBlocker(tmuxDriver, session);
+    const first = await promptBlocker(tmuxDriver, session, drafts);
     if (first) {
       return first;
     }
     await tmuxDriver.usage.collect();
     // A redraw can briefly show the old empty box.
     await tmuxDriver.sleep(REDRAW_MS);
-    const second = await promptBlocker(tmuxDriver, session);
+    const second = await promptBlocker(tmuxDriver, session, drafts);
     if (second) {
       return second;
     }
@@ -94,6 +101,18 @@ export const endSession = async (controller, session, current) => {
     return UNREADABLE;
   }
   await tmuxDriver.tmux.killSession();
+  // Only an account handoff that saw the same unsent draft twice may
+  // release its reservation. An ordinary restart has no such proof.
+  const owned = runtime.guard.outstanding;
+  if (
+    owned?.messageKey &&
+    tmuxDriver.retryTurn &&
+    !owned.obsolete &&
+    drafts.length === 2 &&
+    drafts.every(input => input === owned.input)
+  ) {
+    await runtime.kvDelete(`attempt:${owned.messageKey}`);
+  }
   tmuxDriver.usage.clear();
   runtime.session = null;
   return undefined;

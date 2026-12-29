@@ -32,6 +32,19 @@ describe('durable headless delivery', () => {
     h = harness;
   }, true);
 
+  it('passes a long multiline admin message intact to a headless turn', async () => {
+    const text = `${'check this line\n'.repeat(140)}end of message`;
+    const { headless, runtime } = h.orchestrator;
+    headless.wakeDebounceMs = MIN;
+    await h.orchestrator.nudge({ by: 'admin', text });
+    await h.orchestrator.tick();
+    await finishTurn(h);
+    assert.ok(h.provider.turns.at(-1)?.initialPrompt?.includes(text));
+    const remaining = await queuedMessages(runtime);
+    assert.deepEqual(remaining, []);
+    assert.deepEqual(h.tmux.typed, []);
+  });
+
   for (const [name, output] of [
     [
       'Claude failure without result text',
@@ -449,11 +462,17 @@ describe('durable headless delivery', () => {
         assert.equal(h.tmux.typed.length, attempts);
         assert.equal(h.tmux.state.pane, draft);
       } else {
-        assert.equal(enters(h), restored ? 5 : 6);
+        // Four attempts on the queued line, then the approval gets its own
+        // attempts even when the first delivery could not be confirmed.
+        assert.equal(enters(h), restored ? 5 : 10);
+        assert.equal(
+          alerts(h, 'orchestrator.delivery_uncertain'),
+          restored ? 0 : 1
+        );
         assert.equal(alerts(h, 'orchestrator.nudge_pending'), restored ? 0 : 1);
         assert.equal(
           h.tmux.typed.filter(line => line === queued[0].line).length,
-          2
+          1
         );
       }
     });

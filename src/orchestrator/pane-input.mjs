@@ -17,6 +17,7 @@ import {
 import { MAX_LINE, PANE_LINES } from './constants.mjs';
 import { limitNotice } from './pane-capture.mjs';
 import { namedPrompt, selectPrompt, setupScreen } from './pane-options.mjs';
+import { providerFrame } from './provider-frames.mjs';
 import { showsSignedOut } from './signed-out.mjs';
 
 /** @import { CursorCapture } from './tmux/types.d.ts' */
@@ -175,6 +176,18 @@ export const inputPane = (capture, hints) => {
   }
   const rows = terminalRows(capture.split('\n'));
   const lines = rows.map(row => row.runs.map(run => run.text).join(''));
+  return (
+    providerFrame(lines, rows, hints) ?? withoutSuggestion(lines, rows, hints)
+  );
+};
+
+/**
+ * @param {string[]} lines - Decoded pane
+ * @param {ReturnType<typeof terminalRows>} rows - Styled pane
+ * @param {PaneHints} [hints] - Provider layout
+ * @returns {string} Plain text without a verified suggestion
+ */
+const withoutSuggestion = (lines, rows, hints) => {
   const box = inputBox(lines, hints?.composer);
   const plain = lines.join('\n');
   if (!box || (box.framed && box.ambiguous)) {
@@ -293,10 +306,15 @@ export const typedLine = (pane, text, hints) =>
  * A bracketed paste may be collapsed to a single provider chip.
  * @param {string} input - Complete composer contents
  * @param {string} text - Payload sent through the paste buffer
+ * @param {PaneHints} [hints] - Provider that received the paste
  * @returns {boolean}
  * Whether the compact indicator could represent the expected paste.
  */
-export const pasteChip = (input, text) => {
+export const pasteChip = (input, text, hints) => {
+  const openCode = /^\[Pasted ~(\d+) lines\]$/u.exec(input);
+  if (openCode && !hints?.composer) {
+    return Number(openCode[1]) === text.split('\n').length;
+  }
   const chars = /^\[Pasted Content (\d+) chars\]$/u.exec(input);
   if (chars) {
     return Number(chars[1]) === Array.from(text).length;
@@ -305,4 +323,30 @@ export const pasteChip = (input, text) => {
   // Claude Code counts line breaks, one fewer than the lines of the payload.
   const count = text.split('\n').length;
   return Boolean(lines && [count, count - 1].includes(Number(lines[1])));
+};
+
+/**
+ * @param {string} text - Complete payload
+ * @returns {boolean} Whether to send a bracketed paste
+ */
+export const needsPaste = text => text.includes('\n') || text.length > 1024;
+
+/**
+ * @param {PaneHints} hints - Provider markers
+ * @param {string} before - Verified empty composer
+ * @param {string} pasted - First capture of the paste
+ * @param {string} text - Pasted payload
+ * @returns {string} The exact chip, or an empty string
+ */
+export const renderedChip = (hints, before, pasted, text) => {
+  const input = promptInput(pasted, hints) ?? '';
+  // Claude can omit the line count. Bind that form only to a fresh,
+  // bracketed paste in its framed composer, never to a later guard read.
+  const numbered =
+    hints.composer === 'claude' &&
+    /^\[Pasted text #[1-9]\d*\]$/u.test(input) &&
+    !before.includes(input) &&
+    inputBox(pasted.split('\n'), hints.composer)?.framed &&
+    inputBox(before.split('\n'), hints.composer)?.framed;
+  return pasteChip(input, text, hints) || numbered ? input : '';
 };

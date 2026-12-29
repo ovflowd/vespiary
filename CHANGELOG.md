@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Long orchestrator nudges keep their line breaks and retry Enter without duplicating a
+  paste. Check held deliveries with `vespiary orchestrator messages` and remove one with
+  `vespiary orchestrator drop <message-id>`. Update the primary first, then any node that
+  can take over leadership. Older leaders do not recognize held deliveries.
+
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 

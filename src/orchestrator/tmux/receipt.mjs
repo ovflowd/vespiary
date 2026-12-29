@@ -1,15 +1,24 @@
 import { transcriptOf } from '../composer.mjs';
 import { markTyped } from '../guard.mjs';
+import { attemptedMessages } from '../message-queue.mjs';
 import { paneSignature } from '../pane-capture.mjs';
+import { needsPaste } from '../pane-input.mjs';
 import { endAlerts } from '../start-backoff.mjs';
 import { turnWatch } from '../turn-watch.mjs';
-import { queuedMessages } from '../wake-events.mjs';
+import { retireInput } from '../wake.mjs';
 
 /** @import { Reader } from './input.mjs' */
 /** @import { TurnEvidence } from '../turn-watch.mjs' */
 /** @import { Wake } from '../types.d.ts' */
 
 const RECEIPT_WAIT_MS = 120_000;
+
+/**
+ * @param {Wake} wake - Current delivery
+ * @param {string} text - Original payload
+ * @returns {boolean} Whether a retry must reuse the existing input
+ */
+const retryOnly = (wake, text) => wake.kind === 'queued' || needsPaste(text);
 
 /**
  * The composer may look idle during a redraw before the provider reports
@@ -70,6 +79,19 @@ const turnHeld = (view, result) =>
   view.busy || (result === 'pending' && asksHuman(view));
 
 /**
+ * @param {Reader} pane - Active session
+ * @param {Wake} wake - Delivery being observed
+ * @returns {Promise<boolean>} Whether this receipt still has a destination
+ */
+const stillQueued = async ({ runtime }, wake) => {
+  if (!wake.messageKey) {
+    return true;
+  }
+  const entry = await runtime.kvGet(wake.messageKey);
+  return Boolean(entry);
+};
+
+/**
  * History can precede a usage refusal by any number of redraws. Keep
  * watching the same turn under the original leadership term until it
  * receives a reply, is refused or is displaced by a different turn.
@@ -83,6 +105,7 @@ const turnHeld = (view, result) =>
 const receiptCheck = (pane, input, wake) => {
   const { classify, runtime, leading, refused } = pane;
   const session = runtime.session;
+  const requests = wake.requests ?? [];
   const replied = replyCheck(pane, wake);
   const turn = turnWatch(pane, input);
   /**
@@ -93,6 +116,10 @@ const receiptCheck = (pane, input, wake) => {
   return async snapshot => {
     const view = classify(snapshot);
     if (!leading() || runtime.session !== session) {
+      return 'stop';
+    }
+    const current = await stillQueued(pane, wake);
+    if (!current) {
       return 'stop';
     }
     if (refused(view)) {
@@ -121,9 +148,57 @@ const receiptCheck = (pane, input, wake) => {
     }
     runtime.guard = markTyped(runtime.guard, paneSignature(snapshot));
     delete runtime.guard.outstanding;
-    await runtime.services.requests.recordWake(wake.requests ?? []);
+    await runtime.services.requests.recordWake(requests);
     return 'sent';
   };
+};
+
+/**
+ * Keep observing after bounded retries without occupying the terminal.
+ * A new paste or session invalidates this comparison with older history.
+ * @param {Reader} pane - Session and leadership term
+ * @param {{before:string,text:string,chip:string}} input - Expected submission
+ * @param {Wake} wake - Queued receipt
+ */
+export const watchManualSubmit = (pane, input, wake) => {
+  const check = receiptCheck(pane, input, wake);
+  /**
+   * @param {string} snapshot - Guard capture
+   * @returns {Promise<boolean>} Keep looking for this turn
+   */
+  pane.driver.lateReceipt = async snapshot => {
+    const verdict = await check(snapshot);
+    if (verdict === 'sent') {
+      await wake.onReply?.();
+      return false;
+    }
+    return verdict !== 'stop' && verdict !== 'failed';
+  };
+};
+
+/**
+ * @param {Reader['driver']} driver - Session
+ * @param {string} key - Held message
+ */
+const holdMessage = async (driver, key) => {
+  if (driver.unconfirmed.has(key)) {
+    return;
+  }
+  driver.unconfirmed.add(key);
+  driver.uncertain = true;
+  const { runtime } = driver;
+  if (runtime.guard.outstanding?.messageKey === key) {
+    retireInput(runtime.guard);
+  }
+  if (runtime.guard.submission?.messageKey === key) {
+    runtime.guard.submission = null;
+  }
+  await runtime.raise({
+    type: 'alert',
+    kind: 'orchestrator.delivery_uncertain',
+    level: 'warn',
+    text: `Delivery of ${key} is uncertain. Check the pane and list queued messages before resending.`,
+  });
 };
 
 /**
@@ -137,14 +212,15 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
     return;
   }
   if (wake.messageKey) {
-    driver.unconfirmed.add(wake.messageKey);
+    await holdMessage(driver, wake.messageKey);
+    return;
   }
   for (const ref of wake.approvalRefs ?? []) {
     driver.unconfirmed.add(ref);
   }
-  const held = Boolean(wake.messageKey || wake.approvalRefs?.length);
+  const held = Boolean(wake.approvalRefs?.length);
   driver.uncertain ||= held;
-  delete runtime.guard.outstanding;
+  retireInput(runtime.guard);
   runtime.guard.submission = null;
   await runtime.raise({
     type: 'alert',
@@ -165,11 +241,21 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
  */
 export const settleUncertain = async (driver, approvals) => {
   const { runtime, unconfirmed } = driver;
+  const attempts = await attemptedMessages(runtime);
+  if (
+    !driver.pendingTurn &&
+    !driver.retryTurn &&
+    runtime.active &&
+    runtime.ctx.isLeader()
+  ) {
+    for (const key of attempts) {
+      await holdMessage(driver, key);
+    }
+  }
   if (!driver.uncertain) {
     return;
   }
-  const messages = await queuedMessages(runtime);
-  const waiting = [...messages.map(m => m.key), ...approvals.map(a => a.ref)];
+  const waiting = [...attempts, ...approvals.map(a => a.ref)];
   if (!waiting.some(key => unconfirmed.has(key))) {
     await endAlerts(
       runtime,
@@ -206,7 +292,7 @@ export const followTurn = (pane, input, wake, pressEnter) => {
   const retryEnter = async snapshot => {
     const owned = pane.observe(snapshot);
     if (
-      (wake.kind !== 'direct' && wake.kind !== 'queued') ||
+      (!retryOnly(wake, input.text) && wake.kind !== 'direct') ||
       retried ||
       owned !== input.input ||
       runtime.guard.outstanding?.input !== owned ||
@@ -266,7 +352,33 @@ export const followTurn = (pane, input, wake, pressEnter) => {
 
 /**
  * @param {Reader} pane - Terminal
- * @param {TypedInput} input - Expected submission
+ * @param {TypedInput & {last:boolean, after:string|null, recorded:boolean,check:ReceiptCheck}} input - Latest observation
+ * @param {Wake} wake - Delivery receipt
+ * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck ownership and submit
+ * @returns {boolean} Whether to stop synchronous retries
+ */
+const watchRetry = (pane, input, wake, pressEnter) => {
+  const { after, recorded } = input;
+  const { driver } = pane;
+  const unchanged = after !== null && pane.unchanged(after, input.input);
+  if (
+    recorded ||
+    wake.kind === 'direct' ||
+    (retryOnly(wake, input.text) && (!unchanged || input.last))
+  ) {
+    followTurn(pane, input, wake, pressEnter);
+    if (!recorded && unchanged && wake.kind !== 'direct') {
+      driver.retryTurn = driver.pendingTurn;
+      driver.pendingTurn = null;
+    }
+    return true;
+  }
+  return false;
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {TypedInput & {last:boolean}} input - Expected submission
  * @param {Wake} wake - Delivery receipt
  * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck ownership and submit
  * @returns {Promise<{ sent: boolean; after: string | null; }>}
@@ -298,12 +410,36 @@ export const confirmation = async (pane, input, wake, pressEnter) => {
       delete runtime.guard.outstanding;
     }
   }
-  const unchanged = after !== null && pane.unchanged(after, input.input);
-  const watch =
-    wake.kind === 'direct' || (wake.kind === 'queued' && !unchanged);
-  if (recorded || watch) {
-    followTurn(pane, { ...input, check }, wake, pressEnter);
+  const watching = watchRetry(
+    pane,
+    { ...input, after, recorded, check },
+    wake,
+    pressEnter
+  );
+  if (watching) {
     return { sent: false, after: null };
   }
   return { sent: false, after };
+};
+/**
+ * Update the watcher even when tmux cannot supply the latest rows.
+ * @param {Reader['driver']} driver - Active session
+ * @param {string} snapshot - Terminal rows, if readable
+ */
+export const observeReceipt = async (driver, snapshot) => {
+  if (driver.retryTurn) {
+    driver.pendingTurn = driver.retryTurn;
+    driver.retryTurn = null;
+  } else if (!driver.pendingTurn && driver.lateReceipt) {
+    const waiting = await driver.lateReceipt(snapshot);
+    if (!waiting) {
+      driver.lateReceipt = null;
+    }
+  }
+  if (driver.pendingTurn) {
+    const waiting = await driver.pendingTurn(snapshot);
+    if (!waiting) {
+      driver.pendingTurn = null;
+    }
+  }
 };

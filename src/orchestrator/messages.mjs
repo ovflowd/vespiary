@@ -220,9 +220,8 @@ export const ownerChatMessage = ({
  * @returns {string} The line to type
  */
 export const adminLine = (actor, text) =>
-  typeableLine(
-    `[message from ${typeableLine(actor, 80)} via Vespiary admin] ${text}`,
-    MAX_TYPED_LINE
+  pasteableText(
+    `[message from ${typeableLine(actor, 80)} via Vespiary admin] ${text}`
   );
 
 /**
