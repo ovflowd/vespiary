@@ -340,7 +340,19 @@ export const Waiting = tab('waiting', all, async ({ canvas }) => {
   }
   await expect(canvas.getByRole('link', { name: 'View review' })).toBeVisible();
 });
-export const Landing = tab('landing');
+export const Landing = tab('landing', landing, async ({ canvas }) => {
+  const approve = canvas.getByRole('button', { name: /^Approve Land/ });
+  const cell = approve.closest('td');
+  if (!cell) {
+    throw new Error('Missing merge actions cell');
+  }
+  const bounds = cell.getBoundingClientRect();
+  for (const button of within(cell).getAllByRole('button')) {
+    const box = button.getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(bounds.left);
+    await expect(box.right).toBeLessThanOrEqual(bounds.right);
+  }
+});
 export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   await expect(canvas.queryByText(/VespiaryError/)).toBeNull();
   const reasons = within(canvasElement).getAllByText(/./, {

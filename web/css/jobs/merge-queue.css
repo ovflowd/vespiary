@@ -51,8 +51,9 @@
 .merge-table th.merge-commit {
   width: 16.25rem;
 }
+/* Leave room for a labelled next step and two touch-size icon buttons. */
 .merge-table th:last-child:not(:where(dialog *)) {
-  width: 11.5rem;
+  width: 15.5rem;
 }
 .merge-line {
   display: flex;
@@ -96,7 +97,8 @@
 .merge-checks .badge {
   margin-inline-end: 0;
 }
-.merge-table .row-actions {
+.merge-table td.actions-cell > .row-actions {
+  flex-wrap: wrap;
   gap: 0.3rem;
 }
 .merge-next {
@@ -135,7 +137,7 @@
   cursor: grab;
   color: var(--muted);
 }
-@container merge (width < 46rem) {
+@container merge (width < 51rem) {
   .merge-table :is(table, thead, tbody, caption):not(:where(dialog *)) {
     display: block;
   }

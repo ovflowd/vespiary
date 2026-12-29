@@ -4,6 +4,8 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep merge queue actions inside their column and the parent job’s **Run again**
+  icon on the same line as the job kind.
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated

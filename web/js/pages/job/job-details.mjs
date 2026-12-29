@@ -7,6 +7,7 @@ import { ProjectLink } from '../../components/project-link.mjs';
 import { RelationEvents } from '../../components/relations.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
+import { TruncatedText } from '../../components/truncated-text.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { actorText } from '../../lib/actors.mjs';
@@ -254,8 +255,16 @@ export const JobDetailsCard = ({
       <${Entry} term="Project"
         ><${ProjectLink} project=${project} fallback=${job.projectId}
       /><//>
-      <${Entry} term="Kind">
-        ${sentenceCase(job.kind)}${job.parentId ? html` of <a href=${href(jobPath(job.parentId))}>${job.parentId}</a><${RelatedRunAgain} key=${job.parentId} id=${job.parentId} />` : null}
+      <${Entry} term="Kind" class=${job.parentId ? 'job-kind' : undefined}>
+        ${
+          job.parentId
+            ? html`<span>${sentenceCase(job.kind)} of</span>
+                <${TruncatedText} text=${job.parentId}>
+                  <a href=${href(jobPath(job.parentId))}>${job.parentId}</a>
+                <//>
+                <${RelatedRunAgain} key=${job.parentId} id=${job.parentId} />`
+            : sentenceCase(job.kind)
+        }
       <//>
       ${
         job.metadata?.rerunOf

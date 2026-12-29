@@ -563,6 +563,35 @@ export const DetailsNodeUnknown = {
     </div>`,
 };
 
+/** @type {StoryObj<typeof JobHeader>} */
+export const DetailsWithParent = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue(FINISHED_JOB);
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class=${storyLayout.narrowFrame}>
+      <${JobDetailsCard}
+        job=${{ ...JOB, kind: 'review', parentId: JOB.id }}
+        project=${PROJECT}
+      />
+    </div>`,
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: /^Run again:/ });
+    const link = canvas.getByRole('link', { name: JOB.id });
+    const text = canvas.getByText('Review of').getBoundingClientRect();
+    const icon = button.getBoundingClientRect();
+    await expect(icon.top).toBeLessThan(text.bottom);
+    await expect(icon.bottom).toBeGreaterThan(text.top);
+    await expect(icon.left).toBeGreaterThanOrEqual(
+      link.getBoundingClientRect().right
+    );
+    await expect(icon.right).toBeLessThanOrEqual(
+      link.closest('dd')?.getBoundingClientRect().right ?? 0
+    );
+  },
+};
+
 /**
  * Closed: the first line of the prompt, muted, after the title.
  *
