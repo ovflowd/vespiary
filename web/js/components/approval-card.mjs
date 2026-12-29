@@ -431,6 +431,19 @@ function hasApprovalAction(approval) {
   );
 }
 
+/** What saying no does, for the answers the viewer has.
+ * @param {{may?:{deny:boolean,dismiss:boolean}}} props - What the server lets them do, all without its word
+ * @returns {Markup} Markup for the explanation, if there is anything to say.
+ */
+const AnswerHelp = ({
+  may: { deny, dismiss } = { deny: true, dismiss: true },
+}) =>
+  (deny || dismiss) &&
+  html`<p class="muted small">
+    ${deny && 'Deny answers no and tells whoever asked. '}
+    ${dismiss && 'Dismiss closes it without an answer, and whatever waits on it takes that as no.'}
+  </p>`;
+
 /**
  * @param {ApprovalCardProps} props - Request, facts and commands
  * @returns {Markup} Markup for “If you approve”.
@@ -463,6 +476,8 @@ export const ApprovalCard = ({
   >
     <${Asked} approval=${a} write=${facts.write} />
     ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}
+    ${open && !review && html`<${AnswerHelp} may=${a.may} />`}
+    ${a.detail?.withdrawn && html`<p class="small">${a.detail.withdrawn}</p>`}
     <${Facts} approval=${a} facts=${facts} />
     ${
       waiting ??

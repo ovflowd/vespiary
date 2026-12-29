@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { sentence } from '../lib/review-rounds.mjs';
-import { isAdmin, may } from '../lib/rights.mjs';
+import { may } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { IconActionButton } from './buttons/icon-action-button.mjs';
@@ -242,12 +242,25 @@ function LoopActions({
 }) {
   const paused = pilot.status === 'paused';
   const view = html`<${Icon} name="clock" /> View rounds`;
-  const decides = approval?.may?.approve ?? isAdmin();
-  return html`${!child && owner && decides && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
+  return html`${!child && owner && html`<${OwnerActions} approval=${approval} reload=${reload} />`}
   ${!child && accepted(pilot) && may('queue', { id: project }) && html`<${FreshReview} id=${pilot.reviewId} reload=${reload} />`}
   ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
   ${active && may('steer', { id: project }) && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
+/**
+ * @param {{job:any,pilot:any}} props - Work item and its review loop
+ * @returns {Markup} The scrollable review round history.
+ */
+const RoundHistory = ({ job, pilot }) =>
+  html`<div
+    class="review-history"
+    role="region"
+    aria-label="Review round history"
+    tabindex="0"
+  >
+    <${ReviewRounds} commitRoot=${job.commitRoot} pilot=${pilot} job=${job} />
+  </div>`;
+
 /**
  * @param {{job:any,pilot:any,reload:()=>void,approval?:any,active:boolean,change:(action:string)=>Promise<void>}} props - Review series
  * @returns {Markup} Markup for the card.
@@ -298,7 +311,7 @@ function Loop({ job, pilot, active, change, reload, approval }) {
         onFocus=${() => setOpen(true)}
       >
         <span class="sr-only">${loopLabel(pilot)}</span>
-        ${open && html`<div class="review-history"><${ReviewRounds} commitRoot=${job.commitRoot} pilot=${pilot} job=${job} /></div>`}
+        ${open && html`<${RoundHistory} job=${job} pilot=${pilot} />`}
       </div>`
     }
   <//>`;

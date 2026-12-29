@@ -293,3 +293,38 @@ it('reads shadow rules and submits a confirmed retirement with a session', async
   assert.equal(retired.code, 0, retired.stderr);
   assert.deepEqual(bodies, [{ action: 'retire', digest }]);
 });
+
+it('sends an owner session only to the selected dashboard for grants and waiting decisions', async () => {
+  const scope = 'a'.repeat(64);
+  /** @type {object[]} */
+  const bodies = [];
+  await using http = createServer(async (request, response) => {
+    assert.match(String(request.headers.cookie), /fake-session/);
+    const parts = [];
+    for await (const part of request) {
+      parts.push(part);
+    }
+    bodies.push(JSON.parse(Buffer.concat(parts).toString()));
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end('{"ok":true}');
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  const address = http.address();
+  assert.ok(address && typeof address === 'object');
+  const args = ['--url', `http://127.0.0.1:${address.port}`, '--session', '-'];
+  for (const command of [
+    ['merge-queue', 'grant', 'demo', '--scope', scope, '--include-waiting'],
+    ['approvals', 'bulk-decide', 'land', 'ONE', 'TWO'],
+  ]) {
+    const result = await cli([...command, ...args], {
+      stdin: 'fake-session\n',
+    });
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /fake-session/);
+  }
+  assert.deepEqual(bodies, [
+    { action: 'grant', includeWaiting: true, id: 'demo', scope },
+    { action: 'land', ids: ['ONE', 'TWO'] },
+  ]);
+});

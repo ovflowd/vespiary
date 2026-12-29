@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import { bytes, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { AgentIcon } from './agent-label.mjs';
@@ -32,21 +34,64 @@ export const leading = (current, limit) => {
  */
 const colour = index => `pool-colour-${index % 8}`;
 
+const LEGEND_JOB_LIMIT = 3;
+
+/** @typedef {{label:string,colour:string,detail:string}} LegendItem */
+
+/**
+ * @param {LegendItem} segment - Memory category
+ * @returns {Markup} Legend swatch with memory details
+ */
+const legendItem = segment =>
+  html`<${Tooltip} key=${segment.label} content=${segment.detail}
+    ><span data-colour=${segment.colour}>${segment.label}</span><//
+  >`;
+
+/**
+ * @param {{jobs:LegendItem[],summary:LegendItem[]}} props - Memory categories
+ * @returns {Markup} A wrapping legend with optional job details
+ */
+const PoolKey = ({ jobs, summary }) => {
+  const [expanded, setExpanded] = useState(false);
+  const more = jobs.length - LEGEND_JOB_LIMIT;
+  return html`<div
+    class="row small pool-key"
+    role="group"
+    aria-label="Memory legend"
+  >
+    ${jobs.slice(0, LEGEND_JOB_LIMIT).map(legendItem)}
+    ${summary.map(legendItem)}
+    ${
+      more > 0 &&
+      html`<button
+        type="button"
+        class="small ghost"
+        aria-expanded=${expanded}
+        onClick=${() => setExpanded(!expanded)}
+      >
+        ${expanded ? 'Show less' : `+${more} more`}
+      </button>`
+    }
+    ${expanded && jobs.slice(LEGEND_JOB_LIMIT).map(legendItem)}
+  </div>`;
+};
+
 /**
  * Allocate the bar in tenths of a percent without inline styles.
  * @param {{pool:CapacityPool}} props - Pool snapshot
  * @returns {Markup} Usage bar and key
  */
 export const PoolBar = ({ pool }) => {
-  const segments = pool.jobs.map((job, index) => ({
+  const jobs = pool.jobs.map((job, index) => ({
     size: job.current ?? 0,
     label: `Job ${index + 1}`,
     colour: colour(index),
     detail: memoryDetail(job),
   }));
-  const other = pool.used - segments.reduce((sum, item) => sum + item.size, 0);
+  const other = pool.used - jobs.reduce((sum, item) => sum + item.size, 0);
+  const summary = [];
   if (other > 0) {
-    segments.push({
+    summary.push({
       size: other,
       label: 'Other usage',
       colour: 'pool-other',
@@ -54,7 +99,7 @@ export const PoolBar = ({ pool }) => {
     });
   }
   const free = Math.max(0, pool.max - pool.used - pool.reserved);
-  segments.push(
+  summary.push(
     {
       size: pool.reserved,
       label: 'Reserved',
@@ -68,7 +113,7 @@ export const PoolBar = ({ pool }) => {
   return html` <table class="capacity-bar" role="presentation">
       <tbody>
         <tr>
-          ${segments.map(segment => {
+          ${[...jobs, ...summary].map(segment => {
             total += segment.size;
             const end = Math.min(
               1000,
@@ -87,15 +132,7 @@ export const PoolBar = ({ pool }) => {
         </tr>
       </tbody>
     </table>
-    <div
-      class="row small pool-key"
-      role="group"
-      aria-label="Memory legend"
-      tabindex="0"
-      data-tooltip-viewport
-    >
-      ${segments.map(segment => html`<${Tooltip} content=${segment.detail}><span data-colour=${segment.colour}>${segment.label}</span><//>`)}
-    </div>`;
+    <${PoolKey} jobs=${jobs} summary=${summary} />`;
 };
 
 /**

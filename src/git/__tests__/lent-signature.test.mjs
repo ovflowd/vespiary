@@ -98,7 +98,7 @@ describe('a candidate that another node builds', () => {
   it('is built on the node with the key once its conflict was repaired', async test => {
     await using t = await createTestServices();
     const { repo, seen, lentRows } = await cluster(t, test, {
-      repairModels: ['claude'],
+      repairModels: ['claude', 'codex'],
       maxRepairAttempts: 1,
     });
     const { commit, work, publish, submit, review } = repo;

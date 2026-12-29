@@ -31,6 +31,53 @@ const input = {
   files: ['docs/a'],
   special: false,
 };
+it('keeps legacy checkSelection overrides editable after upgrade', async () => {
+  await using t = await createTestServices();
+  const { projects } = t.services;
+  const legacy = [{ enabled: false }, 'custom', null, { checks: [] }];
+  for (const [i, checkSelection] of legacy.entries()) {
+    const { id } = await createProject(t.services, `legacy-${i}`);
+    const providerOverrides = { codex: 'project-model', checkSelection };
+    await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+      JSON.stringify(providerOverrides),
+      id,
+    ]);
+    const invalid = await projects.invalidSettings();
+    assert.deepEqual(invalid, []);
+    const current = await projects.get(id);
+    assert.deepEqual(current.providerOverrides, { codex: 'project-model' });
+    await assert.rejects(
+      projects.create({
+        name: `new-${i}`,
+        sourceKind: 'path',
+        source: `/srv/new-${i}`,
+        providerOverrides,
+      }),
+      /Invalid project policy/
+    );
+    await assert.rejects(
+      projects.update(id, { providerOverrides }),
+      /Invalid project policy/
+    );
+    await projects.update(id, { providerOverrides: current.providerOverrides });
+    const exported = await projects.list({ includeLegacyCi: true });
+    assert.deepEqual(
+      exported.find(p => p.id === id)?.providerOverrides,
+      providerOverrides
+    );
+    const repaired = await projects.update(id, {
+      providerOverrides: {
+        ...current.providerOverrides,
+        checkSelection: { checks },
+      },
+    });
+    assert.deepEqual(repaired.providerOverrides.checkSelection, { checks });
+    const cleared = await projects.update(id, {
+      providerOverrides: current.providerOverrides,
+    });
+    assert.deepEqual(cleared.providerOverrides, current.providerOverrides);
+  }
+});
 it('sizes proof with a nonzero floor and more for guards and earlier misses', () => {
   const small = proof(1, 0, 0, false);
   assert.ok(small.probes > 0 && small.jobs > 0 && small.failures > 0);

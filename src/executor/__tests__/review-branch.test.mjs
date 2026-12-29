@@ -161,9 +161,10 @@ it('publishes the fix of landed work to a branch of its own, where the next roun
 });
 
 it('keeps consecutive protected fixes under review across refresh after publication or retry', async t => {
-  for (const [retry, owner] of [
+  for (const [retry, owner, early] of [
     [false, false],
     [true, false],
+    [true, false, true],
     [false, true],
     [true, true],
   ]) {
@@ -334,6 +335,19 @@ it('keeps consecutive protected fixes under review across refresh after publicat
         gitError: two.error,
       }
     );
+    /** @param {string} expected - Review state */
+    const checkStatus = async expected => {
+      const current = await jobs.get(work.id);
+      assert.equal(current.autopilot?.status, expected);
+    };
+    if (early) {
+      await reviews.tick();
+      await finish(services, `VERDICT: APPROVED ${two.commit}`, {
+        baseCommit: two.commit,
+      });
+      await reviews.tick();
+      await checkStatus('approved');
+    }
     if (retry) {
       assert.match(two.error ?? '', /creation/);
       blocked = false;
@@ -369,32 +383,29 @@ it('keeps consecutive protected fixes under review across refresh after publicat
         isLeader: () => true,
       })
     );
-    /** @param {string} expected - Review state */
-    const checkStatus = async expected => {
-      const current = await jobs.get(work.id);
-      assert.equal(current.autopilot?.status, expected);
-    };
     const published = await jobs.get(id);
     assert.equal(published.branch, fresh);
     assert.equal(published.metadata.leftBehindTip, one.commit);
     assert.equal(published.metadata.landedTip, undefined);
-    await reviews.tick();
-    await checkStatus('reviewing');
-    host.calls.length = 0;
-    await refreshPulls(ctx);
-    assert.ok(
-      host.calls.some(call =>
-        call.url.endsWith(`/branches/${encodeURIComponent(branch)}`)
-      )
-    );
-    await checkStatus('reviewing');
-    const verdict = owner
-      ? report(two.commit, [finding()])
-      : `VERDICT: APPROVED ${two.commit}`;
-    await finish(services, verdict, {
-      baseCommit: two.commit,
-    });
-    await reviews.tick();
+    if (!early) {
+      await reviews.tick();
+      await checkStatus('reviewing');
+      host.calls.length = 0;
+      await refreshPulls(ctx);
+      assert.ok(
+        host.calls.some(call =>
+          call.url.endsWith(`/branches/${encodeURIComponent(branch)}`)
+        )
+      );
+      await checkStatus('reviewing');
+      const verdict = owner
+        ? report(two.commit, [finding()])
+        : `VERDICT: APPROVED ${two.commit}`;
+      await finish(services, verdict, {
+        baseCommit: two.commit,
+      });
+      await reviews.tick();
+    }
     const expected = owner ? 'needs owner' : 'approved';
     await checkStatus(expected);
     const before = await jobs.get(work.id);

@@ -4,6 +4,7 @@ import { turnedDownBy } from './approvals.mjs';
 import { stamp } from './digest.mjs';
 import { saveFinished } from './finished-work.mjs';
 import { live, retire } from './hygiene.mjs';
+import { replacementHistory } from './range-approval.mjs';
 import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -102,23 +103,16 @@ export async function tidy(ctx, p, lane, { historyDays, staleDays }) {
     group(e) === 'Retired' &&
     now - (e.leftAt ?? now) > historyDays * DAY &&
     now - e.reviewedAt > staleDays * DAY;
-  const kept = new Set(lane.entries.filter(live).flatMap(e => e.depends));
+  const needed = new Set(lane.entries.filter(live).flatMap(e => e.depends));
+  const roots = lane.entries.filter(e => !old(e) || needed.has(e.id));
   // A rejection must not run out: a later round of the work reads it here.
   for (const e of lane.entries.filter(old)) {
     const { vetoes } = await turnedDownBy(ctx, lane, e);
     if (vetoes.length) {
-      kept.add(e.id);
+      roots.push(e);
     }
   }
-  // An entry can only be replaced by newer work.
-  for (const e of lane.entries.toSorted((a, b) => b.id.localeCompare(a.id))) {
-    if (!old(e) || kept.has(e.id) || kept.has(e.supersededBy ?? '')) {
-      kept.add(e.id);
-      for (const id of e.gate?.chain ?? []) {
-        kept.add(id);
-      }
-    }
-  }
+  const kept = replacementHistory(lane, roots, true);
   for (const e of lane.entries.filter(row => !kept.has(row.id))) {
     await saveFinished(ctx.services, p, lane, e);
   }

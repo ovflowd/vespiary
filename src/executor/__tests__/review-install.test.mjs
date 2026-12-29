@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { MAX_COMMAND_OUTPUT_BYTES } from '#core/constants.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
@@ -29,10 +30,10 @@ import {
 import { writeReviewDependency } from '#test/review-dependency.mjs';
 
 import { setupSpec } from '../launch-files.mjs';
-import { materialize } from '../review-export.mjs';
+import { materialize, settleExport } from '../review-export.mjs';
 import { checkInstallTree, reviewInvocation } from '../review-install.mjs';
 
-/** @import { ExecutorRuntime, Workspace } from '../types.d.ts' */
+/** @import { ExecutorRuntime, Workspace, WrapperRun } from '../types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
 
 it('skips npm by default and for all file snapshots even with opt-in', async t => {
@@ -228,6 +229,10 @@ test "$npm_config_cache" = "$HOME/.npm"
 test "$(stat -c %a "$TMPDIR")" = 700
 test "$(cat README.md)" = '# demo'
 touch "$TMPDIR/probe"
+test "$(git rev-parse HEAD)" = "${commit}"
+test "$(git rev-parse HEAD^)" = "$(git -C "${tree}" rev-parse HEAD^)"
+test "$VESPIARY_GATE_REPO" = "${tree}"
+if touch "$(git rev-parse --absolute-git-dir)/probe"; then exit 4; fi
 test -f node_modules/tiny/package.json
 npm ci --offline --ignore-scripts --no-fund --no-audit
 test -f node_modules/tiny/package.json
@@ -293,4 +298,143 @@ it('checks out raw blobs despite export-ignore and export-subst', async t => {
   assert.equal(version, '$Format:%H$');
   const readme = await readFile(join(root, 'README.md'), 'utf8');
   assert.equal(readme.trim(), '# demo');
+});
+
+it('gives checks the reviewed history and index after discarding setup Git settings', async t => {
+  const source = await createSourceRepo();
+  t.after(() => rm(source, { recursive: true, force: true }));
+  const base = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['tag', 'v1']);
+  await writeFile(join(source, '.git', 'shallow'), `${base}\n`);
+  await mkdir(join(source, 'pkg'));
+  await writeFile(join(source, 'pkg', 'file'), 'reviewed');
+  git(source, ['add', '.']);
+  git(source, ['commit', '-qm', 'reviewed']);
+  const commit = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['commit', '--allow-empty', '-qm', 'later']);
+  const remoteHead = 'refs/remotes/origin/HEAD';
+  const alias = 'refs/remotes/origin/default';
+  const branch = 'refs/remotes/origin/main';
+  git(source, ['update-ref', branch, base]);
+  git(source, ['symbolic-ref', alias, branch]);
+  git(source, ['symbolic-ref', remoteHead, alias]);
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'export-'));
+  const scratch = temp.path;
+  const root = join(scratch, 'export');
+  const cwd = join(root, 'pkg');
+  await mkdir(root);
+  const path = await fakeReviewPath(scratch);
+  await materialize(source, commit, scratch, path);
+  await mkdir(join(cwd, '.git'));
+  await writeFile(join(cwd, '.git', 'config'), 'invalid settings');
+  await settleExport(
+    /** @type {WrapperRun} */ (
+      /** @type {unknown} */ ({
+        files: { scratch },
+        env: { PATH: path },
+        spec: {
+          cwd,
+          setup: {},
+          review: { root: source, commit, instructions: [] },
+        },
+      })
+    )
+  );
+  assert.equal(git(cwd, ['rev-parse', 'HEAD']), commit);
+  assert.equal(git(cwd, ['rev-parse', 'HEAD^']), base);
+  assert.equal(git(cwd, ['describe', '--tags', '--abbrev=0']), 'v1');
+  assert.equal(git(cwd, ['rev-parse', '--is-shallow-repository']), 'true');
+  assert.equal(git(cwd, ['ls-files']), 'file');
+  assert.equal(git(cwd, ['remote']), '');
+  assert.equal(git(cwd, ['symbolic-ref', '--no-recurse', remoteHead]), alias);
+  assert.equal(git(cwd, ['symbolic-ref', alias]), branch);
+  assert.equal(git(cwd, ['rev-parse', remoteHead]), base);
+  assert.equal(
+    git(cwd, ['rev-parse', '--absolute-git-dir']),
+    join(scratch, 'index', '.git')
+  );
+});
+
+/** @param {string} root - Repository
+ * @param {number} byte - Raw tag suffix
+ * @returns {Buffer} Loose tag path */
+const tagPath = (root, byte) =>
+  Buffer.concat([
+    Buffer.from(join(root, '.git', 'refs', 'tags', 'ver-')),
+    Buffer.from([byte]),
+  ]);
+
+for (const missing of [false, true]) {
+  it(
+    missing
+      ? 'reports a Git transfer error for a ref with no object'
+      : 'preserves distinct non-UTF-8 tags in review history',
+    async t => {
+      const source = await createSourceRepo();
+      t.after(() => rm(source, { recursive: true, force: true }));
+      const commit = git(source, ['rev-parse', 'HEAD']);
+      const tags = [0xfe, 0xff];
+      for (const byte of tags) {
+        const path = tagPath(source, byte);
+        await writeFile(path, `${missing ? 'a'.repeat(40) : commit}\n`);
+      }
+      await using temp = await mkdtempDisposable(join(tmpdir(), 'export-'));
+      const scratch = temp.path;
+      const cwd = join(scratch, 'export');
+      await mkdir(cwd);
+      const path = await fakeReviewPath(scratch);
+      await materialize(source, commit, scratch, path);
+      const transfer = settleExport(
+        /** @type {WrapperRun} */ (
+          /** @type {unknown} */ ({
+            files: { scratch },
+            env: { PATH: path },
+            spec: { cwd, review: { root: source, commit, instructions: [] } },
+          })
+        )
+      );
+      if (missing) {
+        await assert.rejects(transfer, /review export Git command failed/);
+        return;
+      }
+      await transfer;
+      for (const byte of tags) {
+        const ref = tagPath(join(scratch, 'index'), byte);
+        const value = await readFile(ref, 'utf8');
+        assert.equal(value.trim(), commit);
+      }
+    }
+  );
+}
+
+it('exports refs whose listing exceeds the command output limit', async t => {
+  const source = await createSourceRepo();
+  t.after(() => rm(source, { recursive: true, force: true }));
+  const commit = git(source, ['rev-parse', 'HEAD']);
+  const prefix = `refs/tags/${'x'.repeat(200)}/${'y'.repeat(200)}`;
+  const count = Math.ceil(MAX_COMMAND_OUTPUT_BYTES / (prefix.length + 47));
+  const names = Array.from(
+    { length: count },
+    (_, i) => `${prefix}/${String(i).padStart(6, '0')}`
+  );
+  const packed = names.map(name => `${commit} ${name}\n`).join('');
+  assert.ok(Buffer.byteLength(packed) > MAX_COMMAND_OUTPUT_BYTES);
+  await writeFile(join(source, '.git', 'packed-refs'), packed);
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'export-'));
+  const scratch = temp.path;
+  const cwd = join(scratch, 'export');
+  await mkdir(cwd);
+  const path = await fakeReviewPath(scratch);
+  await settleExport(
+    /** @type {WrapperRun} */ (
+      /** @type {unknown} */ ({
+        files: { scratch },
+        env: { PATH: path },
+        spec: { cwd, review: { root: source, commit, instructions: [] } },
+      })
+    )
+  );
+  const listed = git(cwd, ['for-each-ref', '--format=x', 'refs/tags']);
+  assert.equal(listed.split('\n').length, count);
+  assert.equal(git(cwd, ['rev-parse', '--verify', names[count - 1]]), commit);
 });

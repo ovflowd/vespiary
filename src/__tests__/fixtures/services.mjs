@@ -95,6 +95,27 @@ export const addOwner = async (t, id) => {
 };
 
 /**
+ * Gives a person a passkey, as an approval on the dashboard is confirmed with.
+ *
+ * @param {Services} services - The services
+ * @param {string} personId - Whose it is
+ * @returns {Promise<string>} Its id, the same one each time
+ */
+export const addPasskey = async ({ webSessions }, personId) => {
+  const id = `key-${personId}`;
+  const held = await webSessions.listCredentials();
+  if (!held.some(key => key.id === id)) {
+    await webSessions.addCredential({
+      id,
+      userLabel: 'Laptop',
+      personId,
+      publicKey: Buffer.from('key'),
+    });
+  }
+  return id;
+};
+
+/**
  * The services of an upgraded installation, where approvals of people who had a
  * part in the work do not count. An empty test store is a new one.
  *

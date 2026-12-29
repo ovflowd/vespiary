@@ -391,19 +391,19 @@ for (const [convergence, fixed] of /** @type {const} */ ([
       baseRequeues: 3,
       overrides: { review: { convergence } },
     });
-    const { h, source, start } = run;
+    const { h, source } = run;
     let work = await run.done();
-    let base = start;
+    const base = fixed ? work.metadata.baseCommit : run.start;
     if (fixed) {
-      base = work.metadata.commit;
+      const previous = work.metadata.commit;
       const { job } = await run.review();
-      const review = await finish(h, changes.replace(head, base), {
-        baseCommit: base,
+      const review = await finish(h, changes.replace(head, previous), {
+        baseCommit: previous,
         mergeSource: work.metadata.mergeSource,
       });
       assert.equal(review.id, job.id);
       work = await run.follow(conflicting, moved, { baseRequeues: 3 });
-      assert.equal(work.metadata.fixCommit, base);
+      assert.equal(work.metadata.fixCommit, previous);
       await h.store.run('UPDATE job_results SET text = ? WHERE job_id = ?', [
         'B1 fixed: a test\nChecks: passed',
         work.id,
@@ -420,7 +420,10 @@ for (const [convergence, fixed] of /** @type {const} */ ([
     const { job, workspace } = await run.review();
     assert.equal(job.parentId, refresh.id);
     assert.match(job.prompt, new RegExp(`against ${base}\\.`));
-    assert.deepEqual(workspace.reviewFiles, Object.keys(conflicting));
+    assert.deepEqual(workspace.reviewFiles, [
+      ...Object.keys(conflicting),
+      ...(fixed ? ['feature'] : []),
+    ]);
     const [, from, named] =
       /Use (\w+) as the base of the diff, not (\w+)\./.exec(
         workspace.baseUpdate ?? ''
@@ -711,7 +714,7 @@ for (const path of ['regression.test.mjs', 'example.snap', 'feature.mjs']) {
     assert.equal(autopilot?.status, testsOnly ? 'needs owner' : 'reviewing');
     if (!testsOnly) {
       const { workspace } = await run.review();
-      assert.deepEqual(workspace.reviewFiles, [path]);
+      assert.deepEqual(workspace.reviewFiles, [log, path]);
     }
   });
 }
@@ -810,7 +813,7 @@ for (const timing of ['before', 'during']) {
       id,
       head: revision,
     });
-    const { bases } = await contiguous(h.ctx, project, entry, []);
+    const { bases } = await contiguous(h.ctx, project, entry, { rows: [] });
     assert.deepEqual(bases, [shared]);
     await assertRange(
       {

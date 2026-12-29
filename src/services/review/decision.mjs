@@ -262,7 +262,12 @@ function reviewFailure(ctx, job, round) {
     return 'This provider declined the review. A different provider must review this commit.';
   }
   if (!round.reviewedSha) {
-    return round.reviewFailure ?? 'Invalid strict review verdict.';
+    return (
+      round.reviewFailure ??
+      (job.metadata.baseCommit !== head
+        ? 'Reviewer checkout differs from the pinned head.'
+        : 'Expected one final VERDICT line with the pinned commit and findings that agree with the verdict.')
+    );
   }
   if (policy.convergence !== 'converge' && job.metadata.reviewedSha !== head) {
     return 'Recorded reviewedSha differs from the pinned head.';

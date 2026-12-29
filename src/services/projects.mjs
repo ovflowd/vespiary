@@ -176,10 +176,10 @@ const remoteOf = async ({ store }, data) => {
  * The columns an update writes, for the fields it sets.
  *
  * @param {z.output<typeof updateSchema>} data - The validated update
- * @param {unknown} previousCi - Original stored CI override
+ * @param {Project['providerOverrides']} previous - Original stored overrides
  * @returns {[string, SqlValue][]} Column and value pairs
  */
-const changedColumns = (data, previousCi) => {
+const changedColumns = (data, previous) => {
   /** @type {Record<string, SqlValue | undefined>} */
   const columns = {
     source: data.source,
@@ -190,7 +190,7 @@ const changedColumns = (data, previousCi) => {
     push_branches:
       data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
     labels: data.labels === undefined ? undefined : toJson(data.labels),
-    provider_overrides: serializeOverrides(data.providerOverrides, previousCi),
+    provider_overrides: serializeOverrides(data.providerOverrides, previous),
     sync: data.sync === undefined ? undefined : toJson(data.sync),
   };
 
@@ -203,7 +203,7 @@ const changedColumns = (data, previousCi) => {
  * Lists every project, by name.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ includeLegacyCi?: boolean }} [options] - Include the original CI override
+ * @param {{ includeLegacyCi?: boolean }} [options] - Include legacy CI and check selection overrides
  * @returns {Promise<Project[]>} The projects
  */
 const list = async ({ store }, { includeLegacyCi } = {}) => {
@@ -357,7 +357,7 @@ const update = (deps, idOrName, patch, options = {}) =>
     await check?.(current, data);
     await assertProjectRules(deps, current, data, confirmLoosening);
 
-    const changes = changedColumns(data, current.providerOverrides?.ci);
+    const changes = changedColumns(data, current.providerOverrides);
 
     if (changes.length > 0) {
       await deps.store.run(

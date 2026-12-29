@@ -133,6 +133,8 @@ const postRequest = async (ctx, request, reply) => {
     accountRef: callerRef(auth),
     jobId: jobFor(auth, undefined),
     requesterId: askerOf(auth),
+    // What an owner's program posts can be somebody else's words.
+    fromOwner: auth.role === 'admin' && !isPerson(auth),
   });
 
   await audit(ctx.services, request, {

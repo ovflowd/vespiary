@@ -4,7 +4,10 @@ import { useWindowedList } from '../../../components/paging.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
 import { RowCards } from '../../../components/row-cards.mjs';
 import { SkeletonRow } from '../../../components/skeleton.mjs';
-import { ACTIONS_COLUMN } from '../../../components/ui/data-table.mjs';
+import {
+  ACTIONS_COLUMN,
+  SELECT_COLUMN,
+} from '../../../components/ui/data-table.mjs';
 import { ErrorNotice } from '../../../components/ui/error-notice.mjs';
 import { StateBadge } from '../../../components/ui/state-badge.mjs';
 import { Time } from '../../../components/ui/time.mjs';
@@ -101,13 +104,14 @@ export const GithubRunnerTable = props => {
   const { pool, run } = props;
   return html`<${RowCards}
     caption=${`Runners of ${pool.name}`}
-    columns=${['Slot', 'State', 'Runner', 'Job', 'For', { label: 'Memory', class: 'wide-only' }, ACTIONS_COLUMN]}
+    columns=${[props.active ? SELECT_COLUMN : null, 'Slot', 'State', 'Runner', 'Job', 'For', { label: 'Memory', class: 'wide-only' }, ACTIONS_COLUMN]}
   >
     ${(pool.slots ?? []).map((/** @type {any} */ slot) => {
       const status = slot.status ?? {};
 
       return html`<tr>
-        <${UnitCell} check=${props.check?.(slot)} unit="slot" n=${slot.n} />
+        ${props.active && html`<td class="select-cell">${props.check?.(slot)}</td>`}
+        <${UnitCell} unit="slot" n=${slot.n} />
         <td class="row-state">
           <${StateBadge} state=${status.state} startedAt=${status.startedAt} />
         </td>

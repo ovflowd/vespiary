@@ -66,6 +66,7 @@ export interface KindFieldsProps {
 
 /** A pool card's slots, and how to act on one. */
 export interface UnitsProps {
+  active?: boolean;
   check?: (slot: any) => Markup;
   pool: any;
   kind: RunnerKind;

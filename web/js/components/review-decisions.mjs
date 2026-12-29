@@ -1,5 +1,6 @@
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { decideApproval } from './decide-approval.mjs';
 
@@ -9,8 +10,13 @@ import { decideApproval } from './decide-approval.mjs';
  * @returns {Markup} Markup for the action button.
  */
 export function OwnerActions({ approval, reload }) {
-  const choices = approval?.detail?.choices ?? [];
-  /** @param {'approve'|'land'} decision - Owner choice */
+  // The server says who may decide and who may only close it.
+  const { approve, dismiss } = approval?.may ?? {
+    approve: isAdmin(),
+    dismiss: isAdmin(),
+  };
+  const choices = approve ? (approval?.detail?.choices ?? []) : [];
+  /** @param {'approve'|'land'|'dismiss'} decision - Owner choice */
   const decide = async decision => {
     const changed = await decideApproval(approval, decision);
     if (changed) {
@@ -18,7 +24,8 @@ export function OwnerActions({ approval, reload }) {
     }
   };
   return html` ${choices.includes('another') && html`<${ActionButton} class="small primary" opensDialog onClick=${() => decide('approve')}>Run another round<//>`}
-  ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}>Accept findings<//>`}`;
+  ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}>Accept findings<//>`}
+  ${approval && dismiss && html`<${ActionButton} class="small ghost" opensDialog title="Close it without answering. Nothing is approved" onClick=${() => decide('dismiss')}>Dismiss<//>`}`;
 }
 
 /**

@@ -5,12 +5,12 @@ import { RowAction } from '../../components/row-actions.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
-import { UserLink } from '../../components/user-link.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin, pageAllowed } from '../../lib/rights.mjs';
+import { pageAllowed } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
+import { GrantControls } from './grant-controls.mjs';
 import { iconLink, laneRights } from './merge-actions.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -59,35 +59,6 @@ function Automatic({ lane, run }) {
 }
 
 /**
- * @param {{lane:any,run:Run}} props - Queue with standing approvals
- * @returns {Markup} The standing approval control when that approval mode is
- * active
- */
-const Grants = ({ lane, run }) =>
-  lane.approvalMode === 'standing' &&
-  html`${
-    // A standing approval lands without asking: an owner's.
-    isAdmin() &&
-    html`<${RowAction}
-      labelled
-      icon="check"
-      label=${`Approve for ${lane.approvalHours} h`}
-      text=${`Approve for ${lane.approvalHours} h`}
-      title=${`Approve automatic landing for work reviewed in the next ${lane.approvalHours} h`}
-      onClick=${() => run('grant', undefined, { hours: lane.approvalHours })}
-    />`
-  }${
-    laneRights(lane).runs &&
-    html`<${RowAction}
-      labelled
-      icon="cancel"
-      label="Revoke"
-      title="Revoke"
-      onClick=${() => run('revoke')}
-    />`
-  }`;
-
-/**
  * @param {{lane:any,run:Run,paused:boolean,blocked:boolean}} props - Queue and whether it has to stay paused
  * @returns {Markup} The lane's processing and approval controls
  */
@@ -98,7 +69,7 @@ const Controls = ({ lane, run, paused, blocked }) => {
 };
 
 /**
- * @param {{lane:any,project:any,paused:boolean,landing:boolean,blocked:boolean,approvals:boolean,run:Run}} props - Branch, its state and commands
+ * @param {{lane:any,project:any,paused:boolean,landing:boolean,blocked:boolean,approvals:boolean,reload:()=>Promise<void>,run:Run}} props - Branch, its state and commands
  * @returns {Markup} The lane heading with its target, policies, and controls
  */
 export function MergeHead(props) {
@@ -120,10 +91,9 @@ export function MergeHead(props) {
       >
     </div>
     ${!approvals && lane.automatic !== undefined && laneRights(lane).manages && html`<${Automatic} ...${{ lane, run }} />`}
-    <div class="merge-controls control-row" data-size="small">
-      ${approvals ? html`<${Grants} ...${{ lane, run }} />` : html`<${Controls} ...${{ lane, run, paused, blocked }} />`}
-    </div>
+    ${!approvals && html`<div class="merge-controls control-row" data-size="small"><${Controls} ...${{ lane, run, paused, blocked }} /></div>`}
     <div class="merge-rules">${rules(lane)}</div>
+    ${['standing', 'automatic'].includes(lane.approvalMode) && html`<div class="merge-grant"><${GrantControls} lane=${lane} reload=${props.reload} /></div>`}
   </div>`;
 }
 
@@ -132,9 +102,8 @@ export function MergeHead(props) {
  * @returns {Markup} The lane's approval and branch protection badges
  */
 function rules(lane) {
-  const grant = lane.grant?.until > Date.now();
   return html`
-    ${grant ? html`<${Badge} tone="ok" title=${new Date(lane.grant.until).toLocaleString()}>Approved by <${UserLink} actor=${lane.grant.actor} via="web" /><//>` : html`<${Badge} plain detail="An owner must approve each candidate before landing.">Per-entry approval<//>`}
+    ${!['standing', 'automatic'].includes(lane.approvalMode) && html`<${Badge} plain detail="An owner must approve each candidate before landing.">Per-entry approval<//>`}
     <${Badge}
       plain
       detail=${lane.requireSignature ? 'Unsigned candidates cannot land.' : undefined}

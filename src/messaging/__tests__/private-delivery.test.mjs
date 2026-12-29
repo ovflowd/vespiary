@@ -378,7 +378,7 @@ for (const [phase, path, status, lane] of /** @type {const} */ ([
 ])) {
   it(`stops during a Slack ${phase} in the ${lane} lane`, async test => {
     h = await createHarness({
-      messaging: { web: { enabled: false } },
+      messaging: { progress: { level: 'normal' }, web: { enabled: false } },
       channels: [
         { id: 'wa', platform: 'whatsapp', group: GROUP },
         {

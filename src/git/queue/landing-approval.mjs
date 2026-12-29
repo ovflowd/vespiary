@@ -1,6 +1,8 @@
 import { forbidden, conflict, VespiaryError } from '#core/errors.mjs';
+import { decisionDetail } from '#services/decisions.mjs';
 
 import { nameContributors } from '../contributors.mjs';
+import { askToTurnOn } from './alerts.mjs';
 import {
   approver,
   countedApprovals,
@@ -10,11 +12,13 @@ import {
   turnedDownBy,
 } from './approvals.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
-import { approvalsOf, ofThisVersion } from './entry-approvals.mjs';
+import { approvalsOf, ofThisVersion, unapprove } from './entry-approvals.mjs';
+import { restsOnGrant } from './grant-cover.mjs';
 import { policyFor } from './policy.mjs';
 import { group } from './summary.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Approval } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @import { output } from 'zod' */
 /** @import { controls } from './control.mjs' */
@@ -25,10 +29,13 @@ const ended =
 const approvalLost =
   'Whoever approved this can no longer authorize landings, so the queue asks again';
 const raised = 'This needs more approvals now, so the queue waits for them';
-const grantLost =
-  'Whoever gave the standing approval can no longer authorize landings, so it ended';
-const grantOutdated =
-  'The landing approval rule changed, so the standing approval ended';
+/** Why a grant ended, for the history of the work it no longer covers. */
+const grantEnds = {
+  lost: 'Whoever gave the standing approval can no longer authorize landings, so it ended',
+  rules: 'The landing approval rule changed, so the standing approval ended',
+  unkeyed:
+    'Automatic landing was turned on in an earlier release, which kept no record of the passkey, so it ended',
+};
 
 /** What allowed a landing stopped counting before the push. */
 export class ApprovalEnded extends VespiaryError {
@@ -137,8 +144,9 @@ const note = (entry, why) => {
 /** A standing approval ends for good once its giver loses the right or the
  * rule it was given under changes.
  * @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Queue without a push under way */
-const endGrant = async (ctx, lane) => {
+ * @param {Lane} lane - Queue without a push under way
+ * @returns {Promise<keyof typeof grantEnds|undefined>} Why it ended, if it did */
+export const endGrant = async (ctx, lane) => {
   if (!lane.grant) {
     return;
   }
@@ -150,11 +158,42 @@ const endGrant = async (ctx, lane) => {
   for (const entry of lane.entries) {
     if (!entry.approved && ['Waiting', 'Landing'].includes(group(entry))) {
       if (entry.state === 'landing') {
+        if (!restsOnGrant(entry)) {
+          continue;
+        }
         takeBack(lane, entry);
       }
-      note(entry, state === 'lost' ? grantLost : grantOutdated);
+      note(entry, grantEnds[state]);
     }
   }
+  return state;
+};
+
+/** @param {Approval} approval - Linked landing request
+ * @returns {boolean} Whether the answer authorized landing */
+export function choseLanding(approval) {
+  const { options, choice } = decisionDetail(approval);
+  const picked = options.find(option => option.label === choice);
+  return approval.state === 'approved' && picked?.action?.type === 'land';
+}
+
+/** Releases before 0.2.0 kept one approval, and could ask again during a CI
+ * wait. That request supersedes it, even when the checks have recovered.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Approved work
+ * @returns {Promise<boolean>} Whether its approval was dropped */
+const askedAgain = async (ctx, lane, entry) => {
+  if (entry.approvals || !entry.decisionRef) {
+    return false;
+  }
+  const answer = await ctx.services.approvals.get(entry.decisionRef);
+  if (choseLanding(answer)) {
+    return false;
+  }
+  takeBack(lane, entry);
+  unapprove(entry);
+  return true;
 };
 
 /** Which version the approvals of unbuilt work are about is not known yet, so
@@ -171,6 +210,24 @@ const dropLost = async (ctx, lane, entry) => {
   }
 };
 
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Any work
+ * @returns {Promise<boolean>} Whether it has a candidate whose approvals have to be counted again */
+const holdsApproval = async (ctx, lane, entry) => {
+  if (!approvalsOf(entry).length) {
+    return false;
+  }
+  if (unbuilt.has(entry.state)) {
+    await dropLost(ctx, lane, entry);
+  }
+  if (!open.has(entry.state)) {
+    return false;
+  }
+  const superseded = await askedAgain(ctx, lane, entry);
+  return !superseded;
+};
+
 /** Take back what no longer allows a landing: a standing approval, and every
  * approval that stopped counting, which is gone for good. The rest of a batch
  * keeps its own.
@@ -182,15 +239,13 @@ export const withdrawEnded = async (ctx, lane) => {
     return;
   }
   await nameContributors(ctx, lane);
-  await endGrant(ctx, lane);
+  const grantEnd = await endGrant(ctx, lane);
+  if (grantEnd === 'unkeyed') {
+    await askToTurnOn(ctx, lane);
+  }
   for (const entry of lane.entries) {
-    if (!approvalsOf(entry).length) {
-      continue;
-    }
-    if (unbuilt.has(entry.state)) {
-      await dropLost(ctx, lane, entry);
-    }
-    if (!open.has(entry.state)) {
+    const judged = await holdsApproval(ctx, lane, entry);
+    if (!judged) {
       continue;
     }
     const { kept, lost } = await countedApprovals(ctx, lane, entry);

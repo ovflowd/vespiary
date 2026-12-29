@@ -157,6 +157,7 @@ export const AUDIT_ACTIONS = new Map([
   ['models.finished', 'Finished a model download'],
   ['models.remove', 'Removed a model'],
   ['messaging.brief', 'Sent a briefing'],
+  ['messaging.notifications', 'Changed chat notification settings'],
   ['messaging.notify', 'Sent a notification'],
   ['messaging.channel.create', 'Added a chat channel'],
   ['messaging.channel.delete', 'Removed a chat channel'],

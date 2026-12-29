@@ -16,7 +16,7 @@ import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { fingerprint } from '#git/queue/repair-policy.mjs';
+import { fingerprint, reportedModel } from '#git/queue/repair-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import {
   cleanupExecutors,
@@ -34,6 +34,33 @@ import { clearScratch } from '../job-files.mjs';
 import { setupSpec } from '../launch-files.mjs';
 import { readResultFile, runExecWrapper } from '../wrapper.mjs';
 import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
+
+/** A run whose usage names no model. */
+const UNNAMED_STREAM = [
+  {
+    type: 'assistant',
+    message: {
+      id: 'msg_1',
+      content: [{ type: 'text', text: 'Working.' }],
+      usage: { input_tokens: 10, output_tokens: 4 },
+    },
+  },
+  { type: 'result', subtype: 'success', is_error: false, result: 'Done.' },
+]
+  .map(line => JSON.stringify(line))
+  .join('\n');
+
+/** A run in which a helper model of the CLI reports usage of its own. */
+const HELPED_STREAM = JSON.stringify({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  result: 'Done.',
+  modelUsage: {
+    'claude-haiku-4-5': { inputTokens: 5, outputTokens: 2 },
+    'claude-sonnet-5': { inputTokens: 10, outputTokens: 40 },
+  },
+});
 
 it('preserves the shared commit message while clearing scratch', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-message-'));
@@ -655,41 +682,61 @@ for (const scenario of [
   });
 }
 
-it('runs a hunk worker with neither checkout nor project setup', async t => {
-  const h = await createExecutorHarness();
-  const executor = h.executor();
-  cleanupExecutors(t, h, executor);
-  const settings = await h.services.settings.getAll();
-  const project = await h.services.projects.create({
-    name: 'scratch-worker',
-    sourceKind: 'git',
-    source: 'file:///missing-project.git',
-    pushBranches: true,
-    setupCommand: 'exit 1',
-    providerOverrides: { mergeQueue: { enabled: true } },
+for (const [role, kind, named] of /** @type {const} */ ([
+  ['writer', 'agent', true],
+  ['writer', 'agent', false],
+  ['reviewer', 'review', true],
+  ['reviewer', 'review', false],
+  ['helped writer', 'agent', true],
+])) {
+  it(`records the hunk ${role} model only when usage names it (${named})`, async t => {
+    const h = await createExecutorHarness();
+    if (!named) {
+      await writeFile(h.linesFile, UNNAMED_STREAM);
+    }
+    if (role === 'helped writer') {
+      await writeFile(h.linesFile, HELPED_STREAM);
+    }
+    const executor = h.executor();
+    cleanupExecutors(t, h, executor);
+    const settings = await h.services.settings.getAll();
+    const project = await h.services.projects.create({
+      name: 'scratch-worker',
+      sourceKind: 'git',
+      source: 'file:///missing-project.git',
+      pushBranches: true,
+      setupCommand: 'exit 1',
+      providerOverrides: { mergeQueue: { enabled: true } },
+    });
+    const repairPolicy = fingerprint(
+      { ...settings.mergeQueue, enabled: true },
+      settings
+    );
+    const job = await h.services.queue.enqueue(
+      {
+        project: project.id,
+        title: 'Repair',
+        prompt: 'Return replacements',
+        provider: 'claude',
+        model: 'claude-sonnet-5',
+        kind,
+        mode: 'ro',
+        metadata: { hunkOnly: true, repairPolicy, target: 'claude' },
+      },
+      { by: 'merge-queue' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.model, 'claude-sonnet-5');
+    const confirmed = named ? 'claude-sonnet-5' : undefined;
+    assert.equal(done.metadata.repairModel, confirmed);
+    assert.equal(reportedModel(done), confirmed);
+    assert.equal(done.metadata.baseCommit, null);
+    assert.ok(done.resultSummary);
   });
-  const repairPolicy = fingerprint(
-    { ...settings.mergeQueue, enabled: true },
-    settings
-  );
-  const job = await h.services.queue.enqueue(
-    {
-      project: project.id,
-      title: 'Repair',
-      prompt: 'Return replacements',
-      provider: 'claude',
-      mode: 'ro',
-      metadata: { hunkOnly: true, repairPolicy, target: 'claude' },
-    },
-    { by: 'merge-queue' }
-  );
-  await executor.start();
-  const done = await waitForState(h.services, job.id, [
-    'succeeded',
-    'failed',
-    'parked',
-  ]);
-  assert.equal(done.state, 'succeeded', done.error ?? '');
-  assert.equal(done.metadata.baseCommit, null);
-  assert.ok(done.resultSummary);
-});
+}

@@ -10,13 +10,14 @@ import { join } from 'node:path';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
-import { addOwner } from '#test/services.mjs';
+import { addOwner, addPasskey } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
 import { completeReport } from '../equivalence.mjs';
 import { lanes } from '../merge.mjs';
-import { digest } from '../policy.mjs';
+import { digest, policyFor } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
+import { grantScope } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { group } from '../summary.mjs';
 import { repository } from './merge-repo.mjs';
@@ -28,6 +29,24 @@ import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 /** @import { Job } from '#services/types.d.ts' */
 
 const actor = { by: 'test' };
+
+/** Confirm the saved scope as an owner would on the dashboard.
+ * @param {Pick<Lab,'ctx'|'p'>} repo - Queue fixture
+ * @param {string} [owner] - Owner */
+export async function activateGrant({ ctx, p }, owner = 'person:operator') {
+  const lane = await readLane(ctx, p);
+  const { approvalMode } = await policyFor(ctx, p);
+  let passkey;
+  if (approvalMode === 'automatic') {
+    passkey = await addPasskey(ctx.services, owner.replace('person:', ''));
+  }
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: grantScope(lane, false), passkey },
+    owner,
+    true
+  );
+}
 
 /** Git as the developer of the fixture runs it, where a test gave a daemon a
  * sandbox: that one is for the daemon's own Git, which the checkout of the
@@ -158,6 +177,19 @@ const createIntegrator = ({ work, root, env }, hooks) => {
   return integrate;
 };
 
+/** @param {Job} job - Simulated worker
+ * @returns {object} Single-model usage for repair workers */
+function repairUsage(job) {
+  if (!job.metadata.hunkOnly) {
+    return {};
+  }
+  let model = job.model === 'haiku' ? 'claude-haiku-4-5' : 'claude-sonnet-4-6';
+  if (job.provider === 'codex') {
+    model = 'gpt-5.4';
+  }
+  return { model, repairModel: model };
+}
+
 /** Lease and complete checks, integrations and reviews, optionally holding workers.
  * @param {TestServices} t - Fixture
  * @param {string} source - Repository URL
@@ -215,7 +247,11 @@ const createWorkers = (
     }
     await queue.complete(job.id, job.leaseToken, {
       resultSummary: text,
-      metadata: { mergeSource: digest(source), ...metadata },
+      metadata: {
+        mergeSource: digest(source),
+        ...metadata,
+        ...repairUsage(job),
+      },
     });
   }
   /** @type {(Job & {leaseToken:string})[]} */
@@ -261,7 +297,7 @@ const createWorkers = (
  * check results are scripted.
  * @param {TestServices} t - Scratch home
  * @param {object} policy - Queue settings
- * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string, metadata?: Record<string, string>) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string, reportedModel?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
  */
 export async function lab(t, policy) {
   const repo = await repository(t.paths.home);
@@ -303,8 +339,7 @@ export async function lab(t, policy) {
   await addOwner(t, 'operator');
   const standing = /** @type {{approvalMode?:string}} */ (policy);
   if (standing.approvalMode !== 'per-entry') {
-    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
-    await control(ctx, grant, 'person:operator', true);
+    await activateGrant({ ctx, p });
   }
 
   const checkout = await createCheckout(t, repo, hooks);
@@ -316,11 +351,12 @@ export async function lab(t, policy) {
    * @param {string} baseCommit - Where its reviewer starts
    * @param {string} [parentId] - Continued work
    * @returns {Promise<{ id: string; head: string; }>}
+   * @param {Record<string,string>} [metadata] - Recorded job evidence
    */
-  const submit = async (baseCommit, parentId) => {
+  const submit = async (baseCommit, parentId, metadata) => {
     const head = await work('rev-parse', 'HEAD');
     const job = await queue.enqueue(
-      { project: p.id, title: 'work', prompt: 'edit', parentId },
+      { project: p.id, title: 'work', prompt: 'edit', parentId, metadata },
       actor
     );
     const branch = `vespiary/${job.id}`;
@@ -330,12 +366,15 @@ export async function lab(t, policy) {
       baseCommit,
       pushed: true,
       mergeBranch: branch,
+      reportedModel: metadata?.writtenBy,
+      reportedModels: metadata?.writtenBy ? [metadata.writtenBy] : undefined,
     });
     return { id: job.id, head };
   };
   /** @param {{id:string,head:string}} item - Submitted work
-   * @param {string} [verdict] - Review outcome */
-  async function review({ id, head }, verdict = 'APPROVED') {
+   * @param {string} [verdict] - Review outcome
+   * @param {string} [reportedModel] - Model that usage names */
+  async function review({ id, head }, verdict = 'APPROVED', reportedModel) {
     await queue.enqueue(
       {
         project: p.id,
@@ -345,9 +384,9 @@ export async function lab(t, policy) {
         parentId: id,
         mode: 'ro',
       },
-      actor
+      { by: 'person:operator' }
     );
-    await finish(verdict, { baseCommit: head });
+    await finish(verdict, { baseCommit: head, reportedModel });
     if (verdict === 'APPROVED') {
       await control(ctx, { action: 'add', id }, 'owner', true);
     }

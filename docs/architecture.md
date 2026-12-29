@@ -499,8 +499,8 @@ prompt is empty:
 While it waits, for the reset or for a draft in its prompt, it is paused, and the guard:
 
 - sends no nudge or heartbeat, doesn't restart it and raises no `orchestrator.stale` alert;
-- raises one `orchestrator.usage_limited` alert per pause, to every channel whatever the progress
-  level, with the reset time;
+- raises one `orchestrator.usage_limited` alert per pause with the reset time.
+  [Notification settings](messaging.md#what-vespiary-sends) control chat delivery.
 - once the reset has passed and the notice still shows, sends one nudge, because the CLI only tries
   again on a new prompt (an hour after the notice when it gave no reset time). If that is refused
   too, it waits for the new reset, or another hour. When Claude Code waits on the menu it can open

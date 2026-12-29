@@ -9,7 +9,7 @@ import { MAX_CONFLICT_BYTES, CONFLICT_NEWLINE } from './constants.mjs';
 import { MergeConflictError } from './git.mjs';
 
 /** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
-/** @typedef {{files:string[],hunks:Hunk[],intent:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
+/** @typedef {{files:string[],hunks:Hunk[],intent:string,targetLog?:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
 /** @typedef {(args:string[],input?:string)=>Promise<string>} Run - Git with these arguments and standard input */
 
 /** Reject ambiguous paths, links and lossy text decoding. Only the directories

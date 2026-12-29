@@ -13,7 +13,7 @@ import { reviewed } from './state.mjs';
  * not cover the original does not cover its repair either.
  * @param {Entry} parent - Entry whose checks failed
  * @param {number} reviewedAt - Review of the repair
- * @returns {Pick<Entry,'author'|'requester'|'people'|'reviewedAt'|'solo'|'gate'>} What the repair takes over */
+ * @returns {Pick<Entry,'author'|'requester'|'people'|'reviewedAt'|'solo'|'gate'|'mergeFix'>} What the repair takes over */
 export function inherit(parent, reviewedAt) {
   const chain = [...(parent.gate?.chain ?? []), parent.id];
 
@@ -23,6 +23,8 @@ export function inherit(parent, reviewedAt) {
     people: parent.people,
     reviewedAt: Math.min(parent.reviewedAt, reviewedAt),
     solo: true,
+    // Nobody compared the models of this repair with those of the fix.
+    mergeFix: parent.mergeFix && 'unconfirmed',
     gate: { of: chain[0], chain, attempts: parent.gate?.attempts ?? 0 },
   };
 }

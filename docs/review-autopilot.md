@@ -37,6 +37,10 @@ The daemon saves each transition, its audit entry and any queued job together. T
 dashboard follows `job.review` events live. A paused or blocked item leaves other
 branches free to advance.
 
+If a reviewer finishes but its report fails validation, the failed attempt shows why.
+The loop can retry twice with backoff on the same commit, since the failed attempt did not
+produce a usable verdict. These attempts do not count toward the review round limit.
+
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.
@@ -96,8 +100,10 @@ still counts.
 
 ## What happens between rounds
 
-R00 covers the whole diff. Later rounds verify the previous blockers and check lines
-changed since that review. Stale edits requiring simultaneous writers, two tabs or a
+R00 covers the whole diff. Later rounds verify the previous blockers and inspect the
+whole remaining change from the original target commit. This includes files that only
+the first round changed. If that starting commit is missing, a review can still check
+the fix, but the queue needs a known range to land it. Stale edits requiring simultaneous writers, two tabs or a
 refresh coinciding with a save are MINOR.
 New findings in unchanged code are MINOR unless they concern
 security. Access failures, data leaks or loss, upgrade breakage, wrong results, crashes
@@ -108,8 +114,11 @@ The fix job gets the full report as quoted data. If necessary the daemon summari
 MINORs first. It groups related sites by component and failure class, including stale
 edits, lost drafts, missing authorization and lease races. The fixer searches for other
 sites, fixes the shared helper and adds a parameterized regression test. It gives each
-blocker a named test or evidence for a dispute. A missing outcome stops the loop for
-owner review.
+blocker a named test or evidence for a dispute. For a parameterized test, include
+the actual case values. A missing answer or an unfilled placeholder such as `%s`
+or `${name}` stops the loop for owner review. To discuss a literal format token
+in evidence, put that token alone in backticks. The same evidence requirement
+applies to independent rulings.
 
 Fixes start at the reviewed SHA in a private detached checkout. The daemon publishes
 the result to the original work branch using the usual protected-branch and fast-forward
@@ -154,7 +163,11 @@ an enabled queue and a project that does not turn off its
 [switch](merge-queue.md#queue-and-review). Otherwise the owner gets a **ready to land**
 notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
-waits for manual fixes.
+waits for manual fixes. When the loop has ended, **Run again** on a cancelled or failed
+review starts a new review so its verdict can count under the usual manual enrollment settings.
+A branch change that supersedes a loop cancels queued reviews pinned to its old head. A published
+fix on another branch also cancels queued reviews of the commit it replaces. Reviews already
+running can finish, and their verdicts still have to match the current head.
 
 A blocker that survives two claimed fixes triggers an owner decision before another fix, with
 related sites grouped by root cause. Blockers at a limit without an automatic

@@ -1,7 +1,7 @@
 import { hasAction, holdsEverywhere, isPerson } from '#api/auth/rights.mjs';
 import { isProjectLimited } from '#api/auth/scope/visibility.mjs';
-import { OPERATORS } from '#api/routes/merge-queue.mjs';
 import { QUEUE_RUNNERS } from '#api/routes/queue-again.mjs';
+import { OPERATORS } from '#git/queue/constants.mjs';
 
 import { canUse } from './access.mjs';
 
@@ -92,6 +92,7 @@ const permissions = /** @type {const} */ ({
   propose_channel: 'owner',
   request_permission: 'owner',
   merge_queue_manage: 'owner',
+  notification_settings: 'owner',
   node_set_capabilities: 'owner',
   nodes_files_list: 'owner',
   node_ls: 'owner',

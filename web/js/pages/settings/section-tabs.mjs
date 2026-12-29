@@ -18,6 +18,7 @@ import {
   settingsPath,
 } from '../../lib/settings-search.mjs';
 import { useDraftBadges } from '../../lib/use-draft-form.mjs';
+import { NotificationFields } from './notifications.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { SectionMatches } from '../../lib/settings-search.mjs' */
@@ -169,15 +170,18 @@ export const useSectionTabs = ({ section, schema, tab, query, matches }) => {
 export const SectionFields = ({ section, tabs, draft, matches }) => {
   const { open, entries, query, nodes, target, path } = tabs;
   const { key } = target;
-  const fields = html`<${SchemaForm}
-    key=${open}
-    section=${path}
-    schema=${target.schema}
-    value=${key ? draft.values[key] : draft.values}
-    draftForm=${draft}
-    root=${section}
-    onChange=${key ? (/** @type {any} */ next) => draft.replace({ ...draft.values, [key]: next }) : draft.replace}
-  />`;
+  const fields =
+    path === 'messaging.notifications'
+      ? html`<${NotificationFields} draft=${draft} />`
+      : html`<${SchemaForm}
+          key=${open}
+          section=${path}
+          schema=${target.schema}
+          value=${key ? draft.values[key] : draft.values}
+          draftForm=${draft}
+          root=${section}
+          onChange=${key ? (/** @type {any} */ next) => draft.replace({ ...draft.values, [key]: next }) : draft.replace}
+        />`;
   if (!open || !entries) {
     return fields;
   }

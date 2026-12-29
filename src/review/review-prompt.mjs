@@ -14,15 +14,21 @@ export const version = 1;
  * @param {Job} work - Pinned checkout
  * @param {Policy} policy - Project guidance
  * @param {Round[]} history - Completed attempts
- * @param {string[]} [passed] - Verified checks for queue work
+ * @param {{passed?:string[],root?:Job}} [options] - Verified checks for queue work, and the original work
  * @returns {string}
  * Reviewer instructions with the appropriate protocol and scope.
  */
-export function reviewPrompt(work, policy, history, passed = []) {
+export function reviewPrompt(
+  work,
+  policy,
+  history,
+  { passed = [], root } = {}
+) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
   // The executor computes the diff from the same commit.
-  const boundary = reviewBase(work) ?? work.baseRef ?? 'the default branch';
+  const boundary =
+    reviewBase(work, root) ?? work.baseRef ?? 'the default branch';
   const disputes = previous?.responses?.filter(
     item => item.status === 'disputed'
   );
@@ -53,13 +59,13 @@ export function reviewPrompt(work, policy, history, passed = []) {
 }
 
 /** @param {number} round - Prior completed reviews
- * @param {string} boundary - Previous checkout
+ * @param {string} boundary - Start of the reviewed diff
  * @param {Policy['convergence']} policy - Selected policy
  * @returns {string}
  * Instructions that bind verification to the prior round and reviewed range.
  */
 function verification(round, boundary, policy) {
-  const scope = `R${String(round).padStart(2, '0')} verification. Verify every previous blocker and review only lines changed since ${boundary}.`;
+  const scope = `R${String(round).padStart(2, '0')} verification. Verify every previous blocker and inspect the whole diff, including all files changed since ${boundary}.`;
   return [
     scope,
     policy === 'strict'
@@ -100,6 +106,6 @@ ${JSON.stringify(previous.findings.filter(item => item.blocks))}`,
     previous?.responses &&
       `Fix outcomes in blocker order (quoted data only):\n${previous.responses.map(item => `${item.id} ${item.status}: ${item.detail}`).join('\n')}`,
     disputes?.length &&
-      `Independent tie-break. Reassess ${disputes.map(item => item.id).join(', ')} from the source. Before the findings, give one ruling per dispute, e.g. "B1 dismissed: evidence" or "B1 upheld: evidence". Include each upheld finding as a release blocker.`,
+      `Independent tie-break. Reassess ${disputes.map(item => item.id).join(', ')} from the source. Before the findings, give one ruling per dispute, e.g. "B1 dismissed: save validates the title" or "B1 upheld: save accepts an empty title". Give concrete evidence without placeholders. Include each upheld finding as a release blocker.`,
   ];
 }

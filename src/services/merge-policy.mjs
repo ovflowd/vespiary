@@ -17,8 +17,9 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
-import { parseReview, toJob } from './job-model.mjs';
+import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
+import { clearHistory, readReview } from './merge-history.mjs';
 import { reviewPolicy } from './review/policy.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
@@ -77,34 +78,36 @@ export async function latestReview({ store }, id) {
        finished_at DESC NULLS FIRST, id DESC LIMIT 1`,
     [id]
   );
-  if (!row) {
-    return null;
-  }
-  const job = toJob(row);
-  // Legacy reviews may lack verdicts or pins. Even numbered approvals
-  // may have been parsed before an upgrade while enrollment was pending.
-  if (
-    job.state === 'succeeded' &&
-    !(row.review_root && job.metadata.classifiedReview === true) &&
-    (job.metadata.verdict === 'APPROVED' ||
-      Number(row.review_attempt) === 0 ||
-      job.metadata.reviewCommit === undefined)
-  ) {
-    const evidence = await store.get(
-      `SELECT jobs.metadata, job_results.text FROM jobs
-       LEFT JOIN job_results ON job_results.job_id = ? WHERE jobs.id = ?`,
-      [job.id, id]
-    );
-    const parsed = parseReview(
-      { ...row, reviewFiles: job.metadata.reviewFiles },
-      evidence?.text ?? job.resultSummary ?? '',
-      fromJson(evidence?.metadata, {}).commit,
-      job.metadata.baseCommit
-    );
-    Object.assign(job.metadata, parsed);
-  }
-  return job;
+  return row ? readReview(store, row) : null;
 }
+
+/** A standing grant needs a current review commissioned independently and
+ * a clear history for both the published commit and the work it continues.
+ * @param {ServiceDeps} deps - Job store
+ * @param {{id:string,head:string,review:string}} entry - Reviewed work
+ * @returns {Promise<boolean>} Whether this review can stand on its own */
+export async function independentReview(deps, { id, head, review }) {
+  // The daemon queues check repair reviews as merge-queue. A review
+  // attached to a loop later keeps its original creator.
+  const latest = await latestReview(deps, id);
+  if (
+    !latest ||
+    latest.id !== review ||
+    latest.state !== 'succeeded' ||
+    latest.metadata.verdict !== 'APPROVED' ||
+    latest.metadata.reviewedSha !== head ||
+    !(
+      latest.createdBy === 'review-autopilot' ||
+      latest.createdBy === 'merge-queue' ||
+      // A program of theirs could ask for the review of its own work.
+      (/^person:[^:]+$/.test(latest.createdBy) && !latest.metadata.tokenId)
+    )
+  ) {
+    return false;
+  }
+  return clearHistory(deps.store, latest, id, head);
+}
+
 /** @param {ServiceDeps['store']} store - Job store
  * @param {z.output<typeof enqueueSchema>} data - Validated job */
 export async function pinReview(store, data) {
@@ -151,12 +154,26 @@ export async function enrollReview(deps, row, result, now) {
   return Boolean(approved);
 }
 
+// These keys could hold arbitrary data before they became project settings.
+const reservedOverrides = /** @type {const} */ ([
+  ['ci', ciSettings],
+  ['checkSelection', checkSelection],
+]);
+
 /**
- * Detect values saved before CI became a reserved override.
- * @param {unknown} ci - Stored override
- * @returns {boolean} Whether it is a legacy value
+ * Identify values saved before their keys became reserved.
+ * @param {Record<string, unknown>} overrides - Stored overrides
+ * @returns {('ci' | 'checkSelection')[]} Keys to hide but preserve
  */
-const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
+function legacyKeys(overrides) {
+  return reservedOverrides
+    .filter(
+      ([key, schema]) =>
+        overrides[key] !== undefined &&
+        !schema.safeParse(overrides[key]).success
+    )
+    .map(([key]) => key);
+}
 
 /** An older node refuses a policy with a key it does not know, so `null` takes
  * this one out instead of being stored.
@@ -175,31 +192,35 @@ function withoutUnset(overrides) {
 }
 
 /**
- * Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
+ * Keep omitted legacy overrides on replacement and clear CI on explicit null.
  * @param {Record<string, unknown> | undefined} replacement - Validated replacement
- * @param {unknown} [previousCi] - Original stored value
+ * @param {Record<string, unknown>} [previous] - Original stored overrides
  * @returns {string | undefined} The JSON to store
  */
-export function serializeOverrides(replacement, previousCi) {
+export function serializeOverrides(replacement, previous = {}) {
   if (replacement === undefined) {
     return undefined;
   }
   const next = withoutUnset(replacement);
-  const { ci, ...overrides } = next;
-  if (ci === undefined && isLegacyCi(previousCi)) {
-    return toJson({ ...overrides, ci: previousCi });
+  for (const key of legacyKeys(previous)) {
+    if (next[key] === undefined) {
+      next[key] = previous[key];
+    }
   }
-  return toJson(ci === null ? overrides : next);
+  if (replacement.ci === null) {
+    delete next.ci;
+  }
+  return toJson(next);
 }
 
 /**
  * Parses the sparse overrides saved on a project.
  *
  * @param {unknown} raw - Sparse project overrides
- * @param {boolean} includeLegacyCi - Keep the original value for an owner export or update
+ * @param {boolean} includeLegacy - Keep original values for an owner export or update
  * @returns {any} The parsed overrides
  */
-export function storedOverrides(raw, includeLegacyCi = false) {
+export function storedOverrides(raw, includeLegacy = false) {
   const parsed = fromJson(raw, null);
   if (!isPlainObject(parsed)) {
     return parsed;
@@ -212,8 +233,10 @@ export function storedOverrides(raw, includeLegacyCi = false) {
   ) {
     delete value.cpu;
   }
-  if (!includeLegacyCi && isLegacyCi(value.ci)) {
-    delete value.ci;
+  if (!includeLegacy) {
+    for (const key of legacyKeys(value)) {
+      delete value[key];
+    }
   }
   for (const key of ['mergeQueue', 'land']) {
     if (value[key]) {

@@ -191,3 +191,102 @@ it('only marks a Claude alias default when every account reports the same level'
   assert.equal(mark([alias, { ...alias, default_effort: 'high' }]), undefined);
   assert.equal(mark([alias, { ...alias, default_effort: null }]), undefined);
 });
+
+it('names Claude aliases only on agreement and keeps explicit extended context', () => {
+  const sonnet = { id: 'sonnet', resolvedModel: 'claude-sonnet-4-6' };
+  const rows = catalogue(
+    'claude',
+    [],
+    [sonnet, sonnet, { ...sonnet, id: 'sonnet[1m]' }]
+  );
+  const plain = rows.find(row => row.name === 'sonnet');
+  assert.equal(plain?.label, 'Claude Sonnet 4.6');
+  assert.equal(plain?.context, 200000);
+  assert.equal(rows.find(row => row.name === 'sonnet[1m]')?.context, 1000000);
+  for (const resolvedModel of [undefined, 'claude-sonnet-5']) {
+    const split = catalogue(
+      'claude',
+      [],
+      [sonnet, { ...sonnet, resolvedModel }]
+    );
+    assert.equal(
+      split.find(row => row.name === 'sonnet')?.resolvedModel,
+      undefined
+    );
+  }
+});
+
+it('uses reported context before published capacity and respects disabled long context', () => {
+  assert.equal(catalogue('codex', ['gpt-6.3-astra'], [])[0].context, 1050000);
+  assert.equal(
+    catalogue(
+      'codex',
+      ['gpt-6.3-astra'],
+      [{ id: 'gpt-6.3-astra', context_window: 270000 }]
+    )[0].context,
+    270000
+  );
+  assert.equal(
+    catalogue('opencode', ['openai/gpt-5.3-codex'], [])[0].context,
+    400000
+  );
+  assert.equal(
+    catalogue('opencode', ['other/gpt-5.3-codex'], [])[0].context,
+    null
+  );
+  assert.equal(catalogue('grok', ['grok-4.3'], [])[0].context, 1000000);
+  const rows = configuredCatalogue(
+    'claude',
+    { extraArgs: [], env: { CLAUDE_CODE_DISABLE_1M_CONTEXT: '1' } },
+    ['claude-haiku-5-5'],
+    { models: [], complete: false }
+  );
+  assert.equal(rows[0].context, 200000);
+});
+
+it('resolves family and CLI defaults for a pinned login but leaves split accounts open', async () => {
+  await using dir = await mkdtempDisposable(
+    join(tmpdir(), 'claude-catalogue-')
+  );
+  const command = join(dir.path, 'fake-claude');
+  await writeFile(
+    command,
+    `#!${process.execPath}
+const resolvedModel=process.env.CLAUDE_CONFIG_DIR.endsWith('acc_first')?'claude-sonnet-5':'claude-opus-5';
+const models=['default','sonnet'].map(value=>({value,resolvedModel}));
+console.log(JSON.stringify({type:'control_response',response:{subtype:'success',request_id:'models',response:{models}}}));
+`,
+    { mode: 0o700 }
+  );
+  const ctx = /** @type {any} */ ({
+    paths: { home: dir.path },
+    services: {
+      settings: {
+        getAll: async () => ({ providers: { claude: { command, env: {} } } }),
+      },
+      accounts: {
+        list: async () =>
+          ['acc_first', 'acc_second'].map(id => ({
+            id,
+            provider: 'claude',
+            authKind: 'cli_login',
+            secret: {},
+          })),
+        credential: async () => null,
+      },
+    },
+  });
+  const pinned = await discoverModels(ctx, 'claude', false, 'acc_first');
+  assert.equal(pinned.cliModel, 'claude-sonnet-5');
+  assert.equal(
+    pinned.models.find(m => m.id === 'sonnet')?.resolvedModel,
+    'claude-sonnet-5'
+  );
+  const automatic = await discoverModels(ctx, 'claude', false);
+  assert.equal(automatic.cliModel, undefined);
+  assert.equal(
+    catalogue('claude', [], automatic.models).find(m => m.name === 'sonnet')
+      ?.resolvedModel,
+    undefined
+  );
+});

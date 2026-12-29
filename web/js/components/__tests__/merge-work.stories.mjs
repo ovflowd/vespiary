@@ -493,10 +493,12 @@ export const StandingApproval = {
         canvas.getByRole('button', { name: 'Approve for 8 h' })
       );
       const dialog = await screen.findByRole('dialog', {
-        name: 'Let work land on main for 8 h?',
+        name: 'Land automatically for 8 h on Dashboard → main?',
       });
       await expect(
-        within(dialog).getByText(/^Work for Dashboard → main .* without asking/)
+        within(dialog).getByText(
+          /reviewed from now on can land without another prompt/
+        )
       ).toBeVisible();
       await expect(post).not.toHaveBeenCalled();
       await userEvent.click(
@@ -507,7 +509,7 @@ export const StandingApproval = {
     try {
       await ask('Cancel');
       await expect(post).not.toHaveBeenCalled();
-      await ask('Approve for 8 h');
+      await ask('Confirm with passkey');
       await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
       await expect(post.mock.calls[0][1]).toMatchObject({
         action: 'grant',

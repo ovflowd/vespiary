@@ -56,6 +56,6 @@ export const TOOL_ROUTES = {
   'GET /nodes/files': 'nodes_files_list node_ls node_stat node_fetch node_put',
   'GET /runners': 'runners_list runner_get runner_control',
   owner:
-    'memory_add memory_update memory_forget job_create_followup job_split report_progress ack_jobs claim_work release_work list_claims job_link_issue issue_comment issue_update merge_queue_manage',
+    'memory_add memory_update memory_forget job_create_followup job_split report_progress ack_jobs claim_work release_work list_claims job_link_issue issue_comment issue_update merge_queue_manage notification_settings',
   none: 'runner_status runner_peers runner_send runner_inbox job_spawn',
 };

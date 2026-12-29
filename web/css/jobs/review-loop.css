@@ -36,8 +36,11 @@
   outline-offset: 1px;
 }
 .review-history {
+  position: relative;
   margin-top: 0.75rem;
   border-top: 1px solid var(--border);
+  max-height: min(28rem, 55vh);
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 

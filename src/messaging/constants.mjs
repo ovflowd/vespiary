@@ -96,10 +96,16 @@ export const BRIEF_ORCHESTRATOR_WARNINGS = Object.freeze({
 });
 
 export const PROGRESS_LEVELS = Object.freeze({
+  attention: 0,
   quiet: 0,
   normal: 1,
   verbose: 2,
 });
+
+/** Presets that send routine notices, which `attention` leaves out. */
+export const ROUTINE_PRESETS = Object.freeze(
+  /** @type {const} */ (['quiet', 'normal', 'verbose'])
+);
 
 /**
  * Alert levels map onto progress levels: errors even when quiet, warnings at
@@ -128,6 +134,9 @@ export const PROGRESS_EVENT_PATTERNS = Object.freeze([
   'orchestrator.*',
   'node.*',
   'approval.*',
+  'request.posted',
+  'request.escalated',
+  'request.reopened',
   'alert',
 ]);
 
@@ -138,6 +147,7 @@ export const PROGRESS_EVENT_PATTERNS = Object.freeze([
  */
 export const LIMITED_KINDS = new Set([
   'info',
+  'reply',
   'question',
   'blocked',
   'progress',

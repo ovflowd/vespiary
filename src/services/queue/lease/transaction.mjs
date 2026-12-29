@@ -1,5 +1,6 @@
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { notFound } from '#core/errors.mjs';
+import { toJson } from '#store/columns.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { ACTIVE_STATES_SQL, LEASE_REQUESTS } from '../../constants.mjs';
@@ -12,6 +13,7 @@ import { noteFinalCommits } from '../final-commits-note.mjs';
 import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
 import { leaseTurns } from '../lease-turns.mjs';
+import { schedulingMetadata } from '../metadata.mjs';
 import { recordOffer } from '../node-holds.mjs';
 import { parkBlocked } from '../relations.mjs';
 import { reviewStopped } from '../review-stop.mjs';
@@ -188,6 +190,20 @@ const claimWithRoom = async (deps, request, { node, now, hooked }) => {
   return row;
 };
 
+/** Retries that spend no attempt, and a person's Retry, leave no other trace.
+ * @param {QueueDeps} deps - Services
+ * @param {Row} row - Claimed job */
+const countFixRun = async ({ store }, row) => {
+  const metadata = schedulingMetadata(row);
+  if (metadata.mergeFix) {
+    metadata.mergeRuns = (Number(metadata.mergeRuns) || 0) + 1;
+    await store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+      toJson(metadata),
+      row.id,
+    ]);
+  }
+};
+
 /**
  * Leases the best eligible job inside the caller's transaction.
  *
@@ -243,6 +259,7 @@ const leaseInTx = async (deps, request) => {
     return null;
   }
 
+  await countFixRun(deps, row);
   await tx.append('job.leased', jobSubject(row), {
     title: row.title,
     attempt: Number(row.attempts) + 1,

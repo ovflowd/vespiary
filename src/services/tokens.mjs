@@ -350,7 +350,7 @@ const revokeScope = async ({ store, events, tx }, scope) => {
  * @returns {Promise<{ accessTokenId?: string, clientId?: string, approvedById?: string | null }[]>}
  * The grants
  */
-const grants = async ({ store }) => {
+export const grants = async ({ store }) => {
   const rows = await store.all('SELECT value FROM kv WHERE namespace = ?', [
     OAUTH_KV.refresh,
   ]);

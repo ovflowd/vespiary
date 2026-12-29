@@ -1,0 +1,221 @@
+import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
+
+import { localTime } from './brief.mjs';
+
+/** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
+/** @import { Person } from '#services/types.d.ts' */
+
+/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
+
+/** @typedef {{items:Pending[],createdAt:number,held?:boolean}} Batch */
+
+/**
+ * Equal times disable quiet hours. All three values use the same UTC unit.
+ * @param {number} start - First quiet hour
+ * @param {number} end - First audible hour
+ * @param {number} hour - Current UTC hour
+ * @returns {boolean} Whether muted
+ */
+export const quiet = (start, end, hour) =>
+  start > end ? hour >= start || hour < end : hour >= start && hour < end;
+
+/** @param {string} time - Local clock
+ * @returns {number} Minutes after midnight
+ */
+const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** Read the preset now, not when the notice was queued.
+ * @param {Pick<OutboundMessage,'presets'>} message - Notice
+ * @param {MessagingSettings['progress']['level']} level - Preset in force
+ * @returns {'immediate'|'never'} What it does without a rule
+ */
+const routine = ({ presets }, level) =>
+  !presets || presets.includes(level) ? 'immediate' : 'never';
+
+/** Resolve the most specific rule without granting a new route.
+ * @param {MessagingSettings} settings - Live settings
+ * @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
+ * @param {string} channel - Channel id
+ * @param {boolean} group - Public summary
+ * @returns {string} Delivery frequency
+ */
+export const frequencyFor = (
+  { notifications, progress },
+  message,
+  channel,
+  group
+) => {
+  const { category } = message;
+  if (!category) {
+    return 'immediate';
+  }
+  const route = notifications?.channels?.[channel]?.[group ? 'group' : 'dm'];
+  const override = [
+    route?.[category],
+    notifications?.defaults?.[category],
+  ].find(value => value && value !== 'inherit');
+  const preset = progress.level === 'attention';
+  const brief = preset ? 'never' : 'daily';
+  const fallback =
+    category === 'brief' ? brief : routine(message, progress.level);
+  const frequency = override ?? fallback;
+  return frequency === 'daily' && !progress.dailyBrief ? 'never' : frequency;
+};
+
+/** @param {HubDeps} deps - Current time and instance zone
+ * @returns {boolean} Whether scheduled chat must wait
+ */
+export const silent = ({ hub, clock }) => {
+  const options = hub.messagingSettings().notifications;
+  return Boolean(
+    options &&
+    (options.quietStart || options.quietEnd) &&
+    quiet(
+      minutes(options.quietStart ?? '00:00'),
+      minutes(options.quietEnd ?? '00:00'),
+      localTime(clock.now(), hub.timezone()).minutes
+    )
+  );
+};
+
+/** @param {HubDeps} deps - Leader
+ * @param {Pick<Pending,'frequency'|'createdAt'> & {message: Pick<OutboundMessage,'category'>}} item - What waits
+ * @returns {boolean} Has this interval elapsed?
+ */
+export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
+  const now = clock.now();
+  if (frequency === 'daily') {
+    if (message.category === 'brief') {
+      return true;
+    }
+    const at = hub.messagingSettings().progress.dailyBrief;
+    if (!at) {
+      return false;
+    }
+    const then = localTime(createdAt, hub.timezone());
+    const today = localTime(now, hub.timezone());
+    const target = minutes(at);
+    // Advance the calendar date, independent of the length of a local day.
+    const deadline =
+      then.minutes < target
+        ? then.date
+        : new Date(Date.parse(then.date) + DAY_MS).toISOString().slice(0, 10);
+    return (
+      today.date > deadline ||
+      (today.date === deadline && today.minutes >= target)
+    );
+  }
+  return now - createdAt >= Number.parseInt(frequency, 10) * MINUTE_MS;
+};
+
+export const REMINDERS = 'messaging-reminders';
+
+/** @param {OutboundMessage} message - Notice
+ * @param {string} target - Private recipient or group
+ * @returns {string|null} Stable identity, independent of the event id
+ */
+export const reminderKey = (message, target) =>
+  message.approvalId ? `${target}:${message.approvalId}` : null;
+
+/** Suppress duplicate reminders even across leader changes.
+ * @param {HubDeps} deps - Leader
+ * @param {OutboundMessage} message - Notice
+ * @param {string} target - Audience
+ * @returns {Promise<boolean>} True if a recent notice covers this reminder
+ */
+export const repeated = async ({ hub, clock, services }, message, target) => {
+  const key = reminderKey(message, target);
+  if (!message.reminder || !key) {
+    return false;
+  }
+  const at = await services.kv.get(REMINDERS, key);
+  return (
+    typeof at === 'number' &&
+    clock.now() - at <
+      (hub.messagingSettings().notifications?.reminderMinutes ?? 60) * MINUTE_MS
+  );
+};
+
+/**
+ * @param {Pick<Pending,'target'|'done'>} item - Destination across all routes
+ * @returns {number} Length of the prefix already delivered
+ */
+export const deliveredOffset = ({ target, done }) => {
+  const prefix = `offset:${target}:`;
+  for (const key of done) {
+    if (key.startsWith(prefix)) {
+      return Number(key.slice(prefix.length));
+    }
+  }
+  return 0;
+};
+
+/** Enforce the schedule after resolving a live route, before taking its budget.
+ * @param {HubDeps} deps - Leader
+ * @param {Batch|undefined} batch - This outbox pass
+ * @param {Omit<Pending,'frequency'|'createdAt'>} item - Destination
+ * @returns {Promise<'send'|'skip'|'queued'>} Whether to try another route
+ */
+export const schedule = async (deps, batch, item) => {
+  const { message, runtime, person, target, done } = item;
+  if (!batch || !message.category) {
+    return 'send';
+  }
+  const frequency = frequencyFor(
+    deps.hub.messagingSettings(),
+    message,
+    runtime.id,
+    !person
+  );
+  if (frequency === 'never') {
+    return 'skip';
+  }
+  const duplicate = await repeated(deps, message, target);
+  if (duplicate) {
+    done.add(target);
+    return 'queued';
+  }
+  if (frequency === 'immediate') {
+    if (silent(deps)) {
+      batch.held = true;
+    }
+    // A changed schedule or recovered route must resume the same digest.
+    if (!batch.held && !deliveredOffset(item)) {
+      return 'send';
+    }
+  }
+  batch.items.push({ ...item, createdAt: batch.createdAt, frequency });
+  return 'queued';
+};
+
+/** @param {HubDeps} deps - Store and clock
+ * @param {OutboundMessage} message - Notice
+ * @param {string} target - Successful destination
+ */
+export const remember = async (deps, message, target) => {
+  const key = reminderKey(message, target);
+  if (!key) {
+    return;
+  }
+  // The notice is out. Failing here would send it again on the next pass.
+  try {
+    await deps.services.kv.set(REMINDERS, key, deps.clock.now());
+  } catch (error) {
+    deps.log.warn({ err: error }, 'reminder time not recorded');
+  }
+};
+
+/** Avoid building a brief or storing progress that no route wants.
+ * @param {HubDeps['hub']} hub - Active channels
+ * @param {Pick<OutboundMessage,'category'|'presets'>} notice - Category and presets
+ * @returns {boolean} Whether a route can use this notice
+ */
+export const wanted = (hub, notice) =>
+  hub
+    .runtimes()
+    .some(({ id }) =>
+      [true, false].some(
+        group =>
+          frequencyFor(hub.messagingSettings(), notice, id, group) !== 'never'
+      )
+    );

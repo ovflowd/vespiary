@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
-
 import { z } from 'zod';
 
 import { isPlainObject } from '#config/plain-object.mjs';
@@ -21,14 +19,15 @@ import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { assertGitUser } from './git-addresses.mjs';
+import { recordRuleChanges, ruleRevisions } from './landing-revisions.mjs';
 import { assertRuleChange, loosensDefaults } from './landing-rules.mjs';
-import { validateTargets } from './queue/model.mjs';
 import {
   assertNotNeeded,
   assertWritable,
   markUnreadable,
   STORED_SCHEMAS,
 } from './settings-guard.mjs';
+import { affectsTargets, validateRouting } from './settings-routing.mjs';
 import { storeSecrets } from './settings-secrets.mjs';
 
 /** @import { Settings, SettingsSection } from '#config/types.d.ts' */
@@ -171,56 +170,6 @@ const parseSection = (section, value) => {
       })),
     }
   );
-};
-
-/**
- * Sections whose writes must serialize with project model changes.
- * @param {SettingsSection} section - The section being written
- * @returns {boolean} Whether the section affects job targets
- */
-const affectsTargets = section =>
-  section === 'swarm' || section === 'providers';
-
-/**
- * Validates inherited targets against the complete settings write.
- *
- * @param {SettingsDeps} deps - The store
- * @param {Settings} original - Stored settings
- * @param {Settings} proposed - Proposed settings
- */
-const validateRouting = async (deps, original, proposed) => {
-  // Resume must check legacy fallback choices before scheduling new jobs.
-  const previous =
-    !original.swarm.maxConcurrentJobs && proposed.swarm.maxConcurrentJobs
-      ? { ...original, swarm: { ...original.swarm, fallbacks: [] } }
-      : original;
-  const keys = /** @type {const} */ ([
-    'provider',
-    'model',
-    'effort',
-    'nodeModels',
-    'fallbacks',
-    'fallbackEfforts',
-  ]);
-  if (
-    keys.every(key =>
-      isDeepStrictEqual(previous.swarm[key], proposed.swarm[key])
-    ) &&
-    isDeepStrictEqual(previous.providers, proposed.providers)
-  ) {
-    return;
-  }
-  validateTargets(proposed, {}, previous);
-  const projects = await deps.store.all(
-    'SELECT provider_overrides FROM projects WHERE provider_overrides IS NOT NULL'
-  );
-  for (const project of projects) {
-    validateTargets(
-      proposed,
-      fromJson(project.provider_overrides, {}) ?? {},
-      previous
-    );
-  }
 };
 
 /**
@@ -389,6 +338,9 @@ const write = async (deps, names, patches, options) => {
       value,
       by: options.by ?? null,
     });
+    if (current.section === 'swarm') {
+      await recordRuleChanges(deps, current.value, value, entry.version);
+    }
     entries.push(entry);
   }
   return entries;
@@ -602,6 +554,7 @@ export const createSettingsService = (deps, { secrets }) => {
       updateMany,
       preview,
       isWritten,
+      ruleRevisions,
       registerValidator,
       invalidate,
     }),

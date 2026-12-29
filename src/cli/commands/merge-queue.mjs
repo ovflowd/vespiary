@@ -12,7 +12,7 @@ import { readSecret } from '../input.mjs';
 
 /** @import { Tries, Work } from '#git/queue/entry-work.mjs' */
 /** @import {Command} from 'commander' */
-/** @import {Io,CommandContext} from '../types.d.ts' */
+/** @import {Io,Client,CommandContext} from '../types.d.ts' */
 /**
  * Registers `vespiary merge-queue`: jobs in every state.
  *
@@ -29,6 +29,7 @@ export const registerMerge = (io, program) => {
   registerPolicy(io, merge);
   registerRules(io, merge);
   registerReconcile(io, merge);
+  registerGrant(io, merge);
   for (const action of MERGE_ACTIONS) {
     const cmd = merge
       .command(action)
@@ -112,6 +113,65 @@ function registerPolicy(io, merge) {
   });
 }
 
+/** @param {CommandContext} ctx - Command with a session source
+ * @param {Client} client - Explicit dashboard URL
+ * @returns {Promise<{headers:{cookie:string,origin:string}}>} Owner session headers */
+export async function passkeyOptions(ctx, client) {
+  const { target } = client;
+  if (target.kind !== 'http' || target.token) {
+    throw invalid('Use --url with a fresh passkey session and no API token');
+  }
+  const url = new URL(target.url);
+  const secure = url.protocol === 'https:';
+  if (!secure && !LOOPBACK_URL_HOSTS.has(url.hostname)) {
+    throw invalid('Use HTTPS for remote passkey sessions');
+  }
+  if (!ctx.opts.session) {
+    throw invalid('Provide --session with a fresh owner passkey session');
+  }
+  const session = await readSecret({
+    io: ctx.io,
+    out: ctx.out,
+    flag: '--session',
+    value: ctx.opts.session,
+    label: 'passkey session',
+  });
+  const cookie = `${
+    secure ? SESSION_COOKIE : SESSION_COOKIE_INSECURE
+  }=${encodeURIComponent(session)}`;
+  return { headers: { cookie, origin: url.origin } };
+}
+
+/** @param {Io} io - Streams
+ * @param {Command} merge - Queue command */
+function registerGrant(io, merge) {
+  const cmd = merge
+    .command('grant')
+    .argument('<project>', 'Git project ID or name')
+    .description('authorize the saved landing policy with an owner passkey')
+    .requiredOption(
+      '--scope <digest>',
+      'scope from merge-queue ls --json, or waitingScope with --include-waiting'
+    )
+    .requiredOption(
+      '--session <source>',
+      'fresh owner passkey session from -, @file or env:NAME'
+    )
+    .option('--base <branch>', 'configured target branch')
+    .option('--include-waiting', 'also authorize the listed earlier reviews');
+  bind(io, clientOptions(cmd), async (ctx, id) => {
+    const client = await ctx.client();
+    const options = await passkeyOptions(ctx, client);
+    const { base, scope, includeWaiting } = ctx.opts;
+    const result = await client.post(
+      '/merge-queue',
+      { id, base, scope, includeWaiting, action: 'grant' },
+      options
+    );
+    ctx.out.result(result);
+  });
+}
+
 const MERGE_ACTIONS = [
   'ls',
   'add',
@@ -154,7 +214,7 @@ function registerReconcile(io, merge) {
     .option('--base <branch>', 'configured target branch');
   bind(io, clientOptions(cmd), async (ctx, id, outcome) => {
     const client = await ctx.client();
-    const headers = await passkeyHeaders(io, ctx, client);
+    const options = await passkeyOptions(ctx, client);
     const result = await client.post(
       '/merge-queue',
       {
@@ -164,7 +224,7 @@ function registerReconcile(io, merge) {
         candidate: ctx.opts.candidate,
         base: ctx.opts.base,
       },
-      { headers }
+      options
     );
     ctx.out.result(result, data => {
       if (outcome) {
@@ -197,7 +257,7 @@ function notes({ batchWith, work, tries, landingDenied }) {
   ].filter(Boolean);
 }
 /**
- * @param {Array<{name:string,base:string,paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response
+ * @param {Array<{name:string,base:string,approvalMode?:string,grant?:{until:number},paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response
  * @returns {string[]} Queue lines in display order.
  */
 export function compact(lanes) {
@@ -219,39 +279,15 @@ export function compact(lanes) {
     });
     const reason = lane.pauseReason ? `: ${lane.pauseReason}` : '';
     const paused = lane.paused ? ` (paused${reason})` : '';
+    const automatic =
+      lane.approvalMode === 'automatic'
+        ? ` · automatic landing ${(lane.grant?.until ?? 0) > Date.now() ? 'on' : 'off'}`
+        : '';
     return [
-      `${lane.name} → ${lane.base}${paused} · ${live.length} active · ${lane.entries.length - live.length} retired`,
+      `${lane.name} → ${lane.base}${paused}${automatic} · ${live.length} active · ${lane.entries.length - live.length} retired`,
       ...lines,
     ];
   });
-}
-
-/** @param {Io} io - Streams
- * @param {CommandContext} ctx - CLI options
- * @param {Awaited<ReturnType<CommandContext['client']>>} client - HTTP connection
- * @returns {Promise<{cookie:string,origin:string}>} Passkey confirmation headers */
-async function passkeyHeaders(io, ctx, client) {
-  const { target } = client;
-  if (target.kind !== 'http' || target.token) {
-    throw invalid('Use --url with a fresh passkey session and no API token');
-  }
-  const url = new URL(target.url);
-  const secure = url.protocol === 'https:';
-  if (!secure && !LOOPBACK_URL_HOSTS.has(url.hostname)) {
-    throw invalid('Use HTTPS for remote passkey sessions');
-  }
-  const session = await readSecret({
-    io,
-    out: ctx.out,
-    flag: '--session',
-    value: ctx.opts.session,
-    label: 'passkey session',
-  });
-  const cookie = `${
-    secure ? SESSION_COOKIE : SESSION_COOKIE_INSECURE
-  }=${encodeURIComponent(session)}`;
-
-  return { cookie, origin: url.origin };
 }
 
 /** @param {Io} io - Streams
@@ -278,8 +314,8 @@ function registerRules(io, merge) {
     }
     let result;
     if (action) {
-      const headers = await passkeyHeaders(io, ctx, client);
-      result = await client.post(path, { action, digest }, { headers });
+      const options = await passkeyOptions(ctx, client);
+      result = await client.post(path, { action, digest }, options);
     } else {
       result = await client.get(path);
     }

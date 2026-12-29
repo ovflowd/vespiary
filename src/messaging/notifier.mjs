@@ -1,13 +1,16 @@
 import { scrubText } from '#core/scrub.mjs';
 import { listensTo } from '#services/permissions.mjs';
 
+import { flushDigests } from './chat-digest.mjs';
 import { DELIVERY_RETRY_MS } from './constants.mjs';
 import { dmOn, guardDispatch, verifiedDestination } from './direct-message.mjs';
 import { postNotice, postsToGroup } from './group-notices.mjs';
 import { identityOn } from './model.mjs';
 import { currentAudience } from './notification-audience.mjs';
 import { retryAt, takeBudget } from './notification-budget.mjs';
+import { schedule, remember, silent } from './schedule.mjs';
 
+/** @import { Batch, Pending } from './schedule.mjs' */
 /** @import { DmOutcome } from './direct-message.mjs' */
 /** @import { Person } from '#services/types.d.ts' */
 /**
@@ -21,7 +24,7 @@ import { retryAt, takeBudget } from './notification-budget.mjs';
 /**
  * @typedef {{
  * message: OutboundMessage, done: Set<string>, runtimes: ChannelRuntime[],
- * people: Person[], result: DeliveryResult
+ * people: Person[], result: DeliveryResult, batch?: Batch
  * }} Delivery
  */
 
@@ -73,22 +76,41 @@ const allowedRoutes = (message, person, runtimes) => {
  * @param {HubDeps} deps - Notifier dependencies
  * @param {ChannelRuntime} runtime - The destination channel
  * @param {Person} person - The prepared recipient
- * @param {OutboundMessage} message - The prepared message
+ * @param {{message:OutboundMessage,originals?:OutboundMessage[]}} notice - Prepared message and its sources
  * @returns {Promise<DmOutcome>} The delivery or refusal outcome.
  */
-const sendOutboxDm = (deps, runtime, person, message) => {
+export const sendOutboxDm = (
+  deps,
+  runtime,
+  person,
+  { message, originals = [message] }
+) => {
   const dispatch = guardDispatch(deps, {
     person,
     runtime,
-    projectIds: message.projectId ? [message.projectId] : null,
+    projectIds: originals.flatMap(item =>
+      item.projectId ? [item.projectId] : []
+    ),
+    /** @returns {boolean} Whether scheduled delivery is still permitted. */
+    allowedNow: () => !message.category || !silent(deps),
     /**
      * Resolve the current recipient for the same project.
      * @returns {Promise<Person | undefined>} The live recipient when project access still permits delivery.
      */
     async authorize() {
-      const fresh = await currentAudience(deps, message, person.id);
+      for (const item of originals.slice(1)) {
+        const live = await currentAudience(deps, item, person.id);
+        if (!live?.people.length || live.message.projectId !== item.projectId) {
+          return;
+        }
+      }
+      const fresh = await currentAudience(deps, originals[0], person.id);
       const allowed = fresh?.people[0];
-      if (!allowed || fresh?.message.projectId !== message.projectId) {
+      if (
+        !allowed ||
+        fresh?.message.projectId !== message.projectId ||
+        !originals.every(item => allowedRoutes(item, allowed, [runtime]).length)
+      ) {
         return;
       }
       if (message.kind === 'test') {
@@ -114,15 +136,20 @@ const sendOutboxDm = (deps, runtime, person, message) => {
  * @param {HubDeps} deps - Notifier dependencies
  * @param {Person} person - The recipient
  * @param {OutboundMessage} message - The message
- * @param {{runtimes: ChannelRuntime[],result: DeliveryResult}} route - Channels and explicit DM retry state
+ * @param {Delivery} route - Channels and explicit DM retry state
  * @returns {Promise<'sent' | 'failed' | 'refused' | 'limited' | 'skip'>} Failed when a channel may
  * still reach them later
  */
-const dmPerson = async (deps, person, message, { runtimes, result }) => {
+const dmPerson = async (
+  deps,
+  person,
+  message,
+  { runtimes, result, batch, done }
+) => {
   const routes = allowedRoutes(message, person, runtimes);
   let failed = false;
 
-  for (const runtime of routes) {
+  for (const [index, runtime] of routes.entries()) {
     const current = await currentAudience(deps, message, person.id);
     if (!current) {
       result.obsolete = true;
@@ -137,17 +164,36 @@ const dmPerson = async (deps, person, message, { runtimes, result }) => {
     if (!allowedRoutes(current.message, latest, [runtime]).length) {
       continue;
     }
-    const slot = takeBudget(deps, message, runtime);
+    const target = `dm:${person.id}`;
+    const action = await schedule(deps, batch, {
+      runtime,
+      alternatives: routes.slice(index + 1),
+      person: latest,
+      message: current.message,
+      target,
+      result,
+      done,
+    });
+    if (action === 'skip') {
+      continue;
+    }
+    if (action === 'queued') {
+      return 'skip';
+    }
+    const slot = takeBudget(deps, [message], runtime);
     if (slot.nextAt !== null) {
       retryAt(result, slot.nextAt);
       return 'limited';
     }
-    const outcome = await sendOutboxDm(deps, runtime, latest, current.message);
-    if (slot.budget && outcome !== 'sent') {
-      deps.hub.limiter.release(slot.budget);
+    const outcome = await sendOutboxDm(deps, runtime, latest, {
+      message: current.message,
+    });
+    if (outcome !== 'sent') {
+      slot.release();
     }
 
     if (outcome === 'sent') {
+      await remember(deps, message, target);
       return 'sent';
     }
 
@@ -165,7 +211,7 @@ const dmPerson = async (deps, person, message, { runtimes, result }) => {
  * @returns {Promise<void>}
  */
 const deliverPrivately = async (deps, delivery) => {
-  const { message, done, runtimes, people, result } = delivery;
+  const { message, done, people, result } = delivery;
 
   for (const person of people) {
     const key = `dm:${person.id}`;
@@ -173,10 +219,7 @@ const deliverPrivately = async (deps, delivery) => {
       continue;
     }
 
-    const outcome = await dmPerson(deps, person, message, {
-      runtimes,
-      result,
-    });
+    const outcome = await dmPerson(deps, person, message, delivery);
     if (result.obsolete) {
       return;
     }
@@ -202,19 +245,21 @@ const deliverPrivately = async (deps, delivery) => {
  * the complete, scoped message.
  *
  * @param {HubDeps} deps - Notifier dependencies
- * @returns
- * {{ deliver: (message: OutboundMessage, done: Set<string>) => Promise<DeliveryResult> }}
- * The notifier
+ * @returns {{deliver:(message:OutboundMessage,done:Set<string>,batch?:Batch)=>Promise<DeliveryResult>, flush:(items:Pending[])=>Promise<void>}} Immediate and deferred delivery
  */
 export const createNotifier = deps => ({
+  /** @param {Pending[]} items - Deferred notices
+   * @returns {Promise<void>} Resolves after all due digests. */
+  flush: items => flushDigests(deps, items, sendOutboxDm),
   /**
    * Delivers a message to every target not in `done` yet.
    *
    * @param {OutboundMessage} input - The message
    * @param {Set<string>} done - Delivered targets; updated in place
+   * @param {Batch} [batch] - Deferred notices
    * @returns {Promise<DeliveryResult>} What was sent and whether to try again
    */
-  async deliver(input, done) {
+  async deliver(input, done, batch) {
     const current = await currentAudience(deps, {
       ...input,
       text: scrubText(input.text, Infinity),
@@ -231,15 +276,38 @@ export const createNotifier = deps => ({
     const delivery = {
       message,
       done,
+      batch,
       runtimes: [],
       people,
       result: { pending: false, retryAt: null, sent: 0 },
     };
 
     for (const runtime of runtimes) {
-      let privately = !postsToGroup(message, runtime);
+      let privately =
+        done.has(`refused:${runtime.id}`) || !postsToGroup(message, runtime);
       if (!privately && people.length) {
-        privately = await postNotice(deps, runtime, delivery);
+        const target = `group:${runtime.id}`;
+        if (done.has(target)) {
+          continue;
+        }
+        const action = await schedule(deps, batch, {
+          runtime,
+          message,
+          target,
+          result: delivery.result,
+          done,
+        });
+        if (action === 'queued') {
+          continue;
+        }
+        privately = action === 'skip';
+        if (!privately) {
+          const outcome = await postNotice(deps, runtime, delivery);
+          privately = outcome === 'refused';
+          if (done.has(target)) {
+            await remember(deps, message, target);
+          }
+        }
       }
       if (privately) {
         delivery.runtimes.push(runtime);

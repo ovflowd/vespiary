@@ -19,7 +19,11 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'mergeQueue.baseBranches':
     'Leave empty for the project’s default branch. Reviewed work goes to the first one.',
   'mergeQueue.approvalMode':
-    'Standing: an owner allows landing for some hours on the Approvals page.',
+    'Approve every landing, once per window (Standing), or until revoked (Automatic). Save first, then activate with an owner passkey.',
+  'mergeQueue.requiredChecks':
+    'Enter exact GitHub check or status names, one at a time. These are additional checks. Both grants always require GitHub branch protection or ruleset checks.',
+  'mergeQueue.parkStoppedConflicts':
+    'Off, the queue starts one fix job by itself when it cannot repair a conflict. The fix gets its own review.',
   'mergeQueue.batchSize':
     'Entries that share one run of the checks and land together. 1 turns batches off.',
   'mergeQueue.batchWaitSeconds':
@@ -174,7 +178,7 @@ export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   providers:
     'For every account of a provider: CLI command, extra arguments and environment.',
   messaging:
-    'For every chat channel: progress, approvals, attachments, voice notes and rate limits.',
+    'For every chat channel: what reaches it, approvals, attachments, voice notes and rate limits.',
   dashboard: 'Passkeys, the addresses it is opened from and sessions.',
   executor: 'How jobs are launched and how their commits are authored.',
   gitPolicy: 'How work is delivered and landed, branch retention and hooks.',

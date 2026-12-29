@@ -57,7 +57,7 @@ export const LocalModel = {
 export const ChangeQueuedJob = {
   render: () =>
     html`<${JobModelButton}
-        job=${{ state: 'queued', title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
+        job=${{ state: 'queued', title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5', effort: 'medium' }}
         reload=${() => {}}
       /><input aria-label="Job title" />`,
   play: async ({ canvasElement }) => {
@@ -68,9 +68,15 @@ export const ChangeQueuedJob = {
     if (menu) {
       await userEvent.click(menu);
     }
-    await userEvent.click(
-      canvas.getByRole('button', { name: /^Model of Fix checkout/ })
+    const model = canvas.getByRole('button', {
+      name: /^Model of Fix checkout/,
+    });
+    await expect(model).not.toHaveTextContent('medium');
+    await userEvent.hover(model);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      'Effort: medium'
     );
+    await userEvent.click(model);
     await expect(canvas.getByRole('dialog')).toBeVisible();
     await userEvent.keyboard('{Escape}');
     await expect(
@@ -81,6 +87,42 @@ export const ChangeQueuedJob = {
     await userEvent.click(title);
     await expect(canvas.queryByRole('dialog')).toBeNull();
     await expect(title).toHaveFocus();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ReadOnlyJobEffort = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      models: [{ name: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' }],
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class="stack">
+      <${JobModelButton}
+        job=${{ state: 'succeeded', title: 'Fix checkout', provider: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' }}
+      />
+      <${JobModelButton}
+        job=${{ state: 'succeeded', title: 'Refresh docs', provider: 'ollama', model: 'qwen3:8b' }}
+      />
+    </div>`,
+  play: async ({ canvas }) => {
+    const name = await canvas.findByText('Sonnet 5.6');
+    const model = name.closest('.agent-label');
+    await expect(model).toHaveTextContent(/^Model Sonnet 5\.6$/u);
+    await userEvent.tab();
+    await expect(model).toHaveFocus();
+    const tooltip = canvas.getByRole('tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveTextContent('Effort: medium');
+    await expect(tooltip.querySelector('br')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    await userEvent.click(canvas.getByText('qwen3:8b'));
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      /^Read-only · ollama · qwen3:8b$/u
+    );
   },
 };
 
@@ -124,16 +166,18 @@ export const DefaultOfTheLastRun = {
     </div>`,
   play: async ({ canvas }) => {
     await canvas.findByRole('button', {
-      name: 'ac_home Claude Code default (Sonnet 5.6)',
+      name: 'ac_home Claude Code default (Claude Sonnet 5.6)',
     });
     const trigger = canvas.getByRole('button', {
-      name: 'any account Claude Code default (Opus 5.6)',
+      name: 'any account Claude Code default (Claude Opus 5.6)',
     });
     await expect(trigger).toHaveAccessibleDescription('As in its last run');
     await userEvent.click(trigger);
     const panel = within(canvas.getByRole('dialog'));
     await expect(
-      panel.getByRole('button', { name: 'Claude Code default (Opus 5.6)' })
+      panel.getByRole('button', {
+        name: 'Claude Code default (Claude Opus 5.6)',
+      })
     ).toBeVisible();
     await expect(panel.getByText('As in its last run')).toBeVisible();
   },
@@ -795,5 +839,52 @@ export const EnqueueRequiresModel = {
     });
     await userEvent.click(model);
     await expect(submit).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const QueuedAlias = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path => ({
+      provider: 'claude',
+      efforts: [],
+      models: path.endsWith('/models?account=acc_work')
+        ? [
+            {
+              name: 'sonnet',
+              resolvedModel: 'claude-sonnet-5',
+              context: 1000000,
+            },
+            {
+              name: 'claude-sonnet-5',
+              label: 'Claude Sonnet 5',
+              context: 1000000,
+            },
+          ]
+        : [],
+    }));
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${JobModelButton}
+      job=${{ state: 'queued', title: 'Review', provider: 'claude', accountId: 'acc_work', model: 'sonnet', effort: 'high' }}
+    />`,
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', {
+      name: 'Model of Review · Claude Sonnet 5',
+    });
+    await expect(button).toHaveAccessibleDescription(
+      'claude · sonnet · acc_work Effort: high'
+    );
+    await userEvent.click(button);
+    const panel = within(canvas.getByRole('dialog'));
+    const control = await panel.findByRole('button', {
+      name: 'Claude Sonnet 5',
+    });
+    await userEvent.click(control);
+    await expect(panel.getAllByRole('option')).toHaveLength(2);
+    await expect(
+      panel.getByRole('option', { selected: true })
+    ).toHaveAccessibleName('Claude Sonnet 5 1M');
   },
 };

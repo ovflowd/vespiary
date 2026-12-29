@@ -94,6 +94,8 @@ export const postRequest = defineTool({
       options: args.options,
       timeoutSec: args.timeout_sec,
       requesterId: askerOf(call.auth),
+      // What an owner's program posts can be somebody else's words.
+      fromOwner: call.auth.role === 'admin' && !isPerson(call.auth),
       title: args.title,
       text: args.text,
       source: 'mcp',

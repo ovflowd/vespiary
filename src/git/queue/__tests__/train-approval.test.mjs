@@ -408,6 +408,20 @@ for (const mergeMethod of ['squash', 'rebase', 'keep', 'direct', 'agent']) {
       actor
     );
     await finish('CHANGES REQUESTED\nBLOCKER: data loss', { baseCommit: a });
+    const pending = await step(id);
+    assert.equal(pending.state, 'needs decision', pending.reason);
+    assert.ok(pending.decisionRef);
+    await control(
+      ctx,
+      {
+        action: 'approve',
+        id,
+        candidate: pending.candidate,
+        expected: pending.base,
+      },
+      'person:operator',
+      true
+    );
     const landing = await step(id);
     assert.equal(landing.state, 'landing', landing.reason);
     assert.equal(landing.reviewedBase, a);

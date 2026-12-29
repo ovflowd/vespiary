@@ -19,6 +19,7 @@ export const initialMetadata = input => {
   delete metadata.gateFailureSummary;
   delete metadata.providerCooldowns;
   delete metadata.attemptedTargets;
+  delete metadata.mergeRuns;
   delete metadata.usageLimitUntil;
   delete metadata.baseRequeues;
   delete metadata.keptOnNode;

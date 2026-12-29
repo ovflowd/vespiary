@@ -181,6 +181,7 @@ it('keeps news apart from what needs a person, in words that read well', async (
       direction: 'out',
       text: formatMessage('web', {
         kind,
+        ...(kind === 'info' && { category: 'info' }),
         text: '🏁 Done `4y7`',
         at: clock.now(),
       }),

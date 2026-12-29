@@ -3,6 +3,7 @@ import { listed } from '#access/sensitive.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { lostApprovers } from '#services/landing-approvers.mjs';
+import { authorityRevision } from '#services/landing-revisions.mjs';
 import {
   digestRules,
   resolveRules,
@@ -10,18 +11,18 @@ import {
 } from '#services/landing-rules.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
-import { inherited, givenOn, ofThisVersion } from './entry-approvals.mjs';
+import { givenOn, ofThisVersion } from './entry-approvals.mjs';
+import { grantCovers } from './grant-cover.mjs';
 import { replaced } from './range-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Person, Approval as Request } from '#services/types.d.ts' */
 /** @import { Approval, Entry, Lane } from './types.d.ts' */
-/** @import { policyFor } from './policy.mjs' */
+/** @import { Policy } from './grant-cover.mjs' */
 /** @typedef {{denied?:string,own?:boolean,lost?:boolean}} Right */
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
 /** @typedef {Pick<Lane,'project'|'name'|'base'|'entries'|'grant'>} Judged */
 /** @typedef {Pick<Entry,'id'|'author'|'requester'|'people'>} Tested */
-/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'|'checkReaders'> & {checks?:string[][]}} Policy */
 
 // Who may approve a landing, how many approvals count and why not. Every
 // answer holds only for the moment it is given, so it is asked for again.
@@ -343,58 +344,13 @@ export const turnedDownBy = async (ctx, lane, entry) => {
   return { all: [...all], vetoes: [...vetoes] };
 };
 
-/** Earlier work that lands with an entry: what its combined range adds, and
- * check repairs, unless the queue found that the entry does not hold them.
- * @param {Judged} lane - Current queue
- * @param {Entry} entry - Approved work
- * @returns {Entry[]} The entries it replaced */
-function carried(lane, { range, repairs, ...entry }) {
-  const heads = new Set(range?.bases.slice(0, -1));
-  return replaced(lane, entry).filter(
-    ({ id, head, gate }) =>
-      heads.has(head) || (gate?.of && (repairs?.includes(id) ?? true))
-  );
-}
-
-/** Whether the standing approval of a lane is about this work: it never covers
- * work its giver had a part in or that was reviewed before it, and a waived
- * review leaves a changed patch to a person.
- * @param {Judged} lane - Current queue and grant
- * @param {Entry} entry - Tested candidate
- * @param {number} now - Current time
- * @param {Policy} policy - Queue requirements
- * @returns {string|undefined} Its giver */
-export function grantCovers(lane, entry, now, policy) {
-  const { repair, candidate } = entry;
-  const { grant } = lane;
-  const vetted =
-    !repair ||
-    repair.report.equivalent === true ||
-    Boolean(candidate && repair.approved === candidate);
-  const parts = [entry, ...carried(lane, entry)];
-  const repaired = repair || parts.some(({ gate }) => gate?.of);
-  if (
-    !grant ||
-    inherited(entry, policy) ||
-    grant.until <= now ||
-    (entry.unproven && entry.unproven === candidate) ||
-    policy.approvalMode !== 'standing' ||
-    !vetted ||
-    (!policy.autoLandAfterRepair && repaired)
-  ) {
-    return;
-  }
-  const covered = parts.every(
-    part => !ownPart(part, grant.actor) && grant.since <= part.reviewedAt
-  );
-  return covered ? grant.actor : undefined;
-}
-
 /** A standing approval ends with the rule it was given under, the right of its
- * giver and the passkey it was given with.
+ * giver and the passkey it was given with. A right that was lost and given back
+ * does not revive it. Releases before 0.2.0 did not store the passkey. Those
+ * grants run out by themselves, except for an automatic one.
  * @param {ModuleContext} ctx - Daemon
  * @param {Judged} lane - Queue with a grant
- * @returns {Promise<'stands'|'rules'|'lost'>} Why it ended, if it did */
+ * @returns {Promise<'stands'|'rules'|'lost'|'unkeyed'>} Why it ended, if it did */
 export const grantState = async (ctx, lane) => {
   const grant = /** @type {NonNullable<Lane['grant']>} */ (lane.grant);
   // Only an owner gives one, so it ends when its giver is no owner any more.
@@ -404,8 +360,12 @@ export const grantState = async (ctx, lane) => {
   );
   const held = owners.some(({ id }) => grant.actor === `person:${id}`);
   const keyed = await passkeyStands(ctx, grant);
-  if (!held || !keyed) {
+  const revision = await authorityRevision(ctx.services.kv, grant.actor);
+  if (!held || !keyed || revision !== (grant.authorityRevision ?? 0)) {
     return 'lost';
+  }
+  if (grant.automatic && !grant.passkey) {
+    return 'unkeyed';
   }
   const rules = await rulesFor(ctx, lane);
   return (grant.rules ?? digestRules(UPGRADED_RULES)) === digestRules(rules)

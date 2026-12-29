@@ -21,6 +21,8 @@ export const classes = /** @type {const} */ ([
   'upgrade-break',
   'crash-wedge',
   'failing-check',
+  'wrong-result',
+  'decision-violation',
   'logic',
   'ux-polish',
   'docs',
@@ -71,24 +73,32 @@ export const finding = z.strictObject({
   suggestion: explanation,
 });
 
-/** Use the verification delta for managed fixes. It starts at the last commit
- * with a completed review, because a fix can continue work nobody reviewed yet.
- * Without one, and for a disputed, unchanged checkout, inspect everything since
- * the original branch base.
- * @param {Pick<Job,'metadata'|'createdBy'>} work - Reviewed job
+/** A fix can be the only approved round that reaches the queue. Review the
+ * whole remaining change from the original target whenever it was recorded.
+ * @param {Pick<Job,'metadata'|'createdBy'|'autopilot'|'projectId'>} work - Reviewed job
+ * @param {Job} [root] - Trusted work root for pre-upgrade fixes
  * @returns {string | undefined}
  * The base commit to compare against, if available.
  */
-export function reviewBase(work) {
+export function reviewBase(work, root) {
   const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
   if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
     return baseCommit;
   }
+  if (
+    root &&
+    root.id === work.autopilot?.root &&
+    root.projectId === work.projectId &&
+    root.metadata.baseCommit
+  ) {
+    return root.metadata.baseCommit;
+  }
+  if (originalBase) {
+    return originalBase;
+  }
   // Fixes queued before an upgrade name only the commit they continue.
   const { lastReviewed = fixCommit } = work.metadata;
-  return lastReviewed && lastReviewed !== commit
-    ? lastReviewed
-    : (originalBase ?? baseCommit);
+  return lastReviewed && lastReviewed !== commit ? lastReviewed : baseCommit;
 }
 
 export const inspection = z.strictObject({
@@ -313,6 +323,8 @@ export const findingsFormat = head =>
     `class: ${classes.join(' | ')}. severity: ${severity.options.join(' | ')}.`,
     `reachable: ${reachability.options.join(' | ')}.`,
     'origin: previous-unfixed | introduced-by-fix | pre-existing-in-branch | out-of-scope.',
+    'Use wrong-result for incorrect output and decision-violation for a contradiction of a recorded decision. Set blocking true for these in scope. Give expected and actual results or cite the decision.',
+    'Use out-of-scope and blocking false for defects already on the target base and gaps in their test coverage. Pre-existing-in-branch means introduced on this branch before the current fix. Use test-gap for missing coverage alone. Report an actual regression under its own class.',
     'If a check fails that this change did not cause, report it with class failing-check, origin out-of-scope and blocking false.',
     'blocking is a JSON boolean. reproduction is exact steps or a test path (null if unavailable). suggestion is text.',
     'Use findings: [] only after a complete review with no findings.',

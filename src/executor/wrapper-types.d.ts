@@ -39,6 +39,10 @@ export type StatusReason =
   | 'setup-error';
 
 export interface JobStatus {
+  /** Model the agent's usage names, before the selected one fills in. */
+  reportedModel?: string | null;
+  /** Every model in the usage, if the agent named all of them. */
+  reportedModels?: string[];
   gatePassed?: boolean;
   rechecked?: boolean;
   gateFailureSummary?: string;

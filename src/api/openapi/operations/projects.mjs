@@ -43,7 +43,7 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'List projects',
     description:
-      'Admins can include legacy CI values in provider overrides with `includeLegacyCi=true` when exporting settings.',
+      'Admins can include legacy CI and check selection values in provider overrides with `includeLegacyCi=true` when exporting settings.',
     query: listQuery,
     roles: READ,
     projects: 'scoped',

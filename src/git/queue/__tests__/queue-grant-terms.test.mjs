@@ -6,7 +6,7 @@ import { it } from 'node:test';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { grantCovers } from '../approvals.mjs';
+import { grantCovers } from '../grant-cover.mjs';
 import { digest, laneFor, policyFor } from '../policy.mjs';
 import { readLane } from '../state.mjs';
 

@@ -47,6 +47,7 @@ export const bulkBody = z.strictObject({
   ids: z.array(z.string().min(1).max(100)).min(1).max(10000),
 });
 export const bulkDecisionBody = z.discriminatedUnion('action', [
+  bulkBody.extend({ action: z.literal('land') }),
   bulkBody.extend({ action: z.literal('deny') }),
   bulkBody.extend({ action: z.literal('cancel') }),
   bulkBody.extend({ action: z.literal('dismiss') }),
@@ -135,7 +136,8 @@ export const approvesMany = (_ctx, request) => {
  *
  * @param {RouteContext} ctx - Services
  * @param {Auth} auth - Caller
- * @param {{ ids: string[], option: string }} input - The selection
+ * @param {{ ids: string[], option?: string }} input - The selection; without an
+ * option, whichever lands
  * @returns {Promise<number>} The count
  */
 const countLandings = async (ctx, auth, { ids, option }) => {
@@ -144,10 +146,13 @@ const countLandings = async (ctx, auth, { ids, option }) => {
   for (const id of new Set(ids)) {
     try {
       const pending = await visibleApproval(ctx.services, auth, id);
-      const chosen = isDecision(pending)
-        ? decisionDetail(pending).options.find(item => item.label === option)
-        : undefined;
-      count += chosen?.action?.type === 'land' ? 1 : 0;
+      const lands =
+        isDecision(pending) &&
+        decisionDetail(pending).options.some(
+          ({ label, action }) =>
+            action?.type === 'land' && (!option || label === option)
+        );
+      count += lands ? 1 : 0;
     } catch (error) {
       // The batch itself reports an id that names nothing.
       if (!isVespiaryError(error) || error.code !== 'E_NOT_FOUND') {
@@ -180,11 +185,14 @@ export const landsMany = async (ctx, request) => {
 
   const auth = authOf(request);
   // Anybody else is refused request by request, with the reason.
-  if (input.action !== 'choose' || auth.via !== 'web') {
+  if (!['choose', 'land'].includes(input.action) || auth.via !== 'web') {
     return null;
   }
 
-  const count = await countLandings(ctx, auth, input);
+  const count = await countLandings(ctx, auth, {
+    ids: input.ids,
+    option: input.action === 'choose' ? input.option : undefined,
+  });
 
   return count
     ? {
@@ -292,8 +300,9 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
 
 /** What a batch action takes somewhere before any of it is looked at. */
 const BATCH_TAKES = /** @type {const} */ ({
-  choose: 'steer',
-  cancel: 'manage',
+  choose: ['steer'],
+  land: ['steer', 'land'],
+  cancel: ['manage'],
 });
 
 /** What a caller needs somewhere to dismiss anything.
@@ -379,9 +388,10 @@ export const bulkDecide = async (ctx, request) => {
   const auth = authOf(request);
   const input = validate(bulkDecisionBody, request.body, 'body');
   // As for one approval: whoever may nowhere is refused, not skipped.
-  const needed = BATCH_TAKES[/** @type {'choose'} */ (input.action)];
-  if (needed && auth.role !== 'admin' && !hasAction(auth, needed)) {
-    throw forbidden(refusal(auth, needed));
+  const takes = BATCH_TAKES[/** @type {'choose'} */ (input.action)] ?? [];
+  const missing = takes.find(permission => !hasAction(auth, permission));
+  if (missing) {
+    throw forbidden(refusal(auth, missing));
   }
   const now = ctx.clock.now();
   /** @type {{type:string|undefined}|undefined} */
@@ -395,15 +405,17 @@ export const bulkDecide = async (ctx, request) => {
    */
   const decideOne = async (id, batch) => {
     const pending = await visibleApproval(ctx.services, auth, id);
-    if (input.action === 'choose') {
-      const type = checkOption(pending, input.option);
+    if (input.action === 'land' || input.action === 'choose') {
+      const { option, note } =
+        input.action === 'land' ? landingOption(pending) : input;
+      const type = checkOption(pending, option);
       effect ??= { type };
       if (effect.type !== type) {
         throw conflict('This option does something else on this decision');
       }
       const answer = await answerDecision(ctx, auth, pending, {
-        option: input.option,
-        note: input.note,
+        option,
+        note,
         now,
       });
       return answer.ref;
@@ -460,4 +472,16 @@ function checkOption(pending, label) {
     throw conflict('Complete this option on the individual card');
   }
   return option.action?.type;
+}
+
+/** @param {Approval} pending - Selected request
+ * @returns {{option:string,note:undefined}} A landing action identified by the queue, never by its label */
+function landingOption(pending) {
+  const detail = decisionDetail(pending);
+  const choice =
+    detail.landing && detail.options.find(o => o.action?.type === 'land');
+  if (!choice || !isDecision(pending)) {
+    throw conflict('Only pending landing decisions can be approved together');
+  }
+  return { option: choice.label, note: undefined };
 }

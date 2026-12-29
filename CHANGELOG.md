@@ -7,6 +7,7 @@ All notable changes to Vespiary are listed here.
 ### Changed
 
 - Preview project check rules, missing proof and misses on Projects and in the CLI. All configured checks still run. Update the primary before workers.
+  Projects ignore incompatible legacy `checkSelection` values and keep them for admin export until replaced.
 - Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
   keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
 - Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.
@@ -70,6 +71,11 @@ All notable changes to Vespiary are listed here.
   change them. Loosening one asks for a passkey, and so does giving a project a value of its own
   other than 5 approvals or No, removing one that equals the default, deleting a project with such
   a value or a stricter one, and putting a project with a looser rule on its repository.
+- Automatic landing that an owner turned on in 0.1.2 ends with the upgrade, because that release kept
+  no record of the passkey. An alert names each queue. An owner has to turn it on again in the merge
+  queue. Changing the approval settings above also ends it, even if they are changed back.
+- Removing an entry from the merge queue on a program's request is refused once that program or its
+  person lost access. The audit log names both.
 - Approving, then losing the right or the passkey, takes the approval back, also a standing one.
   A standing approval also ends when one of these settings changes.
 - A request to land that somebody answers with anything but yes now holds the job against every
@@ -101,6 +107,125 @@ All notable changes to Vespiary are listed here.
 
 - Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
   sessions that another passkey opened.
+
+## 0.1.2 (2026-12-28)
+
+Fewer stuck merge queues, fewer approvals and fewer chat messages.
+
+### Upgrading
+
+Update the primary first, then every satellite, and use the new merge queue and notification
+settings only once all nodes run this version. Existing notification presets keep their
+coverage: run `vespiary messaging progress attention` to get only what needs you.
+
+### Changes
+
+- The merge queue no longer asks again when selected GitHub checks delay an individually
+  approved landing. If an earlier version asked again, **Keep parked** stops the landing.
+
+- Replacing a merge queue grant reconsiders selected landings under the new grant. Covered
+  candidates can land without a manual retry.
+- When a landing grant is off or expired, project settings and the merge queue now explain
+  which branch needs an owner’s passkey and how long the grant will last.
+- Project merge queues can require a passkey per landing, once per window or once until
+  revoked. Restoring inherited landing rules or an owner's role no longer revives an
+  automatic grant. Owners can add GitHub checks, include waiting reviews and approve pending
+  landings together. Existing settings keep their behavior. Upgrade satellites and then
+  the primary before saving `automatic` or `requiredChecks`. Older nodes reject these settings.
+- The merge queue tries harder to land conflicting work. A rebase with several conflicting
+  commits no longer runs out of repair attempts, repair models see why the target changed and
+  why the last answer was refused, a moving target allows five times as many rebuilds, and a
+  conflict that repair gives up on gets one fix job with its own review. Set
+  `parkStoppedConflicts` to keep such entries for an owner. Under a standing grant, such a fix
+  lands only with checks, `autoLandAfterRepair` on and a reviewer that usage shows to be another
+  model. A fix that ran again needs a decision. Repair skips models that could never pass
+  the lightweight review. The queue's fix and check repair
+  agents no longer wait behind other jobs. Update all nodes, as an older node sends repair
+  models less context.
+- The merge queue selects a separate model for conflict review. Include at least two models
+  in an explicit repair list. Review requires single-model usage from each worker. The model
+  must come from that usage: one that Vespiary fills in for cost records does not count.
+  Aliases and local tags cannot prove independence. A review waiting for a slot stops after
+  15 minutes. Update the primary first, then workers, and retry repairs missing usage
+  evidence.
+- Every approval can be dismissed: chat takes `dismiss <ref>`, and the job review row and node
+  file list have **Dismiss** too. Questions of jobs that ended are withdrawn by themselves.
+  Cards say what each choice does.
+- `notify_humans` questions and blockers are messages again, not approvals. Use
+  `decision_request` for a choice.
+- A request posted by an admin over the CLI, API or MCP waits on the orchestrator, which can
+  also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
+  Nodes can update in either order.
+- Standing approvals now require an independent review and a clear review history. Approve
+  other candidates individually in the merge queue. Earlier requests for changes count even
+  on legacy reports or after deleting a review. A new grant warns when no local checks
+  are selected. Update the primary first.
+
+- Review checks can open exports from repositories with many refs. Exported symbolic refs
+  retain their targets, including the remote's default branch. Nodes can update in either order.
+
+- Dashboard icon buttons share a 44 px target on phone layouts, including beside other controls.
+  Compact controls embedded in fields and inline text keep their own sizing.
+- The dashboard port alert and `vespiary doctor` lead with SSH tunnel and HTTPS reverse proxy
+  guidance. Refreshing the service's port rule requires systemd support, which Ubuntu 24.04's
+  systemd lacks. Nodes can update in either order.
+- Forwarded-message tests identify requests by the event that posted them.
+
+- Close stuck review alerts after the saved work is pushed or a later manual review returns a
+  valid verdict for the same commit, respectively. Review history shows why an attempt failed.
+  Drain a node before planned maintenance to suppress new heartbeat alerts while it is offline.
+  Update the primary first for the alert checks and dashboard.
+
+- Checks in writable review exports can read Git history at the reviewed commit after
+  setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
+- Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
+  violations of recorded decisions on the first pass, and leave missing tests for existing base
+  defects in the report. Update the primary first so it recognizes the new finding classes.
+- Approved reruns and fixes share one live merge queue entry, including fixes of reruns
+  queued before the upgrade. Queued reviews of superseded
+  commits are cancelled. **Run again** can supply a fresh review after a loop stops.
+  Approving a new MCP removal applies it immediately. Repeated pending requests share one
+  confirmation. Update the primary first, then the satellites. Confirmations filed by older
+  nodes still need a second call with the reference.
+
+- With per-entry approval, independent changes can land while another request waits.
+  A landing withdraws other requests for the old base. With `waitForRequiredCI` enabled,
+  the queue reads all pages of GitHub results before asking and pushing. It retries
+  incomplete responses. Both the queue and CI monitoring treat duplicate GitHub results
+  as incomplete. The orchestrator ignores mentions of owner waits in status summaries.
+  Nodes can update in either order.
+
+- The dashboard model picker groups aliases under versioned names and shows context windows
+  where known. Saved aliases still work. Nodes can update in either order.
+- The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
+- Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
+  on desktop and phone layouts.
+- The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
+  how to configure a base branch with no required checks. Update the primary first.
+- Review loop rounds scroll inside the job card and show up to four findings per round,
+  with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
+- The dashboard shows reasoning effort on a separate line in the model tooltip.
+- With `keep`, the merge queue can land a fix with its approved history after an earlier
+  entry was removed. The fix follows replacements of that entry’s prerequisites and takes its place
+  for waiting jobs. Earlier refusals and approvals still count when jobs enter the queue out of
+  creation order. Fresh autopilot reviews cover the whole change even for fixes queued before
+  the upgrade. Update the primary first.
+  Request a fresh review for a fix reviewed only against the previous round.
+- **Settings → Messaging → Notifications** controls chat delivery by category, channel and
+  destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
+  follow the instance time zone. New configurations send only notices needing attention.
+  Existing presets keep their previous coverage. Run `vespiary messaging progress attention`
+  to switch. Update the primary and all potential leaders before saving new schedules so an
+  older leader cannot send delayed notices early. Long digests split across messages and resume
+  where they stopped even after a switch to immediate delivery. Delayed DMs can use another
+  eligible channel. Daily items stay due across quiet hours.
+  Progress digests keep their own hourly limit, including after delivery resumes.
+  Held approvals recheck owner and decision permissions before delivery.
+  A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
+- Chat messages share one layout: a header per category, the same state words, a `To do:` line
+  when you have to act and times in the instance time zone. The orchestrator's notes and mentions
+  have their own `messages` category, and they and personal inbox subscriptions follow your
+  notification rules, intervals and quiet hours.
 
 ## 0.1.1 (2026-12-27)
 

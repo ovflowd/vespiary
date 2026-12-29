@@ -24,6 +24,17 @@ import { createPlatform as telegramPlatform } from '../platforms/telegram.mjs';
 const { Events, GatewayIntentBits, Partials } = Discord;
 
 /**
+ * What a chat answer says, without the header and time every message has
+ * (style.test.mjs checks those).
+ * @param {string} text - A sent message
+ * @returns {string} The body of a reply, or the text as it is
+ */
+export const bare = text =>
+  text
+    .replace(/^\u{1F4AC} (?:\*\*|\*|<b>)Reply(?:\*\*|\*|<\/b>)\n/u, '')
+    .replace(/\n\n(?:_|<i>)\d{2}:\d{2} [^_<\n]+(?:_|<\/i>)$/u, '');
+
+/**
  * Stops the active harness and clears the test file's reference after each test.
  * @param {() => Harness | null} getHarness - Reads the active harness
  * @param {() => void} clearHarness - Clears the active harness

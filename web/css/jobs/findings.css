@@ -105,6 +105,16 @@
     max-width: 100%;
     width: auto;
   }
+  .finding-table tbody > tr:has(> .select-cell):not([hidden]) {
+    position: relative;
+    padding-inline-start: 2.6rem;
+  }
+  .finding-table tbody > tr > .select-cell {
+    position: absolute;
+    inset-inline-start: 0.75rem;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+  }
   .finding-table :is(.finding-summary, .finding-source, .finding-location) {
     max-width: 100%;
   }

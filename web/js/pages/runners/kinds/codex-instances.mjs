@@ -10,7 +10,10 @@ import { RowCards } from '../../../components/row-cards.mjs';
 import { SignInResult } from '../../../components/sign-in-result.mjs';
 import { SkeletonCard } from '../../../components/skeleton.mjs';
 import { Badge } from '../../../components/ui/badge.mjs';
-import { ACTIONS_COLUMN } from '../../../components/ui/data-table.mjs';
+import {
+  ACTIONS_COLUMN,
+  SELECT_COLUMN,
+} from '../../../components/ui/data-table.mjs';
 import { ErrorNotice } from '../../../components/ui/error-notice.mjs';
 import { StateBadge } from '../../../components/ui/state-badge.mjs';
 import { Time } from '../../../components/ui/time.mjs';
@@ -324,16 +327,13 @@ export const CodexInstances = props => {
 
   return html`<${RowCards}
       caption=${`Instances of ${pool.name}`}
-      columns=${['Instance', 'State', 'Login', 'Desired', { label: 'Seen', class: 'wide-only' }, ACTIONS_COLUMN]}
+      columns=${[props.active ? SELECT_COLUMN : null, 'Instance', 'State', 'Login', 'Desired', { label: 'Seen', class: 'wide-only' }, ACTIONS_COLUMN]}
     >
       ${(pool.slots ?? []).map(
         (/** @type {any} */ slot) =>
           html`<tr>
-            <${UnitCell}
-              check=${props.check?.(slot)}
-              unit="instance"
-              n=${slot.n}
-            />
+            ${props.active && html`<td class="select-cell">${props.check?.(slot)}</td>`}
+            <${UnitCell} unit="instance" n=${slot.n} />
             <td class="row-state">
               <${StateBadge}
                 state=${slot.status?.state}

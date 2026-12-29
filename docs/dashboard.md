@@ -232,6 +232,10 @@ project or runner pool is gone. The alert that the orchestrator does not start c
 lasts a minute, or someone starts or stops it. The daemon checks after each event that can end an
 alert, and every minute. **History** says why each one is over.
 
+For a stuck review loop, saving the failed push closes its publication alert. A later manual
+review that returns a valid verdict for the same work and commit closes the reviewer infrastructure
+alert. These recoveries leave the original loop in the job history.
+
 Repeats of an alert share one row with a count. Expand the title to see each time, review rounds or
 branches ready to land. Select a short commit hash’s copy button to copy the full hash. **Wake**
 opens the orchestrator nudge dialog.
@@ -264,6 +268,9 @@ Clear the search before clearing the queue, since that action affects all waitin
 
 Hover, focus or tap a **Running** badge to see when the job started and how long it has been
 running. The dot stays still when your system asks for reduced motion.
+
+Hover or focus a job's model name to read its reasoning effort when one is set. On a touch
+screen, tap a read-only model name to open its tooltip.
 
 In the merge queue, use the copy icon to copy the full commit hash. Long status reasons fit on
 one line. Hover, focus or tap the summary to read and select the full text. Use **Approve Land**

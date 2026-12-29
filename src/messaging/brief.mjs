@@ -15,6 +15,7 @@ import {
 } from './constants.mjs';
 import { compact } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
+import { todo } from './style.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -74,16 +75,16 @@ export const statusLines = async (services, now) => {
   const cost = usage.costUsd > 0 ? ` · $${usage.costUsd.toFixed(2)}` : '';
 
   const groupLines = [
-    `⚙️ **Jobs** ${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`,
-    `\u{1F4E8} **Requests** ${requests} open · \u{1F510} **Approvals** ${approvals} pending`,
+    `**Jobs** ${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`,
+    `**Requests** ${requests} open · **Approvals** ${approvals} pending`,
   ];
   return {
     orchestrator,
     groupLines,
     lines: [
-      `\u{1F9E0} **Orchestrator** ${orchestrator}`,
+      `**Orchestrator** ${orchestrator}`,
       ...groupLines,
-      `\u{1FA99} **Tokens (24 h)** ${compact(usage.inputTokens)} in, ${compact(usage.outputTokens)} out${cost}`,
+      `**Tokens (24 h)** ${compact(usage.inputTokens)} in, ${compact(usage.outputTokens)} out${cost}`,
     ],
   };
 };
@@ -107,12 +108,12 @@ const diskLine = (nodes, thresholds) => {
     }
 
     const level = pressureLevel(pct, thresholds);
-    const mode = level > 0 ? ` (⚠️ janitor in ${LEVELS[level]} mode)` : '';
+    const mode = level > 0 ? ` (janitor in ${LEVELS[level]} mode)` : '';
 
     return [`${node.name} ${Math.round(pct)}%${mode}`];
   });
 
-  return `\u{1F4BE} **Disk** ${parts.length ? parts.join(', ') : 'no data yet'}`;
+  return `**Disk** ${parts.length ? parts.join(', ') : 'no data yet'}`;
 };
 
 /**
@@ -172,7 +173,7 @@ const finishedLine = async (services, since) => {
     'parked',
   ]).map(state => by[state]?.length ?? 0);
 
-  return `\u{1F4C5} **Last 24 h** ${done} done, ${failed} failed, ${parked} parked`;
+  return `**Last 24 h** ${done} done, ${failed} failed, ${parked} parked`;
 };
 
 /**
@@ -230,9 +231,9 @@ export const briefMessages = async (services, { now, timezone }) => {
     date,
     ...status.lines,
     finished,
-    `\u{1F5A5}️ **Nodes** ${nodes.length}${draining ? ` (${draining} draining)` : ''}`,
+    `**Nodes** ${nodes.length}${draining ? ` (${draining} draining)` : ''}`,
     diskLine(nodes, janitor),
-    `\u{1F514} **Alerts (24 h)** ${alerts}`,
+    `**Alerts (24 h)** ${alerts}`,
   ];
 
   const warning = Object.hasOwn(BRIEF_ORCHESTRATOR_WARNINGS, orchestrator)
@@ -242,7 +243,7 @@ export const briefMessages = async (services, { now, timezone }) => {
     : null;
   if (warning) {
     lines.push(
-      `⚠️ **The orchestrator is ${warning}**: check it with \`vespiary orchestrator status\``
+      `**The orchestrator is ${warning}.**\n${todo('check it with `vespiary orchestrator status`.')}`
     );
   }
 
@@ -319,7 +320,11 @@ export const sendDueBrief = async (services, { now, timezone, dailyBrief }) => {
     if (!claimed || !brief) {
       return false;
     }
-    await enqueueInternal(services, { kind: 'brief', ...brief }, now);
+    await enqueueInternal(
+      services,
+      { kind: 'brief', category: 'brief', ...brief },
+      now
+    );
     return true;
   });
 };

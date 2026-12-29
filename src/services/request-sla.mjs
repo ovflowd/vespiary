@@ -112,7 +112,16 @@ export const restoreOwed = async ({ store }) => {
         AND stale_at IS NOT NULL AND escalation_reason = ? AND ${fromPerson}`,
     [note]
   );
-  return changes;
+  // Earlier versions also held an admin's own request for a person to answer.
+  const own = await store.run(
+    `UPDATE requests SET waiting_on = 'agent'
+      WHERE status = 'open' AND waiting_on = 'human' AND kind <> 'approval'
+        AND escalation_reason IS NULL AND person_id IS NULL
+        AND source IN ('cli', 'mcp') AND (requester_id = 'cli' OR requester_id IN
+          (SELECT id FROM api_tokens WHERE role = 'admin'))`,
+    []
+  );
+  return changes + own.changes;
 };
 
 /** Records the timeout for each request in update order.
