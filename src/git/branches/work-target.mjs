@@ -11,6 +11,34 @@ export const jobBranch = /^vespiary\/(j_[a-z\d]{22})/;
 export const qualifiedBranchName = ref =>
   ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
 
+/** @param {string} ref - Checkout request
+ * @returns {string|undefined} Branch when the spelling identifies only one
+ * possible branch. Unqualified origin/ can be a literal branch or a fallback.
+ */
+export function requestedBranch(ref) {
+  const name = qualifiedBranchName(ref);
+  if (
+    !ref.startsWith('origin/') &&
+    name &&
+    name !== 'HEAD' &&
+    !name.startsWith('refs/') &&
+    !revision.test(name)
+  ) {
+    return name;
+  }
+}
+
+/** @param {string} ref - Branch name
+ * @returns {string|undefined} Job named by a generated branch */
+export const branchJob = ref =>
+  jobBranch.exec(ref)?.[1] ?? /^vespiary-(j_[a-z\d]{22})$/.exec(ref)?.[1];
+
+/** @param {string[]} bases - Stored lane addresses
+ * @param {string} branch - Canonical checkout branch
+ * @returns {string|undefined} The matching lane address */
+export const queueAddress = (bases, branch) =>
+  bases.find(base => qualifiedBranchName(base) === branch);
+
 /** @param {string} ref - Branch, however it is written
  * @returns {string} Its name */
 export const branchName = ref =>

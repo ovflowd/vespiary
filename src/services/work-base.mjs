@@ -1,4 +1,9 @@
-import { jobBranch, qualifiedBranchName } from '#git/branches/work-target.mjs';
+import {
+  branchJob,
+  qualifiedBranchName,
+  queueAddress,
+  requestedBranch,
+} from '#git/branches/work-target.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { DELETE_CHUNK } from './constants.mjs';
@@ -16,11 +21,6 @@ const revision = /^[a-f\d]{40,64}$/i;
  * @param {string} ref - Normalized checkout
  * @returns {Promise<string|undefined>} The job underneath this checkout */
 async function sourceOf(store, project, row, ref) {
-  const below =
-    jobBranch.exec(ref)?.[1] ?? /^vespiary-(j_[a-z\d]{22})$/.exec(ref)?.[1];
-  if (below) {
-    return below;
-  }
   if (row.rerun) {
     const source = await store.get(
       "SELECT id FROM jobs WHERE project_id=? AND id=? AND metadata ->> 'baseCommit'=?",
@@ -43,14 +43,7 @@ function checkoutBranch(row) {
   if (row.state === 'succeeded' && row.checked_out_base) {
     return row.checked_out_base;
   }
-  // An older worker could have used a literal branch or a tracking fallback.
-  if (!row.base_ref || row.base_ref.startsWith('origin/')) {
-    return;
-  }
-  const ref = qualifiedBranchName(row.base_ref);
-  if (!revision.test(ref) && !ref.startsWith('refs/') && ref !== 'HEAD') {
-    return ref;
-  }
+  return requestedBranch(row.base_ref ?? '');
 }
 
 /** Reviews and queue repairs pin a temporary candidate. Other jobs must
@@ -72,15 +65,49 @@ async function step(store, project, row) {
   if (!ref && !revision.test(row.base_ref)) {
     return {};
   }
-  // A published work branch can become the default for fresh jobs.
-  if (ref === qualifiedBranchName(row.enqueue_default ?? '')) {
+  if (ref && matchesDefault(row, ref)) {
     return { base: ref };
   }
-  if (!ref || jobBranch.test(ref) || ref.startsWith('vespiary-j_')) {
-    const from = await sourceOf(store, project, row, ref ?? row.base_ref);
+  if (!ref) {
+    const from = await sourceOf(store, project, row, row.base_ref);
     return { from };
   }
+  const from = branchJob(ref);
+  if (from) {
+    return generatedBase(row, from);
+  }
+  if (ref.startsWith('vespiary-j_')) {
+    return {};
+  }
   return namedBase(store, project, row, ref);
+}
+
+/** @param {Row} row - Job with its enqueue record
+ * @param {string} ref - Selected checkout branch
+ * @returns {boolean} Whether the checkout matches the recorded default */
+function matchesDefault(row, ref) {
+  const request = row.enqueue_default ?? '';
+  // Only evidence from the very same request can prove an origin/ fallback.
+  return (
+    ref === qualifiedBranchName(request) ||
+    (request.startsWith('origin/') &&
+      row.base_ref === request &&
+      ref === request.slice('origin/'.length))
+  );
+}
+
+/** @param {Row} row - Job built on a generated branch
+ * @param {string} from - Job named by the branch
+ * @returns {{from?:string}} Stack source if recorded or distinguishable
+ * from a promoted default */
+function generatedBase(row, from) {
+  if (
+    row.enqueue_default !== null ||
+    [row.follow_up, row.fix, row.rerun].includes(from)
+  ) {
+    return { from };
+  }
+  return {};
 }
 
 /** A custom work branch has no embedded job id. Only earlier work in
@@ -203,7 +230,7 @@ export function outsideQueue(base, served) {
   if (!base) {
     return 'The branch this work was built for is unknown. It will not join the merge queue automatically.';
   }
-  if (!served.includes(base)) {
+  if (!queueAddress(served, base)) {
     return `Built for ${base}. The merge queue does not serve this branch.`;
   }
 }
@@ -212,7 +239,7 @@ export function outsideQueue(base, served) {
  * @param {string} target - Landing branch
  * @returns {string|undefined} Warning for a cross-branch landing */
 export function branchWarning(base, target) {
-  if (base !== target) {
+  if (!base || !queueAddress([target], base)) {
     const source = base
       ? `Built for ${base}`
       : 'The original branch is unknown';

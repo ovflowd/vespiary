@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
+import { queueAddress } from '#git/branches/work-target.mjs';
 import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
-import { digest } from '#git/queue/policy.mjs';
+import { digest, policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { landingHead, readLane } from '#git/queue/state.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
@@ -163,7 +164,12 @@ export async function assertOwnerChoice(deps, approval, decision) {
     if (!base) {
       throw conflict('Cannot determine the branch this work was built for');
     }
-    const lane = await readLane({ services: deps }, project, base, {
+    const queue = await queuePolicy({ services: deps }, project);
+    const address = queueAddress(queue.bases, base);
+    if (!address) {
+      throw conflict('Choose a configured base to enroll this work');
+    }
+    const lane = await readLane({ services: deps }, project, address, {
       autopilot: true,
     });
     assertIdle(lane.entries);

@@ -113,11 +113,18 @@ export const inspection = z.strictObject({
 });
 
 /**
+ * @param {string} recorded - Comparison base known when the job is queued
+ * @returns {string} How to choose the comparison base at review time.
+ */
+export const reviewScope = recorded =>
+  `Use the diff base specified in the checkout instructions when they provide one. Otherwise compare against ${recorded}.`;
+
+/**
  * @param {boolean} triage - Independent blocker assessment
  * @returns {string} The report instructions for the chosen inspection scope.
  */
 export const inspectionInstructions = triage =>
-  `Include inspected: {sha, files, checks}. Use the full reviewed head SHA, distinct repo-relative changed paths actually opened (${triage ? 'at least half, rounded up' : 'open and list every changed file exactly once'}), and one or more {command, result} entries describing actual checks. For compact evidence, files may instead list zero-based indices of opened paths in git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD -- order. If unavailable, mark incomplete.`;
+  `Include inspected: {sha, files, checks}. Use the full reviewed head SHA, distinct repo-relative changed paths actually opened (${triage ? 'at least half, rounded up' : 'open and list every changed file exactly once'}), and one or more {command, result} entries describing actual checks. For both paths and zero-based indices, use the same comparison base used to review the code. For indices, use the order from git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD -- run at the repository root. If unavailable, mark incomplete.`;
 
 /** Compare the report with the independently collected pinned diff.
  * @param {z.infer<typeof inspection>} inspected - Reported inspection

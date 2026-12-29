@@ -8,6 +8,7 @@ import { publishableBranch } from '#services/job-branch.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
+import { queueAddress } from '../branches/work-target.mjs';
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
 import { settleBatches } from './batch.mjs';
@@ -186,18 +187,14 @@ async function commandLane(ctx, p, id, input) {
   const bases = await ctx.services.jobs.workBases(p, [id]);
   const builtFor = bases.get(id);
   const policy = await policyFor(ctx, p);
-  const served = builtFor && policy.bases.includes(builtFor);
+  const served = builtFor && queueAddress(policy.bases, builtFor);
   if (input.enrollment) {
     if (!served) {
       return;
     }
-    return readLane(ctx, p, builtFor, input.enrollment);
+    return readLane(ctx, p, served, input.enrollment);
   }
-  const lane = await readLane(
-    ctx,
-    p,
-    input.base ?? (served ? builtFor : undefined)
-  );
+  const lane = await readLane(ctx, p, input.base ?? (served || undefined));
   const warning = branchWarning(builtFor, lane.base);
   if (warning && !(input.base && input.confirmBase)) {
     throw conflict(

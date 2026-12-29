@@ -2,7 +2,7 @@ import { SHORTER_CHECKS } from '#services/constants.mjs';
 import { convergenceGuidance, triage } from '#services/review/policy.mjs';
 import { fitPrompt, knownSites, summary } from '#services/review/prompts.mjs';
 
-import { findingsFormat, reviewBase } from './contract.mjs';
+import { findingsFormat, reviewBase, reviewScope } from './contract.mjs';
 
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {Round,Policy} from '#services/review/prompts.mjs' */
@@ -20,8 +20,7 @@ export const version = 1;
 export function reviewPrompt(work, policy, history, { repair, root } = {}) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
-  // The executor computes the diff from the same commit.
-  const boundary =
+  const recorded =
     reviewBase(work, root) ?? work.baseRef ?? 'the default branch';
   const disputes = previous?.responses?.filter(
     item => item.status === 'disputed'
@@ -31,9 +30,9 @@ export function reviewPrompt(work, policy, history, { repair, root } = {}) {
     repair &&
       'The previous attempt had a missing or invalid structured findings block. Re-review this exact checkout and return a valid block.',
     `Code review of our own project (v${version}). Keep the checkout read-only. Use scratch for local tests. If you cannot inspect the code, say so and omit the verdict.`,
-    `Review ${work.branch} at ${work.metadata.commit} against ${boundary}.`,
+    `Review ${work.branch} at ${work.metadata.commit}. ${reviewScope(recorded)}`,
     previous
-      ? verification(valid.length, boundary, policy.convergence)
+      ? verification(valid.length, policy.convergence)
       : 'R00 full review. Inspect the whole diff for security, correctness, isolation, errors, tests and recorded decisions. Report every blocker in one pass and search the diff for every occurrence of each defect.',
     policy.convergence === 'strict' ? triage : convergenceGuidance,
     policy.template,
@@ -51,13 +50,12 @@ export function reviewPrompt(work, policy, history, { repair, root } = {}) {
 }
 
 /** @param {number} round - Prior completed reviews
- * @param {string} boundary - Start of the reviewed diff
  * @param {Policy['convergence']} policy - Selected policy
  * @returns {string}
  * Instructions that bind verification to the prior round and reviewed range.
  */
-function verification(round, boundary, policy) {
-  const scope = `R${String(round).padStart(2, '0')} verification. Verify every previous blocker and inspect the whole diff, including all files changed since ${boundary}.`;
+function verification(round, policy) {
+  const scope = `R${String(round).padStart(2, '0')} verification. Verify every previous blocker and inspect every file in the review diff.`;
   return [
     scope,
     policy === 'strict'

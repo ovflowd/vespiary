@@ -9,9 +9,12 @@ import { createWorkspaceManager } from '#executor/workspace.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { adoptQueues } from '../adoption.mjs';
+import { QUEUE_NAMESPACE } from '../constants.mjs';
 import { control } from '../control.mjs';
 import { discover } from '../enrollment.mjs';
 import { lanes } from '../merge.mjs';
+import { laneFor } from '../policy.mjs';
 import { needsReviewDecision } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { enrollment } from './merge-helpers.mjs';
@@ -385,22 +388,34 @@ for (const [prefix, qualifier] of [
   ['feature/', ''],
   ['vespiary/', 'refs/heads/'],
   ['vespiary-', 'refs/remotes/origin/'],
+  ['vespiary/', 'origin/'],
+  ['vespiary-', 'origin/'],
+  ['feature/', 'origin/'],
+  ['vespiary/', 'legacy'],
+  ['vespiary-', 'legacy'],
+  ['feature/', 'legacy'],
+  ['vespiary-', 'legacy malformed name'],
 ]) {
-  it(`enrolls fresh work on a promoted default (${prefix}, ${qualifier || 'unqualified'})`, async () => {
+  it(`resolves promoted defaults from checkout evidence (${prefix}, ${qualifier || 'unqualified'})`, async () => {
     await using t = await createTestServices();
     const { ctx, p, work, head, finish, input, actor } = await enrollment(
       t,
       false
     );
     const { jobs, projects, queue } = t.services;
-    const branch = `${prefix}${work.id}`;
+    const branch =
+      qualifier === 'legacy malformed name'
+        ? 'vespiary-j_incomplete'
+        : `${prefix}${work.id}`;
     await t.store.run('UPDATE jobs SET branch=? WHERE id=?', [branch, work.id]);
+    const legacy = qualifier.startsWith('legacy');
+    const defaultBranch = legacy ? branch : `${qualifier}${branch}`;
     const project = await projects.update(p.id, {
-      defaultBranch: `${qualifier}${branch}`,
+      defaultBranch,
       providerOverrides: {
         land: {
           enabled: true,
-          baseBranches: qualifier ? [] : ['main', branch],
+          baseBranches: qualifier.startsWith('refs/') ? [] : ['main', branch],
         },
         review: { enabled: false },
       },
@@ -410,10 +425,16 @@ for (const [prefix, qualifier] of [
     const commit = 'c'.repeat(40);
     await finish('Done', {
       baseCommit: head,
+      checkedOutBase: qualifier === 'origin/' ? branch : undefined,
       commit,
       pushed: true,
       mergeBranch: `vespiary/${fresh.id}`,
     });
+    if (legacy) {
+      await t.store.run('UPDATE jobs SET enqueue_default=NULL WHERE id=?', [
+        fresh.id,
+      ]);
+    }
     await queue.enqueue(
       { ...input, parentId: fresh.id, kind: 'review' },
       { by: 'person:reviewer' }
@@ -421,11 +442,11 @@ for (const [prefix, qualifier] of [
     const review = await finish('APPROVED', { baseCommit: commit });
     await discover(ctx);
     const bases = await jobs.workBases(project, [fresh.id]);
-    assert.equal(bases.get(fresh.id), branch);
+    assert.equal(bases.get(fresh.id), legacy ? undefined : branch);
     const queues = await lanes(ctx);
     assert.deepEqual(
       queues.flatMap(l => l.entries.map(() => l.base)),
-      [branch]
+      legacy ? [] : [branch]
     );
     for (const { base } of queues) {
       const lane = await readLane(ctx, project, base);
@@ -439,7 +460,7 @@ for (const [prefix, qualifier] of [
         state: 'needs decision',
         candidate: commit,
       });
-      assert.equal(needs, base !== branch, base);
+      assert.equal(needs, legacy || base !== branch, base);
     }
   });
 }
@@ -553,46 +574,79 @@ for (const [
 }
 
 for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
-  it(`keeps an existing qualified-default queue addressable (${base})`, async () => {
-    await using t = await createTestServices();
-    const { ctx, p, work, head, manual, finish } = await enrollment(t, false);
-    const { projects } = t.services;
-    const before = await projects.update(p.id, {
-      defaultBranch: base,
-      providerOverrides: {
-        land: { enabled: true, baseBranches: [base] },
-        review: { enabled: false },
-      },
-    });
-    await manual();
-    await finish('APPROVED', { baseCommit: head });
-    await control(
-      ctx,
-      {
-        action: 'add',
-        id: work.id,
-        base,
-        confirmBase: true,
-      },
-      'owner',
-      true
-    );
-    const legacy = await readLane(ctx, before, base);
-    assert.equal(legacy.entries[0].id, work.id);
+  for (const storage of ['current', 'former', 'earlier terms']) {
+    it(`enrolls on a qualified lane and retains its entries (${base}, ${storage})`, async () => {
+      await using t = await createTestServices();
+      const { ctx, p, work, head, manual, finish, input, actor } =
+        await enrollment(t, false);
+      const { projects, queue, kv } = t.services;
+      const before = await projects.update(p.id, {
+        defaultBranch: base,
+        providerOverrides: {
+          land: { enabled: true, baseBranches: [base] },
+          review: { enabled: false },
+        },
+      });
+      await manual();
+      await finish('APPROVED', { baseCommit: head });
+      await control(
+        ctx,
+        { action: 'add', id: work.id, base, confirmBase: true },
+        'owner',
+        true
+      );
+      const legacy = await readLane(ctx, before, base);
+      assert.equal(legacy.entries[0].id, work.id);
+      if (storage !== 'current') {
+        const { formerKey } = await laneFor(ctx, before, base);
+        const key = storage === 'former' ? formerKey : 'b'.repeat(64);
+        await kv.set(QUEUE_NAMESPACE, key, {
+          ...legacy,
+          key,
+          terms: undefined,
+        });
+        await kv.delete(QUEUE_NAMESPACE, legacy.key);
+      }
 
-    // The target release used the same spelling and key for an implicit lane.
-    const after = await projects.update(p.id, {
-      providerOverrides: {
-        land: { enabled: true, baseBranches: [] },
-        review: { enabled: false },
-      },
+      const after = await projects.update(p.id, {
+        providerOverrides: {
+          land: { enabled: true, baseBranches: [] },
+          review: { enabled: false },
+        },
+      });
+      const address = storage === 'earlier terms' ? 'next' : base;
+      await adoptQueues(ctx, after, address);
+      const current = await readLane(ctx, after, 'next');
+      assert.equal(current.base, address);
+      if (storage !== 'earlier terms') {
+        assert.equal(current.key, legacy.key);
+        assert.equal(current.terms, legacy.terms);
+      }
+      assert.equal(current.entries[0].id, work.id);
+
+      const fresh = await queue.enqueue(input, actor);
+      const commit = 'c'.repeat(40);
+      await finish('Done', {
+        baseCommit: head,
+        checkedOutBase: 'next',
+        commit,
+        pushed: true,
+        mergeBranch: `vespiary/${fresh.id}`,
+      });
+      await queue.enqueue(
+        { ...input, parentId: fresh.id, kind: 'review' },
+        { by: 'person:reviewer' }
+      );
+      await finish('APPROVED', { baseCommit: commit });
+      await discover(ctx);
+
+      const [shown] = await lanes(ctx);
+      assert.equal(shown.base, address);
+      const entry = shown.entries.find(item => item.id === fresh.id);
+      assert.ok(entry);
+      assert.equal(entry.branchWarning, undefined);
+      const needs = await needsReviewDecision(ctx, current, entry);
+      assert.equal(needs, false);
     });
-    const current = await readLane(ctx, after);
-    assert.equal(current.key, legacy.key);
-    assert.equal(current.base, base);
-    assert.deepEqual(current.entries, legacy.entries);
-    await control(ctx, { action: 'remove', id: work.id }, 'owner', true);
-    const removed = await readLane(ctx, after);
-    assert.equal(removed.entries[0].state, 'removed');
-  });
+  }
 }

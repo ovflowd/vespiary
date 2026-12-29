@@ -7,7 +7,7 @@ import { conflict } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
-import { qualifiedBranchName } from '../branches/work-target.mjs';
+import { qualifiedBranchName, queueAddress } from '../branches/work-target.mjs';
 import { installationBase, relativeRepository } from '../hosts.mjs';
 import { parseRemote, repoWebUrl } from '../remote.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
@@ -33,8 +33,9 @@ const queueKey = (p, base) =>
 
 /** @param {QueueSettingsContext} ctx - Queue storage
  * @param {Project} p - Git project
+ * @param {z.output<typeof landPolicy>} policy - Queue settings
  * @returns {Promise<string[]>} Its implicit lane, if configured */
-async function implicitBases(ctx, p) {
+async function implicitBases(ctx, p, policy) {
   const { defaultBranch } = p;
   if (!defaultBranch) {
     return [];
@@ -47,6 +48,13 @@ async function implicitBases(ctx, p) {
       queueKey(p, defaultBranch)
     );
     if (stored) {
+      return [defaultBranch];
+    }
+    const formerKey = digest(
+      JSON.stringify(pinnedTerms(p, defaultBranch, policy))
+    );
+    const former = await ctx.services.kv.get(QUEUE_NAMESPACE, formerKey);
+    if (former) {
       return [defaultBranch];
     }
   }
@@ -70,7 +78,7 @@ export async function policyFor(ctx, p) {
   if (policy.baseBranches.length) {
     return { ...policy, bases: [...new Set(policy.baseBranches)] };
   }
-  const bases = await implicitBases(ctx, p);
+  const bases = await implicitBases(ctx, p, policy);
   return { ...policy, bases };
 }
 /** Whether approved work joins the queue by itself. Autopilot asks for that
@@ -89,37 +97,12 @@ export function joinsByItself(p, policy, autopilot) {
     Boolean(autopilot && own?.queueReviewedWork !== false)
   );
 }
-/** `key` names the queue of one remote branch, whatever its settings. `terms`
- * stands for the settings that decide what may land, so an approval or a check
- * result can only count under those it was given under. `formerKey` is the
- * digest that releases up to 0.3.0-rc.5 stored the queue under. It leaves out
- * what counts for a standing grant alone and must stay the same.
- * @param {QueueSettingsContext} ctx - Queue settings
- * @param {Project} p - Git project
- * @param {string} [target] - Requested branch
- * @returns {Promise<{ policy: EffectivePolicy; key: string; terms: string; formerKey: string; base: string; }>}
- * Current and legacy keys plus the terms used to compare decisions.
- */
-export async function laneFor(ctx, p, target) {
-  const policy = await policyFor(ctx, p);
-  const base = target ?? policy.bases[0];
-  // No setting of the queue can change this, so it comes before those.
-  if (p.sourceKind === 'path') {
-    throw conflict(FOLDER_QUEUE);
-  }
-  if (
-    p.sourceKind !== 'git' ||
-    !p.pushBranches ||
-    !policy.enabled ||
-    !base ||
-    !policy.bases.includes(base)
-  ) {
-    throw conflict(
-      'Enable the Git merge queue and branch pushes and choose a configured base'
-    );
-  }
-  const key = queueKey(p, base);
-  const pinned = [
+/** @param {Project} p - Git project
+ * @param {string} base - Stored lane address
+ * @param {z.output<typeof landPolicy>} policy - Queue settings
+ * @returns {unknown[]} Terms also used for the former storage key */
+function pinnedTerms(p, base, policy) {
+  return [
     'pinned-v1',
     p.id,
     p.source,
@@ -133,6 +116,37 @@ export async function laneFor(ctx, p, target) {
     policy.approvalMode,
     policy.approvalHours,
   ];
+}
+
+/** `key` names the queue of one remote branch, whatever its settings. `terms`
+ * stands for the settings that decide what may land, so an approval or a check
+ * result can only count under those it was given under. `formerKey` is the
+ * digest that releases up to 0.3.0-rc.5 stored the queue under. It leaves out
+ * what counts for a standing grant alone and must stay the same.
+ * @param {QueueSettingsContext} ctx - Queue settings
+ * @param {Project} p - Git project
+ * @param {string} [target] - Requested branch
+ * @returns {Promise<{ policy: EffectivePolicy; key: string; terms: string; formerKey: string; base: string; }>}
+ * Current and legacy keys plus the terms used to compare decisions.
+ */
+export async function laneFor(ctx, p, target) {
+  const policy = await policyFor(ctx, p);
+  const base =
+    target === undefined
+      ? policy.bases[0]
+      : (policy.bases.find(address => address === target) ??
+        queueAddress(policy.bases, target));
+  // No setting of the queue can change this, so it comes before those.
+  if (p.sourceKind === 'path') {
+    throw conflict(FOLDER_QUEUE);
+  }
+  if (p.sourceKind !== 'git' || !p.pushBranches || !policy.enabled || !base) {
+    throw conflict(
+      'Enable the Git merge queue and branch pushes and choose a configured base'
+    );
+  }
+  const key = queueKey(p, base);
+  const pinned = pinnedTerms(p, base, policy);
   const formerKey = digest(JSON.stringify(pinned));
   /** @type {unknown[]} */
   let standing = [];
