@@ -220,10 +220,7 @@ export const ownerChatMessage = ({
  * @returns {string} The line to type
  */
 export const adminLine = (actor, text) =>
-  typeableLine(
-    `[message from ${typeableLine(actor, 80)} via Vespiary admin] ${text}`,
-    MAX_TYPED_LINE
-  );
+  `[message from ${typeableLine(actor, 80)} via Vespiary admin] ${pasteableText(text)}`;
 
 /**
  * The line a nudge types: the admin's text, else the standard nudge for the

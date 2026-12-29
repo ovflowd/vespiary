@@ -84,7 +84,7 @@ const controls = named => {
       ...common,
       summary: `Nudge ${which}`,
       description:
-        'Types a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open.',
+        'Sends the standard nudge or `text`, which may span multiple lines. A busy terminal queues the nudge (`queued: true`) and returns a `receipt` event cursor. Follow events for `orchestrator.nudged` with that receipt or an `alert` with the receipt in its details. Vespiary leaves open dialogs alone.',
       body: nudgeBody,
     },
   ];

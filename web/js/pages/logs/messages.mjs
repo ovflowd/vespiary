@@ -142,6 +142,7 @@ const TEMPLATES = [
     ({ title, d }) => [title, ` · Autopilot ${d.status ?? 'updated'}`],
   ],
   ['orchestrator.nudged', batch],
+  ['orchestrator.nudge_queued', ({ by }) => changed(by, 'Nudge queued')],
   [
     'job.leased',
     ({ title, node, d }) => {

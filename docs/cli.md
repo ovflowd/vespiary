@@ -575,8 +575,11 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 type arbitrary text into a session as an administrator, including another orchestrator's
 session. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
-A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
-a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+A nudge sent to a busy terminal is queued. The CLI waits for delivery confirmation and
+reports an error if delivery cannot be confirmed. Ctrl-C stops the wait and leaves the
+nudge queued for delivery. If delivery is uncertain, check Alerts and the orchestrator
+pane before sending it again. A dialog, a sign-in screen or a draft in the terminal needs
+you, so the nudge is refused there.
 
 A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
 orchestrator, whatever words it uses. It waits on a person only when it is an approval

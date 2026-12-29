@@ -101,6 +101,7 @@ export const EVENT_TYPES = Object.freeze([
   'approval.expired',
   'board.updated',
   'orchestrator.state',
+  'orchestrator.nudge_queued',
   'orchestrator.nudged',
   'orchestrator.restarted',
   'orchestrator.handoff',

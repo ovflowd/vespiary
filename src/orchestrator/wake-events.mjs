@@ -37,7 +37,7 @@ import {
 const QUEUED_RETRY_MS = 60_000;
 
 /**
- * @typedef {{line:string, by?:string, reason?:string, request?:string}} WakeMessage
+ * @typedef {{line:string, by?:string, reason?:string, request?:string, receipt?:number}} WakeMessage
  */
 
 /**
@@ -142,7 +142,7 @@ const pendingMessages = async runtime => {
  */
 export const acknowledgeMessage = async (
   runtime,
-  { key, request, by, reason }
+  { key, request, by, reason, receipt }
 ) => {
   const leading = await runtime.stillLeader('acknowledging a queued message');
   if (!leading) {
@@ -153,7 +153,7 @@ export const acknowledgeMessage = async (
     runtime.guard.deliveredAt[request] = runtime.clock.now();
   }
   if (by) {
-    await runtime.logNudge({ by, reason });
+    await runtime.logNudge({ by, reason, receipt });
   }
   await runtime.kvDelete(key);
 };
@@ -471,6 +471,9 @@ export const deliverQueuedToPane = async (driver, retry) => {
     valid: () => currentMessage(runtime, message),
     requests,
     messageKey: message.key,
+    manual: message.receipt
+      ? { by: message.by ?? '', receipt: message.receipt }
+      : undefined,
     recover: retry?.recover,
     onReply,
   });

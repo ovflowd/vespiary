@@ -31,6 +31,7 @@ import {
 } from './launch.mjs';
 import { settleUncertain } from './receipt.mjs';
 
+/** @import { TerminalWake } from './types.d.ts' */
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
 /** @import { SessionSetup } from '../setup.mjs' */
 /**
@@ -44,7 +45,6 @@ import { settleUncertain } from './receipt.mjs';
  *   Prepared,
  *   Session,
  *   Tmux,
- *   Wake,
  * } from '../types.d.ts'
  */
 
@@ -239,7 +239,7 @@ export class TmuxDriver {
 
   /**
    * @param {string} text - Message or automatic wake
-   * @param {Wake} [wake] - Automatic delivery
+   * @param {TerminalWake} [wake] - Automatic delivery
    * @returns {Promise<"deferred" | "sent" | "uncertain">}
    * The delivery state, including deferral while the pane is unavailable.
    */

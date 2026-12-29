@@ -291,6 +291,10 @@ Ctrl-U and checks for an empty prompt before resending once. It leaves human dra
 Capture and send cannot be atomic. A pane that changes after the last capture can still
 receive the keys.
 
+For a manual nudge, the guard retries Enter only while the same draft is visible. When
+it cannot confirm delivery it raises an alert. The CLI follows a queued terminal nudge's
+receipt through the event stream and reports that failure to the sender.
+
 If the nudge remains after recovery, the guard raises one `orchestrator.nudge_pending`
 alert. Successful recovery stops stale alerts for those waiting items. An ambiguous
 delivery keeps the cooldown and approval decisions and does not count toward a restart.

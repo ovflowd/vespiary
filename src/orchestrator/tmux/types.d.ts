@@ -1,5 +1,9 @@
 import type { SetupScreen, UsageLimit } from '#providers/types.d.ts';
 
+import type { Wake } from '../types.d.ts';
+
+export type TerminalWake = Wake & { manual?: { by: string; receipt?: number } };
+
 /** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
 /** `input` is written to the client's stdin (`load-buffer -`). */
 export type TmuxRunner = (args: string[], input?: string) => Promise<string>;

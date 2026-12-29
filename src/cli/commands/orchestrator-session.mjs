@@ -9,6 +9,7 @@ import { DEFAULT_PANE_LINES, MAX_PANE_LINES } from '../constants.mjs';
 import { bind, clientOptions, localTargetOptions } from '../context.mjs';
 import { escapeLines } from '../format.mjs';
 import { readValueArg } from '../input.mjs';
+import { onInterrupt } from '../interrupt.mjs';
 import { isInteractive } from '../io.mjs';
 import { CliExit } from '../prompts.mjs';
 /** @import { Command } from 'commander' */
@@ -184,6 +185,36 @@ export const nudgeSession = async (ctx, textArg, base, confirmation) => {
 
   const client = await ctx.client();
   const result = await client.post(`${base()}/nudge`, text ? { text } : {});
+  if (result.queued && Number.isSafeInteger(result.receipt)) {
+    using interrupt = onInterrupt();
+    if (!ctx.out.json) {
+      ctx.out.info(
+        'Nudge queued. Waiting for delivery (Ctrl-C stops waiting).'
+      );
+    }
+    const stream = client.stream('/events', {
+      query: {
+        since: result.receipt,
+        types: ['orchestrator.nudged', 'alert'],
+      },
+      signal: interrupt.signal,
+    });
+    for await (const event of stream) {
+      const { type, data } = JSON.parse(event.data);
+      if (type === 'orchestrator.nudged' && data.receipt === result.receipt) {
+        ctx.out.result({ ok: true }, () => ctx.out.success(confirmation));
+        return;
+      }
+      if (type === 'alert' && data.details?.receipt === result.receipt) {
+        throw conflict(data.text);
+      }
+    }
+    if (!interrupt.signal.aborted) {
+      throw conflict(
+        'Lost the nudge receipt. Check the pane or alerts before retrying.'
+      );
+    }
+  }
 
   ctx.out.result(result, ({ queued }) =>
     ctx.out.success(

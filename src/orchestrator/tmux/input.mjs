@@ -1,19 +1,21 @@
 import { matchesTurn } from '../composer.mjs';
-import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
+import { PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
 import { paneSignature } from '../pane-capture.mjs';
 import {
   blocksTyping,
   classifyPane,
   emptyPrompt,
+  needsPaste,
+  pastedEcho,
   pasteChip,
   promptInput,
   typedLine,
 } from '../pane-input.mjs';
 import { retireInput } from '../wake.mjs';
-import { confirmation, followTurn } from './receipt.mjs';
+import { confirmation, followTurn, uncertainDelivery } from './receipt.mjs';
 
-/** @import { PanePrompt, Tmux } from './types.d.ts' */
+/** @import { PanePrompt, TerminalWake, Tmux } from './types.d.ts' */
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
 /**
  * @import {
@@ -21,7 +23,6 @@ import { confirmation, followTurn } from './receipt.mjs';
  *   PaneObservation,
  *   PaneView,
  *   PendingWork,
- *   Wake,
  * } from '../types.d.ts'
  */
 /** @import { TmuxDriver } from './driver.mjs' */
@@ -258,7 +259,7 @@ const reader = (driver, hints, usageRetry) => {
 const captureEcho = async ({ driver, capture, hints }, before, paste) => {
   let echo = await capture(before);
   let left = paste ? PASTE_WAITS : 0;
-  while (left-- > 0 && emptyPrompt(echo, hints)) {
+  while (left-- > 0 && !promptInput(echo, hints)) {
     await driver.sleep(driver.typeDelayMs);
     echo = await capture(before);
   }
@@ -268,12 +269,12 @@ const captureEcho = async ({ driver, capture, hints }, before, paste) => {
 /**
  * @param {Reader} pane - Terminal
  * @param {string} text - Expected input
- * @param {Wake} wake - Message to track
+ * @param {TerminalWake} wake - Message to track
  * @returns {Promise<{before:string,input:string,chip:string}|null>} Verified rendering and pre-typing snapshot
  */
 const typeText = async (pane, text, wake) => {
   const { runtime, tmux, driver, capture, idle, leading, hints } = pane;
-  const paste = text.includes('\n') || text.length > MAX_TYPED_LINE;
+  const paste = needsPaste(text);
 
   const verified = await runtime.maySend('typing into the orchestrator');
   if (!verified) {
@@ -306,7 +307,7 @@ const typeText = async (pane, text, wake) => {
   await driver.sleep(driver.typeDelayMs);
   const pasted = await captureEcho(pane, before, paste);
   const input = promptInput(pasted, hints) ?? '';
-  const chip = paste && pasteChip(input, text) ? input : '';
+  const chip = paste ? pastedEcho(input, text, hints) : '';
   if (
     pane.blocked(pane.classify(pasted)) ||
     (!chip && !typedLine(pasted, text, hints))
@@ -368,7 +369,7 @@ const prepare = async (
 /**
  * @param {Reader} pane - Terminal
  * @param {string} input - Exact verified contents, including paste chips
- * @param {Wake} wake - Revalidate before every attempt
+ * @param {TerminalWake} wake - Revalidate before every attempt
  * @returns {Promise<boolean>} Whether Enter was attempted
  */
 const submitEnter = async (
@@ -392,8 +393,9 @@ const submitEnter = async (
     }
     return false;
   }
-  const current = await capture();
+  const current = await capture().catch(() => null);
   if (
+    current === null ||
     runtime.guard.outstanding?.input !== input ||
     !unchanged(current, input) ||
     !leading()
@@ -413,7 +415,7 @@ const submitEnter = async (
 /**
  * @param {Reader} pane - Terminal
  * @param {boolean} empty - Echo missing or input discarded
- * @param {Wake} [wake] - Guard delivery
+ * @param {TerminalWake} [wake] - Guard delivery
  */
 const trackSubmission = ({ runtime }, empty, wake) => {
   runtime.guard.submission ??= {
@@ -427,9 +429,13 @@ const trackSubmission = ({ runtime }, empty, wake) => {
 
 /**
  * @param {Reader} pane - Terminal
- * @param {Wake} wake - Message to track
+ * @param {TerminalWake} wake - Message to track
  */
-const trackMissingEcho = (pane, wake) => {
+const trackMissingEcho = async (pane, wake) => {
+  if (wake.manual) {
+    await uncertainDelivery(pane, wake);
+    return;
+  }
   if (wake.kind === 'direct') {
     delete pane.runtime.guard.outstanding;
   } else if (pane.runtime.guard.outstanding?.provisional) {
@@ -438,12 +444,25 @@ const trackMissingEcho = (pane, wake) => {
 };
 
 /**
+ * @param {Reader} pane - Terminal
+ * @param {TerminalWake} wake - Message to track
+ * @param {boolean} empty - Whether the input disappeared
+ */
+const trackStuckInput = async (pane, wake, empty) => {
+  if (wake.manual) {
+    await uncertainDelivery(pane, wake);
+    return;
+  }
+  trackSubmission(pane, empty, wake);
+};
+
+/**
  * Check the complete box twice before changing it, and again before each
  * Enter. A redraw can hide the input without the CLI taking a turn.
  * @param {TmuxDriver} driver - Interactive session
  * @param {PaneHints} hints - Provider's pane patterns
  * @param {string} text - Message or automatic wake
- * @param {Wake} [wake] - Work to recover and acknowledge
+ * @param {TerminalWake} [wake] - Work to recover and acknowledge
  * @returns {Promise<'sent'|'deferred'|'uncertain'>} Delivery result
  */
 export const submitLine = async (
@@ -470,15 +489,20 @@ export const submitLine = async (
   let typed = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!typed) {
-      typed = await typeText(pane, text, wake);
+      typed = await typeText(pane, text, wake).catch(error => {
+        if (wake.manual) {
+          return null;
+        }
+        throw error;
+      });
       if (!typed) {
-        trackMissingEcho(pane, wake);
+        await trackMissingEcho(pane, wake);
         return 'uncertain';
       }
     }
     const pressed = await pressEnter(pane, typed.input);
     if (!pressed) {
-      if (wake.kind === 'direct') {
+      if (wake.kind === 'direct' || wake.manual) {
         followTurn(pane, { ...typed, text }, wake, pressEnter);
       }
       return 'uncertain';
@@ -501,6 +525,6 @@ export const submitLine = async (
       return 'uncertain';
     }
   }
-  trackSubmission(pane, !typed, wake);
+  await trackStuckInput(pane, wake, !typed);
   return 'uncertain';
 };

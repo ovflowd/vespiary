@@ -33,12 +33,12 @@ const agentWorking = async driver => {
 /**
  * @param {TmuxDriver} driver - Interactive session
  * @param {string} line - Manual nudge
- * @param {PendingWork['requests']} requests - Delivered queue
+ * @param {{ requests: PendingWork['requests'], by: string }} wake - Delivered queue and sender
  * @param {() => Promise<void>} onReply - Record a successful nudge
  * @returns {Promise<boolean>} False when nothing was typed because the agent is
  * working, so the caller can deliver it later
  */
-const typeNudge = async (driver, line, requests, onReply) => {
+const typeNudge = async (driver, line, { requests, by }, onReply) => {
   const alive = await driver.tmux.hasSession();
   if (!alive) {
     throw conflict('the orchestrator session is not running');
@@ -47,6 +47,7 @@ const typeNudge = async (driver, line, requests, onReply) => {
     kind: 'direct',
     requests,
     onReply,
+    manual: { by },
   });
   if (typed === 'uncertain') {
     throw conflict(
@@ -71,7 +72,7 @@ const typeNudge = async (driver, line, requests, onReply) => {
  * @param {TmuxDriver} tmux - Interactive driver
  * @param {HeadlessDriver} headless - Headless driver
  * @param {{ by: string, text?: string }} options - Owner's optional message
- * @returns {Promise<boolean>} Whether it was queued for later
+ * @returns {Promise<{ok:true,queued?:true,receipt?:number}>} The receipt if queued behind a terminal turn
  */
 export const manualWake = async (tmux, headless, { by, text }) => {
   const { runtime } = tmux;
@@ -79,26 +80,34 @@ export const manualWake = async (tmux, headless, { by, text }) => {
   const line = nudgeLine({ by, text }, pending);
   const reason = text ? 'message' : 'manual';
   /** Keep the line for the next moment it can be typed.
+   * @param {number} [receipt] - Queued terminal nudge reference
    * @returns {Promise<void>} Once stored */
-  const queued = () =>
+  const queued = receipt =>
     queueMessage(runtime, {
       line: text ? adminLine(by, text) : line,
       by,
       reason,
+      receipt,
     });
   if (runtime.session?.mode === 'headless') {
     await queued();
     headless.wake();
-    return false;
+    return { ok: true };
   }
-  const typed = await typeNudge(tmux, line, pending.requests, async () => {
-    runtime.guard.lastNudgeAt = runtime.clock.now();
-    await runtime.logNudge({ reason, by });
-  });
+  const typed = await typeNudge(
+    tmux,
+    line,
+    { requests: pending.requests, by },
+    async () => {
+      runtime.guard.lastNudgeAt = runtime.clock.now();
+      await runtime.logNudge({ reason, by });
+    }
+  );
   if (typed) {
-    return false;
+    return { ok: true };
   }
-  await queued();
+  const receipt = await runtime.logQueuedNudge(by);
+  await queued(receipt);
 
-  return true;
+  return { ok: true, queued: true, receipt };
 };

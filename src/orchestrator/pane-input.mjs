@@ -14,7 +14,7 @@ import {
   PROMPT_PREFIX,
   queuedPlaceholder,
 } from './composer.mjs';
-import { MAX_LINE, PANE_LINES } from './constants.mjs';
+import { MAX_LINE, MAX_TYPED_LINE, PANE_LINES } from './constants.mjs';
 import { limitNotice } from './pane-capture.mjs';
 import { namedPrompt, selectPrompt, setupScreen } from './pane-options.mjs';
 import { showsSignedOut } from './signed-out.mjs';
@@ -109,6 +109,13 @@ export const pasteableText = text =>
     .replaceAll(/\r\n?|[\u2028\u2029]/gu, '\n')
     .replaceAll(/[^\P{Cc}\n\t]/gu, '')
     .trim();
+
+/**
+ * @param {string} text - Terminal input
+ * @returns {boolean} Whether input needs a bracketed paste
+ */
+export const needsPaste = text =>
+  text.includes('\n') || text.length > MAX_TYPED_LINE;
 
 /**
  * One line that is safe to type into a TUI: no control characters (a newline
@@ -306,3 +313,17 @@ export const pasteChip = (input, text) => {
   const count = text.split('\n').length;
   return Boolean(lines && [count, count - 1].includes(Number(lines[1])));
 };
+
+/**
+ * The first echo after pasting into a verified empty box may be a Claude
+ * chip with only a paste number. A later sighting cannot establish ownership.
+ * @param {string} input - Complete composer contents
+ * @param {string} text - Payload
+ * @param {PaneHints} hints - Active provider
+ * @returns {string} The visible chip, or an empty string
+ */
+export const pastedEcho = (input, text, hints) =>
+  pasteChip(input, text) ||
+  (hints.composer === 'claude' && /^\[Pasted text #[1-9]\d*\]$/u.test(input))
+    ? input
+    : '';

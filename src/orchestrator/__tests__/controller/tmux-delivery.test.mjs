@@ -482,6 +482,8 @@ describe('orchestrator controller (tmux mode)', () => {
 
   it('reports uncertainty and sends no cleanup keys if a login screen appears after submission', async () => {
     await h.orchestrator.tick();
+    claudePane(h);
+    h.tmux.state.pane = fixture('claude-idle-status-line');
     const signInPaste =
       '> [message from user:admin via Vespiary admin] the CLI said\nSelect login method:\n  1. Claude account with subscription\n';
     const send = h.tmux.sendKeys;

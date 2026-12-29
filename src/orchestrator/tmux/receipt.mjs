@@ -1,13 +1,14 @@
 import { transcriptOf } from '../composer.mjs';
 import { markTyped } from '../guard.mjs';
 import { paneSignature } from '../pane-capture.mjs';
+import { needsPaste } from '../pane-input.mjs';
 import { endAlerts } from '../start-backoff.mjs';
 import { turnWatch } from '../turn-watch.mjs';
 import { queuedMessages } from '../wake-events.mjs';
 
 /** @import { Reader } from './input.mjs' */
 /** @import { TurnEvidence } from '../turn-watch.mjs' */
-/** @import { Wake } from '../types.d.ts' */
+/** @import { TerminalWake } from './types.d.ts' */
 
 const RECEIPT_WAIT_MS = 120_000;
 
@@ -16,7 +17,7 @@ const RECEIPT_WAIT_MS = 120_000;
  * a terminal failure. Confirm the same completed reply on the next capture.
  * What someone types meanwhile is not part of it.
  * @param {Reader} pane - Terminal
- * @param {Wake} wake - Delivery receipt
+ * @param {TerminalWake} wake - Delivery receipt
  * @returns {(snapshot: string, evidence: TurnEvidence, view:
  * ReturnType<Reader['classify']>) => boolean}
  * A predicate that decides whether the latest evidence can confirm delivery.
@@ -75,7 +76,7 @@ const turnHeld = (view, result) =>
  * receives a reply, is refused or is displaced by a different turn.
  * @param {Reader} pane - Terminal
  * @param {{before:string,text:string,chip:string}} input - Expected submission
- * @param {Wake} wake - Delivery receipt
+ * @param {TerminalWake} wake - Delivery receipt
  * @returns {(snapshot: string) => Promise<"failed" | "missing" | "pending" |
  * "sent" | "stop">}
  * A receipt reader scoped to one submission and leadership term.
@@ -127,10 +128,24 @@ const receiptCheck = (pane, input, wake) => {
 };
 
 /**
+ * A restart must not replay text that may already have reached the CLI.
  * @param {Reader} pane - Terminal
- * @param {Wake} wake - Work that needs manual verification
+ * @param {string} key - Queued nudge
  */
-const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
+const retireNudge = async ({ runtime, driver, leading }, key) => {
+  const confirmed = await runtime.stillLeader('retiring an unconfirmed nudge');
+  if (confirmed && leading()) {
+    await runtime.kvDelete(key);
+    driver.unconfirmed.delete(key);
+  }
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {TerminalWake} wake - Work that needs manual verification
+ */
+export const uncertainDelivery = async (pane, wake) => {
+  const { runtime, driver, leading } = pane;
   // A retry can retire the request before Enter. Keep the verified echo
   // for the guard to clear without submitting it.
   if (!leading() || runtime.guard.outstanding?.obsolete) {
@@ -143,7 +158,7 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
     driver.unconfirmed.add(ref);
   }
   const held = Boolean(wake.messageKey || wake.approvalRefs?.length);
-  driver.uncertain ||= held;
+  driver.uncertain ||= held && !wake.manual;
   delete runtime.guard.outstanding;
   runtime.guard.submission = null;
   await runtime.raise({
@@ -154,7 +169,11 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
       : 'orchestrator.nudge_pending',
     level: 'warn',
     text: 'Orchestrator delivery is uncertain. Check the pane (vespiary orchestrator attach) before retrying.',
+    details: wake.manual,
   });
+  if (wake.manual && wake.messageKey) {
+    await retireNudge(pane, wake.messageKey);
+  }
 };
 
 /**
@@ -184,11 +203,78 @@ export const settleUncertain = async (driver, approvals) => {
 /** @typedef {ReturnType<typeof receiptCheck>} ReceiptCheck */
 
 /**
+ * @param {Reader} pane - Terminal
+ * @param {TerminalWake} wake - Delivery receipt
+ * @param {string} result - Latest receipt verdict
+ */
+const reportRefusal = async (pane, wake, result) => {
+  if (result === 'failed' || (result === 'stop' && wake.manual)) {
+    await uncertainDelivery(pane, wake);
+  }
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {TypedInput} input - Expected submission
+ * @param {TerminalWake} wake - Delivery receipt
+ * @param {string | null} after - Latest capture
+ * @returns {boolean} Whether to wait beyond the initial confirmation captures
+ */
+const needsWatcher = (pane, input, wake, after) => {
+  const manualPaste = wake.manual && needsPaste(input.text);
+  if (wake.kind === 'direct' && !manualPaste) {
+    return true;
+  }
+  return Boolean(
+    (wake.kind === 'queued' || manualPaste) &&
+    (after === null || !pane.unchanged(after, input.input))
+  );
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {string} snapshot - Latest capture
+ * @param {string} expected - Composer text before Enter
+ * @returns {boolean} Whether the same owned draft can take another Enter
+ */
+const ownsDraft = (pane, snapshot, expected) =>
+  pane.observe(snapshot) === expected &&
+  pane.runtime.guard.outstanding?.input === expected &&
+  pane.unchanged(snapshot, expected);
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {string} input - Owned draft
+ * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck and submit
+ * @returns {Promise<string | null | undefined>} New capture, null on error, or undefined if blocked
+ */
+const refreshAfterEnter = async (pane, input, pressEnter) => {
+  const pressed = await pressEnter(pane, input);
+  if (pressed) {
+    await pane.driver.sleep(pane.driver.typeDelayMs);
+    return pane.capture().catch(() => null);
+  }
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {TerminalWake} wake - Delivery receipt
+ * @param {string} result - Final receipt verdict
+ */
+const completeWatcher = async (pane, wake, result) => {
+  if (result === 'sent') {
+    await wake.onReply?.();
+  } else {
+    await reportRefusal(pane, wake, result);
+  }
+};
+
+/**
  * Continue watching an accepted echo or an unclear redraw. Bound the wait
  * for proof at an idle prompt, in the composer or during a redraw.
  * @param {Reader} pane - Terminal
  * @param {TypedInput & { check?: ReceiptCheck }} input - Expected submission
- * @param {Wake} wake - Delivery receipt
+ * @param {TerminalWake} wake - Delivery receipt
  * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck ownership and submit
  */
 export const followTurn = (pane, input, wake, pressEnter) => {
@@ -204,23 +290,16 @@ export const followTurn = (pane, input, wake, pressEnter) => {
    * The refreshed capture, the original one if no retry ran, or null on error.
    */
   const retryEnter = async snapshot => {
-    const owned = pane.observe(snapshot);
     if (
       (wake.kind !== 'direct' && wake.kind !== 'queued') ||
       retried ||
-      owned !== input.input ||
-      runtime.guard.outstanding?.input !== owned ||
-      !pane.unchanged(snapshot, owned)
+      !ownsDraft(pane, snapshot, input.input)
     ) {
       return snapshot;
     }
     retried = true;
-    const pressed = await pressEnter(pane, owned);
-    if (!pressed) {
-      return snapshot;
-    }
-    await driver.sleep(driver.typeDelayMs);
-    return pane.capture().catch(() => null);
+    const refreshed = await refreshAfterEnter(pane, input.input, pressEnter);
+    return refreshed === undefined ? snapshot : refreshed;
   };
   /**
    * @param {string} initial - Guard observation
@@ -241,9 +320,7 @@ export const followTurn = (pane, input, wake, pressEnter) => {
       }
     }
     if (result === 'sent' || result === 'stop') {
-      if (result === 'sent') {
-        await wake.onReply?.();
-      }
+      await completeWatcher(pane, wake, result);
       return false;
     }
     const now = runtime.clock.now();
@@ -260,14 +337,17 @@ export const followTurn = (pane, input, wake, pressEnter) => {
       return false;
     }
     const typed = pane.observe(snapshot);
-    return result === 'pending' || !typed || Boolean(runtime.guard.outstanding);
+    return (
+      result === 'pending' ||
+      Boolean(wake.manual || !typed || runtime.guard.outstanding)
+    );
   };
 };
 
 /**
  * @param {Reader} pane - Terminal
  * @param {TypedInput} input - Expected submission
- * @param {Wake} wake - Delivery receipt
+ * @param {TerminalWake} wake - Delivery receipt
  * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck ownership and submit
  * @returns {Promise<{ sent: boolean; after: string | null; }>}
  * Confirmation status and any capture to use for a guarded retry.
@@ -286,22 +366,16 @@ export const confirmation = async (pane, input, wake, pressEnter) => {
       continue;
     }
     const result = await check(after);
-    if (result === 'stop' || result === 'sent') {
+    if (result === 'stop' || result === 'sent' || result === 'failed') {
+      await reportRefusal(pane, wake, result);
       return { sent: result === 'sent', after: null };
-    }
-    if (result === 'failed') {
-      await uncertainDelivery(pane, wake);
-      return { sent: false, after: null };
     }
     if (result === 'pending') {
       recorded = true;
       delete runtime.guard.outstanding;
     }
   }
-  const unchanged = after !== null && pane.unchanged(after, input.input);
-  const watch =
-    wake.kind === 'direct' || (wake.kind === 'queued' && !unchanged);
-  if (recorded || watch) {
+  if (recorded || needsWatcher(pane, input, wake, after)) {
     followTurn(pane, { ...input, check }, wake, pressEnter);
     return { sent: false, after: null };
   }

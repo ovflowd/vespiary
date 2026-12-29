@@ -428,7 +428,12 @@ describe('safe tmux input', () => {
       text: 'look at the queue',
     });
 
-    assert.deepEqual(result, { ok: true, queued: true });
+    assert.deepEqual(result, {
+      ok: true,
+      queued: true,
+      receipt: result.receipt,
+    });
+    assert.ok(result.receipt);
     assert.equal(enters(h), 0);
     h.tmux.state.pane = idle;
     h.clock.advance(120_000);

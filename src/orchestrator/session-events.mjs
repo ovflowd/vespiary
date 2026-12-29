@@ -2,6 +2,7 @@ import { STARTING_GRACE_MS } from './constants.mjs';
 import { usageLimitedOf } from './guard.mjs';
 import { SessionState } from './session-state.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /**
  * @import {
  *   GuardAction,
@@ -83,10 +84,10 @@ export const SessionEvents = class SessionEvents extends SessionState {
    *
    * @param {string} type - The event type
    * @param {Record<string, unknown>} data - The event's data
-   * @returns {Promise<void>}
+   * @returns {Promise<VespiaryEvent>} The persisted event
    */
-  async #append(type, data) {
-    await this.services.eventsLog.append(type, {
+  #append(type, data) {
+    return this.services.eventsLog.append(type, {
       subject: { kind: 'orchestrator', id: this.nodeId },
       data: { orchestratorId: this.id, ...data },
     });
@@ -199,5 +200,15 @@ export const SessionEvents = class SessionEvents extends SessionState {
    */
   async logNudge(data) {
     await this.#append('orchestrator.nudged', data);
+  }
+
+  /**
+   * Provides a cursor for following a queued terminal nudge's outcome.
+   * @param {string} by - The sender
+   * @returns {Promise<number>} The event id used as the receipt
+   */
+  async logQueuedNudge(by) {
+    const event = await this.#append('orchestrator.nudge_queued', { by });
+    return event.id;
   }
 };

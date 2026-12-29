@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Verify submission of multiline terminal nudges. Retry Enter while the same draft is
+  visible, report unconfirmed delivery to the CLI, and raise an alert. Update the primary
+  first in a cluster.
+
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 

@@ -257,7 +257,7 @@ describe('typed messages', () => {
   it('says who typed an admin line and keeps the heartbeat on one line', () => {
     assert.match(
       adminLine('user:alice', 'check\nthe queue'),
-      /user:alice.*check the queue/
+      /user:alice.*check\nthe queue/
     );
     assert.doesNotMatch(HEARTBEAT_TEXT, /\n/);
   });
