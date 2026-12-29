@@ -317,6 +317,15 @@ dialog.job-relations {
 .job-details-layout {
   container: job-details / inline-size;
 }
+.job-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+.job-kind > button {
+  flex: none;
+}
 .job-timeline {
   display: flex;
   flex-direction: column;
