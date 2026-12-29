@@ -11,6 +11,8 @@ All notable changes to Vespiary are listed here.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.
+- Keep the dashboard merge queue’s drag handle and keyboard focus ring fully visible beside
+  the row title. Stack rows sooner so titles stay visible when selection is enabled.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
