@@ -114,7 +114,9 @@ export const ActionButton = ({
       onClick=${run}
       onKeyDown=${oncePerPress}
     >
-      ${busy ? html`<${Spinner} />` : null}${children}
+      ${children}<span class="action-progress" aria-hidden="true"
+        >${busy ? html`<${Spinner} />` : null}</span
+      >
     </button>
   <//>`;
 };

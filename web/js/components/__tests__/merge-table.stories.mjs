@@ -1034,14 +1034,28 @@ const savedCheckResult = (approvalMode, approved) => ({
         [
           {
             ...coveredReview,
-            approved: approved ? 'passkey:Robin' : undefined,
+            base: 'a'.repeat(40),
+            ...(approved && {
+              approved: 'passkey:Robin',
+              approvedBase: 'a'.repeat(40),
+              approvedHead: candidate,
+            }),
           },
           earlierReview,
         ],
-        { ...standing, approvalMode }
+        {
+          ...standing,
+          approvalMode,
+          grant: { ...standing.grant, since: coveredReview.reviewedAt },
+        }
       ),
     ]),
   play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByText(
+        `${approvalMode === 'automatic' ? 'Automatic landing' : 'Standing approval'} · On`
+      )
+    ).toBeVisible();
     if (approved) {
       await expect(canvas.queryByText(lastCheckNotice)).toBeNull();
     } else {
@@ -1054,7 +1068,26 @@ const savedCheckResult = (approvalMode, approved) => ({
     const row = await canvas.findByRole('row', {
       name: /Update the shortcuts guide/,
     });
-    await expect(row).toHaveTextContent(lastCheckResult);
+    const work = within(row);
+    await expect(
+      work.getByText(lastCheckResult, { selector: '.merge-reason' })
+    ).toBeVisible();
+    await expect(work.queryByText('Standing landing approval')).toBeNull();
+    if (approved) {
+      await expect(work.getByText('Landing approved')).toBeVisible();
+    } else {
+      await expect(work.queryByText('Landing approved')).toBeNull();
+    }
+    const badge = work.getByText('Blocked', { selector: '.badge' });
+    badge.focus();
+    await expect(badge).toHaveFocus();
+    const tooltip = await work.findByRole('tooltip');
+    await expect(tooltip).toHaveTextContent(lastCheckResult);
+    await expect(tooltip).not.toHaveTextContent('Add a required status check');
+    const spoken = badge.querySelector('.sr-only');
+    await expect(spoken).toHaveTextContent(lastCheckResult);
+    await expect(spoken).not.toHaveTextContent('Add a required status check');
+    await userEvent.keyboard('{Escape}');
     await expectNoOverflow(canvasElement);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Include waiting work (1)' })

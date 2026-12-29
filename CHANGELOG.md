@@ -4,18 +4,22 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep dashboard action buttons in place when they show a spinner, including
+  **Include waiting work** in the merge queue.
 - The merge queue header groups landing approval, local checks and known landing blockers.
   Standing approval confirms the duration and shows the saved expiry. **Include waiting
   work** counts reviews outside the current grant and shows every waiting review the new
-  grant will cover. A missing required GitHub check is shown as the candidate's last
-  check result, with a reminder that the candidate still needs individual approval.
+  grant will cover. The header, row and status badge describe a missing required
+  GitHub check as the candidate's last check result. The header reminds owners
+  when the candidate still needs individual approval.
   Update the primary first so the dashboard can read the server's review coverage
   and local-check policy.
-
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
 
 ## 0.1.2 (2026-12-28)
 
