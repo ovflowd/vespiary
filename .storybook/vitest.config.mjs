@@ -16,14 +16,16 @@ import { markdownAssets } from './markdown-assets.mjs';
  *
  * @param {'light' | 'dark'} theme - The theme the stories render in
  * @param {'small' | 'large'} viewport - The viewport they render at
+ * @param {boolean} [touch] - Run the stories tagged for touch input
  * @returns {TestProjectInlineConfiguration} The project
  */
-const project = (theme, viewport) => ({
+const project = (theme, viewport, touch = false) => ({
   extends: true,
   plugins: [
     markdownAssets(),
     storybookTest({
       configDir: import.meta.dirname,
+      tags: touch ? { include: ['touch'] } : undefined,
       initialGlobals: {
         theme,
         viewport: { value: viewport, isRotated: false },
@@ -31,11 +33,12 @@ const project = (theme, viewport) => ({
     }),
   ],
   test: {
-    name: `storybook-${theme}-${viewport}`,
+    name: `storybook-${theme}-${viewport}${touch ? '-touch' : ''}`,
     browser: {
       enabled: true,
       headless: true,
       provider: playwright({
+        contextOptions: { hasTouch: touch },
         launchOptions: {
           executablePath:
             process.env.VESPIARY_CHROMIUM ??
@@ -77,6 +80,7 @@ export default defineConfig({
       project('light', 'small'),
       project('dark', 'large'),
       project('dark', 'small'),
+      project('light', 'small', true),
     ],
   },
 });

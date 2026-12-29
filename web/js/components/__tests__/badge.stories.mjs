@@ -99,6 +99,55 @@ export const MixedRow = {
 };
 
 /** @type {StoryObj<typeof Badge>} */
+export const AdjacentBadgeLinks = {
+  tags: ['touch'],
+  render: () =>
+    html`<div>
+      ${['row', 'control-row'].map(
+        row =>
+          html`<div
+            class=${row === 'row' ? row : 'job-header-actions control-row'}
+            data-size="small"
+          >
+            <${StateBadge} state="succeeded" />
+            <a href="#merge"><${Badge} tone="danger">Merge failed<//></a>
+            <a href="#ci"><${Badge} tone="ok">CI passing<//></a>
+          </div>`
+      )}
+    </div>`,
+  play: async ({ canvasElement, step }) => {
+    for (const row of ['row', 'control-row']) {
+      await step(row, async () => {
+        const badges = [...canvasElement.querySelectorAll(`.${row} .badge`)];
+        const top = badges[0].getBoundingClientRect().top;
+        const touch = matchMedia('(pointer: coarse)').matches;
+        for (const badge of badges) {
+          const { top: y, right, left, height } = badge.getBoundingClientRect();
+          const middle = y + height / 2;
+          const link = badge.closest('a');
+          await expect(y, badge.textContent ?? '').toBe(top);
+          await expect(
+            document.elementFromPoint(right - 1, middle)?.closest('a') ?? null,
+            badge.textContent ?? ''
+          ).toBe(link);
+          if (touch && link) {
+            await expect(document.elementFromPoint(left - 4, middle)).toBe(
+              link
+            );
+          }
+          if (touch && !link) {
+            await expect(
+              document.elementFromPoint(right + 12, middle)?.closest('a') ??
+                null
+            ).toBeNull();
+          }
+        }
+      });
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Badge>} */
 export const States = {
   render: () =>
     html`<div class="row">
