@@ -7,7 +7,10 @@ import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { Shell } from '../layout.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { SideSheet } from '../side-sheet.mjs';
-import { notificationCanvas } from './notification-canvas.mjs';
+import {
+  notificationCanvas,
+  openNotificationMenu,
+} from './notification-canvas.mjs';
 import { expectSheetAlignment } from './sheet-surface.mjs';
 
 /** @import { StoryObj } from '@storybook/preact-vite' */
@@ -275,7 +278,7 @@ export const GroupedAlerts = {
     await userEvent.click(canvas.getByRole('button', { name: 'View alerts' }));
     const list = canvas.getByRole('list', { name: 'Alerts' });
     await expect(list.children).toHaveLength(32);
-    await userEvent.click(
+    await openNotificationMenu(
       canvas.getByRole('button', { name: /More options for 32 security/ })
     );
     const read = canvas.getByRole('button', { name: 'Mark group read' });
@@ -431,8 +434,6 @@ export const RunAgain = {
       canvas.getByRole('button', { name: /Notifications,/ })
     );
     await canvas.findByText('Private job 2');
-    // A menu closes while its button is still sliding into view.
-    await waitFor(() => expect(document.getAnimations()).toHaveLength(0));
     for (const [title, id] of [
       ['Private job 1', 'j_failed'],
       ['Private job 2', 'j_parked'],
@@ -440,7 +441,7 @@ export const RunAgain = {
       const more = await canvas.findByRole('button', {
         name: `More options for ${title}`,
       });
-      await userEvent.click(more);
+      await openNotificationMenu(more);
       const again = await canvas.findByRole('button', {
         name: `Run again: ${title}`,
       });

@@ -11,7 +11,10 @@ import {
 } from '../notification-controls.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { TermsHost } from '../terms.mjs';
-import { notificationCanvas } from './notification-canvas.mjs';
+import {
+  notificationCanvas,
+  openNotificationMenu,
+} from './notification-canvas.mjs';
 
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
@@ -72,7 +75,7 @@ export const Mixed = {
     const more = canvas.getByRole('button', {
       name: 'More options for Job failed',
     });
-    await userEvent.click(more);
+    await openNotificationMenu(more);
     await userEvent.click(canvas.getByRole('button', { name: 'Mark read' }));
     await expect(args.change).toHaveBeenCalledWith('read', '1');
     await userEvent.click(
@@ -401,13 +404,13 @@ export const GroupedActivity = {
     await expect(canvas.getByText('main').tagName).toBe('EM');
     await expect(canvas.queryByText('Open')).toBeNull();
     const more = canvas.getByRole('button', { name: /More options/ });
-    await userEvent.click(more);
+    await openNotificationMenu(more);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Show earlier activity' })
     );
     await expect(canvas.getByText('Earlier build')).toBeVisible();
     await expect(more).toHaveFocus();
-    await userEvent.click(more);
+    await openNotificationMenu(more);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Hide earlier activity' })
     );
@@ -625,30 +628,29 @@ export const LongActions = {
       const row = /** @type {HTMLElement} */ (title.closest('tr'));
       const scope = within(row);
       const project = scope.getByRole('link', { name: longProject.name });
-      const more = scope.queryByRole('button', { name: /^More options for/ });
       await expect(getComputedStyle(title).webkitLineClamp).toBe('2');
-      if (kind === 'activity' && more) {
+      if (kind === 'activity') {
+        const more = scope.getByRole('button', { name: /^More options for/ });
+        await openNotificationMenu(more);
+        const action = scope.getByRole('button', { name: label });
+        await expectLabelInside(action, false);
         await userEvent.click(more);
+        continue;
       }
-      const action = scope.getByRole(
-        kind === 'terms' || kind === 'activity' ? 'button' : 'link',
-        { name: label }
-      );
-      await expectLabelInside(action, kind !== 'activity');
-      if (kind === 'activity' && more) {
-        await userEvent.click(more);
-      } else {
-        const bounds = row.getBoundingClientRect();
-        for (const control of [action, ...scope.queryAllByRole('button')]) {
-          const rect = control.getBoundingClientRect();
-          await expect(rect.left).toBeGreaterThan(bounds.left);
-          await expect(rect.right).toBeLessThan(bounds.right);
-        }
-        if (kind === 'ci' || kind === 'security') {
-          await expect(action.getBoundingClientRect().top).toBeGreaterThan(
-            project.getBoundingClientRect().bottom
-          );
-        }
+      const action = scope.getByRole(kind === 'terms' ? 'button' : 'link', {
+        name: label,
+      });
+      await expectLabelInside(action, true);
+      const bounds = row.getBoundingClientRect();
+      for (const control of [action, ...scope.queryAllByRole('button')]) {
+        const rect = control.getBoundingClientRect();
+        await expect(rect.left).toBeGreaterThan(bounds.left);
+        await expect(rect.right).toBeLessThan(bounds.right);
+      }
+      if (kind === 'ci' || kind === 'security') {
+        await expect(action.getBoundingClientRect().top).toBeGreaterThan(
+          project.getBoundingClientRect().bottom
+        );
       }
     }
     const dock = canvas.queryByRole('complementary', { name: 'Notifications' });
@@ -662,7 +664,7 @@ export const LongActions = {
     const ci = canvas.getByRole('button', {
       name: /More options for Production build/,
     });
-    await userEvent.click(ci);
+    await openNotificationMenu(ci);
     await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
     await userEvent.click(ci);
     const inbox = /** @type {HTMLElement} */ (
