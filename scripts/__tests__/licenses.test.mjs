@@ -9,7 +9,32 @@ import {
   checkLicense,
   notices,
   formatNotices,
+  readLicensePolicy,
 } from '../licenses.mjs';
+
+it('records each screenshot source and license once', async test => {
+  const manifest = readLicensePolicy(
+    readFileSync('scripts/licenses.json', 'utf8')
+  );
+  const cleanup = ['after', 'before'].flatMap(stage =>
+    ['desktop', 'phone'].flatMap(viewport =>
+      ['dark', 'light'].map(theme => `${stage}-${viewport}-${theme}.png`)
+    )
+  );
+  const prefix = 'docs/assets/screenshots/branch-cleanup/';
+  for (const name of cleanup) {
+    await test.test(name, () => {
+      const path = prefix + name;
+      const record = manifest.assets[path];
+      assert.ok(record?.source?.trim());
+      assert.equal(record.license, 'BUSL-1.1');
+      const entry = `${JSON.stringify(path)}:${JSON.stringify(record)}`;
+      assert.throws(() => readLicensePolicy(`{"assets":{${entry},${entry}}}`), {
+        message: `Duplicate screenshot asset: ${path}`,
+      });
+    });
+  }
+});
 
 it('rejects unknown and incompatible licenses and unlisted assets or vendor files', () => {
   for (const license of ['NOASSERTION', 'AGPL-3.0-only', 'MIT OR Unknown']) {

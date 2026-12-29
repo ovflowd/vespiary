@@ -7,7 +7,7 @@ import { createTestServices } from '#test/services.mjs';
 
 import { transient } from '../queue/retry.mjs';
 import { requiredContexts } from '../required-ci.mjs';
-import { requiredCheckReader } from '../required-reader.mjs';
+import { grantChecks, requiredCheckReader } from '../required-reader.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 
@@ -15,7 +15,7 @@ const api = 'https://api.github.com';
 const repo = `${api}/repos/acme/web`;
 const sha = 'a'.repeat(40);
 
-it('reads the required checks with a GitHub App that has no connection', async () => {
+it('reads the required checks with a GitHub App that has no connection', async tcase => {
   await using t = await createTestServices();
   const { projects, git } = t.services;
   const project = await projects.create({
@@ -33,12 +33,14 @@ it('reads the required checks with a GitHub App that has no connection', async (
     isDefault: true,
   });
   let status = 200;
+  let conclusion = 'success';
   /** @type {unknown} */
   let classic = { checks: [{ context: 'test', app_id: null }] };
   /** @type {unknown} */
   let rules = [];
   let rulesStatus = 200;
   const host = createFakeHost({
+    [`GET ${repo}/git/ref/heads/main`]: { body: { object: { sha } } },
     [`GET ${repo}/installation`]: { body: { id: 7 } },
     [`POST ${api}/app/installations/7/access_tokens`]: call => ({
       status: 201,
@@ -60,11 +62,14 @@ it('reads the required checks with a GitHub App that has no connection', async (
         : rules;
       return { status: rulesStatus, body };
     },
-    [`GET ${repo}/commits/${sha}/check-runs`]: {
+    [`GET ${repo}/commits/${sha}/check-runs`]: () => ({
       body: {
-        check_runs: [{ name: 'test', app: { id: 1 }, conclusion: 'success' }],
+        check_runs: [
+          { name: 'test', app: { id: 1 }, conclusion },
+          { name: 'build', app: { id: 1 }, conclusion: 'failure' },
+        ],
       },
-    },
+    }),
     [`GET ${repo}/commits/${sha}/status`]: { body: { statuses: [] } },
   });
   const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
@@ -74,6 +79,60 @@ it('reads the required checks with a GitHub App that has no connection', async (
   });
   const green = await ready(sha);
   assert.equal(green, true);
+  /** @param {string[]} [selected] - Named extra checks
+   * @returns {ReturnType<typeof grantChecks>} Preview status */
+  const preview = selected =>
+    grantChecks(
+      ctx,
+      project,
+      { base: 'main', selected },
+      {
+        fetch: host.fetch,
+        now: t.clock.now,
+      }
+    );
+  const passing = await preview(['test']);
+  assert.equal(passing, 'passing');
+  const absent = await preview(['absent']);
+  assert.equal(absent, 'waiting');
+  for (const { name, protectedNames, selected } of [
+    {
+      name: 'passing protected test and failed selected build',
+      protectedNames: ['test'],
+      selected: ['build'],
+    },
+    {
+      name: 'missing selected absent before failed selected build',
+      protectedNames: ['test'],
+      selected: ['absent', 'build'],
+    },
+    {
+      name: 'missing protected absent before failed selected build',
+      protectedNames: ['absent'],
+      selected: ['build'],
+    },
+    {
+      name: 'missing protected absent before failed protected build',
+      protectedNames: ['absent', 'build'],
+    },
+    {
+      name: 'failed protected build before missing protected absent',
+      protectedNames: ['build', 'absent'],
+    },
+  ]) {
+    await tcase.test(`reports failure with ${name}`, async () => {
+      classic = {
+        checks: protectedNames.map(context => ({ context, app_id: null })),
+      };
+      const state = await preview(selected);
+      assert.equal(state, 'failing');
+    });
+  }
+  classic = { checks: [{ context: 'test', app_id: null }] };
+  conclusion = 'failure';
+  const failing = await preview();
+  assert.equal(failing, 'failing');
+  conclusion = 'success';
 
   const rule = {
     type: 'required_status_checks',
@@ -87,6 +146,8 @@ it('reads the required checks with a GitHub App that has no connection', async (
   const onlyRules = await ready(sha, true);
   assert.equal(onlyRules, true);
   rules = [];
+  const missing = await preview();
+  assert.equal(missing, 'missing');
   for (const named of [false, true]) {
     await assert.rejects(
       ready(sha, named),
@@ -95,6 +156,8 @@ it('reads the required checks with a GitHub App that has no connection', async (
   }
   rules = [rule];
   classic = { message: 'Not Found' };
+  const unknown = await preview();
+  assert.equal(unknown, 'unknown');
   await assert.rejects(ready(sha), /HTTP 404: Not Found/);
   status = 200;
   classic = { checks: [{ context: 'other', app_id: null }] };

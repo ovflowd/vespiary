@@ -1,6 +1,8 @@
+import { z } from 'zod';
+
 import { githubRepository } from './github-repository.mjs';
 import { hostDeps } from './host-deps.mjs';
-import { requiredContexts } from './required-ci.mjs';
+import { NoRequiredChecks, requiredContexts } from './required-ci.mjs';
 
 /** @import { HostDeps } from './types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -24,3 +26,45 @@ export const requiredCheckReader = async (
   return (sha, named, selected) =>
     requiredContexts(path => get(`/${path}`), base, sha, { named, selected });
 };
+
+const tip = z.object({
+  object: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }),
+});
+
+/** Check what GitHub reports for the target branch today, before a grant.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Repository
+ * @param {{base:string,selected?:string[]}} target - Branch and additional checks
+ * @param {HostDeps} [host] - Reaches GitHub
+ * @returns {Promise<'passing'|'missing'|'waiting'|'failing'|'unknown'>} Advisory status */
+export async function grantChecks(
+  ctx,
+  project,
+  { base, selected },
+  host = hostDeps(ctx)
+) {
+  try {
+    const { get } = await githubRepository({ ...ctx, host }, project, 'ci');
+    const ref = await get(`/git/ref/heads/${encodeURIComponent(base)}`);
+    const {
+      object: { sha },
+    } = tip.parse(ref);
+    const passed = await requiredContexts(path => get(`/${path}`), base, sha, {
+      named: true,
+      selected,
+      advisory: true,
+    });
+    return passed ? 'passing' : 'waiting';
+  } catch (error) {
+    if (error instanceof NoRequiredChecks) {
+      return 'missing';
+    }
+    if (
+      error instanceof Error &&
+      error.message.startsWith('Required CI failed:')
+    ) {
+      return 'failing';
+    }
+    return 'unknown';
+  }
+}

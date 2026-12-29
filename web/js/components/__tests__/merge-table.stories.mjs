@@ -736,23 +736,31 @@ export const AutomaticLanding = {
   },
 };
 
+const expired = [
+  lane(
+    [
+      entry('j_review', 'needs decision', {
+        title: 'Improve keyboard navigation',
+      }),
+    ],
+    {
+      grantPreview: { github: 'passing', reviews: [] },
+      approvalMode: 'standing',
+      approvalHours: 8,
+      grant: { actor: 'person:owner', until: 1 },
+    }
+  ),
+];
+
 /** @type {StoryObj<typeof MergeTable>} */
 export const ExpiredGrant = {
-  render: () =>
-    page([
-      lane(
-        [
-          entry('j_review', 'needs decision', {
-            title: 'Improve keyboard navigation',
-          }),
-        ],
-        {
-          approvalMode: 'standing',
-          approvalHours: 8,
-          grant: { actor: 'person:owner', until: 1 },
-        }
-      ),
-    ]),
+  render: () => page(expired),
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue(expired);
+    return () => {
+      get.mockRestore();
+    };
+  },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('Approval window expired')).toBeVisible();
     await userEvent.click(

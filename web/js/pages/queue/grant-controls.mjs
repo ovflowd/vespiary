@@ -8,6 +8,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { signIn } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { activateGrant } from './grant-dialog.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import {Markup} from '../../types.d.ts' */
@@ -24,46 +25,6 @@ function checks(lane) {
   return `GitHub must require a check. Additional checks · ${lane.requiredChecks.join(', ')}`;
 }
 
-/** @param {any} lane - Saved policy
- * @param {any[]} waiting - Earlier reviews
- * @param {boolean} includeWaiting - Cover those reviews too
- * @param {()=>Promise<void>} reload - Refresh queue */
-async function activate(lane, waiting, includeWaiting, reload) {
-  const automatic = lane.approvalMode === 'automatic';
-  const duration = automatic ? 'until revoked' : `for ${lane.approvalHours} h`;
-  const ok = await confirmAction({
-    title: `Land automatically ${duration} on ${lane.name} → ${lane.base}?`,
-    body: html`<div class="stack">
-      <p>
-        Eligible changes reviewed from now on can land without another prompt.
-        ${checks(lane)}
-      </p>
-      ${lane.checks.map((/** @type {string[]} */ c) => html`<code>${c.join(' ')}</code>`)}
-      ${
-        includeWaiting &&
-        html`<strong>Also include these waiting reviews</strong>
-          <ul>
-            ${waiting.map(e => html`<li>${mergeEntryName(e)} · <code>${e.head?.slice(0, 12)}</code></li>`)}
-          </ul>`
-      }
-    </div>`,
-    confirmLabel: 'Confirm with passkey',
-    danger: automatic || lane.requiredChecks?.length === 0,
-  });
-  if (!ok) {
-    return;
-  }
-  await signIn();
-  await api.post('/merge-queue', {
-    id: lane.project,
-    base: lane.base,
-    action: 'grant',
-    scope: includeWaiting ? lane.waitingScope : lane.scope,
-    includeWaiting,
-    hours: automatic ? undefined : lane.approvalHours,
-  });
-  await reload();
-}
 /** @param {any} lane - Branch awaiting a grant
  * @param {string} duration - Grant lifetime
  * @param {number} count - Earlier reviews
@@ -107,10 +68,10 @@ export function GrantControls({ lane, reload }) {
     </div>
     ${!active && grantPrompt(lane, duration, waiting.length)}
     <span>${checks(lane)}</span>
-    <div class="control-row" data-size="small">
+    <div class="row control-row" data-size="small">
       ${active && html`<${ActionButton} onClick=${revoke}>Revoke<//>`}
-      ${(!active || !automatic) && html`<${ActionButton} onClick=${() => activate(lane, waiting, false, reload)}>${automatic ? 'Enable automatic landing' : `Approve ${duration}`}<//>`}
-      ${waiting.length > 0 && html`<${ActionButton} onClick=${() => activate(lane, waiting, true, reload)}>Include waiting work (${waiting.length})<//>`}
+      ${(!active || !automatic) && html`<${ActionButton} onClick=${() => activateGrant(lane, false, reload)}>${automatic ? 'Enable automatic landing' : `Approve ${duration}`}<//>`}
+      ${waiting.length > 0 && html`<${ActionButton} onClick=${() => activateGrant(lane, true, reload)}>Include waiting work (${waiting.length})<//>`}
     </div>
   </div>`;
 }

@@ -11,6 +11,9 @@ All notable changes to Vespiary are listed here.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.
+- Landing grant confirmations show the target, local and GitHub checks, and which waiting reviews
+  the owner can include. The CLI preview requires the owner passkey session used to grant approval.
+  Update the primary first, then the satellites before using review selection.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
