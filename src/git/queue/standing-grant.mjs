@@ -5,8 +5,8 @@ import { decisionDetail } from '#services/decisions.mjs';
 import { authorityRevision } from '#services/landing-revisions.mjs';
 
 import { ownPart } from '../contributors.mjs';
-import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import { checkReader, observeChecks, warnUnseen } from './check-reports.mjs';
 import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
@@ -93,6 +93,7 @@ export const grantStanding = async (
   if (!held) {
     throw forbidden(NEEDS_OWNER);
   }
+  await warnUnseen(ctx, p, lane, requiredChecks);
   await warnNoChecks(ctx, p, lane, checks);
   const since = ctx.clock.now();
   const length = Math.min(hours ?? approvalHours, approvalHours);
@@ -212,15 +213,6 @@ export function grantReason(lane, entry, now, policy) {
   return outsideGrant(parts, grant);
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {string} base - Protected branch
- * @returns {Promise<(sha: string, named?: boolean, selected?: string[]) => Promise<boolean>>}
- * The check reader scoped to the selected project and base.
- */
-const checkReader = (ctx, project, base) =>
-  (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
-
 const waits = 'The standing approval waits for the required checks of';
 
 /** After this long a person is asked too, because a check may never report. */
@@ -320,12 +312,12 @@ export async function needsReviewDecision(ctx, lane, entry) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned project
- * @param {{lane:Lane,candidate:string,items:Entry[],named:boolean,selected?:string[]}} target - Exact tip and checks
+ * @param {{lane:Lane,entry:Entry,candidate:string,items:Entry[],named:boolean,selected?:string[]}} target - Exact tip and checks
  * @returns {Promise<boolean>} Whether this push must wait */
 async function holdChecks(
   ctx,
   project,
-  { lane, candidate, items, named, selected }
+  { lane, entry, candidate, items, named, selected }
 ) {
   const now = ctx.clock.now();
   const waiting = !named
@@ -335,7 +327,12 @@ async function holdChecks(
   let refused = false;
   try {
     const ready = await checkReader(ctx, project, lane.base);
-    const passed = await ready(candidate, named, selected);
+    const passed = await ready(
+      candidate,
+      named,
+      selected,
+      observeChecks(lane, entry, { candidate, now, named })
+    );
     if (passed) {
       for (const item of items) {
         if (item.reason?.startsWith('Waiting for successful GitHub checks')) {
@@ -352,6 +349,18 @@ async function holdChecks(
       ? `The standing approval does not apply, so a person has to approve this. ${why}`
       : `${waiting}. ${why}`;
   }
+  if (entry.checksWait?.missingAt !== undefined) {
+    entry.checksWait.missingAt = now;
+    entry.reason ??= reason;
+    return true;
+  }
+  recordWait(items, { reason, refused, named, candidate, now });
+  return true;
+}
+
+/** @param {Entry[]} items - Entries waiting for checks
+ * @param {{reason:string,refused:boolean,named:boolean,candidate:string,now:number}} result - Outcome of the host read */
+function recordWait(items, { reason, refused, named, candidate, now }) {
   for (const item of items) {
     item.reason = reason;
     if (refused) {
@@ -360,7 +369,6 @@ async function holdChecks(
       item.checksWait = { candidate, since: now };
     }
   }
-  return true;
 }
 
 /** Both grants require protected checks on the pushed tip. Selected checks
@@ -378,7 +386,8 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   );
   const selected = policy.requiredChecks;
   const explicit = Boolean(selected?.length);
-  if (!granted.length && !explicit) {
+  const protectedWait = entry.checksWait?.protected;
+  if (!granted.length && !explicit && !protectedWait) {
     // Nothing waits any more once the grant ended or a person approved.
     for (const item of units) {
       if (item.reason?.startsWith(waits)) {
@@ -394,21 +403,22 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   const { candidate = '' } = landingTip(lane, entry);
   return holdChecks(ctx, project, {
     lane,
+    entry,
     candidate,
     items: granted.length ? granted : units,
-    named: granted.length > 0,
+    named: granted.length > 0 || Boolean(protectedWait),
     selected,
   });
 }
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {Lane} lane - Protected branch
- * @param {Entry} entry - Tested candidate
+ * @param {QueuePosition} work - Tested candidate and protected branch
+ * @param {boolean} [missing] - A complete read already found missing checks
  * @returns {Promise<boolean>}
  * True only when the current candidate has the required positive checks.
  */
-export async function ciReady(ctx, project, lane, entry) {
+export async function ciReady(ctx, project, { lane, entry }, missing = false) {
   const ready = await checkReader(ctx, project, lane.base);
   const policy = await policyFor(ctx, project);
   if (policy.pauseOnRedBase && entry.base) {
@@ -428,5 +438,15 @@ export async function ciReady(ctx, project, lane, entry) {
       throw error;
     }
   }
-  return ready(entry.candidate ?? '');
+  // A missing candidate check must never hide a red base.
+  if (missing) {
+    return false;
+  }
+  const candidate = entry.candidate ?? '';
+  return ready(
+    candidate,
+    false,
+    undefined,
+    observeChecks(lane, entry, { candidate, now: ctx.clock.now() })
+  );
 }

@@ -1,3 +1,5 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
 import { settleBatches } from './batch.mjs';
 import { resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
@@ -5,6 +7,7 @@ import { waitingForPerson } from './landing-decision.mjs';
 import { nextEntry } from './merge.mjs';
 import { transient } from './retry.mjs';
 
+/** @import { Policy } from './retry.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
@@ -51,19 +54,24 @@ export function restack(lane, waiting = new Set()) {
  * unapproved commit. Keep inspecting the remote when everyone waits.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Leased queue
- * @param {{approvalMode:string}} policy - Approval rules
+ * @param {Policy} policy - Approval rules
  * @returns {Promise<{entry:Entry|undefined,waiting:Set<string>}>} Selected work and skipped leaders */
 export async function selectWork(ctx, lane, policy) {
   const waiting = new Set();
   const first = nextEntry(lane);
   let entry = first;
   while (
-    policy.approvalMode === 'per-entry' &&
     entry &&
     !entry.inFlight &&
-    ['needs decision', 'approved'].includes(entry.state)
+    ['needs decision', 'approved', 'checking'].includes(entry.state)
   ) {
-    const blocked = await waitingForPerson(ctx, lane, entry);
+    const missing = entry.checksWait?.missingAt;
+    let blocked;
+    if (missing === undefined) {
+      blocked = await waitingForPerson(ctx, lane, entry, policy);
+    } else {
+      blocked = ctx.clock.now() - missing < MINUTE_MS;
+    }
     if (!blocked) {
       break;
     }
@@ -75,9 +83,18 @@ export async function selectWork(ctx, lane, policy) {
     entry = nextEntry(lane, waiting);
   }
   if (!entry && first) {
-    // Continue any speculative conflict repair while the lane is idle.
-    waiting.delete(first.id);
-    entry = first;
+    // Poll the oldest missing report when everyone is waiting.
+    entry =
+      lane.entries
+        .filter(
+          item =>
+            waiting.has(item.id) && item.checksWait?.missingAt !== undefined
+        )
+        .toSorted(
+          (a, b) =>
+            Number(a.checksWait?.missingAt) - Number(b.checksWait?.missingAt)
+        )[0] ?? first;
+    waiting.delete(entry.id);
   }
   return { entry, waiting };
 }

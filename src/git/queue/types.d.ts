@@ -96,7 +96,12 @@ export type Entry = {
   leader?: string;
   solo?: boolean;
   unproven?: string;
-  checksWait?: { candidate: string; since: number };
+  checksWait?: {
+    candidate: string;
+    since: number;
+    missingAt?: number;
+    protected?: boolean;
+  };
   gate?: Gate;
   comparedAt?: number;
   overlap?: Coverage;
@@ -109,6 +114,7 @@ export type Entry = {
 };
 
 export type Lane = {
+  reportedChecks?: string[];
   project: string;
   name: string;
   base: string;

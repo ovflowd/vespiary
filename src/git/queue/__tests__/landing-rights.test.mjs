@@ -178,7 +178,7 @@ const losses = /** @type {[string,(t:TestServices)=>Promise<unknown>][]} */ ([
 /** A GitHub repository whose branch rule and check results a test sets, read by
  * the real reader. The queue's own remote stays a folder.
  * @param {Lab} repo - Fixture
- * @returns {Promise<{ answer: { total: number | undefined; status: number; message: string; rules: unknown[]; checks: { context: string; app_id: null; }[]; conclusion: string | null | undefined; }; asked: () => string[]; }>}
+ * @returns {Promise<{ answer: { total: number | undefined; status: number; message: string; rules: unknown[]; build?: boolean; checks: { context: string; app_id: null; }[]; conclusion: string | null | undefined; }; asked: () => string[]; }>}
  */
 const github = async repo => {
   const { projects, git } = repo.t.services;
@@ -203,6 +203,7 @@ const github = async repo => {
     message: 'Branch not protected',
     /** @type {unknown[]} */
     rules: [],
+    build: false,
     checks: [{ context: 'test', app_id: null }],
     /** @type {string|null|undefined} */
     conclusion: 'success',
@@ -239,7 +240,11 @@ const github = async repo => {
               ],
       },
     }),
-    [`${base}/commits/SHA/status`]: () => ({ body: { statuses: [] } }),
+    [`${base}/commits/SHA/status`]: () => ({
+      body: {
+        statuses: answer.build ? [{ context: 'build', state: 'success' }] : [],
+      },
+    }),
   };
   const host = createFakeHost(
     new Proxy(routes, {
@@ -1215,14 +1220,14 @@ for (const driver of DRIVERS) {
 
     for (const approvalMode of ['standing', 'automatic']) {
       describe(`Refused decisions for ${approvalMode}`, () => {
-        it('lands nothing on a grant once a person said no', async () => {
+        it('only lands unrelated work on a grant once a person said no', async () => {
           await using t = await createTestServices({ driver });
           const repo = await longWait(t, ['one', 'two'], { approvalMode });
           const first = await entry(repo);
           await choose(repo, 'operator', PARK);
           const before = await main(repo);
           repo.checks.pass = true;
-          await passes(repo);
+          await passes(repo, 1);
           const parked = await entry(repo);
           assert.equal(parked.state, 'needs decision');
           assert.match(String(parked.reason), ASKS);
@@ -1232,14 +1237,18 @@ for (const driver of DRIVERS) {
           assert.equal(after, before);
           const none = await openRequests(repo);
           assert.equal(none.length, 0);
-          // Built again on a moved target, the answer is still theirs.
-          await moveTarget(repo);
+          // A separate change moves the target. The refusal still holds.
+          await passes(repo, 16);
+          const independent = await entry(repo, 'two');
+          assert.equal(independent.state, 'landed');
+          const files = await repo.run('diff', '--name-only', before, 'main');
+          assert.equal(files, 'two');
           const rebuilt = await entry(repo);
           assert.match(String(rebuilt.candidate), /^[a-f0-9]{40}$/);
           assert.notEqual(rebuilt.candidate, first.candidate);
           assert.equal(rebuilt.state, 'needs decision');
-          const held = await repo.run('log', '--format=%s', '-1', 'main');
-          assert.equal(held, 'moved');
+          const held = await main(repo);
+          assert.equal(held, independent.candidate);
           const again = await openRequests(repo);
           assert.equal(again.length, 1);
           await approve(repo, ADA);
@@ -1506,3 +1515,112 @@ for (const driver of DRIVERS) {
     });
   });
 }
+
+for (const approvalMode of ['standing', 'automatic']) {
+  it(`lets independent work pass an owner-only fix under ${approvalMode} approval`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, ['one', 'two'], {
+      approvalMode,
+      checks: [['npm', 'test']],
+      preparationConcurrency: 2,
+    });
+    const old = await readLane(repo.ctx, repo.p);
+    const lane = structuredClone(old);
+    lane.entries[0].mergeFix = 'unconfirmed';
+    await saveLane(repo.ctx, old, lane);
+    await passes(repo, 18);
+    const second = await entry(repo, 'two');
+    const first = await entry(repo);
+    assert.equal(second.state, 'landed');
+    assert.equal(first.state, 'needs decision');
+    assert.equal(first.base, second.candidate);
+    assert.ok(first.decisionRef);
+    await choose(repo, 'ada', 'Land tested commit');
+    await passes(repo);
+    const landed = await entry(repo);
+    assert.equal(landed.state, 'landed');
+  });
+}
+
+for (const waitForRequiredCI of [false, true]) {
+  it(`names missing checks once and yields until they report (mandatory CI ${waitForRequiredCI})`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, ['one', 'two'], {
+      approvalMode: 'automatic',
+      waitForRequiredCI,
+    });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await activateGrant(repo, ADA);
+    await passes(repo, 14);
+    for (const name of ['one', 'two']) {
+      const row = await entry(repo, name);
+      assert.match(String(row.reason), /build.*vespiary\/\*\*.*vespiary-\*/);
+    }
+    const alerts = await t.services.eventsLog.list({ types: ['alert'] });
+    for (const kind of ['merge.unseen-check', 'merge.missing-check']) {
+      const warnings = alerts.filter(row => row.data.kind === kind);
+      assert.equal(warnings.length, 1);
+      assert.match(String(warnings[0].data.text), /build/);
+    }
+    answer.build = true;
+    t.clock.advance(2 * MINUTE_MS);
+    await passes(repo, 16);
+    const done = await entry(repo);
+    assert.equal(done.state, 'landed');
+    await activateGrant(repo, ADA);
+    const after = await t.services.eventsLog.list({ types: ['alert'] });
+    assert.equal(
+      after.filter(row => row.data.kind === 'merge.unseen-check').length,
+      1
+    );
+  });
+}
+
+it('waits five minutes for a silent candidate and never treats owner approval as the missing report', async () => {
+  await using t = await createTestServices();
+  const repo = await queued(t);
+  const { answer } = await github(repo);
+  answer.conclusion = undefined;
+  await passes(repo);
+  const before = await entry(repo);
+  assert.match(String(before.reason), WAITS);
+  t.clock.advance(5 * MINUTE_MS);
+  await passes(repo);
+  const missing = await entry(repo);
+  assert.match(String(missing.reason), /not reported.*test/);
+  await approve(repo, ADA);
+  await passes(repo);
+  const held = await main(repo);
+  assert.equal(held, before.base);
+  answer.conclusion = 'success';
+  await passes(repo);
+  const landed = await entry(repo);
+  assert.equal(landed.state, 'landed');
+});
+
+it('still pauses for a red base when a candidate check is missing', async () => {
+  await using t = await createTestServices();
+  const repo = await queued(t, ['one', 'two'], {
+    waitForRequiredCI: true,
+    pauseOnRedBase: true,
+  });
+  const base = await main(repo);
+  repo.ctx.requiredChecks =
+    async () => async (sha, _named, _selected, observe) => {
+      if (sha === base) {
+        throw conflict('Required CI failed: build');
+      }
+      observe?.({
+        missing: [{ context: 'build', app_id: null }],
+        reported: [],
+        any: true,
+      });
+      return false;
+    };
+  await passes(repo);
+  const lane = await readLane(repo.ctx, repo.p);
+  assert.equal(lane.paused, true);
+  const after = await main(repo);
+  assert.equal(after, base);
+});

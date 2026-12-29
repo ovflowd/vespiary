@@ -5,6 +5,8 @@ import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
+import { independentOfWriters } from '#git/queue/fix-lineage.mjs';
+import { identity } from '#git/queue/model-identity.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
@@ -27,21 +29,74 @@ import { retireParked, save } from './state.mjs';
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
 
+/** Prefer a non-writer for queue fixes while preserving tie-break requirements.
+ * @param {Context} ctx - Review series
+ * @param {boolean} triage - Independent release triage
+ * @returns {Promise<Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>> | null>} Null if a required independent review is unavailable */
+async function reviewChoice(ctx, triage) {
+  const { data, work, deps, policy } = ctx;
+  const prior = data.history.findLast(round => round.reviewedSha);
+  const disputed = prior?.responses?.some(item => item.status === 'disputed');
+  if (!triage && work.metadata.mergeFix && !policy.reviewer?.accountId) {
+    const eligible = await independentOfWriters(getJob.bind(null, deps), work);
+    const independent = await reviewer(
+      ctx,
+      disputed ? prior : undefined,
+      eligible
+    );
+    if (independent) {
+      return independent;
+    }
+  }
+  if (triage || disputed) {
+    const independent = await reviewer(ctx, prior);
+    return independent ?? null;
+  }
+  return policy.reviewer;
+}
+
+/** @param {Context['policy']['reviewer']} preferred - Configured reviewer
+ * @param {string} fallback - Default provider
+ * @returns {string} First candidate for a queue fix */
+function preferredSpec(preferred, fallback) {
+  const primary = preferred?.provider ?? fallback;
+  return preferred?.model ? `${primary}:${preferred.model}` : primary;
+}
+
+/** @param {Round|undefined} prior - Disputed review
+ * @param {ReturnType<typeof fallbackTarget>} target - Resolved choice
+ * @param {(model:string|undefined)=>boolean} [eligible] - Queue writer constraint
+ * @returns {boolean} Whether both independence requirements hold */
+function independentTarget(prior, { model, provider }, eligible) {
+  return (
+    (!eligible ||
+      eligible(identity(model ? `${provider}:${model}` : provider))) &&
+    (!prior || independentReviewer(prior, { provider, model, accountId: null }))
+  );
+}
+
 /** Prefer independent configured targets without pinning an account or
  * overriding the normal lease-time availability checks.
  * @param {Context} ctx - Current work
  * @param {Round|undefined} prior - Original reviewer
+ * @param {(model:string|undefined)=>boolean} [eligible] - Queue fix writers
  * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
  * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
  * independent of the prior one, if configured. */
-async function reviewer({ deps, project, root, work }, prior) {
-  if (!prior) {
+async function reviewer(
+  { deps, project, root, work, policy },
+  prior,
+  eligible
+) {
+  if (!prior && !eligible) {
     return;
   }
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
   const accounts = await deps.accounts.list();
+  const first = preferredSpec(policy.reviewer, swarm.provider);
   const specs = new Set([
+    ...(eligible ? [first] : []),
     ...swarm.fallbacks,
     ...accounts
       .filter(account => account.enabled)
@@ -69,7 +124,7 @@ async function reviewer({ deps, project, root, work }, prior) {
     const { model, effort, problem } = target;
     if (
       !problem &&
-      independentReviewer(prior, { provider, model, accountId: null }) &&
+      independentTarget(prior, target, eligible) &&
       !roleProblem(provider, {
         providers,
         model,
@@ -77,10 +132,14 @@ async function reviewer({ deps, project, root, work }, prior) {
         jobMode: 'ro',
       })
     ) {
-      return { provider, model, effort: level.parse(effort) };
+      const selected =
+        eligible && spec === first
+          ? policy.reviewer?.effort
+          : level.parse(effort);
+      return { provider, model, effort: selected };
     }
   }
-  return anotherAccount(deps, prior);
+  return prior && !eligible ? anotherAccount(deps, prior) : undefined;
 }
 
 /** @param {Context['deps']} deps - Services
@@ -165,14 +224,9 @@ async function childSpec(ctx, kind) {
     };
   }
   const triage = kind === 'triage';
-  const prior = data.history.findLast(round => round.reviewedSha);
-  /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
-  let target = policy.reviewer;
-  if (triage || prior?.responses?.some(item => item.status === 'disputed')) {
-    target = await reviewer(ctx, prior);
-    if (!target) {
-      return null;
-    }
+  const target = await reviewChoice(ctx, triage);
+  if (target === null) {
+    return null;
   }
   if (triage) {
     return {

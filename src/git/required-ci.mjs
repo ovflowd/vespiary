@@ -36,7 +36,7 @@ export class NoRequiredChecks extends VespiaryError {
  * @param {boolean} named - Whether a standing approval needs a named check
  * @returns {Promise<z.infer<typeof requirements>>} All required checks
  */
-async function requiredChecks(get, base, named) {
+export async function requiredChecks(get, base, named) {
   const branch = encodeURIComponent(base);
   const classic = await get(
     `branches/${branch}/protection/required_status_checks`
@@ -123,6 +123,16 @@ async function resultsFor(get, { path, schema }, items, identity) {
   );
 }
 
+/** @typedef {z.infer<typeof requirements>['checks'][number]} Requirement */
+/** @typedef {{missing:Requirement[], reported:Requirement[], any:boolean}} Observation */
+
+/** @param {Requirement} check - Required name and optional app
+ * @param {z.infer<typeof runs>['check_runs'][number]} run - Candidate report
+ * @returns {boolean} Whether the run counts for this requirement */
+const matchesRun = (check, run) =>
+  run.name === check.context &&
+  (!check.app_id || check.app_id === -1 || run.app.id === check.app_id);
+
 /** Require a positive result for each protected context, including its app binding.
  * @param {z.infer<typeof requirements>} required - Protected branch checks
  * @param {z.infer<typeof runs>} results - Latest runs
@@ -132,11 +142,7 @@ async function resultsFor(get, { path, schema }, items, identity) {
  */
 export function passed(required, results, legacy) {
   for (const check of required.checks) {
-    const matches = results.check_runs.filter(
-      run =>
-        run.name === check.context &&
-        (!check.app_id || check.app_id === -1 || run.app.id === check.app_id)
-    );
+    const matches = results.check_runs.filter(run => matchesRun(check, run));
     const status = legacy.statuses.find(item => item.context === check.context);
     if (
       matches.some(
@@ -164,13 +170,16 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
- * @param {boolean|{named?:boolean,selected?:string[]}} [options] - Grants need a named
+ * @param {boolean|{named?:boolean,selected?:string[],observe?:(result:Observation)=>void}} [options] - Grants need a named
  * host rule even with additional project checks.
  * @returns {Promise<boolean>} Whether each required check passed
  */
 export async function requiredContexts(get, base, sha, options = false) {
-  const { named = false, selected = [] } =
-    typeof options === 'boolean' ? { named: options } : options;
+  const {
+    named = false,
+    selected = [],
+    observe,
+  } = typeof options === 'boolean' ? { named: options } : options;
   /** @type {z.infer<typeof requirements>} */
   let rule = { checks: [] };
   if (named || !selected.length) {
@@ -188,6 +197,20 @@ export async function requiredContexts(get, base, sha, options = false) {
     page => page.statuses,
     status => status.context
   );
+  if (observe) {
+    const all = [
+      ...rule.checks,
+      ...selected.map(name => ({ context: name, app_id: null })),
+    ];
+    const { missing = [], reported = [] } = Object.groupBy(all, check =>
+      check_runs.some(run => matchesRun(check, run)) ||
+      (Number(check.app_id) <= 0 &&
+        legacy.some(status => status.context === check.context))
+        ? 'reported'
+        : 'missing'
+    );
+    observe({ missing, reported, any: check_runs.length + legacy.length > 0 });
+  }
   if (!passed(rule, { check_runs }, { statuses: legacy })) {
     return false;
   }

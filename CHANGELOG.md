@@ -6,6 +6,9 @@ All notable changes to Vespiary are listed here.
 
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
+- Let independent merge queue entries pass work waiting for an owner or a missing GitHub check.
+  Alerts name missing checks. Run their workflows on pushes to `vespiary/**` and `vespiary-*`.
+  Queue fix reviews prefer a model that wrote none of the fix. Update the primary first.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group

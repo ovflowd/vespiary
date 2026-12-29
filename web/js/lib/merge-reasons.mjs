@@ -306,6 +306,9 @@ export const statusReason = (e, entries = new Map()) => {
   if (['unknown: verify', 'needs verification'].includes(e.state)) {
     return 'The queue could not tell whether this landed. Check the remote history before anything else lands.';
   }
+  if (e.reason?.startsWith('Required check not reported for ')) {
+    return plainReason(e.reason);
+  }
   if (e.state === 'needs decision') {
     if (
       e.reason?.startsWith('The standing approval') ||

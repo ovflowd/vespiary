@@ -186,12 +186,49 @@ function settled(before, e) {
   );
 }
 
+/** @param {Entry} entry - Current work
+ * @returns {boolean} Whether a missing report still holds the queue entry */
+const missingCheck = entry =>
+  entry.checksWait?.missingAt !== undefined && group(entry) === 'Landing';
+
+/** One alert covers all candidates waiting for workflows on this branch.
+ * @param {LaneContext} ctx - Daemon
+ * @param {Lane} old - Stored work
+ * @param {Lane} lane - New queue */
+async function checkIncident(ctx, old, lane) {
+  const missing = lane.entries.find(missingCheck);
+  const beforeMissing = old.entries.some(missingCheck);
+  const issue = {
+    kind: 'merge.missing-check',
+    projectId: lane.project,
+    base: lane.base,
+  };
+  if (!missing && beforeMissing) {
+    await ctx.services.eventsLog.endAlerts(
+      issue,
+      'No candidate waits for a missing check'
+    );
+  }
+  if (missing && !beforeMissing) {
+    await ctx.services.eventsLog.append('alert', {
+      subject: { kind: 'project', id: lane.project },
+      data: {
+        ...issue,
+        level: 'warn',
+        alertTitle: 'Required check missing on a merge candidate',
+        text: `${lane.name}/${lane.base} ${missing.reason}`,
+      },
+    });
+  }
+}
+
 /** Keep incident state in the same transaction as the queue transition.
  * @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Stored work
  * @param {Lane} lane - New queue */
 export async function incidents(ctx, old, lane) {
   await stoppage(ctx, old, lane);
+  await checkIncident(ctx, old, lane);
   const current = new Map(lane.entries.map(item => [item.id, item]));
   for (const before of old.entries) {
     const e = current.get(before.id);

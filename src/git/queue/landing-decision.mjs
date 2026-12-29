@@ -22,6 +22,7 @@ import {
 } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
+/** @import { Policy } from './retry.mjs' */
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Approval, Project } from '#services/types.d.ts' */
@@ -298,11 +299,15 @@ export const assertMayDismissLanding = async (ctx, approval, actor) => {
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Leased queue
  * @param {Entry} leader - Single entry or batch leader
+ * @param {Policy} policy - Current approval rules
  * @returns {Promise<boolean>} Whether only a person can advance this work */
-export async function waitingForPerson(ctx, lane, leader) {
+export async function waitingForPerson(ctx, lane, leader, policy) {
   let waiting = false;
   for (const entry of landingUnits(lane, leader)) {
     if (entry.state !== 'needs decision' || entry.approved) {
+      continue;
+    }
+    if (approver(lane, entry, ctx.clock.now(), policy)) {
       continue;
     }
     if (!entry.decisionRef) {
@@ -419,9 +424,10 @@ export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
 export async function readyApprover(ctx, p, work, policy) {
   const { lane, entry } = work;
   const held = await holdGranted(ctx, p, work, policy);
+  const missing = held && entry.checksWait?.missingAt !== undefined;
   if (policy.waitForRequiredCI) {
     try {
-      const ready = await ciReady(ctx, p, lane, entry);
+      const ready = await ciReady(ctx, p, work, missing);
       if (!ready) {
         entry.state = 'checking';
         return;
@@ -441,6 +447,8 @@ export async function readyApprover(ctx, p, work, policy) {
       return;
     }
   }
-  await requestLanding(ctx, { ...work, held }, policy);
+  if (!missing) {
+    await requestLanding(ctx, { ...work, held }, policy);
+  }
   return held ? undefined : approver(lane, entry, ctx.clock.now(), policy);
 }

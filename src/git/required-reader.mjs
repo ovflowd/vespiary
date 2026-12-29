@@ -1,7 +1,9 @@
 import { githubRepository } from './github-repository.mjs';
 import { hostDeps } from './host-deps.mjs';
-import { requiredContexts } from './required-ci.mjs';
+import { requiredChecks, requiredContexts } from './required-ci.mjs';
 
+/** @import { Observation, Requirement } from './required-ci.mjs' */
+/** @typedef {((sha:string,named?:boolean,selected?:string[],observe?:(result:Observation)=>void)=>Promise<boolean>) & {requirements?:()=>Promise<Requirement[]>}} CheckReader */
 /** @import { HostDeps } from './types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -12,7 +14,7 @@ import { requiredContexts } from './required-ci.mjs';
  * @param {Project} project - Repository
  * @param {string} base - Protected branch
  * @param {HostDeps} [host] - Reaches GitHub
- * @returns {Promise<(sha:string,named?:boolean, selected?:string[])=>Promise<boolean>>} Required checks reader
+ * @returns {Promise<CheckReader>} Required checks reader
  */
 export const requiredCheckReader = async (
   ctx,
@@ -21,6 +23,16 @@ export const requiredCheckReader = async (
   host = hostDeps(ctx)
 ) => {
   const { get } = await githubRepository({ ...ctx, host }, project, 'ci');
-  return (sha, named, selected) =>
-    requiredContexts(path => get(`/${path}`), base, sha, { named, selected });
+  /** @param {string} path - Repository endpoint
+   * @returns {Promise<any>} GitHub response */
+  const read = path => get(`/${path}`);
+  /** @type {CheckReader} */
+  const ready = (sha, named, selected, observe) =>
+    requiredContexts(read, base, sha, { named, selected, observe });
+  /** @returns {Promise<Requirement[]>} Current base requirements */
+  ready.requirements = async () => {
+    const rule = await requiredChecks(read, base, true);
+    return rule.checks;
+  };
+  return ready;
 };

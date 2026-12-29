@@ -120,7 +120,7 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const fits = item =>
     !batch.skipped?.includes(item.id) &&
     (item.retryAt ?? 0) <= now &&
-    (!granted || Boolean(approver(lane, item, now, policy)));
+    Boolean(granted) === Boolean(approver(lane, item, now, policy));
   for (;;) {
     const units = landingUnits(lane, e);
     const last = /** @type {Entry} */ (units.at(-1));
@@ -181,6 +181,8 @@ async function probe(ctx, p, work, inputs) {
     const done = await verdict(ctx, p, { lane, view }, inputs);
     if (!done) {
       e.checks = view.checks;
+      e.checksWait = view.checksWait;
+      e.reason = view.reason;
       return false;
     }
     batch.good = size;
@@ -247,7 +249,9 @@ async function verdict(ctx, p, { lane, view }, { policy }) {
   if (view.state === 'checking') {
     return false;
   }
-  return policy.waitForRequiredCI ? ciReady(ctx, p, lane, view) : true;
+  return policy.waitForRequiredCI
+    ? ciReady(ctx, p, { lane, entry: view })
+    : true;
 }
 
 /** The base passed, so a failure of the commit above it belongs to some member,

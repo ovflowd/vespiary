@@ -91,7 +91,7 @@ async function land(ctx, p, work, policy) {
     throw conflict('Missing checks');
   }
   if (policy.waitForRequiredCI) {
-    const ready = await ciReady(ctx, p, lane, fresh);
+    const ready = await ciReady(ctx, p, { lane, entry: fresh });
     if (!ready) {
       throw conflict('Required checks no longer pass');
     }

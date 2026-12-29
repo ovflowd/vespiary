@@ -510,6 +510,11 @@ equivalent patches without conflicts and to the exact commit the lightweight rev
 approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
 
+For a queue fix, review autopilot prefers the configured reviewer if its model differs
+from every writer in the fix rounds, including helpers. Otherwise it looks through configured
+fallbacks, available accounts and preferred models. An explicit reviewer account stays pinned.
+If there is no suitable alternative, the usual reviewer can still review the fix.
+
 A standing grant takes the result of a queue fix job, or of its later rounds, only if
 `autoLandAfterRepair` is on, the project has `checks` and usage shows that the reviewer
 ran another model than each job that wrote it. A job that ran more than once, was
@@ -524,7 +529,9 @@ appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
 
-With per-entry approval, independent work can pass an entry or batch waiting for a person.
+In every approval mode, independent work can pass an entry or batch waiting for a person.
+The request stays visible. When an owner approves, the entry resumes at its original place.
+A landing already in progress finishes first.
 The queue builds that work on the current target, discarding any preparation based on the
 unapproved commit. A conflict repair stays with the candidate it was prepared against.
 Dependencies still have to land first. Several requests can be open at
@@ -629,10 +636,20 @@ approvals too. This needs:
   protection, branch rules, check runs and statuses,
 - a target branch with at least one required status check in classic protection or an active
   ruleset, and
-- workflows that run on the branches that hold the candidates: `vespiary/*`, `vespiary-*`, or a
+- workflows that run on the branches that hold the candidates: `vespiary/**`, `vespiary-*`, or a
   job's own branch when the queue lands it as it is.
 
-While a check has not reported or still runs, or GitHub does not answer for now, the entry waits
+When you give a grant, Alerts names any required check the queue has never seen on a
+candidate. The queue remembers reports from when you upgrade and can also check an existing
+candidate. This warning is advisory. Each landing needs fresh results for the exact commit.
+
+If other checks appear but a required check is absent, or no checks appear for five minutes,
+the row names the missing check. The queue raises one alert while the branch has this problem
+and lets independent work pass. Configure the workflow to run on pushes to both
+`vespiary/**` and `vespiary-*`, including when it already runs on pull requests and pushes to
+the target. The queue checks again. An owner approval cannot supply the missing result.
+
+While a reported check still runs or GitHub does not answer for now, the entry waits
 and its row says so. You can approve it yourself in the meantime. After 30 minutes the queue also
 files the landing request, unless `waitForRequiredCI` is set. The standing approval still lands the
 entry if the checks pass before anybody answers. Any other answer to a landing request of a job than
