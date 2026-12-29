@@ -4,9 +4,12 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
+  commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
   branch. If a custom job branch becomes the project default, new work on that default
-  stays on it even if the default changes again. Older jobs based on a custom job branch
+  stays on it even if the default changes again. This includes defaults written as
+  `refs/heads/develop` or `refs/remotes/origin/develop`. Older jobs based on a custom job branch
   lack a record of the original default and need personal approval. Missing or conflicting
   base records leave the branch unknown. Automatic clean-up
   leaves those follow-ups open and continues with work on known branches. Work for an

@@ -269,18 +269,37 @@ for (const [kind, ref, expected] of /** @type {const} */ ([
 }
 
 const tip = 'b'.repeat(40);
-for (const [kind, current, baseCommit, expected] of /** @type {const} */ ([
+for (const [
+  kind,
+  current,
+  baseCommit,
+  expected,
+  defaultBranch = 'develop',
+  baseRef,
+] of /** @type {const} */ ([
   ['fresh', 'develop', 'd'.repeat(40), 'develop'],
   ['fresh', 'main', 'd'.repeat(40), 'develop'],
   ['fresh', 'main', undefined, 'develop'],
   ['fresh', 'main', tip, 'develop'],
-  ['stack', 'develop', tip, 'main'],
+  ['fresh', 'main', tip, 'develop', 'refs/heads/develop'],
+  ['fresh', 'main', tip, 'develop', 'refs/remotes/origin/develop'],
+  [
+    'explicit',
+    'main',
+    tip,
+    'develop',
+    'refs/remotes/origin/develop',
+    'refs/heads/develop',
+  ],
+  ['explicit', 'main', tip, 'develop', 'develop', 'refs/heads/develop'],
+  ['stack', 'develop', tip, 'main', 'main', 'refs/heads/develop'],
+  ['stack', 'develop', tip, 'main', 'origin/develop', 'refs/heads/develop'],
   ['legacy', 'main', tip, undefined],
   ['legacy', 'develop', tip, undefined],
   ['legacy', 'main', 'd'.repeat(40), undefined],
   ['legacy', 'main', undefined, undefined],
 ])) {
-  it(`preserves enqueue-time branch intent (${kind}, ${current}, ${baseCommit ?? 'missing'})`, async () => {
+  it(`preserves enqueue-time branch intent (${kind}, ${defaultBranch} to ${current}, ${baseCommit ?? 'missing'})`, async () => {
     await using t = await createTestServices();
     const { ctx, p, finish, input, actor } = await enrollment(t, false);
     const { projects, queue, jobs } = t.services;
@@ -298,20 +317,17 @@ for (const [kind, current, baseCommit, expected] of /** @type {const} */ ([
       pushed: true,
     });
     const initial = await projects.update(p.id, {
-      defaultBranch: kind === 'stack' ? 'main' : 'develop',
+      defaultBranch,
       providerOverrides: {
         land: { enabled: true, baseBranches: ['main', 'develop'] },
         review: { enabled: false },
       },
     });
     const work = await queue.enqueue(
-      kind === 'stack' ? { ...input, baseRef: 'refs/heads/develop' } : input,
+      baseRef ? { ...input, baseRef } : input,
       actor
     );
-    assert.equal(
-      work.baseRef,
-      kind === 'stack' ? 'refs/heads/develop' : 'develop'
-    );
+    assert.equal(work.baseRef, baseRef ?? defaultBranch);
     const commit = 'c'.repeat(40);
     await finish('done', {
       baseCommit,

@@ -549,7 +549,9 @@ export const EmptyCleanupPreview = {
           await expect(dialog.getByText('Deleted 0 branches')).toBeVisible();
         } else {
           await expect(dialog.queryByRole('button', { name })).toBeNull();
-          await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+          await userEvent.click(
+            dialog.getByText('Close', { selector: 'button' })
+          );
         }
       }
     } finally {
@@ -610,6 +612,91 @@ export const CleanupPreview = {
         restore: 'jobs/complete',
       });
       await expect(dialog).toHaveTextContent('landed, kept for 2 days (1)');
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+const archivedBranches = Array.from({ length: 57 }, (_, index) => ({
+  name: `vespiary/j_01demo${String(index + 1).padStart(3, '0')}-archived-branch`,
+  sha: (0x1234abc + index).toString(16).padEnd(40, 'a'),
+}));
+const keptBranches = Array.from({ length: 89 }, (_, index) => ({
+  name: `vespiary/j_01demo${String(index + 1).padStart(3, '0')}-retained-branch`,
+  reason: index < 60 ? 'retention period' : 'open pull request',
+}));
+
+/** @type {StoryObj<typeof GitPolicy>} */
+export const LongCleanupPreview = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const post = spyOn(api, 'post').mockResolvedValueOnce({
+      remove: [],
+      keep: keptBranches,
+      backups: archivedBranches,
+      confirm: 'preview-digest',
+    });
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Preview cleanup' })
+      );
+      const modal = await canvas.findByRole('dialog');
+      const dialog = within(modal);
+      const filter = dialog.getByRole('searchbox', { name: 'Filter branches' });
+      const kept = dialog.getByText('Kept (89)');
+      const archived = dialog.getByText('Restore branches (57)');
+      const keptList = within(/** @type {HTMLElement} */ (kept.parentElement));
+      const archiveList = within(
+        /** @type {HTMLElement} */ (archived.parentElement)
+      );
+      await userEvent.click(kept);
+      await expect(
+        keptList.getByText('open pull request (29)')
+      ).toBeInTheDocument();
+      await expect(keptList.getAllByRole('listitem')).toHaveLength(89);
+      await userEvent.type(filter, 'DEMO089');
+      await waitFor(() =>
+        expect(keptList.getAllByRole('listitem')).toHaveLength(1)
+      );
+      await expect(keptList.getByText(keptBranches[88].name)).toBeVisible();
+      await userEvent.click(kept);
+      await userEvent.click(archived);
+      await expect(
+        archiveList.getByText('No matching branches.')
+      ).toBeVisible();
+
+      await userEvent.clear(filter);
+      const [branch] = archivedBranches;
+      await userEvent.type(filter, branch.sha.slice(0, 7));
+      await waitFor(() =>
+        expect(archiveList.getAllByRole('listitem')).toHaveLength(1)
+      );
+      await expect(archiveList.getByText(branch.sha.slice(0, 7))).toBeVisible();
+      await expect(
+        archiveList.queryByText(branch.sha, { selector: 'code' })
+      ).toBeNull();
+      const restore = archiveList.getByRole('button', {
+        name: `Restore ${branch.name}`,
+      });
+      await expect(restore).toBeVisible();
+      await expect(restore.textContent).toBe('');
+
+      await userEvent.click(
+        dialog.getByRole('button', { name: 'Clear the search' })
+      );
+      await waitFor(() =>
+        expect(archiveList.getAllByRole('listitem')).toHaveLength(57)
+      );
+      const results = dialog.getByRole('region', { name: 'Branch lists' });
+      await expect(results.scrollHeight).toBeGreaterThan(results.clientHeight);
+      await expect(results.scrollWidth).toBe(results.clientWidth);
+      await expect(getComputedStyle(modal).overflowY).toBe('clip');
+      await expect(
+        dialog.getByText('Close', { selector: 'button' })
+      ).toBeVisible();
+      await userEvent.unhover(restore);
+      filter.blur();
     } finally {
       post.mockRestore();
     }

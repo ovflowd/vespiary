@@ -8,6 +8,12 @@ import { DELETE_CHUNK } from './constants.mjs';
 
 const revision = /^[a-f\d]{40,64}$/i;
 
+/** The executor tries a literal remote branch named origin/foo first.
+ * @param {string} ref - Checkout or enqueue-time default
+ * @returns {string} Name without a fully qualified branch prefix */
+const checkoutName = ref =>
+  ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
+
 /** Follow a pinned checkout without guessing between jobs that produced the
  * same commit. A job name alone is never evidence across projects.
  * @param {ServiceDeps['store']} store - Job history
@@ -55,8 +61,7 @@ async function step(store, project, row) {
   if (!row.base_ref) {
     return {};
   }
-  // The executor tries a literal remote branch named origin/foo first.
-  const ref = row.base_ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
+  const ref = checkoutName(row.base_ref);
   if (
     revision.test(ref) ||
     jobBranch.test(ref) ||
@@ -80,7 +85,7 @@ async function step(store, project, row) {
  * @returns {Promise<{from?:string,base?:string}>} A branch or a unique source */
 async function namedBase(store, project, row, ref) {
   // A former output branch can become the project default.
-  if (ref === row.enqueue_default) {
+  if (row.enqueue_default && ref === checkoutName(row.enqueue_default)) {
     return { base: ref };
   }
   const sources = await store.all(
