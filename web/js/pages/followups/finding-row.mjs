@@ -18,6 +18,7 @@ import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { FindingActions, MoreActions } from './actions.mjs';
+import { followupEvents } from './events.mjs';
 import { classLabel, siteOf, statusOf } from './filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -57,7 +58,8 @@ function Members({ first, row, colspan }) {
   });
   const { data, error } = useResource(
     signal => api.get(`/followups?${params}`, { signal }),
-    [String(params), first.selection.join()]
+    [String(params), first.selection.join()],
+    { events: followupEvents }
   );
   return data
     ? data.items.map(row)

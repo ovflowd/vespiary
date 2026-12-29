@@ -30,17 +30,10 @@ function overlaps(a, b) {
   );
 }
 
-/** @param {Finding} item - Review report
- * @param {string} text - Review evidence
- * @returns {string} Text without incidental formatting or symbol suffixes */
-const normalized = (item, text) =>
-  text
-    .replaceAll(item.location.symbol, () => enclosing(item))
-    .replaceAll('`', '')
-    .trim()
-    .replaceAll(/\s+/g, ' ')
-    .replace(/[.]$/, '')
-    .toLowerCase();
+/** @param {string} text - Review evidence
+ * @returns {string} Text without incidental formatting */
+const normalized = text =>
+  text.replaceAll('`', '').trim().replaceAll(/\s+/g, ' ').replace(/[.]$/, '');
 
 /** @param {Finding} a - Existing report
  * @param {Finding} b - New report
@@ -49,16 +42,15 @@ function sameProblem(a, b) {
   if (!overlaps(a, b)) {
     return false;
   }
+  const suggestion = normalized(a.suggestion) === normalized(b.suggestion);
   // A test path alone can cover several different failures.
-  return (
-    normalized(a, a.suggestion) === normalized(b, b.suggestion) ||
-    Boolean(
-      a.reproduction &&
-      b.reproduction &&
-      /\s/.test(a.reproduction.trim()) &&
-      normalized(a, a.reproduction) === normalized(b, b.reproduction)
-    )
+  const reproduction = Boolean(
+    a.reproduction &&
+    b.reproduction &&
+    /\s/.test(a.reproduction.trim()) &&
+    normalized(a.reproduction) === normalized(b.reproduction)
   );
+  return suggestion && reproduction;
 }
 
 /** Look beyond exact fingerprints only for unresolved findings. Serialize
@@ -76,8 +68,16 @@ export async function matchingReport({ store }, project, source, item) {
     `SELECT * FROM review_followups WHERE project_id=? AND fingerprint=? AND duplicate=0${forUpdate(store)}`,
     [project, item.id]
   );
-  if (exact || item.class === 'failing-check') {
+  if (exact) {
     return exact;
+  }
+  const alias = await store.get(
+    `SELECT f.* FROM review_followups f JOIN review_followup_aliases a ON a.followup_id=f.id
+     WHERE a.project_id=? AND a.fingerprint=? AND f.project_id=a.project_id AND f.duplicate=0${forUpdate(store)}`,
+    [project, item.id]
+  );
+  if (alias || item.class === 'failing-check') {
+    return alias;
   }
   const json = findingJson(store);
   const rows = await store.all(
@@ -87,35 +87,56 @@ export async function matchingReport({ store }, project, source, item) {
      ORDER BY CASE WHEN job_id IS NULL THEN 1 ELSE 0 END, created_at, id${forUpdate(store)}`,
     [project, source, item.class, item.location.file]
   );
-  return rows.find(row => sameProblem(fromJson(row.finding, {}), item));
+  const matches = rows.filter(row =>
+    sameProblem(fromJson(row.finding, {}), item)
+  );
+  if (matches.length === 1) {
+    const [match] = matches;
+    await store.run(
+      'INSERT INTO review_followup_aliases (project_id, fingerprint, followup_id) VALUES (?,?,?) ON CONFLICT DO NOTHING',
+      [project, item.id, match.id]
+    );
+    return match;
+  }
 }
 
 /** @param {ServiceDeps} deps - Transaction
  * @param {Followup[]} items - Newly selected cases
- * @returns {Promise<string|undefined>} Latest unlanded work on the same functions */
-async function pendingFix(deps, items) {
+ * @returns {Promise<Set<string|undefined>>} Latest compatible source for each case */
+async function pendingFixes(deps, items) {
   const rows = await deps.store.all(
     `SELECT f.job_id,f.finding,f.source_digest,f.private_context FROM review_followups f
      JOIN jobs j ON j.id=f.job_id AND j.project_id=f.project_id
      WHERE f.project_id=? AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.duplicate=0
-     AND j.kind='agent' AND j.mode='rw' ORDER BY j.created_at DESC,j.id DESC`,
+     AND j.kind='agent' AND j.mode='rw' AND j.followup_fix=1 ORDER BY j.created_at DESC,j.id DESC`,
     [items[0].projectId]
   );
-  const matches = rows.filter(row => {
-    const prior = fromJson(row.finding, {});
-    return items.some(
-      item =>
-        item.sourceDigest === row.source_digest &&
-        item.privateContext === Boolean(row.private_context) &&
-        overlaps(prior, item.finding)
-    );
-  });
-  const ids = [...new Set(matches.map(row => String(row.job_id)))];
+  const ids = [...new Set(rows.map(row => String(row.job_id)))];
   const states = await workStates(deps, ids);
-  return ids.find(id => {
-    const work = states.get(id);
-    return work?.state === 'active' && !work.dismissed;
+  const active = rows.flatMap(row => {
+    const work = states.get(row.job_id);
+    return work?.state === 'active' && !work.dismissed
+      ? [
+          {
+            jobId: String(row.job_id),
+            sourceDigest: row.source_digest,
+            privateContext: Boolean(row.private_context),
+            prior: fromJson(row.finding, {}),
+          },
+        ]
+      : [];
   });
+  return new Set(
+    items.map(
+      item =>
+        active.find(
+          row =>
+            item.sourceDigest === row.sourceDigest &&
+            item.privateContext === row.privateContext &&
+            overlaps(row.prior, item.finding)
+        )?.jobId
+    )
+  );
 }
 
 /** Only an unstarted follow-up job can take more instructions. Otherwise
@@ -124,9 +145,15 @@ async function pendingFix(deps, items) {
  * @param {Followup[]} items - New cases
  * @param {string} prompt - Their instructions
  * @param {boolean} append - Direct request without an enqueue hook
- * @returns {Promise<{joined?:string,parentId?:string,dependsOn?:string[]}>} Job to reuse or continue */
+ * @returns {Promise<{joined?:string,parentId?:string,dependsOn?:string[],deferFrom?:string}>} Job to reuse or continue */
 export async function continueFix(deps, items, prompt, append) {
-  const id = await pendingFix(deps, items);
+  const compatible = await pendingFixes(deps, items);
+  if (compatible.size > 1) {
+    throw conflict(
+      'These findings have different continuation sources. Queue them separately.'
+    );
+  }
+  const [id] = compatible;
   if (!id) {
     return {};
   }
@@ -135,7 +162,7 @@ export async function continueFix(deps, items, prompt, append) {
     append &&
     root.state === 'queued' &&
     !root.attempts &&
-    fromJson(root.metadata, {}).followups
+    Number(root.followup_fix) === 1
   ) {
     const combined = `${root.prompt}\n\nAlso address the following on this branch. Include outcomes for both lists.\n\n${prompt}`;
     if (combined.length > JOB_PROMPT_MAX) {
@@ -160,7 +187,7 @@ export async function continueFix(deps, items, prompt, append) {
 
 /** @param {ServiceDeps} deps - Queue
  * @param {Row} root - Existing fix
- * @returns {Promise<{parentId:string,dependsOn:string[]}>} Branch source and scheduling dependency */
+ * @returns {Promise<{parentId:string,dependsOn:string[],deferFrom?:string}>} Branch source and scheduling dependency */
 async function continuation(deps, root) {
   const id = root.id;
   const parentId = fromJson(root.review_data, {}).workId ?? id;
@@ -178,5 +205,6 @@ async function continuation(deps, root) {
   return {
     parentId,
     dependsOn: parent.state === 'succeeded' ? [] : [parentId],
+    ...(parent.state !== 'succeeded' && { deferFrom: id }),
   };
 }

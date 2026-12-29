@@ -1,6 +1,5 @@
 import { hash } from 'node:crypto';
 
-import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
@@ -8,11 +7,10 @@ import { assignments, sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { matchingReport } from './followup-match.mjs';
+import { recordOutcomes } from './followup-outcomes.mjs';
 import {
-  followupOutcomes,
   KEEPER,
   KNOWN_CHECK,
-  openCondition,
   refOf,
   REOPENED,
   severities,
@@ -139,15 +137,13 @@ function updated(saved, latest, item) {
   // What was fixed or gone is a new defect now, with a history of its own.
   const fresh = closed && !saved.unlanded;
   const reporters = reportersOf(saved);
-  // Keep the fix's own contrary review until settlement, even if many
-  // other branches still see the defect on the target.
-  const history = reporters.includes(saved.job_id)
-    ? [...reporters.filter(id => id !== saved.job_id), saved.job_id]
-    : reporters;
   return {
     ...latest,
     finding: JSON.stringify({ ...item, severity }),
-    works: withReporter(fresh ? [] : history, latest.work_id),
+    works: withReporter(fresh ? [] : reporters, latest.work_id),
+    ...((fresh || saved.source_digest !== latest.source_digest) && {
+      review_outcomes: '{}',
+    }),
     reports:
       Number(saved.reports) + Number(!reporters.includes(latest.work_id)),
     landed: fresh ? latest.landed : Number(saved.landed || latest.landed),
@@ -172,47 +168,6 @@ async function file(ctx, round, items) {
   }
 }
 
-/** Take in what a reviewer says of known follow-ups. What the work fixes
- * closes when it lands, and what is still there counts as seen today. The
- * reviewer can only judge what its checkout has: defects on the target and
- * those of this work.
- * @param {Context} ctx - Locked work item
- * @param {Round} round - Valid review */
-async function recordOutcomes(ctx, round) {
-  const { store, clock } = ctx.deps;
-  const { id, projectId } = ctx.root;
-  const reported = new Set(round.findings?.map(item => refOf(item.id)));
-  const outcomes = [...followupOutcomes(round.report ?? '')].filter(
-    ([ref, { status }]) =>
-      ['fixed', 'open'].includes(status) && !reported.has(ref)
-  );
-  if (!outcomes.length) {
-    return;
-  }
-  round.fixed = outcomes
-    .filter(([, { status }]) => status === 'fixed')
-    .map(([ref]) => ref);
-  const hidden = await readsPersonal(ctx);
-  for (const [ref, { status, detail }] of outcomes) {
-    const { set, params } = assignments(
-      status === 'fixed'
-        ? {
-            job_id: id,
-            evidence: hidden
-              ? 'A later review says so.'
-              : scrubText(detail, 500),
-            checked_at: 0,
-          }
-        : { seen_at: clock.now() }
-    );
-    await store.run(
-      `UPDATE review_followups AS f SET ${set} WHERE f.project_id = ? AND f.fingerprint LIKE ?
-       AND (f.landed = 1 OR f.works LIKE ?) AND ${openCondition}`,
-      [...params, projectId, `${ref}%`, `%${id}%`]
-    );
-  }
-}
-
 /**
  * Picks the findings that belong to the follow-up registry and not to the loop.
  *
@@ -229,7 +184,6 @@ const outsideLoop = item =>
  * @param {Context} ctx - Locked work item
  * @param {Round} round - Effective review */
 export async function fileRound(ctx, round) {
-  await recordOutcomes(ctx, round);
   await file(
     ctx,
     round,
@@ -239,6 +193,8 @@ export async function fileRound(ctx, round) {
         (item.class === 'failing-check' || worthFiling(item))
     )
   );
+  const hidden = await readsPersonal(ctx);
+  await recordOutcomes(ctx, round, hidden);
 }
 
 /** Findings that did not block and that no later round fixed, newest report
@@ -336,17 +292,41 @@ const newest = row => fromJson(row.finding, {});
  * work and those on the target.
  * @param {Context} ctx - Locked work item
  * @returns {Promise<string|undefined>} Prompt section */
-export async function knownFindings({ deps, root, data }) {
+export async function knownFindings({ deps, root, data, project }) {
+  const source = digest(project.source);
   const rows = await deps.store.all(
-    `SELECT f.fingerprint,f.finding FROM review_followups f WHERE f.project_id=? AND f.duplicate=0 AND f.private_context=0
+    `SELECT f.fingerprint,f.finding FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0 AND f.private_context=0
        AND f.landed=1 AND f.reason<>? AND f.dismissed_at IS NULL AND f.issue_url IS NULL
-       AND (f.job_id IS NULL OR f.job_id<>?)
+       AND f.export_started_at IS NULL
        ORDER BY f.seen_at DESC, f.id LIMIT 200`,
-    [root.projectId, KNOWN_CHECK, root.id]
+    [root.projectId, source, KNOWN_CHECK]
   );
-  const own = leftovers(data.history)
-    .map(({ item }) => item)
-    .filter(item => !item.blocks && worthFiling(item));
+  const own = [];
+  for (const { item, round } of leftovers(data.history)) {
+    if (item.blocks || !worthFiling(item)) {
+      continue;
+    }
+    const id = round.filed?.[item.id];
+    if (!id) {
+      own.push(item);
+      continue;
+    }
+    const card = await deps.store.get(
+      `SELECT fingerprint, finding, dismissed_at, issue_url, export_started_at, source_digest FROM review_followups
+       WHERE id=? AND project_id=?`,
+      [id, root.projectId]
+    );
+    if (
+      card &&
+      (card.dismissed_at !== null ||
+        card.issue_url !== null ||
+        card.export_started_at !== null ||
+        card.source_digest !== source)
+    ) {
+      continue;
+    }
+    own.push(card ? { ...newest(card), id: String(card.fingerprint) } : item);
+  }
   const others = rows
     .map(row => ({ ...newest(row), id: String(row.fingerprint) }))
     .toSorted(

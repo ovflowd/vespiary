@@ -8,6 +8,7 @@ import { createAuditService } from '../audit.mjs';
 import { ACTIVE_STATES } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
+import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { continueFix } from './followup-match.mjs';
 import {
   audiences,
@@ -117,7 +118,7 @@ async function assertQuotable({ store }, items) {
 async function claim(deps, items, actor, { note, enqueue, append = false }) {
   await assertQuotable(deps, items);
   const prompt = jobPrompt(items, note);
-  const { joined, ...continuation } = await continueFix(
+  const { joined, deferFrom, ...continuation } = await continueFix(
     deps,
     items,
     prompt,
@@ -138,6 +139,9 @@ async function claim(deps, items, actor, { note, enqueue, append = false }) {
       },
       actor
     );
+  }
+  if (!joined) {
+    await markFollowupFix(deps, job.id, deferFrom);
   }
   await inheritContext(
     deps,

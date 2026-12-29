@@ -7,6 +7,7 @@ import { assignments } from '#store/sql.mjs';
 import { createAuditService } from '../audit.mjs';
 import { passing } from '../ci.mjs';
 import { getValue, setValue } from '../kv.mjs';
+import { outcomesOf, verifiedLanding, workIds } from './followup-outcomes.mjs';
 import {
   followupOutcomes,
   KEEPER,
@@ -133,9 +134,8 @@ function settle(row, work, answers, now) {
   if (!work) {
     return release(row);
   }
-  // Its own reviewer still saw the defect. Keep the claim while the
-  // branch is pending, but never close it on the author's word alone.
-  if (reportersOf(row).includes(row.job_id)) {
+  const outcome = outcomesOf(row)[row.job_id];
+  if (outcome) {
     return work.state === 'active' &&
       !work.dismissed &&
       now - work.updatedAt < EXPIRE_MS
@@ -266,8 +266,15 @@ async function apply({ store, clock }, row, change) {
   const { set, params } = assignments({ checked_at: clock.now(), ...change });
   const result = await store.run(
     `UPDATE review_followups SET ${set} WHERE id=? AND issue_url IS NULL AND seen_at=?
-     AND COALESCE(dismissed_at,0)=? AND COALESCE(job_id,'')=?`,
-    [...params, row.id, row.seen_at, row.dismissed_at ?? 0, row.job_id ?? '']
+     AND COALESCE(dismissed_at,0)=? AND COALESCE(job_id,'')=? AND review_outcomes=?`,
+    [
+      ...params,
+      row.id,
+      row.seen_at,
+      row.dismissed_at ?? 0,
+      row.job_id ?? '',
+      row.review_outcomes,
+    ]
   );
   return result.changes > 0;
 }
@@ -306,11 +313,7 @@ async function sweep(deps, inspect) {
   }
   const taken = rows.filter(row => row.job_id !== null);
   const free = rows.filter(row => row.job_id === null);
-  const works = await workStates(deps, [
-    ...new Set(
-      rows.flatMap(row => (row.job_id ? [row.job_id] : reportersOf(row)))
-    ),
-  ]);
+  const works = await workStates(deps, workIds(rows));
   const reports = await readAnswers(deps, taken, works);
   const places = await inspect(free.map(row => siteOf(row, works)));
   const greens = await passing(deps, [
@@ -320,6 +323,10 @@ async function sweep(deps, inspect) {
    * @returns {Change} What changes */
   const decide = row => {
     const now = clock.now();
+    const verified = verifiedLanding(row, works);
+    if (verified) {
+      return close(fixedBy(verified.work, verified.detail), now);
+    }
     if (row.job_id !== null) {
       const work = works.get(row.job_id);
       return settle(row, work, reports.get(row.job_id), now);

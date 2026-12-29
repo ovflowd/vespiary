@@ -181,7 +181,7 @@ export const toJob = row => ({
   updatedAt: Number(row.updated_at),
   startedAt: num(row.started_at),
   finishedAt: num(row.finished_at),
-  availableAt: num(row.available_at),
+  availableAt: row.followup_wait_for ? null : num(row.available_at),
   leaseNode: row.lease_node ?? null,
   leaseExpiresAt: num(row.lease_expires_at),
   exitCode: num(row.exit_code),

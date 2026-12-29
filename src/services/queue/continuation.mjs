@@ -173,6 +173,12 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
 // A JSON enqueue request cannot supply the source of a trusted rerun.
 export const rerunSource = Symbol('rerunSource');
 
+/** @param {Row} root - Review series root
+ * @returns {boolean} Whether automatic review still reserves its branch */
+export const fixReserved = root =>
+  fromJson(root.review_data, {}).policy === 'converge' &&
+  activeSeries.includes(root.review_status);
+
 /** Serialize fixes with the controller before either caller can enqueue.
  * @param {QueueDeps} deps - Queue
  * @param {string} id - Continued work
@@ -184,10 +190,7 @@ async function assertFixSlot(deps, id, managed) {
   );
   const root = await lockJob(deps, parent?.review_root ?? id);
   const data = fromJson(root.review_data, {});
-  if (
-    data.policy !== 'converge' ||
-    !activeSeries.includes(root.review_status)
-  ) {
+  if (!fixReserved(root)) {
     return;
   }
   if (!managed || data.workId !== id) {

@@ -1,4 +1,5 @@
-import { isVespiaryError } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { mergedMode } from '#executor/conflict-hunks.mjs';
 import { git, readGit } from '#executor/git.mjs';
 import { mergeReviewed, named } from '#executor/landing-rule.mjs';
 import { mergeTree, record, sharedVersion } from '#executor/shared-version.mjs';
@@ -32,11 +33,54 @@ const copied = async (options, commit) => {
 /** How Git names a conflict of the reviewed change with its target. */
 export const CONFLICT = 'Reviewed changes conflict with target in ';
 
+/**
+ * Reject conflicts a text replacement cannot express before dispatching
+ * a replay. The executor checks the actual index again.
+ * @param {string[]} entries - Unmerged Git stages
+ */
+function checkModes(entries) {
+  const files = Map.groupBy(entries, entry =>
+    entry.slice(entry.indexOf('\t') + 1)
+  );
+  for (const [path, stages] of files) {
+    try {
+      mergedMode(stages.join('\n'));
+    } catch (error) {
+      if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
+        throw error;
+      }
+      throw conflict(
+        `${error.message} in ${path}. Queue a fix for a new review.`
+      );
+    }
+  }
+}
+
+/** Check the same merge base and commit order as the replay worker.
+ * @param {GitOptions} options - Private queue repository
+ * @param {Range & {method:string}} range - Reviewed work and history policy */
+export async function checkReplayModes(options, range) {
+  if (range.method === 'rebase') {
+    await rebased(options, range, checkModes);
+    return;
+  }
+  /** @type {Run} */
+  const run = (args, input) => git(args, { ...options, input });
+  const shared = await sharedVersion(run, range);
+  await mergeTree(
+    run,
+    range.base,
+    [`--merge-base=${shared}`, range.base, range.head],
+    checkModes
+  );
+}
+
 /** Every commit of the range on the target, one on the other.
  * @param {GitOptions} options - The queue's own repository
  * @param {Range} range - Target and reviewed range
+ * @param {typeof checkModes} [inspect] - Check stages for a replay
  * @returns {Promise<{commits?:Expected[],conflicts?:Set<string>}>} No commits if Git cannot say beforehand, and the files in which one of them conflicts */
-const rebased = async (options, range) => {
+const rebased = async (options, range, inspect) => {
   /** @type {Run} */
   const run = (args, input) => git(args, { ...options, input });
   const shared = await sharedVersion(run, range);
@@ -58,11 +102,12 @@ const rebased = async (options, range) => {
   const commits = [];
   let below = range.base;
   for (const [commit, parent] of rows) {
-    const merged = await mergeTree(run, below, [
-      `--merge-base=${parent}`,
+    const merged = await mergeTree(
+      run,
       below,
-      commit,
-    ]);
+      [`--merge-base=${parent}`, below, commit],
+      inspect
+    );
     if (merged.conflicts.size) {
       return { conflicts: merged.conflicts };
     }

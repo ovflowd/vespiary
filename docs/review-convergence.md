@@ -212,9 +212,10 @@ list when the branch lands.
 
 **Fix with an agent** adds a separate case in the same function to a fix that
 has yet to start. Once the job is running, the next job waits for it and
-continues from its branch. A completed fix supplies its recorded commit.
-If the branch is not ready or an automatic review still controls it, try
-again after that step finishes. Each case keeps its own outcome.
+continues from its branch. A waiting job uses the final commit once automatic
+review releases the branch. If you request a continuation while an automatic
+review controls the branch, try again after it finishes. Queue cases with
+different continuation sources separately. Each case keeps its own outcome.
 
 **For agents** has the rest. **Clean up** queues one job for up to 20 related
 follow-ups of a project. The job checks each one against the target, closes what

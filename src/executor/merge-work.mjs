@@ -103,7 +103,7 @@ export async function loadMerge(context, workspace, commits, auth) {
  * rebase integration path can replay after another target advance.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Job worktree
- * @param {{ rebaseQueue?: boolean }} job - Work being prepared or published
+ * @param {{ rebaseQueue?: boolean, createdBy?: string, metadata?: Record<string,any> }} job - Work being prepared or published
  * @param {{target:string,work?:string}} range - New target and snapshot including any pending merge parent
  * @returns {Promise<string|null>} Shared base for retained work, or null to allow integration */
 export const keepLinear = async (
@@ -112,7 +112,13 @@ export const keepLinear = async (
   job,
   { target, work = 'HEAD' }
 ) => {
-  if (!job.rebaseQueue) {
+  // The queue squashes automatic fixes. Keeping these branches linear
+  // would leave a refresh on the same conflicting commit.
+  if (
+    !job.rebaseQueue ||
+    job.createdBy === 'review-autopilot' ||
+    (job.createdBy === 'merge-queue' && job.metadata?.mergeFix)
+  ) {
     return null;
   }
   const ancestor = await context.probe(

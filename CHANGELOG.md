@@ -4,6 +4,15 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep follow-up aliases with their original card, close verified fixes when their branch lands,
+  and refresh the linked job status live. Waiting continuations use the final reviewed commit.
+  Update the primary first for the follow-up database migration and scheduling changes.
+
+- Verify the live target before refreshing known conflicts and request a full review of
+  fixes that only received an incremental review. Check repair answers before replay.
+  Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
+  Update the leader first, then workers for target refreshes on rebase queues.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below

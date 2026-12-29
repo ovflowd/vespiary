@@ -1,4 +1,4 @@
-import { fromJson } from '#store/columns.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { ALERT_VIEWS, endAlerts } from '../alert-lifecycle.mjs';
@@ -95,7 +95,8 @@ async function replacements({ store }, loops) {
      SELECT r.related_id, MAX(j.created_at) AS at FROM replacements r
      JOIN jobs j ON j.id=r.job_id
      JOIN jobs original ON original.id=r.related_id AND original.project_id=j.project_id
-     WHERE j.kind='agent' AND j.review_root IS NULL AND j.state NOT IN ('failed','cancelled','parked')
+     WHERE j.kind='agent' AND j.review_root IS NULL AND j.followup_wait_for IS NULL
+       AND j.state NOT IN ('failed','cancelled','parked')
      GROUP BY r.related_id`,
     ids
   );
@@ -220,10 +221,29 @@ function siteOf({ root, rounds }) {
 
 /** @param {Deps} deps - Transaction
  * @param {Loop} loop - Loop as judged
- * @param {Outcome} outcome - What became of it */
-async function end(deps, { root }, outcome) {
+ * @param {Outcome} outcome - What became of it
+ * @param {string} [landedHead] - Exact commit observed on the target */
+async function end(deps, { root }, outcome, landedHead) {
   const { review_status: before } = root;
+  const row = await lockJob(deps, String(root.id));
+  if (
+    row.review_status !== root.review_status ||
+    toJson(row.review_data) !== toJson(root.review_data)
+  ) {
+    return;
+  }
+  /** @type {Series} */
+  const data = fromJson(row.review_data, { workId: row.id, history: [] });
+  if (landedHead) {
+    data.landedHead = landedHead;
+  }
   if (outcome !== 'review cancelled' && over.includes(before)) {
+    if (landedHead) {
+      await deps.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+        toJson(data),
+        row.id,
+      ]);
+    }
     await endAlerts(
       deps,
       { kind: 'review.autopilot', jobId: root.id, status: before },
@@ -231,15 +251,6 @@ async function end(deps, { root }, outcome) {
     );
     return;
   }
-  const row = await lockJob(deps, String(root.id));
-  if (
-    row.review_status !== root.review_status ||
-    row.review_data !== root.review_data
-  ) {
-    return;
-  }
-  /** @type {Series} */
-  const data = fromJson(row.review_data, { workId: row.id, history: [] });
   data.history ??= [];
   if (outcome !== 'review cancelled') {
     await withdrawOwnerRequest(deps, data);
@@ -326,13 +337,16 @@ export async function endFinishedLoops(deps, inspect) {
       await deps.tx.run(() => end(deps, loop, outcome));
     }
   }
-  const found = await inspect([...open].flatMap(loop => siteOf(loop) ?? []));
+  const sites = [...open].flatMap(loop => siteOf(loop) ?? []);
+  const found = await inspect(sites);
+  const heads = new Map(
+    sites.filter(({ id }) => found.has(id)).map(({ id, head }) => [id, head])
+  );
   for (const loop of open) {
-    const outcome = found.has(String(loop.root.id))
-      ? 'landed'
-      : outcomes.get(loop);
+    const head = heads.get(String(loop.root.id));
+    const outcome = head ? 'landed' : outcomes.get(loop);
     if (outcome) {
-      await deps.tx.run(() => end(deps, loop, outcome));
+      await deps.tx.run(() => end(deps, loop, outcome, head));
     }
   }
 }
