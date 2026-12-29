@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { runAgain } from '#services/queue/rerun.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import {
   block,
@@ -16,9 +17,12 @@ import {
   report,
   setup,
 } from '#test/review.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
 
 import { startTieBreak, startTriage } from './review-fixture.mjs';
+
+/** @import {Job} from '#services/types.d.ts' */
+/** @import {TestServices} from '#test/types.d.ts' */
 
 it('recovers missing review evidence from the pinned diff on the leader', async t => {
   const source = await createSourceRepo();
@@ -210,48 +214,192 @@ it('backs off twice before marking a failed fix stuck', async () => {
   );
 });
 
-it('stops automatic repairs after three invalid contracts', async () => {
-  await using t = await createTestServices();
-  const root = await setup(t, { convergence: 'converge' });
-  const { reviews, jobs, queue } = t.services;
+/**
+ * @param {TestServices} t - Review store
+ * @returns {Promise<Job>} Last queued retry
+ */
+async function lastContractRetry(t) {
+  const { reviews, queue } = t.services;
   await reviews.tick();
-  await t.services.settings.update('swarm', { fallbacks: ['claude'] });
   await finish(t, 'missing contract');
   await reviews.tick();
   await awaitRetry(t, 15000);
   await finish(t, report(next, []));
   await reviews.tick();
   await awaitRetry(t, 30000);
-  const [last] = await queue.list();
-  assert.equal(last.provider, 'claude');
+  const [last] = await queue.list({ state: 'queued' });
+  assert.ok(last);
   assert.match(last.prompt, /Reported head differs from the pinned head/);
+  return last;
+}
+
+/**
+ * @param {TestServices} t - Review store
+ * @returns {Promise<Job>} Fresh copy of a refused review
+ */
+async function freshReview(t) {
+  const { reviews, queue } = t.services;
+  const last = await lastContractRetry(t);
   await finish(t, report(next, []));
   await reviews.tick();
-  const waiting = await jobs.get(root.id);
-  assert.match(
-    waiting.autopilot?.reason ?? '',
-    /Review report refused after two retries. Reported head differs from the pinned head.*fresh review/
-  );
   const pending = await queue.list({ state: 'queued' });
-  assert.equal(pending.length, 0);
+  assert.deepEqual(pending, []);
   t.clock.advance(1);
   const before = await reviews.metrics(null);
   assert.equal(before.items[0].refusedReviewId, last.id);
-  const fresh = await queue.rerun(last.id, by);
-  assert.equal(fresh.parentId, root.id);
-  const result = await finish(t, report(head, []));
-  assert.equal(result.metadata.verdict, 'APPROVED');
-  t.clock.advance(1);
-  await reviews.endFinished(async () => new Set());
-  const recovered = await jobs.get(root.id);
-  assert.equal(recovered.autopilot?.status, 'stopped');
-  assert.equal(
-    recovered.autopilot?.reviewCutoffAt,
-    waiting.autopilot?.reviewCutoffAt
-  );
-  const metrics = await reviews.metrics(null);
-  assert.equal(metrics.stuck, 0);
-  assert.deepEqual(metrics.items, []);
+  return queue.rerun(last.id, by);
+}
+
+it('keeps the final refused-report retry on a compatible pinned target', async t => {
+  for (const alternative of [null, 'alternate']) {
+    await t.test(
+      `darwin, Claude first, Ollama alternative ${alternative ?? 'absent'}`,
+      async () => {
+        await using db = await createTestServices();
+        const { nodes, projects, queue, settings } = db.services;
+        await nodes.register({
+          id: 'node',
+          name: 'Mac',
+          role: 'member',
+          version: '1',
+          platform: 'darwin',
+          capabilities: ['agents'],
+        });
+        const project = await createProject(db.services);
+        await projects.update(project.id, {
+          providerOverrides: {
+            review: {
+              convergence: 'converge',
+              reviewer: { provider: 'ollama', model: 'original' },
+            },
+          },
+        });
+        await settings.update('swarm', {
+          fallbacks: alternative
+            ? ['claude', `ollama:${alternative}`]
+            : ['claude'],
+        });
+        await queue.enqueue(
+          {
+            project: project.id,
+            title: 'work',
+            prompt: 'edit',
+            branch: 'topic',
+            nodeAffinity: 'node',
+            provider: 'ollama',
+            model: 'original',
+          },
+          by
+        );
+        await finish(db, 'done', { commit: head });
+        const last = await lastContractRetry(db);
+        assert.equal(last.nodeAffinity, 'node');
+        assert.equal(last.provider, 'ollama');
+        assert.equal(last.model, alternative ?? 'original');
+        const result = await finish(db, report(head, []));
+        assert.equal(result.metadata.verdict, 'APPROVED');
+      }
+    );
+  }
+});
+
+it('preserves the report format across verified fresh-review reruns', async t => {
+  for (const reruns of [0, 1, 2]) {
+    await t.test(`Run again after ${reruns} refused fresh copies`, async () => {
+      await using db = await createTestServices();
+      const root = await setup(db, { convergence: 'converge' });
+      const { reviews, jobs, queue, settings } = db.services;
+      await settings.update('swarm', { fallbacks: ['claude'] });
+      let fresh = await freshReview(db);
+      assert.equal(fresh.provider, 'claude');
+      assert.equal(fresh.parentId, root.id);
+      const waiting = await jobs.get(root.id);
+      assert.match(
+        waiting.autopilot?.reason ?? '',
+        /Review report refused after two retries. Reported head differs from the pinned head.*fresh review/
+      );
+      for (let attempt = 0; attempt < reruns; attempt++) {
+        const refused = await finish(db, 'missing contract');
+        assert.equal(refused.metadata.verdict, 'review failed');
+        const nextRun = await runAgain(
+          db.services,
+          fresh.id,
+          { actor: by },
+          async input => {
+            const job = await queue.enqueue(input, by);
+            return { job, approvalRef: null };
+          }
+        );
+        assert.equal(nextRun.mode, 'new');
+        fresh = nextRun.job;
+        assert.equal(fresh.parentId, root.id);
+      }
+      const result = await finish(db, report(head, []));
+      assert.equal(result.id, fresh.id);
+      assert.equal(result.metadata.verdict, 'APPROVED');
+      assert.equal(result.metadata.reviewedSha, head);
+      db.clock.advance(1);
+      await reviews.endFinished(async () => new Set());
+      const recovered = await jobs.get(root.id);
+      assert.equal(recovered.autopilot?.status, 'stopped');
+      assert.equal(
+        recovered.autopilot?.reviewCutoffAt,
+        waiting.autopilot?.reviewCutoffAt
+      );
+      const metrics = await reviews.metrics(null);
+      assert.equal(metrics.stuck, 0);
+      assert.deepEqual(metrics.items, []);
+    });
+  }
+});
+
+it('files eligible fresh-review minors before merge enrollment', async t => {
+  for (const severity of /** @type {const} */ (['medium', 'low'])) {
+    await t.test(
+      `${severity} stale-write finding in a multi-actor race`,
+      async check => {
+        await using db = await createTestServices();
+        await setup(db, { convergence: 'converge' });
+        const { kv } = db.services;
+        const fresh = await freshReview(db);
+        const item = finding({
+          class: 'stale-write',
+          reachable: 'multi-actor race',
+          severity,
+        });
+        const run = db.store.run.bind(db.store);
+        /** @type {typeof run} */
+        const checkEnrollment = async (sql, params) => {
+          if (
+            sql.startsWith('INSERT INTO kv') &&
+            params?.[0] === 'merge.reviews'
+          ) {
+            const filed = await db.store.get(
+              'SELECT 1 FROM review_followups WHERE review_id=? AND fingerprint=?',
+              [fresh.id, item.id]
+            );
+            assert.equal(Boolean(filed), severity === 'medium');
+          }
+          return run(sql, params);
+        };
+        check.mock.method(db.store, 'run', checkEnrollment);
+        const result = await finish(db, report(head, [item]));
+        assert.equal(result.metadata.verdict, 'APPROVED');
+        const [key] = await kv.keys('merge.reviews');
+        const enrollment = await kv.get('merge.reviews', key);
+        assert.equal(enrollment.review, fresh.id);
+        const filed = await db.store.all(
+          'SELECT review_id, fingerprint, head FROM review_followups'
+        );
+        assert.deepEqual(
+          filed.map(row => ({ ...row })),
+          severity === 'medium'
+            ? [{ review_id: fresh.id, fingerprint: item.id, head }]
+            : []
+        );
+      }
+    );
+  }
 });
 
 it('releases the same-head slot when review or triage exhausts its retries', async t => {

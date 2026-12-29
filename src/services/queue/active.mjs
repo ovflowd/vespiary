@@ -200,22 +200,22 @@ const pushNote = (push, node) => {
  */
 export const complete = async (deps, id, token, result = {}) => {
   const reviewFiles = await recoverReviewFiles(deps, id, token, result);
-  const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  await deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
     await startUsage(deps, row, result.attempt);
 
-    const now = clock.now();
+    const now = deps.clock.now();
     const { issueText, ...rest } = result.metadata ?? {};
-    const outcome = { ...result, metadata: { ...rest, reviewFiles } };
-    const { metadata, branch, ...push } = completionOutcome(row, outcome);
+    const input = { ...result, metadata: { ...rest, reviewFiles } };
+    const { metadata, branch, round, ...push } = completionOutcome(row, input);
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
-    await onCompletion(deps, { ...row, branch }, { ...result, metadata }, now);
-    await store.run(
+    const completed = { ...result, metadata, round };
+    await onCompletion(deps, { ...row, branch }, completed, now);
+    await deps.store.run(
       `UPDATE jobs SET state = 'succeeded', branch = ?, exit_code = ?, result_summary = ?, error = NULL, finished_at = ?,
          updated_at = ?, lease_token = NULL, lease_expires_at = NULL, metadata = ?
        WHERE id = ? AND lease_token = ?`,
@@ -237,7 +237,7 @@ export const complete = async (deps, id, token, result = {}) => {
       result.resultText ?? result.resultSummary ?? ''
     );
     if (result.resultText) {
-      await store.run(
+      await deps.store.run(
         `INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)
          ON CONFLICT (job_id) DO UPDATE SET text = excluded.text, at = excluded.at`,
         [id, boundResultText(result.resultText), now]
@@ -246,10 +246,10 @@ export const complete = async (deps, id, token, result = {}) => {
 
     await stageFinish(deps, { ...toJob(row), metadata }, issueText);
     await closeObsolete(deps, id);
-    const node = await store.get('SELECT name FROM nodes WHERE id = ?', [
+    const node = await deps.store.get('SELECT name FROM nodes WHERE id = ?', [
       row.lease_node,
     ]);
-    await tx.append('job.succeeded', jobSubject(row), {
+    await deps.tx.append('job.succeeded', jobSubject(row), {
       jobId: id,
       projectId: row.project_id,
       nodeId: row.lease_node,

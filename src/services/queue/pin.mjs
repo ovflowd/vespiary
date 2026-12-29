@@ -6,6 +6,16 @@ import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 
 /** @import { QueueDeps } from '../types.d.ts' */
 
+/** Use the same platform check for a pin and for alternatives to its target.
+ * @param {string|null|undefined} platform - Platform reported by the node
+ * @param {string} provider - Candidate provider
+ * @returns {boolean} Whether the platform supports this provider */
+export const supportsPinnedProvider = (platform, provider) =>
+  !platform ||
+  (runsProviderJobs(platform, provider) &&
+    (provider !== 'mlx' ||
+      MLX_PLATFORMS.some(host => host.startsWith(`${platform}-`))));
+
 /**
  * A pinned job must be leaseable on its node even after a provider change.
  * @param {QueueDeps} deps - Queue services
@@ -32,14 +42,7 @@ export const validatePin = async ({ store }, nodeId, provider, labels) => {
     );
   }
   const { platform } = node;
-  if (!platform) {
-    return;
-  }
-  if (
-    !runsProviderJobs(platform, provider) ||
-    (provider === 'mlx' &&
-      !MLX_PLATFORMS.some(host => host.startsWith(`${platform}-`)))
-  ) {
+  if (!supportsPinnedProvider(platform, provider)) {
     throw invalid(`Node ${nodeId} (${platform}) cannot run ${provider} jobs`);
   }
 };

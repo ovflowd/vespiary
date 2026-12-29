@@ -5,14 +5,18 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Explain refused review reports, retry with the required files and prefer a different
-  reviewer on the last retry. Extra paths no longer invalidate complete reviews.
-  Clear stuck cards after a later approval or merge queue entry. Update the primary
-  first so it recognizes fresh review reports from reruns.
+  compatible reviewer on the last retry. Extra paths no longer invalidate complete
+  reviews. Fresh review reruns keep their report format and file eligible findings
+  before enrolling approved work. Clear stuck cards after a later approval or
+  merge queue entry. Update the primary first so it recognizes fresh review
+  reports from reruns.
 
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below
   the notification text when they need more room.
+- Keep **Review terms** beside the notification title in the desktop dock while
+  reserving space for its spinner.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.

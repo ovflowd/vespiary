@@ -7,7 +7,6 @@ import { forUpdate } from '#store/sql.mjs';
 import { toJob } from '../job-model.mjs';
 import { enrollReview } from '../merge-policy.mjs';
 import { cancelReviews } from './cancel-reviews.mjs';
-import { fileAfterLoop } from './followup-filing.mjs';
 import { policyFor } from './policy.mjs';
 import {
   activeSeries,
@@ -20,6 +19,7 @@ import { sha } from './verdict.mjs';
 
 /** @import { Job, JobResult, QueueDeps, ServiceDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { Round } from './prompts.mjs' */
 
 /** Serialize all callers on the parent, including orchestrators and the daemon.
  * @param {QueueDeps} deps - Queue services
@@ -192,7 +192,7 @@ export function pinnedTo(work, review) {
  * merge queue through the series decision, even if they finish before adoption.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Leased job
- * @param {JobResult} result - Executor outcome
+ * @param {JobResult & {round?: Round}} result - Outcome and validated findings
  * @param {number} now - Finish time */
 export async function onCompletion(deps, row, result, now) {
   await observePush(deps, row, result);
@@ -204,12 +204,8 @@ export async function onCompletion(deps, row, result, now) {
       row.parent_id,
     ]);
     const eligible = await canEnrollReview(deps, parent, row);
-    if (!eligible) {
-      return;
-    }
-    const approved = await enrollReview(deps, row, result, now);
-    if (approved && parent) {
-      await fileAfterLoop(deps, parent);
+    if (eligible) {
+      await enrollReview(deps, row, result, { now, parent });
     }
     return;
   }

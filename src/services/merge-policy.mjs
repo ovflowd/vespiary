@@ -17,11 +17,13 @@ import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
+import { fileAfterLoop } from './review/followup-filing.mjs';
 import { reviewPolicy } from './review/policy.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @import { Job, JobResult, ServiceDeps } from './types.d.ts' */
+/** @import { Round } from './review/prompts.mjs' */
+/** @import { Job, JobResult, ProjectsService, ServiceDeps } from './types.d.ts' */
 /**
  * A fix branch may have a different job ID from the root of its series, and a
  * different name from the branch of the first round. A round that failed or was
@@ -121,33 +123,35 @@ export async function pinReview(store, data) {
     }
   }
 }
-/** @param {ServiceDeps} deps - Queue store
- * @param {Row} row - Completed job
- * @param {JobResult} result - Executor outcome
- * @param {number} now - Finish time
- * @returns {Promise<boolean>} Whether the review approved its work */
-export async function enrollReview(deps, row, result, now) {
+/** Publish the approval after its follow-ups are filed in the same transaction.
+ * @param {ServiceDeps & {projects: ProjectsService}} deps - Queue services
+ * @param {Row} row - Completed review
+ * @param {JobResult & {round?: Round}} result - Outcome and validated findings
+ * @param {{now: number, parent?: Row}} options - Finish time and reviewed work */
+export async function enrollReview(deps, row, result, { now, parent }) {
   const approved =
     row.kind === 'review' &&
     row.parent_id &&
     !result.metadata?.reviewBlocked &&
     (result.metadata?.verdict === 'APPROVED' ||
       result.resultSummary?.startsWith('APPROVED'));
-  if (approved) {
-    await setValue(deps, {
-      namespace: 'merge.reviews',
-      key: `${now}-${row.id}`,
-      value: {
-        project: row.project_id,
-        id: row.parent_id,
-        head:
-          fromJson(row.metadata, {}).reviewCommit ??
-          result.metadata?.baseCommit,
-        review: row.id,
-      },
-    });
+  if (!approved) {
+    return;
   }
-  return Boolean(approved);
+  if (parent) {
+    await fileAfterLoop(deps, parent, result.round);
+  }
+  await setValue(deps, {
+    namespace: 'merge.reviews',
+    key: `${now}-${row.id}`,
+    value: {
+      project: row.project_id,
+      id: row.parent_id,
+      head:
+        fromJson(row.metadata, {}).reviewCommit ?? result.metadata?.baseCommit,
+      review: row.id,
+    },
+  });
 }
 
 /**

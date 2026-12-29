@@ -18,6 +18,7 @@ import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
+import { supportsPinnedProvider } from '../queue/pin.mjs';
 import { matchesReview } from './children.mjs';
 import { independentReviewer } from './convergence.mjs';
 import { knownFindings } from './followup-filing.mjs';
@@ -53,6 +54,12 @@ async function reviewer({ deps, project, root, work }, prior) {
     ),
   ]);
   const node = await nextNode(deps, root, work);
+  let pinned;
+  if (node) {
+    pinned = await deps.store.get('SELECT platform FROM nodes WHERE id=?', [
+      node,
+    ]);
+  }
   for (const spec of specs) {
     const target = fallbackTarget(
       { swarm, providers },
@@ -61,6 +68,9 @@ async function reviewer({ deps, project, root, work }, prior) {
       node
     );
     const provider = providerId.parse(target.provider);
+    if (!supportsPinnedProvider(pinned?.platform, provider)) {
+      continue;
+    }
     if (accounts.some(account => account.provider === provider)) {
       const available = await deps.accounts.candidates(provider);
       if (!available.length) {
@@ -81,7 +91,9 @@ async function reviewer({ deps, project, root, work }, prior) {
       return { provider, model, effort: level.parse(effort) };
     }
   }
-  return anotherAccount(deps, prior);
+  if (supportsPinnedProvider(pinned?.platform, prior.provider ?? '')) {
+    return anotherAccount(deps, prior);
+  }
 }
 
 /** @param {Context['deps']} deps - Services

@@ -41,11 +41,12 @@ const QUOTED = [
 ];
 
 /** @param {Context} ctx - Locked work item
+ * @param {string} [reviewId] - Report that may have read its own personal notes
  * @returns {Promise<boolean>} Whether its reports may quote personal notes */
-async function readsPersonal({ deps, root }) {
+async function readsPersonal({ deps, root }, reviewId = root.id) {
   const row = await deps.store.get(
-    'SELECT 1 FROM job_personal_context WHERE job_id=? LIMIT 1',
-    [root.id]
+    'SELECT 1 FROM job_personal_context WHERE job_id IN (?, ?) LIMIT 1',
+    [root.id, reviewId]
   );
   return Boolean(row);
 }
@@ -163,7 +164,7 @@ async function file(ctx, round, items) {
   if (!items.length) {
     return;
   }
-  const hidden = await readsPersonal(ctx);
+  const hidden = await readsPersonal(ctx, round.reviewId);
   for (const item of items) {
     const own = item.class === 'failing-check' ? KNOWN_CHECK : item.rule;
     const rule = item.blocks ? TRIAGED : own;
@@ -223,6 +224,11 @@ const outsideLoop = item =>
   !item.blocks &&
   (item.origin === 'out-of-scope' || item.class === 'failing-check');
 
+/** @param {FindingDecision} item - Finding outside the loop
+ * @returns {boolean} Whether the registry records it immediately */
+const fileOutside = item =>
+  outsideLoop(item) && (item.class === 'failing-check' || worthFiling(item));
+
 /** File what this loop will not touch: defects outside its scope, and failed
  * checks its change did not cause. The rest waits, since a later round can
  * still fix it.
@@ -230,15 +236,7 @@ const outsideLoop = item =>
  * @param {Round} round - Effective review */
 export async function fileRound(ctx, round) {
   await recordOutcomes(ctx, round);
-  await file(
-    ctx,
-    round,
-    (round.findings ?? []).filter(
-      item =>
-        outsideLoop(item) &&
-        (item.class === 'failing-check' || worthFiling(item))
-    )
-  );
+  await file(ctx, round, (round.findings ?? []).filter(fileOutside));
 }
 
 /** Findings that did not block and that no later round fixed, newest report
@@ -294,10 +292,11 @@ export async function fileRemaining(ctx) {
 }
 
 /** File what an ended loop leaves behind once a manual review approved its
- * work. That review answered for the blockers.
+ * work, including eligible findings from the approving review itself.
  * @param {ServiceDeps & {projects:ProjectsService}} deps - Completion
- * @param {Row} work - Approved job */
-export async function fileAfterLoop(deps, work) {
+ * @param {Row} work - Approved job
+ * @param {Round} [fresh] - Validated findings from the approving review */
+export async function fileAfterLoop(deps, work, fresh) {
   let root = work;
   if (work.review_root) {
     const row = await deps.store.get('SELECT * FROM jobs WHERE id=?', [
@@ -307,12 +306,18 @@ export async function fileAfterLoop(deps, work) {
   }
   /** @type {Series} */
   const data = fromJson(root.review_data, {});
-  if (!data.history?.length) {
+  if (!data.history?.length && !fresh?.findings?.length) {
     return;
   }
   const project = await deps.projects.get(root.project_id, { idOnly: true });
   const ctx = { deps, root: toJob(root), project, data };
-  for (const { item, round } of leftovers(data.history)) {
+  const history = data.history ?? [];
+  if (fresh) {
+    await file(ctx, fresh, (fresh.findings ?? []).filter(fileOutside));
+  }
+  for (const { item, round } of leftovers(
+    fresh ? [...history, fresh] : history
+  )) {
     if (!item.blocks && worthFiling(item)) {
       await file(ctx, round, [item]);
     }

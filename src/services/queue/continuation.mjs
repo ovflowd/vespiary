@@ -213,19 +213,21 @@ async function seriesOf(deps, projectId, data, rerunId) {
   let source;
   if (sourceId) {
     source = await deps.store.get(
-      'SELECT id, kind, created_by, parent_id FROM jobs WHERE id = ? AND project_id = ?',
+      'SELECT id, kind, created_by, parent_id, metadata FROM jobs WHERE id = ? AND project_id = ?',
       [sourceId, projectId]
     );
   }
-  // A fresh run copies the automatic review prompt but has no review_root.
-  // Only a verified rerun may inherit its report format.
+  // Fresh copies keep the original prompt even after leaving the loop.
+  // Carry its format only from the verified source, never from input metadata.
   delete data.metadata.automaticReviewFormat;
   if (
     rerunId &&
     data.kind === 'review' &&
     source?.kind === 'review' &&
+    source.parent_id &&
     source.parent_id === data.parentId &&
-    source.created_by === 'review-autopilot'
+    (source.created_by === 'review-autopilot' ||
+      fromJson(source.metadata, {}).automaticReviewFormat === true)
   ) {
     data.metadata.automaticReviewFormat = true;
   }
