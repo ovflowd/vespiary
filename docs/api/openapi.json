@@ -23677,6 +23677,19 @@
                       "target": {
                         "type": "string"
                       },
+                      "directory": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
+                      },
                       "catalogKnown": {
                         "type": "boolean"
                       },
@@ -24005,6 +24018,19 @@
                       },
                       "target": {
                         "type": "string"
+                      },
+                      "directory": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          },
+                          {
+                            "type": "string",
+                            "const": ""
+                          }
+                        ]
                       },
                       "catalogKnown": {
                         "type": "boolean"

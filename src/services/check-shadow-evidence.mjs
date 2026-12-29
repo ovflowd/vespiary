@@ -7,6 +7,7 @@ import {
   failuresOf,
   judgeTests,
 } from '#executor/check-report.mjs';
+import { subsetArgument } from '#executor/check-selection.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 /** @import {Checks, Shadow, selection} from '#executor/check-selection.mjs' */
@@ -138,9 +139,14 @@ export function measure(checks, runs, base, proposal) {
       savedMs += candidate.reduce((sum, r) => sum + r.durationMs, 0);
     }
     if (
-      failures.some(
-        f => !selected || (selected.files && !selected.files.includes(`./${f}`))
-      )
+      failures.some(file => {
+        // The report names files relative to the same cwd as the arguments.
+        const arg = subsetArgument(file);
+        return (
+          !selected ||
+          (selected.files && (!arg || !selected.files.includes(arg)))
+        );
+      })
     ) {
       missed.push(check.name);
     }

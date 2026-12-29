@@ -334,6 +334,58 @@ async function configuredProject(services, declarations, bindings = []) {
   return project.id;
 }
 
+for (const [directory, selected, missed] of /** @type {const} */ ([
+  ['', 'src/one.test.mjs', false],
+  ['packages/demo', 'src/one.test.mjs', false],
+  ['packages/demo', 'src/two.test.mjs', true],
+])) {
+  it(`compares a failure in src/one.test.mjs with ${selected} from ${directory || 'the repository root'}`, async () => {
+    await using t = await createTestServices();
+    const declarations = [checks[0], { ...checks[1], subset: ['{files}'] }];
+    const id = await configuredProject(t.services, declarations, checkReaders);
+    const prefix = directory ? `${directory}/` : '';
+    const file = prefix + selected;
+    const shadow = await plan({
+      ...input,
+      directory,
+      paths: [file],
+      files: [
+        ...new Set([
+          file,
+          `${prefix}src/one.test.mjs`,
+          'packages/sibling/src/three.test.mjs',
+        ]),
+      ],
+      rules: [
+        {
+          ...rule,
+          match: [`${prefix}src/*.test.mjs`],
+          selects: ['lint', 'unit'],
+          narrow: { files: '{changed}' },
+        },
+      ],
+      checks: bindReaders(declarations, checkReaders),
+    });
+    const diagnostic = await submit(t.services, id, shadow, [
+      lint,
+      target,
+      first,
+      blocked,
+    ]);
+    assert.deepEqual(diagnostic.inputs.rules[0].files, [file]);
+    assert.deepEqual(diagnostic.proposal.selected, [
+      { name: 'lint' },
+      { name: 'unit', files: [`./${selected}`] },
+    ]);
+    assert.equal(diagnostic.complete, true);
+    assert.equal(diagnostic.misses.length, Number(missed));
+    const [current] = await t.services.projects.checkRules(id);
+    assert.equal(current.digest, shadow.rules[0].digest);
+    assert.equal(current.misses.length, Number(missed));
+    assert.equal(shadow.rules[0].omittedTests, directory ? Number(missed) : 1);
+  });
+}
+
 for (const [scenario, runs, complete, failure] of /** @type {const} */ ([
   [
     'zero-exit blocked without report',

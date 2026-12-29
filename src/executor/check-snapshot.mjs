@@ -1,8 +1,9 @@
+import { relative, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
 import { resolveQueue, baseBranch } from '#config/sections/merge-queue.mjs';
 
-import { resolveCommit } from './branches.mjs';
+import { resolveCommit, resolveLocalBranch } from './branches.mjs';
 import {
   bindReaders,
   checkSelection,
@@ -119,11 +120,12 @@ async function modules(run, entries, paths) {
 
 /** Read the rule blob exclusively by the target tree's object id.
  * @param {Run} run - Trusted Git context
- * @param {{target:string,base:string}} pins - Commits
+ * @param {{target:string,base:string,directory?:string}} pins - Commits and check working directory
  * @param {Checks} checks - Project settings
  * @param {string} [head] - Saved commit, absent on a gate failure
  * @returns {Promise<Shadow>} What would have run */
-export async function snapshot(run, { target, base }, checks, head) {
+export async function snapshot(run, pins, checks, head) {
+  const { target, base } = pins;
   const listing = await run(['ls-tree', '-r', '-z', target]);
   const before = tree(listing);
   const blob = before.get('.vespiary/checks.yaml');
@@ -140,8 +142,7 @@ export async function snapshot(run, { target, base }, checks, head) {
   }
   if (!head || !sha.test(head)) {
     const result = await plan({
-      base,
-      target,
+      ...pins,
       paths: [],
       special: true,
       files: [],
@@ -170,8 +171,7 @@ export async function snapshot(run, { target, base }, checks, head) {
     .map(([p]) => p);
   const result = await plan(
     {
-      base,
-      target,
+      ...pins,
       ...changes,
       files,
       landed: [...before.keys()],
@@ -204,6 +204,9 @@ export async function readShadow(context, workspace, job, { checks, head }) {
     return full('unknown target');
   }
   const at = worktreeOptions(context, workspace);
+  const directory = relative(workspace.root, workspace.cwd)
+    .split(sep)
+    .join('/');
   return snapshot(
     (args, input) =>
       context.run(args, {
@@ -213,7 +216,7 @@ export async function readShadow(context, workspace, job, { checks, head }) {
         encoding: input ? 'latin1' : 'utf8',
         timeoutMs: 10000,
       }),
-    { target, base },
+    { target, base, directory: directory || undefined },
     checks,
     queued ? baseCommit : head
   );
@@ -229,17 +232,21 @@ async function targetTip(context, workspace, job) {
     return job.metadata.shadowBase ?? null;
   }
   const { repoDir, remote } = workspace;
+  if (!repoDir) {
+    return null;
+  }
+  if (!remote) {
+    const local = await resolveLocalBranch(context, repoDir, job.baseRef);
+    return local && local.branch !== workspace.branch ? local.commit : null;
+  }
   const branch = job.baseRef ?? job.project?.defaultBranch;
   if (
-    !repoDir ||
-    (!branch && !remote) ||
     branch === workspace.branch ||
     (branch && !baseBranch.safeParse(branch).success)
   ) {
     return null;
   }
-  const ref = remote ? TRACKING + (branch ?? 'HEAD') : `refs/heads/${branch}`;
-  return resolveCommit(context, repoDir, ref);
+  return resolveCommit(context, repoDir, TRACKING + (branch ?? 'HEAD'));
 }
 
 /** A broken rule or a missing blob must never change the job outcome.

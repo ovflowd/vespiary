@@ -1,8 +1,15 @@
 /** @import {Rule} from '../check-selection.mjs' */
+/** @import {ExecJob, WorkspaceContext, Workspace} from '../types.d.ts' */
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { git } from '#test/executor.mjs';
+import { tempDirectory } from '#test/temp.mjs';
+
+import { resolveBase } from '../branches.mjs';
 import {
   plan,
   selection,
@@ -10,7 +17,7 @@ import {
   ruleDigest,
   checkSelection,
 } from '../check-selection.mjs';
-import { snapshot } from '../check-snapshot.mjs';
+import { readShadow, snapshot } from '../check-snapshot.mjs';
 import { requirements } from '../completion-gate.mjs';
 
 const checks = [
@@ -117,7 +124,7 @@ it('binds trust to the whole rule, selected declaration and adapter version', ()
     original,
     ruleDigest(adapter, [{ ...checks[0], command: ['other'] }])
   );
-  assert.notEqual(original, ruleDigest(adapter, checks, '2'));
+  assert.notEqual(original, ruleDigest(adapter, checks, '1'));
 });
 it('returns full on a failed, slow or empty adapter', async () => {
   for (const run of [
@@ -196,60 +203,111 @@ it('unions matching rules and expands the template without splitting file argume
   assert.deepEqual(result.leftOut, []);
 });
 
-for (const scenario of /** @type {const} */ ([
-  'relative import',
-  'pinned wildcard alias',
-  'pinned exact alias',
-  'nested package alias',
-  'unsupported conditional alias',
-  'missing manifest',
+const changedModule = 'src/next/errors.mjs';
+const directTest = 'src/direct.test.mjs';
+const aliasTest = 'src/feature/alias.test.mjs';
+const nestedModule = 'src/feature/next/errors.mjs';
+const nestedTest = 'src/feature/local.test.mjs';
+const aliasSource = "import '#core/errors.mjs';";
+const jsBridge = "export * from './next/errors.mjs';";
+
+for (const [
+  scenario,
+  extra,
+  expected,
+  pinned = changedModule,
+] of /** @type {const} */ ([
+  ['relative import', {}, [directTest]],
+  [
+    'pinned wildcard alias',
+    {
+      [aliasTest]: aliasSource,
+      'package.json': JSON.stringify({
+        imports: { '#core/*': './src/next/*' },
+      }),
+    },
+    [directTest, aliasTest],
+  ],
+  [
+    'pinned exact alias',
+    {
+      [aliasTest]: aliasSource,
+      'package.json': JSON.stringify({
+        imports: { '#core/errors.mjs': './src/next/errors.mjs' },
+      }),
+    },
+    [directTest, aliasTest],
+  ],
+  [
+    'nested package alias',
+    {
+      [aliasTest]: aliasSource,
+      'package.json': JSON.stringify({
+        imports: { '#core/*': './src/core/*' },
+      }),
+      'src/feature/package.json': JSON.stringify({
+        imports: { '#core/*': './next/*' },
+      }),
+      [nestedModule]: '',
+      [nestedTest]: "import './next/errors.mjs';",
+    },
+    [aliasTest, nestedTest],
+    nestedModule,
+  ],
+  [
+    'unsupported conditional alias',
+    {
+      [aliasTest]: aliasSource,
+      'package.json': JSON.stringify({
+        imports: { '#core/*': { default: './src/next/*' } },
+      }),
+    },
+    null,
+  ],
+  ['missing manifest', { [aliasTest]: aliasSource }, null],
+  [
+    'relative .js re-export',
+    {
+      'package.json': '{"type":"module"}',
+      'src/indirect.test.mjs': "import './bridge.js';",
+      'src/bridge.js': jsBridge,
+    },
+    null,
+  ],
+  [
+    'aliased .js re-export',
+    {
+      'package.json': JSON.stringify({
+        type: 'module',
+        imports: { '#bridge': './src/bridge.js' },
+      }),
+      'src/indirect.test.mjs': "import '#bridge';",
+      'src/bridge.js': jsBridge,
+    },
+    null,
+  ],
+  [
+    'relative .cjs bridge',
+    {
+      'src/indirect.test.mjs': "import './bridge.cjs';",
+      'src/bridge.cjs': "module.exports = require('./next/errors.mjs');",
+    },
+    null,
+  ],
+  [
+    'missing relative module',
+    { 'src/indirect.test.mjs': "import './gone.mjs';" },
+    null,
+  ],
 ])) {
-  it(`reads candidate aliases from Git blobs for ${scenario}`, async () => {
-    const changed = 'src/next/errors.mjs';
+  it(`reads candidate imports from Git blobs for ${scenario}`, async () => {
     const sources = new Map([
-      [changed, ''],
-      ['src/direct.test.mjs', "import './next/errors.mjs';"],
+      [changedModule, ''],
+      [directTest, "import './next/errors.mjs';"],
       ['.storybook/preview.mjs', ''],
       ['web/js/components/__tests__/demo.stories.mjs', ''],
+      ...Object.entries(extra),
     ]);
-    if (scenario !== 'relative import') {
-      sources.set('src/feature/alias.test.mjs', "import '#core/errors.mjs';");
-    }
-    const root = './src/next/';
-    if (scenario === 'pinned wildcard alias') {
-      sources.set(
-        'package.json',
-        JSON.stringify({ imports: { '#core/*': `${root}*` } })
-      );
-    }
-    if (scenario === 'pinned exact alias') {
-      sources.set(
-        'package.json',
-        JSON.stringify({ imports: { '#core/errors.mjs': `${root}errors.mjs` } })
-      );
-    }
-    if (scenario === 'nested package alias') {
-      sources.set(
-        'package.json',
-        JSON.stringify({ imports: { '#core/*': './src/core/*' } })
-      );
-      sources.set(
-        'src/feature/package.json',
-        JSON.stringify({ imports: { '#core/*': './next/*' } })
-      );
-      sources.set('src/feature/next/errors.mjs', '');
-      sources.set('src/feature/local.test.mjs', "import './next/errors.mjs';");
-    }
-    if (scenario === 'unsupported conditional alias') {
-      sources.set(
-        'package.json',
-        JSON.stringify({ imports: { '#core/*': { default: `${root}*` } } })
-      );
-    }
-    const pinned =
-      scenario === 'nested package alias'
-        ? 'src/feature/next/errors.mjs'
-        : changed;
     const ids = new Map(
       [...sources].map(([p, source], i) => [
         (i + 1).toString(16).padStart(40, '0'),
@@ -290,31 +348,8 @@ for (const scenario of /** @type {const} */ ([
       new Set([shadow.rules[0].digest]),
       checks
     );
-    if (
-      scenario === 'missing manifest' ||
-      scenario === 'unsupported conditional alias'
-    ) {
-      assert.equal(selected.mode, 'full');
-    } else {
-      assert.equal(selected.mode, 'selected');
-      const aliases = {
-        'relative import': ['src/direct.test.mjs'],
-        'pinned wildcard alias': [
-          'src/direct.test.mjs',
-          'src/feature/alias.test.mjs',
-        ],
-        'pinned exact alias': [
-          'src/direct.test.mjs',
-          'src/feature/alias.test.mjs',
-        ],
-        'nested package alias': [
-          'src/feature/alias.test.mjs',
-          'src/feature/local.test.mjs',
-        ],
-      };
-      const tests = aliases[scenario];
-      assert.deepEqual(shadow.rules[0].files, tests);
-    }
+    assert.equal(selected.mode, expected ? 'selected' : 'full');
+    assert.deepEqual(shadow.rules[0].files, expected ?? undefined);
   });
 }
 
@@ -367,6 +402,103 @@ for (const mode of ['120000', '160000']) {
       };
       const shadow = await snapshot(run, input, checks, 'c'.repeat(40));
       assert.equal(selection(shadow, trusted, checks).mode, 'full');
+    }
+  });
+}
+
+const demo = 'packages/demo';
+const testFile = `${demo}/test/one.test.mjs`;
+for (const [scenario, baseRef, directory, expected] of /** @type {const} */ ([
+  ['implicit symbolic HEAD', null, '', [`./${testFile}`]],
+  ['explicit HEAD', 'HEAD', '', [`./${testFile}`]],
+  ['short branch in packages/demo', 'main', demo, ['./test/one.test.mjs']],
+  ['full local branch ref', 'refs/heads/main', demo, ['./test/one.test.mjs']],
+  ['sibling packages/demo-other', 'main', 'packages/demo-other', null],
+  ['detached HEAD', null, demo, null],
+  ['tag only', 'release', demo, null],
+  ['raw commit', null, demo, null],
+  ['job branch as target', 'main', demo, null],
+  ['full ref to the job branch', 'refs/heads/main', demo, null],
+])) {
+  it(`previews local check rules for ${scenario}`, async () => {
+    await using repo = await tempDirectory('check-snapshot-');
+    const root = repo.path;
+    git(root, ['init', '-q', '-b', 'main']);
+    await mkdir(join(root, '.vespiary'));
+    await mkdir(join(root, demo, 'test'), { recursive: true });
+    await mkdir(join(root, 'packages/demo-other'));
+    await writeFile(join(root, 'packages/demo-other/README.md'), '# other');
+    await writeFile(
+      join(root, '.vespiary/checks.yaml'),
+      JSON.stringify({
+        rules: [{ ...rule, match: [`${demo}/test/*.test.mjs`] }],
+      })
+    );
+    await writeFile(join(root, testFile), '// base');
+    git(root, ['add', '.']);
+    git(root, ['commit', '-qm', 'base']);
+    const baseCommit = git(root, ['rev-parse', 'HEAD']);
+    git(root, ['tag', 'release']);
+    git(root, ['switch', '-qc', 'work']);
+    await writeFile(join(root, testFile), '// change');
+    git(root, ['commit', '-qam', 'candidate']);
+    const head = git(root, ['rev-parse', 'HEAD']);
+    git(root, ['switch', '-q', 'main']);
+    if (scenario === 'detached HEAD') {
+      git(root, ['switch', '-q', '--detach', baseCommit]);
+    }
+
+    /** @param {string[]} args - Read-only Git probe
+     * @returns {Promise<string|null>} Git output, if the probe succeeded */
+    const probe = async args => {
+      try {
+        return git(root, args);
+      } catch {
+        return null;
+      }
+    };
+    const context = /** @type {WorkspaceContext} */ (
+      /** @type {unknown} */ ({
+        run: async (/** @type {string[]} */ args) => git(root, args),
+        probe,
+        at: () => ({ cwd: root, env: {} }),
+        worktreeEnv: () => ({}),
+      })
+    );
+    const ref = scenario === 'raw commit' ? baseCommit : baseRef;
+    const job = /** @type {ExecJob} */ ({ baseRef: ref });
+    const ownBranchTarget =
+      scenario === 'job branch as target' ||
+      scenario === 'full ref to the job branch';
+    const workspace = /** @type {Workspace} */ ({
+      baseCommit,
+      root,
+      cwd: join(root, directory),
+      repoDir: root,
+      branch: ownBranchTarget ? 'main' : 'work',
+      remote: false,
+    });
+    const checkoutBase = await resolveBase(context, root, {
+      baseRef: ref,
+      remote: false,
+    });
+    assert.equal(checkoutBase, baseCommit);
+    const shadow = await readShadow(context, workspace, job, { checks, head });
+    const selected = selection(
+      shadow,
+      new Set(shadow.rules.map(r => r.digest)),
+      checks
+    );
+    if (expected) {
+      assert.equal(shadow.target, baseCommit);
+      assert.deepEqual(shadow.paths, [testFile]);
+      assert.deepEqual(shadow.rules[0].files, [testFile]);
+      assert.deepEqual(selected.selected, [{ name: 'unit', files: expected }]);
+    } else {
+      assert.equal(selected.mode, 'full');
+      if (scenario !== 'sibling packages/demo-other') {
+        assert.equal(shadow.reason, 'unknown target');
+      }
     }
   });
 }

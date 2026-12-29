@@ -11,6 +11,7 @@ All notable changes to Vespiary are listed here.
 - The server supports opt-in Web Push notifications per browser, with details kept in the dashboard. Update the primary first.
 - Preview project check rules, missing proof and misses on Projects and in the CLI. All configured checks still run. Update the primary before workers.
   Projects ignore incompatible legacy `checkSelection` values and preserve them in administrator seed exports and imports until replaced.
+  Check previews resolve verified local base branches, render subset paths from the project directory, and use the full list for unsupported local imports. Adapter rules start a new draft with the corrected adapter version.
 - Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
   keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
 - Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.

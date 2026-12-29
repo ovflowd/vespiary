@@ -207,9 +207,17 @@ function dependency(file, specifier, tree, manifests) {
   const alias = specifier.startsWith('#');
   const relativePath = specifier.split(/[?#]/)[0];
   if (tree) {
-    return alias
+    if (
+      !alias &&
+      (!/^\.\.?\//.test(relativePath) || /[%\\]/.test(relativePath))
+    ) {
+      return;
+    }
+    const target = alias
       ? pinnedImport(specifier, file, tree, manifests)
       : posix.join(posix.dirname(file), relativePath);
+    // A pinned graph cannot skip an opaque intermediate.
+    return target?.endsWith('.mjs') ? target : undefined;
   }
   const root = process.cwd();
   return relative(

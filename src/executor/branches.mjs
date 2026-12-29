@@ -1,3 +1,4 @@
+import { baseBranch } from '#config/sections/merge-queue.mjs';
 import {
   DEFAULT_BRANCH_PREFIX,
   FALLBACK_BRANCH_PREFIX,
@@ -113,6 +114,47 @@ const baseCandidates = ({ baseRef, remote, start }) => {
   return [`${TRACKING}${baseRef ?? 'HEAD'}`, ...(own ? [own] : [])];
 };
 
+const localHeads = 'refs/heads/';
+
+/** Find the first revision the checkout can resolve.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {string} repoDir - Source repository
+ * @param {BaseOptions} options - Requested base
+ * @returns {Promise<{candidate:string,commit:string}|null>} Candidate and tip */
+async function findBase(context, repoDir, options) {
+  for (const candidate of baseCandidates(options)) {
+    const commit = await resolveCommit(context, repoDir, candidate);
+    if (commit) {
+      return { candidate, commit };
+    }
+  }
+  return null;
+}
+
+/** Verify the revision used by checkout names a local branch.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {string} repoDir - Source repository
+ * @param {string|null} baseRef - Job's checkout base
+ * @returns {Promise<{branch:string,commit:string}|null>} Verified branch and tip */
+export async function resolveLocalBranch(context, repoDir, baseRef) {
+  if (baseRef !== null && !baseBranch.safeParse(baseRef).success) {
+    return null;
+  }
+  const found = await findBase(context, repoDir, { baseRef, remote: false });
+  if (!found) {
+    return null;
+  }
+  const { candidate, commit } = found;
+  const named = await context.probe(
+    ['rev-parse', '--verify', '--quiet', '--symbolic-full-name', candidate],
+    context.at(repoDir)
+  );
+  const ref = named?.trim();
+  return ref?.startsWith(localHeads)
+    ? { branch: ref.slice(localHeads.length), commit }
+    : null;
+}
+
 /**
  * The commit a job starts from.
  *
@@ -124,11 +166,9 @@ const baseCandidates = ({ baseRef, remote, start }) => {
  */
 export const resolveBase = async (context, repoDir, options) => {
   const { baseRef, remote } = options;
-  for (const candidate of baseCandidates(options)) {
-    const commit = await resolveCommit(context, repoDir, candidate);
-    if (commit) {
-      return commit;
-    }
+  const found = await findBase(context, repoDir, options);
+  if (found) {
+    return found.commit;
   }
 
   const hint =

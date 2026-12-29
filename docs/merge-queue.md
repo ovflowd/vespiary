@@ -99,6 +99,9 @@ beginning with `./`. Without a template the command stays whole. The maximum is 
 files unless you choose a smaller limit. For comparisons, configure
 [check readers](#compare-individual-tests) as usual. The effective reader is part of
 the rule's digest. A declaration on its own never changes how a check runs.
+For a project rooted in a Git subdirectory, use repository-relative paths in rules.
+The preview writes arguments relative to the project directory and falls back if a
+subset includes a path outside that directory.
 
 Commit a data file named `.vespiary/checks.yaml` on the target branch. For example,
 
@@ -120,7 +123,7 @@ Use `files: '{changed}'` to select the matching paths themselves and
 The built-in `narrow: {adapter: node-es-modules}` follows imports and asset readers
 in Vespiary's layout. Its code ships with the daemon. It reads supported static
 package imports from the candidate's manifests and uses the full list if it
-cannot verify a mapping.
+cannot verify a mapping or follow a local dependency as an ES module.
 
 An unsaved or unavailable candidate, unmatched paths, unknown bases, unsafe paths,
 symlinks, submodules, changes to

@@ -72,7 +72,7 @@ export const checkSelection = z.strictObject({
 });
 /** @typedef {z.output<typeof checkSelection>['checks']} Checks */
 /** @typedef {z.output<typeof ruleSchema>} Rule */
-/** @typedef {{base:string,target:string,paths:string[],landed:string[],files:string[],special:boolean,checks:Checks,rules:Rule[]}} Inputs */
+/** @typedef {{base:string,target:string,directory?:string,paths:string[],landed:string[],files:string[],special:boolean,checks:Checks,rules:Rule[]}} Inputs */
 /** @typedef {(paths:string[])=>Promise<string[]>} Adapter */
 
 /** Bind each declaration to the existing check reader on both nodes.
@@ -102,7 +102,7 @@ export function parseRules(text) {
  * @param {Checks} checks - Project commands
  * @param {string} [version] - Installed adapter revision
  * @returns {string} Approval key */
-export function ruleDigest(rule, checks, version = '1') {
+export function ruleDigest(rule, checks, version = '2') {
   return hash(
     'sha256',
     JSON.stringify(
@@ -157,6 +157,7 @@ const entry = z.object({
 export const shadowSchema = z.object({
   base: z.string().optional(),
   target: z.string().optional(),
+  directory: path.or(z.literal('')).optional(),
   catalogKnown: z.boolean().optional(),
   paths: z.array(path).max(4096),
   rules: z.array(entry).max(64),
@@ -229,7 +230,10 @@ async function narrow(result, row, files, { adapter, timeout }) {
     } else {
       const subset = new Set(list);
       const omittedTests = files.filter(
-        p => p.endsWith('.test.mjs') && !subset.has(p)
+        p =>
+          p.endsWith('.test.mjs') &&
+          !subset.has(p) &&
+          subsetArgument(p, result.directory)
       ).length;
       Object.assign(row, { files: [...subset].toSorted(), omittedTests });
     }
@@ -249,10 +253,10 @@ const full = reason => ({ mode: 'full', reason, selected: [], leftOut: [] });
  * @param {number} [timeout] - Adapter budget in milliseconds
  * @returns {Promise<Shadow>} Candidate subsets and fallback reasons */
 export async function plan(input, adapter, timeout = 30000) {
-  const { base, target, checks, files, landed } = input;
+  const { base, target, directory, checks, files, landed } = input;
   const paths = [...new Set(input.paths)].toSorted();
   /** @type {Shadow} */
-  const result = { base, target, paths, rules: [], guards: [] };
+  const result = { base, target, directory, paths, rules: [], guards: [] };
   const seen = new Set();
   if (
     !base ||
@@ -297,6 +301,19 @@ export async function plan(input, adapter, timeout = 30000) {
   return result;
 }
 
+/** Render a file below the check's working directory as one safe argument.
+ * @param {string} file - Repository-relative file
+ * @param {string} [directory] - Repository-relative working directory
+ * @returns {string|undefined} Argument, if the file is below the directory */
+export function subsetArgument(file, directory = '') {
+  const prefix = directory ? `${directory}/` : '';
+  if (!file.startsWith(prefix)) {
+    return;
+  }
+  const local = file.slice(prefix.length);
+  return path.safeParse(local).success ? `./${local}` : undefined;
+}
+
 /** @param {Shadow} snapshot - Matched paths
  * @param {Set<string>} trusted - Allowed digests
  * @param {Checks} [checks] - Effective declarations
@@ -318,11 +335,15 @@ export function selection(snapshot, trusted, checks = []) {
     if (!check.subset || rows.some(r => !r.files)) {
       selected.push({ name: check.name });
     } else {
-      const files = [...new Set(rows.flatMap(r => r.files ?? []))]
+      const subset = [...new Set(rows.flatMap(r => r.files ?? []))]
         .toSorted()
-        .map(p => `./${p}`);
-      if (!files.length || files.length > (check.max ?? 4096)) {
+        .map(p => subsetArgument(p, snapshot.directory));
+      if (!subset.length || subset.length > (check.max ?? 4096)) {
         return full('subset limit');
+      }
+      const files = subset.filter(file => file !== undefined);
+      if (files.length !== subset.length) {
+        return full('subset outside check directory or unsafe');
       }
       selected.push({ name: check.name, files });
     }
