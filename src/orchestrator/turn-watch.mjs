@@ -11,6 +11,7 @@ import {
   transcriptOf,
   turnEvidence,
   withoutCode,
+  withoutWhitespace,
 } from './composer.mjs';
 import { openCodeSubmitted } from './provider-frames.mjs';
 
@@ -20,14 +21,6 @@ import { openCodeSubmitted } from './provider-frames.mjs';
 
 /** Rows that tell the end of one transcript from another. */
 const ENDING_ROWS = 3;
-
-/**
- * A resized pane wraps its rows elsewhere, even inside words.
- * @param {string} text - Terminal rows
- * @returns {string}
- * Text suitable for comparison across changes in terminal width.
- */
-const unwrapped = text => text.replaceAll(/\s+/gu, '');
 
 /**
  * @param {string[]} lines - Transcript above the composer
@@ -51,9 +44,10 @@ const newestTurn = lines =>
  */
 const sameTurn = (earlier, lines) => {
   const rows = newestTurn(earlier).filter(row => row.trim());
-  const ending = unwrapped(rows.slice(-ENDING_ROWS).join(''));
+  const ending = withoutWhitespace(rows.slice(-ENDING_ROWS).join(''));
   return (
-    ending !== '' && unwrapped(newestTurn(lines).join('')).includes(ending)
+    ending !== '' &&
+    withoutWhitespace(newestTurn(lines).join('')).includes(ending)
   );
 };
 
@@ -67,8 +61,8 @@ const sameTurn = (earlier, lines) => {
 const backInBox = (pane, texts, hints) => {
   const lines = pane.split('\n');
   const box = inputBox(lines, hints.composer);
-  const input = box ? unwrapped(boxText(lines, box)) : '';
-  return texts.some(text => unwrapped(text) === input);
+  const input = box ? withoutWhitespace(boxText(lines, box)) : '';
+  return texts.some(text => withoutWhitespace(text) === input);
 };
 
 /**
@@ -95,7 +89,10 @@ const endedSince = (before, after, hints) => {
   const done = transcriptOf(after, hints).lines.findLast(line =>
     matchesAny(hints.done ?? [], line)
   );
-  return done !== undefined && !unwrapped(before).includes(unwrapped(done));
+  return (
+    done !== undefined &&
+    !withoutWhitespace(before).includes(withoutWhitespace(done))
+  );
 };
 
 /**
@@ -119,8 +116,8 @@ export const laterEvidence = (before, after, texts, hints) => {
   ) {
     return 'displaced';
   }
-  const newest = texts.map(text =>
-    recordedTurns(lines, text, hints, hasComposer).at(-1)
+  const newest = texts.map(
+    text => recordedTurns(lines, text, hints, hasComposer).at(-1)?.evidence
   );
   if (newest[0] !== undefined) {
     const evidence = newest.find(Boolean);
@@ -193,7 +190,6 @@ export const turnWatch = ({ hints }, { before, text, chip }) => {
       if (
         !hints.composer &&
         !hints.limited.length &&
-        busy &&
         ready &&
         openCodeSubmitted(hints, before, snapshot, text)
       ) {

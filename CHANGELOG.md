@@ -9,6 +9,8 @@ All notable changes to Vespiary are listed here.
   `vespiary orchestrator drop <message-id>`. Update the primary first, then any node that
   can take over leadership. Older leaders skip held deliveries. Listing and dropping them
   requires an upgraded leader.
+  A Claude usage refusal can return a repeated nudge to the queue after the earlier turn
+  scrolls away. OpenCode can confirm a delivered nudge from its wrapped ending and reply.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.

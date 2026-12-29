@@ -1,4 +1,12 @@
-import { CODEX_FRAME, matchesAny, transcriptOf } from './composer.mjs';
+import {
+  boxText,
+  CODEX_FRAME,
+  inputBox,
+  matchesAny,
+  transcriptContains,
+  transcriptOf,
+  withoutWhitespace,
+} from './composer.mjs';
 
 /** @import { terminalRows } from '#web/lib/terminal.mjs' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
@@ -89,8 +97,9 @@ const openCodeFrame = (lines, rows, hints) => {
 
 /**
  * OpenCode can scroll the start of a large message away immediately.
- * Require the editor to empty, a new matching end in the transcript
- * and its running-turn footer together.
+ * The remaining gutter rows must match the end of the payload. A reply
+ * after those rows can identify the turn even when its visible suffix also
+ * appears in older scrollback and the running footer is already gone.
  * @param {PaneHints} hints - OpenCode provider markers
  * @param {string} before - Idle terminal
  * @param {string} after - Terminal after Enter
@@ -98,38 +107,56 @@ const openCodeFrame = (lines, rows, hints) => {
  * @returns {boolean} Whether OpenCode took this turn
  */
 export const openCodeSubmitted = (hints, before, after, text) => {
-  if (
-    !/─{10,}\n> *\n─{10,}\n[^\n]*esc interrupt[^\n]*ctrl\+p commands/u.test(
-      after
-    )
-  ) {
+  const pane = after.split('\n');
+  const box = inputBox(pane, hints.composer);
+  if (!box?.framed || box.ambiguous || boxText(pane, box)) {
     return false;
   }
-  const tail = text.trimEnd().split('\n').slice(-3);
+  const gutter = /^ *┃(?: {2}|\s*$)/u;
   const { lines: rows } = transcriptOf(after, hints);
-  const end = rows.findLastIndex(row => /^ *┃ +\S/u.test(row));
-  const visible = rows.slice(end + 1 - tail.length, end + 1);
+  const end = rows.findLastIndex(
+    row => gutter.test(row) && row.replace(gutter, '').trim()
+  );
+  if (end < 0) {
+    return false;
+  }
+  let start = end;
+  while (start > 0 && gutter.test(rows[start - 1])) {
+    start--;
+  }
+  const visible = withoutWhitespace(
+    rows
+      .slice(start, end + 1)
+      .map(row => row.replace(gutter, ''))
+      .join('\n')
+  );
+  const tail = withoutWhitespace(
+    text.trimEnd().split('\n').slice(-3).join('\n')
+  );
   if (
-    visible.length !== tail.length ||
-    !visible.every((row, i) => row.trim() === `┃  ${tail[i]}`.trimEnd())
+    visible.length < tail.length ||
+    !withoutWhitespace(text).endsWith(visible)
   ) {
     return false;
   }
 
-  // The capture can start partway through scrollback. Align its prefix
-  // with the previous transcript and require the latest user block to
-  // extend beyond the retained rows, even when an older turn has this tail.
-  const { lines: earlier } = transcriptOf(before, hints);
-  for (const [start, row] of earlier.entries()) {
-    if (
-      row === rows[0] &&
-      end < earlier.length - start &&
-      rows.slice(0, end + 1).every((line, i) => line === earlier[start + i])
-    ) {
-      return false;
-    }
+  const reply = rows.findIndex(
+    (row, index) => index > end && row.trim() && !gutter.test(row)
+  );
+  const running = /\besc interrupt\b.*ctrl\+p commands/u.test(
+    pane[box.end + 1] ?? ''
+  );
+  if (reply < 0 && !running) {
+    return false;
   }
-  return true;
+  // Strip the repeated gutter before comparing so splitting a display row
+  // cannot make old scrollback look like a new user turn or reply.
+  const boundary = reply < 0 ? end : reply;
+  const { lines: earlier } = transcriptOf(before, hints);
+  return !transcriptContains(
+    earlier.map(row => row.replace(gutter, '')),
+    rows.slice(0, boundary + 1).map(row => row.replace(gutter, ''))
+  );
 };
 
 /**

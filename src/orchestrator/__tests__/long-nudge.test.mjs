@@ -251,8 +251,13 @@ for (const payload of ['one line', 'line one\nline two']) {
   });
 }
 
-for (const replied of [false, true]) {
-  it(`replays a refused queued message only before a reply (replied: ${replied})`, async t => {
+for (const scenario of /** @type {const} */ ([
+  'new prompt refused',
+  'new prompt replied',
+  'identical prompt replaced by refusal',
+  'old refusal only',
+])) {
+  it(`replays only a newly refused Claude turn (${scenario})`, async t => {
     const h = await createHarness();
     t.after(() => h.close());
     const { orchestrator, tmux } = h;
@@ -260,26 +265,37 @@ for (const replied of [false, true]) {
     await orchestrator.tick();
     const idle = tmux.state.pane;
     const line = 'a queued admin nudge';
+    const refusal = "⎿  You've hit your weekly limit";
+    const refusedTurn = `> ${line}\n\n${refusal}\n\n`;
+    const replied = scenario === 'new prompt replied';
+    const replay =
+      scenario === 'new prompt refused' ||
+      scenario === 'identical prompt replaced by refusal';
+    if (scenario === 'identical prompt replaced by refusal') {
+      tmux.state.pane = `> ${line}\n\n⏺ Earlier reply.\n\n> `;
+    } else if (scenario === 'old refusal only') {
+      tmux.state.pane = `${refusedTurn}> another prompt\n\n⏺ Done.\n\n> `;
+    }
     const send = tmux.sendKeys;
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
       const response = replied ? '⏺ I started processing your request.\n' : '';
-      tmux.state.pane = `> ${line}\n\n${response}⎿  You've hit your weekly limit\n\n> `;
+      tmux.state.pane = `> ${line}\n\n${response}${refusal}\n\n> `;
     };
     await queueMessage(orchestrator.runtime, { line, by: 'admin' });
     await orchestrator.tick();
     const messages = await listMessages(orchestrator.runtime);
-    assert.equal(messages[0]?.state, replied ? 'unconfirmed' : 'queued');
+    assert.equal(messages[0]?.state, replay ? 'queued' : 'unconfirmed');
     tmux.sendKeys = send;
     tmux.state.pane = idle;
     await orchestrator.restart({ by: 'admin' });
     await advanceThenTick(h, 3, 60_000);
     assert.equal(
       tmux.typed.filter(entry => entry === line).length,
-      replied ? 1 : 2
+      replay ? 2 : 1
     );
     const remaining = await queuedMessages(orchestrator.runtime);
-    assert.equal(remaining.length, Number(replied));
+    assert.equal(remaining.length, Number(!replay));
   });
 }
 
@@ -408,7 +424,11 @@ const block = message =>
 for (const boundary of /** @type {const} */ ([
   'retained scrollback',
   'scrolled past start',
+  'wrapped final line after completion',
+  'shared suffix after completion',
+  'shared suffix before and after completion',
   'old turn only',
+  'old completed turn only',
 ])) {
   it(`checks the OpenCode transcript boundary with a repeated suffix (${boundary})`, async t => {
     const h = await createHarness();
@@ -427,34 +447,42 @@ for (const boundary of /** @type {const} */ ([
       tmux.typed.push({ paste: line });
       tmux.state.pane = `${history}\n\n${openBox.replace(example, `\x1b[1m[Pasted ~${line.split('\n').length} lines]\x1b[0m`)}`;
     };
+    const working = openBox
+      .replace(example, '\x1b[0m')
+      .replace('shift+tab', 'esc interrupt  shift+tab');
+    const completed = `Completed reply\n\n${openBox}`;
+    const latest = block(`New section\n${suffix}`);
+    const shared = block(suffix);
+    const wrapped = block(suffix.replace('report.', 're\nport.'));
+    const panes = {
+      'retained scrollback': `${history}\n\n${latest}\n\n${working}`,
+      'scrolled past start': `${latest}\n\n${working}`,
+      'wrapped final line after completion': `${wrapped}\n\n${completed}`,
+      'shared suffix after completion': `${shared}\n\n${completed}`,
+      'shared suffix before and after completion': `${shared}\n\n${working}`,
+      'old turn only': `${history}\n\n${working}`,
+      'old completed turn only': `${wrapped}\n  ┃\n\nEarlier reply\n\n${openBox}`,
+    };
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
-      const latest = block(`New section\n${suffix}`);
-      const panes = {
-        'retained scrollback': `${history}\n\n${latest}`,
-        'scrolled past start': latest,
-        'old turn only': history,
-      };
-      const working = openBox
-        .replace(example, '\x1b[0m')
-        .replace('shift+tab', 'esc interrupt  shift+tab');
-      tmux.state.pane = `${panes[boundary]}\n\n${working}`;
+      tmux.state.pane = panes[boundary];
     };
     await queueMessage(orchestrator.runtime, { line: payload, by: 'admin' });
     await orchestrator.tick();
     assert.equal(enters(h), 1);
-    tmux.state.pane = tmux.state.pane.replace('esc interrupt  ', '');
-    if (boundary !== 'old turn only') {
-      tmux.state.pane = tmux.state.pane.replace(
-        openBox.replace(example, '\x1b[0m'),
-        `Completed reply\n\n${openBox}`
-      );
+    if (boundary === 'shared suffix before and after completion') {
+      const pending = await listMessages(orchestrator.runtime);
+      assert.equal(pending[0]?.state, 'unconfirmed');
+      tmux.state.pane = panes['shared suffix after completion'];
+    } else if (boundary === 'old turn only') {
+      tmux.state.pane = panes['old completed turn only'];
     }
     await advanceThenTick(h, 3, 60_000);
     const remaining = await listMessages(orchestrator.runtime);
     assert.deepEqual(
       remaining.map(message => message.state),
-      boundary === 'old turn only' ? ['unconfirmed'] : []
+      boundary.startsWith('old ') ? ['unconfirmed'] : []
     );
+    assert.deepEqual(tmux.typed, [{ paste: payload }, ['Enter']]);
   });
 }

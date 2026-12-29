@@ -88,6 +88,25 @@ export const matchesTurn = (turn, text) => {
   return matchedRows(rows, text) === rows.length;
 };
 
+/**
+ * Compare captured text across soft wraps, including wraps within a word.
+ * @param {string} text - Terminal text
+ * @returns {string} Text without spacing and row breaks
+ */
+export const withoutWhitespace = text => text.replaceAll(/\s+/gu, '');
+
+/**
+ * A bounded capture can start partway through an older turn. Check the
+ * transcript through the relevant provider row against all retained history.
+ * @param {string[]} earlier - Transcript before typing
+ * @param {string[]} throughBoundary - Later transcript through a provider boundary
+ * @returns {boolean} Whether the boundary could be from older scrollback
+ */
+export const transcriptContains = (earlier, throughBoundary) =>
+  withoutWhitespace(earlier.join('\n')).includes(
+    withoutWhitespace(throughBoundary.join('\n'))
+  );
+
 // Claude Code draws a no-break space after its marker.
 export const PROMPT_PREFIX = /^[>❯›][ \t\u00a0]?/u;
 
@@ -404,13 +423,13 @@ const activityHints = hints => [
  * @param {string} text - Expected user turn
  * @param {PaneHints} hints - Provider markers
  * @param {boolean} hasComposer - A live composer follows the transcript
- * @returns {("answered" | "failed" | "history" | "queued" | "refused" | false)[]}
- * One evidence entry per match, with false for an unfinished match.
+ * @returns {{evidence: ReturnType<typeof replyEvidence> | false, end: number}[]}
+ * Each turn's evidence and its boundary, including the refusal row if refused.
  */
 export const recordedTurns = (lines, text, hints, hasComposer) => {
   const activity = activityHints(hints);
   const boundaries = [PROMPT_PREFIX, ...activity];
-  /** @type {(false|'answered'|'history'|'queued'|'failed'|'refused')[]} */
+  /** @type {ReturnType<typeof recordedTurns>} */
   const turns = [];
   for (let i = 0; i < lines.length; i++) {
     if (!PROMPT_PREFIX.test(lines[i])) {
@@ -428,8 +447,13 @@ export const recordedTurns = (lines, text, hints, hasComposer) => {
     }
     if (hasComposer || matchesAny(activity, lines[i + 1] ?? '')) {
       const response = responseRows(lines.slice(i + 1));
+      const evidence = matches ? replyEvidence(hints, response) : false;
+      const end =
+        evidence === 'refused'
+          ? i + 1 + withoutCode(response).findIndex(row => row.trim())
+          : i;
+      turns.push({ evidence, end });
       i += response.length;
-      turns.push(matches ? replyEvidence(hints, response) : false);
     }
   }
   return turns;
@@ -469,20 +493,24 @@ export const transcriptOf = (pane, hints) => {
  * @returns {'answered'|'history'|'queued'|'failed'|'refused'|null} Evidence for this new turn only
  */
 export const turnEvidence = (before, after, text, hints = NO_PANE_HINTS) => {
-  /**
-   * @param {string} pane - Captured turns
-   * @returns {("answered" | "failed" | "history" | "queued" | "refused" | false)[]}
-   * Evidence for each occurrence of the submitted text.
-   */
-  const turns = pane => {
-    const { lines, hasComposer } = transcriptOf(pane, hints);
-    return recordedTurns(lines, text, hints, hasComposer);
-  };
-  const submitted = turns(after);
+  const { lines, hasComposer } = transcriptOf(after, hints);
+  const submitted = recordedTurns(lines, text, hints, hasComposer);
   const newest = submitted.at(-1);
-  return newest &&
-    submitted.filter(Boolean).length > turns(before).filter(Boolean).length
-    ? newest
+  if (!newest?.evidence) {
+    return null;
+  }
+  const earlier = transcriptOf(before, hints);
+  if (newest.evidence === 'refused') {
+    // Include the refusal itself. An identical older prompt can scroll out
+    // as this refusal appears, leaving the number of matches unchanged.
+    return transcriptContains(earlier.lines, lines.slice(0, newest.end + 1))
+      ? null
+      : 'refused';
+  }
+  const prior = recordedTurns(earlier.lines, text, hints, earlier.hasComposer);
+  return submitted.filter(turn => turn.evidence).length >
+    prior.filter(turn => turn.evidence).length
+    ? newest.evidence
     : null;
 };
 
