@@ -806,6 +806,53 @@ it('restoring ownership cannot revive a landing grant', async test => {
 });
 
 for (const driver of DRIVERS) {
+  for (const approvalMode of ['standing', 'automatic']) {
+    it(`excludes a continuation with an unselectable earlier review for ${approvalMode} landing on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, perEntry);
+      const { ctx, p, work, commit, submit, review } = repo;
+      await configure(repo, { approvalMode });
+      const { first } = await submitAll(repo, ['first']);
+      await work('switch', '-q', 'first');
+      const head = await work('rev-parse', 'HEAD');
+      await commit('more', { more: 'more\n' });
+      const next = await submit(head, first);
+      await review(next);
+
+      const actor = 'person:operator';
+      const [snapshot] = await lanes(ctx);
+      const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+      assert.equal(
+        lane.entries.find(entry => entry.id === first)?.supersededBy,
+        next.id
+      );
+      const choices = await grantReviews(ctx, lane, actor, policy);
+      assert.deepEqual(
+        choices.map(entry => entry.id),
+        [next.id]
+      );
+      const [choice] = choices;
+      assert.match(
+        String(choice.reason),
+        /carries an earlier review that cannot be included/
+      );
+      const input = /** @type {const} */ ({
+        action: 'grant',
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+      });
+      await assert.rejects(
+        control(ctx, { ...input, reviewKeys: [choice.key] }, actor, true),
+        /Waiting reviews changed/
+      );
+      await control(ctx, input, actor, true);
+      const saved = await readLane(ctx, p);
+      assert.deepEqual(saved.grant?.covered, []);
+      assert.deepEqual(saved.grant?.excluded, [choice.key]);
+    });
+  }
+
   it(`rejects a stale waiting selection after a later review asks for changes on ${driver}`, async () => {
     await using t = await createTestServices({ driver });
     const repo = await lab(t, perEntry);

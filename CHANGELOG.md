@@ -5,10 +5,13 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Landing grant confirmations show the target, local and GitHub checks, and which waiting reviews
-  the owner can include. Update the primary first, then the satellites before using review selection.
+  the owner can include. The CLI can preview with the same owner session used to grant approval.
+  Update the primary first, then the satellites before using review selection.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
+- Record the sources of the branch cleanup screenshots and synchronize the process-group
+  shutdown test with child readiness on Node 26.
 
 ## 0.1.2 (2026-12-28)
 

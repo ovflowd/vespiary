@@ -52,6 +52,7 @@ export async function grantChecks(
     const passed = await requiredContexts(path => get(`/${path}`), base, sha, {
       named: true,
       selected,
+      advisory: true,
     });
     return passed ? 'passing' : 'waiting';
   } catch (error) {

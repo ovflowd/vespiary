@@ -24,7 +24,9 @@ vespiary merge-queue revoke demo --base main
 ```
 
 To preview a grant's GitHub checks and waiting reviews, pass the project ID from the queue listing to
-`vespiary merge-queue ls --grant-project "$project_id" --base main --json`.
+`vespiary merge-queue ls --grant-project "$project_id" --base main --json --url https://dashboard.example --session -`.
+Use the same owner session for the preview and the grant. Previewing leaves the session available
+to authorize the grant.
 With `grant --include-waiting`, pass `--review-keys` with the comma-separated keys from the
 preview to select which waiting reviews the grant covers. Use the preview's `waitingScope`.
 

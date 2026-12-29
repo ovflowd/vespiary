@@ -45,41 +45,56 @@ export const registerMerge = (io, program) => {
       )
       .option('--depends <ids>', 'comma-separated job IDs');
     if (action === 'ls') {
-      cmd.option(
-        '--grant-project <id>',
-        'preview a landing grant for this project and --base'
-      );
+      cmd
+        .option(
+          '--grant-project <id>',
+          'preview a landing grant for this project and --base'
+        )
+        .option(
+          '--session <source>',
+          'owner passkey session from -, @file or env:NAME'
+        );
     }
     bind(io, clientOptions(cmd), async (ctx, id) => {
       const client = await ctx.client();
-      let response;
       if (action === 'ls') {
-        response = await client.get(
-          ctx.opts.grantProject && ctx.opts.base
-            ? `/merge-queue?grantProject=${enc(ctx.opts.grantProject)}&grantBase=${enc(ctx.opts.base)}`
-            : '/merge-queue'
-        );
-      } else {
-        response = await client.post('/merge-queue', {
-          id,
-          action,
-          priority: ctx.opts.priority,
-          depends: ctx.opts.depends?.split(','),
-          base: ctx.opts.base,
+        const queues = await listQueues(ctx, client);
+        ctx.out.result(queues, data => {
+          for (const line of compact(data)) {
+            ctx.out.line(line);
+          }
         });
+        return;
       }
-      ctx.out.result(response, data => {
-        if (action !== 'ls') {
-          ctx.out.line(JSON.stringify(data, null, 2));
-          return;
-        }
-        for (const line of compact(data)) {
-          ctx.out.line(line);
-        }
+      const response = await client.post('/merge-queue', {
+        id,
+        action,
+        priority: ctx.opts.priority,
+        depends: ctx.opts.depends?.split(','),
+        base: ctx.opts.base,
       });
+      ctx.out.result(response, data =>
+        ctx.out.line(JSON.stringify(data, null, 2))
+      );
     });
   }
 };
+
+/** Preview eligibility as the same owner who can submit the grant.
+ * @param {CommandContext} ctx - Listing and preview options
+ * @param {Client} client - Selected daemon
+ * @returns {Promise<any>} Queue listing and optional preview
+ */
+async function listQueues(ctx, client) {
+  const { grantProject, base, session } = ctx.opts;
+  const query =
+    grantProject && base ? { grantProject, grantBase: base } : undefined;
+  if (!session) {
+    return client.get('/merge-queue', query);
+  }
+  const options = await passkeyOptions(ctx, client);
+  return client.request('GET', '/merge-queue', { ...options, query });
+}
 /** @param {Io} io - Streams
  * @param {Command} merge - Queue command */
 function registerPolicy(io, merge) {

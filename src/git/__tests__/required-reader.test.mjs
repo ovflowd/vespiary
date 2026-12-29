@@ -15,7 +15,7 @@ const api = 'https://api.github.com';
 const repo = `${api}/repos/acme/web`;
 const sha = 'a'.repeat(40);
 
-it('reads the required checks with a GitHub App that has no connection', async () => {
+it('reads the required checks with a GitHub App that has no connection', async tcase => {
   await using t = await createTestServices();
   const { projects, git } = t.services;
   const project = await projects.create({
@@ -63,7 +63,12 @@ it('reads the required checks with a GitHub App that has no connection', async (
       return { status: rulesStatus, body };
     },
     [`GET ${repo}/commits/${sha}/check-runs`]: () => ({
-      body: { check_runs: [{ name: 'test', app: { id: 1 }, conclusion }] },
+      body: {
+        check_runs: [
+          { name: 'test', app: { id: 1 }, conclusion },
+          { name: 'build', app: { id: 1 }, conclusion: 'failure' },
+        ],
+      },
     }),
     [`GET ${repo}/commits/${sha}/status`]: { body: { statuses: [] } },
   });
@@ -88,8 +93,42 @@ it('reads the required checks with a GitHub App that has no connection', async (
     );
   const passing = await preview(['test']);
   assert.equal(passing, 'passing');
-  const absent = await preview(['build']);
+  const absent = await preview(['absent']);
   assert.equal(absent, 'waiting');
+  for (const { name, protectedNames, selected } of [
+    {
+      name: 'passing protected test and failed selected build',
+      protectedNames: ['test'],
+      selected: ['build'],
+    },
+    {
+      name: 'missing selected absent before failed selected build',
+      protectedNames: ['test'],
+      selected: ['absent', 'build'],
+    },
+    {
+      name: 'missing protected absent before failed selected build',
+      protectedNames: ['absent'],
+      selected: ['build'],
+    },
+    {
+      name: 'missing protected absent before failed protected build',
+      protectedNames: ['absent', 'build'],
+    },
+    {
+      name: 'failed protected build before missing protected absent',
+      protectedNames: ['build', 'absent'],
+    },
+  ]) {
+    await tcase.test(`reports failure with ${name}`, async () => {
+      classic = {
+        checks: protectedNames.map(context => ({ context, app_id: null })),
+      };
+      const state = await preview(selected);
+      assert.equal(state, 'failing');
+    });
+  }
+  classic = { checks: [{ context: 'test', app_id: null }] };
   conclusion = 'failure';
   const failing = await preview();
   assert.equal(failing, 'failing');

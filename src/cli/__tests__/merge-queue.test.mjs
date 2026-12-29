@@ -3,8 +3,15 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
 
+import { createApiServer } from '#api/server.mjs';
+import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { createLogger } from '#core/logger.mjs';
+import { lab, submitAll } from '#git/queue/__tests__/queue-lab.mjs';
 import { taskOf, triesOf, workOf } from '#git/queue/entry-work.mjs';
+import { readLane, saveLane } from '#git/queue/state.mjs';
 import { summary } from '#git/queue/summary.mjs';
+import { createDefaultModules } from '#src/modules.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { compact } from '../commands/merge-queue.mjs';
 import { cli } from './fixtures/cli.mjs';
@@ -309,4 +316,84 @@ it('sends an owner session only to the selected dashboard for grants and waiting
     },
     { action: 'land', ids: ['ONE', 'TWO'] },
   ]);
+});
+
+it('previews waiting reviews with the same passkey session used to grant', async test => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { approvalMode: 'automatic' });
+  const { ctx, p } = repo;
+  const { change } = await submitAll(repo, ['change']);
+  const lane = await readLane(ctx, p);
+  const next = structuredClone(lane);
+  next.entries[0].requester = 'person:operator';
+  await saveLane(ctx, lane, next);
+  await addOwner(t, 'another-owner');
+
+  const config = await loadBootstrapConfig({
+    env: { VESPIARY_HOME: t.paths.home },
+  });
+  const server = await createApiServer({
+    ctx: { ...ctx, config, log: createLogger({ level: 'silent' }) },
+    modules: createDefaultModules(),
+  });
+  try {
+    const url = await server.app.listen({ host: '127.0.0.1', port: 0 });
+    for (const { owner, reason } of [
+      { owner: 'operator', reason: 'You queued this work.' },
+      { owner: 'another-owner', reason: undefined },
+    ]) {
+      await test.test(owner, async () => {
+        await t.services.webSessions.addCredential({
+          id: owner,
+          userLabel: owner,
+          personId: owner,
+          publicKey: new Uint8Array([1]),
+        });
+        const { sessionId } = await t.services.webSessions.create({
+          credentialId: owner,
+          ttlMs: 3600000,
+        });
+        const args = ['--url', url, '--session', '-', '--json'];
+        const input = { stdin: `${sessionId}\n` };
+        const preview = await cli(
+          [
+            'merge-queue',
+            'ls',
+            '--grant-project',
+            p.id,
+            '--base',
+            'main',
+            ...args,
+          ],
+          input
+        );
+        assert.equal(preview.code, 0, preview.stderr);
+        const [view] = preview.json();
+        const [choice] = view.grantPreview.reviews;
+        assert.equal(choice.id, change);
+        assert.equal(choice.reason, reason);
+        assert.ok(!preview.stdout.includes(sessionId));
+        const grant = await cli(
+          [
+            'merge-queue',
+            'grant',
+            p.id,
+            '--scope',
+            view.waitingScope,
+            '--base',
+            'main',
+            '--include-waiting',
+            ...(reason ? [] : ['--review-keys', choice.key]),
+            ...args,
+          ],
+          input
+        );
+        assert.equal(grant.code, 0, grant.stderr);
+        const saved = await readLane(ctx, p);
+        assert.deepEqual(saved.grant?.covered, reason ? [] : [choice.key]);
+      });
+    }
+  } finally {
+    await server.close();
+  }
 });

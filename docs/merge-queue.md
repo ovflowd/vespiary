@@ -609,7 +609,8 @@ By default, the grant covers work reviewed from that moment, including any earli
 into a change only if its review also qualifies. **Include waiting work** also covers the earlier
 reviews selected in the confirmation. Untick any review to leave it for individual approval.
 The list explains exclusions, such as a later review requesting changes, a superseded round,
-or work the owner wrote or queued. A changed list or a selection that becomes ineligible requires
+work the owner wrote or queued, or a continuation carrying an earlier review that cannot be
+selected. A changed list or a selection that becomes ineligible requires
 a fresh confirmation. An individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.

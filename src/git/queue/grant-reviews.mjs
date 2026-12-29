@@ -158,13 +158,16 @@ async function waitingReason(ctx, lane, entry, { actor, policy }) {
   if (reason) {
     return reason;
   }
+  // A grant must cover each carried review separately. Replaced entries
+  // cannot be selected as waiting work, even if they were reviewed independently.
+  if (carried(lane, entry).length) {
+    return 'This work carries an earlier review that cannot be included. Approve this landing separately.';
+  }
   const { jobs } = ctx.services;
-  for (const part of [entry, ...carried(lane, entry)]) {
-    const people = await (part.people ?? contributors(ctx, lane, part));
-    const own = ownPart({ ...part, people }, actor);
-    if (own) {
-      return `${own}.`;
-    }
+  const people = await (entry.people ?? contributors(ctx, lane, entry));
+  const own = ownPart({ ...entry, people }, actor);
+  if (own) {
+    return `${own}.`;
   }
   try {
     const job = await jobs.get(entry.id);

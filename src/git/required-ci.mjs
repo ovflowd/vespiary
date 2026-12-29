@@ -127,10 +127,12 @@ async function resultsFor(get, { path, schema }, items, identity) {
  * @param {z.infer<typeof requirements>} required - Protected branch checks
  * @param {z.infer<typeof runs>} results - Latest runs
  * @param {z.infer<typeof statuses>} legacy - Latest commit statuses
+ * @param {boolean} [advisory] - Look for failures after a waiting check
  * @returns {boolean}
  * False if any required app-bound context is missing or unsuccessful.
  */
-export function passed(required, results, legacy) {
+export function passed(required, results, legacy, advisory = false) {
+  let ready = true;
   for (const check of required.checks) {
     const matches = results.check_runs.filter(
       run =>
@@ -153,10 +155,13 @@ export function passed(required, results, legacy) {
       (status && status.state !== 'success') ||
       (!matches.length && (!status || Number(check.app_id) > 0))
     ) {
-      return false;
+      if (!advisory) {
+        return false;
+      }
+      ready = false;
     }
   }
-  return true;
+  return ready;
 }
 
 /**
@@ -164,13 +169,16 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
- * @param {boolean|{named?:boolean,selected?:string[]}} [options] - Grants need a named
- * host rule even with additional project checks.
+ * @param {boolean|{named?:boolean,selected?:string[],advisory?:boolean}} [options]
+ * Grants need a named host rule. Advisory reads report failures before waits.
  * @returns {Promise<boolean>} Whether each required check passed
  */
 export async function requiredContexts(get, base, sha, options = false) {
-  const { named = false, selected = [] } =
-    typeof options === 'boolean' ? { named: options } : options;
+  const {
+    named = false,
+    selected = [],
+    advisory = false,
+  } = typeof options === 'boolean' ? { named: options } : options;
   /** @type {z.infer<typeof requirements>} */
   let rule = { checks: [] };
   if (named || !selected.length) {
@@ -188,14 +196,51 @@ export async function requiredContexts(get, base, sha, options = false) {
     page => page.statuses,
     status => status.context
   );
-  if (!passed(rule, { check_runs }, { statuses: legacy })) {
+  const protectedPassed = passed(
+    rule,
+    { check_runs },
+    { statuses: legacy },
+    advisory
+  );
+  if (!protectedPassed && !advisory) {
     return false;
   }
-  return selected.every(name => {
-    const reports = [
-      ...check_runs.filter(run => run.name === name).map(run => run.conclusion),
-      ...legacy.filter(item => item.context === name).map(item => item.state),
-    ];
-    return reports.length > 0 && reports.every(result => result === 'success');
-  });
+  const selectedPassed = passedSelected(selected, check_runs, legacy, advisory);
+  return protectedPassed && selectedPassed;
+}
+
+/** Require success for each project-selected check, even if the host accepts
+ * a different conclusion. In previews, keep looking for a definitive failure
+ * after an unreported or pending check.
+ * @param {string[]} selected - Project-selected checks
+ * @param {z.infer<typeof runs>['check_runs']} checkRuns - Latest runs
+ * @param {z.infer<typeof statuses>['statuses']} legacy - Latest commit statuses
+ * @param {boolean} advisory - Look for failures after a waiting check
+ * @returns {boolean} Whether all selected checks succeeded
+ */
+function passedSelected(selected, checkRuns, legacy, advisory) {
+  let ready = true;
+  for (const name of selected) {
+    const conclusions = checkRuns
+      .filter(run => run.name === name)
+      .map(run => run.conclusion);
+    const states = legacy
+      .filter(item => item.context === name)
+      .map(item => item.state);
+    if (
+      advisory &&
+      (conclusions.some(result => result && result !== 'success') ||
+        states.some(state => ['error', 'failure'].includes(state)))
+    ) {
+      throw conflict(`Required CI failed: ${name}`);
+    }
+    const reports = [...conclusions, ...states];
+    if (!reports.length || reports.some(result => result !== 'success')) {
+      if (!advisory) {
+        return false;
+      }
+      ready = false;
+    }
+  }
+  return ready;
 }
