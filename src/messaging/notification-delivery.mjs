@@ -131,7 +131,7 @@ export const inboxCategory = ({ kind, severity, activity }) => {
   if (kind === 'approval') {
     return 'approvals';
   }
-  if (kind === 'request') {
+  if (kind === 'request' || kind === 'terms') {
     return 'questions';
   }
   if (activity === 'usage' || kind === 'usage') {

@@ -188,6 +188,19 @@ const onAlert = async (deps, event) => {
     deps.services,
     {
       kind: 'alert',
+      warningKey:
+        category === 'warnings'
+          ? JSON.stringify([
+              project?.id,
+              source,
+              event.subjectKind,
+              event.subjectId,
+              data.accountId,
+              data.orchestratorId,
+              data.details?.cause,
+              text,
+            ])
+          : undefined,
       category,
       presets,
       requestId: source === 'request.blocker' ? data.requestId : undefined,
@@ -552,7 +565,9 @@ const alertPolicy = (deps, data) => {
   const category = alertCategory(source, alertLevel);
   const presets = presetsWhere(preset =>
     preset === 'attention'
-      ? category === 'questions' || category === 'errors'
+      ? category === 'questions' ||
+        category === 'errors' ||
+        category === 'warnings'
       : alertLevel <= PROGRESS_LEVELS[preset] || data.broadcast === true
   );
   const enabled = presets.includes(deps.hub.messagingSettings().progress.level);

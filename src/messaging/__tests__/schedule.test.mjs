@@ -58,6 +58,88 @@ it('defaults to human requests and errors without progress, broadcasts or the da
   assert.match(messages, /answer it under Requests/);
 });
 
+for (const group of [false, true]) {
+  it(`batches attention warnings and counts repeats in ${group ? 'group' : 'private'} digests`, async t => {
+    const h = await createHarness({
+      channels: [
+        {
+          id: 'wa',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: group ? ['alerts'] : [],
+        },
+      ],
+    });
+    t.after(() => h.stop());
+    const warn = (
+      /** @type {string} */ kind,
+      /** @type {string} */ alertTitle
+    ) =>
+      h.services.eventsLog.append('alert', {
+        data: { kind, level: 'warn', alertTitle },
+      });
+    await warn('merge.no-local-checks', 'No local merge checks selected');
+    await h.settle();
+    h.clock.advance(30 * MINUTE_MS);
+    await warn('merge.no-local-checks', 'No local merge checks selected');
+    await warn('merge.failure', 'Merge failed');
+    await h.settle();
+    assert.deepEqual(h.sent(), []);
+    h.clock.advance(29 * MINUTE_MS);
+    await h.hub.drainOutbox();
+    assert.deepEqual(h.sent(), []);
+    h.clock.advance(MINUTE_MS);
+    await h.hub.drainOutbox();
+    const sent = group ? groups(h) : dms(h);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].text.match(/2 occurrences/g)?.length, 1);
+    if (group) {
+      assert.doesNotMatch(sent[0].text, /No local merge checks|Merge failed/);
+    } else {
+      assert.equal(
+        sent[0].text.match(/No local merge checks selected/g)?.length,
+        1
+      );
+      assert.match(sent[0].text, /Merge failed/);
+    }
+    h.clock.advance(MINUTE_MS);
+    await h.hub.drainOutbox();
+    assert.equal((group ? groups(h) : dms(h)).length, 1);
+  });
+}
+
+it('delivers daily items at 11:00 local time when the overview is disabled', async t => {
+  const h = await createHarness({
+    messaging: {
+      progress: { dailyBrief: null },
+      notifications: { defaults: { brief: 'daily', warnings: 'daily' } },
+    },
+  });
+  t.after(() => h.stop());
+  await h.services.settings.update('instance', { timezone: 'Europe/Berlin' });
+  await h.hub.reconcile();
+  h.clock.advance(Date.UTC(2026, 11, 12, 9, 59) - h.clock.now());
+  await h.services.eventsLog.append('alert', {
+    data: { level: 'warn', text: 'Before' },
+  });
+  await h.settle();
+  assert.deepEqual(h.sent(), []);
+  h.clock.advance(MINUTE_MS);
+  await h.settle();
+  assert.equal(dms(h).length, 1);
+  assert.match(dms(h)[0].text, /Before/);
+  assert.doesNotMatch(dms(h)[0].text, /Last 24 h/);
+  await h.services.eventsLog.append('alert', {
+    data: { level: 'warn', text: 'After' },
+  });
+  await h.settle();
+  assert.equal(dms(h).length, 1);
+  h.clock.advance(24 * 60 * MINUTE_MS);
+  await h.settle();
+  assert.equal(dms(h).length, 2);
+  assert.match(dms(h)[1].text, /After/);
+});
+
 it('combines delayed activity per route, preserving public summaries and opt-outs', async t => {
   const h = await createHarness({
     channels: [
@@ -149,13 +231,26 @@ it('paces reminders from the last successful delivery', async t => {
         { label: 'Now', consequence: 'Proceed' },
         { label: 'Later', consequence: 'Wait' },
       ],
-      expires_in: 14400,
+      expires_in: 86_400,
     },
     { by: 'token:orchestrator' }
   );
   await h.settle();
-  for (const count of [1, 2, 2]) {
-    h.clock.advance(60 * MINUTE_MS);
+  assert.equal(dms(h).length, 1);
+  await h.services.eventsLog.append('approval.requested', {
+    data: { approvalId: approval.id },
+  });
+  await h.settle();
+  assert.equal(dms(h).length, 1);
+  for (const [minutes, count] of [
+    [60, 1],
+    [60, 2],
+    [120, 2],
+    [120, 3],
+    [240, 3],
+    [240, 4],
+  ]) {
+    h.clock.advance(minutes * MINUTE_MS);
     await h.services.eventsLog.append('approval.requested', {
       data: { approvalId: approval.id, reminder: true },
     });

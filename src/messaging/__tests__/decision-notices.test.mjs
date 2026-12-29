@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
 import {
   digestLine,
   inboxOf,
@@ -137,7 +138,7 @@ it('delivers decisions through the bell and private messages, with a private rem
       { limit: 100, cursor: 0 }
     );
     assert.ok(page.items.some(item => item.ref === approval.ref));
-    h.clock.advance(3600_000);
+    h.clock.advance(4 * HOUR_MS);
     await h.services.approvals.expireDue();
     await h.settle();
     assert.ok(
@@ -171,7 +172,6 @@ it('sends each approver one message per decision reminder', async () => {
           { label: 'Release', consequence: 'Return the go-ahead.' },
           { label: 'Defer', consequence: 'Wait.' },
         ],
-        expires_in: 7200,
       },
       { by: 'token:orchestrator' }
     );
@@ -185,8 +185,15 @@ it('sends each approver one message per decision reminder', async () => {
             message.to === PHONES.alice &&
             message.text.includes('Decision overdue')
         );
+    h.clock.advance(HOUR_MS);
+    await h.services.approvals.expireDue();
+    await h.settle();
     assert.equal(overdue().length, 0);
-    h.clock.advance(3600_000);
+    h.clock.advance(4 * HOUR_MS);
+    await h.services.approvals.expireDue();
+    await h.settle();
+    assert.equal(overdue().length, 1);
+    h.clock.advance(4 * HOUR_MS);
     await h.services.approvals.expireDue();
     await h.settle();
     assert.equal(overdue().length, 1);
@@ -244,7 +251,7 @@ for (const [platform, id] of /** @type {const} */ ([
         const others = h.sent().length;
         assert.equal(others, 1);
         const { ref } = await fileLanding(h, change);
-        h.clock.advance(3600_000);
+        h.clock.advance(4 * HOUR_MS);
         await h.services.approvals.expireDue();
         await h.settle();
         const texts = h

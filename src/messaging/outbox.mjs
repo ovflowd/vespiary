@@ -54,6 +54,7 @@ export const scheduleSchema = z.strictObject(scheduleFields).optional();
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
   ...scheduleFields,
+  warningKey: z.string().optional(),
   // Only trusted producers supply a separate, public summary. Never copy the DM.
   groupText: z.string().min(1).optional(),
   notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
@@ -153,13 +154,21 @@ export const prepareNotification = async (services, message) => {
 const put = async (services, message, { now, done }) => {
   // Older leaders strictly validate message fields. Keep the optional
   // group summary alongside the message so they can still deliver privately.
-  const { groupText, category, presets, reminder, requestId, ...prepared } =
-    await prepareNotification(services, message);
+  const {
+    groupText,
+    category,
+    presets,
+    reminder,
+    requestId,
+    warningKey,
+    ...prepared
+  } = await prepareNotification(services, message);
   const id = newId('mo', now);
   /** @type {OutboxEntry} */
   const entry = {
     message: prepared,
     groupText,
+    warningKey,
     schedule: { category, presets, reminder, requestId },
     createdAt: now,
     done,
