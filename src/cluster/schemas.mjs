@@ -72,6 +72,10 @@ export const leaseRefBody = z.strictObject(leaseRef);
 export const runningBody = z.strictObject({
   ...leaseRef,
   attempt: z.string().uuid().optional(),
+  reviewSetup: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   limits: launchLimits.optional(),
   usedAccountId: z.string().max(128).nullish(),
   usedAccountLabel: z.string().min(1).max(200).nullish(),

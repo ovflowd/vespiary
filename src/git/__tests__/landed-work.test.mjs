@@ -296,6 +296,8 @@ it('runs nothing from the settings of the clone and leaves no objects in it', as
 for (const target of [
   'own branch',
   'pinned commit',
+  'pinned commit with a parent targeting main',
+  'pinned commit with a verified release target',
   'pinned tag',
   'missing branch',
   'explicit branch',
@@ -309,6 +311,8 @@ for (const target of [
     const ref = {
       'own branch': 'topic',
       'pinned commit': base,
+      'pinned commit with a parent targeting main': base,
+      'pinned commit with a verified release target': base,
       'pinned tag': 'refs/tags/release',
       'missing branch': 'missing',
       'explicit branch': 'main',
@@ -319,6 +323,22 @@ for (const target of [
       { commit: head, baseCommit: base }
     );
     const { projectId } = await t.services.jobs.get(id);
+    if (target.includes('with a')) {
+      const parent = await waiting(
+        { baseRef: 'main', branch: 'parent' },
+        { commit: base, baseCommit: base }
+      );
+      await t.store.run('UPDATE jobs SET parent_id=?,metadata=? WHERE id=?', [
+        parent,
+        JSON.stringify({
+          commit: head,
+          baseCommit: base,
+          ...(target.includes('verified') && { targetBranch: 'release' }),
+        }),
+        id,
+      ]);
+      await fetched(base, 'release');
+    }
     const site = { id, projectId, branches: ['topic'], head };
     const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
     await fetched(head, 'topic');
@@ -328,8 +348,14 @@ for (const target of [
     assert.equal(conflicted.has(id), false);
     assert.equal(stale.has(id), target === 'explicit branch');
     await fetched(head);
+    if (target.includes('verified')) {
+      await fetched(head, 'release');
+    }
     const landed = await inspectLanded(ctx, [site]);
-    assert.equal(landed.has(id), target === 'explicit branch');
+    assert.equal(
+      landed.has(id),
+      target === 'explicit branch' || target.includes('verified')
+    );
   });
 }
 

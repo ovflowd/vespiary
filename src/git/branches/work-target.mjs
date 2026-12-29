@@ -11,8 +11,8 @@ export const jobBranch = /^vespiary\/(j_[a-z\d]{22})/;
 export const branchName = ref =>
   ref.replace(/^(?:refs\/(?:heads\/|remotes\/origin\/)|origin\/)/, '');
 
-/** A repair, a rerun or a job on top of another can name a commit or a job branch
- * instead of the branch its work is for, so the work it came from tells.
+/** A continuation can inherit a target through a job branch or an implicit base.
+ * A revision pin alone gives no evidence that the work belongs on that target.
  * @param {Pick<Job,'baseRef'|'parentId'|'metadata'>} job - Any job
  * @param {Set<string>} [own] - Branches the work itself is on
  * @returns {{target?:string,from?:string,implicit?:boolean}} Its target, or the job that may name it */
@@ -26,10 +26,8 @@ export function targetStep({ baseRef, parentId, metadata }, own) {
   if (!ref) {
     return from || value ? { from } : { implicit: true };
   }
-  if (ref.startsWith('refs/')) {
+  if (ref.startsWith('refs/') || revision.test(ref)) {
     return {};
   }
-  return below || own?.has(ref) || revision.test(ref)
-    ? { from }
-    : { target: ref };
+  return below || own?.has(ref) ? { from } : { target: ref };
 }

@@ -1,15 +1,12 @@
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { readTextFile } from '#core/fs.mjs';
-import { missingLockEntry } from '#core/lockfile.mjs';
 import { minimalEnv } from '#core/process.mjs';
-import { shellJoin } from '#core/shell.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
-import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import {
@@ -26,6 +23,7 @@ import { withUserRuntimeDir } from './launcher.mjs';
 import { parentReview, reviewCwd } from './review-export.mjs';
 import { checkInstallTree, REVIEW_ARGS } from './review-install.mjs';
 import { attemptScratch } from './review-scratch.mjs';
+import { lockfileFirst, prepareLock } from './setup-lock.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { Invocation } from '#providers/types.d.ts' */
@@ -65,22 +63,6 @@ export const writeAgentFiles = async (runtime, item, invocation) => {
       await chmodNoFollow(file.path, 0o660);
     }
   }
-};
-
-/** `npm ci` refuses the lockfile a regeneration still has to update. The rule
- * runs again with the others, which report how each command ended.
- * @param {string} command - Project setup
- * @param {Job['metadata']} [metadata] - Merge queue inputs
- * @returns {string} Setup that starts with a conflicted lockfile */
-const lockfileFirst = (command, { generateFrom, regenerate, prior } = {}) => {
-  const rule =
-    generateFrom &&
-    regenerate?.find((/** @type {{paths:string[]}} */ { paths }) =>
-      paths.some(
-        path => lockfileManager(path) === 'npm' && prior?.files.includes(path)
-      )
-    );
-  return rule ? `${shellJoin(rule.command)} || exit; ${command}` : command;
 };
 
 /**
@@ -364,69 +346,3 @@ const configureHooks = async (runtime, item, input, spec) => {
     }
   }
 };
-
-/** A frozen install would fail before the writer could repair the lock.
- * Run only a current project rule and still require normal setup.
- * @param {ExecutorRuntime} runtime - Worker
- * @param {{job:Job,project:Project,workspace:Workspace}} input - Writable fix
- * @param {string} command - Normal setup
- * @returns {Promise<string>} Setup with any lockfile regeneration first */
-async function prepareLock(runtime, { job, project, workspace }, command) {
-  const repair =
-    (job.createdBy === 'review-autopilot' ||
-      typeof job.metadata?.recoveryCopy === 'string') &&
-    job.metadata?.repairLockfile === true;
-  if (
-    job.mode !== 'rw' ||
-    job.kind !== 'agent' ||
-    job.createdBy === 'merge-queue' ||
-    !(repair || missingLockEntry(job.error))
-  ) {
-    return command;
-  }
-  const policy = await queuePolicy(runtime.ctx, project);
-  const words = command.split(/[\s'";&|]+/);
-  const candidates = (policy.enabled ? policy.regenerate : []).flatMap(rule =>
-    rule.paths.flatMap(path => {
-      const manager = lockfileManager(path);
-      if (!manager) {
-        return [];
-      }
-      const directory = dirname(path);
-      const named =
-        words.includes(path) ||
-        (directory !== '.' &&
-          (words.includes(directory) || words.includes(`./${directory}`)));
-      return [
-        {
-          rule,
-          path,
-          rank: Number(named) * 2 + Number(words.includes(manager)),
-        },
-      ];
-    })
-  );
-  for (const { rule, path } of candidates.toSorted((a, b) => b.rank - a.rank)) {
-    const exists = await pathExists(join(workspace.cwd, path));
-    if (exists) {
-      return `${shellJoin(rule.command)} || exit; ${command}`;
-    }
-  }
-  return command;
-}
-
-/** @param {string} path - Configured generation output
- * @returns {string|undefined} Package manager that owns this lockfile */
-function lockfileManager(path) {
-  switch (basename(path)) {
-    case 'package-lock.json':
-      return 'npm';
-    case 'pnpm-lock.yaml':
-      return 'pnpm';
-    case 'yarn.lock':
-      return 'yarn';
-    case 'bun.lock':
-    case 'bun.lockb':
-      return 'bun';
-  }
-}

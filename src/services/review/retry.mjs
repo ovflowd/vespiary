@@ -1,6 +1,6 @@
 import { missingLockEntry } from '#core/lockfile.mjs';
 import { VERSION } from '#core/version.mjs';
-import { digest } from '#git/queue/policy.mjs';
+import { reviewSetup } from '#src/review/setup-identity.mjs';
 
 import { endAlerts } from '../alert-lifecycle.mjs';
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
@@ -112,11 +112,6 @@ function failureReason(job, round) {
     : (job.error ?? 'Invalid review output.');
 }
 
-/** @param {Context} ctx - Current project
- * @returns {string} Setup identity without publishing the setup command */
-const setupOf = ({ project }) =>
-  digest(JSON.stringify([project.setupCommand, project.reviewInstall]));
-
 /** @param {Context} ctx - Locked series
  * @returns {Promise<boolean>} Whether a fix took over */
 async function repairLock(ctx) {
@@ -151,7 +146,8 @@ export async function recoverReview(ctx, stale) {
   }
   const lock = missingLockEntry(last.reviewFailure);
   const changed =
-    data.failureVersion !== VERSION || data.failureSetup !== setupOf(ctx);
+    data.failureVersion !== VERSION ||
+    data.failureSetup !== reviewSetup(ctx.project);
   if (!stale && (data.recoveryTried || (!lock && !changed))) {
     return;
   }
@@ -229,7 +225,7 @@ async function exhausted(ctx, job, spent, round) {
   if (round) {
     data.failureAt = job.finishedAt ?? deps.clock.now();
     data.failureVersion = VERSION;
-    data.failureSetup = setupOf(ctx);
+    data.failureSetup = job.metadata.reviewSetup ?? reviewSetup(ctx.project);
     if (missingLockEntry(job.error)) {
       const repairing = await repairLock(ctx);
       if (repairing) {

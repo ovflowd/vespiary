@@ -234,6 +234,9 @@ export function completionOutcome(row, result) {
     accountFailover: previous.accountFailover,
     usedAccountId: previous.usedAccountId,
     usedAccountLabel: previous.usedAccountLabel,
+    recoveryCopy: previous.recoveryCopy,
+    recoveryOrigin: previous.recoveryOrigin,
+    reviewSetup: previous.reviewSetup,
   };
   metadata.model = modelId.safeParse(result.metadata?.model).data;
   for (const key of [

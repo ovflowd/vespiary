@@ -73,7 +73,7 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
  * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @param {{ usedAccountId?:string|null, usedAccountLabel?:string|null,attempt?: string, limits?: output<typeof launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
+ * @param {{ usedAccountId?:string|null, usedAccountLabel?:string|null,attempt?: string, reviewSetup?:string, limits?: output<typeof launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
  * agent's pid and the branch it works on
  * @returns {Promise<Job>} The job
  */
@@ -91,29 +91,22 @@ export const markRunning = async (deps, id, token, info = {}) => {
     await startUsage(deps, row, info.attempt);
 
     const now = clock.now();
+    const metadata = fromJson(row.metadata, {});
+    if (row.state === 'leased' && row.kind === 'review') {
+      metadata.reviewSetup = info.reviewSetup;
+    }
+    if (info.usedAccountId !== undefined) {
+      metadata.usedAccountId = info.usedAccountId;
+      metadata.usedAccountLabel = info.usedAccountId
+        ? info.usedAccountLabel
+        : undefined;
+    }
 
     await store.run(
       `UPDATE jobs SET state = 'running', error = NULL, metadata=?, pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
          lease_expires_at = ?, updated_at = ?
        WHERE id = ? AND lease_token = ?`,
-      [
-        info.usedAccountId === undefined
-          ? row.metadata
-          : toJson({
-              ...fromJson(row.metadata, {}),
-              usedAccountId: info.usedAccountId,
-              usedAccountLabel: info.usedAccountId
-                ? info.usedAccountLabel
-                : undefined,
-            }),
-        pid,
-        branch,
-        now,
-        now + leaseTtlMs,
-        now,
-        id,
-        token,
-      ]
+      [toJson(metadata), pid, branch, now, now + leaseTtlMs, now, id, token]
     );
 
     if (row.state === 'leased') {

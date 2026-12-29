@@ -10,7 +10,7 @@ import { sha } from '../review/verdict.mjs';
 /** @param {QueueDeps} deps - Transaction
  * @param {string} project - Same-project checkout
  * @param {string|undefined} id - Trusted rerun source
- * @returns {Promise<Job|undefined>} Original recovery job */
+ * @returns {Promise<Job|undefined>} Recovery job with its saved inputs */
 export async function recoverySource({ store }, project, id) {
   if (!id) {
     return;
@@ -23,33 +23,40 @@ export async function recoverySource({ store }, project, id) {
     return;
   }
   const copy = toJob(row);
-  const from = copy.metadata.recoveryCopy;
-  /** @type {Job|undefined} */
-  let job = copy;
-  if (typeof from === 'string') {
-    job = await original(from);
-    if (!job) {
-      throw invalid('The original recovery job is no longer available');
-    }
+  const { recoveryCopy, recoveryOrigin } = copy.metadata;
+  if (daemonRecovery(copy.createdBy, copy.metadata)) {
+    return copy;
   }
-  if (job.parentId === copy.parentId && daemonRecovery(job)) {
-    return job;
+  if (typeof recoveryCopy !== 'string') {
+    return;
   }
-
-  /** @param {string} source - Initial daemon job
-   * @returns {Promise<Job|undefined>} Same-project job */
-  async function original(source) {
-    const saved = await store.get(
-      'SELECT * FROM jobs WHERE id=? AND project_id=?',
-      [source, project]
-    );
-    return saved ? toJob(saved) : undefined;
+  if (daemonRecovery(recoveryOrigin, copy.metadata)) {
+    return copy;
+  }
+  // Copies made before provenance was recorded still need the original row.
+  const saved = await store.get(
+    "SELECT * FROM jobs WHERE id=? AND project_id=? AND kind='agent' AND mode='rw'",
+    [recoveryCopy, project]
+  );
+  if (!saved) {
+    throw invalid('The original recovery job is no longer available');
+  }
+  const original = toJob(saved);
+  if (
+    original.parentId === copy.parentId &&
+    daemonRecovery(original.createdBy, original.metadata)
+  ) {
+    return {
+      ...original,
+      metadata: { ...original.metadata, baseCommit: copy.metadata.baseCommit },
+    };
   }
 }
 
-/** @param {Job} job - Saved job
+/** @param {unknown} createdBy - Original daemon identity
+ * @param {Job['metadata']} metadata - Saved recovery inputs
  * @returns {boolean} Whether a daemon originally dispatched this recovery */
-function daemonRecovery({ createdBy, metadata }) {
+function daemonRecovery(createdBy, metadata) {
   return (
     (createdBy === 'merge-queue' && metadata.rebuild === true) ||
     (createdBy === 'review-autopilot' && metadata.repairLockfile === true)
@@ -77,8 +84,17 @@ export function recordRebuild(data, recovery, by) {
   const pins = rebuildRange(rebuildBase, rebuildHead, Boolean(saved));
   data.branch = null;
   if (saved) {
-    data.baseRef = saved.baseRef;
-    data.metadata.recoveryCopy = saved.id;
+    // Run again from the same commit supplies the source's recorded SHA.
+    const checkout = saved.metadata.baseCommit;
+    if (
+      typeof checkout !== 'string' ||
+      data.baseRef !== checkout ||
+      !sha.safeParse(checkout).success
+    ) {
+      data.baseRef = saved.baseRef;
+    }
+    data.metadata.recoveryCopy = saved.metadata.recoveryCopy ?? saved.id;
+    data.metadata.recoveryOrigin = 'merge-queue';
   }
   delete data.metadata.fixBranch;
   delete data.metadata.fixCommit;
@@ -128,7 +144,8 @@ export function pinRepairCheckout(data, recovery, work) {
   data.baseRef = recovery.baseRef;
   Object.assign(data.metadata, {
     repairLockfile: true,
-    recoveryCopy: recovery.id,
+    recoveryCopy: recovery.metadata.recoveryCopy ?? recovery.id,
+    recoveryOrigin: 'review-autopilot',
     fixCommit: recovery.metadata.fixCommit,
   });
 }

@@ -22,6 +22,8 @@ const halted = [...broken, 'needs owner', 'needs owner decision', 'paused'];
 /** These loops are over, but their last alert can still be open. */
 const over = ['approved', 'stopped', 'superseded'];
 const landedReason = 'The work is on its target branch.';
+const recoverableFailure =
+  /^Review (?:infrastructure failed after two retries|setup failed after two retries\. The lockfile fix also failed\.)/;
 /** Why the alert of such a loop closes. */
 const reasons = {
   landed: landedReason,
@@ -345,7 +347,7 @@ export async function endFinishedLoops(deps, inspect, recover) {
     if (
       root.review_status === 'stuck' &&
       (!data.recoveryTried || stale.has(root.id)) &&
-      data.reason?.startsWith('Review infrastructure failed after two retries')
+      recoverableFailure.test(data.reason ?? '')
     ) {
       try {
         await deps.tx.run(() => recover(root, stale.has(root.id)));

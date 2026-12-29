@@ -18,6 +18,7 @@ import { it } from 'node:test';
 import { MAX_COMMAND_OUTPUT_BYTES } from '#core/constants.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
+import { shellJoin } from '#core/shell.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
   cleanupExecutors,
@@ -439,20 +440,31 @@ it('exports refs whose listing exceeds the command output limit', async t => {
   assert.equal(git(cwd, ['rev-parse', '--verify', names[count - 1]]), commit);
 });
 
-for (const directory of ['.', 'app']) {
-  it(`runs the configured lock generator for ${directory}/pnpm-lock.yaml before frozen setup only for a writer`, async t => {
-    const path =
-      directory === '.' ? 'pnpm-lock.yaml' : `${directory}/pnpm-lock.yaml`;
-    const scope = directory === '.' ? [] : ['--dir', directory];
+for (const [command, lockfile, directory] of [
+  ['npm ci', 'package-lock.json', '.'],
+  ['npm --prefix app ci', 'package-lock.json', 'app'],
+  ['npm --prefix=app ci', 'package-lock.json', 'app'],
+  ['npm --prefix="./my app/" ci', 'package-lock.json', 'my app'],
+  ['pnpm --dir app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
+  ['pnpm --dir=app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
+  ['pnpm -C app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
+  ['pnpm -C=app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
+  ['yarn --cwd app install --immutable', 'yarn.lock', 'app'],
+  ['yarn --cwd=app install --immutable', 'yarn.lock', 'app'],
+  ['bun --cwd app install --frozen-lockfile', 'bun.lock', 'app'],
+  ['bun --cwd=app install --frozen-lockfile', 'bun.lock', 'app'],
+]) {
+  it(`selects ${directory}/${lockfile} for ${command}`, async t => {
+    const path = directory === '.' ? lockfile : `${directory}/${lockfile}`;
     const h = await createExecutorHarness();
     t.after(() => h.cleanup());
     const cwd = h.paths.worktree('local', 'j_lock');
     await mkdir(join(cwd, directory), { recursive: true });
     await writeFile(join(cwd, path), '');
-    await writeFile(join(cwd, 'package-lock.json'), '');
-    const command = ['pnpm', ...scope, 'install', '--frozen-lockfile'].join(
-      ' '
-    );
+    await writeFile(join(cwd, lockfile), '');
+    const rootRule = { paths: [lockfile], command: ['echo', 'root'] };
+    const scopedRule = { paths: [path], command: ['echo', directory] };
+    const rules = directory === '.' ? [rootRule] : [rootRule, scopedRule];
     const project = await h.services.projects.create({
       name: 'local',
       sourceKind: 'git',
@@ -461,16 +473,7 @@ for (const directory of ['.', 'app']) {
       providerOverrides: {
         mergeQueue: {
           enabled: true,
-          regenerate: [
-            {
-              paths: ['package-lock.json'],
-              command: ['npm', 'install', '--package-lock-only'],
-            },
-            {
-              paths: [path],
-              command: ['pnpm', ...scope, 'install', '--lockfile-only'],
-            },
-          ],
+          regenerate: rules,
         },
       },
     });
@@ -495,15 +498,29 @@ for (const directory of ['.', 'app']) {
       { by: 'review-autopilot' }
     );
     const fix = await setupSpec(runtime, { job, project, workspace });
-    assert.match(
-      fix?.command ?? '',
-      /^'?(?:pnpm)'?.*--lockfile-only.*\|\| exit; pnpm.*--frozen-lockfile$/
-    );
+    const expected = `${shellJoin(rules.at(-1)?.command ?? [])} || exit; ${command}`;
+    assert.equal(fix?.command, expected);
     const review = await setupSpec(runtime, {
       job: { ...job, kind: 'review', mode: 'ro' },
       project,
       workspace,
     });
     assert.equal(review?.command, project.setupCommand);
+    if (lockfile === 'package-lock.json') {
+      const integration = await setupSpec(runtime, {
+        job: {
+          ...job,
+          createdBy: 'merge-queue',
+          metadata: {
+            generateFrom: 'a'.repeat(40),
+            regenerate: rules,
+            prior: { files: [lockfile, path] },
+          },
+        },
+        project,
+        workspace,
+      });
+      assert.equal(integration?.command, expected);
+    }
   });
 }

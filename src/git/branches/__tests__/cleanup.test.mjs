@@ -584,8 +584,8 @@ it('compares a branch with the target of its job, not with the default branch', 
   const jobs = [backport, repair, again, stacked, integration];
   for (const [job, ref, parent] of /** @type {const} */ ([
     [backport, `origin/${release}`, null],
-    [repair, base, backport.id],
-    [again, base, null],
+    [repair, null, backport.id],
+    [again, null, null],
     [stacked, `${backport.name}-r2`, null],
     [integration, base, null],
     [usual, 'main', null],
@@ -620,6 +620,31 @@ it('compares a branch with the target of its job, not with the default branch', 
   const gone = await f.scan();
   assert.equal(reasons(gone).get(backport.name), 'not on the target');
 });
+
+for (const lineage of ['parentId', 'rerunOf']) {
+  it(`keeps an explicit commit pin unresolved in branch cleanup with ${lineage}`, async () => {
+    await using t = await createTestServices();
+    const f = await setup(t);
+    const head = await f.commit(f.base, { work: 'ours\n' });
+    const parent = await f.work(f.base);
+    const child = await f.work(
+      head,
+      lineage === 'rerunOf' ? { rerunOf: parent.id } : {}
+    );
+    await t.store.run('UPDATE jobs SET base_ref=?,parent_id=? WHERE id=?', [
+      f.base,
+      lineage === 'parentId' ? parent.id : null,
+      child.id,
+    ]);
+    await f.publish(head);
+    await f.settle();
+    const plan = await f.scan();
+    assert.equal(
+      reasons(plan).get(child.name),
+      'target could not be established'
+    );
+  });
+}
 
 it('trusts the queue only while the commit that landed is on its target', async () => {
   await using t = await createTestServices();

@@ -44,13 +44,16 @@ version that recorded it. Older cards say when the version was not recorded. Onc
 the leader checks for landed or replaced work first. If the branch conflicts with the last
 fetched target, the loop reports it as stale. Otherwise, a change to the daemon version,
 `setupCommand` or `reviewInstall` allows one more review of the same commit per loop.
+Upkeep compares the current settings with those used when the failed reviewer started,
+so a correction made during the attempt counts too.
 An older failure without a recorded version gets that chance on upgrade. Restarting the
 daemon does not reset this limit. A newer manual review takes precedence.
 
 If setup reports a missing lockfile entry, automatic fixes can send the error to one
 writer instead. A writable repair can run a matching [merge queue regeneration
 rule](merge-queue.md) before the normal setup command, including a lockfile in a configured
-subdirectory. When no writer takes over, the usual setup or version change can still trigger a retry.
+subdirectory. If the writer fails or no writer takes over, a setup or version change can
+still trigger a retry.
 The repaired commit gets a fresh review and its own reviewer retry count. A failed repair alert
 closes when a newer valid manual review of the original commit finishes.
 

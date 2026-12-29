@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { HOUR_MS } from '#core/constants.mjs';
+import { reviewSetup } from '#src/review/setup-identity.mjs';
 import { fromJson } from '#store/columns.mjs';
 import {
   approved,
@@ -628,13 +629,13 @@ it('recognizes a retry of an unsuccessful replacement once it takes over', async
 /** @param {TestServices} t - Service fixture
  * @param {string} [error] - Setup failure
  * @param {Record<string,unknown>} [options] - Review policy
- * @param {boolean} [invalidFirst] - Start with a completed invalid report
+ * @param {{invalidFirst?:boolean,lastStarted?:(job:LeasedJob)=>Promise<void>}} [attempts] - Override the initial or final attempt
  * @returns {Promise<Job>} Original work */
 async function exhaustSetup(
   t,
   error = 'setup command failed (1): store is read-only',
   options = {},
-  invalidFirst = false
+  { invalidFirst, lastStarted } = {}
 ) {
   const root = await setup(t, options);
   const { queue, reviews } = t.services;
@@ -645,6 +646,9 @@ async function exhaustSetup(
     } else {
       const job = await queue.lease({ nodeId: 'node' });
       assert.ok(job);
+      if (!delay && lastStarted) {
+        await lastStarted(job);
+      }
       await queue.fail(job.id, job.leaseToken, { retryable: true, error });
     }
     await reviews.tick();
@@ -735,6 +739,71 @@ const lockFailure =
   'setup command failed (1): No entry for pkg@1 in the lockfile';
 
 for (const scenario of [
+  'setupCommand changes',
+  'reviewInstall changes',
+  'setupCommand changes and lockfile repair fails',
+  'setupCommand changes and a manual review is queued',
+  'setupCommand stays the same',
+]) {
+  it(`rechecks the failed attempt's setup after ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const { projects, queue, reviews } = t.services;
+    const repair = scenario.includes('lockfile repair');
+    let fingerprint;
+    const root = await exhaustSetup(
+      t,
+      repair ? lockFailure : undefined,
+      { autoFix: repair },
+      {
+        lastStarted: async job => {
+          const project = await projects.get(job.projectId);
+          fingerprint = reviewSetup(project);
+          await queue.markRunning(job.id, job.leaseToken, {
+            reviewSetup: fingerprint,
+          });
+          if (scenario.startsWith('reviewInstall')) {
+            await projects.update(project.id, { reviewInstall: true });
+          } else if (scenario.includes('changes')) {
+            await projects.update(project.id, { setupCommand: 'npm ci' });
+          }
+          // The post-launch PID update must keep the original fingerprint.
+          await queue.markRunning(job.id, job.leaseToken, { pid: 123 });
+        },
+      }
+    );
+    if (repair) {
+      const writer = await queue.lease({ nodeId: 'node' });
+      assert.equal(writer?.metadata.repairLockfile, true);
+      assert.ok(writer);
+      await queue.fail(writer.id, writer.leaseToken, {
+        retryable: false,
+        error: 'writer failed',
+      });
+      await reviews.tick();
+    }
+    const stuck = await loopOf(t, root.id);
+    assert.equal(stuck.failureSetup, fingerprint);
+    let manual;
+    if (scenario.includes('manual review')) {
+      manual = await reviewAgain(t, root);
+    }
+    await upkeep(t);
+    await upkeep(t);
+    const queued = await queue.list();
+    if (scenario.endsWith('stays the same')) {
+      assert.deepEqual(queued, []);
+      return;
+    }
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].kind, 'review');
+    assert.equal(queued[0].metadata.reviewCommit, head);
+    if (manual) {
+      assert.equal(queued[0].id, manual.id);
+    }
+  });
+}
+
+for (const scenario of [
   'missing lock entry with autoFix false',
   'invalid report followed by setup failures',
 ]) {
@@ -745,7 +814,7 @@ for (const scenario of [
       t,
       missing ? lockFailure : undefined,
       { autoFix: !missing },
-      !missing
+      { invalidFirst: !missing }
     );
     const { projects, queue } = t.services;
     const stuck = await loopOf(t, root.id);
@@ -826,15 +895,21 @@ for (const outcome of [
   });
 }
 
-for (const recovery of ['merge queue rebuild', 'review lockfile writer']) {
-  it(`preserves the original checkout and recovery intent when Run again copies a ${recovery}`, async () => {
+for (const scenario of [
+  'same commit after a successful merge queue rebuild',
+  'failed merge queue rebuild after deleting the original',
+  'failed review lockfile writer after deleting the original',
+]) {
+  it(`preserves recovery inputs when running again from ${scenario}`, async () => {
     await using t = await createTestServices();
-    const rebuild = recovery === 'merge queue rebuild';
+    const rebuild = scenario.includes('merge queue rebuild');
+    const sameCommit = scenario.startsWith('same commit');
     const root = await (rebuild
       ? setup(t, { enabled: false })
       : exhaustSetup(t, lockFailure));
-    const { queue, reviews } = t.services;
+    const { jobs, queue, reviews } = t.services;
     const base = '1'.repeat(40);
+    const checkout = '2'.repeat(40);
     if (rebuild) {
       await queue.enqueue(
         {
@@ -856,23 +931,40 @@ for (const recovery of ['merge queue rebuild', 'review lockfile writer']) {
     }
     const job = await queue.lease({ nodeId: 'node' });
     assert.ok(job);
-    await queue.fail(job.id, job.leaseToken, {
-      retryable: false,
-      error: 'recovery failed',
-    });
+    if (sameCommit) {
+      await queue.complete(job.id, job.leaseToken, {
+        metadata: { baseCommit: checkout },
+      });
+    } else {
+      await queue.fail(job.id, job.leaseToken, {
+        retryable: false,
+        error: 'recovery failed',
+      });
+    }
     await reviews.tick();
-    const copy = await runAgain(
-      t.services,
-      job.id,
-      { actor: by },
-      async input => {
+    /** @param {string} id - Finished attempt
+     * @returns {ReturnType<typeof runAgain>} New recovery job */
+    const repeat = id =>
+      runAgain(t.services, id, { actor: by, sameCommit }, async input => {
         const queued = await queue.enqueue(input, by);
         return { job: queued, approvalRef: null };
-      }
-    );
+      });
+    let copy = await repeat(job.id);
+    if (!sameCommit) {
+      const attempt = await queue.lease({ nodeId: 'node' });
+      assert.equal(attempt?.id, copy.job.id);
+      assert.ok(attempt);
+      await queue.fail(attempt.id, attempt.leaseToken, {
+        retryable: false,
+        error: 'copy failed',
+      });
+      const removed = await jobs.remove({ ids: [job.id] }, by);
+      assert.equal(removed.deleted, 1);
+      copy = await repeat(copy.job.id);
+    }
     assert.equal(copy.mode, 'new');
     assert.equal(copy.job.parentId, root.id);
-    assert.equal(copy.job.baseRef, job.baseRef);
+    assert.equal(copy.job.baseRef, sameCommit ? checkout : job.baseRef);
     assert.equal(copy.job.branch, null);
     if (rebuild) {
       assert.equal(copy.job.metadata.rebuild, true);

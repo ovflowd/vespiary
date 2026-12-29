@@ -181,12 +181,18 @@ export const rerunSource = Symbol('rerunSource');
 /** Serialize fixes with the controller before either caller can enqueue.
  * @param {QueueDeps} deps - Queue
  * @param {string} id - Continued work
- * @param {boolean} managed - Daemon dispatch */
-async function assertFixSlot(deps, id, managed) {
+ * @param {boolean} managed - Daemon dispatch
+ * @param {string} [project] - Required project for a rebuild */
+async function assertFixSlot(deps, id, managed, project) {
   const parent = await deps.store.get(
-    'SELECT review_root FROM jobs WHERE id=?',
+    'SELECT review_root,project_id FROM jobs WHERE id=?',
     [id]
   );
+  if (project && parent?.project_id !== project) {
+    throw invalid(
+      'A rebuild requires its original reviewed job in this project'
+    );
+  }
   const root = await lockJob(deps, parent?.review_root ?? id);
   const data = fromJson(root.review_data, {});
   if (
@@ -278,9 +284,10 @@ export const linkWork = async (
   }
   const recovery = await recoverySource(deps, projectId, rerunId);
   delete data.metadata.recoveryCopy;
+  delete data.metadata.recoveryOrigin;
   const rebuild = recordRebuild(data, recovery, by);
   if (rebuild) {
-    await assertFixSlot(deps, rebuild, managed);
+    await assertFixSlot(deps, rebuild, managed, projectId);
     await assertReviewActive(deps, 'review', rebuild);
   }
   if (by !== 'review-autopilot') {

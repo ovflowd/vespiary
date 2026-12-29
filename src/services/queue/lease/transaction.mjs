@@ -180,13 +180,19 @@ const claimWithRoom = async (deps, request, { node, now, hooked }) => {
   return row;
 };
 
-/** Retries that spend no attempt, and a person's Retry, leave no other trace.
+/** Count fix runs and clear the previous lease's review setup evidence.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Claimed job */
-const countFixRun = async ({ store }, row) => {
+const recordLeaseMetadata = async ({ store }, row) => {
   const metadata = schedulingMetadata(row);
+  const clearSetup = row.kind === 'review' && 'reviewSetup' in metadata;
+  if (clearSetup) {
+    delete metadata.reviewSetup;
+  }
   if (metadata.mergeFix) {
     metadata.mergeRuns = (Number(metadata.mergeRuns) || 0) + 1;
+  }
+  if (metadata.mergeFix || clearSetup) {
     await store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
       toJson(metadata),
       row.id,
@@ -241,7 +247,7 @@ const leaseInTx = async (deps, request) => {
     return null;
   }
 
-  await countFixRun(deps, row);
+  await recordLeaseMetadata(deps, row);
   await tx.append('job.leased', jobSubject(row), {
     title: row.title,
     attempt: Number(row.attempts) + 1,

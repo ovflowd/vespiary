@@ -128,6 +128,7 @@ export const ACCOUNT_LABEL_FEATURE = 'account-label';
 /** The primary stores what ended a job. */
 export const FAILURE_KIND_FEATURE = 'failure-kind';
 export const GATE_FAILURE_SUMMARY_FEATURE = 'gate-failure-summary';
+export const REVIEW_SETUP_FEATURE = 'review-setup';
 
 /**
  * What this primary serves beyond the base satellite API, so a newer
@@ -155,5 +156,6 @@ export const PRIMARY_FEATURES = Object.freeze([
   ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
+  REVIEW_SETUP_FEATURE,
   JOB_WAITS_FEATURE,
 ]);

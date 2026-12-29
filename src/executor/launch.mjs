@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { USAGE_SETTLEMENT_FEATURE } from '#cluster/constants.mjs';
 import { writeFileAtomic, writeJsonAtomic } from '#core/atomic-write.mjs';
 import { hasErrorCode, unavailable } from '#core/errors.mjs';
+import { reviewSetup } from '#src/review/setup-identity.mjs';
 
 import { cleanup, failPreparation } from './cleanup.mjs';
 import {
@@ -271,6 +272,10 @@ const startPrepared = async (runtime, item, prepared) => {
     // replacements here too so settlement can verify the new attempt.
     await queue.markRunning(item.id, item.token, {
       ...(job.agent && { attempt }),
+      ...(job.kind === 'review' &&
+        job.project && {
+          reviewSetup: reviewSetup(job.project),
+        }),
       branch: prepared.workspace.branch,
     });
   }

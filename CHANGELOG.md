@@ -13,8 +13,12 @@ All notable changes to Vespiary are listed here.
   and send missing lockfile entries for repair. Workers need this version to load reviewed
   ranges for rebuilds and regenerate lockfiles before setup.
 - Keep the approved diff available offline when a queue rebuild starts on a fresh worker.
-  **Run again** preserves recovery inputs. Review retries use the current commit's budget,
-  and a newer manual review closes a failed lockfile repair alert.
+  **Run again** preserves recovery inputs after old attempts are deleted and honors a
+  request for the same commit. Scoped setup selects the matching lockfile generator.
+  Review upkeep leaves a pinned checkout's target unresolved when it has no branch
+  identity. Review retries use the current commit's budget and detect setup edits made
+  while the failed attempt was running. Update the primary before review workers to
+  record the setup used by each attempt on a satellite.
 - Retry branch verification when the merge queue lands work during branch creation.
   Alerts for other protected ref changes show both IDs. Update the primary first so
   workers can verify its landings. Inspect earlier alerts before retrying blocked work.

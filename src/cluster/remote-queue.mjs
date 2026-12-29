@@ -7,6 +7,7 @@ import {
   ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
+  REVIEW_SETUP_FEATURE,
   JOB_WAITS_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
@@ -126,14 +127,14 @@ const leaseCalls = (primary, serves) => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @param {{ usedAccountId?: string | null, usedAccountLabel?: string | null, attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
+   * @param {{ usedAccountId?: string | null, usedAccountLabel?: string | null, attempt?: string, reviewSetup?:string, pid?: number | null, branch?: string | null }} [info] - The
    * agent's pid and branch
    * @returns {Promise<Job>} The job
    */
   markRunning: (
     id,
     leaseToken,
-    { usedAccountId, usedAccountLabel, ...info } = {}
+    { usedAccountId, usedAccountLabel, reviewSetup, ...info } = {}
   ) =>
     primary.request(
       'POST',
@@ -142,6 +143,7 @@ const leaseCalls = (primary, serves) => ({
         ...info,
         ...(serves(ACCOUNT_USE_FEATURE) && { usedAccountId }),
         ...(serves(ACCOUNT_LABEL_FEATURE) && { usedAccountLabel }),
+        ...(serves(REVIEW_SETUP_FEATURE) && { reviewSetup }),
       })
     ),
 
