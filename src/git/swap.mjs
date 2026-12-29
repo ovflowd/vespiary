@@ -68,7 +68,11 @@ export async function swap(options, target, request = globalThis.fetch) {
       result.stdout
         .split('\n')
         .some(line => line === `!\t${head}:${ref}\t[rejected] (stale info)`),
-    confirmed: result.code === 0,
+    confirmed:
+      result.code === 0 &&
+      result.stdout
+        .split('\n')
+        .some(line => line.startsWith(` \t${head}:${ref}\t`)),
   };
 }
 /** @param {HostResponse} response - GitHub ref update

@@ -8,6 +8,7 @@ export interface OutboxEntry {
     'category' | 'presets' | 'reminder' | 'requestId'
   >;
   groupText?: string;
+  warningKey?: string;
   message: OutboundMessage;
   createdAt: number;
   /** Targets already delivered (`group:<channel>`, `dm:<person>`). */

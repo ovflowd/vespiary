@@ -101,7 +101,21 @@ still counts.
 R00 covers the whole diff. Later rounds verify the previous blockers and inspect the
 whole remaining change from the original target commit. This includes files that only
 the first round changed. If that starting commit is missing, a review can still check
-the fix, but the queue needs a known range to land it. Stale edits requiring simultaneous writers, two tabs or a
+the fix. On a project with branch pushes and the merge queue enabled, the loop blocks
+enrollment and asks for the complete change on the current target. If a previous
+review covered only the last fix, the loop requests a new review of the same commit
+from the original base. The checkout can adjust the diff to exclude changes inherited
+from the target while keeping that original base on the review.
+
+When publication already found conflicts against the current target, the loop queues a
+writable refresh before starting a reviewer. If the target has moved or its tip cannot be
+verified, the pinned review checks for conflicts during its normal preflight. A conflict
+during review or triage also triggers a refresh. The next review checks the updated commit, including the
+resolution. Automatic fixes can merge the target even on rebase queues because the
+queue squashes the reviewed result. If automatic fixes are off or the refresh still
+conflicts, the loop asks for manual resolution.
+
+Stale edits requiring simultaneous writers, two tabs or a
 refresh coinciding with a save are MINOR.
 New findings in unchanged code are MINOR unless they concern
 security. Access failures, data leaks or loss, upgrade breakage, wrong results, crashes
@@ -153,7 +167,9 @@ the current round and whether the daemon extended it.
 Approval applies only to the reviewed SHA. The daemon dismisses it when it observes a
 branch change or a new review. The [merge queue](merge-queue.md#queue-and-review)
 rechecks the source tip before landing. Automatic enrollment requires pushed work,
-an enabled queue and no explicit manual enrollment setting on the project or lane. Otherwise the owner
+an enabled queue for the branch the work was built for and no explicit manual enrollment setting
+on the project or lane. Work for an unknown or unserved branch stays reviewed without an alert.
+For a served branch with manual enrollment, the owner
 gets a **ready to land** notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
 waits for manual fixes. When the loop has ended, **Run again** on a cancelled or failed

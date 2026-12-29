@@ -36,6 +36,9 @@ export const registerMerge = (io, program) => {
     if (action !== 'ls') {
       cmd.argument('<id>', 'job or project ID');
     }
+    if (action === 'add') {
+      cmd.option('--confirm-base', 'acknowledge the branch warning for --base');
+    }
     cmd
       .option('--base <branch>', 'configured target branch')
       .option(
@@ -56,6 +59,7 @@ export const registerMerge = (io, program) => {
           priority: ctx.opts.priority,
           depends: ctx.opts.depends?.split(','),
           base: ctx.opts.base,
+          confirmBase: ctx.opts.confirmBase,
         });
       }
       ctx.out.result(response, data => {
@@ -256,7 +260,7 @@ function notes({ batchWith, work, tries, landingDenied }) {
   ].filter(Boolean);
 }
 /**
- * @param {Array<{name:string,base:string,approvalMode?:string,grant?:{until:number},paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response
+ * @param {Array<{name:string,base:string,approvalMode?:string,grant?:{until:number},paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string,branchWarning?:string} & Progress>}>} lanes - Dashboard response
  * @returns {string[]} Queue lines in display order.
  */
 export function compact(lanes) {
@@ -274,7 +278,9 @@ export function compact(lanes) {
         .filter(Boolean)
         .join('  ')
         .replaceAll(/\s+/g, ' ');
-      return [cutText(line, 160), ...notes(e)].join('  ');
+      return [cutText(line, 160), ...notes(e), e.branchWarning]
+        .filter(Boolean)
+        .join('  ');
     });
     const reason = lane.pauseReason ? `: ${lane.pauseReason}` : '';
     const paused = lane.paused ? ` (paused${reason})` : '';

@@ -200,6 +200,7 @@ export function statusCell({ e, active, byId }) {
       >
       ${tries && html`<span>${tries}</span>`}
     </div>
+    ${e.branchWarning && html`<strong>${e.branchWarning}</strong>`}
     ${reason && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} />`}
     ${link && html`<div class="small">${link}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}

@@ -85,11 +85,22 @@ const asked =
   /Read-only review of (\w+)\. Use the read-only checkout at (\S+) for/.exec(
     prompt
   );
-const told = /Use (\w{40}) as the base of the diff/.exec(prompt);
-const range = /^Review \S+ at \w+ against (\w+)\./m.exec(prompt);
-const result = asked
-  ? review(asked[1], asked[2], String((told ?? range)?.[1]))
-  : replaceTarget();
+let result;
+if (asked) {
+  const told =
+    /Use ([a-f0-9]{40}(?:[a-f0-9]{24})?) as the base of the diff\./.exec(
+      prompt
+    );
+  const fallback =
+    /Otherwise compare against ([a-f0-9]{40}(?:[a-f0-9]{24})?)\./.exec(prompt);
+  const base = (told ?? fallback)?.[1];
+  if (!base) {
+    throw new Error('Review prompt is missing a comparison commit.');
+  }
+  result = review(asked[1], asked[2], base);
+} else {
+  result = replaceTarget();
+}
 for (const line of [
   {
     type: 'system',

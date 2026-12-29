@@ -93,13 +93,12 @@ found no issues.
 - List distinct repository-relative paths actually opened in `files`. The
   executor collects changed paths with Git before starting the reviewer.
   Every listed file must be in that diff. Reviews must cover every changed
-  file. Independent triage requires at least half, rounded up. Verification uses the changes
-  since the last commit with a completed review, without what the branch took in
-  from the target. If no review was completed yet, or for an unchanged disputed
-  commit, use the original branch base. If the executor names another base for
-  the diff, use that. For large diffs, `files` can instead contain
-  distinct zero-based indices of opened paths in the output of
-  `git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD --`.
+  file. Independent triage requires at least half, rounded up. Use the diff base
+  specified in the checkout instructions when one is provided. Otherwise use the
+  comparison base in the review task. For large diffs, `files` can instead contain
+  distinct zero-based indices of opened paths. Use the same base as the review and
+  the order from `git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD --`
+  at the repository root.
 - Include at least one entry in `checks`, with the actual `command` and
   its nonempty `result`, for example
   `{"command":"git diff --check BASE HEAD","result":"exit 0, no whitespace errors"}`.
