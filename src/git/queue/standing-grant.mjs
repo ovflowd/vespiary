@@ -25,13 +25,38 @@ import { failureText, group } from './summary.mjs';
 const reviewKey = ({ id, head, review }) =>
   digest(JSON.stringify([id, head, review]));
 
+/** @param {Entry} entry - Reviewed work
+ * @returns {boolean} Whether the existing grant command can include this row */
+const canInclude = entry =>
+  ['Waiting', 'Landing'].includes(group(entry)) && !entry.approved;
+
+/** @param {Entry} entry - Reviewed work
+ * @param {NonNullable<Lane['grant']>} grant - Valid landing grant
+ * @returns {boolean} Whether its review falls within the grant */
+const includesReview = (entry, grant) =>
+  grant.since <= entry.reviewedAt ||
+  Boolean(grant.covered?.includes(reviewKey(entry)));
+
+/** @param {Entry} entry - Reviewed work
+ * @param {Lane['grant']} grant - Grant after the authority check
+ * @param {number} now - Server time
+ * @param {Rules['approvalMode']} mode - Saved approval policy
+ * @returns {'covered' | 'waiting' | undefined} Review coverage before landing checks */
+export function grantReview(entry, grant, now, mode) {
+  if (mode === 'per-entry' || !canInclude(entry)) {
+    return;
+  }
+  const active =
+    grant &&
+    grant.until > now &&
+    mode === (grant.automatic ? 'automatic' : 'standing');
+  return active && includesReview(entry, grant) ? 'covered' : 'waiting';
+}
+
 /** @param {Lane} lane - Current queue
  * @returns {string[]} Only active work already in this queue */
 const waitingReviews = lane =>
-  lane.entries
-    .filter(e => ['Waiting', 'Landing'].includes(group(e)) && !e.approved)
-    .map(reviewKey)
-    .toSorted();
+  lane.entries.filter(canInclude).map(reviewKey).toSorted();
 
 /** @param {Lane} lane - Queue shown to the owner
  * @param {boolean} includeWaiting - Also cover this snapshot of earlier reviews
@@ -171,9 +196,7 @@ function outsideGrant(parts, grant) {
     if (ownPart(part, grant.actor)) {
       return 'The owner who granted approval contributed to this work.';
     }
-    if (!(
-      grant.since <= part.reviewedAt || grant.covered?.includes(reviewKey(part))
-    )) {
+    if (!includesReview(part, grant)) {
       return 'Reviewed before approval. Include waiting work or approve this landing separately.';
     }
   }

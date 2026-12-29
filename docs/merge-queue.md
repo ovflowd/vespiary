@@ -605,7 +605,10 @@ cannot bring a grant back, even if the queue was offline. Confirm the saved rule
 
 By default, the grant covers work reviewed from that moment, including any earlier work carried
 into a change only if its review also qualifies. **Include waiting work** also covers the earlier
-reviews shown in the confirmation. A changed list requires a fresh confirmation. Neither grant
+reviews shown in the confirmation and keeps waiting reviews already included. The button counts
+only waiting reviews outside the active grant. A changed list requires a fresh confirmation.
+**Renew until** starts a new window for future reviews at confirmation. Use **Include waiting
+work** when offered to renew the window and carry the listed reviews into it. Neither grant
 covers work its giver wrote or queued. An individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
