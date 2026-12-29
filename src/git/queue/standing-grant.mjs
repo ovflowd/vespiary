@@ -3,7 +3,9 @@ import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { authorityRevision } from '#services/landing-revisions.mjs';
+import { branchWarning } from '#services/work-base.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { ownPart } from '../contributors.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
@@ -56,6 +58,7 @@ async function warnNoChecks(ctx, p, lane, checks) {
       projectId: p.id,
       level: 'warn',
       alertTitle: 'No local merge checks selected',
+      details: { base: lane.base },
       text: `${p.name}/${lane.base} has standing approval with no local checks. Configure merge queue checks or rely on required host checks alone.`,
     },
   });
@@ -219,7 +222,11 @@ export function grantReason(lane, entry, now, policy) {
  * The check reader scoped to the selected project and base.
  */
 const checkReader = (ctx, project, base) =>
-  (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
+  (ctx.requiredChecks ?? requiredCheckReader)(
+    ctx,
+    project,
+    qualifiedBranchName(base)
+  );
 
 const waits = 'The standing approval waits for the required checks of';
 
@@ -303,11 +310,15 @@ export async function needsReviewDecision(ctx, lane, entry) {
     return false;
   }
   const parts = new Set([entry, ...carried(lane, entry)]);
+  const project = await ctx.services.projects.get(lane.project);
   for (const part of parts) {
+    const bases = await ctx.services.jobs.workBases(project, [part.id]);
+    const warning = branchWarning(bases.get(part.id), lane.base);
     const independent = await ctx.services.jobs.independentReview(part);
-    if (!independent) {
+    if (warning || !independent) {
       entry.unproven = entry.candidate;
       entry.reason =
+        warning ??
         'The standing approval does not apply. Review the history and approve this candidate in the merge queue.';
       return true;
     }

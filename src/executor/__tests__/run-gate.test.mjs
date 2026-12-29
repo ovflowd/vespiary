@@ -11,7 +11,13 @@ import { KeyMask } from '#core/key-mask.mjs';
 import { MaskedLog } from '#core/masked-log.mjs';
 import { gateFailureInChat } from '#messaging/gate-failure.mjs';
 import { parseFindings } from '#src/review/contract.mjs';
-import { head, paths, report as reviewReport } from '#test/review.mjs';
+import {
+  block as reviewBlock,
+  finding,
+  head,
+  paths,
+  report as reviewReport,
+} from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import {
@@ -487,38 +493,55 @@ async function review(report, sessionId, reply) {
 
 describe('review report correction', () => {
   const opening = '```vespiary-review\n';
-  const original = `B1 dismissed: the caller checks the value.\n${opening}{bad}\n\`\`\``;
-  const block = `${opening}{"status":"incomplete"}\n\`\`\``;
-
-  it('validates a repaired report against the same checkout evidence', async () => {
-    const valid = reviewReport(head, []);
-    const corrected = valid.slice(valid.indexOf(opening));
-    const fixed = await review(original, 'session', corrected);
-    assert.deepEqual(parseFindings(fixed.text, head, paths), []);
-    assert.equal(parseFindings(fixed.text, head, ['another']), undefined);
+  const suffix = '\n```';
+  const prose = 'B1 dismissed: the caller checks the value.\n';
+  const invalid = `${prose}${opening}{bad}${suffix}`;
+  const incomplete = `${opening}{"status":"incomplete"}${suffix}`;
+  const item = finding();
+  const triage = reviewBlock('vespiary-triage', {
+    status: 'complete',
+    answers: [{ id: item.id, ship: false }],
   });
 
-  it('resumes once and preserves the ruling and incomplete status', async () => {
-    const result = await review(original, 'session', block);
-    assert.deepEqual(result, {
-      turns: 2,
-      text: original.split(opening)[0] + block,
+  for (const [name, original, changed] of [
+    ['review findings', reviewReport(head, [item]), reviewReport(head, [])],
+    [
+      'review status fields',
+      incomplete,
+      incomplete.replace('incomplete', 'complete'),
+    ],
+    ['triage rulings', triage, triage.replace('false', 'true')],
+  ]) {
+    it(`only repairs a missing brace when ${name} are preserved`, async () => {
+      const tag = original.indexOf('```vespiary-');
+      const valid = original.slice(tag);
+      const broken = prose + valid.replace(`}${suffix}`, suffix);
+      const fixed = await review(broken, 'session', valid);
+      assert.deepEqual(fixed, { turns: 2, text: prose + valid });
+
+      const changedBlock = changed.slice(changed.indexOf('```vespiary-'));
+      const rejected = await review(broken, 'session', changedBlock);
+      assert.deepEqual(rejected, { turns: 2, text: broken });
+
+      if (name === 'review findings') {
+        assert.deepEqual(parseFindings(fixed.text, head, paths), [item]);
+        assert.equal(parseFindings(fixed.text, head, ['another']), undefined);
+        assert.equal(parseFindings(rejected.text, head, paths), undefined);
+      }
     });
-    const broken = await review(original, 'session', `${opening}{bad}\n\`\`\``);
-    assert.deepEqual(broken, { turns: 2, text: original });
-    const verdict = await review(original, 'session', 'VERDICT: APPROVED');
-    assert.deepEqual(verdict, { turns: 2, text: original });
-  });
+  }
 
-  it('leaves other validation failures and unsafe sessions alone', async () => {
+  it('leaves unverifiable syntax and unsafe sessions alone', async () => {
+    const broken = incomplete.replace(`}${suffix}`, suffix);
     for (const [report, session] of [
-      [block, 'ok'],
-      [`I could not review the code.\n${original}`, 'ok'],
-      [original, '--last'],
-      [original, ''],
+      [incomplete, 'ok'],
+      [invalid, 'ok'],
+      [`I could not review the code.\n${broken}`, 'ok'],
+      [broken, '--last'],
+      [broken, ''],
       ['No block', 'ok'],
     ]) {
-      const result = await review(report, session, block);
+      const result = await review(report, session, incomplete);
       assert.deepEqual(result, { turns: 1, text: report });
     }
   });

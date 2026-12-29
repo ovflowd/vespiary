@@ -297,12 +297,12 @@ fixes are enabled. The refresh merges the target without rewriting commits and h
 conflicts to the author. The refreshed branch must pass the gate before review. That review
 covers everything since the last completed one, not only the resolved conflicts.
 
-If the final fenced review or triage block contains malformed JSON, the executor
-asks the same session once for just the corrected block when the provider supports
-resuming it. This turn shares the job deadline. The daemon checks the original
-prose and corrected block together, including the pinned commit and changed paths.
-Missing fences, incomplete inspection and valid JSON with invalid fields do not
-trigger this correction.
+If the final fenced review or triage block is missing its outer JSON brace, the
+executor asks the same session once for the corrected block when the provider
+supports resuming it. This turn shares the job deadline. Vespiary accepts the
+correction only if it preserves the original JSON values, then validates the
+original prose and corrected block against the pinned commit and changed paths.
+An unverifiable correction or other malformed JSON triggers a fresh review.
 
 [Provider policy refusals](review-autopilot.md#follow-a-work-item) get at most one
 alternate model. Other failed reviewer jobs and invalid reports get up to two retries, with delays of 15 and

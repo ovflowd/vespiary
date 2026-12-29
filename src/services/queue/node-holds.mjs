@@ -6,6 +6,7 @@ import { getValue, setValue } from '../kv.mjs';
 import { lacksModel, routeJob } from './fallbacks.mjs';
 import { hookProjects } from './git-hooks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
+import { noRefusalTarget } from './refusal-targets.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
@@ -190,9 +191,18 @@ const refusal = async (deps, row, { id: nodeId, role }, policy) => {
       ? noModel(row.provider)
       : unavailableReason(row, offer, policy);
   }
-  if (!offer.remote || (decision && 'park' in decision)) {
-    return null;
+  if (decision && 'park' in decision) {
+    return decision.park === noRefusalTarget ? noRefusalTarget : null;
   }
+  return offer.remote ? satelliteRefusal(row, offer, decision) : null;
+};
+
+/** @param {Row} row - Job and account restrictions
+ * @param {LeaseOffer} offer - Satellite capacity offer
+ * @param {false|{provider:string}} decision - Original or replacement target
+ * @returns {string|null} Why the target cannot run on the satellite
+ */
+function satelliteRefusal(row, offer, decision) {
   const { satelliteReady, held } = satelliteReadiness(offer.pendingTerms);
   if (!satelliteReady) {
     return row.account_id ? NO_PIN : null;
@@ -205,7 +215,7 @@ const refusal = async (deps, row, { id: nodeId, role }, policy) => {
   return held.size
     ? `${getProvider(provider).label} account terms need review on its node`
     : NO_PIN;
-};
+}
 
 /**
  * Only report a refusal when every node that could run the job made one.
@@ -221,6 +231,7 @@ export const nodeHold = async (deps, row, nodes, policy) => {
     return null;
   }
   let reason = null;
+  let exhausted = 0;
   const lacking = new Set();
   for (const node of nodes) {
     const refused = await refusal(deps, row, node, policy);
@@ -228,7 +239,9 @@ export const nodeHold = async (deps, row, nodes, policy) => {
       return null;
     }
     // A missing model or agent user only counts when no node has another reason.
-    if (refused === NO_HOOKS || refused === noModel(row.provider)) {
+    if (refused === noRefusalTarget) {
+      exhausted++;
+    } else if (refused === NO_HOOKS || refused === noModel(row.provider)) {
       lacking.add(refused);
     } else {
       reason = refused;
@@ -236,6 +249,9 @@ export const nodeHold = async (deps, row, nodes, policy) => {
   }
   if (reason) {
     return reason;
+  }
+  if (exhausted === nodes.length && exhausted > 0) {
+    return noRefusalTarget;
   }
   if (lacking.size > 1) {
     return noModelWithHooks(row.provider);

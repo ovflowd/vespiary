@@ -4,31 +4,13 @@ import { roleProblem } from '#providers/roles.mjs';
 
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
+import { pinProblem } from '../queue/pin.mjs';
+import { refusedTarget, refusedTargets } from '../queue/refusal-targets.mjs';
 import { independentReviewer } from './convergence.mjs';
 
 /** @import {z} from 'zod' */
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
-
-/** Changing accounts alone cannot resolve a model refusal.
- * @param {Context['refused']} refused - Failed reviewer, for a policy retry
- * @param {string} provider - Candidate provider
- * @param {string|null|undefined} model - Candidate model
- * @returns {boolean} Whether the candidate can handle the retry
- */
-function differentModel(refused, provider, model) {
-  if (!refused) {
-    return true;
-  }
-  const previous =
-    typeof refused.metadata.model === 'string'
-      ? refused.metadata.model
-      : refused.model;
-  if (previous && model) {
-    return previous !== model;
-  }
-  return refused.provider !== provider;
-}
 
 /** Prefer independent configured targets without pinning an account or
  * overriding the normal lease-time availability checks.
@@ -55,6 +37,8 @@ export async function reviewer({ deps, project, root, work, refused }, prior) {
     ),
   ]);
   const node = await nextNode(deps, root, work);
+  const excluded = refused && refusedTargets(refused);
+  const labels = [...work.labels, ...project.labels];
   for (const spec of specs) {
     const target = fallbackTarget(
       { swarm, providers },
@@ -71,22 +55,49 @@ export async function reviewer({ deps, project, root, work, refused }, prior) {
     }
     const { model, effort, problem } = target;
     if (
-      !problem &&
-      (!prior || independentReviewer(prior, { provider, model })) &&
-      differentModel(refused, provider, model) &&
-      !roleProblem(provider, {
-        providers,
-        model,
-        role: 'review',
-        jobMode: 'ro',
-      })
+      problem ||
+      !reviewModel(prior, excluded, providers, { provider, model })
     ) {
+      continue;
+    }
+    const compatible = await fitsNode(deps, node, provider, labels);
+    if (compatible) {
       return { provider, model, effort: level.parse(effort) };
     }
   }
   if (prior && !refused) {
-    return anotherAccount(deps, prior);
+    const target = await anotherAccount(deps, prior);
+    if (target) {
+      const compatible = await fitsNode(deps, node, target.provider, labels);
+      return compatible ? target : undefined;
+    }
   }
+}
+
+/**
+ * @param {Round|undefined} prior - Original reviewer for a dispute or triage
+ * @param {ReturnType<typeof refusedTargets>|undefined} excluded - Refused targets
+ * @param {Parameters<typeof roleProblem>[1]['providers']} providers - Provider settings
+ * @param {{provider:string,model:string|null}} target - Candidate model
+ * @returns {boolean} Whether the model is eligible to review
+ */
+const reviewModel = (prior, excluded, providers, { provider, model }) =>
+  (!prior || independentReviewer(prior, { provider, model })) &&
+  !refusedTarget(excluded, provider, model) &&
+  !roleProblem(provider, { providers, model, role: 'review', jobMode: 'ro' });
+
+/** @param {Context['deps']} deps - Services
+ * @param {string|null} node - Node holding the work, if pinned
+ * @param {string} provider - Candidate provider
+ * @param {string[]} labels - Required job labels
+ * @returns {Promise<boolean>} Whether this node can run the target
+ */
+async function fitsNode(deps, node, provider, labels) {
+  if (!node) {
+    return true;
+  }
+  const problem = await pinProblem(deps, node, provider, labels);
+  return !problem;
 }
 
 /** @param {Context['deps']} deps - Services

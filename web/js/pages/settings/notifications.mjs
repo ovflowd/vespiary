@@ -3,6 +3,13 @@ import { useState } from 'preact/hooks';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  ATTENTION_REMINDER_MINUTES,
+  ATTENTION_WARNING_INTERVAL,
+  DAILY_NOTIFICATION_TIME,
+  LEGACY_REMINDER_MINUTES,
+  REMINDER_BACKOFF_CAP_MINUTES,
+} from '../../lib/notification-defaults.mjs';
 import { href } from '../../lib/router.mjs';
 
 /** @import { DraftForm } from '../../components/draft-status.mjs' */
@@ -35,7 +42,7 @@ const Rule = ({ label, value, set, inherit }) => {
         { value: 'inherit', label: inherit },
         { value: 'immediate', label: 'Immediately' },
         { value: 'digest', label: 'Digest every…' },
-        { value: 'daily', label: 'Daily brief only' },
+        { value: 'daily', label: 'Once a day' },
         { value: 'never', label: 'Never' },
       ]}
       onChange=${(/** @type {string} */ next) => set(next === 'digest' ? '30m' : next)}
@@ -86,6 +93,13 @@ export const NotificationFields = ({ draft }) => {
     <p class="muted">
       ${route === 'group' ? html`Only summaries enabled in <a href=${href('/people')}>channel settings</a> can go to the group. Everyone there can see them.` : 'Channel rules override the base schedule. Delayed approvals may expire before you see them.'}
     </p>
+    ${
+      progress.level === 'attention' &&
+      html`<p class="muted">
+        By default, warnings arrive in a digest. Repeats of the same warning
+        share one line.
+      </p>`
+    }
     <div class="form-grid">
       ${Object.entries(categories).map(([key, label]) => html`<${Rule} key=${key} label=${label} value=${rules?.[key] ?? 'inherit'} inherit=${inherited(key, id, notifications, progress.level)} set=${(/** @type {string} */ next) => change(key, next)} />`)}
     </div>
@@ -119,6 +133,9 @@ const destinations = channels => {
  */
 const Timing = ({ draft }) => {
   const { notifications = {}, progress } = draft.values;
+  const attention = progress.level === 'attention';
+  const base = attention ? ATTENTION_REMINDER_MINUTES : LEGACY_REMINDER_MINUTES;
+  const gap = notifications.reminderMinutes ?? base;
   return html`<div class="form">
     <h3>Timing for all channels</h3>
     <p class="muted">
@@ -144,16 +161,21 @@ const Timing = ({ draft }) => {
         type="time"
         label="Daily brief at"
         value=${progress.dailyBrief ?? ''}
-        hint="Clear to disable daily delivery."
+        hint=${`Clear to turn off the overview. Once-a-day rules then use ${DAILY_NOTIFICATION_TIME}.`}
         onInput=${(/** @type {string} */ next) => draft.set('progress.dailyBrief')(next || null)}
       />
       <${TextField}
         type="number"
-        label="Minutes between reminders"
+        label="First decision reminder gap (minutes)"
         min="1"
         max="43200"
         required
-        value=${notifications.reminderMinutes ?? 60}
+        value=${gap}
+        hint=${
+          attention
+            ? `Default ${base} minutes. The gap doubles after each reminder, up to ${Math.max(gap, REMINDER_BACKOFF_CAP_MINUTES)} minutes.`
+            : `Default ${base} minutes. The same gap applies after every reminder.`
+        }
         onInput=${(/** @type {string} */ next) => draft.set('notifications.reminderMinutes')(Number(next))}
       />
     </div>
@@ -176,6 +198,9 @@ const inherited = (key, id, notifications, level) => {
   }
   if (level !== 'attention') {
     return `Use ${level} preset`;
+  }
+  if (key === 'warnings') {
+    return `Default · Digest after ${Number.parseInt(ATTENTION_WARNING_INTERVAL, 10)} minutes`;
   }
   return ['approvals', 'questions', 'errors', 'failed', 'messages'].includes(
     key

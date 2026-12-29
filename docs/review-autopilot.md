@@ -150,7 +150,9 @@ node. It stops after two refused attempts, but keeps trying every five minutes w
 Git login is expired or the host is down. Retained worktrees stay intact. For unpushed
 work, use the fix job's recorded commit on its execution node. No job gets additional
 credentials. Automatic reviews prefer eligible subscription logins to metered API keys and
-retain usage-limit failover.
+retain usage-limit failover. A provider refusal retry excludes the refused targets
+when queued and when leased. It checks compatibility with a pinned node and asks
+the owner if no eligible alternative is available.
 
 A dispute sends the previous report and evidence to a fresh read-only reviewer. The
 daemon prefers a different configured provider or model when available. That reviewer
@@ -178,7 +180,9 @@ the current round and whether the daemon extended it.
 Approval applies only to the reviewed SHA. The daemon dismisses it when it observes a
 branch change or a new review. The [merge queue](merge-queue.md#queue-and-review)
 rechecks the source tip before landing. Automatic enrollment requires pushed work,
-an enabled queue and no explicit manual enrollment setting on the project or lane. Otherwise the owner
+an enabled queue for the branch the work was built for and no explicit manual enrollment setting
+on the project or lane. Work for an unknown or unserved branch stays reviewed without an alert.
+For a served branch with manual enrollment, the owner
 gets a **ready to land** notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
 waits for manual fixes. When the loop has ended, **Run again** on a cancelled or failed

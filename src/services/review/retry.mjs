@@ -1,4 +1,5 @@
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
+import { noRefusalTarget } from '../queue/refusal-targets.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
 import { reviewStage } from './dispatch.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
@@ -8,10 +9,35 @@ import { retireParked, save } from './state.mjs';
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
 
-// Only inspect diagnostics from a failed attempt. A finding about a
-// policy violation in a valid report is never a reason to change models.
+// Match standalone provider diagnostics, including legacy jobs that stored
+// the diagnostic as the entire reply. Review findings are free-form prose.
 const policyRefusal =
-  /\b(?:(?:possible|potential) (?:cyber)?security risk|(?:content[_ -])?policy[_ -]violation|(?:prompt|output|request) (?:was |has been )?(?:blocked|refused|flagged|rejected) (?:by|due to|for|as) (?:a |the )?(?:safety|security|content policy)|violates? (?:our |the )?(?:usage |content |safety )?polic(?:y|ies))\b/i;
+  /^(?:error: )?(?:content_policy_violation|(?:your prompt|prompt or output) (?:was )?flagged as a possible security risk|the provider (?:flagged this output as a possible security risk|refused this output due to a policy violation))\.?$/i;
+
+// The executor prepends these fields to a structured error and may append
+// stderr after a colon. Only test the diagnostic immediately after the prefix.
+const runnerDiagnostic =
+  /^(?:the agent reported an error: (?:exit code \d+: )?|exit code \d+: )((?:error: )?[^:\r\n]+)(?:: |$)/i;
+
+/** @param {Job} job - Failed or invalid review
+ * @param {string|undefined} report - Complete reply, if stored
+ * @returns {boolean} Whether the provider supplied a policy diagnostic
+ */
+function declinedByProvider(job, report) {
+  const error = job.error?.trim() ?? '';
+  const diagnostic = runnerDiagnostic.exec(error)?.[1] ?? '';
+  return [error, diagnostic, (report ?? job.resultSummary ?? '').trim()].some(
+    text => policyRefusal.test(text)
+  );
+}
+
+/** @param {Job} job - Unleaseable review retry
+ * @returns {boolean} Whether lease routing exhausted the independent targets
+ */
+const noIndependentModel = job =>
+  job.state === 'parked' &&
+  Boolean(job.metadata.refusalRetryOf) &&
+  job.error === noRefusalTarget;
 
 /** Retry infrastructure failures independently of the review round budget.
  * @param {Context} ctx - Locked work
@@ -22,9 +48,12 @@ const policyRefusal =
  */
 export async function failedReview(ctx, job, round, report = round?.report) {
   const { data, deps } = ctx;
-  const refused = policyRefusal.test(
-    `${job.error}\n${report ?? job.resultSummary}`
-  );
+  if (noIndependentModel(job)) {
+    await retireParked(ctx, job);
+    delete data.triageId;
+    return escalate(ctx, noRefusalTarget);
+  }
+  const refused = declinedByProvider(job, report);
   if (data.retryAt) {
     delete data.retryAt;
     await retireParked(ctx, job);

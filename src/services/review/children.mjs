@@ -2,6 +2,7 @@ import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { getValue } from '../kv.mjs';
 import { activeSeries } from './state.mjs';
 import { sha } from './verdict.mjs';
 
@@ -88,7 +89,11 @@ export async function missingFixBase({ root, work, project, deps }) {
   ) {
     return;
   }
-  const policy = await queuePolicy({ services: deps }, project);
+  const services = {
+    settings: deps.settings,
+    kv: { get: getValue.bind(null, deps) },
+  };
+  const policy = await queuePolicy({ services }, project);
   if (policy.enabled) {
     return 'Missing original base. Submit the complete change on the current target for a new review.';
   }

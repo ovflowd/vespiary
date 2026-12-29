@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { stripVTControlCharacters } from 'node:util';
+import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util';
 
 import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { maskDiagnosticBlocks, scrubText } from '#core/scrub.mjs';
@@ -170,6 +170,46 @@ const checkGate = async (run, supervisor, io) => {
   }
 };
 
+const reportTags = /^```(vespiary-review|vespiary-triage)\r?$/gm;
+
+/** Parse the original tokens with just the omitted outer brace added.
+ * @param {string} report - Original reviewer output
+ * @returns {{ tag:string, fence:string, prefix:string, value:unknown }|undefined}
+ * The terminal block and its provable contents
+ */
+function repairEvidence(report) {
+  const opening = [...report.matchAll(reportTags)].at(-1);
+  if (!opening || readBlock(report, opening[1]).reason !== malformedJson) {
+    return;
+  }
+  const tag = opening[1];
+  const appended = report.trimEnd().replace(/```$/, '}\n```');
+  const expected = readBlock(appended, tag);
+  if (!expected.reason) {
+    return {
+      tag,
+      fence: opening[0].trimEnd(),
+      prefix: report.slice(0, opening.index),
+      value: expected.value,
+    };
+  }
+}
+
+/** Check the whole retained report, including prose and the combined size.
+ * @param {NonNullable<ReturnType<typeof repairEvidence>>} evidence - Original evidence
+ * @param {string} reply - Correction from the same session
+ * @returns {boolean} Whether the reply only repairs the JSON syntax
+ */
+function preservesReport({ tag, fence, prefix, value }, reply) {
+  const corrected = readBlock(prefix + reply, tag);
+  return (
+    reply.split(/\r?\n/, 1)[0] === fence &&
+    [...reply.matchAll(reportTags)].length === 1 &&
+    !corrected.reason &&
+    isDeepStrictEqual(value, corrected.value)
+  );
+}
+
 /**
  * Give a reviewer one turn to correct JSON syntax within the original timeout.
  * Keep the original prose, including any dispute rulings. The daemon still
@@ -198,20 +238,15 @@ async function finishReport(run, supervisor, io, runAgent) {
   if (!args || isError) {
     return exit;
   }
-  const opening = [
-    ...finalText.matchAll(/^```(vespiary-review|vespiary-triage)\r?$/gm),
-  ].at(-1);
-  if (!opening || readBlock(finalText, opening[1]).reason !== malformedJson) {
+  const evidence = repairEvidence(finalText);
+  if (!evidence) {
     return exit;
   }
-  const tag = opening[1];
-  const fence = opening[0].trimEnd();
-  const prefix = finalText.slice(0, opening.index);
   const prompt = join(run.files.dir, `report-${randomUUID()}`);
   await using stdin = await open(prompt, 'wx+', 0o600);
   await rm(prompt);
   await stdin.write(
-    `The final ${tag} block contained invalid JSON. Return only that fenced block with valid JSON. Preserve the status, inspection evidence, findings and decisions exactly. Do not run tools or repeat the review.\n`,
+    `The final ${evidence.tag} block contained invalid JSON. Return only that fenced block with valid JSON. Preserve the status, inspection evidence, findings and decisions exactly. Do not run tools or repeat the review.\n`,
     0
   );
   const timeoutMs = deadline - Date.now();
@@ -227,10 +262,12 @@ async function finishReport(run, supervisor, io, runAgent) {
   );
   const reply = collector.result();
   const same =
+    resumed.code === 0 &&
+    !resumed.configurationError &&
+    !reply.isError &&
     reply.sessionId === sessionId &&
-    reply.finalText.split(/\r?\n/, 1)[0] === fence &&
-    !readBlock(reply.finalText, tag).reason;
-  collector.setReport(same ? prefix + reply.finalText : finalText);
+    preservesReport(evidence, reply.finalText);
+  collector.setReport(same ? evidence.prefix + reply.finalText : finalText);
   return resumed;
 }
 

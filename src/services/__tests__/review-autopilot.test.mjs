@@ -1069,7 +1069,7 @@ for (const [name, landedTip, tip] of /** @type {const} */ ([
   });
 }
 
-for (const diagnostic of ['prompt', 'output']) {
+for (const diagnostic of ['prompt', 'runner error', 'output']) {
   it(`tries one independent model after a provider declines the ${diagnostic}`, async () => {
     await using t = await createTestServices();
     const root = await setup(t, {
@@ -1078,11 +1078,14 @@ for (const diagnostic of ['prompt', 'output']) {
     const { reviews, settings, jobs, queue } = t.services;
     await settings.update('swarm', { fallbacks: ['codex:gpt-5', 'claude'] });
     await reviews.tick();
-    if (diagnostic === 'prompt') {
+    if (diagnostic !== 'output') {
       const first = await queue.lease({ nodeId: 'node' });
       assert.ok(first);
       await queue.fail(first.id, first.leaseToken, {
-        error: 'Your prompt was flagged as a possible security risk.',
+        error:
+          diagnostic === 'runner error'
+            ? 'the agent reported an error: exit code 1: Your prompt was flagged as a possible security risk.: provider stderr'
+            : 'Your prompt was flagged as a possible security risk.',
         retryable: false,
       });
     } else {
@@ -1101,13 +1104,13 @@ for (const diagnostic of ['prompt', 'output']) {
     assert.doesNotMatch(retry.prompt, /invalid structured findings/);
     await finish(
       t,
-      diagnostic === 'prompt' ? approved : 'content_policy_violation'
+      diagnostic !== 'output' ? approved : 'content_policy_violation'
     );
     await reviews.tick();
     t.clock.advance(60000);
     await reviews.tick();
     const saved = await jobs.get(root.id);
-    if (diagnostic === 'prompt') {
+    if (diagnostic !== 'output') {
       assert.equal(saved.autopilot?.approvedSha, head);
     } else {
       assert.equal(saved.autopilot?.status, 'stuck');
@@ -1132,3 +1135,158 @@ it('asks the owner when no independent model can take a refused review', async (
   const pending = await queue.list({ state: 'queued' });
   assert.deepEqual(pending, []);
 });
+
+for (const reported of ['gpt-5-2025-08-07', 'gpt-5']) {
+  it(`skips configured and reported Codex targets after refusal (${reported})`, async () => {
+    await using t = await createTestServices();
+    await setup(t, { reviewer: { provider: 'codex', model: 'gpt-5' } });
+    const { reviews, settings, queue } = t.services;
+    await settings.update('swarm', {
+      fallbacks: [...new Set(['codex:gpt-5', `codex:${reported}`, 'claude'])],
+    });
+    await reviews.tick();
+    await finish(t, 'content_policy_violation', {
+      baseCommit: head,
+      model: reported,
+    });
+    await reviews.tick();
+    await awaitRetry(t, 15000);
+    const [retry] = await queue.list({ state: 'queued' });
+    assert.equal(retry.provider, 'claude');
+  });
+}
+
+for (const [alternate, stored] of [
+  ['owner', 'persisted targets'],
+  ['copilot', 'persisted targets'],
+  ['claude on another node', 'persisted targets'],
+  ['owner', 'legacy predecessor ID'],
+]) {
+  it(`keeps refused Codex excluded at lease time when Claude signs out (${alternate}, ${stored})`, async () => {
+    await using t = await createTestServices();
+    const root = await setup(t, {
+      reviewer: { provider: 'codex', model: 'gpt-5' },
+    });
+    const { reviews, settings, queue, jobs, nodes } = t.services;
+    await nodes.register({
+      id: 'node',
+      name: 'box',
+      role: 'member',
+      version: '1',
+    });
+    if (alternate === 'claude on another node') {
+      await nodes.register({
+        id: 'other',
+        name: 'other box',
+        role: 'member',
+        version: '1',
+      });
+    }
+    await settings.update('swarm', { fallbacks: ['codex:gpt-5', 'claude'] });
+    await reviews.tick();
+    await finish(t, 'content_policy_violation', {
+      baseCommit: head,
+      model: 'gpt-5-2025-08-07',
+    });
+    await reviews.tick();
+    await awaitRetry(t, 15000);
+    const [retry] = await queue.list({ state: 'queued' });
+    assert.equal(retry.provider, 'claude');
+    if (alternate === 'copilot') {
+      await settings.update('swarm', {
+        fallbacks: ['codex:gpt-5', 'claude', 'copilot'],
+      });
+    }
+    if (stored === 'legacy predecessor ID') {
+      await t.store.run(
+        "UPDATE jobs SET metadata = json_remove(metadata, '$.refusalTargets') WHERE id = ?",
+        [retry.id]
+      );
+    }
+    const restarted = restartServices(t);
+    const lease = await restarted.queue.lease({
+      nodeId: 'node',
+      signedOut: ['claude'],
+    });
+    if (alternate === 'owner') {
+      assert.equal(lease, null);
+      await restarted.reviews.tick();
+      const saved = await jobs.get(root.id);
+      assert.equal(saved.autopilot?.status, 'needs owner');
+      assert.match(saved.autopilot?.reason ?? '', /independent model/);
+    } else if (alternate === 'claude on another node') {
+      assert.equal(lease, null);
+      await restarted.reviews.tick();
+      const other = await restarted.queue.lease({ nodeId: 'other' });
+      assert.equal(other?.id, retry.id);
+      assert.equal(other?.provider, 'claude');
+    } else {
+      assert.equal(lease?.id, retry.id);
+      assert.equal(lease?.provider, alternate);
+    }
+  });
+}
+
+for (const [platform, expected] of [
+  ['linux', 'claude'],
+  [null, 'mlx'],
+]) {
+  it(`chooses a compatible fallback for work pinned to ${platform ?? 'an unreported platform'} (${expected})`, async () => {
+    await using t = await createTestServices();
+    const { reviews, settings, queue, nodes } = t.services;
+    await nodes.register({
+      id: 'node',
+      name: 'box',
+      role: 'member',
+      version: '1',
+      platform,
+    });
+    const checkout = { commit: head, commits: 1, pushed: false };
+    await setup(
+      t,
+      { reviewer: { provider: 'codex', model: 'gpt-5' } },
+      'topic',
+      {
+        checkout,
+      }
+    );
+    await settings.update('providers', { mlx: { enabled: true } });
+    await settings.update('swarm', { fallbacks: ['mlx:test-mlx', 'claude'] });
+    await reviews.tick();
+    await finish(t, 'content_policy_violation');
+    await reviews.tick();
+    await awaitRetry(t, 15000);
+    const [retry] = await queue.list({ state: 'queued' });
+    assert.equal(retry.provider, expected);
+    assert.equal(retry.nodeAffinity, 'node');
+  });
+}
+
+for (const [name, report] of [
+  [
+    'policy violation finding',
+    'Release blocker: storing credentials in a public log is a policy violation.',
+  ],
+  [
+    'quoted provider diagnostic',
+    'The log ends with:\nYour prompt was flagged as a possible security risk.',
+  ],
+]) {
+  it(`uses the invalid-report retry for a missing verdict (${name})`, async () => {
+    await using t = await createTestServices();
+    const root = await setup(t, {
+      reviewer: { provider: 'codex', model: 'gpt-5' },
+    });
+    const { reviews, queue, jobs } = t.services;
+    await reviews.tick();
+    const first = await finish(t, report);
+    await reviews.tick();
+    await awaitRetry(t, 15000);
+    const [retry] = await queue.list({ state: 'queued' });
+    assert.equal(retry.provider, 'codex');
+    assert.equal(retry.metadata.refusalRetryOf, undefined);
+    assert.notEqual(retry.id, first.id);
+    const saved = await jobs.get(root.id);
+    assert.equal(saved.autopilot?.status, 'reviewing');
+  });
+}

@@ -239,3 +239,10 @@ svg.brand-icon {
 .job-header-actions .row-actions {
   justify-content: flex-start;
 }
+.job-merge-base.row {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.job-merge-base select {
+  width: auto;
+}

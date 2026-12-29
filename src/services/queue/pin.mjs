@@ -8,12 +8,13 @@ import { runsAgents, runsProviderJobs } from '../nodes.mjs';
 
 /**
  * A pinned job must be leaseable on its node even after a provider change.
- * @param {QueueDeps} deps - Queue services
+ * @param {Pick<QueueDeps,'store'>} deps - Queue store
  * @param {string} nodeId - Pinned node
  * @param {string} provider - Requested provider
  * @param {string[]} labels - Required job labels
+ * @returns {Promise<string|undefined>} Why the target cannot run on the node
  */
-export const validatePin = async ({ store }, nodeId, provider, labels) => {
+export const pinProblem = async ({ store }, nodeId, provider, labels) => {
   const node = await store.get(
     'SELECT platform, capabilities, labels FROM nodes WHERE id = ?',
     [nodeId]
@@ -22,14 +23,12 @@ export const validatePin = async ({ store }, nodeId, provider, labels) => {
     return;
   }
   if (!runsAgents(node)) {
-    throw invalid(`Node ${nodeId} cannot run agent jobs`);
+    return `Node ${nodeId} cannot run agent jobs`;
   }
   const available = fromJson(node.labels, []);
   const missing = labels.filter(label => !available.includes(label));
   if (missing.length) {
-    throw invalid(
-      `Node ${nodeId} lacks required labels: ${missing.join(', ')}`
-    );
+    return `Node ${nodeId} lacks required labels: ${missing.join(', ')}`;
   }
   const { platform } = node;
   if (!platform) {
@@ -40,6 +39,16 @@ export const validatePin = async ({ store }, nodeId, provider, labels) => {
     (provider === 'mlx' &&
       !MLX_PLATFORMS.some(host => host.startsWith(`${platform}-`)))
   ) {
-    throw invalid(`Node ${nodeId} (${platform}) cannot run ${provider} jobs`);
+    return `Node ${nodeId} (${platform}) cannot run ${provider} jobs`;
+  }
+};
+
+/** Enforce the node restrictions when saving a job.
+ * @param {Parameters<typeof pinProblem>} args - Store, node and target
+ */
+export const validatePin = async (...args) => {
+  const problem = await pinProblem(...args);
+  if (problem) {
+    throw invalid(problem);
   }
 };
