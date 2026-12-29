@@ -163,6 +163,7 @@ a.stat:hover {
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.5;
+  vertical-align: middle;
   background: var(--neutral-soft);
   color: var(--text);
   white-space: nowrap;
@@ -171,10 +172,16 @@ a.stat:hover {
      space comes from here. */
   margin-inline-end: 0.4rem;
 }
+/* Give the link the badge's box without an extra line box around it. */
+a:has(> .badge:only-child) {
+  display: inline-flex;
+  vertical-align: middle;
+}
 /* Flex rows space their badges with gap already, and in a right-aligned cell
    the margin would push the badge off the column's edge. (:last-child cannot
    do this: it ignores the text nodes that follow a badge.) */
-.row > .badge,
+:is(.row, .control-row) > .badge,
+:is(.row, .control-row) > a > .badge:only-child,
 .card > :is(header, .approval-header, .merge-toolbar) .badge,
 td.actions-cell > .badge,
 td.num > .badge {

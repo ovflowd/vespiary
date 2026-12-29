@@ -63,9 +63,6 @@
       }
     }
   }
-  :scope.control-row .badge {
-    vertical-align: middle;
-  }
   :scope.control-row :is(button, .button).icon {
     --icon-height: var(--control-height);
     padding: 0;

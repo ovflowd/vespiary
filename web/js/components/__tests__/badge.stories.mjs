@@ -67,6 +67,38 @@ export const WithIcon = {
 };
 
 /** @type {StoryObj<typeof Badge>} */
+export const MixedRow = {
+  render: () =>
+    html`<div class="row control-row" data-size="small">
+      <${Badge} tone="ok">Passed<//>
+      <a href="#checks"><${Badge} plain=${true}>Details<//></a>
+      <${Badge} tone="warn" icon="clock">Waiting<//>
+      <button type="button" class="badge info">Review</button>
+      <button type="button">Refresh</button>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const badges = [...canvasElement.querySelectorAll('.badge')];
+    const first = badges[0];
+    const metrics = getComputedStyle(first);
+    const box = first.getBoundingClientRect();
+    const label = document.createRange();
+    label.selectNode(/** @type {Text} */ (first.lastChild));
+    const labelOffset = label.getBoundingClientRect().top - box.top;
+    for (const badge of badges.slice(1)) {
+      const style = getComputedStyle(badge);
+      const rect = badge.getBoundingClientRect();
+      label.selectNode(/** @type {Text} */ (badge.lastChild));
+      await expect(rect.height).toBe(box.height);
+      await expect(label.getBoundingClientRect().top - rect.top).toBe(
+        labelOffset
+      );
+      await expect(style.padding).toBe(metrics.padding);
+      await expect(style.borderRadius).toBe(metrics.borderRadius);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Badge>} */
 export const States = {
   render: () =>
     html`<div class="row">

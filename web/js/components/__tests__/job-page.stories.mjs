@@ -22,6 +22,7 @@ import {
 } from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
+import { ReviewHistory } from '../autopilot.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
@@ -244,6 +245,57 @@ export const Header = {
     await expect(
       canvas.getByRole('button', { name: 'Copy job id' })
     ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderWithMergeFailure = {
+  render: () => {
+    const job = {
+      ...JOB,
+      merge: {
+        id: JOB.id,
+        target: 'main',
+        state: 'failed',
+        reason: 'Checks failed',
+      },
+      ci: { state: 'none' },
+      autopilot: { root: JOB.id, round: 1, limit: 7, status: 'approved' },
+    };
+    return html`<${JobHeader} job=${job}>
+        <${JobActions} labelled job=${job} reload=${() => {}} />
+      <//>
+      <${ReviewHistory} job=${job} reload=${() => {}} />`;
+  },
+  play: async ({ canvas }) => {
+    const state = canvas.getByText('Succeeded');
+    const merge = canvas.getByRole('link', { name: 'Merge failed' });
+    const ci = canvas.getByText('No CI checks');
+    const review = canvas.getByRole('button', {
+      name: 'Review loop: round 1/7',
+    });
+    const refresh = canvas.getByRole('button', { name: 'Refresh CI' });
+    const linkedBadge = within(merge).getByText('Merge failed');
+    const rect = state.getBoundingClientRect();
+    for (const badge of [linkedBadge, ci, review]) {
+      await expect(badge.getBoundingClientRect().height).toBe(rect.height);
+    }
+    // The link and its badge must occupy the same vertical space on any line.
+    await expect(linkedBadge.getBoundingClientRect().top).toBe(
+      merge.getBoundingClientRect().top
+    );
+    await expect(linkedBadge.getBoundingClientRect().bottom).toBe(
+      merge.getBoundingClientRect().bottom
+    );
+    if (matchMedia('(min-width: 900px)').matches) {
+      for (const badge of [linkedBadge, ci, review]) {
+        await expect(badge.getBoundingClientRect().top).toBe(rect.top);
+      }
+      const button = refresh.getBoundingClientRect();
+      await expect(button.top + button.height / 2).toBe(
+        rect.top + rect.height / 2
+      );
+    }
   },
 };
 
