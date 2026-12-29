@@ -66,8 +66,9 @@ export function manualCutoff({ store, tx }, id) {
  * @returns {boolean} Whether the latest verdict approves the work. */
 const canLand = (status, data) =>
   status === 'approved' &&
-  (Boolean(data?.ownerDecision) ||
-    data?.history?.at(-1)?.verdict === 'APPROVED');
+  (data?.ownerDecision
+    ? !data.ownerDecisionNeedsReview
+    : data?.history?.at(-1)?.verdict === 'APPROVED');
 
 /** @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds

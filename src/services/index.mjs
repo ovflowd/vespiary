@@ -183,7 +183,7 @@ const createWorkflowServices = (deps, options, actions) => {
   const issues = createIssuesService({ ...deps, projects, audit, provider });
   const kv = createKvService(deps);
   const approvals = createApprovalsService(
-    deps,
+    projectDeps,
     { ...services, kv, queue: queueActions, ...actions },
     options.approvals
   );

@@ -18,6 +18,7 @@ import {
   head,
   inspected,
   paths,
+  publishedReviewSource,
   report,
   setup,
 } from '#test/review.mjs';
@@ -31,10 +32,11 @@ it('opens an owner decision after triage and files blockers only when accepted',
   await using t = await createTestServices();
   const { reviews, queue, approvals, jobs, followups, settings, projects } =
     t.services;
+  const { repo, source, commit } = await publishedReviewSource(t);
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
-    source: `file://${t.paths.home}/missing.git`,
+    source,
     defaultBranch: 'main',
     pushBranches: true,
     providerOverrides: {
@@ -46,16 +48,17 @@ it('opens an owner decision after triage and files blockers only when accepted',
     { project: project.id, title: 'work', prompt: 'edit' },
     by
   );
+  git(repo, ['branch', `vespiary/${root.id}`, 'topic']);
   await finish(t, 'done', {
-    commit: head,
+    commit,
     pushed: true,
     mergeSource: digest(project.source),
   });
   await settings.update('swarm', { fallbacks: ['claude'] });
-  const reviewed = { baseCommit: head, mergeSource: digest(project.source) };
+  const reviewed = { baseCommit: commit, mergeSource: digest(project.source) };
   const item = finding();
   await reviews.tick();
-  await finish(t, report(head, [item]), reviewed);
+  await finish(t, report(commit, [item]), reviewed);
   await reviews.tick();
   const [triage] = await queue.list();
   assert.equal(triage.createdBy, 'review-triage');
@@ -65,8 +68,8 @@ it('opens an owner decision after triage and files blockers only when accepted',
     t,
     block('vespiary-triage', {
       version: 1,
-      inspected,
-      head,
+      inspected: { ...inspected, sha: commit },
+      head: commit,
       status: 'complete',
       answers: [
         {
@@ -84,7 +87,8 @@ it('opens an owner decision after triage and files blockers only when accepted',
   const waiting = await jobs.get(root.id);
   assert.equal(waiting.autopilot?.status, 'needs owner');
   const approval = await approvals.get(String(waiting.autopilot?.approvalId));
-  assert.deepEqual(approval.detail.choices, [
+  const offer = await approvals.reviewOffer(approval);
+  assert.deepEqual(offer.detail.choices, [
     'land',
     'another',
     'three',
@@ -110,7 +114,7 @@ it('opens an owner decision after triage and files blockers only when accepted',
   await approvals.decide(approval.id, { ...decision, passkeyConfirmed: true });
   await reviews.tick();
   const approved = await jobs.get(root.id);
-  assert.equal(approved.autopilot?.approvedSha, head);
+  assert.equal(approved.autopilot?.approvedSha, commit);
   const after = await followups.list(scope, { limit: 1 });
   assert.equal(after.items[0].rule, 'triaged-release');
   const ctx = /** @type {ModuleContext} */ (
@@ -120,7 +124,7 @@ it('opens an owner decision after triage and files blockers only when accepted',
   const lane = await readLane(ctx, project);
   assert.deepEqual(
     lane.entries.map(e => [e.id, e.review, e.head]),
-    [[root.id, approval.detail.reviewId, head]]
+    [[root.id, approval.detail.reviewId, commit]]
   );
   const review = await queueReview(ctx, project, approved);
   assert.equal(review.metadata.verdict, 'CHANGES REQUESTED');

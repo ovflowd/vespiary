@@ -219,13 +219,17 @@ function registerDecisions(io, approvals) {
       ]);
       const reviewAction = flags.find(([flag]) => ctx.opts[flag])?.[1];
       let options;
+      let confirm;
+      const path = `/approvals/${enc(ref)}`;
       if (reviewAction === 'land') {
         options = await passkeyOptions(ctx, client);
+        const pending = await client.request('GET', path, options);
+        confirm = pending.ref;
       }
       const approval = await client.post(
-        `/approvals/${enc(ref)}/${name}`,
+        `${path}/${name}`,
         reviewAction
-          ? { reviewChoice: reviewAction, ...(options && { confirm: ref }) }
+          ? { reviewChoice: reviewAction, ...(options && { confirm }) }
           : undefined,
         options
       );

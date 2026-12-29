@@ -282,7 +282,6 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   for (const command of [
     ['merge-queue', 'grant', 'demo', '--scope', scope, '--include-waiting'],
     ['approvals', 'bulk-decide', 'land', 'ONE', 'TWO'],
-    ['approvals', 'approve', 'ONE', '--land-as-is'],
     [
       'approvals',
       'bulk-decide',
@@ -302,7 +301,53 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   assert.deepEqual(bodies, [
     { action: 'grant', includeWaiting: true, id: 'demo', scope },
     { action: 'land', ids: ['ONE', 'TWO'] },
-    { reviewChoice: 'land', confirm: 'ONE' },
     { action: 'review', ids: ['ONE', 'TWO'], reviewChoice: 'land' },
   ]);
 });
+
+for (const ref of ['ONE', 'one', 'ap_0123456789abcdefghjkmn']) {
+  it(`confirms approval ${ref} with the canonical short reference`, async () => {
+    const path = `/api/v1/approvals/${ref}`;
+    /** @type {[string|undefined,string|undefined][]} */
+    const calls = [];
+    await using http = createServer(async (request, response) => {
+      assert.match(String(request.headers.cookie), /fake-session/);
+      calls.push([request.method, request.url]);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      if (request.method === 'POST') {
+        const parts = [];
+        for await (const part of request) {
+          parts.push(part);
+        }
+        assert.deepEqual(JSON.parse(Buffer.concat(parts).toString()), {
+          reviewChoice: 'land',
+          confirm: 'ONE',
+        });
+      }
+      response.end('{"ref":"ONE","summary":"Review needs a decision"}');
+    });
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const address = http.address();
+    assert.ok(address && typeof address === 'object');
+    const result = await cli(
+      [
+        'approvals',
+        'approve',
+        ref,
+        '--land-as-is',
+        '--url',
+        `http://127.0.0.1:${address.port}`,
+        '--session',
+        '-',
+      ],
+      { stdin: 'fake-session\n' }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /fake-session/);
+    assert.deepEqual(calls, [
+      ['GET', path],
+      ['POST', `${path}/approve`],
+    ]);
+  });
+}

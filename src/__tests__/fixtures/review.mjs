@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { fingerprint } from '#src/review/contract.mjs';
+import { git } from '#test/executor.mjs';
 import { createProject } from '#test/services.mjs';
 
 /** @import { Job } from '#services/models.d.ts' */
@@ -70,6 +74,24 @@ async function finish(
 }
 
 export { setup, finish, by, head, next, approved, defect, note, changes };
+
+/** Create a remote that advertises a real source commit.
+ * @param {TestServices} t - Test store
+ * @returns {Promise<{repo:string,source:string,commit:string}>} Published topic branch */
+export async function publishedReviewSource(t) {
+  const repo = join(t.paths.home, 'published.git');
+  await mkdir(repo);
+  git(repo, ['init', '--quiet', '-b', 'main']);
+  git(repo, ['commit', '--quiet', '--allow-empty', '-m', 'Published work']);
+  git(repo, ['switch', '-qc', 'topic']);
+  git(repo, ['commit', '--quiet', '--allow-empty', '-m', 'Reviewed change']);
+  git(repo, ['switch', '-q', 'main']);
+  return {
+    repo,
+    source: pathToFileURL(repo).href,
+    commit: git(repo, ['rev-parse', 'topic']),
+  };
+}
 
 /** @param {TestServices} t - Test store
  * @param {number} delay - Backoff in milliseconds */

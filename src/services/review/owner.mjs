@@ -1,5 +1,6 @@
 import { conflict, forbidden } from '#core/errors.mjs';
 import { digest } from '#git/queue/policy.mjs';
+import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 
@@ -17,10 +18,16 @@ import {
   queueTriage,
 } from './dispatch.mjs';
 import { fileRemaining } from './followup-filing.mjs';
-import { available, ownerRequest, checkQueue } from './owner-choices.mjs';
+import {
+  available,
+  ownerRequest,
+  checkQueue,
+  assertSource,
+} from './owner-choices.mjs';
 import { enrollOnApproval, policyFor } from './policy.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
 
+/** @import {SourceObservation} from './owner-choices.mjs' */
 /** @import {Context,Series} from './autopilot.mjs' */
 /** @import {Approval,ApprovalDecision,ApprovalsDeps,Job} from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -60,11 +67,17 @@ const confirmed = decision =>
   decision.passkeyConfirmed === true &&
   Boolean(personId(decision.principal));
 
+/** @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether this decision requires a remote observation */
+export const needsSourceProbe = decision =>
+  decision.approve && decision.reviewChoice === 'land' && confirmed(decision);
+
 /** Recheck the live series before storing a positive owner decision.
  * @param {ApprovalsDeps} deps - Approval services
  * @param {Approval} approval - Pending request
- * @param {ApprovalDecision} decision - Authenticated choice */
-export async function assertOwnerChoice(deps, approval, decision) {
+ * @param {ApprovalDecision} decision - Authenticated choice
+ * @param {SourceObservation} [source] - Remote observation */
+export async function assertOwnerChoice(deps, approval, decision, source) {
   if (approval.kind !== 'approval') {
     return;
   }
@@ -100,12 +113,14 @@ export async function assertOwnerChoice(deps, approval, decision) {
     throw conflict('Review decision is unavailable for this head');
   }
   if (choice === 'land' && actions.land) {
-    await checkQueue({ deps, root: toJob(root), project, work }, actions.land);
+    const ctx = { deps, root: toJob(root), project, work };
+    await checkQueue(ctx, actions.land);
     if (!confirmed(decision)) {
       throw forbidden(
         'Confirm Accept findings in the dashboard with a fresh owner passkey.'
       );
     }
+    assertSource(ctx, source);
   }
 }
 
@@ -183,7 +198,7 @@ async function applyStandingApproval(ctx, approval, rule, action) {
 
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Latest reviewer
- * @param {string} [owner] - Explicit SHA-bound owner decision
+ * @param {Approval} [owner] - Explicit SHA-bound owner decision
  * @returns {Promise<void>} */
 export async function approve(ctx, job, owner) {
   const { data, work, policy } = ctx;
@@ -198,13 +213,16 @@ export async function approve(ctx, job, owner) {
   }
   await fileRemaining(ctx);
   data.approvedSha = head;
+  const accepted = Boolean(owner && passkeyAcceptance(owner, ctx.root.id));
   if (owner) {
-    data.ownerDecision = owner;
+    data.ownerDecision = owner.id;
+    data.ownerDecisionNeedsReview = !accepted;
     data.followUps = [...new Set(data.history.flatMap(round => round.minors))];
   }
-  const approved =
-    Boolean(owner) || data.history.at(-1)?.verdict === 'APPROVED';
-  if (approved && enrollOnApproval(policy, owner)) {
+  const approved = owner
+    ? accepted
+    : data.history.at(-1)?.verdict === 'APPROVED';
+  if (approved && enrollOnApproval(policy, owner?.id)) {
     await enrollApproved(ctx, job);
   }
   const reason = data.triagedBy
@@ -212,7 +230,7 @@ export async function approve(ctx, job, owner) {
     : '';
   const status = approved
     ? 'Ready to land'
-    : 'Automatic triage alone cannot queue this commit. Request a fresh review.';
+    : `${owner ? 'Findings accepted.' : 'Automatic triage alone cannot queue this commit.'} Request a fresh review.`;
   await save(ctx, 'approved', `${reason}${status}`);
 }
 
@@ -245,7 +263,10 @@ export async function resolveOwner(ctx) {
   }
   const actions = await available(ctx);
   if (approval.detail.choice === 'land') {
-    if (approval.decidedVia !== 'web' || !approval.deciderPersonId) {
+    if (
+      approval.decidedVia !== 'socket' &&
+      !passkeyAcceptance(approval, ctx.root.id)
+    ) {
       return save(
         ctx,
         'stopped',
@@ -255,7 +276,7 @@ export async function resolveOwner(ctx) {
     if (!actions.land || actions.land.id !== approval.detail.reviewId) {
       return save(ctx, 'stopped', 'Owner decision superseded.');
     }
-    return approve(ctx, actions.land, approval.id);
+    return approve(ctx, actions.land, approval);
   }
   return continueAfterDecision(ctx, actions, approval);
 }

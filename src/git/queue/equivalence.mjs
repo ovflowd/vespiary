@@ -18,6 +18,7 @@ import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { retireFailed, tidy } from './retention.mjs';
+import { reviewExpired } from './review-approval.mjs';
 import { includesCommit } from './reviewed-range.mjs';
 import { failureText } from './summary.mjs';
 
@@ -386,7 +387,7 @@ export async function sweep(ctx, p, lane, policy) {
     const settled = e => seen?.settled(e);
     for (const e of entries.filter(live)) {
       // An expired approval must not wait for its turn.
-      if (ctx.clock.now() - e.reviewedAt > policy.staleDays * 86400000) {
+      if (reviewExpired(ctx.clock.now(), e.reviewedAt, policy.staleDays)) {
         retire(e, `Review older than ${policy.staleDays} days`);
         continue;
       }

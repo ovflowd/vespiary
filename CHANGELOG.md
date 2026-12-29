@@ -7,7 +7,8 @@ All notable changes to Vespiary are listed here.
 - Accepting review findings with an owner passkey now files follow-ups and queues the exact
   reviewed commit for checks. The request explains when the queue cannot take it. Update the
   primary first. For earlier dashboard acceptances, run `vespiary merge-queue add <job-id>`.
-  CLI acceptance now needs a fresh owner session with `--url` and `--session`.
+  Earlier socket acceptances still file their follow-ups. Request a fresh review to queue
+  those commits. CLI acceptance needs a fresh owner session with `--url` and `--session`.
 
 - Verify the live target before refreshing known conflicts and request a full review of
   fixes that only received an incremental review. Check repair answers before replay.

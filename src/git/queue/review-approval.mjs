@@ -1,4 +1,5 @@
 import { can } from '#access/index.mjs';
+import { DAY_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -21,13 +22,7 @@ export async function acceptedFindings(ctx, root, job, review) {
   // exact review. Keep the verdict intact for independent landing checks.
   if (
     decision.id !== pilot.ownerDecision ||
-    decision.kind !== 'approval' ||
-    decision.requestedBy !== 'review-autopilot' ||
-    decision.jobId !== root.id ||
-    decision.state !== 'approved' ||
-    decision.decidedVia !== 'web' ||
-    !decision.deciderPersonId ||
-    decision.detail.choice !== 'land'
+    !passkeyAcceptance(decision, root.id)
   ) {
     throw conflict('Cannot verify owner acceptance. Request a fresh review.');
   }
@@ -41,6 +36,22 @@ export async function acceptedFindings(ctx, root, job, review) {
     );
   }
   return true;
+}
+
+/** Older dashboard decisions already recorded the owner's passkey session.
+ * @param {Approval} decision - Recorded approval
+ * @param {string} root - Review series ID
+ * @returns {decision is Approval & {deciderPersonId:string}} Whether it records owner passkey evidence */
+export function passkeyAcceptance(decision, root) {
+  return (
+    decision.kind === 'approval' &&
+    decision.requestedBy === 'review-autopilot' &&
+    decision.jobId === root &&
+    decision.state === 'approved' &&
+    decision.decidedVia === 'web' &&
+    Boolean(decision.deciderPersonId) &&
+    decision.detail.choice === 'land'
+  );
 }
 
 /** @param {Approval} decision - Authenticated acceptance
@@ -90,3 +101,10 @@ export function approves(review, m, accepted) {
         review.metadata.verdict === 'CHANGES REQUESTED'))
   );
 }
+
+/** @param {number} now - Current time
+ * @param {number} reviewedAt - Review completion time
+ * @param {number} staleDays - Maximum age in days
+ * @returns {boolean} Whether the reviewed work is too old for the queue */
+export const reviewExpired = (now, reviewedAt, staleDays) =>
+  now - reviewedAt > staleDays * DAY_MS;

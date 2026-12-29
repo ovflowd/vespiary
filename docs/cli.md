@@ -33,6 +33,8 @@ vespiary approvals approve ABCD --land-as-is --url https://dashboard.example --s
 vespiary merge-queue add j_reviewed_work
 ```
 
+For `--land-as-is`, supply the approval ID or its reference in any case.
+
 To approve several individual landings, use the listed `decisionRef` values.
 
 ```sh

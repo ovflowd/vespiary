@@ -157,6 +157,7 @@ export async function attachReview(deps, root, work, id) {
   }
   delete data.approvedSha;
   delete data.ownerDecision;
+  delete data.ownerDecisionNeedsReview;
   delete data.triagedBy;
   delete data.triageId;
   delete data.triageFailures;
@@ -427,6 +428,7 @@ export async function dismiss(deps, project, branch, head) {
       await withdrawOwnerRequest(deps, data);
       delete data.approvedSha;
       delete data.ownerDecision;
+      delete data.ownerDecisionNeedsReview;
       delete data.triagedBy;
       await transition(deps, toJob(row), 'superseded', {
         data,

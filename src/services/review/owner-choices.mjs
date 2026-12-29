@@ -1,10 +1,15 @@
-import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
 import { assertIdle } from '#git/queue/edit-entry.mjs';
 import { addReviewed } from '#git/queue/enrollment-commands.mjs';
 import { checkAddition } from '#git/queue/hygiene.mjs';
 import { digest } from '#git/queue/policy.mjs';
-import { approves } from '#git/queue/review-approval.mjs';
-import { landingHead, readLane } from '#git/queue/state.mjs';
+import { approves, reviewExpired } from '#git/queue/review-approval.mjs';
+import {
+  landingHead,
+  laneWithPolicy,
+  sourceBranch,
+} from '#git/queue/state.mjs';
+import { advertisedReviewTip } from '#git/review-target.mjs';
 
 import { workRoot } from '../decisions.mjs';
 import { get as getJob } from '../job-read.mjs';
@@ -17,10 +22,11 @@ import { summary } from './prompts.mjs';
 import { decisionDetails } from './rounds.mjs';
 import { sha } from './verdict.mjs';
 
+/** @import {TargetDeps} from '#git/review-target.mjs' */
 /** @import {Context,Series} from './autopilot.mjs' */
 /** @import {Round} from './prompts.mjs' */
 /** @import {Approval,ApprovalsDeps,Job,ServiceDeps} from '../types.d.ts' */
-/** @typedef {Pick<Context,'root'|'work'|'project'> & {deps:ServiceDeps & Pick<ApprovalsDeps,'settings'|'kv'>}} ReviewContext */
+/** @typedef {Pick<Context,'root'|'work'|'project'> & {deps:ServiceDeps & TargetDeps & Pick<ApprovalsDeps,'kv'>}} ReviewContext */
 
 /**
  * Match owner actions to the evidence for the current work.
@@ -100,9 +106,14 @@ export async function checkQueue({ deps, root, project, work }, review) {
       'Request a fresh review of the complete change on this head.'
     );
   }
-  const lane = await readLane({ services: deps }, project, undefined, {
-    autopilot: true,
-  });
+  const { lane, policy } = await laneWithPolicy(
+    { services: deps },
+    project,
+    undefined,
+    {
+      autopilot: true,
+    }
+  );
   assertIdle(lane.entries);
   const proposed = structuredClone(lane);
   addReviewed(proposed.entries, work, review, {
@@ -115,18 +126,61 @@ export async function checkQueue({ deps, root, project, work }, review) {
     get: getJob.bind(null, deps),
     workRoot: workRoot.bind(null, deps),
   };
-  await checkAddition({ services: { jobs } }, proposed, work);
+  const entry = await checkAddition({ services: { jobs } }, proposed, work);
+  if (reviewExpired(deps.clock.now(), entry.reviewedAt, policy.staleDays)) {
+    throw conflict(
+      `Review older than ${policy.staleDays} days. Request a fresh review.`
+    );
+  }
 }
 
-/**
- * Refresh a pending review card when the queue or publication changed.
- * @param {ApprovalsDeps} deps - Current settings and jobs
- * @param {Approval} approval - Visible request
- * @returns {Promise<Approval>} The choices that still apply
- */
-export async function reviewOffer(deps, approval) {
-  if (!approval.jobId || approval.requestedBy !== 'review-autopilot') {
-    return approval;
+/** @param {ReviewContext['project']} project - Remote identity
+ * @param {Job} work - Pinned branch and head
+ * @returns {string} Identity to recheck after reading the remote */
+const sourcePin = (project, work) =>
+  JSON.stringify([
+    project.id,
+    project.source,
+    work.id,
+    sourceBranch(work),
+    work.metadata.commit,
+  ]);
+
+/** @typedef {{pin:string,tip:string|null|undefined}} SourceObservation */
+
+/** @param {ReviewContext} ctx - Published work
+ * @returns {Promise<SourceObservation>} Remote observation */
+export async function probeSource({ deps, project, work }) {
+  const branch = sourceBranch(work);
+  if (!branch) {
+    return { pin: sourcePin(project, work), tip: undefined };
+  }
+  const tip = await advertisedReviewTip(deps, project, branch);
+  return { pin: sourcePin(project, work), tip };
+}
+
+/** @param {ReviewContext} ctx - Current work
+ * @param {Awaited<ReturnType<typeof probeSource>>|undefined} source - Remote observation */
+export function assertSource({ project, work }, source) {
+  if (source?.pin !== sourcePin(project, work) || source.tip === undefined) {
+    throw conflict(
+      'Could not verify the reviewed source branch. Check the remote and try again.'
+    );
+  }
+  if (source.tip !== work.metadata.commit) {
+    throw conflict(
+      source.tip === null ? 'Source branch deleted.' : 'Reviewed branch moved.'
+    );
+  }
+}
+
+/** Resolve the same pending work for display and the decision's remote probe.
+ * @param {ApprovalsDeps} deps - Current projects and jobs
+ * @param {Approval} approval - Review request
+ * @returns {Promise<ReviewContext & {deps:ApprovalsDeps,data:Series}>} Current review work */
+export async function pendingReview(deps, approval) {
+  if (!approval.jobId) {
+    throw conflict('Review decision is unavailable.');
   }
   const root = await getJob(deps, approval.jobId);
   const data = root.autopilot;
@@ -137,21 +191,64 @@ export async function reviewOffer(deps, approval) {
     data.workId !== approval.detail.workId ||
     data.reviewId !== approval.detail.reviewId
   ) {
-    return approval;
+    throw conflict('Review decision is unavailable.');
   }
   const work = await getJob(deps, data.workId);
   const project = await deps.projects.get(work.projectId, { idOnly: true });
+  return {
+    deps,
+    root,
+    work,
+    project,
+    data: { ...data, workId: data.workId, history: data.history },
+  };
+}
+
+/**
+ * Refresh a pending review card when the queue or publication changed.
+ * @param {ApprovalsDeps} deps - Current settings and jobs
+ * @param {Approval} approval - Visible request
+ * @returns {Promise<Approval>} The choices that still apply
+ */
+export async function reviewOffer(deps, approval) {
+  if (approval.requestedBy !== 'review-autopilot') {
+    return approval;
+  }
+  try {
+    const ctx = await pendingReview(deps, approval);
+    return await refreshOffer(ctx, approval);
+  } catch (error) {
+    if (
+      !hasErrorCode(error, 'E_NOT_FOUND') &&
+      !hasErrorCode(error, 'E_CONFLICT')
+    ) {
+      throw error;
+    }
+    return {
+      ...approval,
+      summary:
+        'Review decision is unavailable. The project or work is missing or the review changed.',
+      detail: { ...approval.detail, options: [], choices: [] },
+    };
+  }
+}
+
+/** @param {Awaited<ReturnType<typeof pendingReview>>} ctx - Visible review
+ * @param {Approval} approval - Pending request
+ * @returns {Promise<Approval>} Current offer */
+async function refreshOffer(ctx, approval) {
+  const { deps, work, project, data } = ctx;
   const policy = await policyFor(deps.settings, project);
-  const series = { ...data, workId: data.workId, history: data.history };
-  const actions = await available({ deps, work, policy, data: series });
+  policy.convergence = data.policy ?? policy.convergence;
+  const actions = await available({ deps, work, policy, data });
   if (work.metadata.commit !== approval.detail.head) {
     delete actions.land;
   }
   const offer = await describeChoices(
-    { deps, root, work, project },
+    ctx,
     data.reason ?? 'Review needs an owner decision.',
     actions,
-    series
+    { data, live: true }
   );
   return {
     ...approval,
@@ -164,15 +261,22 @@ export async function reviewOffer(deps, approval) {
  * @param {ReviewContext} ctx - Current work
  * @param {string} reason - Escalation trigger
  * @param {Awaited<ReturnType<typeof available>>} actions - Eligible choices
- * @param {Series} data - Reviewed rounds
+ * @param {{data:Series, live?:boolean}} view - Reviewed rounds and whether to verify the remote
  * @returns {Promise<{summary:string,detail:Record<string,unknown>}>} Current offer */
-async function describeChoices(ctx, reason, actions, data) {
+async function describeChoices(ctx, reason, actions, { data, live }) {
   const { work } = ctx;
   const head = work.metadata.commit;
   let blocked;
   if (actions.land) {
     try {
       await checkQueue(ctx, actions.land);
+      if (live) {
+        const source = await probeSource(ctx);
+        assertSource(ctx, source);
+      } else {
+        blocked =
+          'Open this request to verify the source branch before accepting findings.';
+      }
     } catch (error) {
       if (
         !isVespiaryError(error) ||
@@ -217,7 +321,7 @@ async function describeChoices(ctx, reason, actions, data) {
  */
 export async function ownerRequest(ctx, reason, actions, ruleId) {
   const { deps, data, work, root } = ctx;
-  const offer = await describeChoices(ctx, reason, actions, data);
+  const offer = await describeChoices(ctx, reason, actions, { data });
   const history = summary(data.history);
   const head = work.metadata.commit;
   return deps.approvals.create(

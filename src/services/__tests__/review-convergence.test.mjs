@@ -4,6 +4,7 @@ import { it } from 'node:test';
 import { digest } from '#git/queue/policy.mjs';
 import { classify, needsTriage } from '#src/review/convergence.mjs';
 import { backfill } from '#store/migrations/060_review_convergence_mode.mjs';
+import { git } from '#test/executor.mjs';
 import { chains } from '#test/review-chains.mjs';
 import {
   approved as approvalReport,
@@ -15,6 +16,7 @@ import {
   head,
   inspected,
   next,
+  publishedReviewSource,
   report,
   setup,
 } from '#test/review.mjs';
@@ -265,10 +267,11 @@ it("keeps the owner's land choice when an upgrade moves a strict chain to conver
   await using t = await createTestServices();
   const { reviews, approvals, jobs, projects, queue } = t.services;
   const mergeQueue = { enabled: true };
+  const { repo, source, commit } = await publishedReviewSource(t);
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
-    source: 'https://example.org/repo',
+    source,
     defaultBranch: 'main',
     pushBranches: true,
     providerOverrides: {
@@ -281,9 +284,13 @@ it("keeps the owner's land choice when an upgrade moves a strict chain to conver
     by
   );
   const mergeSource = digest(project.source);
-  await finish(t, 'done', { commit: head, pushed: true, mergeSource });
+  git(repo, ['branch', `vespiary/${root.id}`, 'topic']);
+  await finish(t, 'done', { commit, pushed: true, mergeSource });
   await reviews.tick();
-  await finish(t, changes, { baseCommit: head, mergeSource });
+  await finish(t, changes.replace(head, commit), {
+    baseCommit: commit,
+    mergeSource,
+  });
   await reviews.tick();
   const [request] = await approvals.list({ jobId: root.id });
   assert.equal(request.state, 'pending');
