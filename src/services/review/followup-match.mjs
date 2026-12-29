@@ -1,6 +1,6 @@
 import { conflict } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { forUpdate } from '#store/sql.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { lockJob } from '../queue/rows.mjs';
@@ -39,7 +39,7 @@ const normalized = text =>
  * @param {Finding} b - New report
  * @returns {boolean} Whether the reports describe the same defect */
 function sameProblem(a, b) {
-  if (!overlaps(a, b)) {
+  if (a.class !== b.class || !overlaps(a, b)) {
     return false;
   }
   const suggestion = normalized(a.suggestion) === normalized(b.suggestion);
@@ -50,17 +50,48 @@ function sameProblem(a, b) {
     /\s/.test(a.reproduction.trim()) &&
     normalized(a.reproduction) === normalized(b.reproduction)
   );
-  return suggestion && reproduction;
+  const first = a.location.symbol;
+  const second = b.location.symbol;
+  // Sibling fields need evidence tying both sites to the same defect.
+  const places =
+    first === second ||
+    first.startsWith(`${second}.`) ||
+    second.startsWith(`${first}.`) ||
+    [first, second].every(symbol =>
+      normalized(a.reproduction ?? '')
+        .split(/[^\w$.]+/)
+        .some(word => word.replace(/[.]$/, '') === symbol)
+    );
+  return suggestion && reproduction && places;
+}
+
+/** @param {ServiceDeps['store']} store - Transaction
+ * @param {{project:string,source:string}} scope - Project id and repository digest
+ * @param {string[]} refs - Finding fingerprints
+ * @returns {Promise<Row[]>} Same-source cards and the aliases that name them */
+function aliasReports(store, { project, source }, refs) {
+  return store.all(
+    `SELECT f.*,a.fingerprint AS alias_fingerprint FROM review_followup_aliases a JOIN review_followups f ON f.id=a.followup_id
+     WHERE a.project_id=? AND a.source_digest=? AND a.fingerprint IN ${sqlList(refs)}
+     AND f.project_id=a.project_id AND f.source_digest=a.source_digest
+     AND f.duplicate=0${forUpdate(store)}`,
+    [project, source, ...refs]
+  );
 }
 
 /** Look beyond exact fingerprints only for unresolved findings. Serialize
  * filing with claims so two first reports cannot both create a card.
  * @param {ServiceDeps} deps - Transaction
- * @param {string} project - Project id
- * @param {string} source - Repository digest
+ * @param {{project:string,source:string}} scope - Project id and repository digest
  * @param {Finding} item - New report
+ * @param {Finding[]} findings - All findings in this validated review
  * @returns {Promise<Row|undefined>} Original record, if any */
-export async function matchingReport({ store }, project, source, item) {
+export async function matchingReport(
+  { store },
+  { project, source },
+  item,
+  findings
+) {
   await store.get(`SELECT id FROM projects WHERE id=?${forUpdate(store)}`, [
     project,
   ]);
@@ -68,33 +99,48 @@ export async function matchingReport({ store }, project, source, item) {
     `SELECT * FROM review_followups WHERE project_id=? AND fingerprint=? AND duplicate=0${forUpdate(store)}`,
     [project, item.id]
   );
-  if (exact) {
+  if (exact?.source_digest === source) {
     return exact;
   }
-  const alias = await store.get(
-    `SELECT f.* FROM review_followups f JOIN review_followup_aliases a ON a.followup_id=f.id
-     WHERE a.project_id=? AND a.fingerprint=? AND f.project_id=a.project_id AND f.duplicate=0${forUpdate(store)}`,
-    [project, item.id]
+  const siblings = findings.filter(other => other.id !== item.id);
+  const reserved = new Set(siblings.map(other => other.id));
+  const aliases = await aliasReports(store, { project, source }, [
+    item.id,
+    ...reserved,
+  ]);
+  const reservedCards = new Set(
+    aliases.filter(row => row.alias_fingerprint !== item.id).map(row => row.id)
   );
-  if (alias || item.class === 'failing-check') {
-    return alias;
+  /** @param {Row} row - Potential match
+   * @returns {boolean} Whether a sibling finding already names this card */
+  const taken = row =>
+    reserved.has(row.fingerprint) || reservedCards.has(row.id);
+  const alias = aliases.find(row => row.alias_fingerprint === item.id);
+  if (alias || exact || item.class === 'failing-check') {
+    return alias && !taken(alias) ? alias : exact;
   }
   const json = findingJson(store);
   const rows = await store.all(
     `SELECT f.* FROM review_followups f WHERE f.project_id=? AND f.source_digest=?
      AND f.duplicate=0 AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.export_started_at IS NULL
-     AND ${json}->>'class'=? AND (${json}->'location')->>'file'=?
-     ORDER BY CASE WHEN job_id IS NULL THEN 1 ELSE 0 END, created_at, id${forUpdate(store)}`,
+     AND ${json}->>'class'=? AND (${json}->'location')->>'file'=?${forUpdate(store)}`,
     [project, source, item.class, item.location.file]
   );
-  const matches = rows.filter(row =>
-    sameProblem(fromJson(row.finding, {}), item)
-  );
+  const matches = rows.filter(row => {
+    const prior = fromJson(row.finding, {});
+    return (
+      !taken(row) &&
+      sameProblem(prior, item) &&
+      !siblings.some(other => sameProblem(prior, other))
+    );
+  });
   if (matches.length === 1) {
     const [match] = matches;
     await store.run(
-      'INSERT INTO review_followup_aliases (project_id, fingerprint, followup_id) VALUES (?,?,?) ON CONFLICT DO NOTHING',
-      [project, item.id, match.id]
+      `INSERT INTO review_followup_aliases (project_id, source_digest, fingerprint, followup_id)
+       VALUES (?,?,?,?) ON CONFLICT (project_id, source_digest, fingerprint)
+       DO UPDATE SET followup_id=excluded.followup_id`,
+      [project, source, item.id, match.id]
     );
     return match;
   }
@@ -102,8 +148,8 @@ export async function matchingReport({ store }, project, source, item) {
 
 /** @param {ServiceDeps} deps - Transaction
  * @param {Followup[]} items - Newly selected cases
- * @returns {Promise<Set<string|undefined>>} Latest compatible source for each case */
-async function pendingFixes(deps, items) {
+ * @returns {Promise<Map<string|undefined,Followup[]>>} Cases grouped by continuation source */
+export async function pendingFixes(deps, items) {
   const rows = await deps.store.all(
     `SELECT f.job_id,f.finding,f.source_digest,f.private_context FROM review_followups f
      JOIN jobs j ON j.id=f.job_id AND j.project_id=f.project_id
@@ -126,16 +172,15 @@ async function pendingFixes(deps, items) {
         ]
       : [];
   });
-  return new Set(
-    items.map(
-      item =>
-        active.find(
-          row =>
-            item.sourceDigest === row.sourceDigest &&
-            item.privateContext === row.privateContext &&
-            overlaps(row.prior, item.finding)
-        )?.jobId
-    )
+  return Map.groupBy(
+    items,
+    item =>
+      active.find(
+        row =>
+          item.sourceDigest === row.sourceDigest &&
+          item.privateContext === row.privateContext &&
+          overlaps(row.prior, item.finding)
+      )?.jobId
   );
 }
 
@@ -153,7 +198,7 @@ export async function continueFix(deps, items, prompt, append) {
       'These findings have different continuation sources. Queue them separately.'
     );
   }
-  const [id] = compatible;
+  const [id] = compatible.keys();
   if (!id) {
     return {};
   }
@@ -182,13 +227,19 @@ export async function continueFix(deps, items, prompt, append) {
     );
     return { joined: id };
   }
-  return continuation(deps, root);
+  const plan = await continuation(deps, root);
+  if (!plan) {
+    throw conflict(
+      'A fix for this function has no branch yet. Wait for it to start and try again.'
+    );
+  }
+  return plan;
 }
 
 /** @param {ServiceDeps} deps - Queue
  * @param {Row} root - Existing fix
- * @returns {Promise<{parentId:string,dependsOn:string[],deferFrom?:string}>} Branch source and scheduling dependency */
-async function continuation(deps, root) {
+ * @returns {Promise<{parentId:string,dependsOn:string[],deferFrom?:string}|undefined>} Branch source and scheduling dependency */
+export async function continuation(deps, root) {
   const id = root.id;
   const parentId = fromJson(root.review_data, {}).workId ?? id;
   const parent = await lockJob(deps, parentId);
@@ -198,9 +249,7 @@ async function continuation(deps, root) {
     parent.mode !== 'rw' ||
     (!parent.branch && !fromJson(parent.metadata, {}).commit)
   ) {
-    throw conflict(
-      'A fix for this function has no branch yet. Wait for it to start and try again.'
-    );
+    return;
   }
   return {
     parentId,

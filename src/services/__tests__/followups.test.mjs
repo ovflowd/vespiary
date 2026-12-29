@@ -6,7 +6,9 @@ import { it } from 'node:test';
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fingerprint } from '#services/ci.mjs';
+import { knownFindings } from '#services/review/followup-filing.mjs';
 import { followupOutcomes, refOf } from '#services/review/followup-rules.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import {
   block,
   by,
@@ -454,7 +456,7 @@ for (const driver of DRIVERS) {
     const { followups, reviews } = t.services;
     const evidence = {
       suggestion: 'Persist before writing.',
-      reproduction: 'Saving an empty draft drops its contents.',
+      reproduction: 'Saving an empty draft drops both save.rows and save.cell.',
     };
     const original = outside('save', evidence);
     await reviewed(t, [original]);
@@ -616,8 +618,98 @@ for (const driver of DRIVERS) {
     });
   }
 
-  for (const disposition of ['open', 'dismissed', 'exported']) {
-    it(`remembers the save.cell alias after the canonical report changes (${disposition}, ${driver})`, async () => {
+  for (const [mode, first, second] of /** @type {const} */ ([
+    ['one review', 'save.rows', 'save.cell'],
+    ['one review', 'save', 'save.cell'],
+    ['separate reviews', 'save.rows', 'save.cell'],
+    ['established alias', 'save', 'save.cell'],
+  ])) {
+    it(`keeps ${first} and ${second} distinct with generic evidence in ${mode} (${driver})`, async () => {
+      await using t = await services();
+      const evidence = {
+        suggestion: 'Validate the value before saving.',
+        reproduction: 'Submit an empty value and press Save.',
+      };
+      const a = outside(first, evidence);
+      const b = outside(second, evidence);
+      if (mode !== 'one review') {
+        await reviewed(t, [a]);
+        await reviewed(t, [b], { branch: 'second' });
+      }
+      if (mode !== 'separate reviews') {
+        await reviewed(t, [b, a], { branch: 'both' });
+      }
+      const cards = await listed(t);
+      assert.deepEqual(
+        cards.map(card => card.fingerprint).toSorted(),
+        [a.id, b.id].toSorted()
+      );
+    });
+  }
+
+  for (const visibility of ['private', 'shared']) {
+    it(`keeps the series wording and canonical ID when the newest report is ${visibility} (${driver})`, async () => {
+      await using t = await services();
+      const { jobs, projects } = t.services;
+      const evidence = {
+        suggestion: 'Keep the earlier wording.',
+        reproduction: 'Saving an empty draft drops its contents.',
+      };
+      const canonical = outside('save', evidence);
+      const own = minor('save.cell', evidence);
+      await reviewed(t, [canonical]);
+      const rootId = await reviewed(t, [own], { branch: 'own' });
+      const [card] = await listed(t);
+      assert.equal(card.fingerprint, canonical.id);
+      assert.equal(card.finding.id, own.id);
+      const changed = outside('save', {
+        suggestion: 'Use the other job wording.',
+      });
+      if (visibility === 'private') {
+        // Both reporters are private so the registry can retain the newer wording.
+        await t.store.run(
+          'UPDATE review_followups SET private_context=1 WHERE id=?',
+          [card.id]
+        );
+        await t.store.run('INSERT INTO job_personal_context VALUES (?,?,?)', [
+          rootId,
+          'first-person',
+          1,
+        ]);
+        await privately(t, 'second-person', 'newest', [changed]);
+      } else {
+        await reviewed(t, [changed], { branch: 'newest' });
+      }
+      const [updated] = await listed(t);
+      assert.equal(updated.finding.suggestion, changed.suggestion);
+      const row = await t.store.get('SELECT review_data FROM jobs WHERE id=?', [
+        rootId,
+      ]);
+      const root = await jobs.get(rootId);
+      const project = await projects.get('demo');
+      const data = fromJson(row?.review_data, {});
+      const prompt = await knownFindings({
+        deps: { store: t.store },
+        root,
+        project,
+        data,
+      });
+      assert.match(
+        prompt ?? '',
+        new RegExp(`${refOf(canonical.id)}.*Keep the earlier wording`)
+      );
+      assert.doesNotMatch(prompt ?? '', /Use the other job wording/);
+    });
+  }
+
+  for (const [disposition, source] of [
+    ['open', 'same source'],
+    ['dismissed', 'same source'],
+    ['exported', 'same source'],
+    ['dismissed', 'new source'],
+    ['exported', 'new source'],
+  ]) {
+    it(`resolves the save.cell alias after a rewrite with ${disposition}, ${source} (${driver})`, async () => {
       await using t = await services();
       const { followups } = t.services;
       const evidence = { reproduction: 'Closing the editor drops the draft.' };
@@ -644,13 +736,52 @@ for (const driver of DRIVERS) {
         });
       }
       const before = await followups.get(all, card.id);
+      if (source === 'new source') {
+        const { projects } = t.services;
+        const project = await projects.get('demo');
+        await projects.update(project.id, { source: '/srv/new-demo' });
+      }
       await reviewed(t, [alias], { branch: 'repeat' });
       const [after, ...extra] = await listed(t);
+      if (source === 'new source') {
+        const [fresh] = extra;
+        assert.equal(after.id, card.id);
+        assert.equal(after.dismissalReason, before.dismissalReason);
+        assert.equal(after.issueUrl, before.issueUrl);
+        assert.equal(fresh.fingerprint, alias.id);
+        assert.equal(fresh.dismissedAt, null);
+        assert.equal(fresh.issueUrl, null);
+        return;
+      }
       assert.deepEqual(extra, []);
       assert.equal(after.id, card.id);
       assert.equal(after.reports, 4);
       assert.equal(after.dismissalReason, before.dismissalReason);
       assert.equal(after.issueUrl, before.issueUrl);
+    });
+  }
+
+  for (const source of ['same source', 'different source']) {
+    it(`resolves a fixed outcome by the save.cell alias only for the ${source} (${driver})`, async () => {
+      await using t = await services();
+      const evidence = { reproduction: 'Closing the editor drops the draft.' };
+      const alias = outside('save.cell', evidence);
+      await reviewed(t, [outside('save', evidence)]);
+      await reviewed(t, [alias], { branch: 'alias' });
+      if (source === 'different source') {
+        await t.store.run(
+          'UPDATE review_followup_aliases SET source_digest=?',
+          [digest('/srv/previous-demo')]
+        );
+      }
+      const fix = await reviewed(t, [], {
+        branch: 'fix',
+        prose: `Follow-up ${refOf(alias.id)} fixed: draft kept`,
+      });
+      await land(t, fix);
+      await pass(t);
+      const [card] = await listed(t);
+      assert.equal(Boolean(card.dismissedAt), source === 'same source');
     });
   }
 
@@ -682,6 +813,10 @@ ${report(next, [])}`,
   for (const [outcome, landing] of [
     ['fixed', 'merge queue'],
     ['fixed', 'target inspection'],
+    ['fixed', 'target inspection after alert dismissal'],
+    ['fixed', 'merged PR with replacement head'],
+    ['fixed', 'merged PR at reviewed head'],
+    ['fixed', 'legacy merged PR badge'],
     ['open', 'merge queue'],
   ]) {
     it(`tracks a second branch's ${outcome} verdict at ${landing} while the first fix keeps its claim (${driver})`, async () => {
@@ -721,24 +856,59 @@ ${report(head, [])}`,
       const claimed = await followups.get(all, card.id);
       assert.equal(claimed.jobId, jobId);
       assert.equal(claimed.dismissedAt, null);
-      if (landing === 'target inspection') {
+      if (landing === 'target inspection after alert dismissal') {
+        const { eventsLog } = t.services;
+        const alerts = await t.store.all(
+          "SELECT id FROM events WHERE subject_id=? AND type='alert'",
+          [feature.id]
+        );
+        assert.ok(alerts.length);
+        await eventsLog.dismissAlerts(alerts.map(row => Number(row.id)));
+      }
+      if (landing.startsWith('target inspection')) {
         await reviews.endFinished(async sites => {
           assert.ok(
             sites.some(site => site.id === feature.id && site.head === head)
           );
           return new Set([feature.id]);
         });
+      } else if (landing.includes('merged PR')) {
+        const work = await t.services.jobs.get(feature.id);
+        await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+          toJson({
+            ...work.metadata,
+            pullRequest: { number: 12, state: 'open' },
+          }),
+          feature.id,
+        ]);
+        const reportedHead = new Map([
+          ['merged PR at reviewed head', head],
+          ['merged PR with replacement head', next],
+        ]).get(landing);
+        const changed = await t.services.jobs.recordPullState(feature.id, 12, {
+          state: 'merged',
+          head: reportedHead,
+        });
+        assert.equal(changed, true);
+        await reviews.endFinished(async () => new Set());
       } else {
         await land(t, feature.id);
       }
       await pass(t);
       const after = await followups.get(all, card.id);
-      assert.equal(Boolean(after.dismissedAt), outcome === 'fixed');
-      if (outcome === 'fixed') {
+      const closed =
+        outcome === 'fixed' &&
+        !['merged PR with replacement head', 'legacy merged PR badge'].includes(
+          landing
+        );
+      assert.equal(Boolean(after.dismissedAt), closed);
+      if (closed) {
         assert.match(
           after.dismissalReason ?? '',
           /second fix.*checked separately/
         );
+      } else if (outcome === 'fixed') {
+        assert.equal(after.jobId, jobId);
       }
     });
   }
@@ -786,6 +956,46 @@ ${report(head, [])}`,
         const card = await followups.get(all, item.id);
         assert.equal(card.jobId, null);
       }
+    });
+  }
+
+  for (const [entry, branch] of [
+    ['project Clean up', 'ready branch'],
+    ['scheduled Clean up', 'ready branch'],
+    ['project Clean up', 'no branch yet'],
+    ['scheduled Clean up', 'no branch yet'],
+  ]) {
+    it(`queues one eligible group for ${entry} with load and an independent save (${branch}, ${driver})`, async () => {
+      await using t = await services();
+      const { followups, jobs, settings } = t.services;
+      await reviewed(t, [
+        outside('load.a'),
+        outside('load.b', { severity: 'high' }),
+        outside('save'),
+      ]);
+      const [a, b, save] = await listed(t);
+      const { jobId } = await followups.queueJob(all, [a.id], by);
+      if (branch === 'ready branch') {
+        await t.store.run(
+          "UPDATE jobs SET branch='fix', state='running' WHERE id=?",
+          [jobId]
+        );
+      }
+      if (entry === 'project Clean up') {
+        await followups.cleanUp(all, 'demo', by);
+      } else {
+        await settings.update('swarm', { review: { autoCleanUp: true } });
+        await pass(t);
+      }
+      const [group] = await followups.cleanUps(all);
+      assert.ok(group?.jobId);
+      const job = await jobs.get(group.jobId);
+      const continuing = branch === 'ready branch';
+      assert.equal(job.parentId, continuing ? jobId : null);
+      const chosen = await followups.get(all, (continuing ? b : save).id);
+      const waiting = await followups.get(all, (continuing ? save : b).id);
+      assert.equal(chosen.jobId, job.id);
+      assert.equal(waiting.jobId, null);
     });
   }
 

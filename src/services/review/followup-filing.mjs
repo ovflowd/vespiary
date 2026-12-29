@@ -60,7 +60,12 @@ async function readsPersonal({ deps, root }) {
 async function report({ deps, root, project }, round, item, { rule, hidden }) {
   const { store, clock } = deps;
   const source = digest(project.source);
-  const saved = await matchingReport(deps, root.projectId, source, item);
+  const saved = await matchingReport(
+    deps,
+    { project: root.projectId, source },
+    item,
+    round.findings ?? []
+  );
   const latest = {
     work_id: root.id,
     review_id: round.reviewId,
@@ -74,6 +79,11 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
     landed: Number(item.origin === 'out-of-scope'),
   };
   if (!saved) {
+    // A validated review can distinguish an alias from its former card.
+    await store.run(
+      'DELETE FROM review_followup_aliases WHERE project_id=? AND source_digest=? AND fingerprint=?',
+      [root.projectId, source, item.id]
+    );
     const id = hash('sha256', JSON.stringify([root.projectId, item.id]));
     const row = {
       ...latest,
@@ -290,7 +300,7 @@ const newest = row => fromJson(row.finding, {});
 
 /** Ask the next reviewer about known findings its checkout has: those of this
  * work and those on the target.
- * @param {Context} ctx - Locked work item
+ * @param {Pick<Context,'root'|'data'|'project'> & {deps:Pick<ServiceDeps,'store'>}} ctx - Locked work item
  * @returns {Promise<string|undefined>} Prompt section */
 export async function knownFindings({ deps, root, data, project }) {
   const source = digest(project.source);
@@ -312,7 +322,7 @@ export async function knownFindings({ deps, root, data, project }) {
       continue;
     }
     const card = await deps.store.get(
-      `SELECT fingerprint, finding, dismissed_at, issue_url, export_started_at, source_digest FROM review_followups
+      `SELECT fingerprint, dismissed_at, issue_url, export_started_at, source_digest FROM review_followups
        WHERE id=? AND project_id=?`,
       [id, root.projectId]
     );
@@ -325,14 +335,19 @@ export async function knownFindings({ deps, root, data, project }) {
     ) {
       continue;
     }
-    own.push(card ? { ...newest(card), id: String(card.fingerprint) } : item);
+    own.push(card ? { ...item, id: String(card.fingerprint) } : item);
   }
   const others = rows
     .map(row => ({ ...newest(row), id: String(row.fingerprint) }))
     .toSorted(
       (a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity)
     );
-  const items = new Map([...own, ...others].map(item => [item.id, item]));
+  const items = new Map(own.map(item => [item.id, item]));
+  for (const item of others) {
+    if (!items.has(item.id)) {
+      items.set(item.id, item);
+    }
+  }
   if (!items.size) {
     return;
   }

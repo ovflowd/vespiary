@@ -233,7 +233,7 @@ const refusals = {
   },
   'merged on the host': async ({ work, approve }, t) => {
     await approve();
-    await t.services.jobs.recordPullState(work.id, 1, 'merged');
+    await t.services.jobs.recordPullState(work.id, 1, { state: 'merged' });
     return [];
   },
   ...Object.fromEntries(

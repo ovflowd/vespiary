@@ -77,6 +77,7 @@ import * as followupTriage from './078_followup_triage.mjs';
 import * as approvalsInDm from './079_approvals_in_dm_notice.mjs';
 import * as perplexityOptIn from './080_perplexity_opt_in.mjs';
 import * as followupIdentity from './081_followup_identity.mjs';
+import * as followupAliasSources from './082_followup_alias_sources.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -161,4 +162,5 @@ export const MIGRATIONS = [
   approvalsInDm,
   perplexityOptIn,
   followupIdentity,
+  followupAliasSources,
 ];

@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { migrate } from '#store/migrate.mjs';
+import * as approvalNotice from '#store/migrations/079_approvals_in_dm_notice.mjs';
 import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -230,16 +231,14 @@ for (const driver of DRIVERS) {
   it(`keeps the change and its notice together when an upgrade stops half way (${driver})`, async () => {
     await using t = await older(driver, off);
     const { services: s, clock } = t;
-    const last = MIGRATIONS.at(-1);
-    assert.ok(last);
     await assert.rejects(
       migrate(t.store, {
         migrations: [
           ...before,
           {
-            ...last,
+            ...approvalNotice,
             backfill: async (db, context) => {
-              await last.backfill?.(db, context);
+              await approvalNotice.backfill(db, context);
               throw new Error('stopped');
             },
           },

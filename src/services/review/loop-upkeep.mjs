@@ -6,7 +6,7 @@ import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { fileRemaining, hasUnfiledFindings } from './followup-filing.mjs';
-import { landedAt } from './followup-work.mjs';
+import { landedAt, pullLanded } from './followup-work.mjs';
 import { transition, withdrawOwnerRequest } from './state.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
@@ -33,10 +33,18 @@ const reasons = {
 /** @param {Deps} deps - Services
  * @returns {Promise<Row[]>} Loops that wait for a person, or whose alert does */
 async function waitingLoops({ store }) {
+  const outcomes =
+    store.driver === 'postgres'
+      ? 'json_each(CAST(f.review_outcomes AS json))'
+      : 'json_each(f.review_outcomes)';
   const rows = await store.all(
     `SELECT * FROM jobs WHERE review_status IN ${sqlList(halted)} OR
      (review_status IN ${sqlList(over)} AND id IN (
        SELECT subject_id FROM events WHERE ${ALERT_VIEWS.open} AND subject_kind='job'
+     )) OR (review_status='approved' AND id IN (
+       SELECT verdict.key FROM review_followups f CROSS JOIN ${outcomes} AS verdict
+       WHERE f.duplicate=0 AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.export_started_at IS NULL
+       AND verdict.value->>'status'='fixed'
      )) ORDER BY id`,
     [...halted, ...over]
   );
@@ -146,10 +154,7 @@ function outcomeOf(
    */
   const later = times =>
     rounds.some(row => (times.get(String(row.id)) ?? 0) >= since);
-  const merged = rounds.some(
-    row => fromJson(row.metadata, {}).pullRequest?.state === 'merged'
-  );
-  if (later(landed) || (merged && !again)) {
+  if (later(landed) || (!again && rounds.some(pullLanded))) {
     return 'landed';
   }
   if (
@@ -202,13 +207,13 @@ function writtenBy(row) {
 
 /** @param {Loop} loop - Waiting loop
  * @returns {Site|undefined} Its last commit, if it changed anything */
-function siteOf({ root, rounds }) {
+function siteOf({ root, rounds, data }) {
   const last = rounds.findLast(row => {
     const { commit, baseCommit } = fromJson(row.metadata, {});
     return commit && commit !== baseCommit;
   });
-  const { commit } = fromJson(last?.metadata, {});
-  if (!commit) {
+  const commit = data.approvedSha ?? fromJson(last?.metadata, {}).commit;
+  if (!commit || commit === data.landedHead) {
     return;
   }
   return {

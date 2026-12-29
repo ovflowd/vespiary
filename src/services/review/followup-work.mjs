@@ -160,6 +160,17 @@ function ending(root, ids, queue) {
   }
 }
 
+/** @param {Row} row - Work item
+ * @returns {boolean} Whether the host confirms this exact commit merged */
+export function pullLanded(row) {
+  const { commit, pullRequest } = fromJson(row.metadata, {});
+  return Boolean(
+    commit &&
+    pullRequest?.state === 'merged' &&
+    pullRequest.mergedHead === commit
+  );
+}
+
 /** Find out what became of work items, by the job ID of their first round.
  * Deleted jobs are left out: nothing is known about them.
  * @param {ServiceDeps} deps - Services
@@ -199,9 +210,9 @@ export async function workStates(deps, roots) {
     const landedMembers = members.filter(
       row =>
         landed.has(row.id) ||
+        pullLanded(row) ||
         (rootData.landedHead &&
-          rootData.landedHead === fromJson(row.metadata, {}).commit) ||
-        fromJson(row.metadata, {}).pullRequest?.state === 'merged'
+          rootData.landedHead === fromJson(row.metadata, {}).commit)
     );
     const pending = reason ? 'ended' : 'active';
     const canLand = members.some(

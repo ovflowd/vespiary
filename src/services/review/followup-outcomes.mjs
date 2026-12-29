@@ -105,7 +105,7 @@ function outcomeCards({ deps: { store }, root }, source, ref) {
   return store.all(
     `SELECT f.* FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0
      AND (f.fingerprint LIKE ? OR EXISTS (SELECT 1 FROM review_followup_aliases a
-       WHERE a.followup_id=f.id AND a.project_id=f.project_id AND a.fingerprint LIKE ?))
+       WHERE a.followup_id=f.id AND a.project_id=f.project_id AND a.source_digest=f.source_digest AND a.fingerprint LIKE ?))
      AND ((f.landed=1 AND f.private_context=0) OR f.job_id=? OR
        ',' || f.works || ',' LIKE ?) ${forUpdate(store)}`,
     [root.projectId, source, `${ref}%`, `${ref}%`, root.id, `%,${root.id},%`]
@@ -131,9 +131,9 @@ async function recordRepeats(ctx, round, source) {
   for (const item of round.findings ?? []) {
     const row = await matchingReport(
       ctx.deps,
-      ctx.root.projectId,
-      source,
-      item
+      { project: ctx.root.projectId, source },
+      item,
+      round.findings ?? []
     );
     if (row && !reported.has(row.id)) {
       reported.add(row.id);
@@ -157,7 +157,7 @@ export async function recordOutcomes(ctx, round, hidden) {
   for (const [ref, { status, detail }] of followupOutcomes(
     round.report ?? ''
   )) {
-    if (status !== 'fixed' && status !== 'open') {
+    if (reportedRefs.has(ref) || (status !== 'fixed' && status !== 'open')) {
       continue;
     }
     const rows = await outcomeCards(ctx, source, ref);
@@ -166,7 +166,7 @@ export async function recordOutcomes(ctx, round, hidden) {
       if (byCard.get(row.id)?.verdict.status !== 'open') {
         byCard.set(row.id, { row, ref, verdict: { status, detail } });
       }
-    } else if (!rows.length && status === 'fixed' && !reportedRefs.has(ref)) {
+    } else if (!rows.length && status === 'fixed') {
       // A prior round may have asked about a finding that was never filed.
       fixed.push(ref);
     }

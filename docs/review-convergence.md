@@ -160,8 +160,10 @@ missing tests and findings nobody can reach. A later round can still fix those.
 A project tracks a finding by class, file and symbol. A reviewer might name
 a function in one report and a field inside it in another. For open findings
 and fixes waiting to land, those reports share a record when the source, class,
-file, component and enclosing function match and the reports give the same
-suggestion or reproduction steps. A shared test path alone is insufficient.
+file, component and enclosing function match and the reports give both the
+same suggestion and the same prose reproduction steps. Reports that name
+sibling fields must name both fields in the reproduction steps. Distinct
+findings in one review keep separate cards.
 Another work item reporting it updates the text and raises the count. The highest
 severity any report gave stays. If you dismissed it or exported it as an issue,
 it stays off the list until a report is more severe than the one you saw. A

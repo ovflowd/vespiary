@@ -9,7 +9,8 @@ import { ACTIVE_STATES } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
-import { continueFix } from './followup-match.mjs';
+import { lockJob } from '../queue/rows.mjs';
+import { continuation, continueFix, pendingFixes } from './followup-match.mjs';
 import {
   audiences,
   openCondition,
@@ -112,18 +113,22 @@ async function assertQuotable({ store }, items) {
  * @param {Deps} deps - Services
  * @param {Followup[]} items - Open follow-ups of one project
  * @param {Actor} actor - Who queues it
- * @param {JobOptions & {enqueue:Enqueue,append?:boolean}} options - Queue entry point and a person's decision
+ * @param {JobOptions & {enqueue:Enqueue,append?:boolean,plan?:Awaited<ReturnType<typeof continueFix>>}} options - Queue entry point and a person's decision
  * @returns {Promise<{ jobId: string, count: number }>} The queued job and how
  * many records it claimed. */
-async function claim(deps, items, actor, { note, enqueue, append = false }) {
+async function claim(
+  deps,
+  items,
+  actor,
+  { note, enqueue, append = false, plan }
+) {
   await assertQuotable(deps, items);
   const prompt = jobPrompt(items, note);
-  const { joined, deferFrom, ...continuation } = await continueFix(
-    deps,
-    items,
-    prompt,
-    append
-  );
+  let route = plan;
+  if (!route) {
+    route = await continueFix(deps, items, prompt, append);
+  }
+  const { joined, deferFrom, ...source } = route;
   let job;
   if (joined) {
     job = { id: joined };
@@ -133,7 +138,7 @@ async function claim(deps, items, actor, { note, enqueue, append = false }) {
         project: items[0].projectId,
         title: jobTitle(items),
         prompt,
-        ...continuation,
+        ...source,
         mode: 'rw',
         metadata: { followups: true },
       },
@@ -232,15 +237,18 @@ const closeness = (
  * @returns {number} Position in the severity list, for sorting. */
 const rank = item => severities.indexOf(item.finding.severity);
 
+/** @param {Followup} a - Candidate
+ * @param {Followup} b - Candidate
+ * @returns {number} Which to try first */
+const priority = (a, b) =>
+  a.tries - b.tries || rank(a) - rank(b) || a.createdAt - b.createdAt;
+
 /** Pick the most severe follow-up nobody tried yet and those closest to it.
  * Private ones get a job of their own, so its marker hides nothing else.
  * @param {Followup[]} items - Open follow-ups of one project
  * @returns {Followup[]} One job's worth */
 export function related(items) {
-  const ordered = items.toSorted(
-    (a, b) =>
-      a.tries - b.tries || rank(a) - rank(b) || a.createdAt - b.createdAt
-  );
+  const ordered = items.toSorted(priority);
   const [first] = ordered;
   return ordered
     .filter(item => item.privateContext === first.privateContext)
@@ -313,6 +321,27 @@ const makeOverview =
     return list.filter(({ open, jobId }) => open || jobId);
   };
 
+/** Queue the first compatible group whose branch is ready to continue.
+ * @param {Deps} deps - Transaction
+ * @param {Followup[]} items - Eligible project candidates
+ * @param {Actor} actor - Caller
+ * @param {JobOptions & {enqueue:Enqueue}} options - Queue entry point
+ * @returns {ReturnType<typeof claim>} The queued group */
+async function claimRelated(deps, items, actor, options) {
+  const groups = await pendingFixes(deps, items.toSorted(priority));
+  for (const [id, group] of groups) {
+    if (!id) {
+      return claim(deps, related(group), actor, { ...options, plan: {} });
+    }
+    const root = await lockJob(deps, id);
+    const plan = await continuation(deps, root);
+    if (plan) {
+      return claim(deps, related(group), actor, { ...options, plan });
+    }
+  }
+  throw conflict('Wait for a running fix to create its branch and try again.');
+}
+
 /** @param {Deps} deps - Services
  * @param {Enqueue} enqueue - Queue
  * @param {(scope:Scope,condition:string,params:string[])=>Promise<Followup[]>} find - Scoped records
@@ -345,7 +374,7 @@ export const makeCleanUp = (deps, enqueue, find) => {
     if (!items.length) {
       throw conflict(`Nothing to clean up in ${project.name}`);
     }
-    const queued = await claim(deps, related(items), actor, options);
+    const queued = await claimRelated(deps, items, actor, options);
     await setValue(deps, {
       namespace: CLEAN_UPS,
       key: project.id,
