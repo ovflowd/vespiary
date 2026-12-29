@@ -1068,3 +1068,67 @@ for (const [name, landedTip, tip] of /** @type {const} */ ([
     assert.equal(done.autopilot?.status, 'superseded');
   });
 }
+
+for (const diagnostic of ['prompt', 'output']) {
+  it(`tries one independent model after a provider declines the ${diagnostic}`, async () => {
+    await using t = await createTestServices();
+    const root = await setup(t, {
+      reviewer: { provider: 'codex', model: 'gpt-5' },
+    });
+    const { reviews, settings, jobs, queue } = t.services;
+    await settings.update('swarm', { fallbacks: ['codex:gpt-5', 'claude'] });
+    await reviews.tick();
+    if (diagnostic === 'prompt') {
+      const first = await queue.lease({ nodeId: 'node' });
+      assert.ok(first);
+      await queue.fail(first.id, first.leaseToken, {
+        error: 'Your prompt was flagged as a possible security risk.',
+        retryable: false,
+      });
+    } else {
+      await finish(
+        t,
+        'The provider refused this output due to a policy violation.'
+      );
+    }
+    await reviews.tick();
+    await awaitRetry(t, 15000);
+    const [retry] = await queue.list({ state: 'queued' });
+    assert.equal(retry.provider, 'claude');
+    assert.equal(retry.metadata.reviewCommit, head);
+    assert.equal(retry.mode, 'ro');
+    assert.equal(retry.metadata.reviewRound, 1);
+    assert.doesNotMatch(retry.prompt, /invalid structured findings/);
+    await finish(
+      t,
+      diagnostic === 'prompt' ? approved : 'content_policy_violation'
+    );
+    await reviews.tick();
+    t.clock.advance(60000);
+    await reviews.tick();
+    const saved = await jobs.get(root.id);
+    if (diagnostic === 'prompt') {
+      assert.equal(saved.autopilot?.approvedSha, head);
+    } else {
+      assert.equal(saved.autopilot?.status, 'stuck');
+      assert.equal(saved.autopilot?.approvedSha, undefined);
+    }
+    const pending = await queue.list({ state: 'queued' });
+    assert.deepEqual(pending, []);
+  });
+}
+
+it('asks the owner when no independent model can take a refused review', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t);
+  const { reviews, jobs, queue } = t.services;
+  await reviews.tick();
+  await finish(t, 'Prompt or output flagged as a possible security risk.');
+  await reviews.tick();
+  await awaitRetry(t, 15000);
+  const saved = await jobs.get(root.id);
+  assert.equal(saved.autopilot?.status, 'needs owner');
+  assert.match(saved.autopilot?.reason ?? '', /independent model/);
+  const pending = await queue.list({ state: 'queued' });
+  assert.deepEqual(pending, []);
+});

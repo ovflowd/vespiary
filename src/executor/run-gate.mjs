@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -5,6 +6,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { maskDiagnosticBlocks, scrubText } from '#core/scrub.mjs';
 import { cutStart, cutText } from '#core/text.mjs';
+import { malformedJson, readBlock } from '#src/review/contract.mjs';
 import {
   GATE_FAILURE_PREFIX,
   summarizeGateFailure,
@@ -168,6 +170,70 @@ const checkGate = async (run, supervisor, io) => {
   }
 };
 
+/**
+ * Give a reviewer one turn to correct JSON syntax within the original timeout.
+ * Keep the original prose, including any dispute rulings. The daemon still
+ * validates the entire report against its own checkout evidence.
+ * @param {WrapperRun} run - Launch
+ * @param {Supervisor} supervisor - Child controls
+ * @param {AgentIo} io - Streams and collector
+ * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner
+ * @returns {Promise<ChildExit>} Exit of the last turn
+ */
+async function finishReport(run, supervisor, io, runAgent) {
+  const deadline = Date.now() + run.spec.timeoutMs;
+  const exit = await runAgent(run, supervisor, io);
+  const template = run.spec.review?.resumeArgs;
+  if (
+    !template ||
+    exit.code !== 0 ||
+    exit.configurationError ||
+    supervisor.reason !== 'exit'
+  ) {
+    return exit;
+  }
+  const { collector } = io;
+  const { finalText, sessionId, isError } = collector.result();
+  const args = resumeArgs(template, sessionId);
+  if (!args || isError) {
+    return exit;
+  }
+  const opening = [
+    ...finalText.matchAll(/^```(vespiary-review|vespiary-triage)\r?$/gm),
+  ].at(-1);
+  if (!opening || readBlock(finalText, opening[1]).reason !== malformedJson) {
+    return exit;
+  }
+  const tag = opening[1];
+  const fence = opening[0].trimEnd();
+  const prefix = finalText.slice(0, opening.index);
+  const prompt = join(run.files.dir, `report-${randomUUID()}`);
+  await using stdin = await open(prompt, 'wx+', 0o600);
+  await rm(prompt);
+  await stdin.write(
+    `The final ${tag} block contained invalid JSON. Return only that fenced block with valid JSON. Preserve the status, inspection evidence, findings and decisions exactly. Do not run tools or repeat the review.\n`,
+    0
+  );
+  const timeoutMs = deadline - Date.now();
+  if (timeoutMs <= 0) {
+    supervisor.stop('timeout');
+    return exit;
+  }
+  collector.resetTurn();
+  const resumed = await runAgent(
+    { ...run, spec: { ...run.spec, args, timeoutMs } },
+    supervisor,
+    { ...io, stdin }
+  );
+  const reply = collector.result();
+  const same =
+    reply.sessionId === sessionId &&
+    reply.finalText.split(/\r?\n/, 1)[0] === fence &&
+    !readBlock(reply.finalText, tag).reason;
+  collector.setReport(same ? prefix + reply.finalText : finalText);
+  return resumed;
+}
+
 /** Retry failed checks through the original provider session.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
@@ -179,7 +245,7 @@ const checkGate = async (run, supervisor, io) => {
 export async function finishGate(run, supervisor, io, runAgent) {
   const gate = run.spec.gate;
   if (!gate) {
-    const exit = await runAgent(run, supervisor, io);
+    const exit = await finishReport(run, supervisor, io, runAgent);
     return { exit, setupError: null };
   }
   const recheck = gate.recheck;

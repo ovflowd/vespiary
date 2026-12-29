@@ -382,6 +382,7 @@ export interface AgentEndpoint {
 export interface LaunchSpecInput {
   invocation: Invocation;
   gate?: LaunchSpec['gate'];
+  reviewResume?: string[];
   workspace: Workspace;
   setup: LaunchSpec['setup'];
   /** `swarm.jobTimeoutMin`. */

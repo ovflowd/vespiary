@@ -421,7 +421,9 @@ export async function requestReview(ctx, retry = false) {
   if (!handled) {
     await escalate(
       ctx,
-      'No independent reviewer is available to rule on the disputes.'
+      ctx.refused
+        ? 'No independent model is available after the provider declined the review.'
+        : 'No independent reviewer is available to rule on the disputes.'
     );
   }
 }

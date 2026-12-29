@@ -8,39 +8,30 @@ import { retireParked, save } from './state.mjs';
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
 
+// Only inspect diagnostics from a failed attempt. A finding about a
+// policy violation in a valid report is never a reason to change models.
+const policyRefusal =
+  /\b(?:(?:possible|potential) (?:cyber)?security risk|(?:content[_ -])?policy[_ -]violation|(?:prompt|output|request) (?:was |has been )?(?:blocked|refused|flagged|rejected) (?:by|due to|for|as) (?:a |the )?(?:safety|security|content policy)|violates? (?:our |the )?(?:usage |content |safety )?polic(?:y|ies))\b/i;
+
 /** Retry infrastructure failures independently of the review round budget.
  * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
  * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage
+ * @param {string} [report] - Full reply when available
  * @returns {Promise<void>} Settles once the retry or the stuck state is stored.
  */
-export async function failedReview(ctx, job, round) {
+export async function failedReview(ctx, job, round, report = round?.report) {
   const { data, deps } = ctx;
+  const refused = policyRefusal.test(
+    `${job.error}\n${report ?? job.resultSummary}`
+  );
   if (data.retryAt) {
     delete data.retryAt;
     await retireParked(ctx, job);
-    return round ? requestReview(ctx, true) : requestTriage(ctx);
+    const retry = refused ? { ...ctx, refused: job } : ctx;
+    return round ? requestReview(retry, true) : requestTriage(retry);
   }
-  const key = round ? 'failures' : 'triageFailures';
-  const failures = (data[key] ?? 0) + 1;
-  data[key] = failures;
-  if (round) {
-    data.history.push({
-      reviewId: job.id,
-      workId: round.workId,
-      head: round.head,
-      finishedAt: round.finishedAt,
-      verdict: 'review failed',
-      reviewedSha: null,
-      reviewFailure:
-        job.state === 'succeeded' ? round.reviewFailure : failureReason(job),
-      blockers: [],
-      minors: [],
-    });
-    if (job.state === 'succeeded') {
-      data.contractFailures = (data.contractFailures ?? 0) + 1;
-    }
-  }
+  const failures = recordFailure(data, job, refused, round);
   const spent = spentRetries(job, failures);
   if (spent) {
     await retireParked(ctx, job);
@@ -52,11 +43,10 @@ export async function failedReview(ctx, job, round) {
       }
     }
     const stage = round ? 'Review infrastructure' : 'Independent triage';
-    return save(
-      ctx,
-      'stuck',
-      `${stage} failed after ${spent}. ${failureReason(job, round)}`
-    );
+    const reason = refused
+      ? 'Provider declined the review under its policy.'
+      : failureReason(job, round);
+    return save(ctx, 'stuck', `${stage} failed after ${spent}. ${reason}`);
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
   return save(ctx, round ? reviewStage(data) : 'triage');
@@ -71,6 +61,9 @@ function spentRetries(job, failures) {
   const losses = job.metadata.lostOn?.length;
   if (losses >= MAX_CONNECTION_REQUEUES) {
     return `${losses} lost connections`;
+  }
+  if (job.metadata.refusalRetryOf) {
+    return 'one retry with another model';
   }
   return failures >= 3 ? 'two retries' : undefined;
 }
@@ -109,4 +102,39 @@ function failureReason(job, round) {
   return round?.reviewFailure
     ? `Invalid review output. ${round.reviewFailure}`
     : (job.error ?? 'Invalid review output.');
+}
+
+/** Count a failed attempt without spending a review round.
+ * @param {Context['data']} data - Review series
+ * @param {Job} job - Failed job
+ * @param {boolean} refused - Provider policy refusal
+ * @param {Round} [round] - Absent for triage
+ * @returns {number} Consecutive failures
+ */
+function recordFailure(data, job, refused, round) {
+  const key = round ? 'failures' : 'triageFailures';
+  const failures = (data[key] ?? 0) + 1;
+  data[key] = failures;
+  if (round) {
+    let reason =
+      job.state === 'succeeded' ? round.reviewFailure : failureReason(job);
+    if (refused) {
+      reason = 'Provider declined the review under its policy.';
+    }
+    data.history.push({
+      reviewId: job.id,
+      workId: round.workId,
+      head: round.head,
+      finishedAt: round.finishedAt,
+      verdict: 'review failed',
+      reviewedSha: null,
+      reviewFailure: reason,
+      blockers: [],
+      minors: [],
+    });
+    if (!refused && job.state === 'succeeded') {
+      data.contractFailures = (data.contractFailures ?? 0) + 1;
+    }
+  }
+  return failures;
 }

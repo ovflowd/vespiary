@@ -33,7 +33,7 @@ export function reviewPrompt(work, policy, history, { repair, root } = {}) {
     `Review ${work.branch} at ${work.metadata.commit}. ${reviewScope(recorded)}`,
     previous
       ? verification(valid.length, policy.convergence)
-      : 'R00 full review. Inspect the whole diff for security, correctness, isolation, errors, tests and recorded decisions. Report every blocker in one pass and search the diff for every occurrence of each defect.',
+      : 'R00 full review. Check the whole diff for correctness, security, isolation, error handling, test coverage and consistency with recorded decisions. Report all release blockers and affected locations in one pass.',
     policy.convergence === 'strict' ? triage : convergenceGuidance,
     policy.template,
     policy.triage,

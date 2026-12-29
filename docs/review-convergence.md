@@ -109,7 +109,6 @@ Every finding contains the following fields.
 
 | Field          | Value                                                                                                                                                                                                                      |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | Lowercase hex SHA-256 of UTF-8 compact `JSON.stringify([location.file, location.symbol, class])`                                                                                                                           |
 | `class`        | `access-control`, `data-loss`, `draft-loss`, `stale-write`, `lease-retry-race`, `upgrade-break`, `crash-wedge`, `failing-check`, `wrong-result`, `decision-violation`, `logic`, `ux-polish`, `docs`, `test-gap` or `other` |
 | `severity`     | `critical`, `high`, `medium` or `low`                                                                                                                                                                                      |
 | `origin`       | `previous-unfixed`, `introduced-by-fix`, `pre-existing-in-branch` or `out-of-scope`                                                                                                                                        |
@@ -130,7 +129,12 @@ for work introduced on this branch before the current fix. Reserve `test-gap`
 for missing coverage alone. Report a regression under its own class even if it
 also lacks a test.
 
+Omit `id` from findings. The daemon computes it as the lowercase SHA-256 digest of
+the UTF-8 bytes of `JSON.stringify([location.file, location.symbol, class])` after
+validation. It ignores IDs supplied by older reviewers and rejects duplicate sites.
 Use stable symbols and component names across rounds. Line numbers may change.
+Triage answers still need the exact IDs in the triage request.
+
 Report every finding and use an empty array after completing a review with no
 findings. Set `status` to `complete` only after inspecting the code and
 finishing the review. Use `incomplete` if you cannot finish. Triage uses the
@@ -293,7 +297,15 @@ fixes are enabled. The refresh merges the target without rewriting commits and h
 conflicts to the author. The refreshed branch must pass the gate before review. That review
 covers everything since the last completed one, not only the resolved conflicts.
 
-Failed reviewer jobs and invalid review output get two retries, with delays of 15 and
+If the final fenced review or triage block contains malformed JSON, the executor
+asks the same session once for just the corrected block when the provider supports
+resuming it. This turn shares the job deadline. The daemon checks the original
+prose and corrected block together, including the pinned commit and changed paths.
+Missing fences, incomplete inspection and valid JSON with invalid fields do not
+trigger this correction.
+
+[Provider policy refusals](review-autopilot.md#follow-a-work-item) get at most one
+alternate model. Other failed reviewer jobs and invalid reports get up to two retries, with delays of 15 and
 30 seconds. Exhaustion raises one infrastructure alert and leaves the series stuck.
 Only valid reviews spend rounds. A fix limited to tests or snapshots calls for owner
 review. In convergence mode the first blocking review beyond the soft limit asks

@@ -49,8 +49,9 @@ const inspectionPath = z
       !path.includes('\\') &&
       !path.split('/').some(part => ['', '.', '..'].includes(part))
   );
-export const finding = z.strictObject({
-  id: z.string().regex(/^[a-f0-9]{64}$/),
+const reportedFinding = z.strictObject({
+  // Older prompts requested an id. It never identifies a finding for us.
+  id: z.unknown().optional(),
   class: z.enum(classes),
   severity,
   origin: z.enum([
@@ -172,6 +173,11 @@ export function inspectionFailure(inspected, head, paths, triage = false) {
   }
 }
 
+export const finding = reportedFinding.transform(item => ({
+  ...item,
+  id: fingerprint(item),
+}));
+
 export const contract = z.strictObject({
   version: z.literal(1),
   head: sha,
@@ -183,7 +189,7 @@ export const contract = z.strictObject({
 /** @typedef {z.infer<typeof finding>} Finding */
 
 /** Identify the same site even after the surrounding lines move.
- * @param {Pick<Finding,'location'|'class'>} item - Finding site
+ * @param {Pick<z.infer<typeof reportedFinding>,'location'|'class'>} item - Finding site
  * @returns {string} The stable identifier used to match findings across rounds.
  */
 export function fingerprint(item) {
@@ -206,6 +212,8 @@ export function boundResultText(text) {
   }
   return cutText(text, RESULT_TEXT_MAX);
 }
+
+export const malformedJson = 'Malformed JSON in terminal block.';
 
 /** Parse one terminal tagged block and ignore any quoted examples in the report.
  * @param {string} report - Reviewer output
@@ -238,7 +246,7 @@ export function readBlock(report, tag) {
   try {
     return { value: /** @type {unknown} */ (JSON.parse(json)) };
   } catch {
-    return { reason: 'Malformed JSON in terminal block.' };
+    return { reason: malformedJson };
   }
 }
 
@@ -287,12 +295,9 @@ export function validateFindings(report, head, paths, actual) {
   if (reason) {
     return { reason };
   }
-  const ids = findings.map(fingerprint);
+  const ids = findings.map(item => item.id);
   if (new Set(ids).size !== ids.length) {
     return { reason: 'Duplicate finding fingerprints.' };
-  }
-  if (findings.some((item, i) => item.id !== ids[i])) {
-    return { reason: 'Finding id does not match its fingerprint.' };
   }
   return { findings };
 }
@@ -324,9 +329,9 @@ export const findingsFormat = head =>
     inspectionInstructions(false),
     reportBudget,
     'Set status to "incomplete" if you could not inspect the code or finish the review.',
-    'Each finding has id, class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
+    'Each finding has class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
     'location has single-line file (repo-relative) and symbol, component (stable subsystem), and line (positive integer).',
-    'id is lowercase hex SHA-256 of compact JSON.stringify([location.file, location.symbol, class]), UTF-8. Reuse the same symbol and component across rounds.',
+    'Omit the id. The daemon assigns it. Reuse the same symbol and component across rounds.',
     `class: ${classes.join(' | ')}. severity: ${severity.options.join(' | ')}.`,
     `reachable: ${reachability.options.join(' | ')}.`,
     'origin: previous-unfixed | introduced-by-fix | pre-existing-in-branch | out-of-scope.',

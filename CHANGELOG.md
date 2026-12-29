@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Compute finding IDs in the daemon and give resumable reviewers one turn to correct
+  malformed JSON. Try one independent model after a provider policy refusal. Keep
+  Codex review homes outside the temporary directory. Update the primary first so
+  it accepts reports without IDs, then update workers for session and directory changes.
+
 - Verify the live target before refreshing known conflicts and request a full review of
   fixes that only received an incremental review. Check repair answers before replay.
   Apply the conflict parking policy to unsupported conflicts and unreviewed parents.

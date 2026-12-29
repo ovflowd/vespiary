@@ -10,6 +10,8 @@ import { inspect } from 'node:util';
 import { KeyMask } from '#core/key-mask.mjs';
 import { MaskedLog } from '#core/masked-log.mjs';
 import { gateFailureInChat } from '#messaging/gate-failure.mjs';
+import { parseFindings } from '#src/review/contract.mjs';
+import { head, paths, report as reviewReport } from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import {
@@ -21,6 +23,7 @@ import { checkFolders } from '../check-environment.mjs';
 import { gateSpec } from '../completion-gate.mjs';
 import { STATUS_ERROR_MAX } from '../constants.mjs';
 import { describeFailure } from '../failure.mjs';
+import { createOutputCollector } from '../output-collector.mjs';
 import { finishGate } from '../run-gate.mjs';
 import { createSupervisor } from '../supervisor.mjs';
 import { describeExit } from '../wrapper-usage.mjs';
@@ -438,3 +441,85 @@ for (const driver of DRIVERS) {
     }
   });
 }
+
+/** @param {string} report - First reply
+ * @param {string} sessionId - Session from the provider
+ * @param {string} reply - Next reply
+ * @returns {Promise<{turns:number,text:string}>} */
+async function review(report, sessionId, reply) {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-report-'));
+  const collector = createOutputCollector(line => JSON.parse(line));
+  const spec = {
+    timeoutMs: 20000,
+    review: { resumeArgs: ['resume', 'VESPIARY_RESUME_SESSION'] },
+  };
+  const run = { spec, files: { dir: dir.path } };
+  let turns = 0;
+  using supervisor = createSupervisor({
+    cancelGraceMs: 1000,
+    stopFile: join(dir.path, 'stop'),
+  });
+  await finishGate(
+    /** @type {any} */ (run),
+    supervisor,
+    /** @type {any} */ ({ collector }),
+    async (launch, controls, { stdin }) => {
+      turns++;
+      if (turns === 2) {
+        assert.ok(stdin);
+        const prompt = await stdin.readFile('utf8');
+        assert.match(prompt, /only that fenced block/);
+        assert.doesNotMatch(prompt, /bad|dismissed/);
+        assert.deepEqual(launch.spec.args, ['resume', sessionId]);
+        assert.equal(launch.spec.review, spec.review);
+        assert.ok(launch.spec.timeoutMs <= spec.timeoutMs);
+        assert.equal(controls, supervisor);
+      }
+      const text = turns === 1 ? report : reply;
+      collector.push(
+        Buffer.from(`${JSON.stringify({ type: 'result', sessionId, text })}\n`)
+      );
+      return DONE;
+    }
+  );
+  return { turns, text: collector.result().finalText };
+}
+
+describe('review report correction', () => {
+  const opening = '```vespiary-review\n';
+  const original = `B1 dismissed: the caller checks the value.\n${opening}{bad}\n\`\`\``;
+  const block = `${opening}{"status":"incomplete"}\n\`\`\``;
+
+  it('validates a repaired report against the same checkout evidence', async () => {
+    const valid = reviewReport(head, []);
+    const corrected = valid.slice(valid.indexOf(opening));
+    const fixed = await review(original, 'session', corrected);
+    assert.deepEqual(parseFindings(fixed.text, head, paths), []);
+    assert.equal(parseFindings(fixed.text, head, ['another']), undefined);
+  });
+
+  it('resumes once and preserves the ruling and incomplete status', async () => {
+    const result = await review(original, 'session', block);
+    assert.deepEqual(result, {
+      turns: 2,
+      text: original.split(opening)[0] + block,
+    });
+    const broken = await review(original, 'session', `${opening}{bad}\n\`\`\``);
+    assert.deepEqual(broken, { turns: 2, text: original });
+    const verdict = await review(original, 'session', 'VERDICT: APPROVED');
+    assert.deepEqual(verdict, { turns: 2, text: original });
+  });
+
+  it('leaves other validation failures and unsafe sessions alone', async () => {
+    for (const [report, session] of [
+      [block, 'ok'],
+      [`I could not review the code.\n${original}`, 'ok'],
+      [original, '--last'],
+      [original, ''],
+      ['No block', 'ok'],
+    ]) {
+      const result = await review(report, session, block);
+      assert.deepEqual(result, { turns: 1, text: report });
+    }
+  });
+});

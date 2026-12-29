@@ -37,6 +37,21 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
     undefined
   );
   assert.equal(parseFindings(report(head, []), head, undefined), undefined);
+  for (const id of [undefined, next, '0'.repeat(64), null, 3]) {
+    const raw = { ...item, id };
+    const text = block('vespiary-review', {
+      version: 1,
+      head,
+      inspected,
+      status: 'complete',
+      findings: [raw],
+    });
+    assert.deepEqual(parseFindings(text, head, paths), [item]);
+  }
+  assert.equal(
+    parseFindings(report(head, [item, { ...item, id: next }]), head, paths),
+    undefined
+  );
   for (const key of ['symbol', 'file']) {
     const bad = finding({
       location: { ...item.location, [key]: 'first\nsecond' },
@@ -47,7 +62,6 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
     `VERDICT: APPROVED ${head}`,
     report(next, [item]),
     report(head, [item, item]),
-    report(head, [{ ...item, id: next }]),
     block('vespiary-review', {
       version: 2,
       head,

@@ -39,6 +39,17 @@ If a reviewer finishes but its report fails validation, the failed attempt shows
 The loop can retry twice with backoff on the same commit, since the failed attempt did not
 produce a usable verdict. These attempts do not count toward the review round limit.
 
+If a provider declines the prompt or output under its policy, the loop uses one
+remaining retry for another configured model. It considers swarm fallbacks, providers
+with enabled accounts, the swarm default and preferred models. Switching accounts
+alone is insufficient. A tie-break or triage must also remain independent of the
+original reviewer. If no eligible alternative is available, the loop asks the owner.
+
+Codex reviews keep the CLI home and temporary files in separate directories inside
+the same private scratch space. A PATH alias warning alone does not stop a review.
+When the job reaches its time limit, the failure names `swarm.jobTimeoutMin`.
+A SIGTERM without that diagnosis does not establish a timeout.
+
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.

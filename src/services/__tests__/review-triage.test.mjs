@@ -9,6 +9,7 @@ import { digest } from '#git/queue/policy.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import {
   approved as approvalReport,
+  awaitRetry,
   block,
   by,
   finding,
@@ -276,4 +277,22 @@ it('approves disputed fixes using the correct Git comparison', async t => {
       assert.equal(saved.autopilot?.status, 'approved');
     });
   }
+});
+
+it('keeps triage independent of both the original and the refusing reviewer', async () => {
+  await using t = await createTestServices();
+  const { root, original } = await startTriage(t);
+  const { reviews, queue, jobs } = t.services;
+  const refused = await finish(
+    t,
+    'The provider flagged this output as a possible security risk.'
+  );
+  assert.notEqual(refused.provider, original.provider);
+  await reviews.tick();
+  await awaitRetry(t, 15000);
+  const saved = await jobs.get(root.id);
+  assert.equal(saved.autopilot?.status, 'needs owner');
+  assert.equal(saved.autopilot?.approvedSha, undefined);
+  const pending = await queue.list({ state: 'queued' });
+  assert.deepEqual(pending, []);
 });
