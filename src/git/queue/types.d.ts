@@ -100,6 +100,8 @@ export type Entry = {
     candidate: string;
     since: number;
     missingAt?: number;
+    missingReason?: string;
+    polledAt?: number;
     protected?: boolean;
   };
   gate?: Gate;
@@ -115,6 +117,7 @@ export type Entry = {
 
 export type Lane = {
   reportedChecks?: string[];
+  yieldCheckPoll?: boolean;
   project: string;
   name: string;
   base: string;

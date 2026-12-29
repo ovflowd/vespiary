@@ -13,8 +13,11 @@ All notable changes to Vespiary are listed here.
   stopped after rejecting the report, rerun the review after upgrading.
 - Let independent merge queue entries pass work waiting for an owner or a missing GitHub check.
   Alerts name missing checks. Run their workflows on pushes to `vespiary/**` and `vespiary-*`.
-  Missing-check alerts follow the active waits. Individual approvals resume when the check
-  reports under optional protected CI. Queue fix reviews honor reviewer account settings
+  Slow GitHub reads still give independent entries a turn, and mandatory CI shows a failed
+  check even when another check has yet to report. Missing-check alerts keep the last
+  complete report through transient read errors and close when a target becomes inactive.
+  Individual approvals resume when the check reports under optional protected CI.
+  Queue fix reviews honor reviewer account settings
   and prefer a model that wrote none of the fix when no reviewer account is pinned.
   Update the primary first.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated

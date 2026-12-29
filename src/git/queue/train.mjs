@@ -50,6 +50,11 @@ export function restack(lane, waiting = new Set()) {
   }
 }
 
+/** @param {Entry} entry - Work waiting for a missing report
+ * @returns {number|undefined} When its most recent poll finished */
+const lastCheckPoll = ({ checksWait }) =>
+  checksWait?.polledAt ?? checksWait?.missingAt;
+
 /** Let independent work pass a request without ever building on an
  * unapproved commit. Keep inspecting the remote when everyone waits.
  * @param {ModuleContext} ctx - Leader
@@ -65,12 +70,14 @@ export async function selectWork(ctx, lane, policy) {
     !entry.inFlight &&
     ['needs decision', 'approved', 'checking'].includes(entry.state)
   ) {
-    const missing = entry.checksWait?.missingAt;
+    const missing = lastCheckPoll(entry);
     let blocked;
     if (missing === undefined) {
       blocked = await waitingForPerson(ctx, lane, entry, policy);
     } else {
-      blocked = ctx.clock.now() - missing < MINUTE_MS;
+      // A long worker interval can consume the whole cooldown. Still give
+      // independent work a turn between polls when there is any.
+      blocked = lane.yieldCheckPoll || ctx.clock.now() - missing < MINUTE_MS;
     }
     if (!blocked) {
       break;
@@ -91,10 +98,14 @@ export async function selectWork(ctx, lane, policy) {
             waiting.has(item.id) && item.checksWait?.missingAt !== undefined
         )
         .toSorted(
-          (a, b) =>
-            Number(a.checksWait?.missingAt) - Number(b.checksWait?.missingAt)
+          (a, b) => Number(lastCheckPoll(a)) - Number(lastCheckPoll(b))
         )[0] ?? first;
     waiting.delete(entry.id);
+  }
+  if (entry?.checksWait?.missingAt !== undefined) {
+    lane.yieldCheckPoll = true;
+  } else {
+    delete lane.yieldCheckPoll;
   }
   return { entry, waiting };
 }

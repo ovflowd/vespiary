@@ -8,6 +8,7 @@ import { landingTip, landingUnits } from './batch.mjs';
 import {
   checkReader,
   holdChecks,
+  keepMissingCheckWait,
   observeChecks,
   waitsForChecks,
   warnUnseen,
@@ -17,9 +18,12 @@ import { digest, laneFor, policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { vetted } from './repair-policy.mjs';
+import { transient } from './retry.mjs';
 import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {CheckReader} from '../required-reader.mjs' */
+/** @import {RequiredCIFailed} from '../required-ci.mjs' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
 /** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'|'requiredChecks'> & {checks: readonly unknown[]}} Rules */
@@ -349,39 +353,64 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   });
 }
 
+/** A red base pauses the lane before the candidate's result is acted on.
+ * @param {CheckReader} read - Protected CI reader
+ * @param {Lane} lane - Current queue
+ * @param {string} base - Exact base commit
+ * @returns {Promise<boolean>} Whether protected CI passed on the base */
+async function baseReady(read, lane, base) {
+  try {
+    return await read(base);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith('Required CI failed')
+    ) {
+      lane.paused = true;
+      throw conflict(`Base ${error.message}`);
+    }
+    throw error;
+  }
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {QueuePosition} work - Tested candidate and protected branch
- * @param {boolean} [missing] - A complete read already found missing checks
+ * @param {boolean|RequiredCIFailed} [outcome] - Missing reports or a definitive failure already read
  * @returns {Promise<boolean>}
  * True only when the current candidate has the required positive checks.
  */
-export async function ciReady(ctx, project, { lane, entry }, missing = false) {
-  const ready = await checkReader(ctx, project, lane.base);
+export async function ciReady(ctx, project, { lane, entry }, outcome = false) {
   const policy = await policyFor(ctx, project);
-  if (policy.pauseOnRedBase && entry.base) {
-    try {
-      const green = await ready(entry.base);
-      if (!green) {
-        return false;
+  const base = policy.pauseOnRedBase ? entry.base : undefined;
+  try {
+    if (base || !outcome) {
+      const read = await checkReader(ctx, project, lane.base);
+      if (base) {
+        const green = await baseReady(read, lane, base);
+        if (!green) {
+          return false;
+        }
       }
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.includes('Required CI failed')
-      ) {
-        lane.paused = true;
-        throw conflict(`Base ${error.message}`);
+      if (!outcome) {
+        const candidate = entry.candidate ?? '';
+        return await read(candidate, false, undefined, {
+          observe: observeChecks(lane, entry, { candidate, clock: ctx.clock }),
+        });
       }
-      throw error;
     }
+  } catch (error) {
+    if (
+      !lane.paused &&
+      transient(error) &&
+      keepMissingCheckWait(entry, ctx.clock)
+    ) {
+      return false;
+    }
+    throw error;
   }
-  // A missing candidate check must never hide a red base.
-  if (missing) {
-    return false;
+  if (outcome instanceof Error) {
+    throw outcome;
   }
-  const candidate = entry.candidate ?? '';
-  return ready(candidate, false, undefined, {
-    observe: observeChecks(lane, entry, { candidate, now: ctx.clock.now() }),
-  });
+  return false;
 }

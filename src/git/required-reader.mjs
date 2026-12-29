@@ -3,7 +3,7 @@ import { hostDeps } from './host-deps.mjs';
 import { requiredChecks, requiredContexts } from './required-ci.mjs';
 
 /** @import { Observation, Requirement } from './required-ci.mjs' */
-/** @typedef {((sha:string,named?:boolean,selected?:string[],options?:{observe?:(result:Observation)=>void,presenceOnly?:boolean})=>Promise<boolean>) & {requirements?:()=>Promise<Requirement[]>}} CheckReader */
+/** @typedef {((sha:string,named?:boolean,selected?:string[],options?:{observe?:(result:Observation)=>void,presenceOnly?:boolean,protectedCI?:boolean})=>Promise<boolean>) & {requirements?:()=>Promise<Requirement[]>}} CheckReader */
 /** @import { HostDeps } from './types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */

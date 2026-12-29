@@ -12,12 +12,13 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { requiredCheckReader } from '../../required-reader.mjs';
 import { control } from '../control.mjs';
+import { eachQueue } from '../each-queue.mjs';
 import {
   assertMayDismissLanding,
   fileDecision,
   landingDecision,
 } from '../landing-decision.mjs';
-import { processProject } from '../processor.mjs';
+import { processProject, tick } from '../processor.mjs';
 import { replaced } from '../range-approval.mjs';
 import { tidy } from '../retention.mjs';
 import { readLane, saveLane } from '../state.mjs';
@@ -1738,6 +1739,200 @@ for (const change of [
       assert.ok(
         String(missing[0].data.text).includes(String(second.candidate))
       );
+    }
+  });
+}
+
+for (const gap of [1, 61_000]) {
+  it(`gives independent work a turn after a 61-second poll (worker gap ${gap} ms)`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, ['one', 'two'], { waitForRequiredCI: true });
+    const base = await main(repo);
+    let completed = 0;
+    repo.ctx.requiredChecks =
+      async () => async (sha, _named, _selected, options) => {
+        const first = await entry(repo);
+        if (sha !== first.candidate || sha === base) {
+          return true;
+        }
+        t.clock.advance(61_000);
+        completed = t.clock.now();
+        options?.observe?.({
+          missing: [{ context: 'build', app_id: null }],
+          reported: [{ context: 'test', app_id: null }],
+          any: true,
+        });
+        return false;
+      };
+    for (let pass = 0; pass < 12; pass++) {
+      await passes(repo, 1);
+      const first = await entry(repo);
+      if (first.checksWait?.missingAt !== undefined) {
+        assert.equal(first.checksWait.missingAt, completed);
+      }
+      t.clock.advance(gap);
+    }
+    const second = await entry(repo, 'two');
+    assert.ok(completed);
+    assert.equal(second.state, 'landed');
+  });
+}
+
+for (const { mode, batchSize, missingFirst, selected } of [
+  { mode: 'standing', batchSize: 1, missingFirst: false, selected: false },
+  { mode: 'standing', batchSize: 1, missingFirst: true, selected: false },
+  { mode: 'standing', batchSize: 2, missingFirst: false, selected: false },
+  { mode: 'standing', batchSize: 2, missingFirst: true, selected: false },
+  { mode: 'per-entry', batchSize: 1, missingFirst: false, selected: true },
+]) {
+  it(`fails mandatory CI while build is absent (${mode}, batch size ${batchSize}, missing first ${missingFirst}, selected build ${selected})`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, ['one', 'two'].slice(0, batchSize), {
+      approvalMode: mode,
+      waitForRequiredCI: true,
+      batchSize,
+      batchWaitSeconds: 0,
+      requiredChecks: selected ? ['build'] : [],
+    });
+    const { answer } = await github(repo);
+    if (!selected) {
+      const build = { context: 'build', app_id: null };
+      answer.checks.splice(missingFirst ? 0 : 1, 0, build);
+    }
+    answer.conclusion = 'failure';
+    await passes(repo, 12);
+    const failed = await entry(repo);
+    assert.equal(failed.state, 'failed');
+    assert.match(String(failed.reason), /Required CI failed: test/);
+  });
+}
+
+for (const { mode, mandatory, batchSize, legacy } of [
+  { mode: 'standing', mandatory: false, batchSize: 1, legacy: false },
+  { mode: 'standing', mandatory: true, batchSize: 1, legacy: false },
+  { mode: 'standing', mandatory: true, batchSize: 1, legacy: true },
+  { mode: 'standing', mandatory: true, batchSize: 2, legacy: false },
+  { mode: 'per-entry', mandatory: true, batchSize: 1, legacy: false },
+]) {
+  it(`keeps the missing build incident through HTTP 503 (${mode}, mandatory CI ${mandatory}, batch size ${batchSize}, legacy observation ${legacy})`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, ['one', 'two'].slice(0, batchSize), {
+      approvalMode: mode,
+      waitForRequiredCI: mandatory,
+      batchSize,
+      batchWaitSeconds: 0,
+    });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo, 10);
+    if (legacy) {
+      const old = await readLane(repo.ctx, repo.p);
+      const lane = structuredClone(old);
+      assert.ok(lane.entries[0].checksWait);
+      delete lane.entries[0].checksWait.missingReason;
+      await saveLane(repo.ctx, old, lane);
+    }
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const original = before.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.ok(original);
+    assert.match(String(original.data.text), /build/);
+
+    answer.status = 503;
+    await passes(repo, 1);
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    const missing = after.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.deepEqual(
+      missing.map(row => [row.id, row.data.text]),
+      [[original.id, original.data.text]]
+    );
+    answer.status = 200;
+    await passes(repo, 1);
+    const recovered = await t.services.eventsLog.recent({ alerts: 'open' });
+    const incident = recovered.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.equal(incident?.id, original.id);
+  });
+}
+
+for (const change of [
+  'disable queue',
+  'remove target',
+  'disable branch pushes',
+  'replace repository',
+  'keep active target',
+]) {
+  it(`reconciles missing-check alerts against effective lanes (${change})`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t);
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo);
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const original = before.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.ok(original);
+    const override = {
+      'disable queue': { enabled: false },
+      'remove target': { baseBranches: ['release'] },
+      'disable branch pushes': {},
+      'replace repository': {},
+      'keep active target': {},
+    }[change];
+    assert.ok(override);
+    await t.services.projects.update(repo.p.id, {
+      pushBranches: change !== 'disable branch pushes',
+      source:
+        change === 'replace repository' ? `${repo.p.source}-new` : undefined,
+      providerOverrides: { ...repo.p.providerOverrides, mergeQueue: override },
+    });
+    await tick(repo.ctx);
+    await t.services.eventsLog.sweepAlerts();
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    const missing = after.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.deepEqual(
+      missing.map(row => row.id),
+      change === 'keep active target' ? [original.id] : []
+    );
+
+    /** @type {string[]} */
+    const visited = [];
+    await eachQueue(repo.ctx, async (_, project, base) => {
+      if (project.id === repo.p.id) {
+        visited.push(base);
+      }
+    });
+    const expected = {
+      'disable queue': [],
+      'remove target': ['release'],
+      'disable branch pushes': [],
+      'replace repository': ['main'],
+      'keep active target': ['main'],
+    }[change];
+    assert.deepEqual(visited, expected);
+
+    if (change !== 'keep active target') {
+      await t.services.projects.update(repo.p.id, {
+        pushBranches: true,
+        source: repo.p.source,
+        providerOverrides: { ...repo.p.providerOverrides, mergeQueue: {} },
+      });
+      t.clock.advance(MINUTE_MS);
+      await tick(repo.ctx);
+      const restored = await t.services.eventsLog.recent({ alerts: 'open' });
+      const incident = restored.find(
+        row => row.data.kind === 'merge.missing-check'
+      );
+      assert.ok(incident);
+      assert.notEqual(incident.id, original.id);
+      assert.equal(incident.data.text, original.data.text);
     }
   });
 }

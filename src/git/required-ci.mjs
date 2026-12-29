@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { conflict, unavailable, VespiaryError } from '#core/errors.mjs';
+import { unavailable, VespiaryError } from '#core/errors.mjs';
 
 import { pages, recordPage } from './github-pages.mjs';
 
@@ -27,6 +27,14 @@ export class NoRequiredChecks extends VespiaryError {
       'E_CONFLICT',
       `The protection of ${base} names no required check. Add a required status check in a GitHub ruleset or classic branch protection, or turn off waitForRequiredCI for personal approvals.`
     );
+  }
+}
+
+/** A complete report shows a protected check failed. */
+export class RequiredCIFailed extends VespiaryError {
+  /** @param {string} name - Failed check */
+  constructor(name) {
+    super('E_CONFLICT', `Required CI failed: ${name}`);
   }
 }
 
@@ -141,6 +149,7 @@ const matchesRun = (check, run) =>
  * False if any required app-bound context is missing or unsuccessful.
  */
 export function passed(required, results, legacy) {
+  let ready = true;
   for (const check of required.checks) {
     const matches = results.check_runs.filter(run => matchesRun(check, run));
     const status = legacy.statuses.find(item => item.context === check.context);
@@ -152,17 +161,54 @@ export function passed(required, results, legacy) {
       ) ||
       ['failure', 'error'].includes(status?.state ?? '')
     ) {
-      throw conflict(`Required CI failed: ${check.context}`);
+      throw new RequiredCIFailed(check.context);
     }
     if (
       matches.some(run => !run.conclusion) ||
       (status && status.state !== 'success') ||
       (!matches.length && (!status || Number(check.app_id) > 0))
     ) {
-      return false;
+      ready = false;
     }
   }
-  return true;
+  return ready;
+}
+
+/** Record only complete reports, including checks optional at the time.
+ * @param {Requirement[]} checks - Protected and selected contexts
+ * @param {z.infer<typeof runs>['check_runs']} checkRuns - Candidate check runs
+ * @param {z.infer<typeof statuses>['statuses']} commitStatuses - Candidate statuses
+ * @param {{observe?: (result:Observation)=>void,presenceOnly:boolean}} options - How to use the reports
+ * @returns {boolean} Whether the presence-only requirement still waits */
+function observeResults(
+  checks,
+  checkRuns,
+  commitStatuses,
+  { observe, presenceOnly }
+) {
+  if (!observe && !presenceOnly) {
+    return false;
+  }
+  const missing = checks.filter(
+    check =>
+      !checkRuns.some(run => matchesRun(check, run)) &&
+      (Number(check.app_id) > 0 ||
+        !commitStatuses.some(status => status.context === check.context))
+  );
+  if (observe) {
+    /** @type {Requirement[]} */
+    const reported = [
+      ...new Set([
+        ...checkRuns.map(run => run.name),
+        ...commitStatuses.map(status => status.context),
+      ]),
+    ].map(name => ({ context: name, app_id: null }));
+    reported.push(
+      ...checkRuns.map(run => ({ context: run.name, app_id: run.app.id }))
+    );
+    observe({ missing, reported, any: reported.length > 0 });
+  }
+  return presenceOnly && missing.length > 0;
 }
 
 /**
@@ -170,7 +216,7 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
- * @param {boolean|{named?:boolean,selected?:string[],presenceOnly?:boolean,observe?:(result:Observation)=>void}} [options] - Grants need a named
+ * @param {boolean|{named?:boolean,selected?:string[],protectedCI?:boolean,presenceOnly?:boolean,observe?:(result:Observation)=>void}} [options] - Grants need a named
  * host rule even with additional project checks. Presence alone can satisfy a
  * protected check for an individual approval under optional CI.
  * @returns {Promise<boolean>} Whether each required check passed
@@ -179,12 +225,13 @@ export async function requiredContexts(get, base, sha, options = false) {
   const {
     named = false,
     selected = [],
+    protectedCI = false,
     presenceOnly = false,
     observe,
   } = typeof options === 'boolean' ? { named: options } : options;
   /** @type {z.infer<typeof requirements>} */
   let rule = { checks: [] };
-  if (named || !selected.length) {
+  if (named || protectedCI || !selected.length) {
     rule = await requiredChecks(get, base, named);
   }
   const check_runs = await resultsFor(
@@ -199,32 +246,17 @@ export async function requiredContexts(get, base, sha, options = false) {
     page => page.statuses,
     status => status.context
   );
-  if (observe || presenceOnly) {
-    const missing = [
+  const missing = observeResults(
+    [
       ...rule.checks,
       ...selected.map(name => ({ context: name, app_id: null })),
-    ].filter(
-      check =>
-        !check_runs.some(run => matchesRun(check, run)) &&
-        (Number(check.app_id) > 0 ||
-          !legacy.some(status => status.context === check.context))
-    );
-    if (observe) {
-      /** @type {Requirement[]} */
-      const reported = [
-        ...new Set([
-          ...check_runs.map(run => run.name),
-          ...legacy.map(status => status.context),
-        ]),
-      ].map(name => ({ context: name, app_id: null }));
-      reported.push(
-        ...check_runs.map(run => ({ context: run.name, app_id: run.app.id }))
-      );
-      observe({ missing, reported, any: reported.length > 0 });
-    }
-    if (presenceOnly && missing.length) {
-      return false;
-    }
+    ],
+    check_runs,
+    legacy,
+    { observe, presenceOnly }
+  );
+  if (missing) {
+    return false;
   }
   if (!presenceOnly && !passed(rule, { check_runs }, { statuses: legacy })) {
     return false;

@@ -1,7 +1,7 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { onOneLine } from '#core/text.mjs';
 
-import { NoRequiredChecks } from '../required-ci.mjs';
+import { NoRequiredChecks, RequiredCIFailed } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { digest } from './policy.mjs';
 import { transient } from './retry.mjs';
@@ -12,9 +12,31 @@ import { failureText } from './summary.mjs';
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
+/** @import { Clock } from '#core/types.d.ts' */
 
 const hint =
   'Run its workflow on pushes to vespiary/** and vespiary-* branches.';
+const missingPrefix = 'Required check not reported for ';
+
+/** @param {Entry} entry - Current work
+ * @returns {string|undefined} Description from the last complete missing report */
+export const missingCheckReason = ({ checksWait, reason }) =>
+  checksWait?.missingReason ??
+  (reason?.startsWith(missingPrefix) ? reason : undefined);
+
+/** Record when a poll ended without changing the last complete report.
+ * @param {Entry} entry - Current work
+ * @param {Clock} clock - Leader time
+ * @returns {boolean} Whether a known missing report still holds the entry */
+export function keepMissingCheckWait(entry, clock) {
+  const wait = entry.checksWait;
+  if (wait?.missingAt === undefined) {
+    return false;
+  }
+  wait.polledAt = clock.now();
+  entry.reason = missingCheckReason(entry);
+  return true;
+}
 
 /** @param {Requirement} check - Host requirement or selected name
  * @returns {string} Stable identity without storing host text */
@@ -41,18 +63,21 @@ function remember(lane, reported) {
 
 /** @param {Lane} lane - Current queue
  * @param {Entry} entry - Leader of the tested work
- * @param {{candidate:string,now:number,named?:boolean}} target - Exact tip and grant requirement
+ * @param {{candidate:string,clock:Clock,named?:boolean}} target - Exact tip and grant requirement
  * @returns {(result:Observation)=>void} Record absence only after a complete read */
-export function observeChecks(lane, entry, { candidate, now, named }) {
+export function observeChecks(lane, entry, { candidate, clock, named }) {
   return ({ missing, reported, any }) => {
     remember(lane, reported);
     if (!missing.length) {
       if (entry.checksWait?.missingAt !== undefined) {
         delete entry.reason;
         delete entry.checksWait.missingAt;
+        delete entry.checksWait.missingReason;
+        delete entry.checksWait.polledAt;
       }
       return;
     }
+    const now = clock.now();
     if (entry.checksWait?.candidate !== candidate) {
       entry.checksWait = { candidate, since: now };
     }
@@ -66,7 +91,10 @@ export function observeChecks(lane, entry, { candidate, now, named }) {
       wait.missingAt !== undefined
     ) {
       wait.missingAt = now;
-      entry.reason = `Required check not reported for ${candidate}: ${names(missing)}. ${hint}`;
+      wait.polledAt = now;
+      wait.missingReason = `${missingPrefix}${candidate}: ${names(missing)}. ${hint}`;
+      entry.reason = wait.missingReason;
+      lane.yieldCheckPoll = true;
     }
   };
 }
@@ -157,6 +185,8 @@ function forgetMissing({ entry, items, mandatory }) {
   for (const item of new Set([entry, ...items])) {
     if (mandatory && item.checksWait) {
       delete item.checksWait.missingAt;
+      delete item.checksWait.missingReason;
+      delete item.checksWait.polledAt;
     } else {
       delete item.checksWait;
     }
@@ -167,14 +197,15 @@ function forgetMissing({ entry, items, mandatory }) {
 /** Protected CI may disappear after a candidate started to wait.
  * @param {CheckReader} ready - Branch check reader
  * @param {CheckTarget} target - Exact tip and checks
- * @param {number} now - Check time
+ * @param {Clock} clock - Check completion time
  * @returns {Promise<boolean>} Whether this read satisfies the applicable checks */
-async function checkTip(ready, target, now) {
+async function checkTip(ready, target, clock) {
   const { lane, entry, candidate, named, grant, mandatory, selected } = target;
   try {
     return await ready(candidate, named, selected, {
-      observe: observeChecks(lane, entry, { candidate, now, named }),
+      observe: observeChecks(lane, entry, { candidate, clock, named }),
       presenceOnly: named && !grant && !mandatory,
+      protectedCI: mandatory,
     });
   } catch (error) {
     if (!(error instanceof NoRequiredChecks)) {
@@ -192,7 +223,7 @@ async function checkTip(ready, target, now) {
     }
     return selected?.length
       ? ready(candidate, false, selected, {
-          observe: observeChecks(lane, entry, { candidate, now }),
+          observe: observeChecks(lane, entry, { candidate, clock }),
         })
       : true;
   }
@@ -205,13 +236,12 @@ async function checkTip(ready, target, now) {
  * @returns {Promise<boolean>} Whether this push must wait */
 export async function holdChecks(ctx, project, target) {
   const { lane, entry, candidate, items, named, grant } = target;
-  const now = ctx.clock.now();
   const waiting = waitingFor(target);
   let reason = waiting;
   let refused = false;
   try {
     const ready = await checkReader(ctx, project, lane.base);
-    const passed = await checkTip(ready, target, now);
+    const passed = await checkTip(ready, target, ctx.clock);
     if (passed) {
       for (const item of items) {
         if (
@@ -224,18 +254,26 @@ export async function holdChecks(ctx, project, target) {
       return false;
     }
   } catch (error) {
+    if (target.mandatory && error instanceof RequiredCIFailed) {
+      throw error;
+    }
     refused = grant && !transient(error);
     const why = onOneLine(failureText(error));
     reason = refused
       ? `The standing approval does not apply, so a person has to approve this. ${why}`
       : `${waiting}. ${why}`;
   }
-  if (entry.checksWait?.missingAt !== undefined) {
-    entry.checksWait.missingAt = now;
+  if (keepMissingCheckWait(entry, ctx.clock)) {
     entry.reason ??= reason;
     return true;
   }
-  recordWait(items, { reason, refused, named, candidate, now });
+  recordWait(items, {
+    reason,
+    refused,
+    named,
+    candidate,
+    now: ctx.clock.now(),
+  });
   return true;
 }
 

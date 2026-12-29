@@ -2,7 +2,7 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
-import { NoRequiredChecks } from '../required-ci.mjs';
+import { NoRequiredChecks, RequiredCIFailed } from '../required-ci.mjs';
 import {
   batchBinding,
   landingRange,
@@ -423,11 +423,20 @@ export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
  * @returns {Promise<string|undefined>} Who authorizes a single entry once CI allows it */
 export async function readyApprover(ctx, p, work, policy) {
   const { lane, entry } = work;
-  const held = await holdGranted(ctx, p, work, policy);
+  let held = false;
+  let failure;
+  try {
+    held = await holdGranted(ctx, p, work, policy);
+  } catch (error) {
+    if (!(error instanceof RequiredCIFailed)) {
+      throw error;
+    }
+    failure = error;
+  }
   const missing = held && entry.checksWait?.missingAt !== undefined;
   if (policy.waitForRequiredCI) {
     try {
-      const ready = await ciReady(ctx, p, work, missing);
+      const ready = await ciReady(ctx, p, work, failure ?? missing);
       if (!ready) {
         entry.state = 'checking';
         return;

@@ -59,6 +59,12 @@ export function joinsByItself(p, policy, autopilot) {
     Boolean(autopilot && own?.queueReviewedWork !== false)
   );
 }
+/** @param {Project} p - Git project
+ * @param {string} base - Target branch
+ * @returns {string} Storage key shared by all policies for this repository and branch */
+export const laneKey = (p, base) =>
+  `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
+
 /** `key` names the queue of one remote branch, whatever its settings. `terms`
  * stands for the settings that decide what may land, so an approval or a check
  * result can only count under those it was given under. `formerKey` is the
@@ -88,7 +94,7 @@ export async function laneFor(ctx, p, target) {
       'Enable the Git merge queue and branch pushes and choose a configured base'
     );
   }
-  const key = `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
+  const key = laneKey(p, base);
   const pinned = [
     'pinned-v1',
     p.id,
