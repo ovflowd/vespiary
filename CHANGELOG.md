@@ -4,18 +4,23 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep dashboard action buttons in place when they show a spinner, including
+  **Include waiting work** in the merge queue.
 - Long orchestrator nudges keep their line breaks and retry Enter without duplicating a
   paste. Check held deliveries with `vespiary orchestrator messages` and remove one with
   `vespiary orchestrator drop <message-id>`. Update the primary first, then any node that
   can take over leadership. Older leaders skip held deliveries. Listing and dropping them
   requires an upgraded leader.
-  A Claude usage refusal can return a repeated nudge to the queue after the earlier turn
-  scrolls away. OpenCode can confirm a delivered nudge from its wrapped ending and reply.
-
+  Claude can return a refused nudge to the queue when an earlier identical prompt scrolls
+  away and the reset time changes on a wrapped row. A usage notice after a fenced reply
+  holds the delivery for verification. OpenCode can confirm a delivered nudge from its
+  wrapped ending and reply, even when the reply starts with the same line as the last turn.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
 
 ## 0.1.2 (2026-12-28)
 

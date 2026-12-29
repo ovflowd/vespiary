@@ -4,7 +4,7 @@ import { collapseWhitespace } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
-import { matchesAny, withoutCode } from './composer.mjs';
+import { matchesAny, usageNoticeRows, withoutCode } from './composer.mjs';
 import { NOTICE_LINES } from './constants.mjs';
 
 /** @import { Tmux } from './types.d.ts' */
@@ -55,9 +55,8 @@ export const limitNotice = (lines, hints, now) => {
     return null;
   }
 
-  const blank = after.findIndex(line => line.trim() === '');
   const notice = collapseWhitespace(
-    [reply[at], ...after.slice(0, blank === -1 ? undefined : blank)]
+    usageNoticeRows(reply, at)
       .slice(0, NOTICE_LINES)
       .join(' ')
       .replace(/^\s*\W+\s*/u, '')

@@ -97,7 +97,7 @@ export const withoutWhitespace = text => text.replaceAll(/\s+/gu, '');
 
 /**
  * A bounded capture can start partway through an older turn. Check the
- * transcript through the relevant provider row against all retained history.
+ * transcript through the relevant provider output against all retained history.
  * @param {string[]} earlier - Transcript before typing
  * @param {string[]} throughBoundary - Later transcript through a provider boundary
  * @returns {boolean} Whether the boundary could be from older scrollback
@@ -106,6 +106,16 @@ export const transcriptContains = (earlier, throughBoundary) =>
   withoutWhitespace(earlier.join('\n')).includes(
     withoutWhitespace(throughBoundary.join('\n'))
   );
+
+/**
+ * @param {string[]} lines - Transcript or reply
+ * @param {number} start - First row of a usage notice
+ * @returns {string[]} The notice including any wrapped continuation rows.
+ */
+export const usageNoticeRows = (lines, start) => {
+  const end = lines.findIndex((line, i) => i > start && !line.trim());
+  return lines.slice(start, end === -1 ? undefined : end);
+};
 
 // Claude Code draws a no-break space after its marker.
 export const PROMPT_PREFIX = /^[>❯›][ \t\u00a0]?/u;
@@ -376,11 +386,12 @@ const replyEvidence = (hints, response) => {
   if (matchesAny(hints.queued ?? [], first)) {
     return 'queued';
   }
-  const visible = withoutCode(response);
-  const firstReply = visible.find(line => line.trim());
-  if (firstReply && matchesAny(hints.limited, firstReply)) {
+  // A reply can start with a fence opener. Keep it when deciding whether
+  // the limit notice preceded any reply.
+  if (matchesAny(hints.limited, first)) {
     return 'refused';
   }
+  const visible = withoutCode(response);
   if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
     return 'failed';
   }
@@ -424,7 +435,7 @@ const activityHints = hints => [
  * @param {PaneHints} hints - Provider markers
  * @param {boolean} hasComposer - A live composer follows the transcript
  * @returns {{evidence: ReturnType<typeof replyEvidence> | false, end: number}[]}
- * Each turn's evidence and its boundary, including the refusal row if refused.
+ * Each turn's evidence and its boundary, including the full notice if refused.
  */
 export const recordedTurns = (lines, text, hints, hasComposer) => {
   const activity = activityHints(hints);
@@ -448,10 +459,11 @@ export const recordedTurns = (lines, text, hints, hasComposer) => {
     if (hasComposer || matchesAny(activity, lines[i + 1] ?? '')) {
       const response = responseRows(lines.slice(i + 1));
       const evidence = matches ? replyEvidence(hints, response) : false;
-      const end =
-        evidence === 'refused'
-          ? i + 1 + withoutCode(response).findIndex(row => row.trim())
-          : i;
+      let end = i;
+      if (evidence === 'refused') {
+        const start = response.findIndex(row => row.trim());
+        end += start + usageNoticeRows(response, start).length;
+      }
       turns.push({ evidence, end });
       i += response.length;
     }

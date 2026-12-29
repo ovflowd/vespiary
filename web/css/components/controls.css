@@ -73,7 +73,8 @@
   }
   :scope.control-row
     :is(button, .button, .chip)
-    > :is(svg.icon, .integration-icon, .integration-icon > svg) {
+    > :is(svg.icon, .integration-icon, .integration-icon > svg),
+  :scope.control-row button:has(> svg.icon:first-child) > .action-progress {
     width: var(--control-icon);
     height: var(--control-icon);
   }

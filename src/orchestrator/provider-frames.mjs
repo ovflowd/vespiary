@@ -151,11 +151,12 @@ export const openCodeSubmitted = (hints, before, after, text) => {
   }
   // Strip the repeated gutter before comparing so splitting a display row
   // cannot make old scrollback look like a new user turn or reply.
-  const boundary = reply < 0 ? end : reply;
+  // The composer ends the comparison when a reply is visible.
+  const throughTurn = reply < 0 ? rows.slice(0, end + 1) : rows;
   const { lines: earlier } = transcriptOf(before, hints);
   return !transcriptContains(
     earlier.map(row => row.replace(gutter, '')),
-    rows.slice(0, boundary + 1).map(row => row.replace(gutter, ''))
+    throughTurn.map(row => row.replace(gutter, ''))
   );
 };
 

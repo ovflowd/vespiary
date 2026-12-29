@@ -254,7 +254,10 @@ for (const payload of ['one line', 'line one\nline two']) {
 for (const scenario of /** @type {const} */ ([
   'new prompt refused',
   'new prompt replied',
+  'fenced reply before refusal',
+  'limit quoted inside fenced reply',
   'identical prompt replaced by refusal',
+  'wrapped refusal with changed reset',
   'old refusal only',
 ])) {
   it(`replays only a newly refused Claude turn (${scenario})`, async t => {
@@ -264,38 +267,74 @@ for (const scenario of /** @type {const} */ ([
     await orchestrator.start();
     await orchestrator.tick();
     const idle = tmux.state.pane;
-    const line = 'a queued admin nudge';
-    const refusal = "⎿  You've hit your weekly limit";
-    const refusedTurn = `> ${line}\n\n${refusal}\n\n`;
-    const replied = scenario === 'new prompt replied';
+    const paste =
+      scenario === 'wrapped refusal with changed reset' ||
+      scenario === 'old refusal only';
+    const line = paste ? text : 'a queued admin nudge';
+    const notice = "⎿  You've hit your weekly limit";
+    const oldRefusal = `${notice}\n   · resets Dec 19, 12am (UTC)`;
+    const refusal =
+      scenario === 'wrapped refusal with changed reset'
+        ? `${notice}\n   · resets Jan 3, 12am (UTC)`
+        : oldRefusal;
+    const quoted = scenario === 'limit quoted inside fenced reply';
+    const fencedReply = `⏺ \`\`\`text\n${notice}\n  \`\`\`\n\n`;
+    const responses = {
+      'new prompt replied': '⏺ I started processing your request.\n',
+      'fenced reply before refusal': fencedReply,
+      'limit quoted inside fenced reply': fencedReply,
+    };
     const replay =
       scenario === 'new prompt refused' ||
-      scenario === 'identical prompt replaced by refusal';
+      scenario === 'identical prompt replaced by refusal' ||
+      scenario === 'wrapped refusal with changed reset';
     if (scenario === 'identical prompt replaced by refusal') {
       tmux.state.pane = `> ${line}\n\n⏺ Earlier reply.\n\n> `;
-    } else if (scenario === 'old refusal only') {
-      tmux.state.pane = `${refusedTurn}> another prompt\n\n⏺ Done.\n\n> `;
+    } else if (paste) {
+      tmux.state.pane = `> ${line}\n\n${oldRefusal}\n\n> another prompt\n\n⏺ Done.\n\n> `;
     }
     const send = tmux.sendKeys;
+    const pasteText = tmux.pasteText;
+    if (paste) {
+      tmux.pasteText = async payload => {
+        tmux.typed.push({ paste: payload });
+        tmux.state.pane += `[Pasted text +${payload.split('\n').length - 1} lines]`;
+      };
+    }
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
-      const response = replied ? '⏺ I started processing your request.\n' : '';
-      tmux.state.pane = `> ${line}\n\n${response}${refusal}\n\n> `;
+      const response =
+        scenario in responses
+          ? responses[/** @type {keyof typeof responses} */ (scenario)]
+          : '';
+      tmux.state.pane = `> ${line}\n\n${response}${quoted ? '' : refusal}\n\n> `;
     };
     await queueMessage(orchestrator.runtime, { line, by: 'admin' });
     await orchestrator.tick();
     const messages = await listMessages(orchestrator.runtime);
-    assert.equal(messages[0]?.state, replay ? 'queued' : 'unconfirmed');
+    const held = replay ? 'queued' : 'unconfirmed';
+    assert.deepEqual(
+      messages.map(message => message.state),
+      quoted ? [] : [held]
+    );
+    assert.equal(enters(h), 1);
     tmux.sendKeys = send;
+    tmux.pasteText = pasteText;
     tmux.state.pane = idle;
     await orchestrator.restart({ by: 'admin' });
     await advanceThenTick(h, 3, 60_000);
     assert.equal(
-      tmux.typed.filter(entry => entry === line).length,
+      tmux.typed.filter(
+        entry =>
+          entry === line ||
+          (typeof entry === 'object' &&
+            'paste' in entry &&
+            entry.paste === line)
+      ).length,
       replay ? 2 : 1
     );
     const remaining = await queuedMessages(orchestrator.runtime);
-    assert.equal(remaining.length, Number(!replay));
+    assert.equal(remaining.length, Number(!replay && !quoted));
   });
 }
 
@@ -441,7 +480,8 @@ for (const boundary of /** @type {const} */ ([
     h.provider.paneHints = provider.paneHints;
     const suffix = 'Review the queue.\nCheck open requests.\nEnd of report.';
     const payload = `${'Long report with details.\n'.repeat(60)}New section\n${suffix}`;
-    const history = `${block(`Earlier report\n${suffix}`)}\n  ┃\n\nEarlier reply`;
+    const earlier = 'Earlier reply\nThe previous turn is done.';
+    const history = `${block(`Earlier report\n${suffix}`)}\n  ┃\n\n${earlier}`;
     tmux.state.pane = `${history}\n\n${openBox}`;
     tmux.pasteText = async line => {
       tmux.typed.push({ paste: line });
@@ -450,7 +490,7 @@ for (const boundary of /** @type {const} */ ([
     const working = openBox
       .replace(example, '\x1b[0m')
       .replace('shift+tab', 'esc interrupt  shift+tab');
-    const completed = `Completed reply\n\n${openBox}`;
+    const completed = `Earlier reply\nThe new turn is done.\n\n${openBox}`;
     const latest = block(`New section\n${suffix}`);
     const shared = block(suffix);
     const wrapped = block(suffix.replace('report.', 're\nport.'));
@@ -461,7 +501,7 @@ for (const boundary of /** @type {const} */ ([
       'shared suffix after completion': `${shared}\n\n${completed}`,
       'shared suffix before and after completion': `${shared}\n\n${working}`,
       'old turn only': `${history}\n\n${working}`,
-      'old completed turn only': `${wrapped}\n  ┃\n\nEarlier reply\n\n${openBox}`,
+      'old completed turn only': `${wrapped}\n  ┃\n\n${earlier}\n\n${openBox}`,
     };
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
