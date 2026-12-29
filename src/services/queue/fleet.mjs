@@ -1,9 +1,8 @@
-import { STALE_AFTER_MS } from '#cluster/constants.mjs';
-import { jobTotal, viewedJobCapacity } from '#executor/capacity.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { list, runsProviderJobs } from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
+import { liveNodes } from './lease/room.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { targetReady } from './target-readiness.mjs';
 
@@ -30,31 +29,6 @@ export const matching = (nodes, row, fallbacks = false) => {
       labels.every(label => node.labels.includes(label))
   );
 };
-
-/**
- * @param {NodeInfo} node - Worker
- * @param {number} now - Snapshot time
- * @returns {boolean} Whether the worker's heartbeat is recent.
- */
-export const online = (node, now) => now - node.lastSeenAt <= STALE_AFTER_MS;
-
-/**
- * @param {NodeInfo[]} nodes - Node heartbeats
- * @param {number} now - Snapshot time
- * @param {number} settings - Shared job limit
- * @returns {NodeInfo[]} Executors with a recent heartbeat.
- */
-export const liveNodes = (nodes, now, settings) =>
-  nodes.filter(
-    node =>
-      online(node, now) &&
-      jobTotal(
-        viewedJobCapacity(node, {
-          settings: node.role === 'satellite' ? null : settings,
-          runnerSlots: 0,
-        })
-      ) !== 0
-  );
 
 /** Check the exact target without letting a fallback stand in for it.
  * @param {QueueDeps} deps - Queue services

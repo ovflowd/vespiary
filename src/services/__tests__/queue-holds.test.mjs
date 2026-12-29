@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { satelliteReadiness } from '#cluster/lease-terms.mjs';
-import { reviewedAccount } from '#test/terms.mjs';
+import { reviewedAccount, unavailableExcept } from '#test/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 import { accountReasons } from '../queue/fallbacks.mjs';
@@ -85,6 +85,108 @@ queueSuite(
     });
 
     for (const role of /** @type {const} */ (['member', 'satellite'])) {
+      for (const timing of ['at enqueue', 'at lease']) {
+        it(`uses a standalone Claude login ${timing} (${role})`, async () => {
+          const { queue, settings } = t.services;
+          await settings.update('swarm', { fallbacks: [] });
+          const worker = await join('worker', role);
+          /** @type {string[]} */
+          const pendingTerms = [];
+          const offer = {
+            nodeId: worker.id,
+            unavailable: {
+              ...unavailableExcept('claude'),
+              codex: 'is signed out',
+            },
+            ...(role === 'satellite' && {
+              noFileProjects: true,
+              pendingTerms,
+              satelliteReady: satelliteReadiness(pendingTerms).satelliteReady,
+            }),
+          };
+          if (timing === 'at enqueue') {
+            await queue.lease(offer);
+          }
+          const job = await queue.enqueue(
+            {
+              project: project.id,
+              title: 'Review',
+              prompt: 'inspect',
+              kind: 'review',
+            },
+            { by: 'review-autopilot' }
+          );
+          assert.equal(
+            job.provider,
+            timing === 'at enqueue' ? 'claude' : 'codex'
+          );
+          const lease = await queue.lease(offer);
+          assert.equal(lease?.id, job.id);
+          assert.equal(lease.provider, 'claude');
+        });
+      }
+
+      for (const alternative of ['ready', 'unavailable']) {
+        it(`routes primary terms holds (${role}, Claude ${alternative})`, async () => {
+          const { accounts, queue, settings } = t.services;
+          await settings.update('swarm', { fallbacks: [] });
+          const worker = await join('worker', role);
+          await reviewedAccount(t.services, {
+            provider: 'claude',
+            label: 'Claude',
+            authKind: 'api_key',
+            secret: 'test',
+          });
+          const job = await queue.enqueue(
+            {
+              project: project.id,
+              title: 'Review',
+              prompt: 'inspect',
+              kind: 'review',
+            },
+            { by: 'review-autopilot' }
+          );
+          assert.equal(job.provider, 'codex');
+          await accounts.create({
+            provider: 'codex',
+            label: 'Codex',
+            authKind: 'api_key',
+            secret: 'test',
+          });
+          const ready = alternative === 'ready';
+          const pendingTerms = ['codex', 'ready:claude:worker'];
+          const offer = {
+            nodeId: worker.id,
+            unavailable: unavailableExcept(
+              'codex',
+              ...(ready ? ['claude'] : [])
+            ),
+            ...(role === 'satellite' && {
+              noFileProjects: true,
+              pendingTerms,
+              satelliteReady: satelliteReadiness(pendingTerms).satelliteReady,
+            }),
+          };
+          await queue.lease({ ...offer, capacity: 0 });
+          const reason = await queue.jobHold(job.id, [worker]);
+          assert.equal(
+            reason,
+            ready ? null : 'OpenAI Codex account terms need review on its node'
+          );
+          const snapshot = await queue.holds([worker]);
+          assert.deepEqual(snapshot.reasons, reason ? { [reason]: 1 } : {});
+          const lease = await queue.lease(offer);
+          if (ready) {
+            assert.equal(lease?.id, job.id);
+            assert.equal(lease.provider, 'claude');
+          } else {
+            assert.equal(lease, null);
+          }
+        });
+      }
+    }
+
+    for (const role of /** @type {const} */ (['member', 'satellite'])) {
       it(`walks past a fallback with pending terms before leasing (${role})`, async () => {
         const { accounts, queue } = t.services;
         const worker = await join('worker', role);
@@ -110,7 +212,10 @@ queueSuite(
           { by: 'review-autopilot' }
         );
         assert.equal(job.provider, 'codex');
-        const unavailable = { codex: 'is signed out', grok: 'is unavailable' };
+        const unavailable = {
+          ...unavailableExcept('claude'),
+          codex: 'is signed out',
+        };
         const pendingTerms = ['claude', 'ready:grok:grok'];
         const offer = {
           nodeId: worker.id,
@@ -127,7 +232,10 @@ queueSuite(
         await queue.lease({
           ...offer,
           capacity: 0,
-          unavailable: { codex: 'is signed out' },
+          unavailable: {
+            ...unavailableExcept('claude', 'grok'),
+            codex: 'is signed out',
+          },
         });
         const runnable = await queue.jobHold(job.id, [worker]);
         assert.equal(runnable, null);
@@ -135,7 +243,10 @@ queueSuite(
         assert.equal(snapshot.total, 0);
         const lease = await queue.lease({
           ...offer,
-          unavailable: { codex: 'is signed out' },
+          unavailable: {
+            ...unavailableExcept('claude', 'grok'),
+            codex: 'is signed out',
+          },
         });
         assert.equal(lease?.id, job.id);
         assert.equal(lease.provider, 'grok');
@@ -172,8 +283,8 @@ queueSuite(
       });
     }
 
-    for (const flag of [true, false]) {
-      it(`ignores the legacy client automaticProvider flag (${flag})`, async () => {
+    for (const flag of [true, false, 'client value']) {
+      it(`preserves client automaticProvider metadata without routing from it (${flag})`, async () => {
         const { queue } = t.services;
         const worker = await join('worker', 'member');
         await reviewedAccount(t.services, {
@@ -182,11 +293,15 @@ queueSuite(
           authKind: 'api_key',
           secret: 'test',
         });
-        const job = await enqueue('explicit', { provider: 'codex' });
+        const metadata = { automaticProvider: flag, tag: 'ok' };
+        const job = await enqueue('explicit', { provider: 'codex', metadata });
+        assert.deepEqual(job.metadata, metadata);
         await t.store.run(
           'UPDATE jobs SET automatic_provider=NULL, metadata=? WHERE id=?',
-          [JSON.stringify({ automaticProvider: flag }), job.id]
+          [JSON.stringify(metadata), job.id]
         );
+        const loaded = await t.services.jobs.get(job.id);
+        assert.deepEqual(loaded.metadata, metadata);
         const offer = {
           nodeId: worker.id,
           unavailable: { codex: 'is signed out' },
@@ -201,16 +316,73 @@ queueSuite(
       });
     }
 
-    for (const scenario of [
-      'pinned zero capacity',
-      'unpinned zero capacity',
-      'signing only',
-      'macOS Ollama fallback',
-    ]) {
+    for (const [scenario, capacity] of /** @type {const} */ ([
+      ['zero capacity', 0],
+      ['at capacity', 1],
+      ['spare capacity', 1],
+    ])) {
+      it(`only suppresses a provider hold on the signing-only path (${scenario})`, async () => {
+        const { queue, settings } = t.services;
+        const worker = await join('worker', 'member');
+        await settings.update('swarm', {
+          maxConcurrentJobs: capacity,
+          fallbacks: [],
+        });
+        if (scenario === 'at capacity') {
+          const occupant = await enqueue('occupant', { provider: 'claude' });
+          const leased = await queue.lease({ nodeId: worker.id, capacity });
+          assert.equal(leased?.id, occupant.id);
+        }
+        const queued = await queue.enqueue(
+          {
+            project: project.id,
+            title: 'Sign',
+            prompt: 'sign',
+            mode: 'rw',
+            provider: 'codex',
+            nodeAffinity: worker.id,
+            metadata: { requireSignature: true, deterministic: true },
+          },
+          { by: 'merge-queue' }
+        );
+        const offer = {
+          nodeId: worker.id,
+          capacity,
+          unavailable: { ...unavailableExcept(), codex: 'is signed out' },
+        };
+        const spare = scenario === 'spare capacity';
+        if (spare) {
+          const refused = await queue.lease(offer);
+          assert.equal(refused, null);
+        }
+        const hold = await queue.jobHold(queued.id, [worker]);
+        const held = await queue.holds([worker]);
+        if (spare) {
+          assert.match(hold ?? '', /Codex.*sign in/i);
+          assert.deepEqual(held.reasons, { [String(hold)]: 1 });
+        } else {
+          assert.equal(hold, null);
+          assert.equal(held.total, 0);
+          const lease = await queue.lease(offer);
+          assert.equal(lease?.id, queued.id);
+          assert.equal(lease.provider, 'codex');
+        }
+      });
+    }
+
+    for (const [scenario, mac, capacity, reason] of /** @type {const} */ ([
+      ['pinned zero capacity', false, 0, 'worker runs no jobs'],
+      ['unpinned zero capacity', false, 0, 'no matching node has job capacity'],
+      ['macOS Ollama fallback', true, 1, null],
+      [
+        'macOS Ollama fallback at zero capacity',
+        true,
+        0,
+        'no matching node has job capacity',
+      ],
+    ])) {
       it(`agrees with leasing on worker eligibility (${scenario})`, async () => {
         const { nodes, queue, settings } = t.services;
-        const mac = scenario === 'macOS Ollama fallback';
-        const signing = scenario === 'signing only';
         const worker = await nodes.register({
           id: 'worker',
           name: 'worker',
@@ -219,48 +391,32 @@ queueSuite(
           platform: mac ? 'darwin' : 'linux',
           version: '1',
         });
-        const job = signing
-          ? queue.enqueue(
-              {
-                project: project.id,
-                title: 'Sign',
-                prompt: 'sign',
-                mode: 'rw',
-                nodeAffinity: worker.id,
-                metadata: { requireSignature: true, deterministic: true },
-              },
-              { by: 'merge-queue' }
-            )
-          : enqueue(
-              'default',
-              scenario === 'pinned zero capacity'
-                ? { nodeAffinity: worker.id }
-                : {}
-            );
-        const queued = await job;
-        await settings.update(
-          'swarm',
-          mac ? { fallbacks: ['ollama:qwen:8b'] } : { maxConcurrentJobs: 0 }
-        );
+        const queued = await enqueue('default', {
+          ...(scenario === 'pinned zero capacity' && {
+            nodeAffinity: worker.id,
+          }),
+        });
+        await settings.update('swarm', {
+          maxConcurrentJobs: capacity,
+          fallbacks: mac ? ['ollama:qwen:8b'] : [],
+        });
         const hold = await queue.jobHold(queued.id, [worker]);
         const held = await queue.holds([worker]);
-        const capacityHold =
-          scenario === 'unpinned zero capacity'
-            ? 'no matching node has job capacity'
-            : 'worker runs no jobs';
-        assert.equal(hold, mac || signing ? null : capacityHold);
-        assert.equal(held.total, mac || signing ? 0 : 1);
-        const lease = await queue.lease({
-          nodeId: worker.id,
-          capacity: mac ? 1 : 0,
-          signedOnly: signing,
-          unavailable: {},
-        });
-        if (mac || signing) {
-          assert.equal(lease?.id, queued.id);
-          assert.equal(lease.provider, mac ? 'ollama' : queued.provider);
-        } else {
+        assert.equal(hold, reason);
+        assert.equal(held.total, reason ? 1 : 0);
+        const offer = { nodeId: worker.id, capacity, unavailable: {} };
+        const lease = await queue.lease(offer);
+        if (reason) {
           assert.equal(lease, null);
+        } else {
+          assert.equal(lease?.id, queued.id);
+          assert.equal(lease.provider, 'ollama');
+        }
+        if (mac && !capacity) {
+          await settings.update('swarm', { maxConcurrentJobs: 1 });
+          const resumed = await queue.lease({ ...offer, capacity: 1 });
+          assert.equal(resumed?.id, queued.id);
+          assert.equal(resumed.provider, 'ollama');
         }
       });
     }

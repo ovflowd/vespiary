@@ -12,6 +12,8 @@ import { fallbackInput, resolveTarget, routing } from './model.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { enqueueSchema } from './enqueue.mjs' */
 
+export const independentReview = Symbol('independentReview');
+
 /** A check repair inherits the author's target unless the owner chose one.
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Settings['swarm']} swarm - Defaults
@@ -39,16 +41,18 @@ function choosesProvider(data, swarm, actor, project) {
 /** Track whether the queue can consider targets outside the fallback list.
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
- * @param {{swarm:Settings['swarm'],choose:boolean,project:Project}} options - Selection policy
+ * @param {{swarm:Settings['swarm'],choose:boolean,project:Project,independent:boolean}} options - Selection policy
  * @returns {boolean} Whether routing is scheduler-owned
  */
-function allowsAutomatic(data, actor, { swarm, choose, project }) {
+function allowsAutomatic(data, actor, { swarm, choose, project, independent }) {
   return (
     actor.by === 'review-triage' ||
     (actor.by === 'review-autopilot' &&
       data.kind === 'review' &&
-      !swarm.review.provider &&
-      !reviewPolicy.parse(project.providerOverrides.review ?? {}).reviewer) ||
+      (independent ||
+        (!swarm.review.provider &&
+          !reviewPolicy.parse(project.providerOverrides.review ?? {})
+            .reviewer))) ||
     (choose && ['review-autopilot', 'merge-queue', KEEPER].includes(actor.by))
   );
 }
@@ -57,19 +61,24 @@ function allowsAutomatic(data, actor, { swarm, choose, project }) {
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
- * @param {{project:Project,provider:string,mode:'rw'|'ro'}} options - Effective defaults
+ * @param {{project:Project,provider:string,mode:'rw'|'ro',independent:boolean}} options - Effective defaults
  * @returns {Promise<Awaited<ReturnType<typeof resolveTarget>> & {provider:string,automatic:boolean}>} Checked provider and model */
 export async function selectProvider(
   deps,
   data,
   actor,
-  { project, provider, mode }
+  { project, provider, mode, independent }
 ) {
   const input = { ...data, job: { kind: data.kind, mode } };
   const swarm = await deps.settings.get('swarm');
   const repair = actor.by === 'merge-queue' && data.metadata.hunkOnly === true;
   const choose = choosesProvider(data, swarm, actor, project);
-  const automatic = allowsAutomatic(data, actor, { swarm, choose, project });
+  const automatic = allowsAutomatic(data, actor, {
+    swarm,
+    choose,
+    project,
+    independent,
+  });
   const target = await resolveTarget(
     deps,
     project.providerOverrides,

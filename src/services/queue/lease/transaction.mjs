@@ -5,7 +5,7 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { ACTIVE_STATES_SQL, LEASE_REQUESTS } from '../../constants.mjs';
 import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
-import { lockNodeLeases, platformSkips, runsAgents } from '../../nodes.mjs';
+import { lockNodeLeases, platformSkips } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
 import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
@@ -18,6 +18,7 @@ import { jobSubject } from '../rows.mjs';
 import { claimSignedCandidate } from '../signed-candidate.mjs';
 import { gpuFull } from './candidates.mjs';
 import { claimFirst } from './claim.mjs';
+import { roomFor } from './room.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { LeasedJob, LeaseRequest, QueueDeps } from '../../types.d.ts' */
@@ -63,37 +64,6 @@ const nodeRow = ({ store }, nodeId) =>
   );
 
 /**
- * Whether a node may take another job: it runs agents, is not draining and is
- * below its capacity. A node without the `agents` capability never takes one,
- * whatever capacity it reports.
- *
- * @param {QueueDeps} deps - The store
- * @param {LeaseRequest} request - The lease request
- * @param {Row | undefined} node - The node's row
- * @returns {Promise<boolean>} True when it may
- */
-const hasRoom = async ({ store }, { nodeId, capacity }, node) => {
-  if (node && Number(node.draining) === 1) {
-    return false;
-  }
-
-  if (node && !runsAgents(node)) {
-    return false;
-  }
-
-  if (capacity === undefined || capacity === null) {
-    return true;
-  }
-
-  const active = await store.get(
-    `SELECT COUNT(*) AS n FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}`,
-    [nodeId]
-  );
-
-  return Number(active?.n) < capacity;
-};
-
-/**
  * The providers this node already runs as many jobs of as its limit allows.
  *
  * @param {QueueDeps} deps - The store
@@ -118,21 +88,6 @@ const fullProviders = async ({ store }, { nodeId, providerLimits }) => {
   return limited
     .filter(([provider, limit]) => (active.get(provider) ?? 0) >= limit)
     .map(([provider]) => provider);
-};
-
-/**
- * @param {QueueDeps} deps - The store
- * @param {LeaseRequest} request - The lease request
- * @param {Row | undefined} node - The node's row
- * @returns {Promise<boolean>} Whether the node may take any job
- */
-const roomFor = async (deps, request, node) => {
-  if (request.signedOnly) {
-    return false;
-  }
-  const room = await hasRoom(deps, request, node);
-
-  return room;
 };
 
 /**

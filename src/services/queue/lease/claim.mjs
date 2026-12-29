@@ -8,7 +8,7 @@ import { hasSource } from '../job-node.mjs';
 import { estimateMemory } from '../memory.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { claim } from '../rows.mjs';
-import { targetReady } from '../target-readiness.mjs';
+import { targetHold, targetReady } from '../target-readiness.mjs';
 import { findCandidates } from './candidates.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -111,14 +111,14 @@ const routeCandidate = async (deps, request, candidate, policy) => {
   let held;
   const routing = policy && {
     ...policy,
-    /** @param {Row} target - Candidate fallback
-     * @returns {Promise<boolean>} Whether this account can run now */
-    ready: async target => {
-      const ready = await targetReady(deps, request, target);
-      if (!ready) {
+    /** @param {Row} target - Candidate target
+     * @returns {Promise<string|null>} Why this account must wait */
+    hold: async target => {
+      const reason = await targetHold(deps, request, target);
+      if (reason) {
         held ??= target;
       }
-      return ready;
+      return reason;
     },
   };
   const decision = await routeJob(deps, candidate, request.nodeId, routing);

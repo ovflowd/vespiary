@@ -4,13 +4,16 @@ import { toJson } from '#store/columns.mjs';
 
 import { inRotation } from '../account-selection.mjs';
 import { toJob } from '../job-model.mjs';
+import { platformSkips } from '../nodes.mjs';
 import { automatic, automaticSpecs, independentTarget } from './automatic.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, routing, selectNodeTarget } from './model.mjs';
+import { targetHold } from './target-readiness.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { QueueDeps,LeaseRequest,Project } from '../types.d.ts' */
+/** @import { NodePolicy } from './node-holds.mjs' */
+/** @import { QueueDeps,LeaseRequest,NodeInfo,Project } from '../types.d.ts' */
 
 /** Encodes a target exactly as stored in attemptedTargets.
  * @param {string} provider - Target provider
@@ -189,7 +192,7 @@ const canReplace = (row, metadata, provider) =>
     ? rejected(row, metadata)
     : !providerPinned(row, metadata);
 
-/** @typedef {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],ready?:(target:Row)=>Promise<boolean>}} FallbackOptions */
+/** @typedef {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],hold?:(target:Row)=>Promise<string|null>}} FallbackOptions */
 
 /**
  * Resolve a replacement before claiming, preserving node and role restrictions.
@@ -199,7 +202,7 @@ const canReplace = (row, metadata, provider) =>
  * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,skipped:string[]}|{park:string}|null>} First eligible target or permanent incompatibility
  */
 const replacement = async (deps, row, options) => {
-  const { nodeId, reasons, skip, reported, ready } = options;
+  const { nodeId, reasons, skip, reported, hold } = options;
   const project = await deps.projects.get(row.project_id);
   const config = await routing(deps.settings);
   const metadata = schedulingMetadata(row);
@@ -235,8 +238,8 @@ const replacement = async (deps, row, options) => {
     if (blocked || limited) {
       waiting = true;
     } else if (roleAllows(config.providers, row, target, reported)) {
-      const accepted = await ready?.({ ...row, provider });
-      if (accepted !== false) {
+      const held = await hold?.({ ...row, provider });
+      if (!held) {
         return { ...target, skipped };
       }
       waiting = true;
@@ -267,6 +270,31 @@ const reasonsFor = (row, { reasons, skip }) => {
 };
 
 /**
+ * @param {Row} candidate - Queued job
+ * @param {Row} metadata - Validated scheduling history
+ * @param {Map<string,string>} reasons - Effective node exclusions
+ * @param {number} now - Routing time
+ * @returns {string|undefined|null} Provider refusal, or null during retry backoff
+ */
+function primaryReason(candidate, metadata, reasons, now) {
+  if (Number(candidate.available_at) > now) {
+    if (metadata.usageLimitUntil !== Number(candidate.available_at)) {
+      return null;
+    }
+    return /weekly/i.test(candidate.error ?? '')
+      ? 'hit its weekly limit'
+      : 'hit its usage limit';
+  }
+  if (rejected(candidate, metadata)) {
+    return 'rejected the model';
+  }
+  if (exhausted(metadata, candidate.provider, candidate.model, now)) {
+    return 'hit its usage limit';
+  }
+  return reasons.get(candidate.provider);
+}
+
+/**
  * A null result keeps the job queued. A job that hit its own CLI limit
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
@@ -281,33 +309,30 @@ const routeUnavailable = async (deps, candidate, options) => {
   if (candidate.created_by === 'merge-queue' && metadata.hunkOnly) {
     return reasons.has(candidate.provider) ? null : false;
   }
-  let reason = reasons.get(candidate.provider);
-  if (rejected(candidate, metadata)) {
-    reason = 'rejected the model';
-  } else if (exhausted(metadata, candidate.provider, candidate.model, now)) {
-    reason = 'hit its usage limit';
+  let reason = primaryReason(candidate, metadata, reasons, now);
+  if (reason === null) {
+    return null;
   }
-  if (Number(candidate.available_at) > now) {
-    if (metadata.usageLimitUntil !== Number(candidate.available_at)) {
-      return null;
-    }
-    reason = /weekly/i.test(candidate.error ?? '')
-      ? 'hit its weekly limit'
-      : 'hit its usage limit';
-  }
-  if (candidate.account_id) {
-    if (reasons.has(candidate.provider)) {
-      return null;
-    }
-    if (!rejected(candidate, metadata)) {
-      return reason ? null : false;
+  let primaryHold;
+  if (!reason) {
+    primaryHold = await options.hold?.(candidate);
+    if (primaryHold) {
+      reason = 'has no ready account';
     }
   }
   if (!reason) {
     return false;
   }
+  if (
+    candidate.account_id &&
+    (reasons.has(candidate.provider) || !rejected(candidate, metadata))
+  ) {
+    return null;
+  }
   const target = await replacement(deps, candidate, { ...options, reasons });
-  return explain(target, reason);
+  return primaryHold && target && 'park' in target
+    ? null
+    : explain(target, reason);
 };
 
 /**
@@ -433,3 +458,30 @@ export const rejectModel = async (deps, row) => {
     reported: true,
   });
 };
+
+/**
+ * @param {QueueDeps} deps - Scheduling services
+ * @param {Row} row - Waiting job
+ * @param {NodePolicy & {reasons:Map<string,string>}} policy - Primary account availability
+ * @param {NodeInfo} [worker] - Candidate node, when registered
+ * @returns {Promise<boolean>} Whether a configured fallback is available
+ */
+export async function localFallback(deps, row, policy, worker) {
+  if (
+    worker?.role === 'satellite' ||
+    !policy.fallbacks.length ||
+    row.account_id
+  ) {
+    return false;
+  }
+  const nodeId = worker?.id ?? row.node_affinity ?? '';
+  const decision = await routeJob(deps, { ...row }, nodeId, {
+    ...policy,
+    nodeId,
+    skip: platformSkips(worker),
+    /** @param {Row} target - Candidate target
+     * @returns {Promise<string|null>} Why this account must wait */
+    hold: target => targetHold(deps, {}, target),
+  });
+  return Boolean(decision && !('park' in decision));
+}

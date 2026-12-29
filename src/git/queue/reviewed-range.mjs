@@ -7,7 +7,7 @@ import { assertReviewed, unlikeCommit } from '#executor/landing-rule.mjs';
 /** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[]}} Candidate */
 
 const unreviewedParents =
-  'Keeping both parents would add commits outside the reviewed range to the target';
+  'Keeping both parents would add commits outside the reviewed range to the target. Land the missing parent first or queue a fix on the target for a new review.';
 const unknownRange =
   'Cannot establish the reviewed range. Queue a fix or submit the complete change for a new review';
 

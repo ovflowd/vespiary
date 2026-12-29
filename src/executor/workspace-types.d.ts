@@ -85,10 +85,14 @@ export interface RepairInput {
   remote: boolean;
 }
 
+type LandingWatcher = ReturnType<
+  typeof import('#git/queue/publications.mjs').watchLandings
+>;
 type BranchOwner = ReturnType<
   typeof import('#git/branches/ownership.mjs').jobBranchOwner
 >;
 export interface FinalizeInput {
+  landings?: LandingWatcher;
   owner?: BranchOwner;
   observe?: Observer;
   project?: PushProject;
@@ -287,6 +291,7 @@ export interface SavedCommit {
 
 /** Data available before choosing and verifying a destination. */
 export interface PublicationInput extends SavedCommit {
+  landings?: LandingWatcher;
   owner?: BranchOwner;
   /** Observe host requests when configured. */
   observe?: Observer;
@@ -334,6 +339,7 @@ export interface ProtectionTarget {
 
 /** Git checks require the full ref and a trusted runner. */
 export interface VerifiedRef {
+  landings?: LandingWatcher;
   /** Verified remote. */
   url: string;
   /** Full destination ref. */

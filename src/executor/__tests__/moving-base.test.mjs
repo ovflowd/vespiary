@@ -4,7 +4,7 @@
 /** @import { Workspace } from '../workspace-types.d.ts' */
 
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
@@ -43,7 +43,7 @@ const write = async (dir, files) => {
  * A job that pushes its branch and whose target moves while its agent runs.
  * @param {TestContext} t - Cleanup scope
  * @param {{base?:Record<string,string>,work:Record<string,string>,move:Record<string,string>,overrides?:Record<string,{[key:string]:unknown}>,noSession?:boolean,baseRequeues?:number}} change - Files before the job, of the job and of the target
- * @returns {Promise<{ h: ExecutorHarness; id: string; project: Project; root: string; source: string; start: string; tip: string; hold(): Promise<string>; commit(files: Record<string,string>): Promise<string>; done(): ReturnType<typeof waitForState>; again(): Promise<() => ReturnType<typeof waitForState>>; next(metadata?: Record<string, unknown>): Promise<string>; follow(files: Record<string, string>, target?: Record<string, string>, metadata?: Record<string, unknown>): Promise<JobType>; review(commit?: string): Promise<{ job: JobType & { position?: number; reviewStopped?: true; }; workspace: Workspace; }>; }>}
+ * @returns {Promise<{ h: ExecutorHarness; id: string; project: Project; root: string; source: string; start: string; tip: string; hold(): Promise<string>; commit(files: Record<string,string>): Promise<string>; done(): ReturnType<typeof waitForState>; again(): Promise<() => ReturnType<typeof waitForState>>; next(metadata?: Record<string, unknown>): Promise<string>; follow(files: Record<string, string>, target?: Record<string, string>, metadata?: Record<string, unknown>): Promise<JobType>; review(commit?: string): Promise<{ job: JobType & { position?: number; reviewStopped?: true; }; workspace: Workspace; }>; finishReview(reviewedCommit: string, mergeSource: unknown): Promise<JobType>; }>}
  */
 async function movedRun(
   t,
@@ -206,6 +206,30 @@ async function movedRun(
       const workspace = await manager.prepare(job, project);
       return { job, workspace };
     },
+    /** Complete a review by hand while the fake executor is stopped.
+     * @param {string} reviewedCommit - Commit under review
+     * @param {unknown} mergeSource - Ref from the work's checkout
+     * @this {Awaited<ReturnType<typeof movedRun>>}
+     * @returns {Promise<JobType>} The completed review
+     */
+    async finishReview(reviewedCommit, mergeSource) {
+      await executor.stop();
+      try {
+        const { job } = await this.review();
+        const completed = await finish(
+          h,
+          changes.replace(head, reviewedCommit),
+          {
+            baseCommit: reviewedCommit,
+            mergeSource,
+          }
+        );
+        assert.equal(completed.id, job.id);
+        return completed;
+      } finally {
+        await executor.start();
+      }
+    },
   };
 }
 
@@ -347,10 +371,10 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   assert.equal(job.metadata.targetCommit, tip);
   assert.deepEqual(job.metadata.targetConflicts, ['README.md']);
   assert.equal(git(source, ['show', `vespiary/${id}:README.md`]), 'job');
-  await assert.rejects(
-    run.review(),
-    /blocked: stale base.*Resolve merge conflicts with the target in README\.md/
-  );
+  await h.services.reviews.tick();
+  const [refresh] = await h.services.queue.list();
+  assert.equal(refresh.mode, 'rw');
+  assert.equal(refresh.metadata.fixCommit, job.metadata.commit);
   const [alert] = h.eventsOf('alert').filter(e => e.data.jobId === id);
   assert.equal(alert.data.kind, 'branch.conflict');
   assert.equal(alert.data.severity, 'warning');
@@ -360,6 +384,55 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   );
   const result = await h.services.jobs.readResult(id);
   assert.match(result ?? '', /^Conflicts with the target in README\.md\.\n\n/);
+});
+
+it('checks recorded conflicts against the live target before review', async t => {
+  for (const target of ['unchanged', 'moved', 'unavailable']) {
+    await t.test(`target=${target}, autoFix=false`, async sub => {
+      const run = await movedRun(sub, {
+        work: { 'README.md': 'job\n' },
+        move: { 'README.md': 'main\n' },
+        baseRequeues: 3,
+        overrides: { review: { autoFix: false } },
+      });
+      const { h, id, source, start, tip } = run;
+      const work = await run.done();
+      assert.equal(work.metadata.targetCommit, tip);
+      assert.deepEqual(work.metadata.targetConflicts, ['README.md']);
+      if (target === 'moved') {
+        git(source, ['restore', '--source', start, '--', 'README.md']);
+        const current = await run.commit({ upstream: 'main\n' });
+        git(source, [
+          'merge-tree',
+          '--write-tree',
+          current,
+          work.metadata.commit,
+        ]);
+      }
+      const hidden = `${source}-offline`;
+      if (target === 'unavailable') {
+        await rename(source, hidden);
+      }
+      try {
+        await h.services.reviews.tick();
+      } finally {
+        if (target === 'unavailable') {
+          await rename(hidden, source);
+        }
+      }
+      const saved = await h.services.jobs.get(id);
+      const queued = await h.services.queue.list();
+      if (target === 'unchanged') {
+        assert.equal(saved.autopilot?.status, 'blocked');
+        assert.equal(queued.length, 0);
+      } else {
+        assert.equal(saved.autopilot?.status, 'reviewing');
+        assert.equal(queued.length, 1);
+        assert.equal(queued[0].mode, 'ro');
+        assert.equal(queued[0].metadata.reviewCommit, work.metadata.commit);
+      }
+    });
+  }
 });
 
 for (const [convergence, fixed] of /** @type {const} */ ([
@@ -374,19 +447,21 @@ for (const [convergence, fixed] of /** @type {const} */ ([
       work: fixed ? { feature: 'job\n' } : conflicting,
       move: fixed ? { earlier: 'main\n' } : moved,
       baseRequeues: 3,
-      overrides: { review: { convergence } },
+      overrides: {
+        review: { convergence },
+        mergeQueue: {
+          enabled: true,
+          baseBranches: ['main'],
+          mergeMethod: 'rebase',
+        },
+      },
     });
     const { h, source } = run;
     let work = await run.done();
     const base = fixed ? work.metadata.baseCommit : run.start;
     if (fixed) {
       const previous = work.metadata.commit;
-      const { job } = await run.review();
-      const review = await finish(h, changes.replace(head, previous), {
-        baseCommit: previous,
-        mergeSource: work.metadata.mergeSource,
-      });
-      assert.equal(review.id, job.id);
+      await run.finishReview(previous, work.metadata.mergeSource);
       work = await run.follow(conflicting, moved, { baseRequeues: 3 });
       assert.equal(work.metadata.fixCommit, previous);
       await h.store.run('UPDATE job_results SET text = ? WHERE job_id = ?', [
@@ -396,9 +471,10 @@ for (const [convergence, fixed] of /** @type {const} */ ([
     }
     assert.deepEqual(work.metadata.targetConflicts, ['README.md']);
 
-    const stale = await run.next();
-    const failed = await waitForState(h.services, stale, ended);
-    assert.match(failed.error ?? '', /^blocked: stale base/);
+    await h.services.reviews.tick();
+    const [queued] = await h.services.queue.list();
+    assert.equal(queued.mode, 'rw');
+    assert.match(queued.title, /^Refresh base/);
     const refresh = await run.follow({ 'README.md': 'both\n' });
     assert.equal(refresh.state, 'succeeded', refresh.error ?? '');
     assert.equal(refresh.metadata.fixCommit, work.metadata.commit);
@@ -681,11 +757,7 @@ for (const path of ['regression.test.mjs', 'example.snap', 'feature.mjs']) {
     });
     const { h, id } = run;
     const { metadata } = await run.done();
-    await run.review();
-    await finish(h, changes.replace(head, metadata.commit), {
-      baseCommit: metadata.commit,
-      mergeSource: metadata.mergeSource,
-    });
+    await run.finishReview(metadata.commit, metadata.mergeSource);
     const fix = await run.follow(
       { [path]: 'repair\n' },
       { [log]: `${list}- Main.\n` }

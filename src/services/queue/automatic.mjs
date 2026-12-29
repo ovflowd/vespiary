@@ -1,14 +1,17 @@
+import { satelliteReadiness } from '#cluster/lease-terms.mjs';
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue } from '../kv.mjs';
-import { list } from '../nodes.mjs';
+import { list, runsProviderJobs } from '../nodes.mjs';
 import { independentReviewer } from '../review/convergence.mjs';
 import { KEEPER } from '../review/followup-rules.mjs';
 import { reviewPolicy } from '../review/policy.mjs';
+import { liveNodes } from './lease/room.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
 
+/** @import { LeaseOffer } from './node-holds.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps, ServiceDeps, Project } from '../types.d.ts' */
 /** @import { Series } from '../review/autopilot.mjs' */
@@ -21,30 +24,43 @@ import { providerPinned, schedulingMetadata } from './metadata.mjs';
  * @returns {Promise<string[]>} Configured targets */
 export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
   const accounts = await deps.accounts.list();
-  // A satellite keeps its own accounts. Only the provider names are needed.
+  // Keep the order of explicitly configured targets and known accounts.
   const offered = new Set();
-  let ids;
-  if (nodeId) {
-    ids = [nodeId];
-  } else {
-    const nodes = await list(deps);
-    ids = nodes
-      .filter(
-        node =>
-          node.role === 'satellite' && !node.draining && node.capacity !== 0
-      )
-      .map(node => node.id);
+  const available = new Set();
+  /** @type {Awaited<ReturnType<typeof list>>} */
+  let nodes = [];
+  if (!nodeId) {
+    nodes = await list(deps);
   }
-  for (const id of ids) {
+  const workers = nodeId
+    ? [{ id: nodeId, platform: undefined }]
+    : liveNodes(nodes, deps.clock.now(), swarm.maxConcurrentJobs).filter(
+        node => !node.draining
+      );
+  for (const { id, platform } of workers) {
+    /** @type {LeaseOffer|undefined} */
     const offer = await getValue(deps, LEASE_OFFERS, id);
-    for (const key of offer?.pendingTerms ?? []) {
-      const [state, provider] = key.split(':');
+    if (!offer) {
+      continue;
+    }
+    const { satelliteReady } = satelliteReadiness(offer.pendingTerms);
+    for (const provider of PROVIDER_IDS) {
       if (
-        state === 'ready' &&
-        PROVIDER_IDS.includes(provider) &&
-        !offer.unavailable[provider]
+        offer.unavailable[provider] ||
+        !runsProviderJobs(platform, provider)
+      ) {
+        continue;
+      }
+      if (
+        offer.pendingTerms?.some(key => key.startsWith(`ready:${provider}:`))
       ) {
         offered.add(provider);
+      }
+      if (
+        offer.reportsAvailability &&
+        satelliteReady?.(provider, null) !== false
+      ) {
+        available.add(provider);
       }
     }
   }
@@ -59,6 +75,7 @@ export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
       ...Object.entries(providers).flatMap(([name, p]) =>
         p.preferredModels.map(model => `${name}:${model}`)
       ),
+      ...available,
     ]),
   ];
   return specs;

@@ -1,11 +1,13 @@
 import { join } from 'node:path';
 
+import { getRemoteQueue } from '#cluster/queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { jobBranchOwner, watchPush } from '#git/branches/ownership.mjs';
 import { needsCredential } from '#git/credential-wait.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
+import { watchLandings } from '#git/queue/publications.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
@@ -148,10 +150,17 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
     const signing = await grantSigningConfig(runtime, grant, settings.signing);
     const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
     access = await commitAccess(runtime, item, held);
+    const remote = getRemoteQueue(runtime.ctx);
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
       owner: jobBranchOwner(runtime.ctx.services.kv, job.projectId, item.id),
+      landings: watchLandings(
+        runtime.ctx.services.kv,
+        job.projectId,
+        grant.pushProject,
+        remote ? () => remote.gitPublications(item.id, item.token) : undefined
+      ),
       observe:
         runtime.ctx.config.cluster.mode === 'satellite'
           ? undefined

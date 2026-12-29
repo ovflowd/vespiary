@@ -29,7 +29,7 @@ export const recordSlotStatus = async ({ store, clock }, poolId, n, status) => {
  * and GitHub runners, idle ones waiting for a job included. They share the
  * node's capacity with swarm jobs.
  *
- * @param {RunnersDeps} deps - The store
+ * @param {ServiceDeps} deps - The store
  * @param {string} nodeId - The node
  * @returns {Promise<number>} The count
  */

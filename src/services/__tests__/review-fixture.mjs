@@ -95,10 +95,11 @@ async function startTriage(t, options = {}, fallback = true) {
 
 /** @param {TestServices} db - Review store
  * @param {boolean} fallback - Configure an independent target
+ * @param {Record<string, unknown>} [options] - Project review options
  * @returns {Promise<{ root: Job, original:
  * Job }>} */
-async function startTieBreak(db, fallback) {
-  const root = await setup(db);
+async function startTieBreak(db, fallback, options) {
+  const root = await setup(db, options);
   const { reviews, settings } = db.services;
   if (fallback) {
     await settings.update('swarm', { fallbacks: ['claude'] });

@@ -27,7 +27,7 @@ import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
-import { selectProvider } from './selection.mjs';
+import { independentReview, selectProvider } from './selection.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {JobLinks} from '../issues/types.d.ts' */
@@ -36,7 +36,7 @@ import { selectProvider } from './selection.mjs';
 
 export const rerunLinks = Symbol('rerunLinks');
 
-/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks}} EnqueueInput */
+/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks, [independentReview]?: boolean}} EnqueueInput */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -83,10 +83,15 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
- * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string}} options - Publication owner and routing
+ * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string,independent:boolean}} options - Publication owner and routing
  * @returns {ReturnType<typeof selectProvider>} Model choices
  */
-async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
+async function jobTarget(
+  deps,
+  data,
+  actor,
+  { project, provider, mode, id, independent }
+) {
   if (
     mode === 'rw' &&
     data.branch &&
@@ -108,7 +113,12 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
     }
   }
   await prepareSpawn(deps, project, data, actor.by);
-  return selectProvider(deps, data, actor, { project, provider, mode });
+  return selectProvider(deps, data, actor, {
+    project,
+    provider,
+    mode,
+    independent,
+  });
 }
 
 /**
@@ -123,7 +133,6 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
 export const enqueue = async (deps, input, actor) => {
   const data = parseInput(enqueueSchema, input, 'job');
   const { project, swarm, provider, mode } = await prepare(deps, data);
-  data.mode = mode;
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
@@ -136,6 +145,7 @@ export const enqueue = async (deps, input, actor) => {
       provider,
       mode,
       id: linked.loopRoot ?? id,
+      independent: input[independentReview] === true,
     });
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
@@ -286,6 +296,7 @@ async function prepare(deps, data) {
 
   data.labels = jobLabels(data, project.labels);
   const mode = data.mode ?? (data.kind === 'review' ? 'ro' : swarm.defaultMode);
+  data.mode = mode;
 
   return { project, swarm, provider, mode };
 }

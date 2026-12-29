@@ -7,6 +7,7 @@ import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+import { unavailableExcept } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { generateSshKey, keyTools } from '../../keys.mjs';
@@ -604,7 +605,9 @@ it('lets an entry wait for a node that can run its Git hooks but is busy or away
       const reason = await queue.jobHold(id, all);
       assert.equal(reason, hold, capable);
     };
-    await refuse(capable, { unavailable: { [provider]: limited } });
+    await refuse(capable, {
+      unavailable: { ...unavailableExcept(), [provider]: limited },
+    });
     await refuse(plain, { noGitHooks: true });
     await waits(`${getProvider(provider).label} ${limited}`);
 

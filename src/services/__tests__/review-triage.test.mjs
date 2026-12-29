@@ -20,6 +20,7 @@ import {
   setup,
 } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
+import { reviewedAccount, unavailableExcept } from '#test/terms.mjs';
 
 import { shipAnswer, startTieBreak, startTriage } from './review-fixture.mjs';
 
@@ -209,7 +210,7 @@ for (const stage of ['triage', 'tie-break']) {
     });
     const offer = {
       nodeId: worker.id,
-      unavailable: { claude: 'is signed out' },
+      unavailable: { ...unavailableExcept('codex'), claude: 'is signed out' },
     };
     await queue.lease(offer);
     const started =
@@ -221,7 +222,10 @@ for (const stage of ['triage', 'tie-break']) {
     assert.equal(refused, null);
     const reason = await queue.jobHold(child.id, [worker]);
     assert.match(reason ?? '', /Claude/i);
-    const resumed = await queue.lease({ ...offer, unavailable: {} });
+    const resumed = await queue.lease({
+      ...offer,
+      unavailable: unavailableExcept('codex', 'claude'),
+    });
     assert.equal(resumed?.id, child.id);
     assert.equal(resumed.provider, 'claude');
     await reviews.tick();
@@ -352,6 +356,51 @@ for (const waiting of [false, true]) {
   });
 }
 
+for (const configured of ['swarm', 'project']) {
+  it(`moves a tie-break after Claude signs out (Codex reviewer configured in ${configured})`, async () => {
+    await using t = await createTestServices();
+    const { queue, nodes, settings } = t.services;
+    await settings.update('swarm', { fallbacks: [] });
+    await reviewedAccount(t.services, {
+      provider: 'claude',
+      label: 'Claude',
+      authKind: 'api_key',
+      secret: 'test',
+    });
+    if (configured === 'swarm') {
+      await settings.update('swarm', { review: { provider: 'codex' } });
+    }
+    const { root } = await startTieBreak(t, false, {
+      ...(configured === 'project' && { reviewer: { provider: 'codex' } }),
+    });
+    const [child] = await queue.list({ state: 'queued' });
+    assert.equal(child.provider, 'claude');
+    await reviewedAccount(t.services, {
+      provider: 'grok',
+      label: 'Grok',
+      authKind: 'api_key',
+      secret: 'test',
+    });
+    const worker = await nodes.register({
+      id: 'node',
+      name: 'worker',
+      role: 'member',
+      version: '1',
+    });
+    const offer = {
+      nodeId: worker.id,
+      unavailable: {
+        ...unavailableExcept('codex', 'grok'),
+        claude: 'is signed out',
+      },
+    };
+    const leased = await queue.lease(offer);
+    assert.equal(leased?.id, child.id);
+    assert.equal(leased.provider, 'grok');
+    assert.equal(leased.autopilot?.root, root.id);
+  });
+}
+
 it('recovers waiting triage using a satellite login without a fallback list', async () => {
   await using t = await createTestServices();
   const { queue, nodes, settings } = t.services;
@@ -368,7 +417,7 @@ it('recovers waiting triage using a satellite login without a fallback list', as
   const request = {
     nodeId: 'node',
     noFileProjects: true,
-    unavailable: { claude: 'is signed out' },
+    unavailable: { ...unavailableExcept('codex'), claude: 'is signed out' },
   };
   const held = await queue.lease({
     ...request,
@@ -377,6 +426,10 @@ it('recovers waiting triage using a satellite login without a fallback list', as
   assert.equal(held, null);
   const lease = await queue.lease({
     ...request,
+    unavailable: {
+      ...unavailableExcept('codex', 'opencode', 'grok'),
+      claude: 'is signed out',
+    },
     pendingTerms: ['ready:opencode:held', 'opencode', 'ready:grok:other'],
   });
   assert.equal(lease?.id, child.id);

@@ -122,8 +122,10 @@ for (const kind of ['approval', 'review-cap', 'decision']) {
     const pending = await approval;
     await h.settle();
     assert.equal(announced(h, pending.ref).length, 1);
-    h.clock.advance(3600_000);
+    h.clock.advance(pending.expiresAt - h.clock.now() + 1);
     await h.services.approvals.expireDue();
+    const expired = await h.services.approvals.get(pending.id);
+    assert.equal(expired.state, 'expired');
     await h.settle();
     const group = h.sent().filter(message => message.type === 'group');
     assert.ok(group.every(message => !message.text.includes(pending.ref)));

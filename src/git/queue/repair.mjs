@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { checkAnswer } from '#executor/conflict-hunks.mjs';
 import { named, newReview } from '#executor/landing-rule.mjs';
 
 import { MERGE_QUEUE_ACTOR, REPAIR_MAX_OUTPUT_TOKENS } from './constants.mjs';
@@ -229,6 +230,41 @@ export async function verifyRepair(ctx, e) {
   });
 }
 
+/**
+ * Reject a lossy proposal before spending an integration job on it.
+ * @param {string[]} answers - Replacement text in report order
+ * @param {ReplayReport['hunks']} pending - Unresolved hunks alone
+ * @returns {string|undefined} Feedback for the next writer
+ */
+function answerProblem(answers, pending) {
+  for (const [index, answer] of answers.entries()) {
+    try {
+      checkAnswer(answer, pending[index]);
+    } catch (error) {
+      if (!isVespiaryError(error) || error.code !== 'E_CONFLICT') {
+        throw error;
+      }
+      return `Hunk ${index + 1}: ${error.message}`;
+    }
+  }
+}
+
+/**
+ * @param {boolean} valid - Successful response within budget
+ * @param {string} text - Writer output
+ * @param {number} count - Number of pending hunks
+ * @returns {string[]|undefined} One replacement per hunk, if well formed
+ */
+function parseAnswers(valid, text, count) {
+  try {
+    if (valid) {
+      return z.array(z.string()).length(count).parse(JSON.parse(text));
+    }
+  } catch {
+    // Malformed output costs an attempt and goes back to the next writer.
+  }
+}
+
 /** @param {RepairRequest} request - Queue context
  * @param {Job} job - Worker
  * @param {Repair} r - Attempt state
@@ -250,19 +286,13 @@ async function replacements(request, job, r, { valid, usage, text, target }) {
   attempt.tokens = usage.inputTokens + usage.outputTokens;
   attempt.duration =
     (job.finishedAt ?? ctx.clock.now()) - (job.startedAt ?? job.createdAt);
-  let answers;
-  try {
-    if (valid) {
-      answers = z
-        .array(z.string())
-        .length(r.pending.length)
-        .parse(JSON.parse(text));
-    }
-  } catch {
-    answers = undefined;
-  }
+  let answers = parseAnswers(valid, text, r.pending.length);
   const malformed = !answers;
   answers = attributable(request.policy, attempt, answers);
+  const problem = answers && answerProblem(answers, r.pending);
+  if (problem) {
+    answers = undefined;
+  }
   attempt.status = answers ? 'proposed' : 'invalid';
   if (job.state !== 'succeeded') {
     attempt.status = 'unavailable';
@@ -275,6 +305,9 @@ async function replacements(request, job, r, { valid, usage, text, target }) {
     data: { ...attempt, files: r.report.files },
   });
   if (!answers) {
+    if (problem) {
+      return retryRepair(request, problem, { feedback: problem });
+    }
     return retryRepair(request, 'Missing replacements', {
       feedback:
         attempt.status === 'invalid' && malformed

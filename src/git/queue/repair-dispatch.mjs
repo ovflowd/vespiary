@@ -24,7 +24,7 @@ export const dispatch = async ({ ctx, e, source }, r, target, review) => {
   const { intent, hunks, comparison, targetLog: targetChanges } = r.report;
   const instruction = review
     ? `Check the resulting patch against both sides and the approved intent. ${REPAIR_REVIEW_RULE} ${REPAIR_BASE_RULE} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED, or BLOCKER followed by one sentence that says what is wrong.`
-    : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. targetChanges says why the target changed. If previousAttempt is given, it says why the last try was refused. ${REPAIR_BASE_RULE} No markers. Limit output to 3000 tokens.`;
+    : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. Compare main and incoming to base. Keep both changes in a nonempty replacement. Copying main discards reviewed work. Copying incoming can discard the target change. targetChanges says why the target changed. If previousAttempt is given, it says why the last try was refused. ${REPAIR_BASE_RULE} No markers. Limit output to 3000 tokens.`;
   const payload = review
     ? { intent, targetChanges, hunks, comparison }
     : {

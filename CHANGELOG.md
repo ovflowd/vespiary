@@ -4,12 +4,22 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Verify the live target before refreshing known conflicts and request a full review of
+  fixes that only received an incremental review. Check repair answers before replay.
+  Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
+  Update the leader first, then workers for target refreshes on rebase queues.
+- Retry branch verification when the merge queue lands work during branch creation.
+  Alerts for other protected ref changes show both IDs. Update the primary first so
+  workers can verify its landings. Inspect earlier alerts before retrying blocked work.
 - Check worker availability when choosing providers for automatic jobs. Waiting reviews
-  can switch to an independent target. The queue and stall alert explain how to restore
+  can switch to an independent target, including a worker’s standalone CLI login, while
+  a provider is signed out or waiting for terms. The queue and stall alert explain how to restore
   a missing provider. Conflict repair, triage, and tie-breaks wait for an independent
-  reviewer through a temporary outage. Review owner decisions go to private chat.
+  reviewer through a temporary outage. Report which jobs need a provider or job capacity.
+  Preserve client job metadata. Review owner decisions go to private chat.
   Update the primary first, then workers that share its database. Existing satellite
   workers can keep running.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below

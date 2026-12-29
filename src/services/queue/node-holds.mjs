@@ -7,7 +7,7 @@ import { getValue, setValue } from '../kv.mjs';
 import { platformSkips } from '../nodes.mjs';
 import { lacksModel, offeredReasons, routeJob } from './fallbacks.mjs';
 import { hookProjects } from './git-hooks.mjs';
-import { NO_PIN, targetHold, targetReady } from './target-readiness.mjs';
+import { NO_PIN, targetHold } from './target-readiness.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
@@ -15,6 +15,7 @@ import { NO_PIN, targetHold, targetReady } from './target-readiness.mjs';
 /**
  * @typedef {object} LeaseOffer
  * @property {Record<string,string>} unavailable - Providers the node cannot run
+ * @property {boolean} [reportsAvailability] - Whether the worker sent provider exclusions
  * @property {boolean} remote - A satellite, which picks from its own accounts
  * @property {string[]} [pendingTerms] - Its account targets, if it sends them
  * @property {boolean} [noGitHooks] - It has no agent user to run Git hooks
@@ -58,6 +59,7 @@ export const recordOffer = async (deps, request) => {
   /** @type {LeaseOffer} */
   const offer = {
     unavailable: Object.fromEntries(offeredReasons(request)),
+    reportsAvailability: Boolean(request.unavailable),
     remote: Boolean(noFileProjects),
     pendingTerms,
     noGitHooks,
@@ -168,6 +170,7 @@ const unavailableReason = (
  * @property {ReturnType<typeof hookReader>} hookedOn - Projects with Git hooks
  * @property {Account[]} accounts - This installation's accounts
  * @property {string[]} fallbacks - Provider order
+ * @property {boolean} [requireRunnable] - Count only runnable targets when checking capacity
  * @property {number} now - Snapshot time
  * @property {string} [only] - Name of the node a job has to wait for although
  * there are others
@@ -204,6 +207,7 @@ const refusal = async (deps, row, node, policy) => {
     reasons.set(provider, 'is unavailable');
   }
   const candidate = { ...row };
+  let primaryHold;
   const decision = await routeJob(deps, candidate, nodeId, {
     reported: Boolean(offered),
     nodeId,
@@ -211,11 +215,20 @@ const refusal = async (deps, row, node, policy) => {
     reasons,
     skip,
     now,
-    /** @param {Row} target - Candidate fallback
-     * @returns {Promise<boolean>} Whether this account can run now */
-    ready: target => targetReady(deps, request, target),
+    /** @param {Row} target - Candidate target
+     * @returns {Promise<string|null>} Why this account must wait */
+    hold: async target => {
+      const reason = await targetHold(deps, request, target, { held });
+      if (target === candidate) {
+        primaryHold = reason;
+      }
+      return reason;
+    },
   });
   if (decision === null) {
+    if (primaryHold) {
+      return primaryHold;
+    }
     const waits = await lacksModel(deps, candidate);
     return waits
       ? noModel(row.provider)
@@ -227,8 +240,7 @@ const refusal = async (deps, row, node, policy) => {
           `${getProvider(row.provider).label} has no eligible target on its node`);
   }
   if (decision) {
-    // The fallback passed readiness, or the next poll can park the bad target.
-    return null;
+    return policy.requireRunnable && 'park' in decision ? noWorker(row) : null;
   }
   return targetHold(deps, request, row, { held });
 };

@@ -1,9 +1,11 @@
 import { randomToken } from '#core/ids.mjs';
+import { viewedJobCapacity } from '#executor/capacity.mjs';
 import { KV_NAMESPACE } from '#updates/constants.mjs';
 
 import { ACTIVE_STATES_SQL, LEASE_TOKEN_BYTES } from '../constants.mjs';
 import { getValue } from '../kv.mjs';
-import { online } from './fleet.mjs';
+import { slotsInUse } from '../runner-slots.mjs';
+import { online, roomFor } from './lease/room.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { claim } from './rows.mjs';
 
@@ -68,7 +70,7 @@ const signingRoom = async (deps, nodeId) => {
  * @param {QueueDeps} deps - Queue store
  * @param {Row} row - Waiting job
  * @param {NodeInfo[]} nodes - Worker heartbeats
- * @param {Pick<NodePolicy,'now'|'offerOf'|'hookedOn'>} policy - Signing node's offer
+ * @param {Pick<NodePolicy,'now'|'offerOf'|'hookedOn'> & {maxConcurrentJobs:number}} policy - Signing node's offer
  * @returns {Promise<boolean>} Whether this job has the signing-only path.
  */
 export const signingPath = async (deps, row, nodes, policy) => {
@@ -82,6 +84,15 @@ export const signingPath = async (deps, row, nodes, policy) => {
   }
   const node = nodes.find(item => item.id === row.node_affinity);
   if (!node || !online(node, policy.now)) {
+    return false;
+  }
+  const runnerSlots = await slotsInUse(deps, node.id);
+  const { limit: capacity } = viewedJobCapacity(node, {
+    settings: node.role === 'satellite' ? null : policy.maxConcurrentJobs,
+    runnerSlots,
+  });
+  const room = await roomFor(deps, { nodeId: node.id, capacity }, node);
+  if (room) {
     return false;
   }
   const offer = await policy.offerOf(node.id);

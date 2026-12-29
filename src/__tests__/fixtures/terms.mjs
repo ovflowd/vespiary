@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 
+import { PROVIDER_IDS } from '#config/constants.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 /** @import { Account, Services } from '#services/types.d.ts' */
@@ -36,3 +37,15 @@ export const reviewedAccount = async (services, input) => {
   );
   return account;
 };
+
+/** Report provider availability as a worker does.
+ * @param {...string} ready - Providers the worker can start
+ * @returns {Record<string,string>} Providers that cannot start
+ */
+export const unavailableExcept = (...ready) =>
+  Object.fromEntries(
+    PROVIDER_IDS.filter(provider => !ready.includes(provider)).map(provider => [
+      provider,
+      'is unavailable',
+    ])
+  );
