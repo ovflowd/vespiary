@@ -11,6 +11,9 @@ All notable changes to Vespiary are listed here.
 - Retry branch verification when the merge queue lands work during branch creation.
   Alerts for other protected ref changes show both IDs. Update the primary first so
   workers can verify its landings. Inspect earlier alerts before retrying blocked work.
+- Keep merge queue actions inside their column and the parent job’s **Run again**
+  icon on the same line as the job kind. Stack merge queue rows when the lane
+  is too narrow to keep job titles readable, including in selection mode.
 
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
