@@ -279,19 +279,14 @@ export type Notification = z.output<typeof notifySchema>;
 
 export type NotificationInput = z.input<typeof notifySchema>;
 
-export type OutboundMessage = z.output<typeof internalNotifySchema>;
+export type OutboundMessage = z.output<typeof internalNotifySchema> & {
+  /** Several notices in one message. */
+  digest?: boolean;
+  /** The personal inbox digest. */
+  inbox?: boolean;
+};
 
 export type OutboundInput = z.input<typeof internalNotifySchema>;
-
-export interface OutboxEntry {
-  groupText?: string;
-  message: OutboundMessage;
-  createdAt: number;
-  /** Targets already delivered (`group:<channel>`, `dm:<person>`). */
-  done: string[];
-  retryAt: number;
-  attempts: number;
-}
 
 export interface DeliveryResult {
   /** The resource behind this delivery no longer needs a notification. */
@@ -378,7 +373,12 @@ export interface FormatRequest {
   text: string;
   ref?: string | null;
   title?: string | null;
-  header?: boolean;
+  /** Picks the header, as `replyTo` and `digest` do. */
+  category?: string;
+  replyTo?: Record<string, string>;
+  digest?: boolean;
+  /** The personal inbox digest. */
+  inbox?: boolean;
 }
 
 export interface ReplyOptions {
@@ -386,7 +386,6 @@ export interface ReplyOptions {
   private?: boolean;
   visibility?: NotificationVisibility;
   kind?: string;
-  header?: boolean;
 }
 
 export interface FormatOptions {
@@ -399,8 +398,10 @@ export interface FormatOptions {
   at: number;
   timezone?: string;
   issueBase?: string | null;
-  /** False: plain conversation text (DM replies). */
-  header?: boolean;
+  category?: string;
+  replyTo?: Record<string, string>;
+  digest?: boolean;
+  inbox?: boolean;
 }
 
 export interface Command {

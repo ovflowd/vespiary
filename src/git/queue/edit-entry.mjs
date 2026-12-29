@@ -89,6 +89,8 @@ export function edit(entries, input, actor) {
     input.candidate &&
     input.candidate === entry.candidate
   ) {
+    // This direct approval supersedes any earlier answer, including Keep parked.
+    delete entry.decisionRef;
     entry.state = 'approved';
     entry.approved = actor;
     entry.approvedBase = input.expected;

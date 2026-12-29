@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createProject } from '#test/services.mjs';
 
+import { bare } from './delivery-helpers.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
 /** @import { Approval, Project } from '../../services/models.d.ts' */
@@ -26,13 +27,13 @@ const groupTexts = harness =>
   harness
     .sent()
     .filter(item => item.type === 'group')
-    .map(item => item.text);
+    .map(item => bare(item.text));
 /**
  * @param {Harness} harness
  * @returns {string}
  */
 const lastDm = harness =>
-  harness.sent().findLast(item => item.type === 'dm')?.text ?? '';
+  bare(harness.sent().findLast(item => item.type === 'dm')?.text ?? '');
 /**
  * @param {Harness} harness
  * @returns {SentReaction[]}
@@ -271,7 +272,7 @@ describe('messaging router', () => {
         const after = await h.services.requests.countOpen();
         assert.equal(after, before + 1);
         assert.ok(
-          h.sent().some(item => 'text' in item && item.text === answer),
+          h.sent().some(item => 'text' in item && bare(item.text) === answer),
           answer
         );
         h.sent().length = 0;
@@ -316,7 +317,9 @@ describe('messaging router', () => {
       const said = async message => {
         h.sent().length = 0;
         await h.receive({ ...chat, ...message });
-        return h.sent().flatMap(item => ('text' in item ? [item.text] : []));
+        return h
+          .sent()
+          .flatMap(item => ('text' in item ? [bare(item.text)] : []));
       };
       const idle = await said({ text: 'yes' });
       assert.deepEqual(idle, [], 'nothing waits');
@@ -372,7 +375,9 @@ describe('messaging router', () => {
       const said = async (text, chat = dm) => {
         h.sent().length = 0;
         await h.receive({ from: PHONES.carol, ...chat, text });
-        return h.sent().flatMap(item => ('text' in item ? [item.text] : []));
+        return h
+          .sent()
+          .flatMap(item => ('text' in item ? [bare(item.text)] : []));
       };
       for (const text of ['yes', `sure ${hidden.ref}`]) {
         const answers = await said(text);
@@ -612,7 +617,7 @@ describe('messaging router', () => {
 
     it('never approves a write back whose list chat cut, but denies it', async () => {
       const { approval, text } = await announcedWrite(h);
-      assert.match(text, /Chat shows only part of this/);
+      assert.match(text, /chat shows only part of this/);
       assert.match(text, new RegExp(`no ${approval.ref}`));
       assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
       assert.doesNotMatch(text, /report-19/, 'the cut is at a line');
@@ -828,7 +833,7 @@ describe('messaging router', () => {
       const typed = await announced(h);
       assert.match(
         lastDm(h),
-        new RegExp(`Answer \`yes ${typed.approval.ref}\` .* quote this message`)
+        new RegExp(`answer \`yes ${typed.approval.ref}\` .* quote this message`)
       );
       await h.receive({ ...chat, text: `yes ${typed.approval.ref}` });
       const quoted = await announced(h);
@@ -861,7 +866,7 @@ describe('messaging router', () => {
       const notice = lastDm(h);
       assert.ok(
         notice.includes(
-          `Answer \`yes ${ref}\` or \`no ${ref}\` in the group, or open Approvals.`
+          `answer \`yes ${ref}\` or \`no ${ref}\` in the group, or open Approvals.`
         )
       );
       assert.doesNotMatch(notice, /quote|react/);

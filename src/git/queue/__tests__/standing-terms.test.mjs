@@ -174,6 +174,7 @@ const queueSettings = {
   queueReviewedWork: [true, false],
   approvalMode: ['per-entry', true],
   approvalHours: [2, true],
+  requiredChecks: [[], true],
   requireSignature: [false, true],
   checks: [[['npm', 'test']], true],
   // The queue runs all of `checks` before anything lands, whatever a job ran.

@@ -359,7 +359,7 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
             swarm.data?.value,
             project?.providerOverrides
           ),
-          accountId: draft.account,
+          accountId: draft.account === 'auto' ? null : draft.account,
         }}
         errors=${form.errors}
       />

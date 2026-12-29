@@ -86,6 +86,17 @@ export async function withdrawRequests({ services: { approvals } }, refs) {
  * @returns {Promise<Lane>} Current queue
  */
 export async function readLane(ctx, p, target, enrollment) {
+  const { lane } = await laneWithPolicy(ctx, p, target, enrollment);
+  return lane;
+}
+
+/** Keep the rules shown in a confirmation and its digest from the same read.
+ * @param {{services:Pick<Services,'settings'|'kv'>}} ctx - Settings and storage
+ * @param {Project} p - Git project
+ * @param {string} [target] - Requested branch
+ * @param {Pick<Enrollment,'autopilot'>} [enrollment] - Automatic enrollment request
+ * @returns {Promise<{lane:Lane,policy:Awaited<ReturnType<typeof laneFor>>['policy']}>} Queue and the policy that gave it its terms */
+export async function laneWithPolicy(ctx, p, target, enrollment) {
   const { key, terms, base, policy } = await laneFor(ctx, p, target);
   const stored = await ctx.services.kv.get(QUEUE_NAMESPACE, key);
   const lane = stored && underTerms(stored, terms);
@@ -95,8 +106,9 @@ export async function readLane(ctx, p, target, enrollment) {
   ) {
     throw conflict('Enable automatic enrollment for this merge queue');
   }
-  return (
-    lane ?? {
+  return {
+    policy,
+    lane: lane ?? {
       project: p.id,
       name: p.name,
       base,
@@ -104,8 +116,8 @@ export async function readLane(ctx, p, target, enrollment) {
       terms,
       paused: false,
       entries: [],
-    }
-  );
+    },
+  };
 }
 /** @param {Entry} [e] - Queue entry
  * @returns {string|undefined} The request that still waits for its approval */
@@ -332,6 +344,15 @@ async function ownerDecision(ctx, job, review, enrolling) {
   let root = job;
   if (job.autopilot && job.autopilot.root !== job.id) {
     root = await ctx.services.jobs.get(job.autopilot.root);
+    if (
+      job.createdBy === 'review-autopilot' &&
+      (!root.metadata.baseCommit ||
+        review.metadata.reviewBase !== root.metadata.baseCommit)
+    ) {
+      throw conflict(
+        'Review the complete fix from the original base before landing'
+      );
+    }
   }
   const pilot = root.autopilot;
   if (!pilot) {
@@ -341,18 +362,17 @@ async function ownerDecision(ctx, job, review, enrolling) {
   if (fresh) {
     return;
   }
+  if (pilot.status !== 'approved') {
+    throw conflict(
+      `The review loop is ${pilot.status}. Check the current round before adding ${job.id}.`
+    );
+  }
   if (
-    pilot.status !== 'approved' ||
     pilot.approvedSha !== m.commit ||
     pilot.workId !== job.id ||
     pilot.reviewId !== review.id ||
     review.metadata.reviewCommit !== m.commit
   ) {
-    if (pilot.status !== 'approved') {
-      throw conflict(
-        `The review loop is ${pilot.status}. Check the current round before adding ${job.id}.`
-      );
-    }
     throw conflict(
       `The loop approved a different round, review or commit. Request a fresh review of ${job.id}.`
     );

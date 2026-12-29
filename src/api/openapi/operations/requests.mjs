@@ -187,7 +187,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Reject, withdraw, dismiss or decide selected approvals',
     description:
-      'Returns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.',
+      'Returns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. The land action selects only verified landing options and requires one fresh owner passkey for the batch.',
     roles: ADMIN,
     action: 'approve',
     body: bulkDecisionBody,

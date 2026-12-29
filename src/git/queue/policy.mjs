@@ -11,6 +11,8 @@ import { installationBase, relativeRepository } from '../hosts.mjs';
 import { parseRemote, repoWebUrl } from '../remote.mjs';
 import { standingTerms } from './standing-terms.mjs';
 
+/** @import {z} from 'zod' */
+/** @typedef {z.output<typeof landPolicy> & {bases:string[]}} EffectivePolicy */
 /** @import { QueueSettingsContext } from './types.d.ts' */
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
 /** @import { Project, Services } from '#services/types.d.ts' */
@@ -23,7 +25,7 @@ export const digest = s => hash('sha256', s, 'hex');
 /** Resolve sparse project overrides while preserving automatic enrollment for legacy land policies.
  * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project
- * @returns {Promise<{ bases: string[]; enabled: boolean; baseBranches: string[]; queueReviewedWork: boolean; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; checks: string[][]; allowBaselineFailures: boolean; mergeMethod: 'squash' | 'rebase' | 'keep'; preparationConcurrency: number; batchSize: number; batchWaitSeconds: number; speculativeGroupSize: number; waitForRequiredCI: boolean; pauseOnRedBase: boolean; requeueOnMovedBase: boolean; maxRetries: number; conflicts: boolean; repairModels: string[]; maxRepairAttempts: number; requireLightweightReview: boolean; gateRepairAttempts: number; autoLandAfterRepair: boolean; regenerate: { paths: string[]; command: string[]; }[]; staleDays: number; failedRetentionHours: number; historyDays: number; queueFixOnFailure: boolean; jobChecks?: string[][] | undefined; parkStoppedConflicts?: boolean | undefined; }>}
+ * @returns {Promise<EffectivePolicy>}
  * Effective policy with the selected base branches resolved.
  */
 export async function policyFor(ctx, p) {
@@ -65,7 +67,7 @@ export function joinsByItself(p, policy, autopilot) {
  * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch
- * @returns {Promise<{ policy: { bases: string[]; enabled: boolean; baseBranches: string[]; queueReviewedWork: boolean; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; checks: string[][]; allowBaselineFailures: boolean; mergeMethod: 'squash' | 'rebase' | 'keep'; preparationConcurrency: number; batchSize: number; batchWaitSeconds: number; speculativeGroupSize: number; waitForRequiredCI: boolean; pauseOnRedBase: boolean; requeueOnMovedBase: boolean; maxRetries: number; conflicts: boolean; repairModels: string[]; maxRepairAttempts: number; requireLightweightReview: boolean; gateRepairAttempts: number; autoLandAfterRepair: boolean; regenerate: { paths: string[]; command: string[]; }[]; staleDays: number; failedRetentionHours: number; historyDays: number; queueFixOnFailure: boolean; jobChecks?: string[][] | undefined; parkStoppedConflicts?: boolean | undefined; }; key: string; terms: string; formerKey: string; base: string; }>}
+ * @returns {Promise<{ policy: EffectivePolicy; key: string; terms: string; formerKey: string; base: string; }>}
  * Current and legacy keys plus the terms used to compare decisions.
  */
 export async function laneFor(ctx, p, target) {
@@ -104,9 +106,27 @@ export async function laneFor(ctx, p, target) {
   const formerKey = digest(JSON.stringify(pinned));
   /** @type {unknown[]} */
   let standing = [];
-  if (policy.approvalMode === 'standing') {
+  if (policy.approvalMode !== 'per-entry') {
     const swarm = await ctx.services.settings.get('swarm');
-    standing = standingTerms(policy, swarm, p.providerOverrides.review);
+    let revisions;
+    if (policy.approvalMode === 'automatic') {
+      revisions = await ctx.services.settings.ruleRevisions();
+    }
+    standing = standingTerms(
+      policy,
+      swarm,
+      p.providerOverrides.review,
+      revisions
+    );
+  }
+  if (policy.approvalMode === 'automatic') {
+    // Restoring an earlier policy must never revive an indefinite grant,
+    // even if the queue was disabled between two passes.
+    const { version } = await ctx.services.settings.entry('mergeQueue');
+    standing.push({ projectRevision: p.revision, queueVersion: version });
+  }
+  if (policy.requiredChecks !== undefined) {
+    standing.push({ requiredChecks: policy.requiredChecks });
   }
   const terms = digest(JSON.stringify([...pinned, ...standing]));
 

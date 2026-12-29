@@ -98,8 +98,10 @@ still counts.
 
 ## What happens between rounds
 
-R00 covers the whole diff. Later rounds verify the previous blockers and check lines
-changed since that review. Stale edits requiring simultaneous writers, two tabs or a
+R00 covers the whole diff. Later rounds verify the previous blockers and inspect the
+whole remaining change from the original target commit. This includes files that only
+the first round changed. If that starting commit is missing, a review can still check
+the fix, but the queue needs a known range to land it. Stale edits requiring simultaneous writers, two tabs or a
 refresh coinciding with a save are MINOR.
 New findings in unchanged code are MINOR unless they concern
 security. Access failures, data leaks or loss, upgrade breakage, wrong results, crashes

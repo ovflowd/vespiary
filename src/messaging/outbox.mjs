@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
 import { matchesRoles } from '#access/index.mjs';
+import {
+  notificationSettings,
+  progressSchema,
+} from '#config/sections/messaging.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
@@ -8,16 +12,17 @@ import { parseInput } from '#core/validation.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 import { nameKey } from '#services/people-checks.mjs';
 
-import { OUTBOX_NAMESPACE } from './constants.mjs';
+import { OUTBOX_NAMESPACE, ROUTINE_PRESETS } from './constants.mjs';
 import { NOTIFY_KINDS, notifySchema } from './model.mjs';
+import { plainText } from './style.mjs';
 
+/** @import { OutboxEntry } from './outbox-entry.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
  * @import {
  *   NotificationInput,
  *   OutboundInput,
  *   OutboundMessage,
- *   OutboxEntry,
  * } from './types.d.ts'
  */
 
@@ -26,11 +31,21 @@ const INTERNAL_KINDS = /** @type {const} */ ([
   'approval',
   'request',
   'brief',
+  // An answer to something a person did in chat, such as a reaction.
+  'reply',
   'approved',
   'rejected',
   'expired',
   'test',
 ]);
+
+const scheduleFields = {
+  category: notificationSettings.shape.defaults.unwrap().keyof().optional(),
+  presets: z.array(progressSchema.unwrap().shape.level.unwrap()).optional(),
+  reminder: z.boolean().optional(),
+  requestId: z.string().optional(),
+};
+export const scheduleSchema = z.strictObject(scheduleFields).optional();
 
 /**
  * Kinds Vespiary itself produces (daily brief, approval outcomes, waiting
@@ -38,6 +53,7 @@ const INTERNAL_KINDS = /** @type {const} */ ([
  */
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
+  ...scheduleFields,
   // Only trusted producers supply a separate, public summary. Never copy the DM.
   groupText: z.string().min(1).optional(),
   notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
@@ -137,15 +153,14 @@ export const prepareNotification = async (services, message) => {
 const put = async (services, message, { now, done }) => {
   // Older leaders strictly validate message fields. Keep the optional
   // group summary alongside the message so they can still deliver privately.
-  const { groupText, ...prepared } = await prepareNotification(
-    services,
-    message
-  );
+  const { groupText, category, presets, reminder, requestId, ...prepared } =
+    await prepareNotification(services, message);
   const id = newId('mo', now);
   /** @type {OutboxEntry} */
   const entry = {
     message: prepared,
     groupText,
+    schedule: { category, presets, reminder, requestId },
     createdAt: now,
     done,
     retryAt: 0,
@@ -175,6 +190,23 @@ export const enqueueNotification = async (services, input, options = {}) => {
     'notification'
   );
 
+  message.text = plainText(message.text);
+  message.title = message.title && plainText(message.title);
+
+  if (message.kind === 'question' || message.kind === 'blocked') {
+    message.category = 'questions';
+  } else if (message.kind === 'alert') {
+    message.category = 'errors';
+  } else if (
+    message.kind === 'progress' ||
+    (!message.dm && !message.to.length)
+  ) {
+    message.category = 'progress';
+    message.presets = [...ROUTINE_PRESETS];
+  } else {
+    // Addressed notes follow the schedule too.
+    message.category = 'messages';
+  }
   return put(services, message, { now: options.now ?? Date.now(), done: [] });
 };
 

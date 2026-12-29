@@ -12,7 +12,7 @@ import { requiredContexts } from './required-ci.mjs';
  * @param {Project} project - Repository
  * @param {string} base - Protected branch
  * @param {HostDeps} [host] - Reaches GitHub
- * @returns {Promise<(sha:string,named?:boolean)=>Promise<boolean>>} Required checks reader
+ * @returns {Promise<(sha:string,named?:boolean, selected?:string[])=>Promise<boolean>>} Required checks reader
  */
 export const requiredCheckReader = async (
   ctx,
@@ -21,6 +21,6 @@ export const requiredCheckReader = async (
   host = hostDeps(ctx)
 ) => {
   const { get } = await githubRepository({ ...ctx, host }, project, 'ci');
-  return (sha, named) =>
-    requiredContexts(path => get(`/${path}`), base, sha, named);
+  return (sha, named, selected) =>
+    requiredContexts(path => get(`/${path}`), base, sha, { named, selected });
 };

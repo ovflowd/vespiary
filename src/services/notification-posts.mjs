@@ -365,7 +365,11 @@ export const webNotices = async (s, recipient, rows, recovered) => {
       .split('\n');
     const lines = [];
     for (const line of body) {
-      const match = /^🧠 Orchestrator(?: ([\w-]+))? stale(?:$|:)/.exec(line);
+      // The line may stand behind the emoji of its category, or an older one.
+      const match =
+        /^(?:[^\p{L}\p{N}\s]+ )?Orchestrator(?: ([\w-]+))? stale(?:$|:)/u.exec(
+          line
+        );
       if (source === 'orchestrator.stale' || match) {
         const id = match?.[1] ?? 'main';
         const resolved = await recovered(id, at);

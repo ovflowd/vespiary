@@ -426,88 +426,95 @@ it('refuses a repaired rebase that was compared only as a whole', () => {
   assert.equal(entry.candidate, commit);
 });
 
-it('limits standing grants to vetted repairs', () => {
-  const entry = {
-    id: 'a',
-    priority: 0,
-    review: 'r',
-    head: 'head',
-    reviewedAt: 10,
-    depends: [],
-    state: 'needs decision',
-    candidate: 'new',
-  };
-  const policy = /** @type {const} */ ({
-    approvalMode: 'standing',
-    autoLandAfterRepair: true,
-    checks: [['npm', 'test']],
+for (const approvalMode of /** @type {const} */ (['standing', 'automatic'])) {
+  it(`limits ${approvalMode} grants to vetted repairs`, () => {
+    const entry = {
+      id: 'a',
+      priority: 0,
+      review: 'r',
+      head: 'head',
+      reviewedAt: 10,
+      depends: [],
+      state: 'needs decision',
+      candidate: 'new',
+    };
+    const policy = /** @type {const} */ ({
+      approvalMode,
+      autoLandAfterRepair: true,
+      checks: [['npm', 'test']],
+    });
+    const strict = { ...policy, autoLandAfterRepair: false };
+    const lane = {
+      name: 'demo',
+      key: 'key',
+      terms: 't',
+      project: 'demo',
+      base: 'main',
+      paused: false,
+      entries: [entry],
+      grant: {
+        automatic: approvalMode === 'automatic',
+        actor: 'owner',
+        since: 0,
+        until: 20,
+      },
+    };
+    /** @param {Parameters<typeof approver>[3]} rules - Queue settings
+     * @param {Entry} work - Tested work
+     * @returns {boolean}
+     */
+    const granted = (rules, work) =>
+      approver(lane, work, 15, rules) === 'owner';
+    /** @param {boolean} equivalent - Patch comparison
+     * @param {string} [approved] - Commit seen by the reviewer
+     * @returns {Entry}
+     */
+    const repaired = (equivalent, approved) => ({
+      ...entry,
+      repair: {
+        policy: '',
+        models: ['codex'],
+        review: 'review',
+        reviewer: 'codex',
+        reviewIdentity: 'codex',
+        reviewModel: 'gpt-5.4',
+        stage: 'verified',
+        attempts: [],
+        report: { files: [], intent: '', hunks: [], equivalent },
+        approved,
+      },
+    });
+    assert.equal(granted(policy, repaired(false)), false);
+    assert.equal(granted(policy, repaired(false, 'old')), false);
+    assert.equal(granted(policy, repaired(false, 'new')), true);
+    assert.equal(granted(policy, repaired(true)), true);
+    assert.equal(granted(strict, repaired(true)), false);
+    assert.equal(granted(strict, entry), true);
+    const work = repaired(true);
+    assert.ok(work.repair);
+    work.repair.attempts.push({
+      target: 'codex',
+      effective: 'codex',
+      reported: 'gpt-5.4',
+      id: 'worker',
+      status: 'proposed',
+      tokens: 10,
+      duration: 1,
+    });
+    assert.equal(granted(policy, work), false);
+    work.repair.approved = work.candidate;
+    assert.equal(granted(policy, work), false);
+    work.repair.models.push('claude');
+    delete work.repair.reviewer;
+    assert.equal(granted(policy, work), false);
+    work.repair.reviewer = 'claude';
+    assert.equal(granted(policy, work), false);
+    work.repair.reviewIdentity = 'claude';
+    assert.equal(granted(policy, work), false);
+    work.repair.reviewModel = 'claude-sonnet-4-6';
+    assert.equal(granted(policy, work), true);
   });
-  const strict = { ...policy, autoLandAfterRepair: false };
-  const lane = {
-    name: 'demo',
-    key: 'key',
-    terms: 't',
-    project: 'demo',
-    base: 'main',
-    paused: false,
-    entries: [entry],
-    grant: { actor: 'owner', since: 0, until: 20 },
-  };
-  /** @param {Parameters<typeof approver>[3]} rules - Queue settings
-   * @param {Entry} work - Tested work
-   * @returns {boolean}
-   */
-  const granted = (rules, work) => approver(lane, work, 15, rules) === 'owner';
-  /** @param {boolean} equivalent - Patch comparison
-   * @param {string} [approved] - Commit seen by the reviewer
-   * @returns {Entry}
-   */
-  const repaired = (equivalent, approved) => ({
-    ...entry,
-    repair: {
-      policy: '',
-      models: ['codex'],
-      review: 'review',
-      reviewer: 'codex',
-      reviewIdentity: 'codex',
-      reviewModel: 'gpt-5.4',
-      stage: 'verified',
-      attempts: [],
-      report: { files: [], intent: '', hunks: [], equivalent },
-      approved,
-    },
-  });
-  assert.equal(granted(policy, repaired(false)), false);
-  assert.equal(granted(policy, repaired(false, 'old')), false);
-  assert.equal(granted(policy, repaired(false, 'new')), true);
-  assert.equal(granted(policy, repaired(true)), true);
-  assert.equal(granted(strict, repaired(true)), false);
-  assert.equal(granted(strict, entry), true);
-  const work = repaired(true);
-  assert.ok(work.repair);
-  work.repair.attempts.push({
-    target: 'codex',
-    effective: 'codex',
-    reported: 'gpt-5.4',
-    id: 'worker',
-    status: 'proposed',
-    tokens: 10,
-    duration: 1,
-  });
-  assert.equal(granted(policy, work), false);
-  work.repair.approved = work.candidate;
-  assert.equal(granted(policy, work), false);
-  work.repair.models.push('claude');
-  delete work.repair.reviewer;
-  assert.equal(granted(policy, work), false);
-  work.repair.reviewer = 'claude';
-  assert.equal(granted(policy, work), false);
-  work.repair.reviewIdentity = 'claude';
-  assert.equal(granted(policy, work), false);
-  work.repair.reviewModel = 'claude-sonnet-4-6';
-  assert.equal(granted(policy, work), true);
-});
-
+}
 it('records a regeneration as the integration worker of its entry', async () => {
   await using t = await createTestServices();
   const { p, add, step, finish, head, moved, run } = await setup(t, {

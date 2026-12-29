@@ -165,7 +165,7 @@ describe('settings schema', () => {
     assert.equal(settings.providers.perplexity.model, 'sonar-pro');
     assert.deepEqual(settings.messaging.channels, []);
     assert.deepEqual(settings.messaging.progress, {
-      level: 'normal',
+      level: 'attention',
       dailyBrief: '11:00',
     });
     assert.deepEqual(settings.messaging.approvals, {

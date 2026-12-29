@@ -1,13 +1,16 @@
 import { accessFor, projectResource } from '#access/index.mjs';
 import { HOUR_MS } from '#core/constants.mjs';
 import { forbidden, VespiaryError } from '#core/errors.mjs';
+import { decisionDetail } from '#services/decisions.mjs';
 import { lostApprovers } from '#services/landing-approvers.mjs';
+import { authorityRevision } from '#services/landing-revisions.mjs';
 
 import { contributors, nameContributors, ownPart } from '../contributors.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
 import { group } from './summary.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Approval } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @typedef {{denied?:string,own?:boolean,alone?:boolean,lost?:boolean}} Right */
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
@@ -45,6 +48,21 @@ export const holdsRight = async ({ services }, { project, name }, actor) => {
 
   return allowed.some(({ id }) => actor === `person:${id}`);
 };
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current grant and project
+ * @param {string} actor - Grant giver
+ * @returns {Promise<boolean>} Whether the same authority still holds */
+async function grantStands(ctx, lane, actor) {
+  if (lane.grant?.actor !== actor) {
+    return false;
+  }
+  const revision = await authorityRevision(ctx.services.kv, actor);
+  return (
+    revision === (lane.grant.authorityRevision ?? 0) &&
+    holdsRight(ctx, lane, actor)
+  );
+}
 
 /** Another person who can approve landings, or may in a moment.
  * @param {ModuleContext} ctx - Daemon
@@ -151,7 +169,7 @@ export async function assertApprover(ctx, lane, id, actor) {
 export const assertStands = async (ctx, lane, entry) => {
   const actor = entry.actor ?? '';
   if (entry.approved !== actor) {
-    const held = await holdsRight(ctx, lane, actor);
+    const held = await grantStands(ctx, lane, actor);
     if (!held) {
       throw new ApprovalEnded();
     }
@@ -198,12 +216,12 @@ const note = (entry, why) => {
 /** A standing approval ends for good once its giver loses the right.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Queue without a push under way */
-const endGrant = async (ctx, lane) => {
+export const endGrant = async (ctx, lane) => {
   const { grant } = lane;
   if (!grant) {
     return;
   }
-  const held = await holdsRight(ctx, lane, grant.actor);
+  const held = await grantStands(ctx, lane, grant.actor);
   if (held) {
     return;
   }
@@ -217,6 +235,23 @@ const endGrant = async (ctx, lane) => {
     }
   }
 };
+
+/** @param {Approval} approval - Linked landing request
+ * @returns {boolean} Whether the answer authorized landing */
+export function choseLanding(approval) {
+  const { options, choice } = decisionDetail(approval);
+  const picked = options.find(option => option.label === choice);
+  return approval.state === 'approved' && picked?.action?.type === 'land';
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} entry - Work whose individual approval no longer applies */
+function withdrawApproval(lane, entry) {
+  takeBack(lane, entry);
+  delete entry.approved;
+  delete entry.approvedBase;
+  delete entry.approvedHead;
+}
 
 /** Take back what no longer allows a landing: a standing approval or an approval
  * whose giver lost the right, and an approval that its own author or requester
@@ -235,6 +270,15 @@ export const withdrawEnded = async (ctx, lane) => {
     if (!entry.approved || !open.has(entry.state)) {
       continue;
     }
+    // Older leaders could ask again during a CI wait. The linked request
+    // supersedes the earlier approval, even when the checks have recovered.
+    if (entry.decisionRef) {
+      const answer = await ctx.services.approvals.get(entry.decisionRef);
+      if (!choseLanding(answer)) {
+        withdrawApproval(lane, entry);
+        continue;
+      }
+    }
     const { denied, lost } = await landingRight(
       ctx,
       lane,
@@ -244,10 +288,7 @@ export const withdrawEnded = async (ctx, lane) => {
     if (!denied) {
       continue;
     }
-    takeBack(lane, entry);
-    delete entry.approved;
-    delete entry.approvedBase;
-    delete entry.approvedHead;
+    withdrawApproval(lane, entry);
     delete entry.decisionRef;
     note(entry, lost ? approvalLost : ended);
   }

@@ -5,16 +5,24 @@ import { fieldValue, sameValue } from '../lib/draft-store.mjs';
 import { html } from '../lib/html.mjs';
 import { policyIssues } from '../lib/policy-draft.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { CommitHash } from './ci.mjs';
 import { Modal } from './dialog.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
+import { SearchField } from './fields/search-field.mjs';
 import { TextField } from './fields/text-field.mjs';
+import { Icon } from './icons.mjs';
 import { PolicyGroups, replacePolicyLists } from './policy-fields.mjs';
 import { SettingsCard } from './settings-card.mjs';
+import { TruncatedText } from './truncated-text.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import {DraftForm} from './draft-status.mjs' */
 /** @import {Patch,Issue} from '../lib/policy-draft.mjs' */
 /** @typedef {{value:string,onInput:(text:string)=>void,schema:any,draftForm?:DraftForm}} PolicyEditor */
+
+/** @typedef {{name:string, sha?:string, commit?:{sha:string}}} CleanupBranch */
+/** @typedef {CleanupBranch & {reason:string}} Decision */
+/** @typedef {{remove?:Decision[], deleted?:Decision[], keep:Decision[], backups?:CleanupBranch[], confirm?:string, paused?:boolean}} CleanupPlan */
 
 const gitGroups = {
   Delivery: ['delivery', 'fallback'],
@@ -79,25 +87,48 @@ function replacedLists(before, after) {
 }
 
 /**
- * @param {{name:string,reason:string,commit?:{sha:string}}[]} branches - Preview decisions
- * @returns {Markup[]} Branch lists grouped by the reason each branch appears in the preview.
+ * @param {{branches:CleanupBranch[], restore?:(name:string)=>Promise<void>}} props - Branches and optional restore action
+ * @returns {Markup} Compact rows for the branch list
+ */
+const BranchRows = ({ branches, restore }) =>
+  html`<ul class="cleanup-branches" role="list">
+    ${branches.map(branch => {
+      const { name, sha = branch.commit?.sha } = branch;
+      return html`<li key=${name}>
+        <${TruncatedText} text=${name}><span>${name}</span><//>
+        ${sha && html`<${CommitHash} sha=${sha} label=${`Copy commit for ${name}`} />`}
+        ${
+          restore &&
+          html`<${ActionButton}
+            class="small icon ghost"
+            label=${`Restore ${name}`}
+            title="Restore branch"
+            onClick=${() => restore(name)}
+            ><${Icon} name="undo"
+          /><//>`
+        }
+      </li>`;
+    })}
+  </ul>`;
+
+/**
+ * @param {Decision[]} branches - Preview decisions
+ * @returns {Markup[]} Compact branch lists grouped by reason
  */
 function decisions(branches) {
   return Object.entries(Object.groupBy(branches, b => b.reason)).map(
     ([reason, rows]) =>
-      html` <p>${reason} (${rows?.length})</p>
-        <ul>
-          ${rows?.map(row => html`<li>${row.name} ${row.commit && html`<code>${row.commit.sha}</code>`}</li>`)}
-        </ul>`
+      html`<p class="small muted">${reason} (${rows?.length})</p>
+        <${BranchRows} branches=${rows} />`
   );
 }
 
-/** @param {{remove:{length:number},paused:boolean}} plan - Preview
+/** @param {CleanupPlan} plan - Preview
  * @param {()=>Promise<void>} confirm - Apply the displayed digest
  * @returns {Markup} Markup for the action button.
  */
 function cleanupAction(plan, confirm) {
-  if (plan.remove.length) {
+  if (plan.remove?.length) {
     return html`<${ActionButton} class="danger" onClick=${confirm}
       >Confirm deletion<//
     >`;
@@ -109,12 +140,73 @@ function cleanupAction(plan, confirm) {
 }
 
 /**
+ * @param {{plan:CleanupPlan, branches:Decision[], restore:(name:string)=>Promise<void>}} props - Preview and restore action
+ * @returns {Markup} Branch counts, filter, and lists for the preview
+ */
+const CleanupResults = ({ plan, branches, restore }) => {
+  const { keep, backups = [] } = plan;
+  const [query, setQuery] = useState('');
+  const search = query.trim().toLowerCase();
+  /**
+   * @param {CleanupBranch} branch - Candidate branch
+   * @returns {boolean} Whether the filter matches its name or commit
+   */
+  const matches = ({ name, sha, commit }) =>
+    name.toLowerCase().includes(search) ||
+    (sha ?? commit?.sha ?? '').toLowerCase().includes(search);
+  const keptMatches = keep.filter(matches);
+  const backupMatches = backups.filter(matches);
+  const noMatches = html`<p class="small muted" role="status">
+    No matching branches.
+  </p>`;
+  return html`<div class="cleanup-overview">
+      <strong
+        >${plan.deleted ? 'Deleted' : 'Would delete'} ${branches.length}
+        branches</strong
+      >
+      ${
+        (keep.length > 0 || backups.length > 0) &&
+        html`<${SearchField}
+          label="Filter branches"
+          value=${query}
+          onChange=${setQuery}
+          showIcon
+        />`
+      }
+    </div>
+    <div
+      class="cleanup-results"
+      role="region"
+      aria-label="Branch lists"
+      tabindex="0"
+    >
+      ${decisions(branches)}
+      <details>
+        <summary>Kept (${keep.length})</summary>
+        ${decisions(keptMatches)}
+        ${keep.length > 0 && !keptMatches.length && noMatches}
+      </details>
+      ${
+        backups.length > 0 &&
+        html`<details>
+          <summary>Restore branches (${backups.length})</summary>
+          ${backupMatches.length ? html`<${BranchRows} branches=${backupMatches} restore=${restore} />` : noMatches}
+        </details>`
+      }
+    </div>`;
+};
+
+/**
  * Confirm only the digest returned by the preview on screen.
  * @param {{project:string}} props - Saved project id
  * @returns {Markup} Markup for the action button, or no content when hidden.
  */
 const Cleanup = ({ project }) => {
-  const [plan, setPlan] = useState(/** @type {any} */ (null));
+  const [plan, setPlan] = useState(/** @type {CleanupPlan | null} */ (null));
+  /** Dismiss the preview. */
+  const close = () => {
+    setPlan(null);
+  };
   /** @param {string} [confirm] - Dry run unless a digest is supplied */
   const scan = async confirm => {
     const next = await api.post('/git/cleanup', { project, confirm });
@@ -126,6 +218,11 @@ const Cleanup = ({ project }) => {
     await scan();
   };
   const branches = plan?.deleted ?? plan?.remove ?? [];
+  const confirm = plan?.confirm;
+  let dismissLabel = plan?.deleted ? 'Done' : 'Close';
+  if (!plan?.deleted && branches.length) {
+    dismissLabel = 'Cancel';
+  }
   return html`<div class="settings-foot settings-line">
     <span class="muted small"
       >Check for landed job branches using saved settings.</span
@@ -134,34 +231,20 @@ const Cleanup = ({ project }) => {
     <${Modal}
       open=${Boolean(plan)}
       title=${plan?.deleted ? 'Cleanup complete' : 'Preview cleanup'}
+      class="branch-cleanup"
       focusClose
-      onClose=${() => setPlan(null)}
+      onClose=${close}
     >
       ${
         plan &&
-        html`<strong
-            >${plan.deleted ? 'Deleted' : 'Would delete'} ${branches.length}
-            branches</strong
-          >
-          ${decisions(branches)}
-          <details>
-            <summary>Kept (${plan.keep.length})</summary>
-            ${decisions(plan.keep)}
-          </details>
-          ${
-            plan.backups?.length > 0 &&
-            html`<details>
-              <summary>Restore branches (${plan.backups.length})</summary>
-              <ul>
-                ${plan.backups.map((/** @type {any} */ row) => html`<li><code>${row.sha}</code> <${ActionButton} onClick=${() => restore(row.name)}>Restore ${row.name}<//></li>`)}
-              </ul>
-            </details>`
-          }
+        html`<${CleanupResults}
+            plan=${plan}
+            branches=${branches}
+            restore=${restore}
+          />
           <div class="actions control-row">
-            <button type="button" onClick=${() => setPlan(null)}>
-              ${plan.deleted ? 'Done' : 'Cancel'}
-            </button>
-            ${plan.confirm && cleanupAction(plan, () => scan(plan.confirm))}
+            <button type="button" onClick=${close}>${dismissLabel}</button>
+            ${confirm && cleanupAction(plan, () => scan(confirm))}
           </div>`
       }
     <//>

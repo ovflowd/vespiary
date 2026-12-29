@@ -9,6 +9,7 @@ import { invalid } from '#core/errors.mjs';
 import {
   configuredCatalogue,
   discoverModels,
+  extendedContext,
   modelDefaults,
   preferredAndSavedModels,
 } from './catalogue.mjs';
@@ -97,6 +98,7 @@ export const modelsRoute = async (ctx, detector, request) => {
       preferredModels,
       defaults: { ...defaults, cliModel: listing.cliModel },
       efforts: effortLevels(id),
+      ...(id === 'claude' && { extendedContext: extendedContext(settings) }),
       models: configuredCatalogue(
         id,
         settings,

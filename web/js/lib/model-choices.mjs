@@ -5,7 +5,7 @@ import { useResource } from './use-resource.mjs';
 
 /** @typedef {{name:string,disabledEfforts?:Record<string,string>,defaultEffort?:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|string|null,resolvedModel?:string,aliases?:string[]}} Choice */
 /** @typedef {{cliModel?:string,model?:string|null,effort?:string|null,effortOverride?:boolean,swarm?:{model?:string|null,effort?:string|null}|null,lastRuns?:{accountId:string|null,model:string}[]}} KnownDefaults */
-/** @typedef {{provider?:string,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[],defaults?:KnownDefaults}} Catalogue */
+/** @typedef {{provider?:string,extendedContext?:number,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[],defaults?:KnownDefaults}} Catalogue */
 /** @import { DefaultsOf } from './default-model.mjs' */
 
 const LATEST_COUNT = 5;
@@ -38,14 +38,16 @@ const runtimeName = (provider, id) =>
  * @param {string} provider - Provider id
  * @param {Map<string,Choice>} models - Index by selectable id
  * @param {string} id - Stored selection
+ * @param {number} [extendedContext] - Effective window for extended ids
  * @returns {Choice} Display metadata without changing the saved value
  */
-const resolveChoice = (provider, models, id) => {
+const resolveChoice = (provider, models, id, extendedContext = 1000000) => {
   const name = runtimeName(provider, id);
   const row = models.get(name);
   const target = row?.resolvedModel ?? name;
   const extended =
-    provider === 'claude' && (/\[1m\]$/i.test(name) || /\[1m\]$/i.test(target));
+    provider === 'claude' &&
+    [name, target].some(value => /\[1m\]$/i.test(value));
   const base = extended ? target.replace(/\[1m\]$/i, '') : target;
   const full = models.get(base);
   const label =
@@ -54,7 +56,7 @@ const resolveChoice = (provider, models, id) => {
     ...row,
     name: id,
     label,
-    context: row?.context ?? (extended ? 1000000 : full?.context),
+    context: row?.context ?? (extended ? extendedContext : full?.context),
     ...(base !== id && { resolvedModel: base }),
   };
 };
@@ -68,7 +70,8 @@ export const modelChoice = (list, id) =>
   resolveChoice(
     list?.provider ?? '',
     new Map(list?.models.map(row => [row.name, row])),
-    id
+    id,
+    list?.extendedContext
   );
 
 /**
@@ -108,7 +111,7 @@ const distinctModels = (list, value) => {
     if (!id) {
       continue;
     }
-    const row = resolveChoice(provider, models, id);
+    const row = resolveChoice(provider, models, id, list?.extendedContext);
     const target = row.resolvedModel ?? id;
     if (provider === 'claude' && CLAUDE_ALIAS.test(target)) {
       continue;
@@ -240,6 +243,7 @@ const combine = (info, cluster, node, id) => {
   }
   return {
     provider: id,
+    extendedContext: info.extendedContext,
     defaultEffort: info.defaultEffort,
     preferredModels: info.preferredModels,
     defaults: info.defaults,
