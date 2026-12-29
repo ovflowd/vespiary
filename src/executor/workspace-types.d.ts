@@ -19,6 +19,10 @@ export interface InstructionFile {
 }
 
 export interface Workspace {
+  /** Whether earlier edits are here, on a retry. */
+  recovered?: boolean;
+  /** Whether the branch has commits of an earlier attempt, on a retry. */
+  earlierCommits?: boolean;
   repositoryIdentity?: string | null;
   /** Where the agent runs. */
   cwd: string;
@@ -184,6 +188,11 @@ export interface WorkspaceManager {
     job: import('./types.d.ts').TrackedJob['state']['job'],
     settings: { checks: import('./check-selection.mjs').Checks; head?: string }
   ): Promise<import('./check-selection.mjs').Shadow>;
+  saveUnfinished(
+    workspace: Workspace,
+    job: Job,
+    project: Project
+  ): Promise<void>;
   refreshBase?(
     workspace: Workspace,
     job: Job,

@@ -106,30 +106,51 @@ const keyOf = sessionId => {
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {{ credentialId: string | null, ttlMs: number, ip?: string | null,
- * userAgent?: string | null }} input - The passkey signed in with, the
+ * userAgent?: string | null, previous?: string | null }} input - The passkey signed in with, the
  * session's lifetime and the client
  * @returns {Promise<{ sessionId: string, expiresAt: number }>} The raw id,
  * which goes into the cookie only
  */
-const create = async ({ store, clock }, input) => {
+const create = async ({ store, clock, events }, input) => {
   const sessionId = randomToken(SESSION_ID_BYTES);
   const now = clock.now();
   const expiresAt = now + Math.min(input.ttlMs, SESSION_MAX_AGE_MS);
 
-  await store.run(
-    `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent)
+  const previous = input.previous ? hash('sha256', input.previous) : null;
+  const next = hash('sha256', sessionId);
+  await store.tx(async () => {
+    await store.run(
+      `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      hash('sha256', sessionId),
-      input.credentialId,
-      now,
-      expiresAt,
-      now,
-      input.ip ?? null,
-      input.userAgent?.slice(0, USER_AGENT_MAX) ?? null,
-    ]
-  );
+      [
+        next,
+        input.credentialId,
+        now,
+        expiresAt,
+        now,
+        input.ip ?? null,
+        input.userAgent?.slice(0, USER_AGENT_MAX) ?? null,
+      ]
+    );
 
+    if (previous) {
+      await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [previous]);
+      // The old session can already have expired. Its devices still know who
+      // owned it, even when the browser signs in with a different passkey.
+      await store.run(
+        `UPDATE push_devices SET session_hash = ?, credential_id = ?
+      WHERE session_hash = ? AND person_id IN
+      (SELECT person_id FROM webauthn_credentials WHERE id = ?)`,
+        [next, input.credentialId, previous, input.credentialId]
+      );
+      await store.run('DELETE FROM push_devices WHERE session_hash = ?', [
+        previous,
+      ]);
+    }
+  });
+  if (previous) {
+    events.revoke(`session:${previous}`);
+  }
   return { sessionId, expiresAt };
 };
 
@@ -153,22 +174,31 @@ const confirm = async (deps, sessionId, confirmed) => {
   const renewedId = `${keyOf(sessionId)}.${randomToken(SESSION_ID_BYTES)}`;
   const now = clock.now();
   const expiresAt = now + Math.min(ttlMs, SESSION_MAX_AGE_MS);
-  const renewed = await store.run(
-    `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?
+  const renewed = await store.tx(async () => {
+    const result = await store.run(
+      `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?
      WHERE id_hash = ? AND expires_at > ?
        AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
-    [
-      hash('sha256', renewedId),
-      now,
-      now,
-      expiresAt,
-      credentialId ?? null,
-      idHash,
-      now,
-      personId,
-    ]
-  );
+      [
+        hash('sha256', renewedId),
+        now,
+        now,
+        expiresAt,
+        credentialId ?? null,
+        idHash,
+        now,
+        personId,
+      ]
+    );
 
+    if (result.changes) {
+      await store.run(
+        'UPDATE push_devices SET session_hash = ? WHERE session_hash = ?',
+        [hash('sha256', renewedId), idHash]
+      );
+    }
+    return result;
+  });
   if (renewed.changes === 0) {
     return null;
   }
@@ -262,9 +292,16 @@ const lookup = async (deps, idHash) => {
  * @returns {Promise<boolean>} Whether the session existed
  */
 const revokeByHash = async ({ store, events }, idHash) => {
-  const result = await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [
-    idHash,
-  ]);
+  const result = await store.tx(async () => {
+    const removed = await store.run(
+      'DELETE FROM web_sessions WHERE id_hash = ?',
+      [idHash]
+    );
+    await store.run('DELETE FROM push_devices WHERE session_hash = ?', [
+      idHash,
+    ]);
+    return removed;
+  });
 
   events.revoke(`session:${idHash}`);
   return result.changes > 0;
@@ -287,7 +324,11 @@ const revoke = (deps, sessionId) =>
  * @returns {Promise<number>} How many sessions ended
  */
 const revokeAll = async ({ store, events }) => {
-  const result = await store.run('DELETE FROM web_sessions');
+  const result = await store.tx(async () => {
+    const removed = await store.run('DELETE FROM web_sessions');
+    await store.run('DELETE FROM push_devices');
+    return removed;
+  });
   events.revoke('sessions');
 
   return result.changes;

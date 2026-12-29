@@ -74,6 +74,14 @@ Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/mas
 A trusted satellite daemon holding a job lease can receive the Git transport credential for that
 job ([Git accounts and signing](security.md#git-accounts-and-signing)).
 
+The leader checks Web Push subscriptions every minute, separately from chat. Each browser gets
+only the kind of unread notice and whether other kinds are waiting. The same access rules,
+personal categories and quiet hours apply as for chat, and so do the instance's quiet hours and
+its [schedule for all channels](messaging.md#notification-settings). The bell has the details.
+Google, Mozilla, Apple or Microsoft can see delivery times and hold a message for up to four
+hours, even if access changes in the meantime. The server seals subscriptions with the master key and derives its
+Web Push signing key from it, so leaders share the same identity.
+
 Most state changes write a row to `events` in the same transaction. The dashboard follows them on
 `GET /api/v1/events`, which replays from an id and then streams, and chat progress messages
 subscribe to them. On PostgreSQL, each member polls the table every second to see events
@@ -183,6 +191,26 @@ For each job, the executor:
    work cannot be committed or signed, the job fails, and the work stays on the node. If the queue
    is unreachable, it retries the result for up to about a minute and a half while it holds the
    lease.
+
+When a writing job times out, is cancelled or loses its connection, its node tries to save
+its work so far as a private Git tree snapshot in the job folder: its commits and uncommitted
+changes, without what it merged from the target. The snapshot excludes ignored files. It has no
+branch, commit or check result, and leaves with the job folder or when the job runs again there.
+An unresolved merge stays in the worktree until the agent resolves it. A snapshot cannot
+represent the conflicting versions. Cancelling stops the job until someone explicitly runs it again.
+
+A retry or rerun gives the previous node up to 30 seconds from eligibility if it is still
+online. Existing node pins and the rule after two connection losses take precedence. An attempt
+that ends before its agent runs changes neither that node nor a request to start fresh.
+On that node a retry reuses the worktree as it is, with its ignored files. A rerun restores the
+snapshot to a clean checkout. On a fresh start or a return from another node the executor archives
+the previous working files, ignored ones too, and the index before it rebuilds the checkout. A clean
+checkout is not archived. Commits of earlier attempts stay on the job's branch. These
+archives stay in `jobs/<id>/retained-*/` until the job folder is removed.
+If the node is gone, the snapshot is missing or it no longer applies, the prompt says the job
+starts clean, or that only earlier commits are there. Snapshots stay local. The prompt marks
+recovered work as unchecked and gives the reason the attempt stopped. Checks and review still
+cover the whole change.
 
 A job waiting for a Git credential before starting goes back to the queue for 30 seconds
 without spending an attempt. After the agent finishes, a job with no changes completes

@@ -27,6 +27,11 @@ import { OPERATIONS } from '../openapi/operations/index.mjs';
  * @type {Record<string, string>}
  */
 const GLOBAL = {
+  'GET /api/v1/notifications/push': 'their own browsers',
+  'POST /api/v1/notifications/push': 'their own browsers',
+  'POST /api/v1/notifications/push/check': 'their own browsers',
+  'POST /api/v1/notifications/push/:id/test': 'their own browsers',
+  'DELETE /api/v1/notifications/push/:id': 'their own browsers',
   'GET /api/v1/auth/profile/git': 'their own Git accounts',
   'POST /api/v1/auth/profile/git/accounts': 'their own Git accounts',
   'PATCH /api/v1/auth/profile/git/accounts/:id': 'their own Git accounts',

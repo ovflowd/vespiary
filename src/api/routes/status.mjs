@@ -14,6 +14,7 @@ import { readScope, requestPosterOf } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { followupScope } from './followups.mjs';
 import { inbox } from './notifications.mjs';
+import { pushRoutes } from './push.mjs';
 
 /** @import { UsageLimited } from '#orchestrator/types.d.ts' */
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
@@ -319,6 +320,7 @@ const getStatus = async (ctx, request) => {
 
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  ...pushRoutes,
   {
     method: 'GET',
     url: '/notifications',

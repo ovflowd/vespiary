@@ -281,7 +281,12 @@ for (const [kind, newline] of [
 for (const kind of ['binary', 'delete']) {
   it(`requires explicit resolution of marker-free conflicts (${kind})`, async t => {
     const { source, manager, deps } = await setup(t);
-    const task = job('j_explicit', { title: 'resolve', metadata: {} });
+    const task = job('j_explicit', {
+      kind: 'agent',
+      leaseNode: 'a',
+      title: 'resolve',
+      metadata: {},
+    });
     const repo = project(source);
     const { root } = await manager.prepare(task, repo);
     if (kind === 'binary') {
@@ -294,7 +299,17 @@ for (const kind of ['binary', 'delete']) {
       kind === 'binary' ? 'main\0' : 'main'
     );
     git(source, ['commit', '-am', 'main']);
-    const workspace = await manager.prepare(task, repo);
+    const pending = await manager.prepare(task, repo);
+    const stages = git(root, ['ls-files', '-u']);
+    assert.ok(stages);
+    await manager.saveUnfinished(pending, task, repo);
+    assert.equal(git(root, ['ls-files', '-u']), stages);
+    const unfinished = { node: 'a', id: task.id, reason: 'cancelled' };
+    const workspace = await manager.prepare(
+      { ...task, metadata: { unfinished } },
+      repo
+    );
+    assert.equal(git(root, ['ls-files', '-u']), stages);
     const scratch = deps.paths.job(task.id).scratch;
     await mkdir(scratch, { recursive: true });
     const wrong = join(

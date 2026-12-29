@@ -6,6 +6,9 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Jobs can recover unfinished edits on the same node or start fresh, and agents leave automatic
+  checks to Vespiary. Update the primary first. **Start fresh** works on a node once it is updated.
+- The server supports opt-in Web Push notifications per browser, with details kept in the dashboard. Update the primary first.
 - Preview project check rules, missing proof and misses on Projects and in the CLI. All configured checks still run. Update the primary before workers.
   Projects ignore incompatible legacy `checkSelection` values and keep them for admin export until replaced.
 - Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
@@ -100,6 +103,11 @@ All notable changes to Vespiary are listed here.
   was rebuilt after its approval is asked about again there.
 
 ### Fixed
+
+- Retrying a job preserves upstream files and unresolved conflicts. A fresh start or a return from
+  another node keeps the old working files, index and its staged content under the job folder.
+  When replacement stops partway through, the next retry restores the draft or finishes the reset.
+  A plain retry keeps ignored files where they are.
 
 - Keep commit-only landing decisions on their tested commit. Ask again if required CI stops naming checks before rebuilt work lands and there are no local checks. Update the primary first.
 

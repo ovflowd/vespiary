@@ -163,7 +163,7 @@ export const inboxCategory = ({ kind, severity, activity }) => {
  * @param {T[]} rows - Entries the person chose and has not had
  * @returns {T[]} Those that may go out now
  */
-const scheduled = (deps, channel, rows) => {
+export const scheduled = (deps, channel, rows) => {
   if (silent(deps)) {
     return [];
   }

@@ -277,6 +277,8 @@ export const AUDIT_ACTIONS = new Map([
   ['work.claim', 'Claimed work'],
   ['work.release', 'Released work'],
   ['agent-catalog.request', 'Requested a marketplace change'],
+  ['push.enroll', 'Turned on browser notifications'],
+  ['push.remove', 'Turned off browser notifications'],
   ['notifications.read', 'Marked notifications read'],
   ['notifications.unread', 'Marked notifications unread'],
   ['group.create', 'Made a group'],

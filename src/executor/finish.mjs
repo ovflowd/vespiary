@@ -10,7 +10,7 @@ import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 import { returnLogin } from './account-lending.mjs';
 import { collectShadow } from './check-snapshot.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
-import { fail, wasSignedOut } from './finish-failure.mjs';
+import { fail, keepStopped, wasSignedOut } from './finish-failure.mjs';
 import {
   generatorFailure,
   integrationBase,
@@ -476,6 +476,7 @@ export const finish = async (runtime, item) => {
     // Keep the wrapper status and lease if even the retry store fails.
     recorded = !status?.usage.length || item.state.usageRecorded;
     await afterExit(runtime, item, status);
+    await keepStopped(runtime, item, status);
     recorded = true;
 
     if (item.stopping === 'cancelled' || item.stopping === 'lost') {

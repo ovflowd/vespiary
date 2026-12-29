@@ -9,6 +9,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
+import { SECRET_LIMIT } from '../auth/schemas.mjs';
 import { OPERATIONS } from '../openapi/operations/index.mjs';
 
 /** @import { LightMyRequestResponse } from 'fastify' */
@@ -471,6 +472,13 @@ const NOT_SENSITIVE = {
  * @type {Record<string, string>}
  */
 const OWN = {
+  ...reasons('browser notifications belong to the dashboard session', [
+    'GET /api/v1/notifications/push',
+    'POST /api/v1/notifications/push',
+    'POST /api/v1/notifications/push/check',
+    'POST /api/v1/notifications/push/:id/test',
+    'DELETE /api/v1/notifications/push/:id',
+  ]),
   ...reasons('their own Git accounts and names', [
     'GET /api/v1/auth/profile/git',
     'POST /api/v1/auth/profile/git/accounts',
@@ -707,6 +715,11 @@ describe('route authorization', () => {
     /** @type {number[]} */
     const remaining = [];
 
+    // Each route with its own limit counts refusals in its own bucket.
+    const separate = new Set([
+      'POST /api/v1/notifications/push',
+      'POST /api/v1/notifications/push/:id/test',
+    ]);
     for (const key of keys) {
       const answer = await answerToHeaders(key);
 
@@ -714,13 +727,20 @@ describe('route authorization', () => {
         others.push(`${key} answered ${answer?.status ?? 'nothing'}`);
       }
 
-      remaining.push(answer?.remaining ?? 0);
+      if (separate.has(key)) {
+        assert.equal(answer?.remaining, SECRET_LIMIT.rateLimit.max - 1, key);
+        const again = await answerToHeaders(key);
+        assert.equal(again?.status, 401, key);
+        assert.equal(again?.remaining, SECRET_LIMIT.rateLimit.max - 2, key);
+      } else {
+        remaining.push(answer?.remaining ?? 0);
+      }
     }
 
     assert.deepEqual(others, []);
     assert.equal(
       (remaining[0] ?? 0) - (remaining.at(-1) ?? 0),
-      keys.length - 1,
+      keys.length - separate.size - 1,
       'every refused request counts'
     );
 

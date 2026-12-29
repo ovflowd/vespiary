@@ -86,6 +86,7 @@ queueSuite(
           attemptedTargets: { '["codex",null]': null },
           usageLimitUntil: 1000,
           usageLimitRequeues: 20,
+          unfinished: { id: 'j_other', node: 'n1' },
           fallback: { reason: 'fake' },
           custom: 'kept',
         },

@@ -6,6 +6,8 @@ import { boardBody } from '#api/routes/board.mjs';
 import { dismissBody, recentQuery, streamQuery } from '#api/routes/events.mjs';
 import { logsQuery } from '#api/routes/logs.mjs';
 import { usageQuery } from '#api/routes/usage.mjs';
+import { idParams } from '#api/validation.mjs';
+import { checkBody, enrollBody } from '#messaging/push/sender.mjs';
 import { memoryInput } from '#services/memories.mjs';
 import {
   notificationChange,
@@ -29,6 +31,58 @@ const DOCS_CLOCK = {
 
 /** @type {Operation[]} */
 export const STATUS_OPERATIONS = [
+  {
+    method: 'GET',
+    path: `${V1}/notifications/push`,
+    id: 'listPushDevices',
+    tag: 'Status',
+    summary: 'List your browsers and the public Web Push key',
+    roles: READ,
+    sessionOnly: true,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/notifications/push`,
+    id: 'enrollPushDevice',
+    tag: 'Status',
+    summary:
+      'Turn on notifications for this browser with a recent passkey confirmation',
+    roles: READ,
+    sessionOnly: true,
+    body: enrollBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/notifications/push/check`,
+    id: 'checkPushDevice',
+    tag: 'Status',
+    summary:
+      'Check whether this subscription is yours and link it to this session',
+    roles: READ,
+    sessionOnly: true,
+    body: checkBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/notifications/push/:id/test`,
+    id: 'testPushDevice',
+    tag: 'Status',
+    summary: 'Send a test notification to your browser',
+    roles: READ,
+    sessionOnly: true,
+    params: idParams,
+    body: 'none',
+  },
+  {
+    method: 'DELETE',
+    path: `${V1}/notifications/push/:id`,
+    id: 'removePushDevice',
+    tag: 'Status',
+    summary: 'Stop notifications for your browser',
+    roles: READ,
+    sessionOnly: true,
+    params: idParams,
+  },
   {
     method: 'GET',
     path: `${V1}/capacity`,

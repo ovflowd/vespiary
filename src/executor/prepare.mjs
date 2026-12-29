@@ -154,7 +154,7 @@ const requestedGpu = async item => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {{ project: Project, workspace: Workspace, commits: boolean, checks: string[][] }}
+ * @param {{ project: Project, workspace: Workspace, commits: boolean, required:ReturnType<typeof requirements> }}
  * target - Where the job runs, whether its agent can commit, and the commands
  * its work must pass
  * @returns {Promise<{gpu:GpuGrant|null|undefined, scratch:string, reviewExport:boolean}>} Launch directories and GPU grant
@@ -162,7 +162,7 @@ const requestedGpu = async item => {
 const prepareScratch = async (
   runtime,
   item,
-  { project, workspace, commits, checks }
+  { project, workspace, commits, required }
 ) => {
   const gpu = await requestedGpu(item);
   const files = runtime.paths.job(item.id);
@@ -198,7 +198,10 @@ const prepareScratch = async (
     project,
     workspace,
     commits,
-    checks,
+    checks: required.blocking,
+    advisory: required.prePush
+      .filter(hook => hook.failure === 'warn')
+      .map(hook => hook.command),
     gpu,
   });
   return { gpu, scratch, reviewExport };
@@ -328,7 +331,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     project,
     workspace,
     commits: adapter.canCommit?.(settings) ?? true,
-    checks: required.blocking,
+    required,
   });
   let endpoint = null;
   if (!hunkJob(job)) {

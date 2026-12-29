@@ -404,7 +404,8 @@ delivery. A longer digest interval delays reminders too. Delayed items expire af
 Only answers to what you wrote, `vespiary messaging brief --send` and channel tests go out
 regardless of these rules. Personal inbox subscriptions choose what you get, and the rules above
 still decide when: a category set to `never` is left out, intervals and daily delivery hold
-entries back, and nothing goes out in the instance's quiet hours. The hourly rate limit still
+entries back, and nothing goes out in the instance's quiet hours. Browser notifications follow
+`defaults` and the quiet hours too. The hourly rate limit still
 applies separately to progress and ordinary messages. A digest uses one slot from each
 limit it covers. Approvals and alerts are exempt.
 

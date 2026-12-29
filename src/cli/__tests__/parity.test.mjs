@@ -51,6 +51,11 @@ const BROWSER_ONLY = new Set([
   'POST /auth/logout',
   // A person's own Git accounts and names: only their session may touch them,
   // and the CLI is nobody in particular.
+  'GET /notifications/push',
+  'POST /notifications/push',
+  'POST /notifications/push/check',
+  'POST /notifications/push/x/test',
+  'DELETE /notifications/push/x',
   'GET /auth/profile/git',
   'POST /auth/profile/git/accounts',
   'PATCH /auth/profile/git/accounts/x',
@@ -921,7 +926,12 @@ describe('CLI parity with the dashboard', () => {
       await run(['queue', 'park', second.id], { check: true });
       await run(['queue', 'resume', second.id], { check: true });
       await run(['queue', 'cancel', second.id], { check: true });
-      const restored = await json(['queue', 'again', second.id]);
+      const restored = await json([
+        'queue',
+        'again',
+        second.id,
+        '--start-fresh',
+      ]);
       assert.equal(restored.mode, 'resumed');
       assert.equal(restored.job.id, second.id);
       await run(['queue', 'cancel', second.id], { check: true });

@@ -102,7 +102,7 @@ export const QUEUE_OPERATIONS = [
     id: 'runAgain',
     tag: 'Queue',
     summary: 'Run again',
-    description: `Returns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs follow the current default branch for moving bases. Set sameCommit to use the recorded base commit instead. ${HELD} ${RELEASES}`,
+    description: `Returns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs follow the current default branch for moving bases. Set sameCommit to use the recorded base commit instead. Set startFresh to ignore unfinished edits from a stopped job. ${HELD} ${RELEASES}`,
     roles: ORCHESTRATOR,
     action: 'queue',
     params: idParams,
@@ -116,7 +116,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary:
       'Queue a finished job again as a new job (deprecated, use run-again)',
-    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, CPU settings, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts fresh from the base ref on its own branch. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` uses Automatic unless an account is specified.
+    description: `Copies the project, title, prompt, kind, parent, provider, model, effort, account, mode, base ref, labels, node, CPU settings, priority and attempts of a succeeded, failed or cancelled job, but not its metadata; \`metadata.rerunOf\` names the original. It keeps a branch the original asked for, but not the \`vespiary/<id>\` (or \`vespiary-<id>\`) branch the executor named after the original, so the new job starts on its own branch. It can recover unfinished edits on the same node. A parent deleted from the history since is dropped. Unlike a retry, the original keeps its state, output and result. The MCP tool \`job_rerun\` uses Automatic unless an account is specified.
 
 ${HELD} A job held for such an approval that was never granted can be rerun only by an admin.`,
     roles: ORCHESTRATOR,

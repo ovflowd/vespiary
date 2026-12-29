@@ -25,6 +25,7 @@ import { readsHistory } from './review-history.mjs';
  * @property {boolean} push - Whether Vespiary pushes the branch
  * @property {boolean} [commits] - Whether the agent can commit
  * @property {boolean} [isolated] - Whether agents run as a user of their own
+ * @property {string[][]} [advisory] - Hooks that only warn
  * @property {string[][]} [checks] - Commands its work must pass before
  * Vespiary commits it
  * @property {GpuGrant | null} [gpu] - The GPU found for a job that asked
@@ -191,6 +192,7 @@ const savingRules = (job, workspace, { push, commits, checks, closed }) => {
   return [
     branch,
     ...checkRules(checks),
+
     ...(proposes ? [proposalRule(checked)] : []),
   ];
 };
@@ -215,13 +217,59 @@ const gpuRule = grant => {
 /** @param {PromptInput['project']} project - Job project
  * @param {PromptInput['workspace']} workspace - Prepared checkout
  * @param {boolean} review - Whether the checkout is read-only
+ * @param {boolean} focused - Checked work job
  * @returns {string[]}
  * Only the rules that apply to the current project and checkout.
  */
-const projectRules = (project, workspace, review) => [
+const projectRules = (project, workspace, review, focused) => [
   ...(workspace.baseUpdate ? [`- ${workspace.baseUpdate}`] : []),
-  ...(project.name === 'vespiary' ? [gateRule(review, workspace.root)] : []),
+  ...(project.name === 'vespiary'
+    ? [
+        focused
+          ? '- Run npm run gate -- --changed --only lint:md,docs:api,test:storybook once. Report failures and skips. Do not run a baseline.'
+          : gateRule(review, workspace.root),
+      ]
+    : []),
 ];
+
+/** Explain the earlier attempt and checks run automatically after this one.
+ * @param {{job:LeasedJob,project:Project,workspace:Workspace,review:boolean,checks:string[][],advisory:string[][]}} input - Prepared attempt
+ * @returns {string[]} Rules for this attempt */
+function attemptRules({ job, project, workspace, review, checks, advisory }) {
+  const work =
+    job.mode === 'rw' &&
+    job.kind === 'agent' &&
+    job.createdBy !== 'merge-queue' &&
+    !integrationJob(job);
+  const focused = work && (checks.length > 0 || advisory.length > 0);
+  const lines = projectRules(project, workspace, review, focused);
+  if (workspace.recovered !== undefined) {
+    const reason = job.metadata.unfinished.reason;
+    let found = 'You are starting clean without its unfinished work.';
+    if (workspace.recovered) {
+      found =
+        'Earlier work here is unchecked. Inspect the whole change before continuing.';
+    } else if (workspace.earlierCommits) {
+      found =
+        'Its unfinished edits are not here, but this branch still has earlier commits. They are unchecked. Inspect them before continuing.';
+    }
+    lines.push(`- The previous attempt stopped (${reason}). ${found}`);
+  }
+  if (focused) {
+    if (advisory.length) {
+      const names = advisory.map(
+        argv => `\`${scrubText(shellJoin(argv), 200)}\``
+      );
+      lines.push(
+        `- Vespiary also runs ${new Intl.ListFormat('en-GB').format(new Set(names))} before pushing. Failures are warnings.`
+      );
+    }
+    lines.push(
+      '- Do not run the full set yourself. Run only the tests for files you touched and checks Vespiary does not run.'
+    );
+  }
+  return lines;
+}
 
 /**
  * The prompt file an agent gets: Vespiary's rules for the job, then the job's
@@ -242,6 +290,7 @@ export const promptText = (
     commits = true,
     isolated,
     checks = [],
+    advisory = [],
     gpu,
     issueData,
     suggestionScope,
@@ -257,9 +306,9 @@ export const promptText = (
       ? `- Read-only review of ${workspace.baseCommit}. Use the read-only checkout at ${workspace.cwd} for Git history. Leave the checkout and Git metadata unchanged. Do not commit or push.`
       : `- Work only inside ${workspace.cwd}.`,
     `- Scratch files go under $TMPDIR (${scratch}), never /tmp.`,
+    ...attemptRules({ job, project, workspace, review, checks, advisory }),
+    ...baseNotes(job, workspace),
   ];
-  lines.push(...projectRules(project, workspace, review));
-  lines.push(...baseNotes(job, workspace));
 
   if (review) {
     lines.push(
@@ -280,11 +329,8 @@ export const promptText = (
       `- For changes you leave uncommitted, write a commit subject (1–${COMMIT_SUBJECT_MAX} characters) and optional body to $VESPIARY_COMMIT_MESSAGE. Vespiary adds trailers.`
     );
   }
-  if (gpu !== undefined) {
-    lines.push(gpuRule(gpu));
-  }
-
   lines.push(
+    ...(gpu === undefined ? [] : [gpuRule(gpu)]),
     ...fileRules(project, closed),
     ...closingRules(suggestionScope),
     '',

@@ -36,9 +36,10 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 /** @import { Actor, Job, JobState, Project, QueueDeps } from '../types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 
+export const retryWork = Symbol('retryWork');
 export const rerunLinks = Symbol('rerunLinks');
 
-/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks}} EnqueueInput */
+/** @typedef {z.input<typeof enqueueSchema> & {[retryWork]?: Record<string,unknown>, [rerunSource]?: string, [rerunLinks]?: JobLinks}} EnqueueInput */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -167,7 +168,7 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      jobMetadata(data, actor, linked.kept),
+      jobMetadata(data, actor, linked.kept, input[retryWork]),
       requesterOf(actor),
       linked.reviewSeries,
       links,
@@ -344,11 +345,13 @@ async function keepLineage({ store }, data) {
 /** @param {z.output<typeof enqueueSchema>} data - Validated input
  * @param {Actor} actor - Creator
  * @param {boolean} kept - Temporarily pinned for the source commit
+ * @param {Record<string,unknown>} [prior] - Queue-owned recovery details
  * @returns {string} Stored job metadata
  */
-function jobMetadata(data, actor, kept) {
+function jobMetadata(data, actor, kept, prior) {
   return toJson({
     ...initialMetadata(data.metadata),
+    ...prior,
     cpu: data.cpu,
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),

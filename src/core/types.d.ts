@@ -33,6 +33,7 @@ export interface Sealed {
 }
 
 export interface Secrets {
+  vapid: { publicKey: string; sign(data: string): string };
   seal(plaintext: string | Buffer, aad?: string): Sealed;
   open(sealed: Sealed, aad?: string): Buffer;
   /** Seals into the compact `v1.<nonce>.<ciphertext>.<tag>` form. */

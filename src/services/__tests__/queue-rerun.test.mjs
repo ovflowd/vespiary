@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
+
 import { runAgain } from '../queue/rerun.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
@@ -73,6 +75,74 @@ queueSuite(
         }
       }
 
+      for (const fresh of [true, false]) {
+        it(`offers cancelled work only on explicit repeat, fresh=${fresh}`, async () => {
+          const { queue } = t.services;
+          const { id } = await enqueue('ended', { mode: 'rw' });
+          const lease = await queue.lease({ nodeId: 'n1' });
+          await queue.markRunning(id, String(lease?.leaseToken), {});
+          await queue.cancel(id, by);
+          const idle = await queue.lease({ nodeId: 'n1' });
+          assert.equal(idle, null);
+          const copy = await queue.rerun(id, by, { startFresh: fresh });
+          assert.equal(copy.metadata.unfinished.id, id);
+          assert.equal(Boolean(copy.metadata.unfinished.fresh), fresh);
+          assert.match(copy.metadata.unfinished.reason, /cancel/i);
+        });
+      }
+      for (const end of ['cancelled', 'lost']) {
+        it(`keeps the source of unfinished work when a lease is ${end} before it runs`, async () => {
+          const { queue, jobs } = t.services;
+          /**
+           * @param {string} id - Job whose lease ends before it runs
+           * @returns {Promise<Record<string, unknown>>} Its unfinished work
+           */
+          const interrupt = async id => {
+            t.clock.advance(HOUR_MS);
+            const lease = await queue.lease({ nodeId: 'n2' });
+            assert.equal(lease?.id, id);
+            if (end === 'cancelled') {
+              await queue.cancel(id, by);
+              await queue.retry(id, by);
+            } else {
+              t.clock.advance(HOUR_MS);
+              await queue.reclaimExpired();
+            }
+            const { metadata } = await jobs.get(id);
+            return metadata.unfinished;
+          };
+          const { id } = await enqueue('stopped', { mode: 'rw' });
+          const lease = await queue.lease({ nodeId: 'n1' });
+          await queue.markRunning(id, String(lease?.leaseToken), {});
+          await queue.cancel(id, by);
+          const copy = await queue.rerun(id, by);
+          const kept = await interrupt(copy.id);
+          assert.equal(kept.id, id);
+          assert.equal(kept.node, 'n1');
+          assert.equal(kept.reason, 'cancelled');
+          await queue.cancel(copy.id, by);
+          await queue.resume(id, by, { startFresh: true });
+          const fresh = await interrupt(id);
+          assert.equal(fresh.fresh, true);
+          assert.equal(fresh.node, 'n1');
+        });
+      }
+      it('knows that a resumed job has not run again yet', async () => {
+        const { queue, jobs } = t.services;
+        const { id } = await enqueue('parked', { mode: 'rw', maxAttempts: 1 });
+        const lease = await queue.lease({ nodeId: 'n1' });
+        const token = String(lease?.leaseToken);
+        await queue.markRunning(id, token, {});
+        const parked = await queue.fail(id, token, { error: 'broken' });
+        assert.equal(parked.state, 'parked');
+        await queue.resume(id, by, { startFresh: true });
+        await queue.lease({ nodeId: 'n2' });
+        await queue.cancel(id, by);
+        await queue.retry(id, by);
+        const { metadata } = await jobs.get(id);
+        assert.equal(metadata.unfinished.node, 'n1');
+        assert.equal(metadata.unfinished.fresh, true);
+      });
       it('moves a successful branch base to the default or pins its recorded commit', async () => {
         const { queue } = t.services;
         const { id } = await enqueue('done', { baseRef: 'topic' });
