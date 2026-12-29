@@ -1,4 +1,4 @@
-import { CODEX_FRAME, matchesAny } from './composer.mjs';
+import { CODEX_FRAME, matchesAny, transcriptOf } from './composer.mjs';
 
 /** @import { terminalRows } from '#web/lib/terminal.mjs' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
@@ -91,12 +91,13 @@ const openCodeFrame = (lines, rows, hints) => {
  * OpenCode can scroll the start of a large message away immediately.
  * Require the editor to empty, a new matching end in the transcript
  * and its running-turn footer together.
+ * @param {PaneHints} hints - OpenCode provider markers
  * @param {string} before - Idle terminal
  * @param {string} after - Terminal after Enter
  * @param {string} text - Submitted payload
  * @returns {boolean} Whether OpenCode took this turn
  */
-export const openCodeSubmitted = (before, after, text) => {
+export const openCodeSubmitted = (hints, before, after, text) => {
   if (
     !/─{10,}\n> *\n─{10,}\n[^\n]*esc interrupt[^\n]*ctrl\+p commands/u.test(
       after
@@ -105,14 +106,30 @@ export const openCodeSubmitted = (before, after, text) => {
     return false;
   }
   const tail = text.trimEnd().split('\n').slice(-3);
-  const rows = after.split('\n');
+  const { lines: rows } = transcriptOf(after, hints);
   const end = rows.findLastIndex(row => /^ *┃ +\S/u.test(row));
   const visible = rows.slice(end + 1 - tail.length, end + 1);
-  return (
-    visible.length === tail.length &&
-    visible.every((row, i) => row.trim() === `┃  ${tail[i]}`.trimEnd()) &&
-    !before.includes(visible.join('\n'))
-  );
+  if (
+    visible.length !== tail.length ||
+    !visible.every((row, i) => row.trim() === `┃  ${tail[i]}`.trimEnd())
+  ) {
+    return false;
+  }
+
+  // The capture can start partway through scrollback. Align its prefix
+  // with the previous transcript and require the latest user block to
+  // extend beyond the retained rows, even when an older turn has this tail.
+  const { lines: earlier } = transcriptOf(before, hints);
+  for (const [start, row] of earlier.entries()) {
+    if (
+      row === rows[0] &&
+      end < earlier.length - start &&
+      rows.slice(0, end + 1).every((line, i) => line === earlier[start + i])
+    ) {
+      return false;
+    }
+  }
+  return true;
 };
 
 /**

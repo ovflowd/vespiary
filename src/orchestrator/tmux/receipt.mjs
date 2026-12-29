@@ -1,6 +1,10 @@
 import { transcriptOf } from '../composer.mjs';
 import { markTyped } from '../guard.mjs';
-import { attemptedMessages } from '../message-queue.mjs';
+import {
+  attemptedMessages,
+  getMessage,
+  releaseMessage,
+} from '../message-queue.mjs';
 import { paneSignature } from '../pane-capture.mjs';
 import { needsPaste } from '../pane-input.mjs';
 import { endAlerts } from '../start-backoff.mjs';
@@ -87,8 +91,26 @@ const stillQueued = async ({ runtime }, wake) => {
   if (!wake.messageKey) {
     return true;
   }
-  const entry = await runtime.kvGet(wake.messageKey);
+  const entry = await getMessage(runtime, wake.messageKey, true);
   return Boolean(entry);
+};
+
+/**
+ * Release a message only while its submitting session still leads.
+ * @param {Reader} pane - Active terminal
+ * @param {string} key - Refused message
+ * @param {Reader['runtime']['session']} session - Session that attempted delivery
+ */
+const releaseRefused = async ({ runtime, driver, leading }, key, session) => {
+  const confirmed = await runtime.stillLeader(
+    'releasing a refused orchestrator message'
+  );
+  if (confirmed && leading() && runtime.session === session) {
+    await releaseMessage(runtime, key);
+    driver.unconfirmed.delete(key);
+    runtime.guard.submission = null;
+    delete runtime.guard.outstanding;
+  }
 };
 
 /**
@@ -110,6 +132,22 @@ const receiptCheck = (pane, input, wake) => {
   const turn = turnWatch(pane, input);
   /**
    * @param {string} snapshot - Display after Enter
+   * @param {ReturnType<Reader['classify']>} view - Current controls
+   * @returns {Promise<'pending'|'stop'>} Whether to await a human answer
+   */
+  const refusedVerdict = async (snapshot, view) => {
+    if (
+      wake.messageKey &&
+      view.limited &&
+      !view.busy &&
+      turn.refused(snapshot)
+    ) {
+      await releaseRefused(pane, wake.messageKey, session);
+    }
+    return turn.accepted && asksHuman(view) ? 'pending' : 'stop';
+  };
+  /**
+   * @param {string} snapshot - Display after Enter
    * @returns {Promise<"failed" | "missing" | "pending" | "sent" | "stop">}
    * The current delivery verdict for the captured pane.
    */
@@ -123,7 +161,7 @@ const receiptCheck = (pane, input, wake) => {
       return 'stop';
     }
     if (refused(view)) {
-      return turn.accepted && asksHuman(view) ? 'pending' : 'stop';
+      return refusedVerdict(snapshot, view);
     }
     const evidence = turn.read(snapshot, view);
     // The CLI shows an error it is still retrying under its spinner.
@@ -220,7 +258,11 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
   }
   const held = Boolean(wake.approvalRefs?.length);
   driver.uncertain ||= held;
-  retireInput(runtime.guard);
+  if (wake.kind === 'direct') {
+    delete runtime.guard.outstanding;
+  } else {
+    retireInput(runtime.guard);
+  }
   runtime.guard.submission = null;
   await runtime.raise({
     type: 'alert',

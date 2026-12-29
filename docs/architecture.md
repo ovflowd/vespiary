@@ -284,13 +284,14 @@ after a confirmed wake. The status reports `wakeReason` when a wake has to wait.
 
 The guard checks for an empty prompt twice, 500 ms apart. It reads the terminal styling
 so Claude Code's dim or grey suggestion counts as empty. Before pressing Enter, it checks
-that the input contains exactly the nudge it typed. If the nudge remains, it retries Enter up to
+that the input contains exactly the nudge it typed, with tabs sent as spaces. If the nudge remains, it retries Enter up to
 twice. For a paste or queued message the guard can retry Enter once more on the next pass.
 It checks the same input again before every attempt. A queued message gets a durable
 reservation before typing. A matching turn, including one submitted by hand, can settle it.
 An uncertain delivery raises `orchestrator.delivery_uncertain` and stays on hold across
-restarts. An unchanged, verified draft can be cleared to let other work through. An edit
-ends ownership. Admins can [list and drop held messages](cli.md#orchestrators).
+restarts. A definite refusal before a reply returns the message to the queue for recovery.
+The guard can clear an unchanged, verified draft of a held message to let other work through.
+An uncertain direct nudge stays in the composer for manual submission. An edit ends ownership. Admins can [list and drop held messages](cli.md#orchestrators).
 
 For short automatic nudges the status shows `nudge pending submit` while the nudge remains. After 60 seconds
 the guard rechecks that the input contains only complete automatic nudges, clears it with

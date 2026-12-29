@@ -1,5 +1,6 @@
 import { ACCOUNT_WAIT_ALERT_MS, REDRAW_MS } from './constants.mjs';
 import { unconfirmedLogin } from './login-screen.mjs';
+import { releaseMessage } from './message-queue.mjs';
 import { promptInput } from './pane-input.mjs';
 import { captureSessionView } from './session-view.mjs';
 import { providerReady } from './setup.mjs';
@@ -111,7 +112,7 @@ export const endSession = async (controller, session, current) => {
     drafts.length === 2 &&
     drafts.every(input => input === owned.input)
   ) {
-    await runtime.kvDelete(`attempt:${owned.messageKey}`);
+    await releaseMessage(runtime, owned.messageKey);
   }
   tmuxDriver.usage.clear();
   runtime.session = null;

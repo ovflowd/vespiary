@@ -1,7 +1,6 @@
 import { matchesTurn } from '../composer.mjs';
 import { PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
-import { reserveMessage } from '../message-queue.mjs';
 import { paneSignature } from '../pane-capture.mjs';
 import {
   blocksTyping,
@@ -20,6 +19,7 @@ import {
   observeReceipt,
   watchManualSubmit,
 } from './receipt.mjs';
+import { writeInput } from './write-input.mjs';
 
 /** @import { PanePrompt, Tmux } from './types.d.ts' */
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
@@ -131,8 +131,7 @@ export const readForGuard = async (driver, provider, activity) => {
  * @returns {{ runtime: OrchestratorRuntime;
  * tmux: Tmux;
  * capture: (before?: string) => Promise<string>;
- * refused: (view: ReturnType<(pane: string) => PaneView>) => boolean |
- * PanePrompt | UsageLimit | SetupScreen | null;
+ * refused: (view: PaneView) => boolean | PanePrompt | UsageLimit | SetupScreen | null;
  * classify: (pane: string) => PaneView;
  * idle: (pane: string) => boolean;
  * unchanged: (pane: string, input: string) => boolean;
@@ -189,9 +188,9 @@ const reader = (driver, hints, usageRetry) => {
    */
   const classify = pane => classifyPane(pane, hints, runtime.clock.now());
   /**
-   * @param {ReturnType<typeof classify>} view - Controls after Enter
+   * @param {PaneView} view - Controls after Enter
    * @returns {boolean | PanePrompt | UsageLimit | SetupScreen | null}
-   * The first refusal signal, with usage limits ignored during a usage retry.
+   * The first refusal signal, ignoring limit notices during a usage retry.
    */
   const refused = view =>
     view.dialog || view.screen || view.prompt || (!usageRetry && view.limited);
@@ -261,50 +260,16 @@ const captureEcho = async ({ driver, capture, hints }, before, paste) => {
 
 /**
  * @param {Reader} pane - Terminal
- * @param {Wake} wake - Message to track
- * @returns {Promise<boolean>} Whether delivery may begin
- */
-const mayType = async ({ runtime }, wake) => {
-  const verified = await runtime.maySend('typing into the orchestrator');
-  if (!verified) {
-    return false;
-  }
-  const valid = await wake.valid?.();
-  if (valid === false) {
-    return false;
-  }
-  return wake.messageKey ? reserveMessage(runtime, wake.messageKey) : true;
-};
-
-/**
- * @param {Reader} pane - Terminal
  * @param {string} text - Expected input
  * @param {Wake} wake - Message to track
  * @returns {Promise<{before:string,input:string,chip:string}|null>} Verified rendering and pre-typing snapshot
  */
 const typeText = async (pane, text, wake) => {
-  const { runtime, tmux, driver, capture, idle, leading, hints } = pane;
+  const { runtime, driver, hints } = pane;
   const paste = needsPaste(text);
-
-  const verified = await mayType(pane, wake);
-  if (!verified) {
+  const before = await writeInput(pane, text, wake, paste);
+  if (before === null) {
     return null;
-  }
-  const before = await capture();
-  if (!idle(before) || !leading()) {
-    return null;
-  }
-  driver.lateReceipt = null;
-  if (wake.messageKey) {
-    watchManualSubmit(pane, { before, text, chip: '' }, wake);
-  }
-  if (paste) {
-    await tmux.pasteText(text, leading);
-    if (!leading()) {
-      return null;
-    }
-  } else {
-    await tmux.sendLine(text);
   }
   // A redraw can hide the first echo. Until we see the rendering, only
   // the literal automatic text can be ours, never an arbitrary paste chip.
@@ -394,7 +359,7 @@ const submitEnter = async (
   if (!verified) {
     return false;
   }
-  const valid = await wake.valid?.();
+  const valid = await wake.valid?.(Boolean(wake.messageKey));
   if (valid === false) {
     const owned = runtime.guard.outstanding;
     if (
@@ -456,19 +421,20 @@ const trackMissingEcho = (pane, wake) => {
  * Enter. A redraw can hide the input without the CLI taking a turn.
  * @param {TmuxDriver} driver - Interactive session
  * @param {PaneHints} hints - Provider's pane patterns
- * @param {string} text - Message or automatic wake
+ * @param {string} payload - Message or automatic wake
  * @param {Wake} [wake] - Work to recover and acknowledge
  * @returns {Promise<'sent'|'deferred'|'uncertain'>} Delivery result
  */
 export const submitLine = async (
   driver,
   hints,
-  text,
+  payload,
   wake = { kind: 'direct' }
 ) => {
   if (driver.pendingTurn || driver.retryTurn) {
     return 'deferred';
   }
+  const text = payload.replaceAll('\t', ' ');
   const pane = reader(driver, hints, wake.kind === 'usage');
   const prepared = await prepare(pane, wake.recover);
   if (!prepared) {

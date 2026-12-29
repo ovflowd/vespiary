@@ -17,48 +17,93 @@ export const queueMessage = async (runtime, message) => {
   return key;
 };
 
+const HELD = 'held:';
+
 /**
  * @param {OrchestratorRuntime} runtime - Session owner
- * @returns {Promise<(WakeMessage & {key:string})[]>} Messages in arrival order
+ * @param {string} key - Queue identifier
+ * @param {boolean} [held] - Look for the reserved copy
+ * @returns {Promise<WakeMessage|undefined>} Stored payload
  */
-export const queuedMessages = async runtime => {
+export const getMessage = (runtime, key, held = false) =>
+  runtime.kvGet(held ? HELD + key : key);
+
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @returns {Promise<(WakeMessage & {key:string, held:boolean})[]>} Messages in arrival order
+ */
+export const messageEntries = async runtime => {
   const keys = await runtime.services.kv.keys(runtime.kv);
   const messages = [];
-  for (const key of keys) {
+  for (const storedKey of keys) {
+    const held = storedKey.startsWith(HELD);
+    const key = held ? storedKey.slice(HELD.length) : storedKey;
     if (key.startsWith('wake_')) {
-      const message = await runtime.kvGet(key);
+      const message = await getMessage(runtime, key, held);
       if (message) {
-        messages.push({ key, ...message });
+        messages.push({ ...message, key, held });
       }
     }
   }
-  return messages;
+  return messages.toSorted((a, b) => a.key.localeCompare(b.key));
 };
 
 /**
- * A separate marker survives a lost tmux response or a restart without
- * rewriting (possibly resurrecting) the sealed queue entry.
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @returns {Promise<(WakeMessage & {key:string})[]>} Stored payloads in arrival order
+ */
+export const queuedMessages = async runtime => {
+  const entries = await messageEntries(runtime);
+  return entries.map(({ held: _held, ...message }) => message);
+};
+
+/**
+ * Keep exactly one sealed copy. Older leaders only select wake_ keys.
+ * Lock the source so a concurrent drop cannot resurrect it.
  * @param {OrchestratorRuntime} runtime - Session owner
  * @param {string} key - Queue identifier
- * @returns {Promise<boolean>} Whether this is the first attempt
+ * @param {boolean} reserve - Hold the message, or make it eligible again
+ * @returns {Promise<boolean>} Whether a message moved
  */
-export const reserveMessage = (runtime, key) =>
-  runtime.services.kv.compareAndSet(
-    runtime.kv,
-    `attempt:${key}`,
-    undefined,
-    true
-  );
+const moveMessage = (runtime, key, reserve) => {
+  const { kv } = runtime.services;
+  const held = HELD + key;
+  const [from, to] = reserve ? [key, held] : [held, key];
+  return kv.transaction(async () => {
+    const message = await kv.get(runtime.kv, from, { lock: true });
+    if (!message) {
+      return false;
+    }
+    await kv.set(runtime.kv, to, message, { encrypt: true });
+    await kv.delete(runtime.kv, from);
+    return true;
+  });
+};
 
 /**
  * @param {OrchestratorRuntime} runtime - Session owner
- * @returns {Promise<Set<string>>} Entries withheld from automatic replay
+ * @param {string} key - Queue identifier
+ * @returns {Promise<boolean>} Whether delivery was reserved
+ */
+export const reserveMessage = (runtime, key) => moveMessage(runtime, key, true);
+
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @param {string} key - Queue identifier
+ * @returns {Promise<boolean>} Whether the message was made eligible again
+ */
+export const releaseMessage = (runtime, key) =>
+  moveMessage(runtime, key, false);
+
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @returns {Promise<string[]>} Entries withheld from automatic replay
  */
 export const attemptedMessages = async runtime => {
   const keys = await runtime.services.kv.keys(runtime.kv);
-  return new Set(
-    keys.filter(key => key.startsWith('attempt:wake_')).map(key => key.slice(8))
-  );
+  return keys
+    .filter(key => key.startsWith(`${HELD}wake_`))
+    .map(key => key.slice(HELD.length));
 };
 
 /**
@@ -68,7 +113,7 @@ export const attemptedMessages = async runtime => {
 export const removeMessage = async (runtime, key) => {
   await runtime.services.kv.transaction(async () => {
     await runtime.kvDelete(key);
-    await runtime.kvDelete(`attempt:${key}`);
+    await runtime.kvDelete(HELD + key);
   });
   if (runtime.guard.submission?.messageKey === key) {
     runtime.guard.submission = null;
@@ -84,13 +129,12 @@ export const removeMessage = async (runtime, key) => {
  * @returns {Promise<{id:string,kind:string,characters:number,state:string}[]>} Queue metadata
  */
 export const listMessages = async runtime => {
-  const messages = await queuedMessages(runtime);
-  const attempted = await attemptedMessages(runtime);
-  return messages.map(({ key, reason, line }) => ({
+  const messages = await messageEntries(runtime);
+  return messages.map(({ key, reason, line, held }) => ({
     id: key,
     kind: reason ?? 'chat',
     characters: line.length,
-    state: attempted.has(key) ? 'unconfirmed' : 'queued',
+    state: held ? 'unconfirmed' : 'queued',
   }));
 };
 
@@ -99,8 +143,9 @@ export const listMessages = async runtime => {
  * @param {string} key - Validated wake identifier
  */
 export const dropMessage = async (runtime, key) => {
-  const message = await runtime.kvGet(key);
-  if (!message) {
+  const queued = await getMessage(runtime, key);
+  const held = await getMessage(runtime, key, true);
+  if (!queued && !held) {
     throw notFound('Queued message not found. List messages again.');
   }
   await removeMessage(runtime, key);

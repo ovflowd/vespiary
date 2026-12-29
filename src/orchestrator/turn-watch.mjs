@@ -123,7 +123,8 @@ export const laterEvidence = (before, after, texts, hints) => {
     recordedTurns(lines, text, hints, hasComposer).at(-1)
   );
   if (newest[0] !== undefined) {
-    return newest.find(Boolean) || 'displaced';
+    const evidence = newest.find(Boolean);
+    return evidence === 'refused' ? 'failed' : evidence || 'displaced';
   }
   const visible = withoutCode(lines);
   if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
@@ -140,6 +141,7 @@ export const laterEvidence = (before, after, texts, hints) => {
  * @param {Reader} pane - Terminal
  * @param {{before:string,text:string,chip:string}} input - Expected submission
  * @returns {{ accepted: boolean;
+ * refused(snapshot: string): boolean;
  * read(snapshot: string, { busy, ready }: ReturnType<Reader['classify']>):
  * TurnEvidence;
  * }} A stateful reader that records acceptance as later captures arrive.
@@ -171,6 +173,18 @@ export const turnWatch = ({ hints }, { before, text, chip }) => {
   const watch = {
     accepted: false,
     /**
+     * @param {string} snapshot - Display with a usage-limit notice
+     * @returns {boolean} Whether this turn was refused before any reply
+     */
+    refused(snapshot) {
+      return (
+        !answered &&
+        texts.some(
+          shape => turnEvidence(before, snapshot, shape, hints) === 'refused'
+        )
+      );
+    },
+    /**
      * @param {string} snapshot - Display after Enter
      * @param {ReturnType<Reader['classify']>} view - Its controls
      * @returns {TurnEvidence} Evidence for the submitted turn
@@ -181,13 +195,16 @@ export const turnWatch = ({ hints }, { before, text, chip }) => {
         !hints.limited.length &&
         busy &&
         ready &&
-        openCodeSubmitted(before, snapshot, text)
+        openCodeSubmitted(hints, before, snapshot, text)
       ) {
         return 'history';
       }
       const [shown] = texts
         .map(shape => turnEvidence(before, snapshot, shape, hints))
         .filter(Boolean);
+      if (shown === 'refused') {
+        return null;
+      }
       if (shown && !takenBack(before, snapshot, texts, hints)) {
         displaced = false;
         answered ||= shown === 'answered';

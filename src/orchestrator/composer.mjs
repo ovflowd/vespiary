@@ -349,7 +349,7 @@ export const withoutCode = lines => {
  * A spinner marks the end of the user turn but may precede a refusal.
  * @param {PaneHints} hints - Provider markers
  * @param {string[]} response - Provider rows up to the next turn
- * @returns {"answered" | "failed" | "history" | "queued"}
+ * @returns {"answered" | "failed" | "history" | "queued" | "refused"}
  * The strongest evidence in the reply so far.
  */
 const replyEvidence = (hints, response) => {
@@ -358,6 +358,10 @@ const replyEvidence = (hints, response) => {
     return 'queued';
   }
   const visible = withoutCode(response);
+  const firstReply = visible.find(line => line.trim());
+  if (firstReply && matchesAny(hints.limited, firstReply)) {
+    return 'refused';
+  }
   if (visible.some(line => matchesAny(hints.failed ?? [], line))) {
     return 'failed';
   }
@@ -400,13 +404,13 @@ const activityHints = hints => [
  * @param {string} text - Expected user turn
  * @param {PaneHints} hints - Provider markers
  * @param {boolean} hasComposer - A live composer follows the transcript
- * @returns {("answered" | "failed" | "history" | "queued" | false)[]}
+ * @returns {("answered" | "failed" | "history" | "queued" | "refused" | false)[]}
  * One evidence entry per match, with false for an unfinished match.
  */
 export const recordedTurns = (lines, text, hints, hasComposer) => {
   const activity = activityHints(hints);
   const boundaries = [PROMPT_PREFIX, ...activity];
-  /** @type {(false|'answered'|'history'|'queued'|'failed')[]} */
+  /** @type {(false|'answered'|'history'|'queued'|'failed'|'refused')[]} */
   const turns = [];
   for (let i = 0; i < lines.length; i++) {
     if (!PROMPT_PREFIX.test(lines[i])) {
@@ -462,12 +466,12 @@ export const transcriptOf = (pane, hints) => {
  * @param {string} after - Snapshot following Enter
  * @param {string} text - Submitted message or wake
  * @param {PaneHints} [hints] - Provider activity and reply markers
- * @returns {'answered'|'history'|'queued'|'failed'|null} Evidence for this new turn only
+ * @returns {'answered'|'history'|'queued'|'failed'|'refused'|null} Evidence for this new turn only
  */
 export const turnEvidence = (before, after, text, hints = NO_PANE_HINTS) => {
   /**
    * @param {string} pane - Captured turns
-   * @returns {("answered" | "failed" | "history" | "queued" | false)[]}
+   * @returns {("answered" | "failed" | "history" | "queued" | "refused" | false)[]}
    * Evidence for each occurrence of the submitted text.
    */
   const turns = pane => {

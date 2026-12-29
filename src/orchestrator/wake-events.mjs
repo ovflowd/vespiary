@@ -6,11 +6,7 @@ import { RESUME_REASONS } from './constants.mjs';
 import { detectHeadlessDecision, recordAnswers } from './decisions.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
-import {
-  attemptedMessages,
-  queuedMessages,
-  removeMessage,
-} from './message-queue.mjs';
+import { getMessage, messageEntries, removeMessage } from './message-queue.mjs';
 import { nudgeLine, withRequestWake } from './messages.mjs';
 import { resumePromptFor } from './resume.mjs';
 import { dropPause } from './usage-pause.mjs';
@@ -63,11 +59,12 @@ export const currentOwnerRequest = async (runtime, key) => {
 /**
  * @param {OrchestratorRuntime} runtime - Session owner
  * @param {WakeMessage & {key:string}} message - Durable entry
+ * @param {boolean} [held] - Whether this delivery is already reserved
  * @returns {Promise<boolean>}
  * Whether the queued wake still refers to open work or a valid retry.
  */
-const currentMessage = async (runtime, { request, key }) => {
-  const exists = await runtime.kvGet(key);
+const currentMessage = async (runtime, { request, key }, held = false) => {
+  const exists = await getMessage(runtime, key, held);
   if (!exists) {
     return false;
   }
@@ -91,12 +88,11 @@ const currentMessage = async (runtime, { request, key }) => {
  * The queued messages still eligible for delivery.
  */
 const pendingMessages = async runtime => {
-  const messages = await queuedMessages(runtime);
-  const attempted = await attemptedMessages(runtime);
+  const messages = await messageEntries(runtime);
   const pending = [];
   for (const message of messages) {
-    const current = await currentMessage(runtime, message);
-    if (current && !attempted.has(message.key)) {
+    const current = await currentMessage(runtime, message, message.held);
+    if (current && !message.held) {
       pending.push(message);
     }
   }
@@ -432,10 +428,11 @@ export const deliverQueuedToPane = async (driver, retry) => {
     /**
      * Recheck the wait before typing and each Enter.
      *
+     * @param {boolean} [held] - Whether typing has reserved the entry
      * @returns {Promise<boolean>}
      * Whether the wake still addresses current work.
      */
-    valid: () => currentMessage(runtime, message),
+    valid: held => currentMessage(runtime, message, held),
     requests,
     messageKey: message.key,
     recover: retry?.recover,

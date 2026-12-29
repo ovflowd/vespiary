@@ -169,12 +169,23 @@ const probe = async (run, target) => {
  * @param {{ pane: string, buffer: string }} target - The pane, and the
  * session's buffer
  * @param {string} text - The text
- * @param {() => boolean} [leading] - Check the term after loading the buffer
+ * @param {Parameters<Tmux['pasteText']>[1]} [options] - Leadership check and callback for a skipped paste
  * @returns {Promise<void>}
  */
-const pasteThrough = async (run, { pane, buffer }, text, leading) => {
-  await run(['load-buffer', '-b', buffer, '-'], text);
+const pasteThrough = async (
+  run,
+  { pane, buffer },
+  text,
+  { leading, onSkipped } = {}
+) => {
+  try {
+    await run(['load-buffer', '-b', buffer, '-'], text);
+  } catch (error) {
+    onSkipped?.();
+    throw error;
+  }
   if (leading && !leading()) {
+    onSkipped?.();
     await run(['delete-buffer', '-b', buffer]);
     return;
   }
@@ -439,7 +450,7 @@ export const createTmux = (options = {}) => {
      * Pastes text of any length as one paste (see `pasteThrough`).
      *
      * @param {string} text - The text
-     * @param {() => boolean} [leading] - Whether this session still leads
+     * @param {Parameters<Tmux['pasteText']>[1]} [options] - Leadership check and callback for a skipped paste
      * @returns {Promise<void>}
      */
     pasteText: pasteThrough.bind(null, run, { pane, buffer }),

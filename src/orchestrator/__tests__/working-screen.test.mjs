@@ -110,7 +110,7 @@ const TURN = [...EARLIER, '', ...message('one\ntwo')];
 
 /**
  * @param {string[]} rows - What follows the message
- * @returns {"answered" | "failed" | "history" | "queued" | null}
+ * @returns {ReturnType<typeof turnEvidence>} The visible turn receipt
  */
 const evidence = (...rows) =>
   turnEvidence(

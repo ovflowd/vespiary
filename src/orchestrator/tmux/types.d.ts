@@ -38,7 +38,10 @@ export interface Tmux {
   capture: (options?: { lines?: number; ansi?: boolean }) => Promise<string>;
   sendLine: (text: string) => Promise<void>;
   /** Pastes text of any length, newlines included, as one bracketed paste. */
-  pasteText: (text: string, leading?: () => boolean) => Promise<void>;
+  pasteText: (
+    text: string,
+    options?: { leading?: () => boolean; onSkipped?: () => void }
+  ) => Promise<void>;
   sendKeys: (...keys: string[]) => Promise<void>;
 }
 

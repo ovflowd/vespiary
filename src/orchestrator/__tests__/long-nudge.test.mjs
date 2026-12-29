@@ -3,8 +3,13 @@ import { it } from 'node:test';
 
 import { listProviders } from '#providers/registry.mjs';
 
-import { queueMessage, queuedMessages } from '../wake-events.mjs';
-import { alerts, enters } from './delivery-fixture.mjs';
+import {
+  listMessages,
+  queueMessage,
+  queuedMessages,
+} from '../message-queue.mjs';
+import { createTmux } from '../tmux/client.mjs';
+import { alerts, enters, finishTurn } from './delivery-fixture.mjs';
 import { holdEnter, advanceThenTick } from './delivery-helpers.mjs';
 import { createHarness } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
@@ -97,29 +102,55 @@ it('acknowledges a queued paste submitted by hand before the next tick', async t
   );
 });
 
-it('holds an unconfirmed paste across restart and lets later work through', async t => {
-  const h = await createHarness();
-  t.after(() => h.close());
-  const { orchestrator, tmux } = h;
-  await orchestrator.start();
-  await orchestrator.tick();
-  const restore = holdEnter(tmux);
-  await queueMessage(orchestrator.runtime, { line: text, by: 'admin' });
-  await orchestrator.tick();
-  await advanceThenTick(h, 5, 60_000);
-  assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 1);
-  restore();
-  await queueMessage(orchestrator.runtime, { line: 'next item', by: 'admin' });
-  await orchestrator.tick();
-  assert.ok(tmux.typed.includes('next item'));
-  await orchestrator.restart({ by: 'admin' });
-  const count = enters(h);
-  await advanceThenTick(h, 3, 60_000);
-  assert.equal(enters(h), count);
-  const remaining = await queuedMessages(orchestrator.runtime);
-  assert.equal(remaining.length, 1);
-  assert.equal(remaining[0].line, text);
-});
+for (const mode of /** @type {const} */ (['tmux', 'headless'])) {
+  it(`hides a held paste from older leaders across restart to ${mode}`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    const restore = holdEnter(tmux);
+    const { runtime } = orchestrator;
+    const key = await queueMessage(runtime, { line: text, by: 'admin' });
+    await orchestrator.tick();
+    await advanceThenTick(h, 5, 60_000);
+    assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 1);
+    // Both delivery modes on an old leader select only wake_ keys.
+    const keys = await runtime.services.kv.keys(runtime.kv);
+    assert.deepEqual(
+      keys.filter(entry => entry.startsWith('wake_')),
+      []
+    );
+    const oldEntry = await runtime.kvGet(key);
+    assert.equal(oldEntry, undefined);
+    const messages = await listMessages(runtime);
+    assert.equal(messages[0]?.id, key);
+    assert.equal(messages[0]?.state, 'unconfirmed');
+    restore();
+    await queueMessage(orchestrator.runtime, {
+      line: 'next item',
+      by: 'admin',
+    });
+    await orchestrator.tick();
+    assert.ok(tmux.typed.includes('next item'));
+    await h.services.settings.update('orchestrator', { mode });
+    await orchestrator.restart({ by: 'admin' });
+    const count = enters(h);
+    for (let tick = 0; tick < 3; tick++) {
+      await advanceThenTick(h, 1, 60_000);
+      if (mode === 'headless') {
+        await finishTurn(h);
+      }
+    }
+    assert.equal(enters(h), count);
+    assert.ok(
+      h.provider.turns.every(turn => !turn.initialPrompt?.includes(text))
+    );
+    const remaining = await queuedMessages(orchestrator.runtime);
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].line, text);
+  });
+}
 
 it('settles a late manual submission after an inconclusive history and an alert', async t => {
   const h = await createHarness();
@@ -197,3 +228,233 @@ it('retries Enter on a long single-line Claude chip without pasting twice', asyn
   const remaining = await queuedMessages(orchestrator.runtime);
   assert.deepEqual(remaining, []);
 });
+
+for (const payload of ['one line', 'line one\nline two']) {
+  it(`preserves an uncertain direct nudge (${JSON.stringify(payload)})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    holdEnter(tmux);
+    await assert.rejects(
+      orchestrator.nudge({ by: 'admin', text: payload }),
+      /Delivery uncertain/u
+    );
+    const draft = tmux.state.pane;
+    assert.notEqual(draft, 'Claude\n\n> \n');
+    await advanceThenTick(h, 4, 60_000);
+    assert.equal(tmux.state.pane, draft);
+    assert.ok(
+      !tmux.typed.some(entry => Array.isArray(entry) && entry[0] === 'C-u')
+    );
+  });
+}
+
+for (const replied of [false, true]) {
+  it(`replays a refused queued message only before a reply (replied: ${replied})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    const idle = tmux.state.pane;
+    const line = 'a queued admin nudge';
+    const send = tmux.sendKeys;
+    tmux.sendKeys = async (...keys) => {
+      tmux.typed.push(keys);
+      const response = replied ? '⏺ I started processing your request.\n' : '';
+      tmux.state.pane = `> ${line}\n\n${response}⎿  You've hit your weekly limit\n\n> `;
+    };
+    await queueMessage(orchestrator.runtime, { line, by: 'admin' });
+    await orchestrator.tick();
+    const messages = await listMessages(orchestrator.runtime);
+    assert.equal(messages[0]?.state, replied ? 'unconfirmed' : 'queued');
+    tmux.sendKeys = send;
+    tmux.state.pane = idle;
+    await orchestrator.restart({ by: 'admin' });
+    await advanceThenTick(h, 3, 60_000);
+    assert.equal(
+      tmux.typed.filter(entry => entry === line).length,
+      replied ? 1 : 2
+    );
+    const remaining = await queuedMessages(orchestrator.runtime);
+    assert.equal(remaining.length, Number(replied));
+  });
+}
+
+for (const interruption of [
+  'capture error',
+  'new draft',
+  'load-buffer error',
+  'paste-buffer error',
+]) {
+  it(`releases only an unwritten reservation (${interruption})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    const { runtime } = orchestrator;
+    const idle = tmux.state.pane;
+    const payload = 'line one\nline two';
+    const key = await queueMessage(runtime, { line: payload, by: 'admin' });
+    const capture = tmux.capture;
+    const paste = tmux.pasteText;
+    /** @type {string[]} */
+    const commands = [];
+    if (interruption.endsWith('buffer error')) {
+      tmux.pasteText = createTmux({
+        run: async args => {
+          commands.push(args[0]);
+          if (interruption === `${args[0]} error`) {
+            throw new Error(interruption);
+          }
+          return '';
+        },
+      }).pasteText;
+    } else {
+      tmux.capture = async options => {
+        const held = await runtime.kvGet(`held:${key}`);
+        if (held) {
+          tmux.capture = capture;
+          if (interruption === 'capture error') {
+            throw new Error(interruption);
+          }
+          tmux.state.pane = '> a new human draft';
+        }
+        return capture(options);
+      };
+    }
+    if (interruption === 'new draft') {
+      await orchestrator.tick();
+      assert.equal(tmux.state.pane, '> a new human draft');
+    } else {
+      await assert.rejects(orchestrator.tick(), { message: interruption });
+    }
+    const held = interruption === 'paste-buffer error';
+    const expectedCommands = interruption.endsWith('buffer error')
+      ? ['load-buffer']
+      : [];
+    if (held) {
+      expectedCommands.push('paste-buffer');
+    }
+    assert.deepEqual(commands, expectedCommands);
+    assert.deepEqual(tmux.typed, []);
+    const messages = await listMessages(runtime);
+    assert.equal(messages[0]?.state, held ? 'unconfirmed' : 'queued');
+    tmux.pasteText = paste;
+    tmux.state.pane = idle;
+    await orchestrator.tick();
+    assert.equal(enters(h), held ? 0 : 1);
+    const remaining = await queuedMessages(runtime);
+    assert.equal(remaining.length, Number(held));
+  });
+}
+
+for (const payload of ['before\tafter', 'before\tafter\nsecond\tline']) {
+  it(`types and verifies OpenCode tab separators (${JSON.stringify(payload)})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    const provider = listProviders().find(item => item.id === 'opencode');
+    assert.ok(provider);
+    h.provider.paneHints = provider.paneHints;
+    tmux.state.pane = openBox;
+    let message = '';
+    /** @param {string} line - Text the terminal receives */
+    const echo = line => {
+      message = line;
+      const visible = line.replaceAll('\t', '').replaceAll('\n', '\n  ┃  ');
+      tmux.state.pane = openBox.replace(example, `\x1b[1m${visible}\x1b[0m`);
+    };
+    tmux.sendLine = async line => {
+      tmux.typed.push(line);
+      echo(line);
+    };
+    tmux.pasteText = async line => {
+      tmux.typed.push({ paste: line });
+      echo(line);
+    };
+    tmux.sendKeys = async (...keys) => {
+      tmux.typed.push(keys);
+      const history = message
+        .split('\n')
+        .map(row => `  ┃  ${row}`)
+        .join('\n');
+      tmux.state.pane = `${history}\n\n${openBox.replace(example, '\x1b[0m').replace('shift+tab', 'esc interrupt  shift+tab')}`;
+    };
+    await orchestrator.nudge({ by: 'admin', text: payload });
+    assert.equal(
+      message,
+      `[message from admin via Vespiary admin] ${payload.replaceAll('\t', ' ')}`
+    );
+    assert.equal(enters(h), 1);
+  });
+}
+
+/**
+ * @param {string} message - Visible user turn
+ * @returns {string} OpenCode transcript rows
+ */
+const block = message =>
+  message
+    .split('\n')
+    .map(row => `  ┃  ${row}`)
+    .join('\n');
+
+for (const boundary of /** @type {const} */ ([
+  'retained scrollback',
+  'scrolled past start',
+  'old turn only',
+])) {
+  it(`checks the OpenCode transcript boundary with a repeated suffix (${boundary})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    const { orchestrator, tmux } = h;
+    await orchestrator.start();
+    await orchestrator.tick();
+    const provider = listProviders().find(item => item.id === 'opencode');
+    assert.ok(provider);
+    h.provider.paneHints = provider.paneHints;
+    const suffix = 'Review the queue.\nCheck open requests.\nEnd of report.';
+    const payload = `${'Long report with details.\n'.repeat(60)}New section\n${suffix}`;
+    const history = `${block(`Earlier report\n${suffix}`)}\n  ┃\n\nEarlier reply`;
+    tmux.state.pane = `${history}\n\n${openBox}`;
+    tmux.pasteText = async line => {
+      tmux.typed.push({ paste: line });
+      tmux.state.pane = `${history}\n\n${openBox.replace(example, `\x1b[1m[Pasted ~${line.split('\n').length} lines]\x1b[0m`)}`;
+    };
+    tmux.sendKeys = async (...keys) => {
+      tmux.typed.push(keys);
+      const latest = block(`New section\n${suffix}`);
+      const panes = {
+        'retained scrollback': `${history}\n\n${latest}`,
+        'scrolled past start': latest,
+        'old turn only': history,
+      };
+      const working = openBox
+        .replace(example, '\x1b[0m')
+        .replace('shift+tab', 'esc interrupt  shift+tab');
+      tmux.state.pane = `${panes[boundary]}\n\n${working}`;
+    };
+    await queueMessage(orchestrator.runtime, { line: payload, by: 'admin' });
+    await orchestrator.tick();
+    assert.equal(enters(h), 1);
+    tmux.state.pane = tmux.state.pane.replace('esc interrupt  ', '');
+    if (boundary !== 'old turn only') {
+      tmux.state.pane = tmux.state.pane.replace(
+        openBox.replace(example, '\x1b[0m'),
+        `Completed reply\n\n${openBox}`
+      );
+    }
+    await advanceThenTick(h, 3, 60_000);
+    const remaining = await listMessages(orchestrator.runtime);
+    assert.deepEqual(
+      remaining.map(message => message.state),
+      boundary === 'old turn only' ? ['unconfirmed'] : []
+    );
+  });
+}

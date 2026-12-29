@@ -152,7 +152,7 @@ export type GuardSettings = Settings['orchestrator']['guard'];
 export interface Wake {
   requests?: PendingWork['requests'];
   onReply?: () => Promise<void>;
-  valid?: () => Promise<boolean>;
+  valid?: (held?: boolean) => Promise<boolean>;
   onSubmit?: () => void;
   kind: 'nudge' | 'heartbeat' | 'usage' | 'queued' | 'direct';
   approvalRefs?: string[];
