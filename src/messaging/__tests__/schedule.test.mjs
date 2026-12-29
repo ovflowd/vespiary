@@ -162,6 +162,17 @@ it('paces reminders from the last successful delivery', async t => {
     await h.settle();
     assert.equal(dms(h).length, count);
   }
+
+  await h.services.settings.update('messaging', {
+    notifications: { reminderMinutes: 0 },
+  });
+  await h.hub.reconcile();
+  h.clock.advance(30 * MINUTE_MS);
+  await h.services.eventsLog.append('approval.requested', {
+    data: { approvalId: approval.id, reminder: true },
+  });
+  await h.settle();
+  assert.equal(dms(h).length, 2);
 });
 
 it('rechecks pending approvals and delivery settings before sending a digest', async t => {

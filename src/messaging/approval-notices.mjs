@@ -6,7 +6,7 @@ import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { senderById } from '#web/lib/actors.mjs';
-import { changeOf } from '#web/lib/landing-change.mjs';
+import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
 import {
   APPROVAL_DETAIL_SHOWN,
@@ -191,19 +191,25 @@ const announcement = (approval, options) => {
   return (approvableInChat(approval) ? parts : parts.toReversed()).join('\n\n');
 };
 
-/** Says that a decision waits, never what it is about. The change of a landing
- * is on the Approvals page.
+/** Names the choice and links to the decision. A quoted landing's wording
+ * stays on the Approvals page, where it is attributed to the orchestrator.
  * @param {Approval} approval - Decision
  * @param {string|null} publicUrl - Dashboard URL
  * @param {boolean} overdue - Escalating reminder
- * @returns {string} Public-safe text with a dashboard link when available.
+ * @returns {string} Private text with a dashboard link when available.
  */
 const decisionNotice = (approval, publicUrl, overdue) => {
   const what = overdue ? 'Decision overdue' : 'Decision requested';
   const path = `/approvals/${encodeURIComponent(approval.ref)}`;
+  const title = isQuoted(approval)
+    ? 'Whether to land the reviewed changes'
+    : detailValue(
+        scrubText(approval.summary, Infinity)
+          .replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ')
+          .trim()
+      );
   return [
-    `${what}: approval \`${approval.ref}\`.`,
-    todo(`${openPage(publicUrl, path, 'Approvals')} and choose an option.`),
+    `${what}: ${title} (\`${approval.ref}\`) — ${openPage(publicUrl, path, 'Approvals')}`,
     ...changeNotice(changeOf(approval)),
   ].join('\n');
 };

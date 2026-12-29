@@ -231,6 +231,8 @@ The rest are groups of subcommands:
   Use `messaging progress attention` for actionable notices and
   `config set messaging.notifications.channels.wa.dm.finished 30m` for a half-hourly digest
   on the channel named `wa`. See [notification settings](messaging.md#what-vespiary-sends).
+  Use `config set messaging.notifications.reminderMinutes 60` to enable repeat reminders
+  for pending decisions. The default is off. Set it to `0` to turn them off again.
   Use `messaging set <id> groupMessages approvals,progress,alerts,brief` with any of those kinds.
   Everyone in the group will see the selected summaries. Use `none` to return to private delivery.
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`

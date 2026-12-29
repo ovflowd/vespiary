@@ -84,7 +84,7 @@ const announced = (h, ref) =>
         : []
     );
 
-it('delivers decisions through the bell and private messages, with a private reminder', async () => {
+it('delivers the first decision privately and in the bell without reminders by default', async () => {
   const h = await createHarness();
   try {
     await h.services.settings.update('instance', {
@@ -92,12 +92,14 @@ it('delivers decisions through the bell and private messages, with a private rem
     });
     const approval = await h.services.approvals.createDecision(
       {
-        title: 'Private release choice',
+        title: 'Release the update\nthis week?',
         context: 'Details from the work item.',
         options: [
           { label: 'Release', consequence: 'Return the go-ahead.' },
           { label: 'Defer', consequence: 'Wait.' },
         ],
+        expires_in: 7200,
+        default: 'Defer',
       },
       { by: 'token:orchestrator' }
     );
@@ -110,8 +112,7 @@ it('delivers decisions through the bell and private messages, with a private rem
         .every(
           message =>
             message.type !== 'group' ||
-            !message.text.includes(approval.ref) ||
-            !message.text.includes('Private release choice')
+            !message.text.includes('Release the update')
         )
     );
     const first = h
@@ -121,6 +122,10 @@ it('delivers decisions through the bell and private messages, with a private rem
       );
     assert.equal(first?.type, 'dm');
     assert.equal(first.to, PHONES.alice);
+    assert.match(
+      first.text,
+      /Decision requested: .*Release the update this week\?/
+    );
     assert.ok(
       first.text.includes(`https://hive.example/approvals/${approval.ref}`)
     );
@@ -140,16 +145,17 @@ it('delivers decisions through the bell and private messages, with a private rem
     h.clock.advance(3600_000);
     await h.services.approvals.expireDue();
     await h.settle();
-    assert.ok(
-      h
-        .sent()
-        .some(
-          message =>
-            message.type === 'dm' &&
-            message.to === PHONES.alice &&
-            message.text.includes('Decision overdue')
-        )
+    assert.deepEqual(announced(h, approval.ref), [first.text]);
+    assert.equal(
+      h.eventsOf('approval.requested').filter(event => event.data.reminder)
+        .length,
+      0
     );
+    h.clock.advance(3600_000);
+    await h.services.approvals.expireDue();
+    const expired = await h.services.approvals.get(approval.ref);
+    assert.equal(expired.state, 'expired');
+    assert.equal(expired.detail.choice, 'Defer');
     assert.ok(
       h
         .sent()
@@ -160,8 +166,10 @@ it('delivers decisions through the bell and private messages, with a private rem
   }
 });
 
-it('sends each approver one message per decision reminder', async () => {
-  const h = await createHarness();
+it('sends each approver one message per decision reminder when enabled', async () => {
+  const h = await createHarness({
+    messaging: { notifications: { reminderMinutes: 60 } },
+  });
   try {
     await h.services.approvals.createDecision(
       {
@@ -218,6 +226,7 @@ for (const [platform, id] of /** @type {const} */ ([
   for (const [host, change, line] of announcements) {
     it(`sends no address of a landing on ${host} to ${platform}`, async () => {
       const h = await createHarness({
+        messaging: { notifications: { reminderMinutes: 60 } },
         channels: [
           {
             id: 'wa',
@@ -255,6 +264,7 @@ for (const [platform, id] of /** @type {const} */ ([
         assert.match(notice, /Decision requested/);
         assert.match(reminder, /Decision overdue/);
         for (const text of [notice, reminder]) {
+          assert.match(text, /Land reviewed work on web\/main/);
           assert.ok(text.split('\n').includes(line), text);
         }
         for (const text of texts) {
@@ -333,6 +343,7 @@ it('sends no text of the orchestrator about a landing to a chat app', async () =
     );
     const [text] = announced(h, ref);
     assert.ok(text.split('\n').includes(OPEN), text);
+    assert.match(text, /Whether to land the reviewed changes/);
     assert.doesNotMatch(text, /evil|Land it/);
     const alice = await h.services.people.get('Alice');
     const { items } = await inboxOf(h.services, alice, h.clock.now());

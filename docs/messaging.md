@@ -285,8 +285,17 @@ Quiet hours use `instance.timezone` and can cross midnight. From the start until
 **all scheduled notices wait, including approvals and errors**. Equal times turn quiet hours
 off. Daily items due during quiet hours wait until quiet hours end, even across midnight.
 A delayed approval can expire before delivery. Digests direct you to Approvals for review.
-The same decision cannot remind the same destination within `reminderMinutes` of its last
-delivery. A longer digest interval delays reminders too. Delayed items expire after three days.
+Vespiary sends one first notice per decision. Private notices name the choice and link to it
+when `instance.publicUrl` is set. Repeat reminders for pending decisions are off by default.
+Set **Decision reminders (minutes)** in **Settings → Messaging → Notifications**
+or set `messaging.notifications.reminderMinutes` with the CLI to enable them.
+This is the minimum time between deliveries about the same decision to the same destination.
+Vespiary first checks for a reminder after an hour and checks again every four hours.
+Delivery rules and quiet hours still apply. Set the interval to `0` to turn reminders off.
+Delayed items expire after three days.
+
+The orchestrator leaves lists and counts of pending approvals out of chat, board updates and
+briefs unless the owner asks. If new information affects a choice, it reports only what changed.
 
 Only answers to what you wrote, `vespiary messaging brief --send` and channel tests go out
 regardless of these rules. Personal inbox subscriptions choose what you get, and the rules above

@@ -149,11 +149,12 @@ const Timing = ({ draft }) => {
       />
       <${TextField}
         type="number"
-        label="Minutes between reminders"
-        min="1"
+        label="Decision reminders (minutes)"
+        hint="Set to 0 to turn repeat reminders off."
+        min="0"
         max="43200"
         required
-        value=${notifications.reminderMinutes ?? 60}
+        value=${notifications.reminderMinutes ?? 0}
         onInput=${(/** @type {string} */ next) => draft.set('notifications.reminderMinutes')(Number(next))}
       />
     </div>

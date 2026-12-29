@@ -786,6 +786,12 @@ export const Notifications = {
   },
   async play({ canvasElement }) {
     const canvas = within(canvasElement);
+    const reminders = await canvas.findByRole('spinbutton', {
+      name: 'Decision reminders (minutes)',
+    });
+    await expect(reminders).toHaveValue(0);
+    await userEvent.clear(reminders);
+    await userEvent.type(reminders, '60');
     const target = await canvas.findByLabelText('Send to');
     await userEvent.selectOptions(target, 'wa:dm');
     await userEvent.selectOptions(
@@ -795,7 +801,10 @@ export const Notifications = {
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
-        notifications: { channels: { wa: { dm: { finished: 'daily' } } } },
+        notifications: {
+          channels: { wa: { dm: { finished: 'daily' } } },
+          reminderMinutes: 60,
+        },
       })
     );
   },

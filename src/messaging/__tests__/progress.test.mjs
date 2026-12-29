@@ -513,6 +513,11 @@ describe('daily brief', () => {
     await h.services.nodes.heartbeat('n2', {
       stats: { dataDisk: { mount: '/', pct: 40 } },
     });
+    await h.services.approvals.create({
+      kind: 'command',
+      summary: 'Pending command',
+      requestedBy: 'orchestrator',
+    });
     const text = await buildBrief(h.services, {
       now: h.clock.now(),
       timezone: 'UTC',
@@ -523,6 +528,7 @@ describe('daily brief', () => {
     );
     assert.match(text, /\*\*Orchestrator\*\* working/);
     assert.match(text, /0 running, 1 queued, 0 parked/);
+    assert.doesNotMatch(text, /Approvals|Pending command/);
     assert.match(text, /\*\*Alerts \(24 h\)\*\* close to the limit x1/);
     assert.match(text, /Working on the release/);
   });

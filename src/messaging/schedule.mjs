@@ -117,22 +117,25 @@ export const REMINDERS = 'messaging-reminders';
 export const reminderKey = (message, target) =>
   message.approvalId ? `${target}:${message.approvalId}` : null;
 
-/** Suppress duplicate reminders even across leader changes.
+/** Suppress disabled or duplicate reminders even across leader changes.
  * @param {HubDeps} deps - Leader
  * @param {OutboundMessage} message - Notice
  * @param {string} target - Audience
- * @returns {Promise<boolean>} True if a recent notice covers this reminder
+ * @returns {Promise<boolean>} True if this reminder should be dropped
  */
-export const repeated = async ({ hub, clock, services }, message, target) => {
+const skipReminder = async ({ hub, clock, services }, message, target) => {
   const key = reminderKey(message, target);
   if (!message.reminder || !key) {
     return false;
   }
+  const reminderMinutes =
+    hub.messagingSettings().notifications?.reminderMinutes;
+  if (!reminderMinutes) {
+    return true;
+  }
   const at = await services.kv.get(REMINDERS, key);
   return (
-    typeof at === 'number' &&
-    clock.now() - at <
-      (hub.messagingSettings().notifications?.reminderMinutes ?? 60) * MINUTE_MS
+    typeof at === 'number' && clock.now() - at < reminderMinutes * MINUTE_MS
   );
 };
 
@@ -170,8 +173,8 @@ export const schedule = async (deps, batch, item) => {
   if (frequency === 'never') {
     return 'skip';
   }
-  const duplicate = await repeated(deps, message, target);
-  if (duplicate) {
+  const skip = await skipReminder(deps, message, target);
+  if (skip) {
     done.add(target);
     return 'queued';
   }

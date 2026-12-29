@@ -83,7 +83,7 @@ export const notificationSettings = z.strictObject({
     .optional(),
   quietStart: time.optional(),
   quietEnd: time.optional(),
-  reminderMinutes: positiveInt.max(43200).optional(),
+  reminderMinutes: z.number().int().min(0).max(43200).optional(),
 });
 
 export const progressSchema = z
