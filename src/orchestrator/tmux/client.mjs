@@ -157,6 +157,14 @@ const probe = async (run, target) => {
   return pane ? { state: 'present', pane } : { state: 'unknown' };
 };
 
+/** A paste failed before tmux could send input to the pane. */
+export class PasteNotSentError extends Error {
+  /** @param {unknown} cause - The tmux command failure */
+  constructor(cause) {
+    super('tmux could not prepare the paste', { cause });
+  }
+}
+
 /**
  * Pastes text through a tmux buffer, bracketed when the program asked for it,
  * so newlines stay in the text instead of pressing Enter. The buffer is loaded
@@ -173,10 +181,14 @@ const probe = async (run, target) => {
  * @returns {Promise<void>}
  */
 const pasteThrough = async (run, { pane, buffer }, text, leading) => {
-  await run(['load-buffer', '-b', buffer, '-'], text);
-  if (leading && !leading()) {
-    await run(['delete-buffer', '-b', buffer]);
-    return;
+  try {
+    await run(['load-buffer', '-b', buffer, '-'], text);
+    if (leading && !leading()) {
+      await run(['delete-buffer', '-b', buffer]);
+      return;
+    }
+  } catch (error) {
+    throw new PasteNotSentError(error);
   }
   await run(['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane]);
 };

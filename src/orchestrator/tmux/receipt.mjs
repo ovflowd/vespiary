@@ -177,6 +177,50 @@ export const uncertainDelivery = async (pane, wake) => {
 };
 
 /**
+ * @param {Reader} pane - Terminal
+ * @param {boolean} empty - Echo missing or input discarded
+ * @param {TerminalWake} [wake] - Guard delivery
+ */
+const trackSubmission = ({ runtime }, empty, wake) => {
+  runtime.guard.submission ??= {
+    since: runtime.clock.now(),
+    attempted: false,
+    alerted: false,
+    empty,
+    messageKey: wake?.messageKey,
+  };
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {TerminalWake} wake - Message to track
+ */
+export const trackMissingEcho = async (pane, wake) => {
+  if (wake.manual) {
+    await uncertainDelivery(pane, wake);
+    return;
+  }
+  if (wake.kind === 'direct') {
+    delete pane.runtime.guard.outstanding;
+  } else if (pane.runtime.guard.outstanding?.provisional) {
+    trackSubmission(pane, true, wake);
+  }
+};
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {TerminalWake} wake - Message to track
+ * @param {boolean} empty - Whether the input disappeared
+ */
+export const trackStuckInput = async (pane, wake, empty) => {
+  if (wake.manual) {
+    await uncertainDelivery(pane, wake);
+    return;
+  }
+  trackSubmission(pane, empty, wake);
+};
+
+/**
  * Ends the alert about uncertain deliveries once what they carried no longer
  * waits.
  * @param {Reader['driver']} driver - Active session

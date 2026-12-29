@@ -13,7 +13,13 @@ import {
   typedLine,
 } from '../pane-input.mjs';
 import { retireInput } from '../wake.mjs';
-import { confirmation, followTurn, uncertainDelivery } from './receipt.mjs';
+import { PasteNotSentError } from './client.mjs';
+import {
+  confirmation,
+  followTurn,
+  trackMissingEcho,
+  trackStuckInput,
+} from './receipt.mjs';
 
 /** @import { PanePrompt, TerminalWake, Tmux } from './types.d.ts' */
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
@@ -270,23 +276,32 @@ const captureEcho = async ({ driver, capture, hints }, before, paste) => {
  * @param {Reader} pane - Terminal
  * @param {string} text - Expected input
  * @param {TerminalWake} wake - Message to track
- * @returns {Promise<{before:string,input:string,chip:string}|null>} Verified rendering and pre-typing snapshot
+ * @returns {Promise<{before:string,input:string,chip:string}|'deferred'|null>}
+ * Verified rendering, deferral before typing, or an unconfirmed echo
  */
 const typeText = async (pane, text, wake) => {
   const { runtime, tmux, driver, capture, idle, leading, hints } = pane;
   const paste = needsPaste(text);
 
-  const verified = await runtime.maySend('typing into the orchestrator');
-  if (!verified) {
-    return null;
-  }
-  const valid = await wake.valid?.();
-  if (valid === false) {
-    return null;
-  }
-  const before = await capture();
-  if (!idle(before) || !leading()) {
-    return null;
+  let before;
+  try {
+    const verified = await runtime.maySend('typing into the orchestrator');
+    if (!verified) {
+      return 'deferred';
+    }
+    const valid = await wake.valid?.();
+    if (valid === false) {
+      return 'deferred';
+    }
+    before = await capture();
+    if (!idle(before) || !leading()) {
+      return 'deferred';
+    }
+  } catch (error) {
+    if (wake.manual) {
+      return 'deferred';
+    }
+    throw error;
   }
   if (paste) {
     await tmux.pasteText(text, leading);
@@ -414,46 +429,30 @@ const submitEnter = async (
 
 /**
  * @param {Reader} pane - Terminal
- * @param {boolean} empty - Echo missing or input discarded
- * @param {TerminalWake} [wake] - Guard delivery
- */
-const trackSubmission = ({ runtime }, empty, wake) => {
-  runtime.guard.submission ??= {
-    since: runtime.clock.now(),
-    attempted: false,
-    alerted: false,
-    empty,
-    messageKey: wake?.messageKey,
-  };
-};
-
-/**
- * @param {Reader} pane - Terminal
+ * @param {string} text - Expected input
  * @param {TerminalWake} wake - Message to track
+ * @param {boolean} retry - Whether Enter was already attempted
+ * @returns {Promise<{before:string,input:string,chip:string}|'deferred'|'uncertain'>}
+ * The verified echo or the delivery state when no echo could be verified.
  */
-const trackMissingEcho = async (pane, wake) => {
-  if (wake.manual) {
-    await uncertainDelivery(pane, wake);
-    return;
+const tryTyping = async (pane, text, wake, retry) => {
+  const typed = await typeText(pane, text, wake).catch(error => {
+    if (error instanceof PasteNotSentError) {
+      return /** @type {const} */ ('deferred');
+    }
+    if (wake.manual) {
+      return null;
+    }
+    throw error;
+  });
+  if (typed === 'deferred' && !retry) {
+    return 'deferred';
   }
-  if (wake.kind === 'direct') {
-    delete pane.runtime.guard.outstanding;
-  } else if (pane.runtime.guard.outstanding?.provisional) {
-    trackSubmission(pane, true, wake);
+  if (typed === 'deferred' || !typed) {
+    await trackMissingEcho(pane, wake);
+    return 'uncertain';
   }
-};
-
-/**
- * @param {Reader} pane - Terminal
- * @param {TerminalWake} wake - Message to track
- * @param {boolean} empty - Whether the input disappeared
- */
-const trackStuckInput = async (pane, wake, empty) => {
-  if (wake.manual) {
-    await uncertainDelivery(pane, wake);
-    return;
-  }
-  trackSubmission(pane, empty, wake);
+  return typed;
 };
 
 /**
@@ -489,15 +488,9 @@ export const submitLine = async (
   let typed = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!typed) {
-      typed = await typeText(pane, text, wake).catch(error => {
-        if (wake.manual) {
-          return null;
-        }
-        throw error;
-      });
-      if (!typed) {
-        await trackMissingEcho(pane, wake);
-        return 'uncertain';
+      typed = await tryTyping(pane, text, wake, attempt > 0);
+      if (typeof typed === 'string') {
+        return typed;
       }
     }
     const pressed = await pressEnter(pane, typed.input);

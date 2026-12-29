@@ -5,6 +5,8 @@ import { PROVIDER_IDS } from '#config/constants.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
 
+import { createTmux } from '../tmux/client.mjs';
+import { queuedMessages } from '../wake-events.mjs';
 import { alerts, enters, finishTurn } from './delivery-fixture.mjs';
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
@@ -73,6 +75,69 @@ for (const provider of [createClaudeAdapter(), createCodexAdapter()]) {
       }
     });
   }
+}
+
+for (const stage of ['load-buffer', 'paste-buffer']) {
+  it(`handles a queued nudge when ${stage} fails once`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    const { tmux } = h;
+    const idle = tmux.state.pane;
+    tmux.state.pane = '* Thinking (esc to interrupt)\n';
+    const result = await h.orchestrator.nudge({ by: 'admin', text: message });
+    assert.equal(result.queued, true);
+    tmux.state.pane = idle;
+    const paste = tmux.pasteText;
+    let loaded = '';
+    let failed = false;
+    tmux.pasteText = createTmux({
+      run: async ([command], input) => {
+        if (command === 'load-buffer') {
+          loaded = input ?? '';
+        } else if (command === 'paste-buffer') {
+          await paste(loaded);
+        }
+        if (command === stage && !failed) {
+          failed = true;
+          throw new Error(`lost tmux response to ${command}`);
+        }
+        return '';
+      },
+    }).pasteText;
+
+    await h.orchestrator.tick();
+    assert.ok(failed);
+    assert.equal(enters(h), 0);
+    const retained = stage === 'load-buffer';
+    const pending = await queuedMessages(h.orchestrator.runtime);
+    assert.deepEqual(
+      pending.map(item => item.receipt),
+      retained ? [result.receipt] : []
+    );
+    assert.equal(
+      alerts(h, 'orchestrator.delivery_uncertain'),
+      retained ? 0 : 1
+    );
+    for (let i = 0; i < 4; i++) {
+      h.clock.advance(10_000);
+      await h.orchestrator.tick();
+    }
+    assert.equal(enters(h), retained ? 1 : 0);
+    const receipts = h.recorded.filter(
+      item => item.type === 'orchestrator.nudged'
+    );
+    assert.deepEqual(
+      receipts.map(item => item.data.receipt),
+      retained ? [result.receipt] : []
+    );
+    assert.equal(
+      tmux.typed.filter(entry => typeof entry === 'object' && 'paste' in entry)
+        .length,
+      1
+    );
+  });
 }
 
 it('raises an alert when a queued nudge stays in the composer', async t => {

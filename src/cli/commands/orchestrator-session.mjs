@@ -18,6 +18,8 @@ import { CliExit } from '../prompts.mjs';
 /** Where the default orchestrator's routes are. */
 export const MAIN_BASE = '/orchestrator';
 
+const NUDGE_WAIT_MS = 120_000;
+
 /**
  * Prints an orchestrator's terminal, failing when there is no session.
  *
@@ -187,6 +189,10 @@ export const nudgeSession = async (ctx, textArg, base, confirmation) => {
   const result = await client.post(`${base()}/nudge`, text ? { text } : {});
   if (result.queued && Number.isSafeInteger(result.receipt)) {
     using interrupt = onInterrupt();
+    const signal = AbortSignal.any([
+      interrupt.signal,
+      AbortSignal.timeout(NUDGE_WAIT_MS),
+    ]);
     if (!ctx.out.json) {
       ctx.out.info(
         'Nudge queued. Waiting for delivery (Ctrl-C stops waiting).'
@@ -197,23 +203,34 @@ export const nudgeSession = async (ctx, textArg, base, confirmation) => {
         since: result.receipt,
         types: ['orchestrator.nudged', 'alert'],
       },
-      signal: interrupt.signal,
+      signal,
     });
-    for await (const event of stream) {
-      const { type, data } = JSON.parse(event.data);
-      if (type === 'orchestrator.nudged' && data.receipt === result.receipt) {
-        ctx.out.result({ ok: true }, () => ctx.out.success(confirmation));
-        return;
+    try {
+      for await (const event of stream) {
+        const { type, data } = JSON.parse(event.data);
+        if (type === 'orchestrator.nudged' && data.receipt === result.receipt) {
+          ctx.out.result({ ok: true }, () => ctx.out.success(confirmation));
+          return;
+        }
+        if (type === 'alert' && data.details?.receipt === result.receipt) {
+          throw conflict(data.text);
+        }
       }
-      if (type === 'alert' && data.details?.receipt === result.receipt) {
-        throw conflict(data.text);
+    } catch (error) {
+      // The client can throw on abort before the stream's headers arrive.
+      if (!signal.aborted) {
+        throw error;
       }
     }
-    if (!interrupt.signal.aborted) {
+    if (!signal.aborted) {
       throw conflict(
         'Lost the nudge receipt. Check the pane or alerts before retrying.'
       );
     }
+    ctx.out.result(result, () =>
+      ctx.out.success('Nudge still queued. Delivery has not been confirmed.')
+    );
+    return;
   }
 
   ctx.out.result(result, ({ queued }) =>

@@ -575,9 +575,9 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 type arbitrary text into a session as an administrator, including another orchestrator's
 session. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
-A nudge sent to a busy terminal is queued. The CLI waits for delivery confirmation and
-reports an error if delivery cannot be confirmed. Ctrl-C stops the wait and leaves the
-nudge queued for delivery. If delivery is uncertain, check Alerts and the orchestrator
+A nudge sent to a busy terminal is queued. The CLI waits up to two minutes for a delivery
+receipt. If the wait expires or you press Ctrl-C, the CLI reports the nudge as still queued
+and delivery can continue in the background. If delivery is uncertain, check Alerts and the orchestrator
 pane before sending it again. A dialog, a sign-in screen or a draft in the terminal needs
 you, so the nudge is refused there.
 

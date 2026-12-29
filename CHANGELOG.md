@@ -5,11 +5,14 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Verify submission of multiline terminal nudges. Retry Enter while the same draft is
-  visible, report unconfirmed delivery to the CLI, and raise an alert. Update the primary
-  first in a cluster.
+  visible, report unconfirmed delivery to the CLI, and raise an alert. The CLI waits up
+  to two minutes for a queued nudge, and the guard retries if tmux could not load its
+  paste buffer. Update the primary first in a cluster.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
+- Record the sources of the branch cleanup screenshots and synchronize the process-group
+  shutdown test with child readiness on Node 26.
 
 ## 0.1.2 (2026-12-28)
 
