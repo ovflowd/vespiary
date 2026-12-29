@@ -308,10 +308,11 @@ export const addWorktree = async (context, request) => {
   if (pinned) {
     return pinnedReview(context, request, gitDir, existing);
   }
-  const baseCommit = await resolveBase(context, repoDir, {
+  const base = await resolveBase(context, repoDir, {
     baseRef: job.baseRef,
     remote,
   });
+  const { baseCommit } = base;
   if (
     job.autopilot &&
     job.createdBy === 'review-autopilot' &&
@@ -336,7 +337,7 @@ export const addWorktree = async (context, request) => {
         gitDir,
       });
     }
-    return { branch: job.branch, baseCommit, created: !existing, gitDir };
+    return { branch: job.branch, ...base, created: !existing, gitDir };
   }
   if (existing) {
     const named = await checkedOutBranch(context, request, gitDir);
@@ -352,13 +353,13 @@ export const addWorktree = async (context, request) => {
 
   if (job.mode === 'ro') {
     await addDetached(context, request, baseCommit);
-    return { branch: null, baseCommit, created: true, gitDir };
+    return { branch: null, ...base, created: true, gitDir };
   }
 
   await prepareDirectory(context, request);
   const branch = await addBranchWorktree(context, request, baseCommit);
 
-  return { branch, baseCommit, created: true, gitDir };
+  return { branch, ...base, created: true, gitDir };
 };
 
 /** @param {WorkspaceContext} context - Git runner

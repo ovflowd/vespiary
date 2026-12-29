@@ -209,10 +209,6 @@ it('leaves jobs whose bases name each other the checks of the queue', async () =
     }),
   };
   const work = await jobs.get(one);
-  const list = await jobChecksFor(
-    { settings: t.services.settings, jobs },
-    project,
-    work
-  );
+  const list = await jobChecksFor({ ...t.services, jobs }, project, work);
   assert.equal(list, undefined);
 });

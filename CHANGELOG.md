@@ -4,12 +4,21 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep dashboard action buttons in place when they show a spinner, including
+  **Include waiting work** in the merge queue.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
+- Record the sources of the branch cleanup screenshots and synchronize the process-group
+  shutdown test with child readiness on Node 26.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
 - Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
-  branch. If a custom job branch becomes the project default, new work on that default
+  branch. If a job branch becomes the project default, new work on that default
   stays on it even if the default changes again. This includes defaults written as
-  `refs/heads/develop` or `refs/remotes/origin/develop`. Older jobs based on a custom job branch
+  `refs/heads/develop` or `refs/remotes/origin/develop`. When a job requests `origin/next`,
+  enrollment uses the branch selected at checkout. Older jobs without evidence of which
+  branch satisfied that shorthand need personal approval. Existing queues stored under a
+  qualified default keep their entries and original address. Older jobs based on a custom job branch
   lack a record of the original default and need personal approval. Missing or conflicting
   base records leave the branch unknown. Automatic clean-up
   leaves those follow-ups open and continues with work on known branches. Work for an

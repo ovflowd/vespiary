@@ -7,9 +7,9 @@ import { branchName, jobBranch } from './branches/work-target.mjs';
 import { effectivePolicy } from './policy.mjs';
 import { laneFor, policyFor } from './queue/policy.mjs';
 
-/** @import {Job, Project, SettingsService} from '#services/types.d.ts' */
+/** @import {Job, Project, SettingsService, KvService} from '#services/types.d.ts' */
 /** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'>} Work */
-/** @typedef {{settings:SettingsService,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>}}} Lookup */
+/** @typedef {{settings:SettingsService,kv:Pick<KvService,'get'>,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>}}} Lookup */
 
 /** Somebody can merge a pull request on the host, and a branch that a person
  * named may have one. The branch tells, since the job that opened the pull
@@ -67,7 +67,7 @@ async function targetOf(services, project, job) {
  * @throws When the target has no queue that is on */
 async function checksBeforeQueue(services, project, job) {
   const { settings } = services;
-  const ctx = { services: { settings } };
+  const ctx = { services };
   const { checks, jobChecks } = await policyFor(ctx, project);
   if (!job || !jobChecks?.length || !checks.length) {
     return;

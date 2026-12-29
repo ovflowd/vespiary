@@ -7,8 +7,10 @@ import { conflict } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { installationBase, relativeRepository } from '../hosts.mjs';
 import { parseRemote, repoWebUrl } from '../remote.mjs';
+import { QUEUE_NAMESPACE } from './constants.mjs';
 import { standingTerms } from './standing-terms.mjs';
 
 /** @import {z} from 'zod' */
@@ -22,6 +24,35 @@ import { standingTerms } from './standing-terms.mjs';
  * @returns {string} The lowercase hexadecimal SHA-256 digest.
  */
 export const digest = s => hash('sha256', s, 'hex');
+
+/** @param {Project} p - Git project
+ * @param {string} base - Queue branch
+ * @returns {string} Persistent identity of the lane */
+const queueKey = (p, base) =>
+  `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
+
+/** @param {QueueSettingsContext} ctx - Queue storage
+ * @param {Project} p - Git project
+ * @returns {Promise<string[]>} Its implicit lane, if configured */
+async function implicitBases(ctx, p) {
+  const { defaultBranch } = p;
+  if (!defaultBranch) {
+    return [];
+  }
+  const branch = qualifiedBranchName(defaultBranch);
+  if (branch !== defaultBranch) {
+    // Keep an existing lane addressable under its original branch and terms.
+    const stored = await ctx.services.kv.get(
+      QUEUE_NAMESPACE,
+      queueKey(p, defaultBranch)
+    );
+    if (stored) {
+      return [defaultBranch];
+    }
+  }
+  return [branch];
+}
+
 /** Resolve sparse project overrides while preserving automatic enrollment for legacy land policies.
  * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project
@@ -36,11 +67,10 @@ export async function policyFor(ctx, p) {
     ...(legacy ? { queueReviewedWork: true, ...legacy } : {}),
     .../** @type {object} */ (p.providerOverrides.mergeQueue),
   });
-  const fallback = p.defaultBranch ? [p.defaultBranch] : [];
-  const bases = policy.baseBranches.length
-    ? [...new Set(policy.baseBranches)]
-    : fallback;
-
+  if (policy.baseBranches.length) {
+    return { ...policy, bases: [...new Set(policy.baseBranches)] };
+  }
+  const bases = await implicitBases(ctx, p);
   return { ...policy, bases };
 }
 /** Whether approved work joins the queue by itself. Autopilot asks for that
@@ -88,7 +118,7 @@ export async function laneFor(ctx, p, target) {
       'Enable the Git merge queue and branch pushes and choose a configured base'
     );
   }
-  const key = `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
+  const key = queueKey(p, base);
   const pinned = [
     'pinned-v1',
     p.id,

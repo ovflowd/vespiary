@@ -16,7 +16,7 @@ import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
-import { setValue } from './kv.mjs';
+import { getValue, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
 import { workBases, outsideQueue } from './work-base.mjs';
@@ -133,7 +133,11 @@ export async function pinReview(store, data) {
  * @returns {Promise<string|undefined>} Why no landing is expected */
 async function submitReview(deps, project, work, { now, automatic }) {
   if (project.sourceKind === 'git') {
-    const queue = await queuePolicy({ services: deps }, project);
+    const services = {
+      settings: deps.settings,
+      kv: { get: getValue.bind(null, deps) },
+    };
+    const queue = await queuePolicy({ services }, project);
     const bases = await workBases(deps, project, [work.id]);
     const reason = outsideQueue(bases.get(work.id), queue.bases);
     if (reason) {

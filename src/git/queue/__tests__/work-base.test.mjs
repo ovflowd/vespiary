@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import { rename, rm } from 'node:fs/promises';
 import { it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
+import { createLogger } from '#core/logger.mjs';
+import { gitEnv } from '#executor/git.mjs';
+import { createWorkspaceManager } from '#executor/workspace.mjs';
+import { createSourceRepo, git } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -211,7 +217,7 @@ for (const [kind, ref, expected] of /** @type {const} */ ([
   ['fix', 'next', 'next'],
   ['follow-up', 'next', 'next'],
   ['missing', null, undefined],
-  ['literal', 'origin/main', 'origin/main'],
+  ['literal', 'refs/heads/origin/main', 'origin/main'],
   ['fix', 'refs/tags/v1', undefined],
   ['fix', 'd'.repeat(40), undefined],
 ])) {
@@ -370,5 +376,223 @@ for (const [
       });
       assert.equal(needs, base !== expected, base);
     }
+  });
+}
+
+for (const [prefix, qualifier] of [
+  ['vespiary/', ''],
+  ['vespiary-', ''],
+  ['feature/', ''],
+  ['vespiary/', 'refs/heads/'],
+  ['vespiary-', 'refs/remotes/origin/'],
+]) {
+  it(`enrolls fresh work on a promoted default (${prefix}, ${qualifier || 'unqualified'})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, finish, input, actor } = await enrollment(
+      t,
+      false
+    );
+    const { jobs, projects, queue } = t.services;
+    const branch = `${prefix}${work.id}`;
+    await t.store.run('UPDATE jobs SET branch=? WHERE id=?', [branch, work.id]);
+    const project = await projects.update(p.id, {
+      defaultBranch: `${qualifier}${branch}`,
+      providerOverrides: {
+        land: {
+          enabled: true,
+          baseBranches: qualifier ? [] : ['main', branch],
+        },
+        review: { enabled: false },
+      },
+    });
+    const fresh = await queue.enqueue(input, actor);
+    assert.equal(fresh.baseRef, project.defaultBranch);
+    const commit = 'c'.repeat(40);
+    await finish('Done', {
+      baseCommit: head,
+      commit,
+      pushed: true,
+      mergeBranch: `vespiary/${fresh.id}`,
+    });
+    await queue.enqueue(
+      { ...input, parentId: fresh.id, kind: 'review' },
+      { by: 'person:reviewer' }
+    );
+    const review = await finish('APPROVED', { baseCommit: commit });
+    await discover(ctx);
+    const bases = await jobs.workBases(project, [fresh.id]);
+    assert.equal(bases.get(fresh.id), branch);
+    const queues = await lanes(ctx);
+    assert.deepEqual(
+      queues.flatMap(l => l.entries.map(() => l.base)),
+      [branch]
+    );
+    for (const { base } of queues) {
+      const lane = await readLane(ctx, project, base);
+      const needs = await needsReviewDecision(ctx, lane, {
+        id: fresh.id,
+        head: commit,
+        review: review.id,
+        reviewedAt: t.clock.now(),
+        priority: 0,
+        depends: [],
+        state: 'needs decision',
+        candidate: commit,
+      });
+      assert.equal(needs, base !== branch, base);
+    }
+  });
+}
+
+for (const [
+  name,
+  literal,
+  recordsBase,
+  local = false,
+] of /** @type {const} */ ([
+  ['tracking fallback to next', false, true],
+  ['literal origin/next', true, true],
+  ['older worker without checkout evidence', false, false],
+  ['local branch origin/next', false, true, true],
+])) {
+  it(`routes reviewed origin/next work by checkout (${name})`, async () => {
+    await using t = await createTestServices();
+    const {
+      ctx,
+      p,
+      work: prior,
+      finish,
+      input,
+      actor,
+    } = await enrollment(t, false);
+    const { jobs, projects, queue } = t.services;
+    const source = await createSourceRepo();
+    try {
+      git(source, ['branch', 'next']);
+      if (literal || local) {
+        git(source, ['commit', '--allow-empty', '-qm', 'literal branch tip']);
+      }
+      if (literal) {
+        git(source, ['branch', 'origin/next']);
+      }
+      await rename(source, fileURLToPath(p.source));
+    } finally {
+      await rm(source, { recursive: true, force: true });
+    }
+    const project = await projects.update(p.id, {
+      providerOverrides: {
+        land: { enabled: true, baseBranches: ['main', 'next', 'origin/next'] },
+        review: { enabled: false },
+      },
+    });
+    const branch = literal ? 'origin/next' : 'next';
+    const work = await queue.enqueue(
+      {
+        ...input,
+        baseRef: 'origin/next',
+        metadata: { checkedOutBase: 'main' },
+      },
+      actor
+    );
+    const manager = createWorkspaceManager({
+      paths: t.paths,
+      log: createLogger({ level: 'silent' }),
+      env: gitEnv({ PATH: process.env.PATH, HOME: t.paths.home }),
+      isolated: false,
+    });
+    if (local) {
+      const { repoDir } = await manager.prepare(
+        { ...prior, branch: null, baseRef: 'main', mode: 'ro' },
+        project
+      );
+      assert.ok(repoDir);
+      git(repoDir, ['branch', 'origin/next', 'refs/remotes/origin/main']);
+    }
+    const workspace = await manager.prepare(work, project);
+    const actualBase = git(workspace.root, ['rev-parse', 'HEAD']);
+    assert.equal(
+      actualBase,
+      git(fileURLToPath(p.source), [
+        'rev-parse',
+        `refs/heads/${local ? 'main' : branch}`,
+      ])
+    );
+    const expected = recordsBase && !local ? branch : undefined;
+    if (recordsBase) {
+      assert.equal(workspace.checkedOutBase, expected);
+    }
+    const commit = 'c'.repeat(40);
+    await finish('Done', {
+      baseCommit: actualBase,
+      ...(recordsBase ? { checkedOutBase: workspace.checkedOutBase } : {}),
+      commit,
+      pushed: true,
+      mergeBranch: `vespiary/${work.id}`,
+    });
+    if (!recordsBase) {
+      const { metadata } = await jobs.get(work.id);
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify({ ...metadata, checkedOutBase: 'main' }),
+        work.id,
+      ]);
+    }
+    await queue.enqueue(
+      { ...input, parentId: work.id, kind: 'review' },
+      { by: 'person:reviewer' }
+    );
+    await finish('APPROVED', { baseCommit: commit });
+    await discover(ctx);
+    const bases = await jobs.workBases(project, [work.id]);
+    assert.equal(bases.get(work.id), expected);
+    const queues = await lanes(ctx);
+    assert.deepEqual(
+      queues.flatMap(l => l.entries.map(() => l.base)),
+      expected ? [expected] : []
+    );
+  });
+}
+
+for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
+  it(`keeps an existing qualified-default queue addressable (${base})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, work, head, manual, finish } = await enrollment(t, false);
+    const { projects } = t.services;
+    const before = await projects.update(p.id, {
+      defaultBranch: base,
+      providerOverrides: {
+        land: { enabled: true, baseBranches: [base] },
+        review: { enabled: false },
+      },
+    });
+    await manual();
+    await finish('APPROVED', { baseCommit: head });
+    await control(
+      ctx,
+      {
+        action: 'add',
+        id: work.id,
+        base,
+        confirmBase: true,
+      },
+      'owner',
+      true
+    );
+    const legacy = await readLane(ctx, before, base);
+    assert.equal(legacy.entries[0].id, work.id);
+
+    // The target release used the same spelling and key for an implicit lane.
+    const after = await projects.update(p.id, {
+      providerOverrides: {
+        land: { enabled: true, baseBranches: [] },
+        review: { enabled: false },
+      },
+    });
+    const current = await readLane(ctx, after);
+    assert.equal(current.key, legacy.key);
+    assert.equal(current.base, base);
+    assert.deepEqual(current.entries, legacy.entries);
+    await control(ctx, { action: 'remove', id: work.id }, 'owner', true);
+    const removed = await readLane(ctx, after);
+    assert.equal(removed.entries[0].state, 'removed');
   });
 }

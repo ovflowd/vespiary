@@ -107,8 +107,15 @@ Autopilot requests enrollment only for the branch the job was built for. This is
 `--base-ref`, or the project default recorded when the job was queued. A missing base stays
 unknown even if the project later gets a default. A fix or follow-up inherits the original
 branch. If its recorded checkout and the original branch disagree, the branch is unknown.
-A branch named `origin/main` is distinct from `main`. For work stacked on a job branch
-or commit, Vespiary follows the earlier jobs in the same project.
+If `--base-ref origin/main` checks out the literal branch `origin/main`, the job is built for
+`origin/main`. If checkout falls back to tracking `main`, the job is built for `main`.
+Older runs with that shorthand need checkout evidence to identify their branch. For work
+stacked on a job branch or commit, Vespiary follows the earlier jobs in the same project.
+When a published job branch becomes the project default, fresh work on that default uses
+its own queue.
+An implicit queue normally uses the branch name from a qualified project default. If an
+earlier release already stored a queue under the qualified spelling, that existing lane
+keeps its address and its entries after upgrade.
 Each served branch has its own automatic enrollment switch. If the branch is
 unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
 There is no landing alert and no need to port the work.

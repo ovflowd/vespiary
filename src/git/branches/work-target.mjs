@@ -6,6 +6,11 @@ const revision = /^[a-f\d]{40,64}$/i;
 /** Also the branch of a later round. */
 export const jobBranch = /^vespiary\/(j_[a-z\d]{22})/;
 
+/** @param {string} ref - Branch or ref
+ * @returns {string} Branch name, preserving a literal origin/ prefix */
+export const qualifiedBranchName = ref =>
+  ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
+
 /** @param {string} ref - Branch, however it is written
  * @returns {string} Its name */
 export const branchName = ref =>

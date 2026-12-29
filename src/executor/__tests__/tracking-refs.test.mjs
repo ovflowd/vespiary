@@ -253,11 +253,11 @@ for (const format of /** @type {const} */ (['files', 'reftable'])) {
         const main = advance();
         await fetch();
         assert.deepEqual(tracked(), hosted());
-        const base = await resolveBase(context, repo, {
+        const { baseCommit } = await resolveBase(context, repo, {
           baseRef: 'main',
           remote: true,
         });
-        assert.equal(base, main);
+        assert.equal(baseCommit, main);
         // Nothing went to what a link led to.
         assert.equal(git(repo, ['for-each-ref', 'refs/heads/']), own);
         if (format === 'files') {
@@ -297,8 +297,11 @@ it('works with what the host said, also when a job changes the clone after the f
   await fetch();
   change();
   for (const baseRef of ['main', null]) {
-    const base = await resolveBase(context, repo, { baseRef, remote: true });
-    assert.equal(base, old);
+    const { baseCommit } = await resolveBase(context, repo, {
+      baseRef,
+      remote: true,
+    });
+    assert.equal(baseCommit, old);
   }
   await assert.rejects(
     resolveBase(context, repo, { baseRef: 'more', remote: true }),
@@ -659,8 +662,11 @@ it('starts a new clone of a project from its own host', async t => {
   const main = advance();
   await fetch();
   for (const baseRef of ['main', null]) {
-    const base = await resolveBase(context, repo, { baseRef, remote: true });
-    assert.equal(base, main);
+    const { baseCommit } = await resolveBase(context, repo, {
+      baseRef,
+      remote: true,
+    });
+    assert.equal(baseCommit, main);
   }
   assert.equal(main, git(host, ['rev-parse', 'HEAD']));
 });

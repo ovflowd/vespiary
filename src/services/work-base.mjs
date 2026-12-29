@@ -1,4 +1,4 @@
-import { jobBranch } from '#git/branches/work-target.mjs';
+import { jobBranch, qualifiedBranchName } from '#git/branches/work-target.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { DELETE_CHUNK } from './constants.mjs';
@@ -7,12 +7,6 @@ import { DELETE_CHUNK } from './constants.mjs';
 /** @import {Row} from '#store/types.d.ts' */
 
 const revision = /^[a-f\d]{40,64}$/i;
-
-/** The executor tries a literal remote branch named origin/foo first.
- * @param {string} ref - Checkout or enqueue-time default
- * @returns {string} Name without a fully qualified branch prefix */
-const checkoutName = ref =>
-  ref.replace(/^refs\/(?:heads|remotes\/origin)\//, '');
 
 /** Follow a pinned checkout without guessing between jobs that produced the
  * same commit. A job name alone is never evidence across projects.
@@ -43,6 +37,22 @@ async function sourceOf(store, project, row, ref) {
   return rows.length === 1 ? rows[0].id : undefined;
 }
 
+/** @param {Row} row - Job with its checkout evidence
+ * @returns {string|undefined} Branch identified by the checkout */
+function checkoutBranch(row) {
+  if (row.state === 'succeeded' && row.checked_out_base) {
+    return row.checked_out_base;
+  }
+  // An older worker could have used a literal branch or a tracking fallback.
+  if (!row.base_ref || row.base_ref.startsWith('origin/')) {
+    return;
+  }
+  const ref = qualifiedBranchName(row.base_ref);
+  if (!revision.test(ref) && !ref.startsWith('refs/') && ref !== 'HEAD') {
+    return ref;
+  }
+}
+
 /** Reviews and queue repairs pin a temporary candidate. Other jobs must
  * account for their recorded checkout even when they continue earlier work.
  * @param {ServiceDeps['store']} store - Job history
@@ -58,20 +68,17 @@ async function step(store, project, row) {
   ) {
     return { from: row.parent_id ?? row.review_root };
   }
-  if (!row.base_ref) {
+  const ref = checkoutBranch(row);
+  if (!ref && !revision.test(row.base_ref)) {
     return {};
   }
-  const ref = checkoutName(row.base_ref);
-  if (
-    revision.test(ref) ||
-    jobBranch.test(ref) ||
-    ref.startsWith('vespiary-j_')
-  ) {
-    const from = await sourceOf(store, project, row, ref);
+  // A published work branch can become the default for fresh jobs.
+  if (ref === qualifiedBranchName(row.enqueue_default ?? '')) {
+    return { base: ref };
+  }
+  if (!ref || jobBranch.test(ref) || ref.startsWith('vespiary-j_')) {
+    const from = await sourceOf(store, project, row, ref ?? row.base_ref);
     return { from };
-  }
-  if (ref.startsWith('refs/') || ref === 'HEAD') {
-    return {};
   }
   return namedBase(store, project, row, ref);
 }
@@ -84,10 +91,6 @@ async function step(store, project, row) {
  * @param {string} ref - Normalized name
  * @returns {Promise<{from?:string,base?:string}>} A branch or a unique source */
 async function namedBase(store, project, row, ref) {
-  // A former output branch can become the project default.
-  if (row.enqueue_default && ref === checkoutName(row.enqueue_default)) {
-    return { base: ref };
-  }
   const sources = await store.all(
     "SELECT id, metadata ->> 'commit' AS tip FROM jobs WHERE project_id=? AND branch=? AND id<? AND kind='agent' AND mode='rw' AND state='succeeded' LIMIT 2",
     [project, ref, row.id]
@@ -164,7 +167,7 @@ export async function workBases({ store }, project, ids) {
     for (let i = 0; i < keys.length; i += DELETE_CHUNK) {
       const chunk = keys.slice(i, i + DELETE_CHUNK);
       const jobs = await store.all(
-        `SELECT id,kind,state,base_ref,enqueue_default,metadata ->> 'baseCommit' AS base_commit,
+        `SELECT id,kind,state,base_ref,enqueue_default,checked_out_base,metadata ->> 'baseCommit' AS base_commit,
         parent_id,review_root,created_by,metadata ->> 'mergeHead' AS merge_head,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='followUpOf' LIMIT 1) AS follow_up,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='fixOf' LIMIT 1) AS fix,

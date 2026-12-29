@@ -13,6 +13,7 @@ import { triagePrompt } from '#src/review/triage.mjs';
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
+import { getValue } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
@@ -155,7 +156,7 @@ async function childSpec(ctx, kind) {
       hasPull: hasPull.bind(null, deps),
     };
     const shorter = await jobChecksFor(
-      { settings: deps.settings, jobs },
+      { settings: deps.settings, kv: { get: getValue.bind(null, deps) }, jobs },
       project,
       { branch: work.branch, baseRef: fixBase(work) ?? null, metadata: {} }
     );
