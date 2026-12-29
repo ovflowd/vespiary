@@ -4,14 +4,17 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep dashboard action buttons in place when they show a spinner, including
+  **Include waiting work** in the merge queue.
 - Landing grant confirmations show the target, local and GitHub checks, and which waiting reviews
   the owner can include. The CLI preview requires the owner passkey session used to grant approval.
   Update the primary first, then the satellites before using review selection.
-
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
 
 ## 0.1.2 (2026-12-28)
 

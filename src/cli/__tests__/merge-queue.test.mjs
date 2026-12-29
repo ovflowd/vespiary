@@ -340,7 +340,7 @@ it('previews waiting reviews only for the owner who can grant them', async test 
     const url = await server.app.listen({ host: '127.0.0.1', port: 0 });
     const listing = ['merge-queue', 'ls', '--url', url, '--json'];
     const target = ['--grant-project', p.id, '--base', 'main'];
-    await test.test('admin token', async () => {
+    await test.test('admin token without --session', async () => {
       const { token } = await t.services.tokens.create({
         label: 'preview-admin',
         role: 'admin',
@@ -351,8 +351,23 @@ it('previews waiting reviews only for the owner who can grant them', async test 
       assert.equal(ordinary.json()[0].grantPreview, undefined);
       const preview = await cli([...args, ...target]);
       assert.notEqual(preview.code, 0);
-      assert.match(preview.stderr, /owner passkey session/);
+      assert.match(
+        preview.stderr,
+        /Provide --session with an owner passkey session/
+      );
       assert.equal(preview.stdout, '');
+
+      const endpoint = new URL('/api/v1/merge-queue', url);
+      endpoint.search = new URLSearchParams({
+        grantProject: p.id,
+        grantBase: 'main',
+      }).toString();
+      const response = await fetch(endpoint, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      assert.equal(response.status, 403);
+      const body = await response.text();
+      assert.match(body, /owner passkey session/);
     });
     for (const { owner, reason } of [
       { owner: 'operator', reason: 'You queued this work.' },

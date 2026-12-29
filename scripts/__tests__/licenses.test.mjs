@@ -9,43 +9,31 @@ import {
   checkLicense,
   notices,
   formatNotices,
+  readLicensePolicy,
 } from '../licenses.mjs';
 
 it('records each screenshot source and license once', async test => {
-  const manifest = readFileSync('scripts/licenses.json', 'utf8');
-  /** @type {Map<string, number>} */
-  const counts = new Map();
-  // Read keys before JSON.parse can discard a duplicate.
-  for (const [, key, colon] of manifest.matchAll(
-    /("(?:[^"\\]|\\.)*")(?:\s*(:))?/g
-  )) {
-    if (!colon) {
-      continue;
-    }
-    const path = JSON.parse(key);
-    if (path.startsWith('docs/assets/screenshots/')) {
-      counts.set(path, (counts.get(path) ?? 0) + 1);
-    }
-  }
+  const manifest = readLicensePolicy(
+    readFileSync('scripts/licenses.json', 'utf8')
+  );
   const cleanup = ['after', 'before'].flatMap(stage =>
     ['desktop', 'phone'].flatMap(viewport =>
       ['dark', 'light'].map(theme => `${stage}-${viewport}-${theme}.png`)
     )
   );
   const prefix = 'docs/assets/screenshots/branch-cleanup/';
-  const reviewed = new Set(cleanup.map(name => prefix + name));
   for (const name of cleanup) {
     await test.test(name, () => {
-      assert.equal(counts.get(prefix + name), 1);
+      const path = prefix + name;
+      const record = manifest.assets[path];
+      assert.ok(record?.source?.trim());
+      assert.equal(record.license, 'BUSL-1.1');
+      const entry = `${JSON.stringify(path)}:${JSON.stringify(record)}`;
+      assert.throws(() => readLicensePolicy(`{"assets":{${entry},${entry}}}`), {
+        message: `Duplicate screenshot asset: ${path}`,
+      });
     });
   }
-  await test.test('all other screenshot paths', () => {
-    for (const [path, count] of counts) {
-      if (!reviewed.has(path)) {
-        assert.equal(count, 1, path);
-      }
-    }
-  });
 });
 
 it('rejects unknown and incompatible licenses and unlisted assets or vendor files', () => {

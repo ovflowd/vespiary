@@ -56,9 +56,8 @@ export const registerMerge = (io, program) => {
         );
     }
     bind(io, clientOptions(cmd), async (ctx, id) => {
-      const client = await ctx.client();
       if (action === 'ls') {
-        const queues = await listQueues(ctx, client);
+        const queues = await listQueues(ctx);
         ctx.out.result(queues, data => {
           for (const line of compact(data)) {
             ctx.out.line(line);
@@ -66,6 +65,7 @@ export const registerMerge = (io, program) => {
         });
         return;
       }
+      const client = await ctx.client();
       const response = await client.post('/merge-queue', {
         id,
         action,
@@ -82,13 +82,18 @@ export const registerMerge = (io, program) => {
 
 /** Preview eligibility as the same owner who can submit the grant.
  * @param {CommandContext} ctx - Listing and preview options
- * @param {Client} client - Selected daemon
  * @returns {Promise<any>} Queue listing and optional preview
  */
-async function listQueues(ctx, client) {
+async function listQueues(ctx) {
   const { grantProject, base, session } = ctx.opts;
+  if (grantProject && !session) {
+    throw invalid(
+      'Provide --session with an owner passkey session to preview a landing grant'
+    );
+  }
   const query =
     grantProject && base ? { grantProject, grantBase: base } : undefined;
+  const client = await ctx.client();
   if (!session) {
     return client.get('/merge-queue', query);
   }
