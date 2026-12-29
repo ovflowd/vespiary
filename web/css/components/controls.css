@@ -52,6 +52,10 @@
     min-height: var(--control-height);
     font-size: var(--control-font);
     padding: 0 var(--control-padding);
+    &.wrap-label {
+      height: auto;
+      padding-block: 0.15rem;
+    }
     /* Joined buttons share their edges. */
     &:not(
       :is(.split-button, .job-moves, .page-buttons) > button,

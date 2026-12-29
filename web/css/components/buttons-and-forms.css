@@ -17,6 +17,13 @@ button,
   text-decoration: none;
   white-space: nowrap;
 }
+/* Let a constrained label wrap inside the control. */
+:is(button, .button).wrap-label {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 button:hover,
 .button:hover {
   background: var(--surface-2);
