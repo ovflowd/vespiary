@@ -6,6 +6,8 @@ All notable changes to Vespiary are listed here.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
+- Merge queue fix jobs show why they switched providers when claimed and clear the previous
+  provider's usage-limit wait. Nodes can update in either order.
 
 ## 0.1.2 (2026-12-28)
 
