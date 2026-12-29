@@ -26,6 +26,8 @@ All notable changes to Vespiary are listed here.
   preserves the last delivery time. Terms reviews are immediate by default and honor saved warning
   rules. Daily digests still arrive at 11:00 when the daily overview is off. Update the primary
   first for the new chat schedule, then the satellites so it also applies after failover.
+- Keep the dashboard merge queue’s drag handle and keyboard focus ring fully visible beside
+  the row title. Stack rows sooner so titles stay visible when selection is enabled.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
