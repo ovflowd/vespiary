@@ -7,8 +7,10 @@ All notable changes to Vespiary are listed here.
 - The merge queue header groups landing approval, local checks and known landing blockers.
   Standing approval confirms the duration and shows the saved expiry. **Include waiting
   work** counts reviews outside the current grant and shows every waiting review the new
-  grant will cover. Update the primary first so the dashboard can read the server's
-  review coverage and local-check policy.
+  grant will cover. A missing required GitHub check is shown as the candidate's last
+  check result, with a reminder that the candidate still needs individual approval.
+  Update the primary first so the dashboard can read the server's review coverage
+  and local-check policy.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.

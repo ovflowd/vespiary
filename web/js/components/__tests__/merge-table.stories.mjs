@@ -785,10 +785,16 @@ export const ExpiredGrant = {
 
 const blockedByGitHub =
   'The standing approval does not apply, so a person has to approve this. The protection of main names no required check. Add a required status check in a GitHub ruleset or classic branch protection, or turn off waitForRequiredCI for personal approvals.';
+const candidate = 'b'.repeat(40);
+const lastCheckNotice = 'Last candidate check result';
+const lastCheckResult =
+  'GitHub reported no required status checks at the last check for this candidate.';
 const coveredReview = entry('j_covered', 'needs decision', {
   title: 'Update the shortcuts guide',
   grantReview: 'covered',
   reason: blockedByGitHub,
+  candidate,
+  unproven: candidate,
 });
 const earlierReview = entry('j_earlier', 'waiting', {
   title: 'Fix focus in the search box',
@@ -826,7 +832,7 @@ export const StandingApproval = {
     ]),
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('5 local checks')).toBeVisible();
-    await expect(canvas.getByText('No required GitHub check')).toBeVisible();
+    await expect(canvas.getByText(lastCheckNotice)).toBeVisible();
     const renew = canvas.getByRole('button', { name: 'Renew for 168 h' });
     const include = canvas.getByRole('button', {
       name: 'Include waiting work (9)',
@@ -1004,7 +1010,7 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
         canvas.queryByRole('button', { name: /Include waiting work/ })
       ).toBeNull()
     );
-    await expect(canvas.getByText('No required GitHub check')).toBeVisible();
+    await expect(canvas.getByText(lastCheckNotice)).toBeVisible();
   },
 });
 export const IncludesWaitingWork = includesWaiting('standing');
@@ -1018,7 +1024,75 @@ export const IncludesWaitingWorkPassingChecks = includesWaiting(
   false
 );
 
-const candidate = 'b'.repeat(40);
+/** @param {'standing'|'automatic'} approvalMode - Active grant on reload
+ * @param {boolean} approved - Whether an owner has since approved the candidate
+ * @returns {StoryObj<typeof MergeTable>} A saved result after the host rules change */
+const savedCheckResult = (approvalMode, approved) => ({
+  render: () =>
+    page([
+      lane(
+        [
+          {
+            ...coveredReview,
+            approved: approved ? 'passkey:Robin' : undefined,
+          },
+          earlierReview,
+        ],
+        { ...standing, approvalMode }
+      ),
+    ]),
+  play: async ({ canvas, canvasElement }) => {
+    if (approved) {
+      await expect(canvas.queryByText(lastCheckNotice)).toBeNull();
+    } else {
+      const notice = canvas.getByText(lastCheckNotice).parentElement;
+      await expect(notice).toHaveTextContent(lastCheckResult);
+      await expect(notice).toHaveTextContent(
+        'This candidate still needs individual approval.'
+      );
+    }
+    const row = await canvas.findByRole('row', {
+      name: /Update the shortcuts guide/,
+    });
+    await expect(row).toHaveTextContent(lastCheckResult);
+    await expectNoOverflow(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Include waiting work (1)' })
+    );
+    const dialog = within(canvasElement.ownerDocument.body).getByRole(
+      approvalMode === 'automatic' ? 'alertdialog' : 'dialog'
+    );
+    await expect(dialog).toHaveAccessibleName(
+      approvalMode === 'automatic'
+        ? /^Include waiting work/
+        : /^Renew standing approval.*for 168 hours/
+    );
+    await expect(dialog).toHaveTextContent(
+      'GitHub must require at least one status check.'
+    );
+    await expect(dialog).not.toHaveTextContent('Add a required status check');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+  },
+});
+export const SavedStandingCheckNeedsApproval = savedCheckResult(
+  'standing',
+  false
+);
+export const SavedStandingCheckAfterApproval = savedCheckResult(
+  'standing',
+  true
+);
+export const SavedAutomaticCheckNeedsApproval = savedCheckResult(
+  'automatic',
+  false
+);
+export const SavedAutomaticCheckAfterApproval = savedCheckResult(
+  'automatic',
+  true
+);
+
 const individualNotice = 'Some work needs individual approval';
 const waitingNotice = 'Waiting for GitHub checks';
 

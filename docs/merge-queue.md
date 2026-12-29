@@ -645,8 +645,9 @@ rebuilds it: only your approval does.
 
 Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
 required check or a failed check, the standing approval does not apply to that candidate: the queue
-asks you to approve it, and the row says why. It stays your decision until the queue builds a new
-candidate.
+asks you to approve it, and the row says why. When the last check found no required GitHub check,
+the header shows that saved result. It stays your decision until the queue builds a new candidate,
+even if the branch protection changes in the meantime.
 
 ### Change the settings
 

@@ -9,6 +9,7 @@ import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { lastMissingGrantCheck } from '../../lib/merge-reasons.mjs';
 import { signIn } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
@@ -98,6 +99,19 @@ async function activate(lane, reviews, { includeWaiting, active, covered }) {
   return true;
 }
 
+/** @param {any} entry - Candidate and its saved check result
+ * @returns {string|undefined} The result behind a pending individual approval */
+function candidateCheck(entry) {
+  if (
+    entry.state === 'needs decision' &&
+    !entry.approved &&
+    entry.unproven &&
+    entry.unproven === entry.candidate
+  ) {
+    return lastMissingGrantCheck(entry.reason);
+  }
+}
+
 /** @param {any} lane - Current queue and observed landing results
  * @param {boolean} active - Whether the approval window is open
  * @param {boolean} blocked - Whether a previous push needs reconciliation
@@ -115,15 +129,12 @@ function blocker(lane, active, blocked) {
   const live = /** @type {any[]} */ (lane.entries).filter(
     e => e.category === 'Waiting' || e.category === 'Landing'
   );
-  if (
-    live.some(e =>
-      e.reason?.includes('names no required check. Add a required status check')
-    )
-  ) {
+  const lastCheck = live.map(candidateCheck).find(Boolean);
+  if (lastCheck) {
     return {
       tone: 'warn',
-      title: 'No required GitHub check',
-      text: `Add a required status check for ${lane.base} in a GitHub ruleset or in branch protection. Review and individually approve any candidate already waiting for a decision.`,
+      title: 'Last candidate check result',
+      text: `${lastCheck} This candidate still needs individual approval.`,
     };
   }
   if (!active) {
