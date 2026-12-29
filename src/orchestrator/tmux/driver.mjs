@@ -12,7 +12,7 @@ import { manageDoctor } from '../doctor.mjs';
 import { evaluateGuard, renewedGuardState } from '../guard.mjs';
 import { launchTarget } from '../instances.mjs';
 import { maskedCapture } from '../pane-capture.mjs';
-import { inputReader, blocksTyping } from '../pane-input.mjs';
+import { inputReader, blocksTyping, needsPaste } from '../pane-input.mjs';
 import { serverProblem } from '../setup.mjs';
 import { endAlerts, StartBackoff } from '../start-backoff.mjs';
 import { TranscriptUsage } from '../transcript-usage.mjs';
@@ -255,7 +255,10 @@ export class TmuxDriver {
       return 'deferred';
     }
 
-    const delivery = await submitLine(this, hints, text, wake);
+    // A literal Tab can submit the composer. Use the same text for typing
+    // and echo verification.
+    const line = needsPaste(text) ? text : text.replaceAll('\t', ' ');
+    const delivery = await submitLine(this, hints, line, wake);
     // Direct messages can observe activity between guard passes too.
     if (delivery !== 'sent') {
       this.runtime.guard.nudgesInRow = 0;

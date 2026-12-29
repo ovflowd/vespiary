@@ -7,7 +7,9 @@ All notable changes to Vespiary are listed here.
 - Verify submission of multiline terminal nudges. Retry Enter while the same draft is
   visible, report unconfirmed delivery to the CLI, and raise an alert. The CLI waits up
   to two minutes for a queued nudge, and the guard retries if tmux could not load its
-  paste buffer. Update the primary first in a cluster.
+  paste buffer. Short nudges typed as keystrokes use spaces for tabs. If tmux
+  cannot prepare the paste for an immediate nudge, the sender is told that no
+  text was sent. Update the primary first in a cluster.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.

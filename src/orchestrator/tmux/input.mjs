@@ -1,3 +1,5 @@
+import { unavailable } from '#core/errors.mjs';
+
 import { matchesTurn } from '../composer.mjs';
 import { PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
@@ -438,6 +440,10 @@ const submitEnter = async (
 const tryTyping = async (pane, text, wake, retry) => {
   const typed = await typeText(pane, text, wake).catch(error => {
     if (error instanceof PasteNotSentError) {
+      // After any Enter attempt, the earlier submission may have succeeded.
+      if (wake.kind === 'direct' && wake.manual && !retry) {
+        throw unavailable(`${error.message}. No nudge text was sent.`, error);
+      }
       return /** @type {const} */ ('deferred');
     }
     if (wake.manual) {

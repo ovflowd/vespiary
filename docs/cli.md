@@ -579,7 +579,9 @@ A nudge sent to a busy terminal is queued. The CLI waits up to two minutes for a
 receipt. If the wait expires or you press Ctrl-C, the CLI reports the nudge as still queued
 and delivery can continue in the background. If delivery is uncertain, check Alerts and the orchestrator
 pane before sending it again. A dialog, a sign-in screen or a draft in the terminal needs
-you, so the nudge is refused there.
+you, so the nudge is refused there. Short nudges typed as keystrokes use spaces for tabs.
+If tmux cannot prepare the paste for an immediate nudge, the CLI reports that no text
+was sent.
 
 A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
 orchestrator, whatever words it uses. It waits on a person only when it is an approval

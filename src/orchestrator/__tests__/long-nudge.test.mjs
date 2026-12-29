@@ -77,18 +77,45 @@ for (const provider of [createClaudeAdapter(), createCodexAdapter()]) {
   }
 }
 
-for (const stage of ['load-buffer', 'paste-buffer']) {
-  it(`handles a queued nudge when ${stage} fails once`, async t => {
+for (const queued of [false, true]) {
+  it(`submits a short Codex nudge with a tab once (queued: ${queued})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.close());
+    h.provider.paneHints = createCodexAdapter().paneHints;
+    await h.orchestrator.start();
+    await h.orchestrator.tick();
+    const { tmux } = h;
+    const idle = paneFixture('codex-idle-composer');
+    tmux.state.pane = queued ? '• Working (1s • esc to interrupt)' : idle;
+    const result = await h.orchestrator.nudge({
+      by: 'admin',
+      text: 'review\tbuild output',
+    });
+    assert.equal(Boolean(result.queued), queued);
+    if (queued) {
+      tmux.state.pane = idle;
+      await h.orchestrator.tick();
+    }
+    assert.deepEqual(tmux.typed, [
+      '[message from admin via Vespiary admin] review build output',
+      ['Enter'],
+    ]);
+    assert.equal(h.countOf('orchestrator.nudged'), 1);
+  });
+}
+
+for (const [mode, stage] of /** @type {const} */ ([
+  ['immediate', 'load-buffer'],
+  ['queued', 'load-buffer'],
+  ['queued', 'paste-buffer'],
+])) {
+  it(`handles ${mode} nudge delivery when ${stage} fails once`, async t => {
     const h = await createHarness();
     t.after(() => h.close());
     await h.orchestrator.start();
     await h.orchestrator.tick();
     const { tmux } = h;
     const idle = tmux.state.pane;
-    tmux.state.pane = '* Thinking (esc to interrupt)\n';
-    const result = await h.orchestrator.nudge({ by: 'admin', text: message });
-    assert.equal(result.queued, true);
-    tmux.state.pane = idle;
     const paste = tmux.pasteText;
     let loaded = '';
     let failed = false;
@@ -107,6 +134,27 @@ for (const stage of ['load-buffer', 'paste-buffer']) {
       },
     }).pasteText;
 
+    if (mode === 'immediate') {
+      await assert.rejects(
+        h.orchestrator.nudge({ by: 'admin', text: message }),
+        {
+          code: 'E_UNAVAILABLE',
+          message: 'tmux could not prepare the paste. No nudge text was sent.',
+        }
+      );
+      assert.ok(failed);
+      assert.deepEqual(tmux.typed, []);
+      assert.equal(tmux.state.pane, idle);
+      const pending = await queuedMessages(h.orchestrator.runtime);
+      assert.deepEqual(pending, []);
+      assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 0);
+      return;
+    }
+
+    tmux.state.pane = '* Thinking (esc to interrupt)\n';
+    const result = await h.orchestrator.nudge({ by: 'admin', text: message });
+    assert.equal(result.queued, true);
+    tmux.state.pane = idle;
     await h.orchestrator.tick();
     assert.ok(failed);
     assert.equal(enters(h), 0);
