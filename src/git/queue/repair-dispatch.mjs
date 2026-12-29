@@ -75,7 +75,10 @@ export const NO_REVIEWER =
  * @param {RepairRequest} request - Current entry
  * @param {Repair} r - Answer that waits for a review */
 export async function otherReviewer(request, r) {
-  r.unfit = [...(r.unfit ?? []), String(r.reviewer)];
+  r.unfit ??= [];
+  if (r.reviewer) {
+    r.unfit.push(r.reviewer);
+  }
   delete r.review;
   delete r.reviewer;
   let target = reviewTarget(r);

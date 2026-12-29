@@ -277,3 +277,50 @@ for (const memory of [false, true]) {
     assert.equal(alerts[1].data.resolves, 'queue.stalled');
   });
 }
+
+it('explains an unreachable provider once even when the primary has a login', async () => {
+  await using t = await createTestServices();
+  const ctx = contextFor(t, { leader: true });
+  const { queue, nodes } = ctx.services;
+  const project = await createProject(ctx.services);
+  for (const [id, capacity] of /** @type {const} */ ([
+    ['primary', 0],
+    ['worker', 2],
+  ])) {
+    await nodes.register({
+      id,
+      name: id,
+      role: 'member',
+      version: '1',
+      capacity,
+    });
+    await queue.lease({
+      nodeId: id,
+      capacity,
+      unavailable: capacity ? { claude: 'is signed out' } : {},
+    });
+  }
+  const job = await queue.enqueue(
+    { project: project.id, title: 'run', prompt: 'work', provider: 'claude' },
+    { by: 'tester' }
+  );
+  const fleet = await nodes.list();
+  const reason = await queue.jobHold(job.id, fleet);
+  assert.match(reason ?? '', /Claude.*sign in/i);
+  const held = await queue.holds(fleet);
+  assert.deepEqual(held.reasons, { [String(reason)]: 1 });
+  const monitor = createNodeMonitor(ctx);
+  await monitor.check();
+  t.clock.advance(900001);
+  await nodes.heartbeat('primary');
+  await nodes.heartbeat('worker');
+  await monitor.check();
+  await monitor.check();
+  const alerts = t
+    .eventsOf('alert')
+    .filter(event => event.data.kind === 'queue.stalled');
+  assert.equal(alerts.length, 1);
+  assert.ok(String(alerts[0].data.text).includes(String(reason)));
+  const leased = await queue.lease({ nodeId: 'worker', unavailable: {} });
+  assert.equal(leased?.provider, 'claude');
+});

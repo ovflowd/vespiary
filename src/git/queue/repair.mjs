@@ -4,12 +4,7 @@ import { conflict } from '#core/errors.mjs';
 import { named, newReview } from '#executor/landing-rule.mjs';
 
 import { MERGE_QUEUE_ACTOR, REPAIR_MAX_OUTPUT_TOKENS } from './constants.mjs';
-import {
-  NO_REVIEWER,
-  dispatch,
-  otherReviewer,
-  retryRepair,
-} from './repair-dispatch.mjs';
+import { otherReviewer, retryRepair } from './repair-dispatch.mjs';
 import { generate } from './repair-generate.mjs';
 import {
   advance,
@@ -332,12 +327,7 @@ async function reviewPatch(request, r, job) {
     if (!report.comparison || !m.commit) {
       throw conflict('Missing comparison for review');
     }
-    const reviewer = reviewTarget(r);
-    if (reviewer) {
-      await dispatch(request, r, reviewer, true);
-    } else {
-      await retryRepair(request, NO_REVIEWER, { rejected: true });
-    }
+    await otherReviewer(request, r);
     return true;
   }
   r.stage = 'checking';

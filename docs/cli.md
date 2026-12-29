@@ -329,6 +329,12 @@ Most pages match the group of the same name.
 The CLI authenticates through the socket or a token. Register passkeys and use
 [built-in chat](dashboard.md#chat) in the browser.
 
+`queue ls` groups held jobs by reason. Use `queue show <id>` to check one job.
+If no matching worker can run its provider, enable the provider and sign in on a worker
+that takes jobs, or use `queue model <id> <provider>` to change the queued job.
+A login on a primary with zero job capacity cannot run the job. The leader sends one
+`queue.stalled` alert if the hold lasts more than 15 minutes.
+
 Use `queue ls --limit 50` to read the queue in run order. Pass `next` from the JSON response to
 `--after` to continue with the same filters.
 

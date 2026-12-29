@@ -1,5 +1,3 @@
-import { STALE_AFTER_MS } from '#cluster/constants.mjs';
-import { fromJson } from '#store/columns.mjs';
 import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { limitedNow } from '../account-limits.mjs';
@@ -9,13 +7,13 @@ import {
   OTHER_NODE_WAIT_MS,
 } from '../constants.mjs';
 import { jobSearch } from '../job-search.mjs';
-import { list, runsAgents, runsProviderJobs } from '../nodes.mjs';
-import { isFileProject } from '../projects.mjs';
+import { list, runsAgents } from '../nodes.mjs';
 import { childRoot } from '../review/children.mjs';
 import { routeJob } from './fallbacks.mjs';
+import { liveNodes, matching } from './fleet.mjs';
 import { boundToNode } from './job-node.mjs';
 import { schedulingMetadata } from './metadata.mjs';
-import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
+import { hookReader, nodeHold, noWorker, offerReader } from './node-holds.mjs';
 import { possibleTarget } from './node-target.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
@@ -40,32 +38,6 @@ export const reviewHold = async (deps, candidate, paused) => {
   return root && paused ? 'review autopilot is paused' : null;
 };
 
-/**
- * Only blame a node when every matching executor is blocked.
- * @param {NodeInfo[]} nodes - Live executors
- * @param {Row} row - Queued job
- * @returns {NodeInfo[]} The nodes able to run the job.
- */
-const matching = (nodes, row) => {
-  const labels = /** @type {string[]} */ (fromJson(row.labels, []));
-  return nodes.filter(
-    node =>
-      (!row.node_affinity || node.id === row.node_affinity) &&
-      runsProviderJobs(node.platform, row.provider) &&
-      labels.every(label => node.labels.includes(label))
-  );
-};
-
-/**
- * @param {NodeInfo[]} nodes - Node heartbeats
- * @param {number} now - Snapshot time
- * @returns {NodeInfo[]} Executors with a recent heartbeat.
- */
-const liveNodes = (nodes, now) =>
-  nodes.filter(
-    node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
-  );
-
 /** @typedef {ImportedNodePolicy} NodePolicy */
 /** @typedef {{nodes:NodeInfo[],live:NodeInfo[]}} Fleet All heartbeats, and the executors among them that still report */
 /** @typedef {{reason:string,node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */
@@ -83,13 +55,19 @@ const NAMED = 5;
  * @returns {Promise<Hold|null>} Why it waits
  */
 const waitsForNode = async (deps, row, { nodes, live }, policy) => {
+  if (Number(row.available_at) > policy.now) {
+    return null;
+  }
   const targets = matching(live, row);
   if (!targets.length) {
     const node = nodes.find(item => item.id === row.node_affinity);
     if (!node || live.includes(node)) {
-      return null;
+      return nodes.length && !row.node_affinity
+        ? { reason: noWorker(row) }
+        : null;
     }
-    const state = runsAgents(node) ? 'is offline' : 'runs no jobs';
+    const state =
+      runsAgents(node) && node.capacity !== 0 ? 'is offline' : 'runs no jobs';
     return { reason: `${node.name} ${state}`, node };
   }
   const node = live.length > 1 && targets.length === 1 ? targets[0] : undefined;
@@ -117,19 +95,20 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
  */
 export const jobHold = async (deps, id, nodes) => {
   const row = await deps.store.get(
-    "SELECT * FROM jobs WHERE id = ? AND state = 'queued'",
+    `SELECT jobs.*, (SELECT source_kind FROM projects WHERE id=jobs.project_id) AS source_kind
+      FROM jobs WHERE id = ? AND state = 'queued'`,
     [id]
   );
   if (!row) {
     return null;
   }
   const now = deps.clock.now();
-  const { fallbacks } = await deps.settings.get('swarm');
+  const { fallbacks, maxConcurrentJobs } = await deps.settings.get('swarm');
   const accounts = await deps.accounts.list();
   const hold = await waitsForNode(
     deps,
     row,
-    { nodes, live: liveNodes(nodes, now) },
+    { nodes, live: liveNodes(nodes, now, maxConcurrentJobs) },
     {
       offerOf: offerReader(deps),
       hookedOn: hookReader(deps),
@@ -165,10 +144,11 @@ export const avoidsNode = async (deps, row, nodeId) => {
     [row.project_id]
   );
   const sourceKind = String(project?.source_kind);
-  const others = matching(liveNodes(nodes, now), row).filter(
-    ({ id, role }) =>
-      id !== nodeId && !(role === 'satellite' && isFileProject({ sourceKind }))
-  );
+  const { maxConcurrentJobs } = await deps.settings.get('swarm');
+  const others = matching(liveNodes(nodes, now, maxConcurrentJobs), {
+    ...row,
+    source_kind: sourceKind,
+  }).filter(({ id }) => id !== nodeId);
   if (!others.length) {
     return false;
   }
@@ -229,8 +209,9 @@ export async function holds(deps, nodes, query = {}) {
     return held;
   }
   const now = deps.clock.now();
-  const fleet = { nodes, live: liveNodes(nodes, now) };
-  const { review, fallbacks } = await deps.settings.get('swarm');
+  const { review, fallbacks, maxConcurrentJobs } =
+    await deps.settings.get('swarm');
+  const fleet = { nodes, live: liveNodes(nodes, now, maxConcurrentJobs) };
   const limits = await providerLimits(deps, now);
   const policy = { ...limits, now, fallbacks };
   const waiting = [];
@@ -279,7 +260,8 @@ const queuedRows = async (deps, query) => {
     jobSearch(query.q),
   ]);
   return deps.store.all(
-    `SELECT id, title, project_id, kind, mode, parent_id, review_root, labels,
+    `SELECT id, title, project_id, kind, mode, parent_id, review_root, created_by, labels,
+      (SELECT source_kind FROM projects WHERE id=jobs.project_id) AS source_kind,
       node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at
       FROM jobs ${where}`,
     params

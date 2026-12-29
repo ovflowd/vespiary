@@ -437,6 +437,12 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
       throw conflict('Only queued jobs can change model');
     }
     const metadata = schedulingMetadata(row);
+    if (
+      metadata.automaticProvider ||
+      ['review-triage', 'review-autopilot'].includes(row.created_by)
+    ) {
+      metadata.automaticProvider = false;
+    }
     const account = accountEdit(row, metadata, patch, actor);
     await changeAccount(deps, row, metadata, account);
     const edit = await resolveModelEdit(deps, row, provider, {

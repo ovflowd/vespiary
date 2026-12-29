@@ -277,3 +277,75 @@ it('approves disputed fixes using the correct Git comparison', async t => {
     });
   }
 });
+
+for (const waiting of [false, true]) {
+  it(`chooses an independent target offered by a worker (already queued: ${waiting})`, async () => {
+    await using t = await createTestServices();
+    const { queue, nodes, settings } = t.services;
+    await settings.update('swarm', { fallbacks: ['claude', 'codex', 'grok'] });
+    const worker = await nodes.register({
+      id: 'node',
+      name: 'worker',
+      role: 'member',
+      version: '1',
+    });
+    const primary = await nodes.register({
+      id: 'primary',
+      name: 'primary',
+      role: 'member',
+      capacity: 0,
+      version: '1',
+    });
+    await queue.lease({ nodeId: primary.id, capacity: 0, unavailable: {} });
+    const offer = {
+      nodeId: worker.id,
+      unavailable: { claude: 'is signed out' },
+    };
+    if (!waiting) {
+      await queue.lease(offer);
+    }
+    await startTriage(t, {}, false);
+    const [child] = await queue.list({ state: 'queued' });
+    assert.equal(child.createdBy, 'review-triage');
+    if (waiting) {
+      assert.equal(child.provider, 'claude');
+    } else {
+      assert.equal(child.provider, 'grok');
+    }
+    const lease = await queue.lease(offer);
+    assert.equal(lease?.id, child.id);
+    assert.equal(lease.provider, 'grok');
+  });
+}
+
+it('recovers waiting triage using a satellite login without a fallback list', async () => {
+  await using t = await createTestServices();
+  const { queue, nodes, settings } = t.services;
+  await startTriage(t);
+  const [child] = await queue.list({ state: 'queued' });
+  assert.equal(child.provider, 'claude');
+  await settings.update('swarm', { fallbacks: [] });
+  await nodes.register({
+    id: 'node',
+    role: 'satellite',
+    version: '1',
+    name: 'worker',
+  });
+  const request = {
+    nodeId: 'node',
+    noFileProjects: true,
+    unavailable: { claude: 'is signed out' },
+  };
+  const held = await queue.lease({
+    ...request,
+    pendingTerms: ['ready:codex:original'],
+  });
+  assert.equal(held, null);
+  const lease = await queue.lease({
+    ...request,
+    pendingTerms: ['ready:opencode:held', 'opencode', 'ready:grok:other'],
+  });
+  assert.equal(lease?.id, child.id);
+  assert.equal(lease.provider, 'grok');
+  assert.equal(lease.metadata.fallback.from, 'claude');
+});

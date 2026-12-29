@@ -27,6 +27,81 @@ const join = (id, role) =>
 
 queueSuite(
   (enqueue, expectOrder) => {
+    it('uses worker offers for automatic reviews and repairs while preserving explicit targets', async () => {
+      const { queue, settings } = t.services;
+      const worker = await join('worker', 'satellite');
+      const offer = {
+        nodeId: worker.id,
+        noFileProjects: true,
+        unavailable: { codex: 'is signed out' },
+        pendingTerms: ['ready:claude:worker'],
+      };
+      await queue.lease(offer);
+      const review = await queue.enqueue(
+        {
+          project: project.id,
+          title: 'Review',
+          prompt: 'inspect',
+          kind: 'review',
+        },
+        { by: 'review-autopilot' }
+      );
+      assert.equal(review.provider, 'claude');
+      const repair = await queue.enqueue(
+        {
+          project: project.id,
+          title: 'Repair',
+          prompt: 'repair',
+          provider: 'codex',
+          metadata: { repairFrom: 'base' },
+        },
+        { by: 'merge-queue' }
+      );
+      assert.equal(repair.provider, 'claude');
+      const explicit = await enqueue('chosen', {
+        provider: 'codex',
+        metadata: { automaticProvider: true },
+      });
+      assert.equal(explicit.provider, 'codex');
+      const reason = await queue.jobHold(explicit.id, [worker]);
+      assert.match(reason ?? '', /Codex.*sign in/i);
+      await settings.update('swarm', { fallbacks: ['claude'] });
+      const job = await enqueue('default');
+      assert.equal(job.provider, 'claude');
+      await assert.rejects(
+        queue.enqueue(
+          {
+            project: project.id,
+            title: 'Conflict',
+            prompt: 'repair',
+            mode: 'ro',
+            provider: 'codex',
+            metadata: { hunkOnly: true },
+          },
+          { by: 'merge-queue' }
+        ),
+        /No worker can run codex/
+      );
+    });
+
+    it('does not count a satellite login for a file project', async () => {
+      const worker = await join('worker', 'satellite');
+      const { queue } = t.services;
+      await queue.lease({
+        nodeId: worker.id,
+        noFileProjects: true,
+        unavailable: {},
+      });
+      const job = await enqueue('file', { provider: 'codex' });
+      await t.store.run("UPDATE projects SET source_kind='sftp' WHERE id=?", [
+        project.id,
+      ]);
+      const hold = await queue.jobHold(job.id, [worker]);
+      assert.match(hold ?? '', /No matching node.*Codex/);
+      const held = await queue.holds([worker]);
+      assert.equal(held.total, 1);
+    });
+
     it('counts drains and provider cooldowns only for matching queued jobs', async () => {
       const { queue, nodes, accounts } = t.services;
       const node = await nodes.register({

@@ -127,6 +127,18 @@ work, use the fix job's recorded commit on its execution node. No job gets addit
 credentials. Automatic reviews prefer eligible subscription logins to metered API keys and
 retain usage-limit failover.
 
+Automatic reviews, fixes and triage check recent worker heartbeats and the providers
+workers reported when they asked for work. The queue respects node pins and labels,
+skips draining workers and nodes with zero job capacity, and checks the account on
+the node that would use it. A busy worker still counts. Until a worker reports its
+providers, the queue can only check the information it has.
+
+When a worker asks for a waiting automatic job whose provider it cannot run, the
+queue considers configured fallbacks, accounts, the swarm default and preferred
+models. Triage and tie-breaks still require a different provider, model or account
+from the original review. Account pins stay in place. Conflict repairs and their
+lightweight reviews use their own ordered list of models and independence checks.
+
 A dispute sends the previous report and evidence to a fresh read-only reviewer. The
 daemon prefers a different configured provider or model when available. That reviewer
 verifies the fix and must rule on each dispute. The tie-break counts as a review round.

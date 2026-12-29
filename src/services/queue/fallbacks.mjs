@@ -4,12 +4,13 @@ import { toJson } from '#store/columns.mjs';
 
 import { inRotation } from '../account-selection.mjs';
 import { toJob } from '../job-model.mjs';
+import { automatic, automaticSpecs, independentTarget } from './automatic.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, selectNodeTarget } from './model.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { QueueDeps,LeaseRequest } from '../types.d.ts' */
+/** @import { QueueDeps,LeaseRequest,Project } from '../types.d.ts' */
 
 /** Encodes a target exactly as stored in attemptedTargets.
  * @param {string} provider - Target provider
@@ -135,6 +136,32 @@ const roleAllows = (providers, row, { provider, model }, reported) => {
   });
 };
 
+/** @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Job
+ * @param {Pick<Settings,'providers'|'swarm'>} config - Settings
+ * @param {{fallbacks:string[],reported?:boolean,retryModel:boolean,project:Project,nodeId?:string}} options - Routing constraints
+ * @returns {Promise<string[]>} Targets to consider */
+async function replacementOrder(
+  deps,
+  row,
+  config,
+  { fallbacks, reported, retryModel, project, nodeId }
+) {
+  let order = fallbacks;
+  if (reported && automatic(row, project, config.swarm)) {
+    order = await automaticSpecs(deps, config, nodeId);
+  }
+  if (!retryModel) {
+    return order;
+  }
+  const current =
+    config.providers[/** @type {keyof Settings['providers']} */ (row.provider)];
+  return [
+    ...current.preferredModels.map(model => `${row.provider}:${model}`),
+    ...order,
+  ];
+}
+
 /**
  * Resolve a replacement before claiming, preserving node and role restrictions.
  * @param {QueueDeps} deps - Services
@@ -154,14 +181,13 @@ const replacement = async (
   const skipped = [];
   let waiting = false;
   const retryModel = rejected(row, metadata);
-  const current =
-    providers[/** @type {keyof typeof providers} */ (row.provider)];
-  const choices = retryModel
-    ? [
-        ...current.preferredModels.map(model => `${row.provider}:${model}`),
-        ...fallbacks,
-      ]
-    : fallbacks;
+  const independent = await independentTarget(deps, row);
+  const choices = await replacementOrder(
+    deps,
+    row,
+    { swarm, providers },
+    { fallbacks, reported, retryModel, project, nodeId }
+  );
   for (const spec of choices) {
     const target = fallbackTarget(
       { providers, swarm },
@@ -180,7 +206,7 @@ const replacement = async (
       skipped.push(problem);
       continue;
     }
-    if (rejected(target, metadata)) {
+    if (!independent(target) || rejected(target, metadata)) {
       continue;
     }
     if (

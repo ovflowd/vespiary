@@ -1,4 +1,5 @@
 import { satelliteReadiness } from '#cluster/lease-terms.mjs';
+import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
 import { getProvider } from '#providers/registry.mjs';
 
 import { LEASE_OFFERS } from '../constants.mjs';
@@ -17,6 +18,11 @@ import { schedulingMetadata } from './metadata.mjs';
  * @property {string[]} [pendingTerms] - Its account targets, if it sends them
  * @property {boolean} [noGitHooks] - It has no agent user to run Git hooks
  */
+
+/** @param {Row} row - Waiting job
+ * @returns {string} Action for a provider with no worker */
+export const noWorker = row =>
+  `No matching node taking jobs can run ${getProvider(row.provider).label}. Enable it and sign in on a matching worker or change the job provider.`;
 
 const NO_PIN = 'no node has a usable account for this pin';
 export const NO_HOOKS =
@@ -58,6 +64,16 @@ export const recordOffer = async (deps, request) => {
     pendingTerms,
     noGitHooks,
   };
+  for (const [provider, limit] of Object.entries(
+    request.providerLimits ?? {}
+  )) {
+    if (limit === 0 && !offer.unavailable[provider]) {
+      offer.unavailable = {
+        ...offer.unavailable,
+        [provider]: 'is unavailable',
+      };
+    }
+  }
   const previous = await getValue(deps, LEASE_OFFERS, nodeId);
   if (JSON.stringify(previous) !== JSON.stringify(offer)) {
     await setValue(deps, {
@@ -141,6 +157,19 @@ const unavailableReason = (
     own.every(account => !account.enabled)
   ) {
     return `every managed ${label} account is disabled and its CLI is signed out${where}`;
+  }
+  if (
+    !only &&
+    !row.account_id &&
+    !LOCAL_PROVIDER_IDS.includes(row.provider) &&
+    [
+      'is signed out',
+      'is disabled',
+      'is unavailable',
+      'has no enabled accounts',
+    ].includes(reason)
+  ) {
+    return noWorker(row);
   }
   return `${label} ${reason}${where}`;
 };

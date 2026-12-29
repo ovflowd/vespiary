@@ -11,6 +11,7 @@ import { fromJson } from '#store/columns.mjs';
  */
 export const initialMetadata = input => {
   const metadata = { ...input };
+  delete metadata.automaticProvider;
   delete metadata.accountFailover;
   delete metadata.usedAccountId;
   delete metadata.usedAccountLabel;

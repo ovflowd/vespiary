@@ -209,9 +209,12 @@ export const registerQueueCommands = (io, program) => {
     });
     const names = await fetchProjectNames(client);
 
-    ctx.out.result(body, data =>
-      printJobTable(ctx.out, { jobs: data.jobs, names, position: true })
-    );
+    ctx.out.result(body, data => {
+      printJobTable(ctx.out, { jobs: data.jobs, names, position: true });
+      for (const [reason, count] of Object.entries(data.held?.reasons ?? {})) {
+        ctx.out.info(`${count} held: ${reason}`);
+      }
+    });
   });
 
   registerAdd(io, queue);

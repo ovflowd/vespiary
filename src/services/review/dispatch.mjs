@@ -14,6 +14,7 @@ import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
 import { latestReview } from '../merge-policy.mjs';
+import { automaticSpecs } from '../queue/automatic.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
@@ -40,18 +41,15 @@ async function reviewer({ deps, project, root, work }, prior) {
   }
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
-  const accounts = await deps.accounts.list();
-  const specs = new Set([
-    ...swarm.fallbacks,
-    ...accounts
-      .filter(account => account.enabled)
-      .map(account => account.provider),
-    swarm.provider,
-    ...Object.entries(providers).flatMap(([name, p]) =>
-      p.preferredModels.map(model => `${name}:${model}`)
-    ),
-  ]);
+  const specs = await automaticSpecs(deps, { swarm, providers });
   const node = await nextNode(deps, root, work);
+  const job = {
+    project_id: project.id,
+    node_affinity: node,
+    labels: [...new Set([...project.labels, ...work.labels])],
+    kind: 'review',
+    mode: 'ro',
+  };
   for (const spec of specs) {
     const target = fallbackTarget(
       { swarm, providers },
@@ -60,12 +58,6 @@ async function reviewer({ deps, project, root, work }, prior) {
       node
     );
     const provider = providerId.parse(target.provider);
-    if (accounts.some(account => account.provider === provider)) {
-      const available = await deps.accounts.candidates(provider);
-      if (!available.length) {
-        continue;
-      }
-    }
     const { model, effort, problem } = target;
     if (
       !problem &&
@@ -77,30 +69,57 @@ async function reviewer({ deps, project, root, work }, prior) {
         jobMode: 'ro',
       })
     ) {
-      return { provider, model, effort: level.parse(effort) };
+      const pinned =
+        provider === (swarm.review.provider ?? swarm.provider)
+          ? swarm.review.account
+          : null;
+      const ready = await deps.queue.canRun({
+        ...job,
+        provider,
+        model,
+        account_id: pinned,
+        accountFailover: swarm.review.accountFailover,
+      });
+      if (ready) {
+        return {
+          provider,
+          model,
+          effort: level.parse(effort),
+        };
+      }
     }
   }
-  return anotherAccount(deps, prior);
+  return anotherAccount(deps, prior, job);
 }
 
 /** @param {Context['deps']} deps - Services
  * @param {Round} prior - Original reviewer
+ * @param {Record<string,unknown>} job - Node and role restrictions
  * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model: string | null | undefined,
  * accountId: string } | undefined>} Same provider and model under another
  * account. */
-async function anotherAccount(deps, prior) {
-  if (prior.provider && prior.accountId) {
-    const provider = providerId.parse(prior.provider);
-    const candidates = await deps.accounts.candidates(provider);
-    const account = candidates.find(item =>
-      independentReviewer(prior, {
-        provider,
-        model: prior.model ?? null,
-        accountId: item.id,
-      })
-    );
-    if (account) {
-      return { provider, model: prior.model, accountId: account.id };
+async function anotherAccount(deps, prior, job) {
+  if (!prior.provider || !prior.accountId) {
+    return;
+  }
+  const provider = providerId.parse(prior.provider);
+  const candidates = await deps.accounts.candidates(provider);
+  for (const account of candidates) {
+    const target = {
+      provider,
+      model: prior.model ?? null,
+      accountId: account.id,
+    };
+    if (!independentReviewer(prior, target)) {
+      continue;
+    }
+    const ready = await deps.queue.canRun({
+      ...job,
+      ...target,
+      account_id: account.id,
+    });
+    if (ready) {
+      return target;
     }
   }
 }

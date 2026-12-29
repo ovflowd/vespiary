@@ -25,9 +25,9 @@ import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
-import { resolveTarget } from './model.mjs';
 import { prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
+import { selectProvider } from './selection.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {JobLinks} from '../issues/types.d.ts' */
@@ -84,7 +84,7 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
  * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string}} options - Publication owner and routing
- * @returns {ReturnType<typeof resolveTarget>} Model choices
+ * @returns {ReturnType<typeof selectProvider>} Model choices
  */
 async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
   if (
@@ -108,10 +108,7 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
     }
   }
   await prepareSpawn(deps, project, data, actor.by);
-  return resolveTarget(deps, project.providerOverrides, provider, {
-    ...data,
-    job: { kind: data.kind, mode },
-  });
+  return selectProvider(deps, data, actor, { project, provider, mode });
 }
 
 /**
@@ -151,7 +148,7 @@ export const enqueue = async (deps, input, actor) => {
       data.prompt,
       data.kind,
       data.parentId ?? null,
-      provider,
+      target.provider,
       target.model,
       target.effort,
       target.targets,
@@ -167,7 +164,7 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      jobMetadata(data, actor, linked.kept),
+      jobMetadata(data, target.automatic, linked.kept),
       actor.personId ?? null,
       linked.reviewSeries,
       links,
@@ -330,13 +327,14 @@ async function keepLineage({ store }, data) {
 }
 
 /** @param {z.output<typeof enqueueSchema>} data - Validated input
- * @param {Actor} actor - Creator
+ * @param {boolean} automatic - Provider chosen by the queue
  * @param {boolean} kept - Temporarily pinned for the source commit
  * @returns {string} Stored job metadata
  */
-function jobMetadata(data, actor, kept) {
+function jobMetadata(data, automatic, kept) {
   return toJson({
     ...initialMetadata(data.metadata),
+    ...(automatic && { automaticProvider: true }),
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),
   });
