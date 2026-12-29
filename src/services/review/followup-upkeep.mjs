@@ -133,6 +133,15 @@ function settle(row, work, answers, now) {
   if (!work) {
     return release(row);
   }
+  // Its own reviewer still saw the defect. Keep the claim while the
+  // branch is pending, but never close it on the author's word alone.
+  if (reportersOf(row).includes(row.job_id)) {
+    return work.state === 'active' &&
+      !work.dismissed &&
+      now - work.updatedAt < EXPIRE_MS
+      ? {}
+      : release(row);
+  }
   if (work.finished && row.evidence === null) {
     return answered(row, work, answers, now);
   }

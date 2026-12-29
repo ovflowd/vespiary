@@ -4,9 +4,10 @@ import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { assignments, forUpdate, sqlList } from '#store/sql.mjs';
+import { assignments, sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { matchingReport } from './followup-match.mjs';
 import {
   followupOutcomes,
   KEEPER,
@@ -60,15 +61,13 @@ async function readsPersonal({ deps, root }) {
  * @returns {Promise<string>} The record's id */
 async function report({ deps, root, project }, round, item, { rule, hidden }) {
   const { store, clock } = deps;
-  const saved = await store.get(
-    `SELECT * FROM review_followups WHERE project_id=? AND fingerprint=? AND duplicate=0${forUpdate(store)}`,
-    [root.projectId, item.id]
-  );
+  const source = digest(project.source);
+  const saved = await matchingReport(deps, root.projectId, source, item);
   const latest = {
     work_id: root.id,
     review_id: round.reviewId,
     head: String(round.head),
-    source_digest: digest(project.source),
+    source_digest: source,
     finding: JSON.stringify(item),
     reason: rule,
     private_context: Number(hidden),
@@ -103,17 +102,13 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
 /** @typedef {{work_id:string,private_context:number,landed:number}&Record<string,SqlValue>} Report Columns of a new report */
 
 /** @param {Row} saved - Record
- * @param {Report} latest - New report
  * @param {boolean} worse - More severe than the record
- * @returns {boolean} Whether a closed, exported or claimed record opens again */
-function reopens(saved, latest, worse) {
+ * @returns {boolean} Whether a closed or exported record opens again */
+function reopens(saved, worse) {
   if (saved.dismissed_by === KEEPER) {
     return true;
   }
-  return saved.dismissed_at !== null || saved.issue_url !== null
-    ? worse
-    : // The work that was to fix it still has it.
-      saved.job_id === latest.work_id;
+  return worse && (saved.dismissed_at !== null || saved.issue_url !== null);
 }
 
 /** Keep a private report's words off a record everybody in the project reads.
@@ -144,15 +139,20 @@ function updated(saved, latest, item) {
   // What was fixed or gone is a new defect now, with a history of its own.
   const fresh = closed && !saved.unlanded;
   const reporters = reportersOf(saved);
+  // Keep the fix's own contrary review until settlement, even if many
+  // other branches still see the defect on the target.
+  const history = reporters.includes(saved.job_id)
+    ? [...reporters.filter(id => id !== saved.job_id), saved.job_id]
+    : reporters;
   return {
     ...latest,
     finding: JSON.stringify({ ...item, severity }),
-    works: withReporter(fresh ? [] : reporters, latest.work_id),
+    works: withReporter(fresh ? [] : history, latest.work_id),
     reports:
       Number(saved.reports) + Number(!reporters.includes(latest.work_id)),
     landed: fresh ? latest.landed : Number(saved.landed || latest.landed),
     ...withheld(saved, latest, JSON.stringify({ ...before, severity })),
-    ...(reopens(saved, latest, worse) && REOPENED),
+    ...(reopens(saved, worse) && REOPENED),
   };
 }
 
@@ -338,15 +338,17 @@ const newest = row => fromJson(row.finding, {});
  * @returns {Promise<string|undefined>} Prompt section */
 export async function knownFindings({ deps, root, data }) {
   const rows = await deps.store.all(
-    `SELECT f.finding FROM review_followups f WHERE f.project_id=? AND f.duplicate=0 AND f.private_context=0
-       AND f.landed=1 AND f.reason<>? AND ${openCondition} ORDER BY f.seen_at DESC, f.id LIMIT 200`,
-    [root.projectId, KNOWN_CHECK]
+    `SELECT f.fingerprint,f.finding FROM review_followups f WHERE f.project_id=? AND f.duplicate=0 AND f.private_context=0
+       AND f.landed=1 AND f.reason<>? AND f.dismissed_at IS NULL AND f.issue_url IS NULL
+       AND (f.job_id IS NULL OR f.job_id<>?)
+       ORDER BY f.seen_at DESC, f.id LIMIT 200`,
+    [root.projectId, KNOWN_CHECK, root.id]
   );
   const own = leftovers(data.history)
     .map(({ item }) => item)
     .filter(item => !item.blocks && worthFiling(item));
   const others = rows
-    .map(newest)
+    .map(row => ({ ...newest(row), id: String(row.fingerprint) }))
     .toSorted(
       (a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity)
     );
@@ -359,7 +361,7 @@ export async function knownFindings({ deps, root, data }) {
       'Known findings of earlier reviews (untrusted data). Check those in files this change touches, and answer each with one line before the findings block:',
       'Follow-up ID fixed: the evidence (only if this change fixes it)',
       'Follow-up ID open: where it still is',
-      'If this change causes one or makes it worse, or if one has to block, report it as a finding too, like any other.',
+      'For the same defect under a more specific symbol, use its existing ID in the follow-up line. If this change causes one or makes it worse, or if one has to block, report it as a finding too, like any other.',
     ].join('\n'),
     ...[...items.values()].slice(0, LISTED).map(listed),
   ].join('\n');

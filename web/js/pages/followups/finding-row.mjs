@@ -163,7 +163,6 @@ export function FindingRow({
       <${ActionsCell}>
         ${open && html`<${FindingActions} items=${[item]} name=${file} labelled=${decide} refresh=${refresh} />`}
         ${item.issueUrl && html`<a href=${item.issueUrl}>Exported issue</a>`}
-        ${item.jobId && html`<a href=${href(jobPath(item.jobId))}>Queued job</a>`}
         <${MoreActions} item=${item} refresh=${open ? refresh : undefined} />
         <${DetailsButton}
           of=${file}
@@ -190,10 +189,11 @@ const Summary = ({ item, decide }) =>
   html`<td class="finding-summary">
     ${decide && html`<small class="muted">${item.project}</small>`}
     ${item.matches === false && html`<small>Outside filters</small>`}
-    ${item.needsPerson && html`<strong class="finding-reason">${item.needsPerson}</strong>`}
     <${TruncatedText} text=${item.finding.suggestion} multiline
       ><span class="finding-title">${item.finding.suggestion}</span><//
     >
+    ${item.needsPerson && html`<strong class="finding-reason">${item.needsPerson}</strong>`}
+    ${item.jobId && html`<small class="finding-reason"><a href=${href(jobPath(item.jobId))}>${item.jobTitle || 'Fix job'}</a>${item.jobState && !item.dismissedAt && ` · ${sentenceCase(item.jobState)}`}</small>`}
     ${item.dismissedAt && item.dismissalReason && html`<small class="finding-reason muted">${item.dismissalReason}</small>`}
   </td>`;
 

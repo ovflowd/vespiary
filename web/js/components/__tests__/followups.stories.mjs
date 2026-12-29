@@ -662,7 +662,11 @@ export const NeedsYou = {
       expect.stringContaining('for=person'),
       expect.anything()
     );
-    await expect(canvas.getByText(security.needsPerson)).toBeVisible();
+    const decision = canvas.getByText(security.needsPerson);
+    await expect(decision).toBeVisible();
+    await expect(decision.parentElement?.textContent).toContain(
+      security.finding.suggestion + security.needsPerson
+    );
     await expect(canvas.queryByLabelText('Search')).toBeNull();
     const row = /** @type {HTMLElement} */ (
       canvas.getByText(asked.needsPerson).closest('tr')
@@ -695,6 +699,33 @@ export const NothingNeedsYou = {
     await expect(
       canvas.getByRole('link', { name: '17 open for agents' })
     ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj} */
+export const FixInReview = {
+  beforeEach: () => {
+    const restore = serve([
+      {
+        ...item,
+        jobId: 'j_fix',
+        jobTitle: 'Preserve conflicting edits',
+        jobState: 'reviewing',
+      },
+    ]);
+    setQuery({ view: 'agents' });
+    return restore;
+  },
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas }) => {
+    const fix = await canvas.findByRole('link', {
+      name: 'Preserve conflicting edits',
+    });
+    await expect(fix).toHaveAttribute('href', expect.stringContaining('j_fix'));
+    await expect(fix.parentElement).toHaveTextContent('Reviewing');
+    await expect(
+      canvas.queryByRole('button', { name: /Fix with an agent/ })
+    ).toBeNull();
   },
 };
 

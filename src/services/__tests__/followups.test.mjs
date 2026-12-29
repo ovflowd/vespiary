@@ -449,6 +449,141 @@ for (const driver of DRIVERS) {
     await assertClosed(t, [['save', null]]);
   });
 
+  it(`joins nested reports to the original follow-up through landing (${driver})`, async () => {
+    await using t = await services();
+    const { followups, reviews } = t.services;
+    const original = outside('save', { suggestion: 'Persist values in save.' });
+    await reviewed(t, [original]);
+    await reviewed(
+      t,
+      [
+        outside('save.rows', {
+          severity: 'high',
+          suggestion: 'Persist values in `save.rows`.',
+        }),
+      ],
+      {
+        branch: 'again',
+      }
+    );
+    const [item, ...extra] = await listed(t);
+    assert.deepEqual(extra, []);
+    assert.equal(item.fingerprint, original.id);
+    assert.equal(item.reports, 2);
+    const { jobId } = await followups.queueJob(all, [item.id], by);
+    await t.store.run("UPDATE jobs SET branch='fix' WHERE id=?", [jobId]);
+    await finish(t, `Follow-up ${refOf(original.id)} fixed: saved`, {
+      commit: next,
+    });
+    await reviews.tick();
+    await finish(t, report(next, []), { baseCommit: next });
+    await reviews.tick();
+    await reviewed(
+      t,
+      [outside('save.cell', { suggestion: 'Persist values in save.cell' })],
+      { branch: 'another' }
+    );
+    const page = await followups.groups(all, {
+      limit: 10,
+      status: 'Job queued',
+    });
+    assert.deepEqual(page.counts, { 'Job queued': 1 });
+    const [held] = page.items;
+    assert.equal(held.jobId, jobId);
+    assert.equal(held.jobState, 'approved');
+    assert.equal(held.reports, 3);
+    assert.equal(held.finding.severity, 'high');
+    await land(t, jobId);
+    await pass(t);
+    const closed = await followups.get(all, item.id);
+    assert.ok(closed.dismissedAt);
+  });
+
+  it(`keeps a fix's own repeat linked until landing, then returns the unresolved case (${driver})`, async () => {
+    await using t = await services();
+    const { followups, reviews } = t.services;
+    const original = outside('save');
+    await reviewed(t, [original]);
+    const [item] = await listed(t);
+    const { jobId } = await followups.queueJob(all, [item.id], by);
+    await t.store.run("UPDATE jobs SET branch='fix' WHERE id=?", [jobId]);
+    await finish(t, `Follow-up ${refOf(original.id)} fixed: saved`, {
+      commit: next,
+    });
+    await reviews.tick();
+    await finish(t, report(next, [outside('save.cell')]), { baseCommit: next });
+    await reviews.tick();
+    await pass(t);
+    const records = await listed(t);
+    assert.deepEqual(
+      records.map(row => row.jobId),
+      [jobId]
+    );
+    await land(t, jobId);
+    await pass(t);
+    const open = await followups.list(all, { limit: 10 });
+    assert.equal(open.items[0].id, item.id);
+  });
+
+  it(`waits for a running fix and uses its branch (${driver})`, async () => {
+    await using t = await services();
+    const { followups, jobs } = t.services;
+    await reviewed(t, [
+      outside('save'),
+      outside('save.cell', { class: 'data-loss' }),
+    ]);
+    const [item, other] = await listed(t);
+    const { jobId } = await followups.queueJob(all, [item.id], by);
+    await t.store.run(
+      "UPDATE jobs SET branch='fix', state='running' WHERE id=?",
+      [jobId]
+    );
+    const queued = await followups.queueJob(all, [other.id], by);
+    const child = await jobs.get(queued.jobId);
+    assert.equal(child.parentId, jobId);
+    assert.equal(child.metadata.fixBranch, 'fix');
+    const dependency = await t.store.get(
+      "SELECT related_id FROM job_relations WHERE job_id=? AND relation='dependsOn'",
+      [child.id]
+    );
+    assert.equal(dependency?.related_id, jobId);
+  });
+
+  it(`adds separate cases to a queued fix and continues its reviewed commit (${driver})`, async () => {
+    await using t = await services();
+    const { followups, jobs, reviews } = t.services;
+    await reviewed(t, [
+      outside('save'),
+      outside('save.cell', {
+        suggestion: 'Reject invalid input.',
+        reproduction: 'An empty field throws.',
+      }),
+      outside('save.rows', { class: 'data-loss' }),
+      outside('saveAll'),
+    ]);
+    const [first, second, third, other] = await listed(t);
+    const { jobId } = await followups.queueJob(all, [first.id], by);
+    const joined = await followups.queueJob(all, [second.id], by, {
+      note: 'Keep drafts.',
+    });
+    assert.equal(joined.jobId, jobId);
+    const job = await jobs.get(jobId);
+    assert.match(job.prompt, /Keep drafts/);
+    assert.match(job.prompt, new RegExp(refOf(second.fingerprint)));
+    await t.store.run("UPDATE jobs SET branch='fix' WHERE id=?", [jobId]);
+    await finish(t, 'done', { commit: next });
+    await reviews.tick();
+    await finish(t, report(next, []), { baseCommit: next });
+    await reviews.tick();
+    const continued = await followups.queueJob(all, [third.id], by);
+    const child = await jobs.get(continued.jobId);
+    assert.equal(child.parentId, jobId);
+    assert.equal(child.metadata.fixCommit, next);
+    const independent = await followups.queueJob(all, [other.id], by);
+    const separate = await jobs.get(independent.jobId);
+    assert.equal(separate.parentId, null);
+  });
+
   it(`keeps one record per project, class and place (${driver})`, async () => {
     await using t = await services();
     const { followups } = t.services;
