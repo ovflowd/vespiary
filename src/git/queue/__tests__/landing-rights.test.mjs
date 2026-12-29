@@ -10,6 +10,7 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { mergeRowTime } from '../../../../web/js/lib/row-times.mjs';
 import { requiredCheckReader } from '../../required-reader.mjs';
 import { control } from '../control.mjs';
 import {
@@ -21,6 +22,7 @@ import { processProject } from '../processor.mjs';
 import { replaced } from '../range-approval.mjs';
 import { tidy } from '../retention.mjs';
 import { readLane, saveLane } from '../state.mjs';
+import { summary } from '../summary.mjs';
 import { completeQueuedJob } from './queue-fixture.mjs';
 import { activateGrant, entriesOf, lab, submitAll } from './queue-lab.mjs';
 
@@ -750,6 +752,119 @@ for (const driver of DRIVERS) {
             candidate: start.candidate,
             since: sameCandidate && stillWaiting ? start.since : t.clock.now(),
           });
+        }
+      });
+    }
+  });
+
+  describe(`Mandatory host CI clock (${driver})`, () => {
+    for (const [mode, names] of /** @type {const} */ ([
+      ['single entry', ['one']],
+      ['two-entry batch', ['one', 'two']],
+    ])) {
+      it(`tracks the required-check hold for a per-entry ${mode}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t, [...names], {
+          approvalMode: 'per-entry',
+          waitForRequiredCI: true,
+          requiredChecks: [],
+          batchSize: names.length,
+          batchWaitSeconds: 0,
+          checks: [['npm', 'test']],
+        });
+        let passing = false;
+        const queries = new Set();
+        repo.hooks.required = async sha => {
+          queries.add(sha);
+          return passing;
+        };
+        for (let i = 0; i < 12; i++) {
+          await passes(repo, 1);
+          const row = await entry(repo);
+          if (row.checks?.length) {
+            break;
+          }
+        }
+        const local = await entry(repo);
+        assert.ok(local.checks?.length);
+        assert.equal(queries.size, 0);
+        assert.equal(local.state, 'checking');
+        assert.equal(local.stateAt, t.clock.now());
+
+        t.clock.advance(15 * MINUTE_MS);
+        const since = t.clock.now();
+        await passes(repo, 3);
+        const first = await readLane(repo.ctx, repo.p);
+        const candidate = first.entries.find(
+          e => e.id === repo.ids[names.at(-1) ?? '']
+        )?.candidate;
+        assert.ok(candidate);
+        assert.ok(queries.has(candidate));
+        for (const row of summary(first, t.clock.now())) {
+          assert.deepEqual(row.ciWait, { candidate, since });
+          assert.deepEqual(mergeRowTime(row), {
+            at: since,
+            event: 'Waiting for required checks since',
+            reviewed: false,
+          });
+        }
+
+        t.clock.advance(5 * MINUTE_MS);
+        await passes(repo, 3);
+        const waiting = await readLane(repo.ctx, repo.p);
+        for (const row of summary(waiting, t.clock.now())) {
+          assert.deepEqual(row.ciWait, { candidate, since });
+        }
+
+        queries.clear();
+        await moveTarget(repo);
+        const rebuilt = await readLane(repo.ctx, repo.p);
+        const newTip = rebuilt.entries.at(-1)?.candidate;
+        assert.ok(newTip);
+        assert.notEqual(newTip, candidate);
+        assert.ok(queries.has(newTip));
+        for (const row of summary(rebuilt, t.clock.now())) {
+          assert.deepEqual(row.ciWait, {
+            candidate: newTip,
+            since: t.clock.now(),
+          });
+        }
+
+        if (names.length === 2) {
+          await control(
+            repo.ctx,
+            { action: 'remove', id: repo.ids.two },
+            ADA,
+            true
+          );
+          const shortened = await readLane(repo.ctx, repo.p);
+          assert.ok(
+            shortened.entries.every(row => row.hostCiWait === undefined)
+          );
+          const removed = await entry(repo, 'two');
+          assert.equal(removed.state, 'removed');
+          await passes(repo, 4);
+          const alone = await readLane(repo.ctx, repo.p);
+          const leader = summary(alone, t.clock.now()).find(
+            row => row.id === repo.ids.one
+          );
+          assert.ok(leader?.candidate);
+          assert.notEqual(leader.candidate, newTip);
+          assert.deepEqual(leader.ciWait, {
+            candidate: leader.candidate,
+            since: t.clock.now(),
+          });
+        }
+
+        passing = true;
+        await passes(repo, 3);
+        const released = await readLane(repo.ctx, repo.p);
+        for (const row of summary(released, t.clock.now())) {
+          assert.equal(row.ciWait, undefined);
+          assert.equal(
+            row.state,
+            row.id === repo.ids.two ? 'removed' : 'needs decision'
+          );
         }
       });
     }
@@ -1569,3 +1684,28 @@ for (const driver of DRIVERS) {
     });
   });
 }
+
+it('holds a legacy cross-branch entry through retry until a person approves the tested candidate', async () => {
+  await using t = await createTestServices();
+  const repo = await queued(t);
+  const before = await main(repo);
+  await t.store.run("UPDATE jobs SET base_ref='integration' WHERE id=?", [
+    repo.ids.one,
+  ]);
+  const lane = await readLane(repo.ctx, repo.p);
+  const failed = structuredClone(lane);
+  failed.entries[0].state = 'failed';
+  await saveLane(repo.ctx, lane, failed);
+  await control(repo.ctx, { action: 'retry', id: repo.ids.one }, ADA, true);
+  await passes(repo);
+  const held = await entry(repo);
+  assert.equal(held.state, 'needs decision');
+  const current = await main(repo);
+  assert.equal(current, before);
+  const request = await t.services.approvals.get(String(held.decisionRef));
+  assert.match(String(request.detail.context), /integration.*main/);
+  await approve(repo, ADA);
+  await passes(repo);
+  const landed = await entry(repo);
+  assert.equal(landed.state, 'landed');
+});

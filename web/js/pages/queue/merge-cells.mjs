@@ -217,6 +217,7 @@ export function statusCell({ e, active, byId }) {
       >
       ${tries && html`<span>${tries}</span>`}
     </div>
+    ${e.branchWarning && html`<strong>${e.branchWarning}</strong>`}
     ${statusDetails(e, byId)} ${link && html`<div class="small">${link}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}
     ${notes.map(note => html`<div class="small muted">${note}</div>`)}

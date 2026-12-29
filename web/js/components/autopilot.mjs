@@ -27,6 +27,15 @@ import { Card } from './ui/card.mjs';
 const accepted = pilot =>
   pilot.status === 'approved' && pilot.counts?.at(-1) > 0;
 
+/** @param {any} pilot - Approved review
+ * @returns {string} What remains to do */
+function approvalDescription(pilot) {
+  if (accepted(pilot)) {
+    return 'Findings accepted. The merge queue still needs a fresh approved review of this commit.';
+  }
+  return `Review approved. ${pilot.reason || 'The work is ready to land.'}`;
+}
+
 /**
  * @param {any} pilot - Review loop
  * @returns {string} The result for review loop.
@@ -357,9 +366,7 @@ function description(job, pilot) {
     case 'needs owner decision':
       return 'The owner needs to decide how to proceed.';
     case 'approved':
-      return accepted(pilot)
-        ? 'Findings accepted. The merge queue still needs a fresh approved review of this commit.'
-        : 'Review approved. The work is ready to land.';
+      return approvalDescription(pilot);
     case 'stopped':
       return stopped(pilot);
     case 'fix failed':
@@ -379,7 +386,10 @@ function description(job, pilot) {
  */
 function statusLabel(pilot) {
   if (pilot.status === 'approved') {
-    return accepted(pilot) ? 'findings accepted' : 'ready to land';
+    if (accepted(pilot)) {
+      return 'findings accepted';
+    }
+    return pilot.reason ? 'reviewed' : 'ready to land';
   }
   return pilot.status === 'fixing' ? 'awaiting fix' : pilot.status;
 }

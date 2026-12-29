@@ -2,7 +2,7 @@ import type { z } from 'zod';
 
 import type { ReplayReport, Hunk } from '#executor/conflict-hunks.mjs';
 import type { Range } from '#executor/shared-version.mjs';
-import type { SettingsService, Job } from '#services/types.d.ts';
+import type { SettingsService, KvService, Job } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { Batch } from './batch.mjs';
@@ -99,8 +99,10 @@ export type Entry = {
   solo?: boolean;
   unproven?: string;
   checksWait?: { candidate: string; since: number };
-  /** The current required-check hold, including checks selected without a grant. */
+  /** The hold for standing approval or selected required checks. */
   ciWait?: { candidate: string; since: number };
+  /** The hold for mandatory host CI, which applies independently of approval. */
+  hostCiWait?: { candidate: string; since: number };
   gate?: Gate;
   comparedAt?: number;
   overlap?: Coverage;
@@ -183,7 +185,7 @@ export interface QueuePosition {
   entry: Entry;
 }
 export interface QueueSettingsContext {
-  services: { settings: SettingsService };
+  services: { settings: SettingsService; kv: Pick<KvService, 'get'> };
 }
 export interface QueueControl {
   input: z.infer<typeof controls>;

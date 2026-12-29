@@ -6,6 +6,7 @@
 /** @import { Coverage } from './containment.mjs' */
 
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
+import { branchWarning } from '#services/work-base.mjs';
 
 import { landingRange } from './batch.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
@@ -34,6 +35,17 @@ import { summary } from './summary.mjs';
  * @typedef {QueueLane} Lane
  */
 
+/** Show only the public fields of a live landing lease.
+ * @param {{owner:string,started:number,heartbeat:number,until:number}|undefined} lease - Stored lease
+ * @param {number} now - Current time
+ * @returns {{owner:string,started:number,heartbeat:number,until:number}|undefined} Lock details */
+function landingLock(lease, now) {
+  if (lease && lease.until > now) {
+    const { owner, started, heartbeat, until } = lease;
+    return { owner, started, heartbeat, until };
+  }
+}
+
 /** What an owner looks at before approving, for the entries that wait for it.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
@@ -56,7 +68,7 @@ const changesOf = async (ctx, p, lane) => {
 };
 /**
  * @param {ModuleContext} ctx - Daemon
- * @returns {Promise<{ digest: undefined; terms: undefined; landingLock: { owner: any; started: any; heartbeat: any; until: any; } | undefined; entries: { grantReason?:string; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; stateAt?: number; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; ciWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; failedAtEstimated?: true; leftAt?: number; leftAtEstimated?: true; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; requireSignature: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; }[]>}
+ * @returns {Promise<{ digest: undefined; terms: undefined; landingLock: ReturnType<typeof landingLock>; entries: { branchWarning?:string; grantReason?:string; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; stateAt?: number; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; ciWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; failedAtEstimated?: true; leftAt?: number; leftAtEstimated?: true; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; requireSignature: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; }[]>}
  * The active queues discovered for the available projects.
  */
 export async function lanes(ctx) {
@@ -78,23 +90,20 @@ export async function lanes(ctx) {
         'merge.leases',
         leaseKey(p.source, base)
       );
+      const bases = await ctx.services.jobs.workBases(
+        p,
+        lane.entries.map(e => e.id)
+      );
       const changes = await changesOf(ctx, p, lane);
       const efforts = await effortsOf(ctx, lane, policy);
       out.push({
         ...lane,
         digest: undefined,
         terms: undefined,
-        landingLock:
-          lease?.until > ctx.clock.now()
-            ? {
-                owner: lease.owner,
-                started: lease.started,
-                heartbeat: lease.heartbeat,
-                until: lease.until,
-              }
-            : undefined,
+        landingLock: landingLock(lease, ctx.clock.now()),
         entries: summary(lane, ctx.clock.now()).map(e => ({
           ...e,
+          branchWarning: branchWarning(bases.get(e.id), base),
           ...(policy.approvalMode !== 'per-entry' &&
             e.state === 'needs decision' &&
             !e.approved && {
@@ -110,10 +119,7 @@ export async function lanes(ctx) {
         approvalHours: policy.approvalHours,
         approvalMode: policy.approvalMode,
         commitRoot: commitRoot(p.source),
-        // Approved work goes to the first branch, so only that one can take
-        // it by itself.
-        automatic:
-          base === policy.bases[0] ? (lane.automatic ?? automatic) : undefined,
+        automatic: lane.automatic ?? automatic,
         requireSignature: policy.requireSignature,
         checks: policy.checks,
       });

@@ -103,12 +103,38 @@ review id and exact approved commit. Its read-only reviewer must use the
 the old decision. Only a successful read-only review with an APPROVED verdict for that
 commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
 Integration, checks, signatures and landing authorization still apply.
-Autopilot requests enrollment on the first base by default. To keep it manual, set
+Autopilot requests enrollment only for the branch the job was built for. This is the job's
+`--base-ref`, or the project default recorded when the job was queued. A missing base stays
+unknown even if the project later gets a default. A fix or follow-up inherits the original
+branch. If its recorded checkout and the original branch disagree, the branch is unknown.
+If `--base-ref origin/main` checks out the literal branch `origin/main`, the job is built for
+`origin/main`. If checkout falls back to tracking `main`, the job is built for `main`.
+Older runs with that shorthand need checkout evidence to identify their branch. For work
+stacked on a job branch or commit, Vespiary follows the earlier jobs in the same project.
+When a published job branch becomes the project default, fresh work on that default uses
+its own queue.
+An implicit queue normally uses the branch name from a qualified project default. If an
+earlier release already stored a queue under the qualified spelling, that existing lane
+keeps its address and its entries after upgrade.
+Each served branch has its own automatic enrollment switch. If the branch is
+unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
+There is no landing alert and no need to port the work.
+When selecting review follow-ups for one job, choose work from one known branch.
+Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
+
+To keep enrollment manual, set
 `review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
 the lane to manual. You can also request reviews manually.
 
 Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
-the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
+the queue to add newly approved work for that branch by itself. To add work to another
+branch, read the warning and confirm the target. On the CLI repeat the add with
+`--base <branch> --confirm-base`. For the API and `merge_queue_add`, supply `base` and
+`confirmBase: true`. This only adds the work. A person must still approve the tested
+candidate. Existing entries stay in their queues and show the same warning. A standing
+grant cannot land work built for another branch or work whose branch is unknown.
+
+Agents can use `merge_queue_add` to
 add, reorder or remove work in their project. Explicit removal requires confirmation.
 When a person approves an MCP removal, Vespiary removes that exact entry as part of the decision.
 The request cannot remove a newer review, even if the commit is unchanged. If the entry changed,
@@ -158,9 +184,9 @@ the original message and the tested commits.
 
 An entry gets one fix job, and Retry is refused until that job fails or is cancelled. If the fix
 goes on in another round or its review runs, the row links to that job instead. To try the
-fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue starts
-fix jobs by itself for any failure. Without it, the queue still starts one when it cannot resolve
-a conflict, unless `parkStoppedConflicts` is on or `conflicts` is off. A review that refuses a
+fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue can
+start fix jobs for other failures too. A stopped conflict parks when `parkStoppedConflicts` is on
+or `conflicts` is off, even with `queueFixOnFailure` on. A review that refuses a
 result which no repair wrote is not such a case, and the entry stays for a person. It stops after
 `maxRepairAttempts` fixes (default 4, at least 1) of the same work. You can still queue another.
 
@@ -344,8 +370,10 @@ With **Conflicts** enabled (the default), the executor applies the complete revi
 range to the current target. A squash keeps the approved tip's message and author.
 Rebase replays individual linear commits. Keep uses the resolved tree with both parents.
 Keep refuses work whose reviewed range starts at a commit the target does not contain,
-because the merge would add unreviewed commits to its history. Land that commit first
-or use squash or rebase.
+because the merge would add unreviewed commits to its history. With conflict repair
+enabled, the queue requests a separate fix against the target for a new review, subject
+to the same limits and `parkStoppedConflicts` setting as other conflicts. The original
+approval never authorizes the missing parent. You can also land that parent first.
 If the reviewed range changes after a candidate was built, the queue refuses to land it.
 Select **Retry** to build a new one. The queue cannot land work with a Git older than 2.43, neither on the leader nor
 on a node that runs its jobs ([Git version](deployment/bare-metal.md#git-version)).
@@ -494,7 +522,9 @@ Set an explicit order to control cost and disclosure.
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages, a diff summary, the messages of the target's commits to the
 conflicting files and, after a refused attempt, why it was refused. The executor accepts ordered replacements
-only inside conflict boundaries. It rejects a replacement that restores a line the
+only inside conflict boundaries. Before starting another integration job, the queue
+checks each answer for lost work and tells the next writer which hunk failed. The
+executor repeats the check against the actual conflict. It rejects a replacement that restores a line the
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
 start and to answer, then the next model takes over. If the lightweight reviewer waits more
 than 15 minutes for a slot, check model availability and retry integration.
@@ -519,6 +549,8 @@ Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **Conflict in N files** or **Conflict repair** on a row for the diff or pending hunks,
 models, duration and usage. Rejected proposals and check regressions can advance to the next model.
+When overlapping paths reveal a deletion or file mode conflict that text replacements
+cannot resolve, the queue can go straight to a separate fix without a replay job.
 Unsupported conflicts or exhausted attempts stop the repair, and the queue starts a fix job
 as described above. With `parkStoppedConflicts` the entry parks for an owner instead. **Retry**
 appears once the target, the settings or a new attempt could change the outcome.

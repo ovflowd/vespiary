@@ -95,6 +95,9 @@ export function stampTransitions(old, next, now) {
   const before = new Map(old.entries.map(e => [e.id, e]));
   for (const e of next.entries) {
     const prior = before.get(e.id);
+    if (e.hostCiWait && group(e) !== 'Landing') {
+      delete e.hostCiWait;
+    }
     if (prior?.state !== e.state || prior?.review !== e.review) {
       e.stateAt = now;
     } else if (prior.stateAt !== undefined) {

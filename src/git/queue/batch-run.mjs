@@ -10,12 +10,13 @@ import {
 import { judge, startChecks } from './check-jobs.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
+import { holdRequiredCI } from './host-ci.mjs';
 import { enqueueChecks } from './integration.mjs';
 import { UnknownSwap } from './land.mjs';
 import { ApprovalEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { transient } from './retry.mjs';
-import { approver, ciReady, holdGranted } from './standing-grant.mjs';
+import { approver, holdGranted } from './standing-grant.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged } from './terms.mjs';
 import { prepare } from './train.mjs';
@@ -176,9 +177,10 @@ async function probe(ctx, p, work, inputs) {
     await test(ctx, p, { ...work, size: batch.ids.length }, inputs.policy);
   }
   const size = Number(batch.probe);
-  const view = tested(e, landingUnits(lane, e)[size - 1]);
+  const items = landingUnits(lane, e).slice(0, size);
+  const view = tested(e, items[size - 1]);
   try {
-    const done = await verdict(ctx, p, { lane, view }, inputs);
+    const done = await verdict(ctx, p, { lane, view, items }, inputs);
     if (!done) {
       e.checks = view.checks;
       return false;
@@ -239,15 +241,19 @@ async function test(ctx, p, { lane, entry: e, batch, size }, policy) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {{lane:QueueWork['lane'],view:Entry}} work - Queue and tested prefix
+ * @param {{lane:QueueWork['lane'],view:Entry,items:Entry[]}} work - Queue and tested prefix
  * @param {Inputs} inputs - Current requirements
  * @returns {Promise<boolean>} False while checks still run */
-async function verdict(ctx, p, { lane, view }, { policy }) {
+async function verdict(ctx, p, { lane, view, items }, { policy }) {
   await judge(ctx, p, view, policy);
   if (view.state === 'checking') {
     return false;
   }
-  return policy.waitForRequiredCI ? ciReady(ctx, p, lane, view) : true;
+  if (!policy.waitForRequiredCI) {
+    return true;
+  }
+  const held = await holdRequiredCI(ctx, p, lane, { entry: view, items });
+  return !held;
 }
 
 /** The base passed, so a failure of the commit above it belongs to some member,

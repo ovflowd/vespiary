@@ -91,8 +91,13 @@ export function summary(lane, now) {
       places.set(place, places.size);
     }
     const queuedBehind = inLine ? Number(places.get(place)) : 0;
+    const { hostCiWait, ...entry } = e;
     return {
-      ...e,
+      ...entry,
+      ...(hostCiWait &&
+        (!entry.ciWait || hostCiWait.since < entry.ciWait.since) && {
+          ciWait: hostCiWait,
+        }),
       ...(e.reason && { reason: readable(e.reason) }),
       category,
       batchWith: together.filter(id => id !== e.id),

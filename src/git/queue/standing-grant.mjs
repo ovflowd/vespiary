@@ -3,12 +3,13 @@ import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { authorityRevision } from '#services/landing-revisions.mjs';
+import { branchWarning } from '#services/work-base.mjs';
 
 import { ownPart } from '../contributors.mjs';
-import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import { checkReader } from './host-ci.mjs';
 import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
-import { digest, laneFor, policyFor } from './policy.mjs';
+import { digest, laneFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { vetted } from './repair-policy.mjs';
@@ -18,6 +19,7 @@ import { failureText, group } from './summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
+/** @import { policyFor } from './policy.mjs' */
 /** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'|'requiredChecks'> & {checks: readonly unknown[]}} Rules */
 
 /** @param {Entry} entry - Reviewed work
@@ -56,6 +58,7 @@ async function warnNoChecks(ctx, p, lane, checks) {
       projectId: p.id,
       level: 'warn',
       alertTitle: 'No local merge checks selected',
+      details: { base: lane.base },
       text: `${p.name}/${lane.base} has standing approval with no local checks. Configure merge queue checks or rely on required host checks alone.`,
     },
   });
@@ -212,15 +215,6 @@ export function grantReason(lane, entry, now, policy) {
   return outsideGrant(parts, grant);
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {string} base - Protected branch
- * @returns {Promise<(sha: string, named?: boolean, selected?: string[]) => Promise<boolean>>}
- * The check reader scoped to the selected project and base.
- */
-const checkReader = (ctx, project, base) =>
-  (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
-
 const waits = 'The standing approval waits for the required checks of';
 
 /** After this long a person is asked too, because a check may never report. */
@@ -303,11 +297,15 @@ export async function needsReviewDecision(ctx, lane, entry) {
     return false;
   }
   const parts = new Set([entry, ...carried(lane, entry)]);
+  const project = await ctx.services.projects.get(lane.project);
   for (const part of parts) {
+    const bases = await ctx.services.jobs.workBases(project, [part.id]);
+    const warning = branchWarning(bases.get(part.id), lane.base);
     const independent = await ctx.services.jobs.independentReview(part);
-    if (!independent) {
+    if (warning || !independent) {
       entry.unproven = entry.candidate;
       entry.reason =
+        warning ??
         'The standing approval does not apply. Review the history and approve this candidate in the merge queue.';
       return true;
     }
@@ -430,34 +428,4 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
     named: granted.length > 0,
     selected,
   });
-}
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {Lane} lane - Protected branch
- * @param {Entry} entry - Tested candidate
- * @returns {Promise<boolean>}
- * True only when the current candidate has the required positive checks.
- */
-export async function ciReady(ctx, project, lane, entry) {
-  const ready = await checkReader(ctx, project, lane.base);
-  const policy = await policyFor(ctx, project);
-  if (policy.pauseOnRedBase && entry.base) {
-    try {
-      const green = await ready(entry.base);
-      if (!green) {
-        return false;
-      }
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.includes('Required CI failed')
-      ) {
-        lane.paused = true;
-        throw conflict(`Base ${error.message}`);
-      }
-      throw error;
-    }
-  }
-  return ready(entry.candidate ?? '');
 }

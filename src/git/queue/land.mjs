@@ -11,6 +11,7 @@ import {
 } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { buildGrant, releaseGrants } from '../grant.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { prepareTransport } from '../transport.mjs';
@@ -19,6 +20,7 @@ import { fastForward } from './fast-forward.mjs';
 import { ApprovalEnded, assertStands, takeBack } from './landing-approval.mjs';
 import { assertLease, leaseKey } from './lease.mjs';
 import { policyFor } from './policy.mjs';
+import { recordPublication } from './publications.mjs';
 import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
@@ -157,7 +159,7 @@ async function confirmGrant(ctx, fresh, lane, entry) {
  */
 export async function reviewedTip(source, job, options) {
   if (job.branch) {
-    const tip = await readBase(source, job.branch, options);
+    const tip = await readRemoteBranch(source, job.branch, options);
     return { branch: job.branch, tip };
   }
   const names = [
@@ -166,7 +168,9 @@ export async function reviewedTip(source, job, options) {
   ];
   const found = [];
   for (const branch of names) {
-    const tip = await readBase(source, branch, options).catch(() => null);
+    const tip = await readRemoteBranch(source, branch, options).catch(
+      () => null
+    );
     if (tip) {
       found.push({ branch, tip });
     }
@@ -248,7 +252,8 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
     throw conflict('Missing candidate');
   }
   const policy = await policyFor(ctx, project);
-  const target = { source, base: lane.base, head, expected };
+  const base = qualifiedBranchName(lane.base);
+  const target = { source, base, head, expected };
   const publicKey = await signer(ctx, grant);
   const result = await fastForward(
     options,
@@ -272,6 +277,7 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
   if (tip !== head) {
     return tip;
   }
+  await recordPublication(ctx, project.id, { ...target, ...result }, options);
   for (const item of units) {
     if (!result.confirmed) {
       item.reason = `landed (read-back), ${result.status}`;
@@ -320,7 +326,10 @@ async function cleanupBranch(
   lane,
   { source, branch, head, id }
 ) {
-  if (isIntegrationBranch(branch, id) && branch !== lane.base) {
+  if (
+    isIntegrationBranch(branch, id) &&
+    branch !== qualifiedBranchName(lane.base)
+  ) {
     try {
       assertJobBranch(branch, grant.branchRules);
       const topic = `refs/heads/${branch}`;
@@ -348,8 +357,16 @@ async function cleanupBranch(
  * @param {GitOptions} options - Private repo
  * @returns {Promise<string>} The validated object ID advertised for the base.
  */
-export async function readBase(source, base, options) {
-  const ref = `refs/heads/${base}`;
+export function readBase(source, base, options) {
+  return readRemoteBranch(source, qualifiedBranchName(base), options);
+}
+
+/** @param {string} source - Project remote
+ * @param {string} branch - Literal branch name
+ * @param {GitOptions} options - Private repo
+ * @returns {Promise<string>} Exact advertised tip */
+async function readRemoteBranch(source, branch, options) {
+  const ref = `refs/heads/${branch}`;
 
   const out = await git(['ls-remote', '--symref', source, ref], options);
   const sha = out.trim().split('\t')[0];
@@ -393,7 +410,13 @@ function isIntegrationBranch(branch, id) {
  * @param {string} tip - Advertised commit */
 export async function fetchHistory(options, source, base, tip) {
   await git(
-    ['fetch', '--no-tags', '--', source, `refs/heads/${base}`],
+    [
+      'fetch',
+      '--no-tags',
+      '--',
+      source,
+      `refs/heads/${qualifiedBranchName(base)}`,
+    ],
     options
   );
   const shallow = await git(['rev-parse', '--is-shallow-repository'], options);
