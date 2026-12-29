@@ -16,6 +16,7 @@ import {
   assertReviewed,
   mergeReviewed,
 } from './landing-rule.mjs';
+import { listDocuments } from './markdown-list-edits.mjs';
 import { protectIgnored } from './merge-work.mjs';
 import { compare } from './replay-compare.mjs';
 import { committerSettings, SAME_CANDIDATE } from './same-commit.mjs';
@@ -46,9 +47,14 @@ const conflicts = async session => {
       report.generate = true;
       await run(['restore', '--ours', '--', path]);
     } else {
+      /** @type {string[]|undefined} */
+      let originals;
+      if (session.listsOnly) {
+        originals = await listDocuments(run, path, entries);
+      }
       await run(['restore', '--merge', '--conflict=zdiff3', '--', path]);
       await rewrite(root, path, text =>
-        resolveHunks(text, path, report.hunks, answers)
+        resolveHunks(text, path, report.hunks, { answers, originals })
       );
     }
     await run(['update-index', '--', path]);

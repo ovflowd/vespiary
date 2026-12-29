@@ -86,7 +86,7 @@ async function places(t) {
 const resolve = (root, seen = []) =>
   rewrite(root, 'docs/list.md', text => {
     seen.push(text);
-    return resolveHunks(text, 'docs/list.md', [], []);
+    return resolveHunks(text, 'docs/list.md', []);
   });
 
 /** Keeps replacing a file or its folder with a link, like a job that runs next

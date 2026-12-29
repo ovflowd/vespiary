@@ -1506,3 +1506,28 @@ for (const driver of DRIVERS) {
     });
   });
 }
+
+it('holds a legacy cross-branch entry through retry until a person approves the tested candidate', async () => {
+  await using t = await createTestServices();
+  const repo = await queued(t);
+  const before = await main(repo);
+  await t.store.run("UPDATE jobs SET base_ref='integration' WHERE id=?", [
+    repo.ids.one,
+  ]);
+  const lane = await readLane(repo.ctx, repo.p);
+  const failed = structuredClone(lane);
+  failed.entries[0].state = 'failed';
+  await saveLane(repo.ctx, lane, failed);
+  await control(repo.ctx, { action: 'retry', id: repo.ids.one }, ADA, true);
+  await passes(repo);
+  const held = await entry(repo);
+  assert.equal(held.state, 'needs decision');
+  const current = await main(repo);
+  assert.equal(current, before);
+  const request = await t.services.approvals.get(String(held.decisionRef));
+  assert.match(String(request.detail.context), /integration.*main/);
+  await approve(repo, ADA);
+  await passes(repo);
+  const landed = await entry(repo);
+  assert.equal(landed.state, 'landed');
+});

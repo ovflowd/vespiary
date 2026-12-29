@@ -8,7 +8,7 @@ import { buildGrant } from '../grant.mjs';
 import { jobChecksFor } from '../job-checks.mjs';
 
 /** @import {Job} from '#services/types.d.ts' */
-/** @typedef {{queue?:Record<string,unknown>,overrides?:Record<string,unknown>,project?:Record<string,unknown>,job?:Partial<Job>,below?:Record<string,unknown>,belowMetadata?:Record<string,unknown>,round?:string,pull?:string}} Setup */
+/** @typedef {{queue?:Record<string,unknown>,overrides?:Record<string,unknown>,project?:Record<string,unknown>,job?:Partial<Job>,below?:Record<string,unknown>,belowMetadata?:Record<string,unknown>,round?:string,pull?:string,recorded?:boolean}} Setup */
 
 const checks = [['npm', 'test']];
 const jobChecks = [['npm', 'run', 'test:changed']];
@@ -27,6 +27,7 @@ async function granted({
   belowMetadata = {},
   round = '',
   pull,
+  recorded,
 }) {
   await using t = await createTestServices();
   const project = await t.services.projects.create({
@@ -73,6 +74,14 @@ async function granted({
     ...job,
     baseRef,
   });
+  if (recorded) {
+    const saved = await t.services.queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit', baseRef },
+      { by: 'test' }
+    );
+    work.id = saved.id;
+    work.state = saved.state;
+  }
   const grant = await buildGrant(
     {
       services: t.services,
@@ -93,7 +102,7 @@ async function granted({
 
 for (const [name, setup] of /** @type {[string,Setup][]} */ ([
   ['is for the default branch', {}],
-  ['names the target', { job: { baseRef: 'origin/main' } }],
+  ['names the target', { job: { baseRef: 'refs/remotes/origin/main' } }],
   [
     'is for another branch of the queue',
     {
@@ -209,10 +218,91 @@ it('leaves jobs whose bases name each other the checks of the queue', async () =
     }),
   };
   const work = await jobs.get(one);
-  const list = await jobChecksFor(
-    { settings: t.services.settings, jobs },
-    project,
-    work
-  );
+  const list = await jobChecksFor({ ...t.services, jobs }, project, work);
   assert.equal(list, undefined);
 });
+
+for (const [ref, served, shorter] of /** @type {const} */ ([
+  ['origin/next', 'next', false],
+  ['origin/next', 'origin/next', false],
+  ['refs/remotes/origin/next', 'next', true],
+  ['refs/heads/origin/next', 'next', false],
+  ['refs/heads/origin/next', 'origin/next', true],
+  ['next', 'refs/heads/next', true],
+  ['next', 'refs/remotes/origin/next', true],
+])) {
+  it(`selects job checks only for a known served branch (${ref}, ${served})`, async () => {
+    const list = await granted({
+      queue: { ...queue, baseBranches: [served] },
+      job: { baseRef: ref },
+      recorded: true,
+    });
+    assert.deepEqual(list, shorter ? jobChecks : undefined);
+  });
+}
+
+for (const [originalBase, fixBase, served, shorter] of /** @type {const} */ ([
+  ['main', 'next', 'next', false],
+  ['main', 'next', 'refs/heads/next', false],
+  ['main', 'next', 'refs/remotes/origin/next', false],
+  ['next', 'next', 'refs/heads/next', true],
+])) {
+  it(`requires recorded fix lineage for job checks (${originalBase}, ${fixBase}, ${served})`, async () => {
+    await using t = await createTestServices();
+    const { projects, queue: jobsQueue, jobs } = t.services;
+    const project = await projects.create({
+      name: 'web',
+      sourceKind: 'git',
+      source: 'https://git.example.com/acme/web.git',
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: {
+        mergeQueue: { ...queue, baseBranches: [served] },
+        gitPolicy: { delivery: 'branch' },
+      },
+    });
+    const input = { project: project.id, title: 'work', prompt: 'edit' };
+    const by = { by: 'test' };
+    const head = 'a'.repeat(40);
+    const original = await jobsQueue.enqueue(
+      { ...input, baseRef: originalBase },
+      by
+    );
+    const lease = await jobsQueue.lease({ nodeId: 'node' });
+    assert.ok(lease?.leaseToken);
+    assert.equal(lease.id, original.id);
+    await jobsQueue.complete(original.id, lease.leaseToken, {
+      metadata: { commit: head, checkedOutBase: originalBase },
+    });
+    const fix = await jobsQueue.enqueue(
+      { ...input, parentId: original.id, baseRef: fixBase },
+      by
+    );
+    assert.equal(fix.metadata.fixOf, original.id);
+    assert.equal(fix.baseRef, fixBase);
+    const grant = await buildGrant(
+      {
+        services: t.services,
+        host: { fetch, now: Date.now },
+        log: { warn() {} },
+      },
+      {
+        jobId: fix.id,
+        projectId: project.id,
+        purpose: 'job',
+        mode: fix.mode,
+        baseRef: fix.baseRef,
+        job: fix,
+      }
+    );
+    assert.deepEqual(grant.jobChecks, shorter ? jobChecks : undefined);
+    const fixLease = await jobsQueue.lease({ nodeId: 'node' });
+    assert.ok(fixLease?.leaseToken);
+    assert.equal(fixLease.id, fix.id);
+    await jobsQueue.complete(fix.id, fixLease.leaseToken, {
+      metadata: { commit: 'b'.repeat(40), checkedOutBase: fixBase },
+    });
+    const bases = await jobs.workBases(project, [fix.id]);
+    assert.equal(bases.get(fix.id), shorter ? fixBase : undefined);
+  });
+}

@@ -73,7 +73,13 @@ const accessOf = async (deps, input) => {
     const { approval, projectId, resource } = access;
     return {
       approval,
-      message: { ...input, approvalId: approval.id, projectId },
+      message: {
+        ...input,
+        approvalId: approval.id,
+        projectId,
+        // Entries queued by older leaders can still carry a group summary.
+        groupText: isDecision(approval) ? undefined : input.groupText,
+      },
       event: { permission: 'notifications.receive:approval', resource },
     };
   }

@@ -20,6 +20,7 @@ import {
 } from './merge-work.mjs';
 import { prepareReview } from './review-base.mjs';
 import { hasChanges } from './stage-files.mjs';
+import { TRACKING } from './tracking-refs.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
@@ -32,12 +33,13 @@ export { hasChanges } from './stage-files.mjs';
 
 /** Legacy reviews with no recoverable source have no known target.
  * @param {Job} job - Pinned review or writable work
+ * @param {string} [branch] - Host branch selected by checkout
  * @returns {string | null | undefined}
  * Undefined for an unknown target, or null for the repository default.
  */
-const targetRef = job => {
+const targetRef = (job, branch) => {
   if (job.kind !== 'review') {
-    return job.baseRef;
+    return branch ? `${TRACKING}${branch}` : job.baseRef;
   }
   const target = job.metadata?.reviewBaseRef;
   return typeof target === 'string' || target === null ? target : undefined;
@@ -58,18 +60,19 @@ const currentTarget = async (context, workspace, job) => {
   ) {
     return null;
   }
-  const baseRef = targetRef(job);
+  const baseRef = targetRef(job, workspace.checkedOutBase);
   if (baseRef === undefined) {
     return null;
   }
   const recorded =
     job.kind === 'review' ? job.metadata?.reviewBase : workspace.baseCommit;
   const start = [recorded, baseRef].find(value => objectId.test(value));
-  return resolveBase(context, workspace.repoDir, {
+  const { baseCommit } = await resolveBase(context, workspace.repoDir, {
     baseRef,
     remote: workspace.remote,
     start: start ?? null,
   });
+  return baseCommit;
 };
 
 /** Return the current target when the worktree has yet to integrate it.
@@ -84,10 +87,9 @@ const missingFromHead = async (context, workspace, job) => {
   if (!base) {
     return null;
   }
-  const options = worktreeOptions(context, workspace);
   const head = await context.probe(
     ['merge-base', '--is-ancestor', base, 'HEAD'],
-    options
+    worktreeOptions(context, workspace)
   );
   return head === null ? base : null;
 };
@@ -300,7 +302,7 @@ const prepareMerge = async (context, options, { base, gitDir, jobId }) => {
     merged: state,
     resume: false,
   });
-  const conflicts = await mergeLists(String(options.cwd), state);
+  const conflicts = await mergeLists(context, options, state);
   if (!conflicts && merged.entries.length) {
     await stageWork(context, options, gitDir, { jobId, pending: base });
   }

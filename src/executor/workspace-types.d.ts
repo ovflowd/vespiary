@@ -38,6 +38,8 @@ export interface Workspace {
   branch: string | null;
   reviewFiles?: string[];
   baseCommit: string | null;
+  /** Host branch selected when the base commit was resolved. */
+  checkedOutBase?: string;
   baseUpdate?: string;
   /** What a review may follow, from a commit its author did not write. */
   instructions?: InstructionFile[];
@@ -53,6 +55,7 @@ export interface AddedWorktree {
   branch: string | null;
   reviewFiles?: string[];
   baseCommit: string;
+  checkedOutBase?: string;
   created: boolean;
   gitDir: string;
 }

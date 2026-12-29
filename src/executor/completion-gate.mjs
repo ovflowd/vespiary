@@ -1,5 +1,6 @@
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { requestedBranch } from '#git/branches/work-target.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { grokChecks } from '#providers/grok/permissions.mjs';
 
@@ -70,6 +71,10 @@ export async function invocationChecks(
       .../** @type {object} */ (project.providerOverrides.mergeQueue),
     };
     checks = landPolicy.parse(policy).checks;
+  }
+  const expected = requestedBranch(job.baseRef ?? project.defaultBranch ?? '');
+  if (!workspace.checkedOutBase || workspace.checkedOutBase !== expected) {
+    job.jobChecks = undefined;
   }
   const commands = gate ? (job.jobChecks ?? checks) : [];
   let checkCommands;

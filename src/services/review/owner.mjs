@@ -1,27 +1,24 @@
 import { conflict } from '#core/errors.mjs';
-import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
 import { digest } from '#git/queue/policy.mjs';
-import { landingHead, readLane } from '#git/queue/state.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
-import { latestRound } from '../merge-policy.mjs';
+import { assertOwnerEnrollment, requestEnrollment } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
 import { missingFixBase, partialFixReview } from './children.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import {
-  enrollApproved,
   latestPinnedReview,
   queueFix,
   queueReview,
   queueTriage,
 } from './dispatch.mjs';
 import { fileRemaining } from './followup-filing.mjs';
-import { enrollOnApproval, policyFor } from './policy.mjs';
+import { policyFor } from './policy.mjs';
 import { summary } from './prompts.mjs';
 import { decisionDetails } from './rounds.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
@@ -158,12 +155,11 @@ export async function assertOwnerChoice(deps, approval, decision) {
     throw conflict('Review decision is unavailable for this head');
   }
   if (choice === 'land' && actions.land) {
-    await landingHead(project, work, latestRound.bind(null, deps));
-    const lane = await readLane({ services: deps }, project, undefined, {
-      autopilot: true,
-    });
-    assertIdle(lane.entries);
-    enrollmentOptions(lane.entries, work.id, actions.land.id);
+    await assertOwnerEnrollment(
+      { deps, project, work, data, policy },
+      actions.land.id,
+      approval.id
+    );
   }
 }
 
@@ -298,7 +294,7 @@ async function applyStandingApproval(ctx, approval, rule, action) {
  * @param {string} [owner] - Explicit SHA-bound owner decision
  * @returns {Promise<void>} */
 export async function approve(ctx, job, owner) {
-  const { data, work, policy } = ctx;
+  const { data, work } = ctx;
   const head = work.metadata.commit;
   if (partialFixReview(ctx, job)) {
     return requestReview(ctx, true);
@@ -315,8 +311,11 @@ export async function approve(ctx, job, owner) {
     data.followUps = [...new Set(data.history.flatMap(round => round.minors))];
   }
   const approved = data.history.at(-1)?.verdict === 'APPROVED';
-  if (approved && enrollOnApproval(policy, owner)) {
-    await enrollApproved(ctx, job);
+  const outside = await requestEnrollment(ctx, job, owner);
+  if (outside) {
+    data.reason = outside;
+    await save(ctx, 'approved');
+    return;
   }
   const reason = data.triagedBy
     ? 'Automatically approved after independent release triage. '

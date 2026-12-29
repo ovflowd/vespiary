@@ -3,6 +3,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { differences, newReview, unlikeCommit } from './landing-rule.mjs';
+import { verifiedListReferences } from './markdown-list-edits.mjs';
 import { changedPaths } from './shared-version.mjs';
 
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
@@ -106,9 +107,12 @@ export async function compare(run, report, { base, head, fork }, listsOnly) {
   if (/^\+(?:<<<<<<<|>>>>>>>)(?: |$)/m.test(actual)) {
     throw conflict('New conflict markers');
   }
-  if (listsOnly && verifiedLists(report)) {
-    report.files = [];
-    return report;
+  if (listsOnly) {
+    const listsVerified = await verifiedLists(run, report, { base, head });
+    if (listsVerified) {
+      report.files = [];
+      return report;
+    }
   }
   // A lone commit that carries the whole approved change adds no evidence.
   const shown = commits.filter(
@@ -171,10 +175,12 @@ const compareCommits = async (run, { applied = [] }, base) => {
 
 /** Only the list rule can resolve Markdown without answers. Keep all
  * evidence for mixed repairs. Equivalence includes each rebased commit.
+ * @param {Run} run - Protected Git
  * @param {ReplayReport} report - Compared replay
- * @returns {boolean} Whether all conflicts are independent list additions */
-function verifiedLists(report) {
-  return (
+ * @param {{base:string,head:string}} range - Original target and reviewed head
+ * @returns {Promise<boolean>} Whether all conflicts are independent list additions */
+async function verifiedLists(run, report, { base, head }) {
+  const independent =
     report.equivalent === true &&
     report.hunks.length > 0 &&
     report.hunks.every(
@@ -184,6 +190,20 @@ function verifiedLists(report) {
         h.incoming.trim() &&
         h.verifiedList === true
     ) &&
-    report.files.every(path => report.hunks.some(h => h.path === path))
-  );
+    report.files.every(path => report.hunks.some(h => h.path === path));
+  if (!independent || (report.applied?.length ?? 0) <= 1) {
+    return independent;
+  }
+  // A later clean commit can change a definition used by an earlier list item.
+  for (const path of report.files) {
+    const preserved = await verifiedListReferences(run, path, [
+      base,
+      head,
+      'HEAD',
+    ]);
+    if (!preserved) {
+      return false;
+    }
+  }
+  return true;
 }

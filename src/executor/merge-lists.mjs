@@ -2,8 +2,11 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { combined, rewrite, terminated } from './conflict-hunks.mjs';
 import { markedConflicts } from './conflict-markers.mjs';
-import { MAX_CONFLICT_BYTES } from './constants.mjs';
-import { verifiedListEdits } from './markdown-list-edits.mjs';
+import {
+  listDocument,
+  listDocuments,
+  verifiedListEdits,
+} from './markdown-list-edits.mjs';
 import { mergeTree } from './merge-work.mjs';
 
 /** @import {WorkspaceContext,GitOptions} from './types.d.ts' */
@@ -12,11 +15,12 @@ import { mergeTree } from './merge-work.mjs';
 
 /** A worktree merge puts the job first. Keep target entries first, as in
  * replay. Only replace a whole file of pure additions to Markdown lists.
+ * @param {Run} run - Protected Git
  * @param {ListMerge} merge - Conflicted stages and expected target
  * @param {(path:string,edit:(text:string)=>Promise<string>)=>Promise<void>} replace - Apply a whole-file resolution
  * @returns {Promise<boolean>} Whether any conflict still needs attention
  */
-async function resolveLists({ entries, base }, replace) {
+async function resolveLists(run, { entries, base }, replace) {
   const files = Map.groupBy(entries, entry =>
     entry.slice(entry.indexOf('\t') + 1)
   );
@@ -31,6 +35,7 @@ async function resolveLists({ entries, base }, replace) {
       continue;
     }
     try {
+      const originals = await listDocuments(run, path, stages);
       await replace(path, async text => {
         let out = '';
         let cursor = 0;
@@ -57,7 +62,7 @@ async function resolveLists({ entries, base }, replace) {
           out += text.slice(cursor, start) + resolution;
           cursor = theirs.end;
         }
-        if (verifiedListEdits(text, edits).size !== edits.length) {
+        if (verifiedListEdits(text, edits, originals).size !== edits.length) {
           throw conflict('Ambiguous list edit');
         }
         return out + text.slice(cursor);
@@ -72,11 +77,16 @@ async function resolveLists({ entries, base }, replace) {
   return pending;
 }
 
-/** @param {string} root - Checkout
+/** @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Worktree Git
  * @param {ListMerge} merge - Conflicted stages and expected target
  * @returns {Promise<boolean>} Whether any conflict still needs attention */
-export function mergeLists(root, merge) {
-  return resolveLists(merge, (path, edit) => rewrite(root, path, edit));
+export function mergeLists(context, options, merge) {
+  return resolveLists(
+    (args, input) => context.run(args, { ...options, input }),
+    merge,
+    (path, edit) => rewrite(String(options.cwd), path, edit)
+  );
 }
 
 /** Replace a single blob and rebuild only its ancestor trees. The worktree
@@ -120,25 +130,17 @@ export async function comparisonTree(context, options, start, base) {
   const run = (args, input) => context.run(args, { ...options, input });
   const merge = await mergeTree(context, options, start, base);
   let { tree } = merge;
-  await resolveLists({ entries: merge.entries, base }, async (path, edit) => {
-    const blob = `${tree}:${path}`;
-    const size = await run(['cat-file', '-s', blob]);
-    if (Number(size) > MAX_CONFLICT_BYTES) {
-      throw conflict('Oversized list conflict');
-    }
-    const text = await run(['cat-file', 'blob', blob]);
-    if (text.includes('\0')) {
-      throw conflict('Binary list conflict');
-    }
-    if (text.includes('\uFFFD')) {
-      const original = await run(['rev-parse', blob]);
-      const decoded = await run(['hash-object', '--stdin'], text);
-      if (original.trim() !== decoded.trim()) {
-        throw conflict('Unsupported list encoding');
+  await resolveLists(
+    run,
+    { entries: merge.entries, base },
+    async (path, edit) => {
+      const text = await listDocument(run, `${tree}:${path}`);
+      if (text === undefined) {
+        throw conflict('Unsupported list conflict document');
       }
+      const resolved = await edit(text);
+      tree = await replaceBlob(run, tree, path, resolved);
     }
-    const resolved = await edit(text);
-    tree = await replaceBlob(run, tree, path, resolved);
-  });
+  );
   return tree;
 }

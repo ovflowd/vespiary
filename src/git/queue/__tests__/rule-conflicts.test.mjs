@@ -27,14 +27,14 @@ const theirs = '- Target entry that goes on\n  in a second line, too\n';
  * @param {Lab} repo - Checkout
  * @param {Record<string,string>} code - Another file of the work
  * @param {Record<string,string>} later - The same file on the target
- * @param {{edit?:boolean,initial?:Record<string,string>}} [options] - Other shared files and conflicts
+ * @param {{edit?:boolean,initial?:Record<string,string>,followup?:Record<string,string>}} [options] - Other shared files, conflicts and a second reviewed commit
  * @returns {Promise<string>}
  */
 async function bothSides(
   repo,
   code = {},
   later = {},
-  { edit = false, initial = {} } = {}
+  { edit = false, initial = {}, followup } = {}
 ) {
   const { commit, work, publish, submit, review } = repo;
   const a = "import a from 'a';\n";
@@ -51,6 +51,9 @@ async function bothSides(
     ...code,
     ...(edit && { 'imports.mjs': a + b }),
   });
+  if (followup) {
+    await commit('approved follow-up', followup);
+  }
   const item = await submit(start);
   await review(item);
   await work('switch', '-qC', 'target', start);
@@ -95,6 +98,8 @@ for (const [
   targetEntry,
   workEntry,
   needsReview,
+  [baseTail, targetTail, workTail] = ['', '', ''],
+  mergeMethod = 'squash',
 ] of /** @type {const} */ ([
   [
     'shared link destinations',
@@ -124,17 +129,75 @@ for (const [
     '- [New][setup]\n',
     false,
   ],
+  [
+    'an outside-hunk reviewed link changing from /approved-setup to /target-setup',
+    '',
+    '- Target note\n',
+    '- [Setup guide][setup]\n',
+    true,
+    [
+      `${older}\n[setup]: /approved-setup\n`,
+      `${older}\n[setup]: /target-setup\n`,
+      `${older}\n[setup]: /approved-setup\n`,
+    ],
+  ],
+  [
+    'an outside-hunk target image title changing from "target" to "reviewed"',
+    '',
+    '- ![Target logo][logo]\n',
+    '- Work note\n',
+    true,
+    [
+      `${older}\n[logo]: /logo.svg "target"\n`,
+      `${older}\n[logo]: /logo.svg "target"\n`,
+      `${older}\n[logo]: /logo.svg "reviewed"\n`,
+    ],
+  ],
+  [
+    'an outside-hunk unused definition changing from /old to /new',
+    '',
+    '- Target note\n',
+    '- [Setup guide][setup]\n',
+    false,
+    [
+      `${older}\n[setup]: /setup\n[unused]: /old\n`,
+      `${older}\n[setup]: /setup\n[unused]: /new\n`,
+      `${older}\n[setup]: /setup\n[unused]: /old\n`,
+    ],
+  ],
+  [
+    'an outside-hunk target link changing from /target to /reviewed in a later rebased commit',
+    '',
+    '- [Target guide][guide]\n',
+    '- Work note\n',
+    true,
+    [
+      `${older}\n[guide]: /target\n`,
+      `${older}\n[guide]: /target\n`,
+      `${older}\n[guide]: /reviewed\n`,
+    ],
+    'rebase',
+  ],
 ])) {
   it(`verifies Markdown list merges with ${label}`, async () => {
     await using t = await createTestServices();
-    const repo = await lab(t, { mergeMethod: 'squash' });
+    const repo = await lab(t, { mergeMethod });
     const path = 'guide.md';
     const guide = `${prefix}- Existing\n`;
     const id = await bothSides(
       repo,
-      { [path]: guide + workEntry },
-      { [path]: guide + targetEntry },
-      { initial: { [path]: guide } }
+      {
+        [path]:
+          guide + workEntry + (mergeMethod === 'rebase' ? baseTail : workTail),
+      },
+      { [path]: guide + targetEntry + targetTail },
+      {
+        initial: { [path]: guide + baseTail },
+        followup:
+          mergeMethod === 'rebase'
+            ? { [path]: guide + workEntry + workTail }
+            : undefined,
+      }
     );
     const target = await repo.work('rev-parse', 'HEAD');
     const head = await repo.work('rev-parse', '@{-1}');
@@ -142,8 +205,11 @@ for (const [
     assert.equal(reviews, needsReview ? 1 : 0, entry.reason ?? label);
     assert.equal(entry.state, needsReview ? 'failed' : 'landed', entry.reason);
     const landed = await repo.run('show', `main:${path}`);
-    const combined = guide + targetEntry + workEntry;
-    assert.equal(`${landed}\n`, needsReview ? guide + targetEntry : combined);
+    const combined = guide + targetEntry + workEntry + targetTail;
+    assert.equal(
+      `${landed}\n`,
+      needsReview ? guide + targetEntry + targetTail : combined
+    );
 
     const options = {
       cwd: repo.root,
@@ -162,7 +228,7 @@ for (const [
     assert.equal(compared, needsReview ? original : combined);
     const file = join(repo.root, path);
     await writeFile(file, original);
-    const pending = await mergeLists(repo.root, {
+    const pending = await mergeLists(context, options, {
       entries: marked.entries.filter(line => line.endsWith(`\t${path}`)),
       base: target,
     });
