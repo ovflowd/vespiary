@@ -353,6 +353,32 @@ export const queuedPlaceholder = (lines, box, hints) =>
   matchesAny(hints?.queuedPrompt ?? [], boxText(lines, box)) &&
   lines.slice(0, box.start).some(line => matchesAny(hints?.queued ?? [], line));
 
+const COMPLETION_CLOCK = /^(?:· done )?\d{1,2}:\d{2} [AP]M$/u;
+
+/**
+ * Read a standalone completion footer ending at this row. Claude's clock
+ * can wrap onto the next display row, including its done label.
+ * @param {string[]} lines - Transcript or reply
+ * @param {number} end - Last candidate display row
+ * @param {PaneHints} hints - Provider markers
+ * @returns {string} Joined footer or an empty string
+ */
+export const completionFooterAt = (lines, end, hints) => {
+  const row = lines[end] ?? '';
+  const previous = lines[end - 1];
+  let footer = row;
+  let gap = previous;
+  if (hints.composer === 'claude' && COMPLETION_CLOCK.test(row.trim())) {
+    footer = `${previous?.trimEnd() ?? ''} ${row.trim()}`;
+    gap = lines[end - 2];
+  }
+  return gap?.trim() === '' &&
+    /^\S/u.test(footer) &&
+    matchesAny(hints.done ?? [], footer)
+    ? footer
+    : '';
+};
+
 /**
  * A spinner marks the end of the user turn but may precede a refusal.
  * @param {PaneHints} hints - Provider markers
@@ -382,11 +408,11 @@ export const replyEvidence = (hints, response, hasComposer) => {
   );
   // Claude's footer sits at the left margin below a blank row, even when
   // a reply leaves a fence open. The fence may also hide a newer prompt.
-  const footer = /\n[ \t]*\n(\S[^\n]*)$/u.exec(response.join('\n').trimEnd());
+  const footer = response.findLastIndex(row => row.trim());
   const done = hints.done ?? [];
   const atComposer =
     hasComposer &&
-    matchesAny(done, footer?.[1] ?? '') &&
+    completionFooterAt(response, footer, hints) &&
     !response.some(line => PROMPT_PREFIX.test(line));
   const ended =
     (atComposer || visible.some(line => matchesAny(done, line))) &&
@@ -408,10 +434,8 @@ export const visibleTranscript = (lines, hints, open = false) => {
    * @returns {boolean} Whether a new turn follows the footer
    */
   const endTurn = i =>
-    i > 0 &&
-    !lines[i - 1].trim() &&
     lines[i + 1]?.trim() === '' &&
-    matchesAny(hints.done ?? [], lines[i]) &&
+    completionFooterAt(lines, i, hints) !== '' &&
     PROMPT_PREFIX.test(lines.slice(i + 2).find(row => row.trim()) ?? '');
   return withoutCode(lines, { open, endTurn });
 };

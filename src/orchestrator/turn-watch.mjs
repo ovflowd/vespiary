@@ -4,6 +4,7 @@
 
 import {
   boxText,
+  completionFooterAt,
   inputBox,
   matchesAny,
   PROMPT_PREFIX,
@@ -87,9 +88,10 @@ const takenBack = (before, after, texts, hints) =>
  * @returns {boolean} Whether a turn ended that had not before Enter
  */
 const endedSince = (before, after, hints) => {
-  const done = transcriptOf(after, hints).lines.findLast(line =>
-    matchesAny(hints.done ?? [], line)
-  );
+  const { lines } = transcriptOf(after, hints);
+  const done = lines
+    .map((line, i) => completionFooterAt(lines, i, hints) || line)
+    .findLast(line => matchesAny(hints.done ?? [], line));
   return (
     done !== undefined &&
     !withoutWhitespace(before).includes(withoutWhitespace(done))

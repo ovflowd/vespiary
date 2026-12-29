@@ -31,11 +31,11 @@ All notable changes to Vespiary are listed here.
   holds the delivery for verification. Claude can also confirm or requeue a long paste
   after its prompt marker scrolls out, and keeps tracking replies that stream a quoted
   usage notice inside a code fence. The first retained row may start mid-line with a
-  prompt-like marker, including in a long single-line paste.
-  Claude's completion footer bounds replies with an unclosed fence so receipt tracking
+  prompt-like marker, including in a long single-line paste or a wrapped final line.
+  Claude's completion footer, even when wrapped, bounds replies with an unclosed fence so receipt tracking
   can continue on the next turn and while a permission prompt waits for a human. OpenCode can confirm a
-  delivered nudge from its wrapped ending and reply, even when the reply starts with the
-  same line as the last turn.
+  delivered nudge from its wrapped ending and reply, even when the start of a single-line
+  paste scrolls away or the reply starts with the same line as the last turn.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group

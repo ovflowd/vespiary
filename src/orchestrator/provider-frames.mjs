@@ -48,6 +48,23 @@ const codexRules = (lines, rows) => {
 const BASE = /^( *)╹▀{10,}\s*$/u;
 
 /**
+ * @param {string[]} rows - Matching payload display rows
+ * @returns {boolean} Whether a partial echo has more than an isolated fragment
+ */
+const corroboratedSuffix = rows => rows.filter(row => row.trim()).length >= 3;
+
+/**
+ * A short OpenCode suffix needs a reply and a gutter that reaches the top
+ * of the capture, where the beginning could have scrolled away.
+ * @param {string[]} above - Rows before the gutter
+ * @param {string[]} echo - Matching gutter rows with the edge stripped
+ * @param {number} reply - First response row after the gutter
+ * @returns {boolean} Whether the capture corroborates a clipped gutter
+ */
+const clippedGutter = (above, echo, reply) =>
+  reply >= 0 && above.every(row => !row.trim()) && corroboratedSuffix(echo);
+
+/**
  * OpenCode surrounds the editor with a coloured left edge, padding, a
  * model row and a bottom rule. Only the grey example is a placeholder.
  * @param {string[]} lines - Plain rows
@@ -108,11 +125,7 @@ const openCodeFrame = (lines, rows, hints) => {
  */
 const clippedRows = (rows, suffix) => {
   const fragment = rows[0].trim();
-  const singleLine = suffix.length === 1;
-  if (
-    !fragment ||
-    (!singleLine && suffix.slice(1).filter(row => row.trim()).length < 3)
-  ) {
+  if (!fragment) {
     return 0;
   }
   const visible = [fragment, ...rows.slice(1)];
@@ -120,12 +133,7 @@ const clippedRows = (rows, suffix) => {
   let offset = first.indexOf(fragment, 1);
   while (offset !== -1) {
     const end = matchedRows(visible, [first.slice(offset), ...rest].join('\n'));
-    // A single logical line needs corroboration from additional soft wraps.
-    if (
-      end &&
-      (!singleLine ||
-        visible.slice(0, end).filter(row => row.trim()).length >= 3)
-    ) {
+    if (end && corroboratedSuffix(visible.slice(0, end))) {
       return end;
     }
     offset = first.indexOf(fragment, offset + 1);
@@ -154,14 +162,14 @@ export const croppedClaudeReply = (before, text, hints) => {
     }
     const first = Math.max(0, payload.length - lines.length);
     const rows = [lines[0].replace(/^ {2}/u, ''), ...lines.slice(1)];
-    const last = payload.length === 1 ? 0 : payload.length - 3;
-    for (let start = first; start <= last; start++) {
+    for (let start = first; start < payload.length; start++) {
       const suffix = payload.slice(start);
       const expected = suffix.join('\n');
-      const intact =
+      const matched =
         start > 0 &&
-        suffix.filter(row => row.trim()).length >= 3 &&
         (matchedRows(lines, expected) || matchedRows(rows, expected));
+      const intact =
+        matched && corroboratedSuffix(lines.slice(0, matched)) ? matched : 0;
       const end = intact || clippedRows(lines, suffix);
       if (!end) {
         continue;
@@ -216,19 +224,12 @@ export const openCodeSubmitted = (hints, before, after, text) => {
   while (start > 0 && gutter.test(rows[start - 1])) {
     start--;
   }
-  const visible = withoutWhitespace(
-    rows
-      .slice(start, end + 1)
-      .map(row => row.replace(gutter, ''))
-      .join('\n')
-  );
+  const echo = rows.slice(start, end + 1).map(row => row.replace(gutter, ''));
+  const visible = withoutWhitespace(echo.join('\n'));
   const tail = withoutWhitespace(
     text.trimEnd().split('\n').slice(-3).join('\n')
   );
-  if (
-    visible.length < tail.length ||
-    !withoutWhitespace(text).endsWith(visible)
-  ) {
+  if (!withoutWhitespace(text).endsWith(visible)) {
     return false;
   }
 
@@ -239,6 +240,12 @@ export const openCodeSubmitted = (hints, before, after, text) => {
     pane[box.end + 1] ?? ''
   );
   if (reply < 0 && !running) {
+    return false;
+  }
+  if (
+    visible.length < tail.length &&
+    !clippedGutter(rows.slice(0, start), echo, reply)
+  ) {
     return false;
   }
   // Strip the repeated gutter before comparing so splitting a display row

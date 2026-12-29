@@ -360,6 +360,44 @@ const useClaudePaste = h => {
   };
 };
 
+/**
+ * @param {string} crop - Where the capture starts relative to the paste
+ * @returns {{payload:string, fullTail:string, tail:string}} Pasted text and captured rows
+ */
+const claudeCrop = crop => {
+  if (crop.startsWith('wrapped')) {
+    const wrapped = Array.from({ length: 100 }, (_, i) =>
+      `Column ${i} in the single-line report. `.padEnd(40, '.')
+    );
+    const single = crop === 'wrapped single line';
+    const line = wrapped.join('');
+    const fullTail = wrapped.slice(single ? -4 : -64).join('\n');
+    return {
+      payload: single ? line : `Report heading\n${line}`,
+      fullTail,
+      tail: single ? fullTail : fullTail.slice(9),
+    };
+  }
+  const rows = Array.from(
+    { length: 160 },
+    (_, i) => `Review report row ${i + 1}.`
+  );
+  if (crop === 'prompt-like continuation') {
+    rows[80] += ' > continued text';
+  }
+  const fullTail = rows
+    .slice(-80)
+    .map(row => `  ${row}`)
+    .join('\n');
+  let tail = fullTail;
+  if (crop === 'clipped row') {
+    tail = fullTail.slice(9);
+  } else if (crop === 'prompt-like continuation') {
+    tail = fullTail.slice(fullTail.indexOf('>'));
+  }
+  return { payload: rows.join('\n'), fullTail, tail };
+};
+
 for (const [crop, outcome] of /** @type {const} */ ([
   ['complete row', 'completed reply'],
   ['complete row', 'usage refusal'],
@@ -382,6 +420,11 @@ for (const [crop, outcome] of /** @type {const} */ ([
   ['wrapped single line', 'old reply only'],
   ['wrapped single line', 'newer unrelated prompt'],
   ['wrapped single line', 'too few wrapped rows'],
+  ['wrapped final line after a heading', 'completed reply'],
+  ['wrapped final line after a heading', 'usage refusal'],
+  ['wrapped final line after a heading', 'old reply only'],
+  ['wrapped final line after a heading', 'newer unrelated prompt'],
+  ['wrapped final line after a heading', 'too few wrapped rows'],
 ])) {
   it(`tracks a cropped Claude paste (${crop}, ${outcome})`, async t => {
     const h = await createHarness();
@@ -390,30 +433,7 @@ for (const [crop, outcome] of /** @type {const} */ ([
     await orchestrator.start();
     await orchestrator.tick();
     useClaudePaste(h);
-    const rows = Array.from(
-      { length: 160 },
-      (_, i) => `Review report row ${i + 1}.`
-    );
-    if (crop === 'prompt-like continuation') {
-      rows[80] += ' > continued text';
-    }
-    const single = crop === 'wrapped single line';
-    const wrapped = Array.from({ length: 100 }, (_, i) =>
-      `Column ${i} in the single-line report. `.padEnd(40, '.')
-    );
-    const payload = single ? wrapped.join('') : rows.join('\n');
-    const fullTail = single
-      ? wrapped.slice(-4).join('\n')
-      : rows
-          .slice(-80)
-          .map(row => `  ${row}`)
-          .join('\n');
-    let tail = fullTail;
-    if (crop === 'clipped row') {
-      tail = fullTail.slice(9);
-    } else if (crop === 'prompt-like continuation') {
-      tail = fullTail.slice(fullTail.indexOf('>'));
-    }
+    const { payload, fullTail, tail } = claudeCrop(crop);
     const refusal = outcome === 'usage refusal';
     const response = refusal
       ? "  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)"
@@ -466,6 +486,10 @@ for (const [fence, ending, outcome] of /** @type {const} */ ([
   ['```', 'closed fence', 'completed reply'],
   ['~~~', 'closed fence', 'usage refusal'],
   ['```', 'quoted footer', 'held'],
+  ['```', 'wrapped footer', 'completed reply'],
+  ['~~~', 'wrapped footer', 'usage refusal'],
+  ['```', 'indented wrapped footer', 'held'],
+  ['~~~', 'wrapped footer inside a paragraph', 'held'],
 ])) {
   it(`tracks the next Claude turn (${fence}, ${ending}, ${outcome})`, async t => {
     const h = await createHarness();
@@ -474,7 +498,11 @@ for (const [fence, ending, outcome] of /** @type {const} */ ([
     await orchestrator.start();
     await orchestrator.tick();
     useClaudePaste(h);
-    const footer = '✻ Worked for 1m 5s';
+    const wrapped = ending.includes('wrapped footer');
+    const quoted = ending === 'quoted footer' || ending.startsWith('indented');
+    const footer = wrapped
+      ? '✻ Sautéed for 1h 55m 50s · done\n 12:25 PM'
+      : '✻ Worked for 1m 5s';
     const close = ending === 'closed fence' ? `\n  ${fence}` : '';
     const history = `❯ Earlier report\n\n⏺ ${fence}text\n  Old reply.${close}`;
     tmux.state.pane = `${history}\n\n${footer}\n\n${claudeComposer}`;
@@ -484,12 +512,11 @@ for (const [fence, ending, outcome] of /** @type {const} */ ([
       : `⏺ ${fence}text\n  New reply.\n  ${fence}\n\n✻ Worked for 2m`;
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
-      const completion = ending === 'quoted footer' ? `  ${footer}` : footer;
+      const completion = quoted ? `  ${footer}` : footer;
+      const gap = ending.endsWith('paragraph') ? '\n' : '\n\n';
       const reply =
-        ending === 'quoted footer'
-          ? '  Still inside the first fence.'
-          : response;
-      tmux.state.pane = `${history}\n\n${completion}\n\n❯ ${text}\n\n${reply}\n\n${claudeComposer}`;
+        outcome === 'held' ? '  Still inside the first fence.' : response;
+      tmux.state.pane = `${history}${gap}${completion}\n\n❯ ${text}\n\n${reply}\n\n${claudeComposer}`;
     };
     await queueMessage(orchestrator.runtime, { line: text, by: 'admin' });
     await orchestrator.tick();
@@ -517,6 +544,8 @@ for (const [fence, ending, capture] of /** @type {const} */ ([
   ['~~~', 'quoted completion', 'full prompt'],
   ['```', 'completion footer', 'cropped prompt'],
   ['~~~', 'completion footer', 'cropped prompt'],
+  ['```', 'wrapped completion footer', 'full prompt'],
+  ['~~~', 'wrapped completion footer', 'cropped prompt'],
   ['```', 'quoted completion', 'cropped prompt'],
   ['~~~', 'quoted completion', 'cropped prompt'],
   ['```', 'newer prompt completion', 'full prompt'],
@@ -554,6 +583,8 @@ for (const [fence, ending, capture] of /** @type {const} */ ([
     const end = {
       'closing fence': `  ${fence}`,
       'completion footer': '\n✻ Worked for 1m 5s',
+      'wrapped completion footer':
+        '\n✻ Sautéed for 1h 55m 50s · done\n 12:25 PM',
       'quoted completion': '\n  ✻ Worked for 1m 5s',
       'newer prompt completion': '\n❯ Another prompt\n\n✻ Worked for 1m 5s',
     }[ending];
@@ -562,7 +593,7 @@ for (const [fence, ending, capture] of /** @type {const} */ ([
     const remaining = await listMessages(orchestrator.runtime);
     assert.deepEqual(
       remaining.map(message => message.state),
-      ending === 'closing fence' || ending === 'completion footer'
+      ending === 'closing fence' || ending.endsWith('completion footer')
         ? []
         : ['unconfirmed']
     );
@@ -752,6 +783,11 @@ for (const boundary of /** @type {const} */ ([
   'shared suffix before and after completion',
   'old turn only',
   'old completed turn only',
+  'wrapped single line after completion',
+  'cropped single line after completion',
+  'old cropped single line after completion',
+  'cropped single line without a reply',
+  'single line with only two gutter rows',
 ])) {
   it(`checks the OpenCode transcript boundary with a repeated suffix (${boundary})`, async t => {
     const h = await createHarness();
@@ -763,13 +799,23 @@ for (const boundary of /** @type {const} */ ([
     assert.ok(provider);
     h.provider.paneHints = provider.paneHints;
     const suffix = 'Review the queue.\nCheck open requests.\nEnd of report.';
-    const payload = `${'Long report with details.\n'.repeat(60)}New section\n${suffix}`;
+    const single = boundary.includes('single line');
+    const display = Array.from({ length: 28 }, (_, i) =>
+      `OpenCode detail ${i} in a long report. `.padEnd(40, '.')
+    );
+    const payload = single
+      ? display.join('')
+      : `${'Long report with details.\n'.repeat(60)}New section\n${suffix}`;
     const earlier = 'Earlier reply\nThe previous turn is done.';
-    const history = `${block(`Earlier report\n${suffix}`)}\n  ┃\n\n${earlier}`;
+    const cropped = block(display.slice(5).join('\n'));
+    const history = `${single ? block(display.join('\n')) : block(`Earlier report\n${suffix}`)}\n  ┃\n\n${earlier}`;
     tmux.state.pane = `${history}\n\n${openBox}`;
     tmux.pasteText = async line => {
       tmux.typed.push({ paste: line });
-      tmux.state.pane = `${history}\n\n${openBox.replace(example, `\x1b[1m[Pasted ~${line.split('\n').length} lines]\x1b[0m`)}`;
+      const echo = single
+        ? `\x1b[1m[Pasted Content ${line.length} chars]\x1b[0m`
+        : `\x1b[1m[Pasted ~${line.split('\n').length} lines]\x1b[0m`;
+      tmux.state.pane = `${history}\n\n${openBox.replace(example, echo)}`;
     };
     const working = openBox
       .replace(example, '\x1b[0m')
@@ -787,6 +833,11 @@ for (const boundary of /** @type {const} */ ([
       'shared suffix before and after completion': `${shared}\n\n${working}`,
       'old turn only': `${history}\n\n${working}`,
       'old completed turn only': `${wrapped}\n  ┃\n\n${earlier}\n\n${openBox}`,
+      'wrapped single line after completion': `${block(display.join('\n'))}\n\n${completed}`,
+      'cropped single line after completion': `${cropped}\n\n${completed}`,
+      'old cropped single line after completion': `${cropped}\n  ┃\n\n${earlier}\n\n${openBox}`,
+      'cropped single line without a reply': `${cropped}\n\n${working}`,
+      'single line with only two gutter rows': `${block(display.slice(-2).join('\n'))}\n\n${completed}`,
     };
     tmux.sendKeys = async (...keys) => {
       tmux.typed.push(keys);
@@ -806,7 +857,11 @@ for (const boundary of /** @type {const} */ ([
     const remaining = await listMessages(orchestrator.runtime);
     assert.deepEqual(
       remaining.map(message => message.state),
-      boundary.startsWith('old ') ? ['unconfirmed'] : []
+      boundary.startsWith('old ') ||
+        boundary.endsWith('without a reply') ||
+        boundary.endsWith('only two gutter rows')
+        ? ['unconfirmed']
+        : []
     );
     assert.deepEqual(tmux.typed, [{ paste: payload }, ['Enter']]);
   });

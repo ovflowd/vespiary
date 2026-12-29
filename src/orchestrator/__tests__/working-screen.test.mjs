@@ -231,11 +231,17 @@ describe('delivery to a working Claude Code', () => {
   for (const [end, rows] of Object.entries({
     visible: () => [...turn(), '', '● Queued both.', '', DONE],
     'scrolled out': () => [...long, '', DONE],
+    'scrolled out with a wrapped footer': () => [
+      ...long,
+      '',
+      '✻ Sautéed for 1h 55m 50s · done',
+      ' 12:25 PM',
+    ],
   })) {
     it(`confirms a turn of several minutes when it ends (${end})`, async () => {
       await start();
       await show(claudeScreen([...turn(), '', SPINNER], working), 20);
-      if (end === 'scrolled out') {
+      if (end.startsWith('scrolled out')) {
         await show(claudeScreen([...long, '', SPINNER], working), 20);
       }
       assert.equal(uncertain(), 0);
