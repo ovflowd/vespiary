@@ -9,6 +9,7 @@ import { givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { remote } from './land.mjs';
 import { landingDecision, requestLanding } from './landing-decision.mjs';
 import { nextEntry } from './merge.mjs';
+import { accept } from './recall.mjs';
 import { requeue } from './retry.mjs';
 import { ciReady, holdGranted } from './standing-grant.mjs';
 
@@ -41,6 +42,9 @@ export function allowLanding(leader, units, actors) {
     ofThisVersion(item).every(approval => givenOn(item, approval))
   );
   for (const [index, item] of units.entries()) {
+    if (seen) {
+      accept(item);
+    }
     item.actor = actors[index];
     item.state = seen ? 'landing' : 'needs decision';
   }

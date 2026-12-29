@@ -4,6 +4,7 @@ import { conflict } from '#core/errors.mjs';
 import { named, newReview } from '#executor/landing-rule.mjs';
 
 import { MERGE_QUEUE_ACTOR, REPAIR_MAX_OUTPUT_TOKENS } from './constants.mjs';
+import { applied, learn, plain, recall } from './recall.mjs';
 import {
   NO_REVIEWER,
   dispatch,
@@ -117,9 +118,37 @@ const replayFailure = ({ state, error, metadata }) =>
   metadata.gitError ?? (state === 'failed' ? error : undefined);
 
 /** @param {RepairRequest} request - Active integration
+ * @param {Job} job - Worker without a report
+ * @returns {Promise<boolean>} Whether a repair is still needed */
+async function withoutReplay(request, job) {
+  const { e } = request;
+  const m = job.metadata;
+  const failure = replayFailure(job);
+  if (e.repair) {
+    await retryRepair(request, failure ?? 'Replay failed', {
+      feedback: failure ?? undefined,
+    });
+    return true;
+  }
+  if (m.replayChange && failure) {
+    e.repair = {
+      policy: '',
+      models: [],
+      stage: 'parked',
+      attempts: [],
+      report: { files: [], intent: '', hunks: [] },
+    };
+    throw conflict(failure);
+  }
+  if (m.replayChange && m.committed) {
+    throw conflict('Missing replay evidence');
+  }
+  return false;
+}
+
+/** @param {RepairRequest} request - Active integration
  * @param {Job} job - Executor result
- * @returns {Promise<boolean>}
- * Whether the candidate can proceed under the applicable review policy.
+ * @returns {Promise<boolean|string[]>} True while busy, answers for another replay, or false to proceed.
  */
 export async function inspectReplay(request, job) {
   const { ctx, e, policy } = request;
@@ -127,27 +156,7 @@ export async function inspectReplay(request, job) {
   /** @type {ReplayReport} */
   const report = m.replay;
   if (!report) {
-    const failure = replayFailure(job);
-    if (e.repair) {
-      await retryRepair(request, failure ?? 'Replay failed', {
-        feedback: failure ?? undefined,
-      });
-      return true;
-    }
-    if (m.replayChange && failure) {
-      e.repair = {
-        policy: '',
-        models: [],
-        stage: 'parked',
-        attempts: [],
-        report: { files: [], intent: '', hunks: [] },
-      };
-      throw conflict(failure);
-    }
-    if (m.replayChange && m.committed) {
-      throw conflict('Missing replay evidence');
-    }
-    return false;
+    return withoutReplay(request, job);
   }
   validateReplay(request, job);
   if (!e.repair && report.equivalent === true && !report.files.length) {
@@ -165,10 +174,13 @@ export async function inspectReplay(request, job) {
   }
   const r = e.repair;
   r.report = report;
+  if (r.cheap && !applied(r)) {
+    plain(e, 'Saved answers did not match the replay.');
+    return true;
+  }
   const pending = report.hunks.filter(h => h.resolution === undefined);
   if (pending.length) {
-    await resolvePending(request, job, pending);
-    return true;
+    return resolvePending(request, job, pending);
   }
   if (report.generate) {
     await generate(request, job, r);
@@ -179,7 +191,8 @@ export async function inspectReplay(request, job) {
 
 /** @param {RepairRequest} request - Active integration
  * @param {Job} job - Replay that stopped at a conflict
- * @param {ReplayReport['hunks']} pending - Hunks an agent has to write */
+ * @param {ReplayReport['hunks']} pending - Hunks an agent has to write
+ * @returns {Promise<true|string[]>} Waiting for repair or ready to replay */
 async function resolvePending(request, job, pending) {
   const { policy } = request;
   const r = /** @type {Repair} */ (request.e.repair);
@@ -196,7 +209,12 @@ async function resolvePending(request, job, pending) {
   if (!policy.checks.length) {
     throw conflict(reason);
   }
+  const answers = await recall(request, r, pending);
+  if (answers) {
+    return answers;
+  }
   await retryRepair(request, reason);
+  return true;
 }
 
 /** @param {ModuleContext} ctx - Leader
@@ -287,6 +305,7 @@ async function replacements(request, job, r, { valid, usage, text, target }) {
           : undefined,
     });
   }
+  learn(r, r.pending, attempt, answers);
   r.stage = 'replaying';
   return [...(r.prefix ?? []), ...answers];
 }

@@ -339,6 +339,13 @@ export async function check(ctx, p, source, work) {
   return schedule(request, job, work, { ...remote, p });
 }
 
+/** @param {Job} job - Completed integration
+ * @returns {boolean} Whether the worker left no conflict open */
+const resolved = job =>
+  !job.metadata.replay?.hunks?.some(
+    (/** @type {Hunk} */ h) => h.resolution === undefined
+  );
+
 /** @param {RepairRequest} request - Active entry
  * @param {Job} job - Replay
  * @param {QueueWork} work - Lease
@@ -350,9 +357,7 @@ async function schedule(request, job, work, { options, grant, p }) {
   if (
     !e.stackedOn &&
     cleanIntegration(job, current, source.metadata.mergeSource) &&
-    !job.metadata.replay?.hunks?.some(
-      (/** @type {Hunk} */ h) => h.resolution === undefined
-    )
+    resolved(job)
   ) {
     await git(['init', '--bare', '--quiet'], options);
     await fetchHistory(options, p.source, work.lane.base, current);
@@ -376,6 +381,9 @@ async function schedule(request, job, work, { options, grant, p }) {
     throw conflict('Reviewed changes conflict with the batch');
   }
   const pending = await inspectReplay(request, job);
+  if (Array.isArray(pending)) {
+    await enqueueIntegration(ctx, work, policy, { source, answers: pending });
+  }
   if (pending) {
     return;
   }

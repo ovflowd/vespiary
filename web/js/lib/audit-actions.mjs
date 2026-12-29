@@ -124,6 +124,7 @@ export const AUDIT_ACTIONS = new Map([
   ['memory.reject', 'Discarded a suggested memory'],
   ['memory.merge', 'Merged two memories'],
   ['merge.repair', 'Attempted a conflict repair'],
+  ['merge.recall', 'Reused an accepted conflict resolution'],
   ['merge.gate-repair', 'Started a repair of failed checks'],
   ['merge.approval', 'Verified the repaired work'],
   ['merge.settings', 'Updated merge queue settings'],

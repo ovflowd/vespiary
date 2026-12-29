@@ -122,10 +122,9 @@ source inspection. No hostile hooks or drivers were run.
 1. Keep the existing guarded replay. Combine independent Markdown list or migration registry
    additions and recognize equivalent imports or formatting where supported. Preserve the
    reviewed range and commit order, generated-file policy, mode checks and repair limits.
-2. Consider rerere only if real retries justify a cache. Keep it private to the trusted service
-   and project, populated only from accepted results. Treat a hit as a proposal. Git can reuse a
-   conflict across paths. Bind evidence to path, modes, stage blobs and reviewed inputs, keep
-   automatic staging off and recheck the original hunks. Ignore missing or inconsistent evidence.
+2. Keep rerere disabled. The leader [reuses accepted answers](../merge-queue.md#resolve-conflicts)
+   only on the same queue entry with matching reviewed inputs, policy and exact hunks. The
+   executor validates them again and the candidate goes through review and checks as usual.
 3. Skip git-imerge. Reconsider only with end-to-end measurements through every continuation.
    Any further trial belongs in a disposable sandbox with independent metadata, verified object
    copies, fixed refs, trusted Git and Python, clean config, disabled hooks, no external drivers,

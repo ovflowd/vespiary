@@ -115,6 +115,8 @@ export type Entry = {
   direct?: boolean;
   stackedOn?: string;
   repair?: Repair;
+  accepted?: { policy: string; head: string; fork: string; pairs: Pair[] };
+  plain?: string;
   /** Set on work of a fix job that the queue started for a failed entry. */
   mergeFix?: 'independent' | 'unconfirmed';
   /** Failed conflict repair attempts of earlier builds of this entry. */
@@ -177,7 +179,15 @@ export type Attempt = {
   tokens: number;
 };
 
+export type Pair = {
+  key: string;
+  answer: string;
+  writer: Pick<Attempt, 'target' | 'effective' | 'reported' | 'models'>;
+};
+
 export type Repair = {
+  pairs?: Pair[];
+  cheap?: 'recall';
   policy: string;
   models: string[];
   stage: string;

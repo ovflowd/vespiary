@@ -131,7 +131,7 @@ export function triesOf(lane, e, policy) {
   }
   if (repair?.attempts.length) {
     return count(
-      repair.attempts.length,
+      repair.attempts.filter(a => a.status !== 'recalled').length,
       Math.min(policy.maxRepairAttempts, repair.models.length)
     );
   }
