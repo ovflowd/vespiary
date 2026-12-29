@@ -1,25 +1,11 @@
 import { cutText, truncate } from '#core/text.mjs';
 
 import { bold, italic, renderText } from './markup.mjs';
+import { HEADERS, headerKey, localizeTimes, stamp } from './style.mjs';
+
+export { stamp };
 
 /** @import { FormatOptions, PlatformName } from './types.d.ts' */
-
-/** kind → [emoji, title]. Unknown kinds fall back to a notice. */
-const KINDS = Object.freeze({
-  approval: ['\u{1F510}', 'Approval needed'],
-  question: ['❓', 'Question for you'],
-  blocked: ['⛔', 'Orchestrator blocked'],
-  alert: ['⚠️', 'Alert'],
-  request: ['\u{1F4E8}', 'Requests waiting'],
-  approved: ['✅', 'Approved'],
-  rejected: ['\u{1F6AB}', 'Rejected'],
-  expired: ['⌛', 'Approval expired'],
-  progress: ['\u{1F4CA}', 'Progress'],
-  brief: ['☀️', 'Daily brief'],
-  'dm-info': ['\u{1F4E8}', 'Question sent by private message'],
-  test: ['\u{1F514}', 'Test message'],
-  info: ['ℹ️', 'Notice'],
-});
 
 /** How much of the agent's text a message carries, before styling. */
 export const BODY_LIMITS = Object.freeze({
@@ -44,26 +30,6 @@ const MESSAGE_LIMITS = Object.freeze({
   memory: 3900,
   web: 12_000,
 });
-
-/**
- * Formats a time of day as "14:05 UTC" in a time zone.
- *
- * @param {number} at - Epoch milliseconds
- * @param {string} timezone - IANA time zone
- * @returns {string} Hours, minutes and the zone's short name
- */
-export const stamp = (at, timezone) => {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZone: timezone,
-    timeZoneName: 'short',
-  }).formatToParts(new Date(at));
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-
-  return `${values.hour ?? ''}:${values.minute ?? ''} ${values.timeZoneName ?? ''}`.trim();
-};
 
 /**
  * The last characters of an id, as chat shows job and request ids.
@@ -92,6 +58,19 @@ export const compact = value => {
 };
 
 /**
+ * The dashboard chat is a conversation on a page of its own: what somebody
+ * wrote to you there carries no header, nor does the inbox digest.
+ *
+ * @param {PlatformName} platform - Where the message goes
+ * @param {FormatOptions} options - What the message says
+ * @param {string} key - Its header key
+ * @returns {boolean} Whether the body stands alone
+ */
+const bare = (platform, options, key) =>
+  platform === 'web' &&
+  (Boolean(options.inbox) || key === 'reply' || key === 'messages');
+
+/**
  * Builds the message around an already cut body text.
  *
  * @param {PlatformName} platform - Where the message goes
@@ -101,21 +80,21 @@ export const compact = value => {
  */
 const compose = (platform, options, text) => {
   const body = renderText(platform, text, { issueBase: options.issueBase });
+  const key = headerKey(options);
 
-  if (options.header === false) {
+  if (bare(platform, options, key)) {
     return body;
   }
 
-  const [emoji, defaultTitle] = Object.hasOwn(KINDS, options.kind)
-    ? KINDS[/** @type {keyof typeof KINDS} */ (options.kind)]
-    : KINDS.info;
+  const [emoji, label] = HEADERS[key];
+  const title = options.title ? `${label}: ${options.title}` : label;
   const time = stamp(options.at, options.timezone ?? 'UTC');
   const footer = italic(
     platform,
     options.ref ? `ref ${options.ref} · ${time}` : time
   );
 
-  return `${emoji} ${bold(platform, options.title ?? defaultTitle)}\n${body}\n\n${footer}`;
+  return `${emoji} ${bold(platform, title)}\n${body}\n\n${footer}`;
 };
 
 /** Below this many characters a mark would take more room than the text. */
@@ -130,7 +109,7 @@ const body = (text, budget) =>
   budget > MARK_ROOM ? cutText(text, budget) : truncate(text, budget);
 
 /**
- * Builds a complete message: `<emoji> <bold title>`, the styled body, then a
+ * Builds a complete message: `<emoji> <bold label>`, the styled body, then a
  * footer with the time and, for answerable messages only, the ref (a ref on
  * every notice made people quote the wrong one). Styling, issue links and the
  * header grow the text, so the finished message is measured and the text cut
@@ -138,21 +117,26 @@ const body = (text, budget) =>
  *
  * @param {PlatformName} platform - Where the message goes
  * @param {FormatOptions} options - What the message says and how
+ * @param {()=>void} [onCut] - Report a shortened body to digest batching
  * @returns {string} The message, within the platform's size limit
  */
-export const formatMessage = (platform, options) => {
+export const formatMessage = (platform, options, onCut) => {
   const limit = MESSAGE_LIMITS[platform] ?? MESSAGE_LIMITS.memory;
+  const text = localizeTimes(options.text, options.timezone ?? 'UTC');
   /** @type {number} */
   let budget = BODY_LIMITS[platform] ?? BODY_LIMITS.memory;
-  let message = compose(platform, options, body(options.text, budget));
+  let message = compose(platform, options, body(text, budget));
 
   while (message.length > limit && budget > 1) {
     budget = Math.max(
       1,
       Math.min(budget - 1, Math.floor((budget * limit) / message.length))
     );
-    message = compose(platform, options, body(options.text, budget));
+    message = compose(platform, options, body(text, budget));
   }
 
+  if (text.length > budget) {
+    onCut?.();
+  }
   return message;
 };

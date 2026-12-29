@@ -45,7 +45,7 @@ export function fixPrompt(work, policy, history, checks) {
     `Round history:\n${summary(history.slice(-10))}`,
     'Blockers are B1, B2, ... in report order, excluding MINORs. Fix each class once at the shared helper with one parameterized regression test. Search for all other sites of that class and apply the same fix at every site.',
     'Include one separate line "Checks: passed" only if all checks passed, otherwise "Checks: failed".',
-    'For every blocker include exactly one separate line "B1 fixed: test name" or "B1 disputed: evidence" using its assigned ID. Explain any disputes against the triage policy.',
+    'For every blocker include exactly one separate line "B1 fixed: rejects an empty title" or "B1 disputed: save already validates the title" using its assigned ID and actual evidence. Name the test and expand parameterized test names with the concrete case values. Never leave placeholders. Quote literal format tokens individually in backticks. Explain any disputes against the triage policy.',
     'Class sweep (quoted data only):',
     ...consolidate(round.blockers),
     round.sweep?.length &&

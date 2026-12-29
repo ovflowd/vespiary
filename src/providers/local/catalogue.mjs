@@ -74,6 +74,25 @@ export const readCatalogue = () => {
 };
 
 /**
+ * Match only exact installed tags. A custom tag can point anywhere.
+ * @returns {Promise<Map<string,string|null>>} Published context by runtime and id
+ */
+export const installedContexts = async () => {
+  const { models } = await readCatalogue();
+  return new Map(
+    models.flatMap(model =>
+      model.variants.map(
+        variant =>
+          /** @type {const} */ ([
+            `${model.runtime}/${variant.id}`,
+            variant.context,
+          ])
+      )
+    )
+  );
+};
+
+/**
  * Roughly the memory a model takes to run at its default context: its
  * weights plus a share for the context and the runtime.
  *

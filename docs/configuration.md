@@ -323,30 +323,35 @@ Each provider has a block. The `<id>` rows apply to every provider:
 
 ### messaging
 
-| Key                                 | Default                                                                         | Meaning                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `messaging.channels`                | `[]`                                                                            | Chat channels, below                                                                     |
-| `messaging.progress.level`          | `normal`                                                                        | Job progress sent to chat: `quiet`, `normal` or `verbose`                                |
-| `messaging.progress.dailyBrief`     | `11:00`                                                                         | Time of the daily summary, in `instance.timezone`; `null` turns it off                   |
-| `messaging.approvals.timeoutSec`    | `600`                                                                           | An approval nobody answers expires, which counts as no                                   |
-| `messaging.approvals.inDm`          | `true`                                                                          | Accept approval answers in direct messages, where approvals arrive                       |
-| `messaging.approvals.reactions`     | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message                       |
-| `messaging.attachments.maxBytes`    | `15728640`                                                                      | Largest file accepted from chat (15 MiB)                                                 |
-| `messaging.attachments.types`       | `pdf, png, jpg, webp, txt, md, csv, json, docx, xlsx, ogg, opus, mp3, m4a, wav` | Accepted file types, checked by content, not by name                                     |
-| `messaging.voice.transcriber`       | `none`                                                                          | `none`, `openai` (any OpenAI-compatible `/audio/transcriptions`) or `whisperCpp` (local) |
-| `messaging.voice.openai.model`      | `whisper-1`                                                                     | Transcription model                                                                      |
-| `messaging.voice.openai.baseUrl`    | `null`                                                                          | Another OpenAI-compatible endpoint; `null` is OpenAI. A new one needs `apiKey` again     |
-| `messaging.voice.openai.apiKey`     | `null`                                                                          | Secret                                                                                   |
-| `messaging.voice.whisperCpp.binary` | `whisper-cli`                                                                   | whisper.cpp binary                                                                       |
-| `messaging.voice.whisperCpp.model`  | `null`                                                                          | whisper.cpp model file                                                                   |
-| `messaging.rateLimit.perHour`       | `30`                                                                            | Messages per hour sent through a channel                                                 |
-| `messaging.web.enabled`             | `true`                                                                          | The dashboard's own chat                                                                 |
-| `messaging.web.retentionDays`       | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
+| Key                                       | Default                                                                         | Meaning                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `messaging.channels`                      | `[]`                                                                            | Chat channels, below                                                                     |
+| `messaging.progress.level`                | `attention`                                                                     | Chat preset, also accepts `quiet`, `normal` or `verbose`                                 |
+| `messaging.progress.dailyBrief`           | `11:00`                                                                         | Daily delivery time in `instance.timezone`. Set `null` to disable it                     |
+| `messaging.notifications.defaults`        | preset                                                                          | [Delivery frequency by category](messaging.md#what-vespiary-sends)                       |
+| `messaging.notifications.channels`        | none                                                                            | Channel id, then `dm` or `group`, then category                                          |
+| `messaging.notifications.quietStart`      | `00:00`                                                                         | First quiet minute in `instance.timezone`                                                |
+| `messaging.notifications.quietEnd`        | `00:00`                                                                         | First audible minute. Equal times disable quiet hours                                    |
+| `messaging.notifications.reminderMinutes` | `60`                                                                            | Minimum gap for the same decision per destination, 1–43200 minutes                       |
+| `messaging.approvals.timeoutSec`          | `600`                                                                           | An approval nobody answers expires, which counts as no                                   |
+| `messaging.approvals.inDm`                | `true`                                                                          | Accept approval answers in direct messages, where approvals arrive                       |
+| `messaging.approvals.reactions`           | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message                       |
+| `messaging.attachments.maxBytes`          | `15728640`                                                                      | Largest file accepted from chat (15 MiB)                                                 |
+| `messaging.attachments.types`             | `pdf, png, jpg, webp, txt, md, csv, json, docx, xlsx, ogg, opus, mp3, m4a, wav` | Accepted file types, checked by content, not by name                                     |
+| `messaging.voice.transcriber`             | `none`                                                                          | `none`, `openai` (any OpenAI-compatible `/audio/transcriptions`) or `whisperCpp` (local) |
+| `messaging.voice.openai.model`            | `whisper-1`                                                                     | Transcription model                                                                      |
+| `messaging.voice.openai.baseUrl`          | `null`                                                                          | Another OpenAI-compatible endpoint; `null` is OpenAI. A new one needs `apiKey` again     |
+| `messaging.voice.openai.apiKey`           | `null`                                                                          | Secret                                                                                   |
+| `messaging.voice.whisperCpp.binary`       | `whisper-cli`                                                                   | whisper.cpp binary                                                                       |
+| `messaging.voice.whisperCpp.model`        | `null`                                                                          | whisper.cpp model file                                                                   |
+| `messaging.rateLimit.perHour`             | `30`                                                                            | Messages per hour sent through a channel                                                 |
+| `messaging.web.enabled`                   | `true`                                                                          | The dashboard's own chat                                                                 |
+| `messaging.web.retentionDays`             | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
 
 `messaging.approvals.timeoutSec` holds [on satellites](cluster.md#rules-from-the-primary) too.
 
 The rate limit counts progress and other messages separately. Extra messages wait for a free slot;
-alerts and approvals never wait.
+immediate alerts and approvals are exempt from the hourly limit.
 
 A channel looks like this. [messaging.md](messaging.md) has the setup for each platform and the
 [channel options](messaging.md#channel-options).
@@ -459,6 +464,13 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
 - A change of its checks, merge method, signature or approval settings
   [starts unsettled work over](merge-queue.md#change-the-settings).
+- `mergeQueue.approvalMode` accepts `per-entry` (default), `standing` for a window of
+  `approvalHours` (1–168, default 1), or `automatic` until revoked. Only an owner’s passkey
+  confirmation can activate a grant per project branch. A configuration change alone cannot do it.
+- `mergeQueue.requiredChecks` lists up to 100 exact GitHub check or status names.
+  Set `[]` for no additional checks. Standing and automatic grants always require named
+  checks from classic protection or GitHub rulesets.
+  See [standing approvals](merge-queue.md#standing-approvals).
 - Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
   `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
 - Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,
@@ -478,7 +490,9 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   turns it off). It always needs a separate review of the repaired commit.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
   `mergeQueue.queueFixOnFailure`, which starts at most `mergeQueue.maxRepairAttempts` fix jobs for
-  the same work. Set `mergeQueue.staleDays` to retire approvals after
+  the same work. A target that moved allows five rebuilds for each retry of `maxRetries`.
+  Conflicts that repair cannot resolve get a fix job unless `mergeQueue.parkStoppedConflicts`
+  is on. Set `mergeQueue.staleDays` to retire approvals after
   1 to 3650 days (default 30).
 - Cleanup includes `mergeQueue.failedRetentionHours` (0 to 8760, default 72), after which failed
   entries retire (0 keeps them), and `mergeQueue.historyDays` (1 to 3650, default 30), after which
@@ -486,7 +500,7 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 - Conflict repair includes `mergeQueue.conflicts` (on by default), `mergeQueue.repairModels`
   (cheap defaults when empty), `mergeQueue.maxRepairAttempts` (default 4) and
   `mergeQueue.requireLightweightReview` (on by default). `mergeQueue.autoLandAfterRepair`
-  (on by default) lets standing approval land a verified repair; turn it off to decide on
+  (on by default) lets either grant land a verified repair; turn it off to decide on
   each repaired candidate. `mergeQueue.regenerate` lists commands that rebuild conflicted
   generated files. Repair sends the conflicting hunks to the selected providers and needs at
   least one entry in `mergeQueue.checks`. The review gets the reviewed change and the result of

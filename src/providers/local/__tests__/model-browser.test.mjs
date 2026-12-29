@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { fitOn, readCatalogue, searchCatalogue } from '../catalogue.mjs';
+import {
+  fitOn,
+  installedContexts,
+  readCatalogue,
+  searchCatalogue,
+} from '../catalogue.mjs';
 import { createModelManager } from '../manager.mjs';
 import { hardwareOf } from '../model-routes.mjs';
 import { MODEL_OP_RESULTS } from '../protocol.mjs';
@@ -284,4 +289,11 @@ describe('model manager', () => {
 
     assert.equal(listed.runtimes[0].running, true);
   });
+});
+
+it('matches published local windows only by exact runtime and variant', async () => {
+  const windows = await installedContexts();
+  assert.equal(windows.get('ollama/qwen3-coder:30b'), '256K');
+  assert.equal(windows.get('mlx/qwen3-coder:30b'), undefined);
+  assert.equal(windows.get('ollama/qwen3-coder:latest'), undefined);
 });

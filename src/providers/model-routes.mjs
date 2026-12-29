@@ -6,10 +6,12 @@ import { invalid } from '#core/errors.mjs';
 import {
   configuredCatalogue,
   discoverModels,
+  extendedContext,
   modelDefaults,
   preferredAndSavedModels,
 } from './catalogue.mjs';
 import { providerModelsQuery } from './list-query.mjs';
+import { installedContexts } from './local/catalogue.mjs';
 import { localModelName } from './local/models.mjs';
 import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
 import { getProvider } from './registry.mjs';
@@ -26,10 +28,10 @@ import { getProvider } from './registry.mjs';
  * @param {ProviderAdapter} adapter - The provider
  * @param {Settings} all - Every settings section
  * @param {DetectResult} detected - What detection found
- * @returns {Record<string, unknown>} The runtime's models and state
+ * @returns {Promise<Record<string, unknown>>} The runtime's models and state
  * @throws {VespiaryError} E_INVALID for a provider that is not local
  */
-const localModels = (adapter, all, detected) => {
+const localModels = async (adapter, all, detected) => {
   const local = detected.local;
   const runtime =
     LOCAL_RUNTIMES[/** @type {keyof typeof LOCAL_RUNTIMES} */ (adapter.id)];
@@ -44,6 +46,7 @@ const localModels = (adapter, all, detected) => {
   );
   const configured = settings.model ?? null;
   const name = localModelName(runtime, configured);
+  const contexts = await installedContexts();
 
   return {
     provider: adapter.id,
@@ -55,6 +58,7 @@ const localModels = (adapter, all, detected) => {
     modelPulled: local.modelPulled,
     models: local.models.map(model => ({
       ...model,
+      context: contexts.get(`${adapter.id}/${model.name}`),
       configured: model.name === name,
     })),
   };
@@ -84,8 +88,9 @@ export const modelsRoute = async (ctx, detector, request) => {
     return {
       provider: id,
       preferredModels,
-      defaults,
+      defaults: { ...defaults, cliModel: listing.cliModel },
       efforts: effortLevels(id),
+      ...(id === 'claude' && { extendedContext: extendedContext(settings) }),
       models: configuredCatalogue(
         id,
         settings,
@@ -98,8 +103,9 @@ export const modelsRoute = async (ctx, detector, request) => {
     force,
   });
 
+  const local = await localModels(adapter, all, detected);
   return {
-    ...localModels(adapter, all, detected),
+    ...local,
     preferredModels,
     defaults,
   };

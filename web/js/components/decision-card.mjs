@@ -4,7 +4,7 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { mayChoose, optionLabel } from '../lib/decision-options.mjs';
 import { html } from '../lib/html.mjs';
 import { isQuoted } from '../lib/landing-change.mjs';
-import { approvalCount } from '../lib/merge-reasons.mjs';
+import { approvalCount } from '../lib/merge-queue.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
@@ -66,7 +66,9 @@ const Outcome = ({ state, dismissed, detail }) => {
       ${detail.default ? html`<strong>${detail.default}</strong> is selected.` : 'the decision closes without a selection.'}
     </p>`;
   }
-  let unanswered = dismissed ? 'Dismissed without an answer.' : 'Withdrawn.';
+  let unanswered = dismissed
+    ? 'Dismissed without an answer.'
+    : (detail.withdrawn ?? 'Withdrawn.');
   if (state === 'expired') {
     unanswered = 'Expired without a selection.';
   }
@@ -152,7 +154,7 @@ const Asked = ({ approval, quoted, waiting }) => {
   const { detail, state } = approval;
   return html`${waiting ?? (quoted ? html`<${QuotedText} text=${detail.context} />` : html`<${ClampedMarkdown} body=${detail.context} />`)}
     <${Proposals} approval=${approval} options=${detail.options} />
-    ${detail.detected ? html`<p class="muted small">Created from the orchestrator’s message.</p>` : null}
+    ${detail.detected ? html`<p class="muted small">Vespiary listed this from the end of the orchestrator’s reply. No request was filed, and nothing is held or approved by it.</p>` : null}
     <${Outcome}
       state=${state}
       dismissed=${approval.dismissed}

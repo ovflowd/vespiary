@@ -7,6 +7,7 @@ import { invalid } from '#core/errors.mjs';
 import { pushAccess } from '#executor/unpushed.mjs';
 import { testAccount } from '#git/checks.mjs';
 import { MINTED_NAMESPACE } from '#git/constants.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { transportFor } from '#git/credentials.mjs';
 import {
   buildGrant,
@@ -666,10 +667,12 @@ it('rejects a GitHub installation response reflecting its App JWT', async () => 
   );
 });
 
-/** Ask for a push credential that the host refuses.
+/** Ask for a credential that the host refuses.
  * @param {'github-app'|'oauth'} method - Account
- * @param {()=>Promise<Response>} answer - Answer to the last request */
-async function refusedPush(method, answer) {
+ * @param {()=>Promise<Response>} answer - Answer to the failed request
+ * @param {'job'|'push'} [purpose] - Preparation or publication
+ * @param {boolean} [lookup] - Fail installation lookup before minting */
+async function refusedGrant(method, answer, purpose = 'push', lookup = false) {
   await using t = await withProject();
   await t.services.git.createAccount({
     label: 'web',
@@ -698,18 +701,48 @@ async function refusedPush(method, answer) {
        * @returns {Promise<Response>}
        */
       fetch: async url =>
-        url.endsWith('/installation') ? Response.json({ id: 7 }) : answer(),
+        !lookup && url.endsWith('/installation')
+          ? Response.json({ id: 7 })
+          : answer(),
     },
     log: silent,
   };
-  await pushAccess(t.paths.home, () =>
+  /** Request the transport for this stage.
+   * @returns {ReturnType<typeof buildGrant>} The requested grant */
+  const ask = () =>
     buildGrant(deps, {
       jobId: 'j_push',
       projectId: t.projectId,
-      purpose: 'push',
+      purpose,
       mode: 'rw',
-    })
-  );
+    });
+  if (purpose === 'job') {
+    await ask();
+  } else {
+    await pushAccess(t.paths.home, ask);
+  }
+}
+
+for (const purpose of /** @type {const} */ (['job', 'push'])) {
+  for (const [method, lookup] of /** @type {const} */ ([
+    ['oauth', false],
+    ['github-app', true],
+    ['github-app', false],
+  ])) {
+    it(`marks temporary ${method} ${lookup ? 'lookup' : 'token'} failures during ${purpose} as credential waits`, async () => {
+      for (const status of [429, 503]) {
+        await assert.rejects(
+          refusedGrant(
+            method,
+            async () => Response.json({}, { status }),
+            purpose,
+            lookup
+          ),
+          needsCredential
+        );
+      }
+    });
+  }
 }
 
 for (const [method, status, body, code] of /** @type {const} */ ([
@@ -727,7 +760,7 @@ for (const [method, status, body, code] of /** @type {const} */ ([
   const wait = code === 'E_UNAVAILABLE' ? 'waits' : 'stops';
   it(`${wait} after a push grant was refused: ${method} ${status} ${answer}`, async () => {
     await assert.rejects(
-      refusedPush(method, async () => Response.json(body, { status })),
+      refusedGrant(method, async () => Response.json(body, { status })),
       { code }
     );
   });
@@ -739,7 +772,7 @@ it('waits for a host that is away, but not for an address the settings block', a
     [invalid('Git host address is blocked'), 'E_CONFLICT'],
   ])) {
     await assert.rejects(
-      refusedPush('github-app', async () => {
+      refusedGrant('github-app', async () => {
         throw error;
       }),
       { code }

@@ -18,10 +18,10 @@ import { beingFixed, dropReason } from '../../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../../lib/queue-resource.mjs';
 import { useProjects } from '../../lib/resources.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
+import { ApproveWaiting } from './grant-controls.mjs';
 import { laneRights, needsReconciliation } from './merge-actions.mjs';
 import {
   confirmFailed,
-  confirmGrant,
   confirmLanding,
   confirmOutcome,
   confirmRemoval,
@@ -53,6 +53,7 @@ export function MergeQueue({ approvals = false }) {
 export function MergeList({ resource, projects = [], approvals = false }) {
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
+    ${resource.data?.length > 0 && html`<${ApproveWaiting} lanes=${resource.data} reload=${resource.reload} />`}
     <${Loaded}
       loading=${resource.loading}
       skeleton=${html`<${SkeletonCard} shape="table" columns=${5} label="Loading merge queue" />`}
@@ -151,7 +152,7 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
     label=${`${lane.name} → ${lane.base}`}
   >
     <${MergeHead}
-      ...${{ lane, project, paused, landing, blocked, approvals, run }}
+      ...${{ lane, project, paused, landing, blocked, approvals, run, reload }}
     />
     ${
       !approvals &&
@@ -230,9 +231,6 @@ async function applyCommand(action, id, extra, options) {
 function confirmCommand(action, lane, items) {
   if (action === 'remove') {
     return confirmRemoval(lane, items);
-  }
-  if (action === 'grant') {
-    return confirmGrant(lane);
   }
   return action === 'approve' ? confirmLanding(lane, items[0]) : true;
 }

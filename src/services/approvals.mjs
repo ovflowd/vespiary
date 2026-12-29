@@ -25,7 +25,7 @@ import {
 } from './approval-read.mjs';
 import { assertMayDecide, withCurrentRights } from './approval-rights.mjs';
 import { personPrincipal, record } from './audit.mjs';
-import { APPROVAL_POLL_MS } from './constants.mjs';
+import { APPROVAL_POLL_MS, MCP_CONFIRM_KIND } from './constants.mjs';
 import { createDecision } from './decision-create.mjs';
 import { isDecision } from './decision-input.mjs';
 import { applyChoice, choiceOf } from './decision-result.mjs';
@@ -55,6 +55,18 @@ import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 
 /**
+ * @param {Approval} approval - Stored request
+ * @param {ApprovalDecision} decision - Authenticated answer
+ * @returns {boolean} Whether approval also removes an entry */
+const isRemoval = (approval, decision) =>
+  Boolean(
+    decision.approve &&
+    approval.kind === MCP_CONFIRM_KIND &&
+    approval.detail.tool === 'merge_queue_add' &&
+    approval.detail.removal
+  );
+
+/**
  * Records a decision on a pending approval, inside the caller's transaction.
  *
  * @param {ApprovalsDeps} deps - The store, transactor and clock
@@ -66,6 +78,10 @@ import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
 const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
   const { store, tx, clock } = deps;
   const state = decision.approve ? 'approved' : 'denied';
+  const removal = isRemoval(approval, decision);
+  if (removal) {
+    approval.detail.removalApplied = true;
+  }
   const result = await store.run(
     `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?, detail = ?, decision_key = NULL
      WHERE id = ? AND state = 'pending'`,
@@ -93,6 +109,9 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
     throw conflict(`approval ${approval.ref} was decided concurrently`);
   }
 
+  if (removal) {
+    await deps.removeEntry(approval);
+  }
   const choice = choiceOf(approval, decision);
   await settleRequest(deps, approval.ref, state, { by: decision.by, choice });
   if (isDecision(approval)) {
@@ -381,7 +400,7 @@ export const cancel = async (deps, idOrRef, actor) => {
  * agrees, over chat or the dashboard.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
- * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'] }} services - Settings and queue
+ * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'], removeEntry: ApprovalsDeps['removeEntry'] }} services - Settings and queue
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
  * @returns {BoundOperations<{ get: typeof get, askedBy: typeof askedBy, create:
@@ -398,7 +417,7 @@ export const cancel = async (deps, idOrRef, actor) => {
  */
 export const createApprovalsService = (
   deps,
-  { settings, projects, kv, queue, verifyTerms },
+  { settings, projects, kv, queue, verifyTerms, removeEntry },
   options = {}
 ) =>
   bindOperations(
@@ -409,6 +428,7 @@ export const createApprovalsService = (
       kv,
       queue,
       verifyTerms,
+      removeEntry,
       pollMs: options.pollMs ?? APPROVAL_POLL_MS,
     },
     {

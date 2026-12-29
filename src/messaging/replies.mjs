@@ -11,6 +11,7 @@ import {
 } from './constants.mjs';
 import { guardReply, lookupRecipient } from './direct-message.mjs';
 import { identityOn } from './model.mjs';
+import { plainText } from './style.mjs';
 import { createCoalescedRunner } from './task-runners.mjs';
 import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
 
@@ -66,9 +67,8 @@ const sendDirect = async (deps, target, reply) => {
   }
 
   const text = hub.format(runtime, {
-    kind: 'info',
-    text: reply.text,
-    header: false,
+    kind: 'reply',
+    text: plainText(reply.text),
   });
 
   const dispatch = guardReply(deps, {
@@ -119,9 +119,8 @@ const sendToGroup = async ({ services, hub }, target, reply) => {
     reply.requestId
   );
   const text = hub.format(runtime, {
-    kind: 'info',
-    title: 'Reply',
-    text: reply.text,
+    kind: 'reply',
+    text: plainText(reply.text),
   });
 
   const sent = await platform.sendGroup({

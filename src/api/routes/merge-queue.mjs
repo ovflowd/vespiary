@@ -2,6 +2,7 @@ import { isGranted } from '#access/groups.mjs';
 import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { NEEDS_OWNER, withoutPasskeys } from '#git/queue/approvals.mjs';
+import { OPERATORS } from '#git/queue/constants.mjs';
 import {
   control,
   controls,
@@ -9,6 +10,7 @@ import {
   publicActions,
 } from '#git/queue/control.mjs';
 import { lanes } from '#git/queue/merge.mjs';
+import { policyFor } from '#git/queue/policy.mjs';
 
 import { batchAudit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
@@ -47,9 +49,6 @@ import { landingView } from './landing-view.mjs';
  * @returns {boolean} True for a passkey session or the local socket.
  */
 export const ownsQueue = auth => auth.via !== 'token';
-
-/** Who may look at a queue and change it at all. */
-export const OPERATORS = /** @type {const} */ (['steer', 'operate', 'manage']);
 
 /** The commands that keep a queue running, besides those anybody may give. */
 const RUNS = new Set([
@@ -210,8 +209,10 @@ export const MERGE_ROUTES = [
       const input = validate(controls, request.body, 'body');
       const { project, owner } = await assertMayCommand(ctx, auth, input);
       if (LANDS.has(input.action)) {
+        const automatic = await landsAlone(ctx, input);
+        const sentence = landingSentence(input, automatic);
         // A standing approval stays an owner's: it lands without asking.
-        await assertLandingConfirmed(ctx, auth, landingSentence(input), {
+        await assertLandingConfirmed(ctx, auth, sentence, {
           project: input.action === 'grant' ? undefined : project,
           permission: input.action === 'approve' ? 'land' : 'manage',
         });
@@ -291,18 +292,44 @@ export async function assertLandingConfirmed(
 }
 
 /**
+ * Whether a command gives a grant without an end. What does not exist is for
+ * the queue to say, after the passkey.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {output<typeof controls>} input - The command
+ * @returns {Promise<boolean>} True for a project that lands automatically
+ */
+const landsAlone = async (ctx, { action, id }) => {
+  if (action !== 'grant') {
+    return false;
+  }
+  const project = await ctx.services.projects.find(id);
+
+  if (!project) {
+    return false;
+  }
+  const { approvalMode } = await policyFor(ctx, project);
+
+  return approvalMode === 'automatic';
+};
+
+/**
  * What a command of the queue lands or lets land, as a sentence says it.
  *
  * @param {output<typeof controls>} input - The command
+ * @param {boolean} automatic - Whether a grant lasts until revoked
  * @returns {string} The sentence
  */
-const landingSentence = ({ action, id, base, hours, outcome }) => {
+const landingSentence = (input, automatic) => {
+  const { action, id, base, hours, outcome, includeWaiting } = input;
   const target = base ? ` on ${shown(base)}` : '';
 
   if (action === 'grant') {
-    const time = hours ? ` for ${counted(hours, 'hour')}` : '';
+    const limited = hours ? ` for ${counted(hours, 'hour')}` : '';
+    const time = automatic ? ' until somebody revokes it' : limited;
+    const waiting = includeWaiting ? ', including the work that waits now' : '';
 
-    return `Let the merge queue of ${shown(id)} land${target} without asking${time}`;
+    return `Let the merge queue of ${shown(id)} land${target} without asking${time}${waiting}`;
   }
 
   if (action === 'withdraw-rejection') {

@@ -248,7 +248,12 @@ export const ProjectDraft = {
       }
       return Response.json(
         path.endsWith('/models')
-          ? { models: [{ name: 'opus' }, { name: 'sonnet' }] }
+          ? {
+              models: [
+                { name: 'opus', resolvedModel: 'claude-opus-5' },
+                { name: 'sonnet', resolvedModel: 'claude-sonnet-5' },
+              ],
+            }
           : { nodes: [] }
       );
     };
@@ -260,8 +265,10 @@ export const ProjectDraft = {
     try {
       await click('Edit Project');
       await click(/^Model and effort/);
-      await click('opus');
-      await userEvent.click(canvas.getByRole('option', { name: 'sonnet' }));
+      await click('Claude Opus 5');
+      await userEvent.click(
+        canvas.getByRole('option', { name: 'Claude Sonnet 5' })
+      );
       await userEvent.keyboard('{Escape}');
       await click('Cancel');
       await click('Edit Project');
@@ -274,8 +281,10 @@ export const ProjectDraft = {
 
       await click('Edit Project');
       await click(/^Model and effort/);
-      await click('opus');
-      await userEvent.click(canvas.getByRole('option', { name: 'sonnet' }));
+      await click('Claude Opus 5');
+      await userEvent.click(
+        canvas.getByRole('option', { name: 'Claude Sonnet 5' })
+      );
       await userEvent.keyboard('{Escape}');
       await expect(writes).toHaveLength(1);
       await click('Save');

@@ -634,9 +634,8 @@ export const Hover = {
     const rem = Number.parseFloat(
       getComputedStyle(document.documentElement).fontSize
     );
-    const size = Number.parseFloat(
-      getComputedStyle(cancel).getPropertyValue('--control-sm')
-    );
+    const narrow = matchMedia('(max-width: 900px), (pointer: coarse)').matches;
+    const size = narrow ? 2.75 : 2;
     const rect = cancel.getBoundingClientRect();
     await expect(rect.width / rem).toBeCloseTo(size);
     await expect(rect.height / rem).toBeCloseTo(size);

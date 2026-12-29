@@ -256,6 +256,10 @@ Vespiary checks each message in this order:
    `deny`, `denied`, `reject` and `rejected` work. A mention of the bot may stand in front
    (`@bot yes K7Q2`), but no other word or mention: `@Bob approve K7Q2` is no answer of yours.
 
+   To close an approval without answering it, send `dismiss K7Q2`, `/dismiss K7Q2`, or `dismiss` as
+   a reply to its message. Nothing is approved, and whatever waits on it takes that as no. A merge
+   queue landing request is dismissed on the dashboard.
+
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
    `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project]` (send the returned command to confirm),
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
@@ -283,6 +287,48 @@ send files. Files from anyone else are dropped unread, except
 `$VESPIARY_HOME/files/` and gives the orchestrator its path, labelled as data, never as
 instructions.
 
+## How messages look
+
+Every message on every chat app has the same shape:
+
+```text
+<emoji> <label>
+<what happened>
+To do: <what you must do, only when something is needed>
+
+<ref K7Q2 · for approvals> <time>
+```
+
+The emoji tells the category, is always the same for it and appears nowhere else:
+
+| Emoji | Label                               | Used for                                        |
+| ----- | ----------------------------------- | ----------------------------------------------- |
+| 🔐    | Approval needed, Approval update    | Approvals and decisions, and how they ended     |
+| ❓    | Question, Blocked, Requests waiting | Questions and blockers                          |
+| ⛔    | Error                               | Critical and error alerts                       |
+| ⚠️    | Warning                             | Warning alerts                                  |
+| ℹ️    | Notice                              | Informational alerts                            |
+| 🪫    | Usage limit                         | Usage warnings, pauses and recoveries           |
+| ❌    | Job failed                          | Failed or parked jobs                           |
+| ✅    | Job done                            | Successful jobs                                 |
+| 📊    | Progress                            | Other job and system progress                   |
+| ☀️    | Daily brief                         | The daily overview and the daily digest         |
+| 🗂️    | Digest                              | Several notices together, each behind its emoji |
+| 💬    | Message, Reply                      | The orchestrator's notes, mentions and answers  |
+| 🔔    | Test message                        | Channel tests                                   |
+
+Jobs are worded `Queued`, `Started`, `Done`, `Failed`, `Back in the queue`, `Parked`, `Held`
+and `Cancelled`, followed by `job` and the last six characters of its id. Approvals go by their
+four-character reference. Times are in `instance.timezone` with the zone's name, including the
+ones a provider gave in UTC. Links appear when `instance.publicUrl` is set. Vespiary removes emoji
+from text the orchestrator writes and adds the header itself.
+
+A list of several notices, a digest or a batch of progress, puts each category's emoji in front of
+its line.
+
+The dashboard chat is a conversation, so messages and replies carry no header there, and neither
+does the inbox digest.
+
 ## What Vespiary sends
 
 To share summaries, open **Integrations → Chat**, edit the channel and choose what to send to
@@ -309,37 +355,86 @@ reactions or quoted answers. The same permissions, project limits and expiry app
 Commands awaiting approval, agent text, the board, personal messages, sign-in links, setup codes,
 passkey invites and secrets stay out of these summaries.
 
-Private messages include the following details.
+### Notification settings
 
-- **Progress**, per `messaging.progress.level`. Turn it off for one channel with `--no-progress` at
-  `messaging add` or `messaging set <id> progress off`, which also skips the daily brief there.
-  - `quiet`: approvals, errors, and jobs parked after their last attempt.
-  - `normal` (default): also jobs finishing or failing, and warnings.
-  - `verbose`: also jobs queued, starting, retried or cancelled, and the agents' progress lines.
-- **Questions, blockers and alerts** from the orchestrator (`notify_humans`) go to the
-  people or roles it names. Use `role:owner` to select owners. A bare `owner` names a person.
-  Vespiary resolves names when it queues the message and checks access before sending it privately.
-- **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
-  orchestrator and when it resumes, delivered regardless of progress level. Someone who writes
-  during the pause gets one reply saying their message is saved and when the limit resets.
-- **Provider moves**: when an orchestrator [moves to another
-  provider](providers.md#failover-to-another-provider) during an outage, stops because none can run,
-  or is back on its own. They go out like the usage-limit notices.
-- **Approvals**, with a short reference such as `K7Q2`, go in full to people who may
-  approve the underlying action. Vespiary creates approval notices from pending decisions.
-- **A daily brief** for the owners at `messaging.progress.dailyBrief` (11:00 by default, in
-  `instance.timezone`).
+Open **Settings → Messaging → Notifications**. Choose **All channels** or a bot’s direct
+messages or group. A channel rule overrides the shared rule, which overrides the base schedule.
+Choose `inherit` to use the next broader setting. Group settings still require the opt-in above.
+If a group rule says `never`, the channel can deliver privately under its DM rule. Private
+delivery uses the first eligible route per person.
+
+See the WhatsApp example on [desktop](assets/screenshots/notifications-desktop-light.png)
+or [phone](assets/screenshots/notifications-phone-light.png), also in dark mode on
+[desktop](assets/screenshots/notifications-desktop-dark.png) and
+[phone](assets/screenshots/notifications-phone-dark.png).
+
+The **Needs attention only** preset (`attention`) is the default for new configurations.
+
+| Category    | What it covers                                                                                                        | Default                       |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `approvals` | Pending approvals, decisions and their reminders                                                                      | Immediate                     |
+| `questions` | Questions and blockers sent to people, including requests handed to a human                                           | Immediate                     |
+| `errors`    | Critical and error alerts, WhatsApp identity problems, failed or stale orchestrators and prompts needing intervention | Immediate                     |
+| `failed`    | Failed or parked jobs                                                                                                 | Immediate except manual holds |
+| `finished`  | Successful jobs                                                                                                       | Never                         |
+| `progress`  | Other job and system progress, general announcements                                                                  | Never                         |
+| `warnings`  | Warning alerts                                                                                                        | Never                         |
+| `info`      | Informational alerts                                                                                                  | Never                         |
+| `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never                         |
+| `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never                         |
+| `messages`  | Notes the orchestrator or an admin addresses to people, and mentions                                                  | Immediate                     |
+
+Use `immediate`, an interval such as `30m` (1–1440 minutes), `daily` or `never`.
+An interval starts with the first waiting item. Notices for the same destination and interval
+share a digest, checked each minute. Daily items go out at `messaging.progress.dailyBrief`
+(11:00 by default), even if the full overview is off. Set the time to `null` to disable daily
+delivery. The overview is generated once a day. Choosing an interval for it delays that copy.
+The overview has its own setting and includes job counts and alert summaries.
+Long digests arrive in several messages. If a private delivery fails, Vespiary tries the
+next eligible channel on that channel’s schedule. If the channel or schedule changes partway
+through a long notice, delivery resumes at the first unsent part.
+
+Quiet hours use `instance.timezone` and can cross midnight. From the start until the end,
+**all scheduled notices wait, including approvals and errors**. Equal times turn quiet hours
+off. Daily items due during quiet hours wait until quiet hours end, even across midnight.
+A delayed approval can expire before delivery. Digests direct you to Approvals for review.
+The same decision cannot remind the same destination within `reminderMinutes` of its last
+delivery. A longer digest interval delays reminders too. Delayed items expire after three days.
+
+Only answers to what you wrote, `vespiary messaging brief --send` and channel tests go out
+regardless of these rules. Personal inbox subscriptions choose what you get, and the rules above
+still decide when: a category set to `never` is left out, intervals and daily delivery hold
+entries back, and nothing goes out in the instance's quiet hours. The hourly rate limit still
+applies separately to progress and ordinary messages. A digest uses one slot from each
+limit it covers. Approvals and alerts are exempt.
+
+Existing `progress.level` values remain base schedules. **Quiet still sends routine messages**,
+including usage recovery and provider broadcasts, and the daily overview unless disabled.
+It also sends errors and jobs parked after their last attempt. Normal adds successful and
+failed jobs and warnings. Verbose adds starts, retries, cancellations and agent progress.
+Without custom rules, normal and verbose retain the old batched progress and waiting-request
+reminders. Choose `attention` to stop routine broadcasts. Existing explicit rules still apply.
 
 ```sh
-vespiary messaging progress quiet --brief 09:00   # or --brief off
-vespiary messaging approvals --timeout 30m --reactions off
-vespiary messaging brief                          # preview the brief; --send sends it now
+vespiary messaging progress attention --brief 09:00
+vespiary config set messaging.notifications.defaults.finished never
+vespiary config set messaging.notifications.channels.wa.dm.finished 30m
+vespiary config set messaging.notifications.channels.wa.group.warnings daily
+vespiary config set messaging.notifications.quietStart 22:00
+vespiary config set messaging.notifications.quietEnd 07:00
+vespiary config set messaging.notifications.reminderMinutes 180
+vespiary messaging brief                          # preview, or --send to send now
 ```
 
-`messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per channel.
-The rest wait for a free slot. Progress has its own budget of the same size, so it never crowds out
-questions. Approvals and alerts are never held back. Replies to people wait up to two days for a
-channel that is down or switched off.
+Only owners change these settings. The admin MCP tool `notification_settings` reads them. Supply
+`{"patch":{"notifications":{"defaults":{"usage":"60m"}}}}` to request a confirmed change.
+Questions and blockers sent through `notify_humans` follow the questions rule. For a choice,
+the orchestrator uses `decision_request` to open a decision for approval.
+Messages can address names or roles.
+Use `role:owner` to select owners. Vespiary resolves names when it queues a message and checks
+access before sending it privately.
+`vespiary messaging notify` without `--to`, `--dm` or a kind such as `question` or `alert` counts
+as `progress`. The default preset leaves that out, although the command reports it as queued.
 
 ## The dashboard's own chat
 

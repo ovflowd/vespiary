@@ -112,6 +112,12 @@ const accessOf = async (deps, input) => {
  * @returns {Promise<{message:OutboundMessage, people:Person[]}|null>} Current audience, or null for an obsolete delivery
  */
 export const currentAudience = async (deps, input, personId) => {
+  if (input.requestId) {
+    const waiting = await needsAnswer(deps, input.requestId);
+    if (!waiting) {
+      return null;
+    }
+  }
   const scoped = await accessOf(deps, input);
   if (!scoped) {
     return null;
@@ -154,4 +160,24 @@ export const currentAudience = async (deps, input, personId) => {
     }
   }
   return { message, people };
+};
+
+/** @param {HubDeps} deps - Current resources
+ * @param {string} id - Delayed question or blocker
+ * @returns {Promise<boolean>} The request still needs a person
+ */
+const needsAnswer = async ({ services }, id) => {
+  try {
+    const request = await services.requests.get(id);
+    return (
+      request.status === 'open' &&
+      request.waitingOn === 'human' &&
+      !request.approvalRef
+    );
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return false;
+    }
+    throw error;
+  }
 };

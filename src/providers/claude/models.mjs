@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { modelId } from '#config/fields.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import { accountHome } from '../accounts.mjs';
@@ -19,7 +20,9 @@ const claudeModels = z.object({
       models: z.array(
         z.object({
           value: z.string(),
-          resolvedModel: z.string().optional(),
+          resolvedModel: modelId
+            .nullish()
+            .transform(value => value ?? undefined),
           supportedEffortLevels: z.array(z.string()).optional(),
         })
       ),

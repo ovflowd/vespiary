@@ -418,4 +418,21 @@ describe('safe tmux input', () => {
     assert.equal(enters(h), 1);
     assert.equal(h.countOf('orchestrator.nudged'), 1);
   });
+
+  it('queues an admin nudge while the agent works and types it later', async () => {
+    const idle = h.tmux.state.pane;
+    h.tmux.state.pane = 'working\n* Thinking (esc to interrupt)\n';
+
+    const result = await h.orchestrator.nudge({
+      by: 'admin',
+      text: 'look at the queue',
+    });
+
+    assert.deepEqual(result, { ok: true, queued: true });
+    assert.equal(enters(h), 0);
+    h.tmux.state.pane = idle;
+    h.clock.advance(120_000);
+    await h.orchestrator.tick();
+    assert.equal(enters(h), 1);
+  });
 });

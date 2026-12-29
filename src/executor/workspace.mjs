@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { pathExists } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
@@ -224,12 +224,6 @@ const folderWorkspace = async (context, job, project) => {
     commonDir,
   });
   const cwd = subdir ? join(worktree, subdir) : worktree;
-  const cwdExists = await pathExists(cwd);
-  if (!cwdExists) {
-    throw new PermanentJobError(
-      `${subdir} does not exist at ${job.baseRef ?? 'HEAD'}`
-    );
-  }
 
   return {
     cwd,
@@ -403,5 +397,13 @@ async function prepareWorkspace(context, job, project, auth) {
   const prepare = project.sourceKind === 'git' ? gitWorkspace : folderWorkspace;
   const workspace = await prepare(context, job, project, auth);
   await recover(context, workspace, job, project);
+  if (workspace.cwd !== workspace.root) {
+    const cwdExists = await pathExists(workspace.cwd);
+    if (!cwdExists) {
+      throw new PermanentJobError(
+        `${relative(workspace.root, workspace.cwd)} does not exist at ${job.baseRef ?? 'HEAD'}`
+      );
+    }
+  }
   return integrateBase(context, workspace, job, { auth });
 }

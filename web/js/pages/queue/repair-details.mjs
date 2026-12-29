@@ -100,8 +100,8 @@ export const RepairDetails = ({ repair }) => {
   ];
   const status = stages[stage] ?? stage;
   const tone = stage === 'verified' ? 'ok' : 'info';
-  const proposal = attempts.findLast(
-    (/** @type {any} */ a) => a.status === 'proposed'
+  const proposal = attempts.findLast((/** @type {any} */ a) =>
+    ['proposed', 'accepted'].includes(a.status)
   );
   const automatic =
     !attempts.length &&

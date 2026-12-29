@@ -7,13 +7,14 @@ import { batchBinding, landingRange, leaderOf } from './batch.mjs';
 import { checkedAgain } from './carried-approvals.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
+import { choseLanding } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
-import { ciReady, waitedLong, waitsForChecks } from './standing-grant.mjs';
+import { waitedLong, waitsForChecks } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { Approval, Project } from '#services/types.d.ts' */
+/** @import { Approval } from '#services/types.d.ts' */
 /** @import { Entry, Lane, QueuePosition } from './types.d.ts' */
 
 const LAND = 'Land tested commit';
@@ -75,13 +76,23 @@ const takeAnswer = async (ctx, lane, entry, { approval, by }) => {
   return Boolean(who);
 };
 
+/** @param {Entry} entry - Tested candidate
+ * @returns {boolean} Whether enough people approved exactly this base and candidate */
+const byPerson = ({ approved, approvedBase, approvedHead, base, candidate }) =>
+  Boolean(approved && approvedBase === base && approvedHead === candidate);
+
 /** Open the approval and consume a selected option for this tested candidate.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Locked lane snapshot
  * @param {Entry} entry - Checked candidate
  */
 export const landingDecision = async (ctx, lane, entry) => {
-  if (!entry.candidate || !entry.base || entry.state !== 'needs decision') {
+  if (
+    !entry.candidate ||
+    !entry.base ||
+    entry.state !== 'needs decision' ||
+    byPerson(entry)
+  ) {
     return;
   }
   const key = binding(lane, entry);
@@ -104,10 +115,8 @@ export const landingDecision = async (ctx, lane, entry) => {
  * @returns {string|null} Who chose to land it */
 const authorizedBy = (approval, key) => {
   const detail = decisionDetail(approval);
-  const choice = detail.options.find(option => option.label === detail.choice);
   if (
-    approval.state === 'approved' &&
-    choice?.action?.type === 'land' &&
+    choseLanding(approval) &&
     approval.decidedBy &&
     detail.landing?.key === key
   ) {
@@ -384,16 +393,17 @@ export const fileDecision = async (ctx, input, origin) => {
       }
 
       const key = binding(lane, entry);
-      if (entry.decisionRef) {
+      let by = byPerson(entry) ? entry.approved : null;
+      if (!by && entry.decisionRef) {
         const previous = await ctx.services.approvals.get(entry.decisionRef);
-        const by = authorizedBy(previous, key);
-        if (by) {
-          const { denied } = await landingRight(ctx, lane, entry, by);
-          if (!denied) {
-            throw conflict(
-              'This tested candidate is already authorized for landing'
-            );
-          }
+        by = authorizedBy(previous, key);
+      }
+      if (by) {
+        const { denied } = await landingRight(ctx, lane, entry, by);
+        if (!denied) {
+          throw conflict(
+            'This tested candidate is already authorized for landing'
+          );
         }
       }
 
@@ -417,10 +427,9 @@ export const fileDecision = async (ctx, input, origin) => {
 
 /** Ask for the landing decision once an entry is checked and nobody approved it.
  * @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Project
  * @param {QueuePosition & {held?:boolean}} work - Checked queue candidate, and whether a standing approval waits for required checks
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy */
-export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
+export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
   const now = ctx.clock.now();
   if (entry.state !== 'needs decision') {
     return;
@@ -431,12 +440,6 @@ export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
   if (!asks) {
     const who = await approver(ctx, lane, entry, policy);
     if (who) {
-      return;
-    }
-  }
-  if (policy.waitForRequiredCI && !entry.decisionRef) {
-    const ready = await ciReady(ctx, p, lane, entry);
-    if (!ready) {
       return;
     }
   }

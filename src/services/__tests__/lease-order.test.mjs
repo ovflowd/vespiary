@@ -355,9 +355,9 @@ for (const driver of DRIVERS) {
       'repair',
       'regenerate',
       'merge',
-      'check',
       'agent work of the queue',
       'work',
+      'check',
     ]);
   });
 

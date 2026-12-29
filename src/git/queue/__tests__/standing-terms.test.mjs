@@ -174,6 +174,7 @@ const queueSettings = {
   queueReviewedWork: [true, false],
   approvalMode: ['per-entry', true],
   approvalHours: [2, true],
+  requiredChecks: [[], true],
   requireSignature: [false, true],
   checks: [[['npm', 'test']], true],
   checkReaders: [[{ command: ['npm', 'test'], reader: 'node' }], true],
@@ -199,6 +200,7 @@ const queueSettings = {
   failedRetentionHours: [1, false],
   historyDays: [5, false],
   queueFixOnFailure: [true, false],
+  parkStoppedConflicts: [true, false],
 };
 
 /** The same for the review settings of a project. A round limit counts only

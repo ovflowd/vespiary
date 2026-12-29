@@ -16,6 +16,7 @@
   --control-sm: 2rem;
   --control-md: 2.4rem;
   --control-lg: 2.8rem;
+  --control-touch: 2.75rem;
   --control-height: var(--control-md);
 
   /* Each colour is light-dark(light, dark): the root's color-scheme picks

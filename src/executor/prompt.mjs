@@ -36,14 +36,14 @@ const GATE_RULE =
   'For job, landing and review checks run npm run gate -- --changed once in the writable working directory. Report failures and skips. Do not run a baseline.';
 
 /**
- * @param {boolean} review - Checks run in a history-free export
+ * @param {boolean} review - Checks run in a writable export
  * @param {string} cwd - Checkout with release tags
  * @returns {string}
  * A gate instruction with an explicit history location for exported reviews.
  */
 const gateRule = (review, cwd) =>
   review
-    ? `- Set VESPIARY_GATE_REPO to ${cwd} for release history. ${GATE_RULE}`
+    ? `- Vespiary sets VESPIARY_GATE_REPO to ${cwd} for the gate. ${GATE_RULE}`
     : `- ${GATE_RULE}`;
 
 const SHARED_REPO_RULE =
@@ -227,7 +227,7 @@ const projectRules = (project, workspace, review, focused) => [
     ? [
         focused
           ? '- Run npm run gate -- --changed --only lint:md,docs:api,test:storybook once. Report failures and skips. Do not run a baseline.'
-          : gateRule(review, workspace.cwd),
+          : gateRule(review, workspace.root),
       ]
     : []),
 ];
@@ -308,7 +308,7 @@ export const promptText = (
 
   if (review) {
     lines.push(
-      `- Run checks and npm ci if needed in the writable export at ${reviewCwd(workspace, scratch)} (your working directory). The npm cache is in private scratch. All scratch files are deleted after review. Your final message is the result.`,
+      `- Run checks and npm ci if needed in the writable export at ${reviewCwd(workspace, scratch)} (your working directory). After setup, checks can read Git history there. The npm cache is in private scratch. All scratch files are deleted after review. Your final message is the result.`,
       REVIEW_EXPORT_RULE
     );
   } else {

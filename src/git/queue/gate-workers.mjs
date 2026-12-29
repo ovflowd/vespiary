@@ -3,6 +3,7 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { missingOrConflict } from './errors.mjs';
 
+/** @import { LaneContext } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Entry } from './types.d.ts' */
 /** @import { Gate } from './gate-repair.mjs' */
@@ -48,7 +49,7 @@ export async function once(ctx, { step, failure }, job) {
 
 /** Cancel a worker nobody waits for. One that crashed stays parked, where it
  * would keep the only review slot of its commit.
- * @param {ModuleContext} ctx - Leader
+ * @param {LaneContext} ctx - Leader
  * @param {string} [id] - Worker
  * @param {string} [reason] - Why it is no longer needed */
 export async function dismiss(ctx, id, reason = 'Its attempt ended') {

@@ -12,7 +12,7 @@ which checks you skipped when the prompt lists passing checks on the same commit
 for work that lands through the merge queue.
 
 For [checks on Vespiary itself](../CONTRIBUTING.md#setup), run `npm run gate -- --changed`
-once in the writable working directory. In a review export, set `VESPIARY_GATE_REPO` to the
+once in the writable working directory. In a review export, Vespiary sets `VESPIARY_GATE_REPO` to the
 read-only checkout for Git history. Report failures and skips. Do not run a baseline.
 
 Give a numbered paragraph per finding with the file and line, reproduction, suggested

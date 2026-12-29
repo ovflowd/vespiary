@@ -1,7 +1,9 @@
+import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { filesAt } from './queue-lab.mjs';
+import { control } from '../control.mjs';
+import { entriesOf, filesAt, settle } from './queue-lab.mjs';
 
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {Lab} from './queue-lab.mjs' */
@@ -39,3 +41,25 @@ export const repairs = async repo => {
   const all = await workers(repo);
   return all.filter(job => job.metadata.repairFrom);
 };
+
+/** Approve the tested replacement after a review requested changes.
+ * @param {Lab} repo - Queue with one active entry */
+export async function approveReplacement(repo) {
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return [...entries.values()].some(
+      e => e.state === 'needs decision' && e.decisionRef
+    );
+  });
+  const entries = await entriesOf(repo);
+  const pending = [...entries.values()].find(e => e.state === 'needs decision');
+  assert.ok(pending?.decisionRef);
+  assert.equal(pending.unproven, pending.candidate);
+  const { id, base: expected, candidate } = pending;
+  await control(
+    repo.ctx,
+    { action: 'approve', id, expected, candidate },
+    'person:operator',
+    true
+  );
+}

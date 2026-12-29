@@ -29,12 +29,14 @@ export const forgetProviderModels = () => {
  *
  * @param {AuthState} session - Current viewer
  * @param {string} provider - Provider id
+ * @param {string} account - Pinned account or empty
  * @returns {Promise<Catalogue | null>} Its models, null when they did not load
  */
-const modelsFor = (session, provider) => {
+const modelsFor = (session, provider, account) => {
+  const key = JSON.stringify([provider, account]);
   const cache = lookups.get(session) ?? new Map();
   lookups.set(session, cache);
-  const known = cache.get(provider);
+  const known = cache.get(key);
   if (known && Date.now() - known.at < KEEP_MS) {
     return known.answer;
   }
@@ -42,17 +44,20 @@ const modelsFor = (session, provider) => {
   /** @returns {Promise<Catalogue | null>} The provider's models */
   const load = async () => {
     try {
-      const catalogue = await api.get(
-        `/providers/${encodeURIComponent(provider)}/models`
-      );
+      const request = account
+        ? api.get(
+            `/providers/${encodeURIComponent(provider)}/models?account=${encodeURIComponent(account)}`
+          )
+        : api.get(`/providers/${encodeURIComponent(provider)}/models`);
+      const catalogue = await request;
       return Array.isArray(catalogue?.models) ? catalogue : null;
     } catch {
-      cache.delete(provider);
+      cache.delete(key);
       return null;
     }
   };
   const answer = load();
-  cache.set(provider, { at: Date.now(), answer });
+  cache.set(key, { at: Date.now(), answer });
   return answer;
 };
 
@@ -61,14 +66,18 @@ const modelsFor = (session, provider) => {
  * them.
  *
  * @param {string} provider - Provider id, empty when none is needed
+ * @param {string|null} [accountId] - Pinned account
  * @returns {Catalogue | null | undefined} Undefined until the answer is in,
  * null when they did not load
  */
-export const useProviderModels = provider => {
+export const useProviderModels = (provider, accountId) => {
+  const account = accountId ?? '';
   const session = authState.value;
   const saved = providerModelsVersion.value;
   const [loaded, setLoaded] = useState(
-    /** @type {{ provider: string, models: Catalogue | null } | null} */ (null)
+    /** @type {{ provider: string, account:string, models: Catalogue | null } | null} */ (
+      null
+    )
   );
   useEffect(() => {
     let active = true;
@@ -77,15 +86,17 @@ export const useProviderModels = provider => {
       if (!provider || !session?.user) {
         return;
       }
-      const models = await modelsFor(session, provider);
+      const models = await modelsFor(session, provider, account);
       if (active) {
-        setLoaded({ provider, models });
+        setLoaded({ provider, account, models });
       }
     };
     void resolve();
     return () => {
       active = false;
     };
-  }, [session, provider, saved]);
-  return loaded?.provider === provider ? loaded.models : undefined;
+  }, [session, provider, account, saved]);
+  return loaded?.provider === provider && loaded.account === account
+    ? loaded.models
+    : undefined;
 };

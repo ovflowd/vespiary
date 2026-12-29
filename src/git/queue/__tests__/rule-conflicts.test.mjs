@@ -84,7 +84,7 @@ it('waits for a free slot instead of dropping the review', async () => {
 
 it('names the files and the way on if only an agent could resolve a conflict', async () => {
   await using t = await createTestServices();
-  const repo = await lab(t, {});
+  const repo = await lab(t, { parkStoppedConflicts: true });
   const { ctx, p, commit, publish } = repo;
   const id = await bothSides(
     repo,
@@ -146,7 +146,11 @@ for (const [cause, policy, replies] of /** @type {const} */ ([
   ['a review without a verdict', {}, { verdict: 'I cannot tell' }],
   [
     'agents without a usable answer',
-    { checks: [['npm', 'test']], maxRepairAttempts: 1 },
+    {
+      checks: [['npm', 'test']],
+      maxRepairAttempts: 1,
+      repairModels: ['claude', 'codex'],
+    },
     {},
   ],
 ])) {

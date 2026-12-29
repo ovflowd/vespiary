@@ -800,7 +800,12 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
       assert.deepEqual(kinds(), ['agent_port'], `start ${count}`);
     }
     const [{ data }] = h.eventsOf('alert');
-    assert.match(String(data.text), /as root: vespiary install service /);
+    assert.match(String(data.text), /Avoid http:\/\/localhost:/);
+    assert.match(
+      String(data.text),
+      /where systemd supports SocketBindDeny=.*as root: vespiary install service /
+    );
+    assert.match(String(data.text), /Ubuntu 24\.04.*use the tunnel or proxy/);
     assert.ok(
       String(data.text).includes(`ssh -L ${port}:127.0.0.1:${port} `),
       String(data.text)

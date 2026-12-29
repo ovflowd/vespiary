@@ -1,8 +1,11 @@
-import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { isUtf8 } from 'node:buffer';
+import { mkdir, open, realpath, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
+import { runToFile } from '#sources/stream.mjs';
 
 import { SETUP_TIMEOUT_MS } from './constants.mjs';
 import { checkInstallTree } from './review-install.mjs';
@@ -80,12 +83,13 @@ export const settleExport = async ({ spec, files, env }) => {
   }
   const { scratch } = files;
   const root = join(scratch, 'export');
-  const { git, repo } = await privateIndex(
+  const index = await privateIndex(
     review.root,
     review.commit,
     scratch,
     env.PATH ?? ''
   );
+  const { git, repo } = index;
   const local = ['-C', repo];
   if (spec.setup) {
     const tree = [`--git-dir=${join(repo, '.git')}`, `--work-tree=${root}`];
@@ -106,10 +110,117 @@ export const settleExport = async ({ spec, files, env }) => {
   }
   if (lines.length) {
     const input = lines.join('');
-    await git([...local, 'update-index', '-z', '--index-info'], input);
+    await git([...local, 'update-index', '-z', '--index-info'], { input });
     await git([...local, 'checkout-index', '-f', '-a', `--prefix=${root}/`]);
   }
-  await rm(repo, { recursive: true });
+  await attachHistory(index, root, review.commit);
+  env.VESPIARY_GATE_REPO = review.root;
+};
+
+/**
+ * Only after setup has ended and its repositories are gone. Keep our own
+ * index and detached HEAD, never the source config, hooks or worktree.
+ * @param {Awaited<ReturnType<typeof privateIndex>>} index - Private repository
+ * @param {string} root - Export directory
+ * @param {string} commit - Reviewed object id
+ */
+const attachHistory = async ({ git, repo, from, objects }, root, commit) => {
+  const local = ['-C', repo];
+  const meta = join(repo, '.git');
+  const shallow = await readTextFile(join(dirname(objects), 'shallow'));
+  if (shallow) {
+    if (
+      !shallow
+        .trimEnd()
+        .split('\n')
+        .every(id => id.length === commit.length && /^[a-f0-9]+$/.test(id))
+    ) {
+      throw new Error('invalid review history boundary');
+    }
+    await writeFile(join(meta, 'shallow'), shallow);
+  }
+  await writeFile(join(meta, 'HEAD'), `${commit}\n`);
+  await git([...local, 'read-tree', commit]);
+  await copyRefs(git, repo, from);
+  await writeFile(join(root, '.git'), 'gitdir: ../index/.git\n', {
+    flag: 'wx',
+  });
+};
+
+/**
+ * Git's update-ref accepts C-quoted bytes. Git forbids tabs and newlines
+ * in names, so split the listing as Latin-1 (one character per byte) and
+ * escape bytes that would change on the way through UTF-8 stdin.
+ * @param {string} name - Raw ref bytes as Latin-1
+ * @returns {string} An ASCII argument for update-ref
+ */
+const quotedRef = name =>
+  `"${name.replaceAll(
+    /["\\\x80-\xff]/gu,
+    byte => `\\${byte.charCodeAt(0).toString(8).padStart(3, '0')}`
+  )}"`;
+
+/**
+ * Spool Git's listing to disk and create direct refs in bounded batches.
+ * @param {ReturnType<typeof exportGit>} git - Sandboxed Git
+ * @param {string} repo - Private repository
+ * @param {string[]} from - Source repository arguments
+ */
+const copyRefs = async (git, repo, from) => {
+  const listing = join(repo, 'review-refs');
+  await git(
+    [
+      ...from,
+      'for-each-ref',
+      '--format=%(refname)%09%(objectname)%09%(symref)',
+      'refs/heads',
+      'refs/remotes',
+      'refs/tags',
+    ],
+    { outFile: listing }
+  );
+  {
+    await using file = await open(listing);
+    const local = ['-C', repo];
+    const update = [...local, 'update-ref', '--stdin'];
+    const batch = [];
+    for await (const line of file.readLines({
+      autoClose: false,
+      encoding: 'latin1',
+    })) {
+      const [ref, id, symbolic] = line.split('\t');
+      if (symbolic) {
+        const bytes = Buffer.from(ref, 'latin1');
+        if (!isUtf8(bytes) || !isUtf8(Buffer.from(symbolic, 'latin1'))) {
+          // A non-UTF-8 name cannot travel through Node's argv.
+          await git(update, {
+            input: `symref-create ${quotedRef(ref)} ${quotedRef(symbolic)}\n`,
+          });
+          continue;
+        }
+        // The symref atom follows chains. Read the immediate target.
+        const name = bytes.toString();
+        const target = await git([
+          ...from,
+          'symbolic-ref',
+          '--no-recurse',
+          '--',
+          name,
+        ]);
+        await git([...local, 'symbolic-ref', '--', name, target]);
+      } else {
+        batch.push(`create ${quotedRef(ref)} ${id}\n`);
+        if (batch.length === 4096) {
+          await git(update, { input: batch.join('') });
+          batch.length = 0;
+        }
+      }
+    }
+    if (batch.length) {
+      await git(update, { input: batch.join('') });
+    }
+  }
+  await rm(listing);
 };
 
 /**
@@ -121,16 +232,14 @@ export const settleExport = async ({ spec, files, env }) => {
  * @param {string} commit - Full object id
  * @param {string} scratch - Fresh private directory containing export/
  * @param {string} path - Executable search path
- * @returns {Promise<{ git: (args: string[], input?: string) => Promise<string>; repo: string; }>} The repository and Git for it
+ * @returns {Promise<{ git: ReturnType<typeof exportGit>; repo: string; from: string[]; objects: string; }>} The repository and Git for it
  */
 const privateIndex = async (source, commit, scratch, path) => {
   const repo = join(scratch, 'index');
   const git = exportGit(scratch, path);
+  const from = ['-c', `safe.directory=${source}`, '-C', source];
   const objects = await git([
-    '-c',
-    `safe.directory=${source}`,
-    '-C',
-    source,
+    ...from,
     'rev-parse',
     '--path-format=absolute',
     '--git-path',
@@ -153,7 +262,7 @@ const privateIndex = async (source, commit, scratch, path) => {
     `${JSON.stringify(objects)}\n`
   );
 
-  return { git, repo };
+  return { git, repo, from, objects };
 };
 
 /**
@@ -190,7 +299,7 @@ export const materialize = async (source, commit, scratch, path) => {
 /**
  * @param {string} scratch - Writable directory
  * @param {string} path - Executable search path
- * @returns {(args:string[],input?:string)=>Promise<string>} Isolated Git runner
+ * @returns {(args: string[], io?: {input?: string, outFile?: string}) => Promise<string>} Isolated Git runner
  */
 const exportGit = (scratch, path) => {
   const env = {
@@ -202,22 +311,28 @@ const exportGit = (scratch, path) => {
     ...REAL_COMMITS_ENV,
   };
   /** @param {string[]} args - Git command
-   * @param {string} [input] - Its stdin
-   * @returns {Promise<string>} Git stdout with only trailing whitespace removed.
+   * @param {{input?: string, outFile?: string}} [io] - Stdin text or a file for stdout
+   * @returns {Promise<string>} Git stdout without its final newline, if captured
    */
-  return async (args, input) => {
+  return async (args, { input, outFile } = {}) => {
     const git = { command: 'git', args: ['--no-replace-objects', ...args] };
     const boxed = await sandboxedCommand([scratch], git, env);
-    const result = await runCommand(boxed.command, boxed.args, {
-      env,
-      input,
-      timeoutMs: SETUP_TIMEOUT_MS,
-    });
+    const options = { env, timeoutMs: SETUP_TIMEOUT_MS };
+    const running =
+      outFile === undefined
+        ? runCommand(boxed.command, boxed.args, { ...options, input })
+        : runToFile(boxed.command, boxed.args, { ...options, outFile });
+    const result = await running;
     if (result.code !== 0) {
-      throw new Error(
-        `review export requires working bubblewrap isolation: ${commandFailure(result)}`
-      );
+      const isolation =
+        result.errorCode === 'ENOENT' ||
+        result.errorCode === 'EACCES' ||
+        result.stderr.startsWith('bwrap:');
+      const reason = isolation
+        ? 'review export requires working bubblewrap isolation'
+        : 'review export Git command failed';
+      throw new Error(`${reason}: ${commandFailure(result)}`);
     }
-    return result.stdout.trimEnd();
+    return result.stdout.replace(/\n$/, '');
   };
 };

@@ -21,7 +21,7 @@ import {
 } from './rows.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
-/** @import { Actor, Job, QueueDeps, ReleaseOptions } from '../types.d.ts' */
+/** @import { Actor, Job, QueueDeps, ReleaseOptions, ServiceDeps } from '../types.d.ts' */
 
 /**
  * How a cancelled job ends. A parked one had ended before: it keeps when and
@@ -46,7 +46,7 @@ const cancelledEnd = (row, reason, now) => {
 /**
  * Cancels a job that has not finished yet.
  *
- * @param {QueueDeps} deps - The store, transactor and clock
+ * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} id - The job id
  * @param {Actor & { reason?: string, cascade?:boolean }} actor - Who cancelled it, and why
  * @returns {Promise<Job>} The cancelled job

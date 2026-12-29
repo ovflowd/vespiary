@@ -71,7 +71,10 @@ describe('promptText', () => {
         job: candidate,
         checks: candidate.kind ? [['npm', 'test']] : [],
         project: { ...project, name: 'vespiary' },
-        workspace: workspace({ baseCommit: 'abc123' }),
+        workspace: workspace({
+          baseCommit: 'abc123',
+          cwd: '/work/demo/subdir',
+        }),
         push: false,
       });
       assert.match(
@@ -79,7 +82,7 @@ describe('promptText', () => {
         /npm run gate -- --changed once.*Do not run a baseline/
       );
       assert.equal(
-        text.includes('VESPIARY_GATE_REPO to /work/demo'),
+        text.includes('VESPIARY_GATE_REPO to /work/demo for the gate'),
         candidate.kind === 'review'
       );
     }

@@ -60,6 +60,7 @@ export interface SettingsChange {
 }
 
 export interface SettingsService {
+  ruleRevisions(): Promise<Record<string, number>>;
   get<S extends SettingsSection>(section: S): Promise<Settings[S]>;
   getAll(): Promise<Settings>;
   entry(section: string): Promise<SettingsEntry>;

@@ -10,6 +10,7 @@ import { accountHome } from './accounts.mjs';
 import { claudeModelResolutions } from './claude/models.mjs';
 import { KEY_CHECKS, KEY_CHECK_TIMEOUT_MS } from './constants.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
+import { contextSize } from './model-context.mjs';
 import modelLists from './model-lists.json' with { type: 'json' };
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -48,21 +49,7 @@ const report = z.object({
   default_effort: z.unknown().optional(),
   supported_efforts: z.array(z.string()).optional(),
 });
-/** @typedef {z.infer<typeof report>} Report */
-
-/**
- * @param {string} name - Model id
- * @returns {number|null} Documented context size where known
- */
-const contextSize = name => {
-  if (/\[1m\]|^claude-(opus-(4-[78]|5)|sonnet-5|fable)/.test(name)) {
-    return 1000000;
-  }
-  if (/^claude-.*-4-/.test(name)) {
-    return 200000;
-  }
-  return /^gpt-5\.[45]$/.test(name) ? 1050000 : null;
-};
+/** @typedef {z.infer<typeof report> & {resolvedModel?:string}} Report */
 
 /**
  * The effort a model runs at when nothing sets one: Claude Code's documented
@@ -111,6 +98,46 @@ const setsOwnEffort = (provider, { extraArgs, env }) => {
 };
 
 /**
+ * @param {Report[]} reports - One result per eligible account, including misses
+ * @returns {string|undefined} The common target, if every account knows it
+ */
+const agreedModel = reports => {
+  const target = reports[0]?.resolvedModel;
+  return reports.every(row => row.resolvedModel === target)
+    ? target
+    : undefined;
+};
+
+/**
+ * @param {string} target - Full model id
+ * @param {string} [display] - Provider name, sometimes just the family
+ * @returns {string} A name that retains the version
+ */
+const modelLabel = (target, display) => {
+  if (display && (!/\d/.test(target) || /\d/.test(display))) {
+    return display;
+  }
+  return target
+    .replace(/\[1m\]$/i, '')
+    .replace(/(claude-\w+-\d+)-(\d+)\b/, '$1.$2')
+    .replaceAll('-', ' ')
+    .replaceAll(/\b\w/g, c => c.toUpperCase())
+    .replace('Gpt', 'GPT');
+};
+
+/**
+ * @param {string} provider - Provider id
+ * @param {string} name - Selectable id
+ * @param {string} target - Resolved id
+ * @param {Report|undefined} info - Account report
+ * @returns {number|null} Reported window or published capacity
+ */
+const modelContext = (provider, name, target, info) =>
+  info?.context_window ??
+  info?.max_input_tokens ??
+  contextSize(provider, name.endsWith('[1m]') ? name : target);
+
+/**
  * Merge preferences, stable identifiers and account capabilities without
  * treating a failed or partial listing as an entitlement decision.
  * @param {string} provider - Provider id
@@ -120,6 +147,7 @@ const setsOwnEffort = (provider, { extraArgs, env }) => {
  * @returns {{ name: string;
  * label: string;
  * context: number | null;
+ * resolvedModel?: string;
  * efforts: string[];
  * defaultEffort?: string;
  * disabledReason?: string;
@@ -139,13 +167,8 @@ export const catalogue = (provider, configured, reports, complete = false) => {
     const info = allowed ?? matches[0];
     const unavailable =
       !allowed && (matches.length || (complete && !aliases.includes(name)));
-    const label = name
-      .replace(/(\d)-(\d)$/, '$1.$2')
-      .replaceAll('-', ' ')
-      .replaceAll(/\b\w/g, c => c.toUpperCase())
-      .replace('Gpt', 'GPT');
-    const context =
-      info?.context_window ?? info?.max_input_tokens ?? contextSize(name);
+    const resolvedModel = agreedModel(matches);
+    const target = resolvedModel ?? name;
     const efforts = effortLevels(provider, name).filter(level =>
       matches.every(
         item =>
@@ -156,8 +179,9 @@ export const catalogue = (provider, configured, reports, complete = false) => {
     const own = level && efforts.includes(level) ? level : null;
     return {
       name,
-      label: info?.display_name || label,
-      context,
+      ...(resolvedModel && { resolvedModel }),
+      label: modelLabel(target, info?.display_name),
+      context: modelContext(provider, name, target, info),
       efforts,
       ...(own ? { defaultEffort: own } : {}),
       ...(unavailable
@@ -166,6 +190,13 @@ export const catalogue = (provider, configured, reports, complete = false) => {
     };
   });
 };
+
+/**
+ * @param {{env:Record<string,string>}} settings - Claude settings
+ * @returns {number} Effective window for an extended Claude id
+ */
+export const extendedContext = settings =>
+  settings.env.CLAUDE_CODE_DISABLE_1M_CONTEXT === '1' ? 200000 : 1000000;
 
 /**
  * The catalogue as its provider's settings let it run: a level they set on
@@ -185,13 +216,20 @@ export const configuredCatalogue = (
 ) => {
   const { models, complete } = listing;
   const rows = catalogue(provider, configured, models, complete);
-  return setsOwnEffort(provider, settings)
-    ? rows.map(({ defaultEffort: _defaultEffort, ...row }) => row)
-    : rows;
+  const override = setsOwnEffort(provider, settings);
+  for (const row of rows) {
+    if (provider === 'claude' && row.context === 1000000) {
+      row.context = extendedContext(settings);
+    }
+    if (override) {
+      delete row.defaultEffort;
+    }
+  }
+  return rows;
 };
 
 const TTL = 300_000;
-/** @typedef {{models:Report[],complete:boolean}} Listing */
+/** @typedef {{models:Report[],complete:boolean,cliModel?:string}} Listing */
 const cache = new WeakMap();
 /**
  * Read only model metadata from the CLI cache or the provider's fixed API.
@@ -294,13 +332,20 @@ const collectClaude = async (ctx, accounts) => {
       }
     })
   );
+  const defaults = lists.map(models => ({
+    id: 'default',
+    resolvedModel: models?.get('default')?.resolvedModel,
+  }));
   return {
+    cliModel: agreedModel(defaults),
     complete: false,
     models: lists.flatMap(models =>
       aliases.map(id => {
-        const model = models?.get(id);
+        // Older lists report only the family even when the suffix is valid.
+        const model = models?.get(id) ?? models?.get(id.replace(/\[1m\]$/, ''));
         return {
           id,
+          resolvedModel: model?.resolvedModel,
           default_effort: claudeDefaultEffort(model?.resolvedModel ?? ''),
           supported_efforts: model?.supportedEffortLevels,
         };

@@ -3,9 +3,9 @@ import { providerModelsVersion } from './provider-models.mjs';
 import { loadSection } from './settings.mjs';
 import { useResource } from './use-resource.mjs';
 
-/** @typedef {{name:string,disabledEfforts?:Record<string,string>,defaultEffort?:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
-/** @typedef {{model?:string|null,effort?:string|null,effortOverride?:boolean,swarm?:{model?:string|null,effort?:string|null}|null,lastRuns?:{accountId:string|null,model:string}[]}} KnownDefaults */
-/** @typedef {{provider?:string,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[],defaults?:KnownDefaults}} Catalogue */
+/** @typedef {{name:string,disabledEfforts?:Record<string,string>,defaultEffort?:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|string|null,resolvedModel?:string,aliases?:string[]}} Choice */
+/** @typedef {{cliModel?:string,model?:string|null,effort?:string|null,effortOverride?:boolean,swarm?:{model?:string|null,effort?:string|null}|null,lastRuns?:{accountId:string|null,model:string}[]}} KnownDefaults */
+/** @typedef {{provider?:string,extendedContext?:number,defaultEffort?:string,models:Choice[],efforts:string[],preferredModels?:string[],defaults?:KnownDefaults}} Catalogue */
 /** @import { DefaultsOf } from './default-model.mjs' */
 
 const LATEST_COUNT = 5;
@@ -22,6 +22,110 @@ export const modelRow = (list, id) =>
   list?.models.find(model => model.name === id) ??
   list?.models.find(model => model.name === id.replace(ID_EXTRAS, ''));
 
+const CLAUDE_ALIAS = /^(?:sonnet|haiku|opus|fable|opusplan|best)(?:\[1m\])?$/i;
+
+/**
+ * @param {string} provider - Provider id
+ * @param {string} id - Stored selection
+ * @returns {string} Local runtime tag without its optional OpenCode prefix
+ */
+const runtimeName = (provider, id) =>
+  ['ollama', 'mlx'].includes(provider) && id.startsWith(`${provider}/`)
+    ? id.slice(provider.length + 1)
+    : id;
+
+/**
+ * @param {string} provider - Provider id
+ * @param {Map<string,Choice>} models - Index by selectable id
+ * @param {string} id - Stored selection
+ * @param {number} [extendedContext] - Effective window for extended ids
+ * @returns {Choice} Display metadata without changing the saved value
+ */
+const resolveChoice = (provider, models, id, extendedContext = 1000000) => {
+  const name = runtimeName(provider, id);
+  const row = models.get(name);
+  const target = row?.resolvedModel ?? name;
+  const extended =
+    provider === 'claude' &&
+    [name, target].some(value => /\[1m\]$/i.test(value));
+  const base = extended ? target.replace(/\[1m\]$/i, '') : target;
+  const full = models.get(base);
+  const label =
+    full?.label || (base !== id ? prettyModelName(provider, base) : row?.label);
+  return {
+    ...row,
+    name: id,
+    label,
+    context: row?.context ?? (extended ? extendedContext : full?.context),
+    ...(base !== id && { resolvedModel: base }),
+  };
+};
+
+/**
+ * @param {Catalogue|null|undefined} list - Account catalogue
+ * @param {string} id - Saved selection
+ * @returns {Choice} Name and window for the picker and its trigger
+ */
+export const modelChoice = (list, id) =>
+  resolveChoice(
+    list?.provider ?? '',
+    new Map(list?.models.map(row => [row.name, row])),
+    id,
+    list?.extendedContext
+  );
+
+/**
+ * @param {Choice|undefined} previous - Earlier spelling
+ * @param {Choice} row - Next spelling
+ * @param {string} value - Saved selection
+ * @returns {Choice} The selectable spelling for a group
+ */
+const representative = (previous, row, value) => {
+  if (!previous || row.name === value) {
+    return row;
+  }
+  if (previous.name === value || row.disabledReason) {
+    return previous;
+  }
+  return previous.disabledReason || !row.resolvedModel ? row : previous;
+};
+
+/**
+ * Prefer the full id for a new selection. Keep the saved spelling when
+ * reselecting a row, and retain every spelling for search and stars.
+ * @param {Catalogue|undefined} list - Account catalogue
+ * @param {string} value - Saved id
+ * @returns {Choice[]} Distinct selectable models
+ */
+const distinctModels = (list, value) => {
+  const models = new Map(list?.models.map(row => [row.name, row]));
+  const provider = list?.provider ?? '';
+  const ids = new Set([
+    ...models.keys(),
+    ...(list?.preferredModels ?? []),
+    value,
+  ]);
+  /** @type {Map<string,Choice>} */
+  const rows = new Map();
+  for (const id of ids) {
+    if (!id) {
+      continue;
+    }
+    const row = resolveChoice(provider, models, id, list?.extendedContext);
+    const target = row.resolvedModel ?? id;
+    if (provider === 'claude' && CLAUDE_ALIAS.test(target)) {
+      continue;
+    }
+    const key = JSON.stringify([target, row.context ?? null]);
+    const previous = rows.get(key);
+    rows.set(key, {
+      ...representative(previous, row, value),
+      aliases: [...(previous?.aliases ?? []), id],
+    });
+  }
+  return [...rows.values()];
+};
+
 /**
  * Split before searching so a match never changes groups. Saved custom IDs
  * stay selectable even when discovery omits them.
@@ -31,13 +135,7 @@ export const modelRow = (list, id) =>
  * @returns {{label:string,models:Choice[]}[]} Nonempty groups
  */
 export const modelGroups = (list, value, query) => {
-  const rows = new Map(list?.models.map(model => [model.name, model]));
-  for (const name of [...(list?.preferredModels ?? []), value]) {
-    if (name && !rows.has(name)) {
-      rows.set(name, { name });
-    }
-  }
-  const models = [...rows.values()];
+  const models = list ? distinctModels(list, value) : [];
   const search = query.trim().toLowerCase();
   return [
     { label: 'Latest', models: models.slice(0, LATEST_COUNT) },
@@ -46,9 +144,13 @@ export const modelGroups = (list, value, query) => {
     .map(group => ({
       ...group,
       models: group.models.filter(model =>
-        [model.name, model.label, model.description].some(text =>
-          text?.toLowerCase().includes(search)
-        )
+        [
+          model.name,
+          model.label,
+          model.description,
+          model.resolvedModel,
+          ...(model.aliases ?? []),
+        ].some(text => text?.toLowerCase().includes(search))
       ),
     }))
     .filter(group => group.models.length);
@@ -141,6 +243,7 @@ const combine = (info, cluster, node, id) => {
   }
   return {
     provider: id,
+    extendedContext: info.extendedContext,
     defaultEffort: info.defaultEffort,
     preferredModels: info.preferredModels,
     defaults: info.defaults,

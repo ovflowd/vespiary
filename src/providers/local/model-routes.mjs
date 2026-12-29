@@ -21,7 +21,7 @@ import {
 } from '#integrations/terms.mjs';
 import { namespace } from '#services/catalog/index.mjs';
 
-import { searchCatalogue } from './catalogue.mjs';
+import { installedContexts, searchCatalogue } from './catalogue.mjs';
 import { CATALOGUE_TAGS } from './constants.mjs';
 import { localModelName } from './models.mjs';
 import { modelRequest, runtimeId } from './protocol.mjs';
@@ -229,6 +229,7 @@ const nodeModels = async (ctx, node, used) => {
     /** @type {NodeModels} */
     const answer = await askNode(ctx, node, { op: 'models.list', params: {} });
 
+    const contexts = await installedContexts();
     return {
       ...base,
       error: null,
@@ -237,6 +238,7 @@ const nodeModels = async (ctx, node, used) => {
         ...entry,
         models: entry.models.map(model => ({
           ...model,
+          context: contexts.get(`${entry.runtime}/${model.name}`),
           lastUsedAt:
             used.get(`${node.id} ${entry.runtime} ${model.name}`) ?? null,
         })),

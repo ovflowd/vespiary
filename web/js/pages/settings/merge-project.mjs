@@ -28,6 +28,7 @@ import {
   missingInstall,
   policyIssues,
 } from '../../lib/policy-draft.mjs';
+import { useMergeQueue } from '../../lib/queue-resource.mjs';
 import { useProjects } from '../../lib/resources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { settingName } from '../../lib/setting-names.mjs';
@@ -37,6 +38,7 @@ import {
   saveProjectFields,
   useProjectDraft,
 } from '../projects/project-draft.mjs';
+import { GrantControls } from '../queue/grant-controls.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -46,7 +48,7 @@ import {
 const queueGroups = {
   Enrollment: ['baseBranches', 'queueReviewedWork', 'staleDays'],
   Cleanup: ['failedRetentionHours', 'historyDays'],
-  Approval: ['approvalMode', 'approvalHours'],
+  Approval: ['approvalMode', 'approvalHours', 'requiredChecks'],
   Safety: [
     'requireSignature',
     'allowBaselineFailures',
@@ -68,6 +70,7 @@ const queueGroups = {
     'regenerate',
     'repairModels',
     'maxRepairAttempts',
+    'parkStoppedConflicts',
     'requireLightweightReview',
     'autoLandAfterRepair',
   ],
@@ -91,6 +94,19 @@ const InstallStep = ({ command, add }) => html`
     <${AddButton} onClick=${add}>Add ${commandText(command)}<//>
   </div>
 `;
+
+/** @param {{project:any}} props - Project being edited
+ * @returns {Markup} Approval controls for the saved policy */
+function SavedGrants({ project }) {
+  const queues = useMergeQueue();
+  const lanes =
+    queues.data?.filter(
+      lane =>
+        lane.project === project.id &&
+        ['automatic', 'standing'].includes(lane.approvalMode)
+    ) ?? [];
+  return html`${lanes.map(lane => html`<div class="stack" key=${lane.key}><strong>Saved rules · ${lane.base}</strong><${GrantControls} lane=${lane} reload=${queues.reload} locked=${!isAdmin()} /></div>`)}`;
+}
 
 /**
  * Resolve the queue in the same order as the server, including legacy projects.
@@ -129,6 +145,7 @@ export const ProjectPolicy = ({
   const policy = {
     section: 'mergeQueue',
     notes: {
+      approvalMode: html`<${SavedGrants} project=${project} />`,
       checks:
         install &&
         html`<${InstallStep} command=${install} add=${addInstall} />`,

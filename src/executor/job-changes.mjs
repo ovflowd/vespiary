@@ -13,7 +13,6 @@ import {
 import { SECRET_MAX_BYTES } from '#services/constants.mjs';
 import { sha } from '#services/review/verdict.mjs';
 import { createSourceGit } from '#sources/git.mjs';
-import { reviewBase } from '#src/review/contract.mjs';
 
 import { HARDENED_GIT } from './constants.mjs';
 
@@ -26,7 +25,7 @@ import { HARDENED_GIT } from './constants.mjs';
 /**
  * @typedef {object} RecordedCommits
  * @property {string} target - The target branch's commit the job integrated
- * @property {string} start - Where a reviewer's diff of the job starts
+ * @property {string} start - Where the job's own changes start
  * @property {string} head - The job's last commit
  * @property {string | null} fix - The commit an automatic fix continued
  */
@@ -67,6 +66,27 @@ const MERGED =
 const git = createSourceGit();
 
 /**
+ * Where a job's own changes start. A fix of review autopilot shows its round
+ * alone, from the last commit with a completed review, although the review of
+ * it covers the whole work.
+ *
+ * @param {Job} job - The job
+ * @returns {unknown} The commit, if it is recorded
+ */
+const roundStart = ({ createdBy, metadata }) => {
+  const { fixCommit, commit, baseCommit, originalBase } = metadata;
+
+  if (createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
+    return baseCommit;
+  }
+  const { lastReviewed = fixCommit } = metadata;
+
+  return lastReviewed && lastReviewed !== commit
+    ? lastReviewed
+    : (originalBase ?? baseCommit);
+};
+
+/**
  * The commits the executor recorded for a job. Until a job succeeds, its
  * metadata can be what a client queued it with. The merge queue shows its own
  * candidates, which hold other jobs' work.
@@ -80,7 +100,7 @@ const recordedCommits = job => {
     job.createdBy === 'review-autopilot' && typeof fixCommit === 'string'
       ? fixCommit
       : null;
-  const start = reviewBase(job);
+  const start = roundStart(job);
 
   if (
     job.state !== 'succeeded' ||

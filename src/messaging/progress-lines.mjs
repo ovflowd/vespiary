@@ -8,6 +8,7 @@ import { PUSH_CAUSES } from '#web/lib/push-outcome.mjs';
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
 import { shortId } from './format.mjs';
 import { gateFailureInChat } from './gate-failure.mjs';
+import { STATES, todo } from './style.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -43,8 +44,17 @@ const capabilityText = value =>
   Array.isArray(value) && value.length > 0 ? value.join(', ') : 'nothing';
 
 /**
+ * A state and what it is about: "Done: job `abc123` Title".
+ *
+ * @param {string} state - State wording
+ * @param {string} job - The job's short id and title
+ * @returns {string} The line
+ */
+const about = (state, job) => `${state}: job ${job}`;
+
+/**
  * A job that ended well. One whose work stayed on its node is not delivered,
- * so its line warns instead of ticking it off.
+ * so its line says so.
  *
  * @param {EventData} data - Event data
  * @param {string} job - The job's short id and title
@@ -52,17 +62,17 @@ const capabilityText = value =>
  */
 const doneLine = (data, job) => {
   if (data.pushSkipped === 'project-disabled') {
-    return `\u2705 Done ${job} (branch not pushed: this project keeps branches local)`;
+    return `${about(STATES.succeeded, job)} (branch not pushed: this project keeps branches local)`;
   }
   if (!data.branchNotPushed) {
-    return `\u2705 Done ${job}`;
+    return about(STATES.succeeded, job);
   }
   const cause = PUSH_CAUSES[/** @type {PushCause} */ (data.pushCause)];
   const where =
     typeof data.savedOn === 'string'
       ? `. Work saved on node ${truncate(data.savedOn, TITLE_CHARS)}`
       : '';
-  return `\u26A0\uFE0F Done ${job}, branch not pushed${cause ? `: ${cause}` : ''}${where}`;
+  return `${about(`${STATES.succeeded}, branch not pushed`, job)}${cause ? `: ${cause}` : ''}${where}`;
 };
 
 /**
@@ -77,38 +87,75 @@ const doneLine = (data, job) => {
 const jobLine = (type, data, job, gate) => {
   switch (type) {
     case 'job.queued':
-      return [2, `\u2795 Queued ${job}`];
+      return [2, about(STATES.queued, job)];
     case 'job.started':
-      return [2, `\u25B6\uFE0F Started ${job}`];
+      return [2, about(STATES.started, job)];
     case 'job.progress':
       return [
         2,
-        `\u{1F4AC} ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${cutText(String(data.text ?? ''), PROGRESS_CHARS)}`,
+        `Job ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${cutText(String(data.text ?? ''), PROGRESS_CHARS)}`,
       ];
     case 'job.succeeded':
       return [1, doneLine(data, job)];
     case 'job.failed':
       return [
         1,
-        `\u274C Failed ${job}${gate ? `: ${gate}` : suffix(data.error)}`,
+        `${about(STATES.failed, job)}${gate ? `: ${gate}` : suffix(data.error)}`,
       ];
     case 'job.requeued':
       return [
         2,
-        `\u{1F501} Back in the queue (${String(data.reason ?? 'retry')}) ${job}`,
+        `${about(STATES.requeued, job)} (${String(data.reason ?? 'retry')})`,
       ];
     case 'job.parked':
       return data.reason === 'held'
-        ? [2, `\u23F8\uFE0F Held ${job}`]
+        ? [2, about(STATES.held, job)]
         : [
             0,
-            `\u23F8\uFE0F Parked after its last attempt, needs a human: ${job}`,
+            `${about(`${STATES.parked} after its last attempt`, job)}\n${todo('retry or cancel it.')}`,
           ];
     case 'job.cancelled':
-      return [2, `\u{1F6D1} Cancelled ${job}`];
+      return [2, about(STATES.cancelled, job)];
     default:
       return null;
   }
+};
+
+/** What a group hears of an event: its state, never a title or a detail. */
+const GROUP_WORDS = Object.freeze({
+  'job.queued': STATES.queued,
+  'job.started': STATES.started,
+  'job.progress': 'Progress',
+  'job.succeeded': STATES.succeeded,
+  'job.failed': STATES.failed,
+  'job.requeued': STATES.requeued,
+  'job.parked': STATES.parked,
+  'job.cancelled': STATES.cancelled,
+  'queue.cleared': 'Queue cleared',
+  'orchestrator.state': 'Orchestrator state changed',
+  'orchestrator.restarted': 'Orchestrator restarted',
+  'orchestrator.nudged': 'Orchestrator nudged',
+  'orchestrator.handoff': 'Orchestrator handoff',
+  'node.joined': 'Node joined',
+  'node.left': 'Node left',
+  'node.draining': 'Node drain changed',
+  'node.capabilities': 'Node capabilities changed',
+});
+
+/**
+ * @param {VespiaryEvent} event - Job or system event
+ * @returns {string} Its line for a group
+ */
+export const groupLine = ({ type, data }) => {
+  const word =
+    type === 'job.parked' && data.reason === 'held'
+      ? STATES.held
+      : (GROUP_WORDS[/** @type {keyof typeof GROUP_WORDS} */ (type)] ?? type);
+  const id = data.jobId;
+
+  return typeof id === 'string' && /^j_[a-z0-9]{20,30}$/i.test(id)
+    ? `${word}: job ${short(id)}`
+    : word;
 };
 
 /**
@@ -134,38 +181,29 @@ const orchestratorName = id =>
 const clusterLine = (type, data) => {
   switch (type) {
     case 'queue.cleared':
-      return [1, `\u{1F9F9} Queue cleared: ${Number(data.count ?? 0)} job(s)`];
+      return [1, `Queue cleared: ${Number(data.count ?? 0)} job(s)`];
     case 'orchestrator.restarted':
-      return [
-        1,
-        `\u{1F504} ${orchestratorName(data.orchestratorId)} restarted`,
-      ];
+      return [1, `${orchestratorName(data.orchestratorId)} restarted`];
     case 'orchestrator.nudged':
-      return [2, `\u{1F449} ${orchestratorName(data.orchestratorId)} nudged`];
+      return [2, `${orchestratorName(data.orchestratorId)} nudged`];
     case 'orchestrator.handoff':
       return [
         2,
-        `\u{1F91D} ${String(data.kind ?? 'claim')} ${short(String(data.id ?? ''))} handed from ${String(data.from)} to ${String(data.to)}`,
+        `Handed over: ${String(data.kind ?? 'claim')} ${short(String(data.id ?? ''))} from ${String(data.from)} to ${String(data.to)}`,
       ];
     case 'node.joined':
-      return [
-        2,
-        `\u{1F5A5}\uFE0F Node ${String(data.name ?? data.nodeId)} joined`,
-      ];
+      return [2, `Node ${String(data.name ?? data.nodeId)} joined`];
     case 'node.left':
-      return [
-        1,
-        `\u{1F5A5}\uFE0F Node ${String(data.name ?? data.nodeId)} left`,
-      ];
+      return [1, `Node ${String(data.name ?? data.nodeId)} left`];
     case 'node.draining':
       return [
         1,
-        `\u{1F5A5}\uFE0F Node ${String(data.nodeId)} ${data.draining ? 'draining' : 'back in service'}`,
+        `Node ${String(data.nodeId)} ${data.draining ? 'draining' : 'back in service'}`,
       ];
     case 'node.capabilities':
       return [
         1,
-        `\u{1F5A5}\uFE0F Node ${String(data.nodeId)} now does: ${capabilityText(data.capabilities)}`,
+        `Node ${String(data.nodeId)} now does: ${capabilityText(data.capabilities)}`,
       ];
     default:
       return null;
@@ -271,10 +309,7 @@ export const createLineWriter = services => {
           /** @type {keyof typeof ORCHESTRATOR_STATE_LEVELS} */ (state)
         ]
       : 2;
-    return [
-      level,
-      `\u{1F9E0} ${orchestratorName(id)} ${state}${suffix(data.detail)}`,
-    ];
+    return [level, `${orchestratorName(id)} ${state}${suffix(data.detail)}`];
   };
 
   return async event => {

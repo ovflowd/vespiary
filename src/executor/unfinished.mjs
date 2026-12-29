@@ -1,8 +1,8 @@
 import { hash } from 'node:crypto';
 import {
+  lstat,
   mkdir,
   mkdtemp,
-  open,
   readdir,
   rename,
   rm,
@@ -12,10 +12,14 @@ import { basename, dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
-import { openRegular } from '#cluster/files/roots.mjs';
-import { writeFileAtomic, writeJsonAtomic } from '#core/atomic-write.mjs';
+import {
+  syncDir,
+  writeFileAtomic,
+  writeJsonAtomic,
+} from '#core/atomic-write.mjs';
 import { MAX_COMMAND_OUTPUT_BYTES } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { readJsonFile } from '#core/fs.mjs';
 import { sha } from '#services/review/verdict.mjs';
 
@@ -24,6 +28,7 @@ import { SETUP_MARKER } from './constants.mjs';
 import { addWork, MERGE_FILE } from './merge-work.mjs';
 import { assertStillLockedDown } from './repo-guard.mjs';
 import { hasChanges } from './stage-files.mjs';
+import { archiveIndex } from './unfinished-index.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 
 /** @import {Job,Project} from '#services/types.d.ts' */
@@ -50,6 +55,29 @@ const previous = z.object({
   node: z.string(),
   fresh: z.boolean().optional(),
 });
+
+const REPLACEMENT = 'unfinished-replacement.json';
+const replacement = z.object({
+  root: z.string(),
+  gitDir: z.string().nullable(),
+  archive: z.string().regex(/^retained-[a-zA-Z0-9]+$/),
+  phase: z.enum(['archiving', 'resetting']),
+});
+
+/** Only a missing marker permits the checkout to be used as it stands.
+ * @param {string} jobDir - Job folder
+ * @returns {Promise<boolean>} Whether a replacement is pending */
+async function replacementPending(jobDir) {
+  try {
+    await lstat(join(jobDir, REPLACEMENT));
+    return true;
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+    return false;
+  }
+}
 
 /** Scope the file to the original project and source even if the project moves.
  * @param {WorkspaceContext} context - Node paths
@@ -93,6 +121,12 @@ export async function saveUnfinished(context, workspace, job, project) {
   if (!eligible(job, workspace)) {
     return;
   }
+  const pending = await replacementPending(context.paths.job(job.id).dir);
+  if (pending) {
+    throw conflict(
+      'Cannot snapshot a checkout while its replacement is pending'
+    );
+  }
   await assertStillLockedDown(context, workspace);
   const options = worktreeOptions(context, workspace);
   const path = snapshotPath(context, job.id, project);
@@ -135,56 +169,20 @@ export async function saveUnfinished(context, workspace, job, project) {
 
 /** Keep a private copy under the job's retention policy. Move entries without
  * descending into directories or following links, including nested repositories.
- * @param {AsyncDisposableStack} stack - Lifetime of the archive
  * @param {string} jobDir - Job folder
- * @returns {Promise<string>} Pinned archive */
-async function archive(stack, jobDir) {
+ * @returns {Promise<string>} Private archive */
+async function archive(jobDir) {
   await mkdir(jobDir, { recursive: true, mode: 0o700 });
   const saved = await mkdtemp(join(jobDir, 'retained-'));
-  const dir = await pinFolder(stack, saved, '.');
-  await mkdir(join(dir, 'files'), { mode: 0o700 });
-  return dir;
+  await mkdir(join(saved, 'files'), { mode: 0o700 });
+  return saved;
 }
 
-/** Start again from the branch tip. A different last node is no permission
- * to delete this node's draft. Keep its index and files together, then let
- * base integration recompute the merge against the current target.
+/** Complete the reset after every entry and the index are safely archived.
  * @param {WorkspaceContext} context - Git runner
  * @param {Workspace} workspace - Job checkout
- * @param {string} jobDir - Job folder */
-async function replaceFiles(context, workspace, jobDir) {
-  await using stack = new AsyncDisposableStack();
-  const root = await pinFolder(stack, workspace.root, '.');
-  const metadata = await metadataFolder(stack, workspace, context);
-  const saved = await archive(stack, jobDir);
-  // A large index must not prevent a clean retry. Stream it from a pinned
-  // regular file and finish the copy before moving any working files.
-  {
-    await using index = await openRegular(join(metadata, 'index'));
-    const { size, nlink } = await index.stat();
-    if (nlink !== 1) {
-      throw conflict('Cannot archive an index with another name');
-    }
-    await using copy = await open(join(saved, 'index'), 'wx', 0o600);
-    await copy.writeFile(
-      index.createReadStream({ autoClose: false, end: size })
-    );
-    const written = await copy.stat();
-    if (written.size !== size) {
-      throw conflict('The index changed while saving the previous checkout');
-    }
-    await copy.sync();
-  }
-  await rm(join(jobDir, SETUP_MARKER), { force: true });
-  const entries = await readdir(root);
-  if (entries.some(name => name.includes('\uFFFD'))) {
-    throw conflict('Cannot safely archive an unrecognized checkout path');
-  }
-  for (const name of entries) {
-    if (name !== '.git') {
-      await rename(join(root, name), join(saved, 'files', name));
-    }
-  }
+ * @param {string} metadata - Pinned Git directory */
+async function resetFiles(context, workspace, metadata) {
   for (const name of [
     MERGE_FILE,
     'MERGE_HEAD',
@@ -196,6 +194,96 @@ async function replaceFiles(context, workspace, jobDir) {
   }
   const options = worktreeOptions(context, workspace);
   await context.run(['read-tree', '--reset', '-u', 'HEAD'], options);
+  const dirty = await hasChanges(context, options);
+  if (dirty) {
+    throw conflict(
+      'Could not clear previous edits. Check the retained worktree before retrying.'
+    );
+  }
+}
+
+/** Archive first, with a durable record of whether the index is still live.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Workspace} workspace - Job checkout
+ * @param {string} jobDir - Job folder */
+async function replaceFiles(context, workspace, jobDir) {
+  await using stack = new AsyncDisposableStack();
+  const root = await pinFolder(stack, workspace.root, '.');
+  const metadata = await metadataFolder(stack, workspace, context);
+  const names = await readdir(root);
+  const entries = names.filter(name => name !== '.git');
+  if (entries.some(name => name.includes('\uFFFD'))) {
+    throw conflict('Cannot safely archive an unrecognized checkout path');
+  }
+  const saved = await archive(jobDir);
+  const files = await pinFolder(stack, saved, 'files');
+  const marker = join(jobDir, REPLACEMENT);
+  const pending = {
+    root: workspace.root,
+    gitDir: workspace.gitDir,
+    archive: basename(saved),
+  };
+  await archiveIndex(context, workspace, metadata, saved);
+  await rm(join(jobDir, SETUP_MARKER), { force: true });
+  await writeJsonAtomic(marker, { ...pending, phase: 'archiving' });
+  for (const name of entries) {
+    await rename(join(root, name), join(files, name));
+  }
+  await syncDir(root);
+  await syncDir(files);
+  await writeJsonAtomic(marker, { ...pending, phase: 'resetting' });
+  await resetFiles(context, workspace, metadata);
+  await rm(marker);
+  await syncDir(jobDir);
+}
+
+/** Undo an incomplete move, or finish a reset once the entire draft is safe.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Workspace} workspace - Job checkout
+ * @param {string} jobDir - Job folder
+ * @returns {Promise<boolean>} Whether this finished a clean replacement */
+async function resumeReplacement(context, workspace, jobDir) {
+  const marker = join(jobDir, REPLACEMENT);
+  const record = await readJsonFile(marker);
+  const pending = replacement.safeParse(record);
+  if (
+    !pending.success ||
+    workspace.created ||
+    pending.data.root !== workspace.root ||
+    pending.data.gitDir !== workspace.gitDir
+  ) {
+    throw conflict('Cannot verify the pending checkout replacement');
+  }
+  await using stack = new AsyncDisposableStack();
+  const metadata = await metadataFolder(stack, workspace, context);
+  const saved = join(jobDir, pending.data.archive);
+  const files = await pinFolder(stack, saved, 'files');
+  const resetting = pending.data.phase === 'resetting';
+  if (resetting) {
+    await resetFiles(context, workspace, metadata);
+  } else {
+    const root = await pinFolder(stack, workspace.root, '.');
+    const names = await readdir(root);
+    const existing = new Set(names);
+    const entries = await readdir(files);
+    if (
+      entries.some(
+        name => name === '.git' || name.includes('\uFFFD') || existing.has(name)
+      )
+    ) {
+      throw conflict(
+        'Cannot restore an archived path over the current checkout'
+      );
+    }
+    for (const name of entries) {
+      await rename(join(files, name), join(root, name));
+    }
+    await syncDir(root);
+    await syncDir(files);
+  }
+  await rm(marker);
+  await syncDir(jobDir);
+  return resetting;
 }
 
 /** Remove ignored output only. If Git stops at a repository boundary, move
@@ -236,8 +324,9 @@ async function clearIgnored(context, workspace, jobDir) {
     const dir = await pinFolder(stack, workspace.root, parent);
     for (const { name, directory } of files) {
       if (directory) {
-        const saved = await archive(stack, jobDir);
-        const target = join(saved, 'files', parent);
+        const saved = await archive(jobDir);
+        const archiveFiles = await pinFolder(stack, saved, 'files');
+        const target = join(archiveFiles, parent);
         await mkdir(target, { recursive: true, mode: 0o700 });
         await rename(join(dir, name), join(target, name));
       } else {
@@ -255,36 +344,47 @@ async function clearIgnored(context, workspace, jobDir) {
  * @param {Project} project - Current source */
 export async function recover(context, workspace, job, project) {
   const prior = previous.safeParse(job.metadata?.unfinished);
-  if (!prior.success || !eligible(job, workspace)) {
+  if (!eligible(job, workspace)) {
+    return;
+  }
+  const jobDir = context.paths.job(job.id).dir;
+  const pending = await replacementPending(jobDir);
+  if (!pending && !prior.success) {
+    return;
+  }
+  await assertStillLockedDown(context, workspace);
+  let replaced = false;
+  if (pending) {
+    replaced = await resumeReplacement(context, workspace, jobDir);
+  }
+  if (!prior.success) {
+    return;
+  }
+  workspace.recovered = false;
+  if (replaced) {
     return;
   }
   const { id, node, fresh } = prior.data;
-  workspace.recovered = false;
-  await assertStillLockedDown(context, workspace);
-  const options = worktreeOptions(context, workspace);
   const local = !fresh && node === job.leaseNode;
   if (fresh) {
     await rm(snapshotPath(context, job.id, project), { force: true });
   }
-  if (!workspace.created) {
-    const jobDir = context.paths.job(job.id).dir;
-    if (local) {
-      await clearIgnored(context, workspace, jobDir);
-    } else {
+  if (!local) {
+    if (!workspace.created) {
       await replaceFiles(context, workspace, jobDir);
     }
+    return;
+  }
+  const options = worktreeOptions(context, workspace);
+  if (!workspace.created) {
+    await clearIgnored(context, workspace, jobDir);
     const dirty = await hasChanges(context, options);
-    if (dirty && !local) {
-      throw conflict(
-        'Could not clear previous edits. Check the retained worktree before retrying.'
-      );
-    }
     if (dirty) {
       workspace.recovered = true;
       return;
     }
   }
-  if (!local || ['attempt failed', 'usage limit'].includes(prior.data.reason)) {
+  if (['attempt failed', 'usage limit'].includes(prior.data.reason)) {
     return;
   }
   workspace.recovered = await restore(

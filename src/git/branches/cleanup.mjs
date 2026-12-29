@@ -10,6 +10,7 @@ import {
 } from '#services/job-branch.mjs';
 
 import { Limited } from '../ci/client.mjs';
+import { pages } from '../github-pages.mjs';
 import { cleanupDestination, githubRepository } from '../github-repository.mjs';
 import { resolveProject } from '../grant.mjs';
 import { effectivePolicy } from '../policy.mjs';
@@ -51,24 +52,6 @@ const pullSchema = z.object({
   base: z.object({ ref: z.string() }),
 });
 /** @typedef {Awaited<ReturnType<typeof githubRepository>>['get']} Reader */
-
-/** @template T
- * @param {Reader} get - Host API
- * @param {string} path - List endpoint
- * @param {z.ZodType<T>} schema - Required host fields
- * @returns {Promise<T[]>} All branch pages returned by the repository host.
- */
-async function pages(get, path, schema) {
-  const rows = [];
-  for (let page = 1; ; page++) {
-    const raw = await get(`${path}per_page=100&page=${page}`);
-    const items = z.array(schema).parse(raw);
-    rows.push(...items);
-    if (items.length < 100) {
-      return rows;
-    }
-  }
-}
 
 /**
  * @param {{name:string,reason:string}[]} rows - Decisions

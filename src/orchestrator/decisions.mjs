@@ -27,7 +27,7 @@ const ownerPatterns = names => {
 
   return {
     waiting: new RegExp(
-      String.raw`\b(?:your decision|(?:waiting|wait) for (?:the )?(?:${owner})(?:'s (?:decision|answer|approval)| to (?:decide|answer|approve))?)(?![\p{L}\p{N}])`,
+      String.raw`(?:^|[.!?]\s+)(?:your decision is (?:needed|required)(?: (?:before|on|for|to) [^.!?]+)?|waiting for (?:the )?(?:${owner})(?:['’]s (?:decision|answer|approval)| to (?:decide|answer|approve))?)[.!]?$`,
       'iu'
     ),
     addressed: new RegExp(String.raw`^(?:${owner}),\s*`, 'iu'),
@@ -111,9 +111,13 @@ export const clarify = context => ({
   options: [
     {
       label: NOTE_CHOICE,
-      consequence: 'Return your instructions to the orchestrator.',
+      consequence:
+        'Sends the note you write to the orchestrator. Vespiary does nothing else.',
     },
-    { label: 'Defer', consequence: 'Leave the item parked.' },
+    {
+      label: 'Defer',
+      consequence: 'Leaves things as they are. Nothing is approved or changed.',
+    },
   ],
   default: 'Defer',
 });

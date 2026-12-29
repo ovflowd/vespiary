@@ -14,6 +14,7 @@ import { assertJobBranch } from '#services/job-branch.mjs';
 import { buildGrant, releaseGrants } from '../grant.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { prepareTransport } from '../transport.mjs';
+import { countedApprovals } from './approvals.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { fastForward } from './fast-forward.mjs';
 import { ApprovalEnded, assertStands, takeBack } from './landing-approval.mjs';
@@ -23,7 +24,8 @@ import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
-import { holdGranted } from './standing-grant.mjs';
+import { checkRevocation } from './revocation.mjs';
+import { holdGranted, needsReviewDecision } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
 
@@ -91,6 +93,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
   if (state.terms !== lane.terms) {
     throw new SettingsChanged();
   }
+  checkRevocation({ lane, entry }, state, ctx.clock.now());
   const saved = state.entries.find(e => e.id === entry.id);
   if (
     !leader ||
@@ -114,13 +117,36 @@ async function authorize(ctx, project, lane, { entry, options }) {
       throw error;
     }
   }
-  // Reading the remote takes a while.
+  await confirmGrant(authority, lane, entry);
+}
+
+/** Reading the remote takes a while. Check review history, rights and
+ * revocation again after checking all branches. An approval that stopped
+ * counting meanwhile leaves its work to the grant.
+ * @param {Authority} authority - Current settings and project
+ * @param {Lane} lane - Queue at selection
+ * @param {Entry} entry - Single entry or batch leader */
+async function confirmGrant({ ctx, project, policy }, lane, entry) {
   const changed = await settingsChanged(ctx, lane);
   if (changed) {
     throw new SettingsChanged();
   }
+  let granted = false;
   for (const item of landingUnits(lane, entry)) {
+    const { kept } = await countedApprovals(ctx, lane, item);
+    if (!kept.some(({ by }) => by === item.actor)) {
+      granted = true;
+      const required = await needsReviewDecision(ctx, lane, item);
+      if (required) {
+        takeBack(lane, entry);
+        throw new ApprovalEnded();
+      }
+    }
     await assertStands(ctx, lane, item, policy);
+  }
+  if (granted) {
+    const latest = await readLane(ctx, project, lane.base);
+    checkRevocation({ lane, entry }, latest, ctx.clock.now(), granted);
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.

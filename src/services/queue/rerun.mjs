@@ -8,6 +8,7 @@ import {
 } from '../constants.mjs';
 import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
+import { manualReviewStatuses } from '../review/state.mjs';
 import { rerunSource } from './continuation.mjs';
 import { releaseHold } from './control.mjs';
 import { retryWork, rerunLinks, enqueue } from './enqueue.mjs';
@@ -175,11 +176,29 @@ export const rerun = async (deps, id, actor, options = {}) => {
   return enqueue(deps, input, actor);
 };
 
+// An ended loop will never poll its child again. Only a new review
+// created after the cutoff can supply a fresh manual verdict.
+/** @param {Services} services - Jobs
+ * @param {Job} source - Previous attempt
+ * @returns {Promise<boolean>} Whether the review must run as a new job */
+async function needsFreshReview(services, source) {
+  if (
+    source.kind !== 'review' ||
+    !source.autopilot ||
+    !['failed', 'cancelled'].includes(source.state)
+  ) {
+    return false;
+  }
+  const root = await services.jobs.get(source.autopilot.root);
+  return manualReviewStatuses.includes(root.autopilot?.status ?? '');
+}
+
 const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
 /** @param {Job} source - Successful job whose base may have moved
  * @returns {boolean} True unless the base is pinned to a commit or tag. */
 const movingBase = source =>
+  source.state === 'succeeded' &&
   !revision.test(source.baseRef ?? '') &&
   !source.baseRef?.startsWith('refs/tags/');
 
@@ -202,11 +221,16 @@ export const runAgain = async (services, id, { actor, ...options }, submit) => {
   if (options.sameCommit && state !== 'succeeded') {
     throw conflict('Only succeeded jobs can use the same commit');
   }
-  if (state === 'parked' || (state === 'cancelled' && !leaseNode)) {
+  const fresh = await needsFreshReview(services, source);
+  if (!fresh && (state === 'parked' || (state === 'cancelled' && !leaseNode))) {
     const job = await services.queue.resume(id, actor, options);
     return { mode: 'resumed', job, approvalRef: null };
   }
-  if (state !== 'succeeded' && attempts < maxAttempts) {
+  if (
+    ['failed', 'cancelled'].includes(state) &&
+    !fresh &&
+    attempts < maxAttempts
+  ) {
     const job = await services.queue.retry(id, actor, {
       ...options,
       keepAttempts: true,
@@ -221,7 +245,7 @@ export const runAgain = async (services, id, { actor, ...options }, submit) => {
     }
     input.baseRef = commit;
     input.branch = null;
-  } else if (state === 'succeeded' && movingBase(source)) {
+  } else if (movingBase(source)) {
     input.baseRef = null;
   }
   const result = await submit(input);

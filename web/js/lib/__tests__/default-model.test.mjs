@@ -30,7 +30,7 @@ describe('the model nobody chose', () => {
   it('names what the CLI chose in its newest run, on the chosen account if any', () => {
     const none = { accountId: null };
     assert.deepEqual(defaultModel('claude', known), {
-      label: 'Claude Code default (Opus 5.6)',
+      label: 'Claude Code default (Claude Opus 5.6)',
       short: 'Default (Opus 5.6)',
       hint: 'As in its last run',
     });
@@ -46,7 +46,7 @@ describe('the model nobody chose', () => {
       const { label } = defaultModel('claude', known, choice);
       assert.equal(
         label,
-        `Claude Code default (${name})`,
+        `Claude Code default (Claude ${name})`,
         JSON.stringify(choice)
       );
     }
@@ -54,7 +54,7 @@ describe('the model nobody chose', () => {
 
   it('leaves the date of a release out', () => {
     for (const [provider, model, name] of /** @type {const} */ ([
-      ['claude', 'claude-sonnet-4-5-20250929[1m]', 'Sonnet 4.5'],
+      ['claude', 'claude-sonnet-4-5-20250929[1m]', 'Claude Sonnet 4.5'],
       ['codex', 'gpt-6.2-sol-2026-08-07', 'GPT-6.2 Sol'],
     ])) {
       const lastRuns = [{ accountId: null, model }];
@@ -67,7 +67,7 @@ describe('the model nobody chose', () => {
 
   it('names the CLI that chooses, whosever the swarm is', () => {
     const { label } = defaultModel('claude', known, { inherited: true });
-    assert.equal(label, 'Claude Code default (Opus 5.6)');
+    assert.equal(label, 'Claude Code default (Claude Opus 5.6)');
   });
 
   it('only says who chooses while no run told', () => {
@@ -93,7 +93,7 @@ describe('the model nobody chose', () => {
     };
     assert.equal(
       defaultModel('claude', known, { ...preferred, inherited: true }).label,
-      'Swarm default (Opus)'
+      'Swarm default (Claude Opus)'
     );
   });
 });
@@ -262,4 +262,23 @@ describe('the level nobody chose', () => {
       'The provider’s environment or arguments set the level'
     );
   });
+});
+
+it('prefers a current CLI resolution over history and saved defaults over both', () => {
+  const list = {
+    ...known,
+    provider: 'claude',
+    defaults: { ...known.defaults, cliModel: 'claude-sonnet-5' },
+    models: [{ name: 'opus', resolvedModel: 'claude-opus-5-5' }],
+  };
+  assert.equal(
+    defaultModel('claude', list).label,
+    'Claude Code default (Claude Sonnet 5)'
+  );
+  assert.equal(defaultModel('claude', list).hint, '');
+  const defaults = { model: { level: 'Provider', value: 'opus' } };
+  assert.equal(
+    defaultModel('claude', list, { defaults }).label,
+    'Provider default (Claude Opus 5.5)'
+  );
 });

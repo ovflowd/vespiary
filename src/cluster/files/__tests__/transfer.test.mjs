@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
+  chmod,
   symlink,
   readFile,
   rename,
@@ -15,7 +16,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { FILE_CHUNK_BYTES, MAX_FILE_BYTES } from '../constants.mjs';
-import { supportsAnchoredWalk } from '../directory.mjs';
+import { pinDirectory, supportsAnchoredWalk } from '../directory.mjs';
 import {
   stageBytes,
   verifiedFile,
@@ -79,6 +80,24 @@ describe('node file transfer', () => {
   after(async () => {
     await rm(dir, { recursive: true, force: true });
   });
+
+  if (process.platform === 'linux') {
+    it('reaches job scratch through a search-only home', async () => {
+      const home = join(dir, 'vespiary');
+      const scratch = join(home, 'jobs', 'example', 'scratch');
+      await mkdir(scratch, { recursive: true });
+      await chmod(home, 0o100);
+      try {
+        await using stack = new AsyncDisposableStack();
+        const pinned = await pinDirectory(stack, scratch);
+        await writeFile(join(pinned, 'probe'), 'ok');
+        const text = await readFile(join(scratch, 'probe'), 'utf8');
+        assert.equal(text, 'ok');
+      } finally {
+        await chmod(home, 0o700);
+      }
+    });
+  }
 
   it('refuses a file larger than either limit before reading any of it', async () => {
     for (const node of [

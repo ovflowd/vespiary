@@ -5,6 +5,7 @@ import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
+import { bare } from '../../__tests__/delivery-helpers.mjs';
 import { createHub } from '../../hub.mjs';
 import { createPlatform } from '../slack.mjs';
 import {
@@ -697,7 +698,7 @@ describe('slack channel', () => {
     assert.deepEqual(
       fake.calls
         .filter(([method]) => method === 'chat.postMessage')
-        .map(([, args]) => args.text),
+        .map(([, args]) => bare(args.text)),
       [
         'Could not take that attachment: stored outside Slack; upload the file itself instead.',
       ]

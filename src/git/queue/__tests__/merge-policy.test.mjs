@@ -3,9 +3,9 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { grantCovers } from '../approvals.mjs';
 import { control, controls } from '../control.mjs';
 import { regressions } from '../evidence.mjs';
+import { grantCovers } from '../grant-cover.mjs';
 import { nextEntry } from '../merge.mjs';
 import { tick } from '../processor.mjs';
 import { readLane } from '../state.mjs';

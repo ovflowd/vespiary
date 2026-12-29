@@ -82,23 +82,41 @@ const recordFix = (data, original) => {
   }
 };
 
+/** @param {QueueDeps} deps - Queue services
+ * @param {Job | null | undefined} work - Parent work
+ * @returns {Promise<string|null|undefined>} Start of the reviewed range */
+async function pinnedReviewBase(deps, work) {
+  if (!work) {
+    return null;
+  }
+  const id = work.autopilot?.root;
+  let root;
+  if (id && id !== work.id && work.createdBy === 'review-autopilot') {
+    root = await deps.store.get(
+      'SELECT * FROM jobs WHERE id=? AND project_id=?',
+      [id, work.projectId]
+    );
+  }
+  return reviewBase(work, root ? toJob(root) : undefined);
+}
+
 /**
+ * @param {QueueDeps} deps - Queue services
  * @param {z.output<typeof enqueueSchema>} data - Review options
- * @param {Row | null | undefined} source - Parent work
+ * @param {Job | null | undefined} work - Parent work
  */
-const recordReview = (data, source) => {
+const recordReview = async (deps, data, work) => {
   if (data.parentId) {
     if (data.mode === 'rw' || data.branch) {
       throw invalid(
         'Reviews with a parent are read-only (mode ro) and cannot specify an output branch'
       );
     }
-    data.parentId = source?.id ?? data.parentId;
-    const work = source && toJob(source);
+    data.parentId = work?.id ?? data.parentId;
     const commit = work?.metadata.commit;
-    data.metadata.reviewBase = work ? reviewBase(work) : null;
+    data.metadata.reviewBase = await pinnedReviewBase(deps, work);
     data.metadata.reviewCommit = typeof commit === 'string' ? commit : null;
-    data.metadata.reviewBaseRef = source?.base_ref ?? null;
+    data.metadata.reviewBaseRef = work?.baseRef ?? null;
     data.baseRef = typeof commit === 'string' ? commit : null;
   } else {
     data.baseRef ??= data.branch;
@@ -120,8 +138,9 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
-    recordReview(data, source);
-    return source && toJob(source);
+    const work = source && toJob(source);
+    await recordReview(deps, data, work);
+    return work;
   }
   if (data.mode === 'ro' || integration) {
     return;

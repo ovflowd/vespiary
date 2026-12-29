@@ -24,7 +24,7 @@ import {
   subjects,
   submitAll,
 } from './queue-lab.mjs';
-import { repairs, workers } from './repair-lab.mjs';
+import { workers } from './repair-lab.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry, Lane } from '../types.d.ts' */
@@ -35,6 +35,8 @@ const ADA = 'person:ada';
 const BEA = 'person:bea';
 const OPERATOR = 'person:operator';
 const checks = [['npm', 'test']];
+/** One writes a repair, and only another one may review it. */
+const repairModels = ['claude', 'codex'];
 
 /** @param {Lab['p']} project - As stored
  * @returns {object} Its own queue settings */
@@ -653,7 +655,7 @@ for (const driver of DRIVERS) {
 
     it('holds the branch with repaired work, so its approval counts', async () => {
       await using t = await createTestServices({ driver });
-      const repo = await queued(t, ['one'], { ...repairs, checks });
+      const repo = await queued(t, ['one'], { repairModels, checks });
       await repo.asked('one');
       await repo.move('one', 'somebody else\n');
       // Approving it has it built on the target, where it conflicts.
@@ -692,7 +694,7 @@ for (const driver of DRIVERS) {
     it('lands nothing from aside past repaired work that holds the branch', async () => {
       await using t = await createTestServices({ driver });
       await twoOwners(t);
-      const repo = await queued(t, ['one'], { ...repairs, checks });
+      const repo = await queued(t, ['one'], { repairModels, checks });
       await repo.work('fetch', '-q', 'origin');
       const start = await repo.run('rev-parse', 'main');
       await repo.move('two', 'somebody else\n');
@@ -987,7 +989,7 @@ for (const driver of DRIVERS) {
     it('asks again after an agent resolved a conflict', async () => {
       await using t = await createTestServices({ driver });
       await twoOwners(t);
-      const repo = await queued(t, ['one'], { ...repairs, checks });
+      const repo = await queued(t, ['one'], { repairModels, checks });
       await repo.asked('one');
       await repo.approve('one', ADA);
       await repo.move('one', 'somebody else\n');
@@ -1036,7 +1038,7 @@ for (const driver of DRIVERS) {
     it('asks again although the conflict an agent worked on is gone', async () => {
       await using t = await createTestServices({ driver });
       await twoOwners(t);
-      const repo = await queued(t, ['one'], { ...repairs, checks });
+      const repo = await queued(t, ['one'], { repairModels, checks });
       await repo.asked('one');
       await repo.approve('one', ADA);
       await repo.move('one', 'somebody else\n');

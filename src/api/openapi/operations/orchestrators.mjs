@@ -36,7 +36,7 @@ const nudge = ({ base, suffix, which, common }) => ({
   ...common,
   summary: `Nudge ${which}`,
   description:
-    'Types a one-line nudge, or `text`, into its pane; never while a dialog is open. Only an owner may send `text`.',
+    'Types a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open. Only an owner may send `text`.',
   person: OPERATES,
   body: nudgeBody,
 });

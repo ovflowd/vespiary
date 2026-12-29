@@ -787,6 +787,16 @@ The request ends as cancelled, so whatever waits on it takes it as no:
 For as long as the request would have stayed open, the same request from an agent or the
 orchestrator returns the dismissed one instead of asking again.
 
+### Requests that withdraw themselves
+
+A pending question of a job that has ended is withdrawn, since nothing is left to act on the
+answer: gate and tool-call confirmations, a held job that was cancelled, and anything the job's
+own token asked. Write-backs, node file transfers, upgrades, queue clears, decisions and review
+loops stay open. Every request also expires at its deadline.
+
+When the orchestrator escalates a request to you, closing that request (`request_close`)
+withdraws its own question, which counts as no and never approves anything.
+
 Use **Dismiss** on a card, **Select** for several, or `vespiary approvals dismiss <ref>` and
 `vespiary approvals bulk-decide dismiss <ref>...`.
 
@@ -830,13 +840,33 @@ the dashboard to see the change, and do not rely on an address in a chat message
 orchestrator says about a landing is quoted or labelled as its words and shown without
 links; the dashboard formats only its `code` and bold. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
-the integration executor and review workflow for its duration, and whoever can queue a review: the
-orchestrator and `operator` MCP clients can. The grant ends by itself when a setting changes that
+the integration executor and requires a review queued by the daemon or a signed-in person.
+Reviews queued by the orchestrator, an `operator` MCP client or a person's own
+[token](#tokens) or MCP client require an individual landing
+decision. So does a prior request for changes on the same commit or in the same series, even
+after the review is deleted. The grant ends by itself when a setting changes that
 decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
 that reviews ([change the settings](merge-queue.md#change-the-settings)). It does not end for a
 change of the model, the effort, the fallbacks or the accounts a review runs with, wherever they
 are set, or of a provider's own settings, such as its command or whether it is enabled: revoke it
 before changing those. Restrict who can change checks, signing and repository configuration.
+
+Automatic landing extends that trust indefinitely. A malicious job can try to influence a
+reviewer or arrange for a workflow it controls to report success. The daemon accepts a grant
+only from an owner's browser session with a [fresh passkey](#sensitive-actions). It binds the
+confirmation to the saved
+project, remote, branch and landing rules, including the selected checks. Including older work
+also binds the exact jobs, heads and reviews. A configuration edit, bearer token, MCP call,
+job output or prompt cannot issue the grant or expand its scope. The audit log records
+`merge.grant` and `merge.revoke`. The queue checks the grant, its owner's rights and the
+reviewed commits again before pushing. Revocation cannot recall a push already sent.
+
+Names alone trust every producer allowed to publish a matching GitHub status or check run.
+Protect workflow definitions and limit who can publish results. Keep branch protection with
+app bindings where the producer matters. Both grant modes require named host checks even with an empty
+`requiredChecks` list. Keep individual approval for
+projects where reviewers, check producers or people able to queue work are untrusted.
+See [standing approvals](merge-queue.md#standing-approvals).
 
 Jobs may run a [shorter list of checks](merge-queue.md#run-fewer-checks-in-jobs) than the queue, if an
 admin sets one. Only work that can land through an enabled queue with checks gets it, and the queue
@@ -1207,7 +1237,10 @@ Beyond the gate:
   commit, run by its setup or by the reviewer's checks, cannot signal or debug a process outside,
   connect to the sockets of the system bus, a user's service manager, tmux, the signer or Vespiary,
   or write files outside the review's folder, which is deleted afterwards. Setup cannot reach the
-  reviewer's CLI, its home, its settings or its instructions. A review is evidence and not a border:
+  reviewer's CLI, its home, its settings or its instructions. After setup, Vespiary removes
+  repositories from the reviewer's Git search path and supplies a private, read-only Git
+  directory for checks. It reads objects from the same checkout without copying its Git
+  settings or hooks. A review is evidence and not a border:
   let a person decide about landing where that matters.
 - **On Kubernetes**, the chart's NetworkPolicy blocks the cloud metadata endpoints, which hand out
   the node's credentials. Everything else stays reachable unless you set
@@ -1251,6 +1284,10 @@ the daemon's group. If `vespiary-agent` doesn't exist yet, it prints the `userad
 keep running as the daemon's user until you create the user and run the install again
 ([deployment/bare-metal.md](deployment/bare-metal.md#the-service)). Once the agent user is set, the
 node leases no jobs until the launcher answers as that user and the daemon runs with `UMask=0007`.
+
+The agent user can traverse the daemon's home and `jobs` but cannot list them (mode `0710`).
+On Linux, tools that open each parent of `$TMPDIR` for reading can get `EACCES` even though
+scratch is writable. Vespiary uses `O_PATH` for these directory lookups.
 
 Jobs can then reach their own directory, worktree and scratch, the shared clones, the signing helper
 and a [copy](providers.md#logins-that-jobs-share) of just their account's CLI login files. They
@@ -1645,8 +1682,11 @@ With an agent user, a rule in the agent unit and on the agent user's slice keeps
 else that user starts, from listening on this port at any address
 ([The service](deployment/bare-metal.md#the-service)). systemd applies the rule only where it is
 built with BPF, which Ubuntu 24.04's is not, and runs on cgroup v2. Where it has no effect, an alert
-and `vespiary doctor` say that jobs can have the port; neither checks Docker for jobs. A job that
-already listens there keeps the port until it ends, and programs of any other user are not covered.
+and `vespiary doctor` direct you to an SSH tunnel from another machine or an HTTPS reverse proxy
+that forwards to the configured listen address. Reinstalling the Vespiary service can refresh the
+rule only on hosts whose systemd can apply it. On Ubuntu 24.04, use the tunnel or proxy. The alert
+and doctor check the unit for new jobs. A job that already listens there keeps the port until it
+ends, and Docker for jobs and programs of any other user are outside the check.
 
 Jobs and the orchestrator use the address and the CLI uses the admin socket, so they are not
 affected. Whatever you give the name `localhost` is: `VESPIARY_URL`, an MCP client or a reverse

@@ -35,6 +35,19 @@ describe('MCP server', () => {
     await ok(clients.orchestrator, 'memory_forget', { id });
   });
 
+  it('sends a question as a message, never as an approval', async () => {
+    await d.services.people.create({ name: 'Bea', roles: ['member'] });
+    const sent = await ok(clients.orchestrator, 'notify_humans', {
+      text: '1. Which branch? 2. Which day?',
+      kind: 'question',
+      to: ['Bea'],
+    });
+
+    assert.match(sent.text, /Queued for delivery/);
+    const open = await d.services.approvals.pending();
+    assert.deepEqual(open, []);
+  });
+
   it('keeps private notifications out of live events, replay and logs', async () => {
     await d.services.people.create({
       name: 'Alice',

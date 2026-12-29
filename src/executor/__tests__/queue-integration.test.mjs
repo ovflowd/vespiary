@@ -119,7 +119,7 @@ async function fixture(t, policy, names, setupCommand) {
         kind: 'review',
         parentId: job.id,
       },
-      by
+      { by: 'person:operator' }
     );
     await finish('APPROVED', { baseCommit: head });
     await control(ctx, { action: 'add', id: job.id }, 'owner', true);

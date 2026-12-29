@@ -52,7 +52,7 @@ function bulkAction(command, bulk, reload) {
  * @param {{page?:any[],allowed?:(row:any)=>boolean}} [options] - The visible
  * page of a locally paged list, and which rows the viewer may act on: an
  * owner's unless given
- * @returns {{bar:Markup,check:(row:any)=>Markup}} Controls for eligible rows */
+ * @returns {{active:boolean,bar:Markup,check:(row:any)=>Markup}} Controls for eligible rows */
 export function useListActions(
   rows,
   commands,
@@ -73,6 +73,7 @@ export function useListActions(
   );
   const actions = commands.map(command => bulkAction(command, bulk, reload));
   return {
+    active: bulk.active && items.length > 0,
     bar:
       items.length > 0 &&
       html`<${BulkActionBar}

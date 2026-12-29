@@ -61,6 +61,19 @@ export function findingsVerdict(raw, expected, actual, paths) {
   };
 }
 
+/** Allow individual format tokens quoted as code within real evidence.
+ * @param {string} detail - Test name or evidence after the status
+ * @returns {boolean} Whether the agent left a template unfilled.
+ */
+function missingEvidence(detail) {
+  const prose = detail.replaceAll(/`(?:%s|\$\{[^{}]+\})`/g, '').trim();
+  return (
+    !prose ||
+    /^(none|n\/a|todo|unknown|test name|evidence)$/i.test(prose) ||
+    /%s\b|\$\{[^{}]+\}/.test(prose)
+  );
+}
+
 const outcome = z
   .string()
   .regex(/^B[1-9]\d* (fixed|disputed|dismissed|upheld): \S.*$/);
@@ -86,7 +99,7 @@ export function outcomes(text, ids, ruling = false) {
       !outcome.safeParse(line).success ||
       !allowed.includes(status) ||
       items.has(id) ||
-      /^(none|n\/a|todo|unknown)$/i.test(detail)
+      missingEvidence(detail)
     ) {
       return;
     }

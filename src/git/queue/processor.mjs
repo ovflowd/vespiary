@@ -2,8 +2,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { advanceProposals } from '../check-proposal.mjs';
 import { adoptQueues, closeForgotten } from './adoption.mjs';
-import { approver } from './approvals.mjs';
-import { catchUp, conclude, startsLanding, takeNext } from './aside.mjs';
+import { catchUp, settleAlone, startsLanding, takeNext } from './aside.mjs';
 import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
@@ -14,19 +13,19 @@ import { discover } from './enrollment.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { sweep } from './equivalence.mjs';
 import { compare, failedGate, validateIntegration } from './evidence.mjs';
-import { needsPerson } from './failure-cause.mjs';
+import { awaitsNode, needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
 import { retire } from './hygiene.mjs';
 import { confirmLanding } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
 import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
-import { requestLanding } from './landing-decision.mjs';
 import { leaseKey, leased } from './lease.mjs';
 import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
-import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
+import { retryRepair } from './repair-dispatch.mjs';
+import { assertPolicy, verifyRepair } from './repair.mjs';
 import {
   assertReady,
   requeue,
@@ -35,7 +34,8 @@ import {
   transient,
 } from './retry.mjs';
 import { landingMethod } from './reviewed-range.mjs';
-import { ciReady, holdGranted } from './standing-grant.mjs';
+import { saveStopped } from './revocation.mjs';
+import { ciReady } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
@@ -212,6 +212,7 @@ const park = ({ lane, entry }, policy, error) => {
     entry.repair.stage = 'parked';
   }
   unapprove(entry);
+  entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
 };
 
@@ -266,7 +267,7 @@ async function processLane(ctx, p, { base, id }) {
     const again = await startsOver(ctx, p, { lane, entry }, error);
     if (again) {
       restack(lane);
-      await saveLane(ctx, old, lane);
+      await saveStopped(ctx, p, { old, lane, entry }, error);
       await announce(ctx, p, lane, stopped);
       return;
     }
@@ -394,8 +395,7 @@ async function drain(ctx, signal) {
  */
 async function decide(ctx, p, work, { source, policy }) {
   const { entry: e, lane } = work;
-  const checking = e.state === 'checking';
-  if (checking) {
+  if (e.state === 'checking') {
     try {
       await judge(ctx, p, e, policy);
     } catch (error) {
@@ -403,7 +403,11 @@ async function decide(ctx, p, work, { source, policy }) {
         throw error;
       }
       if (e.repair?.pending) {
-        return retryRepair({ ctx, e, source, policy }, failureText(error));
+        const reason = failureText(error);
+        return retryRepair({ ctx, e, source, policy }, reason, {
+          rejected: true,
+          feedback: reason,
+        });
       }
       if (!repairable(e, policy)) {
         throw error;
@@ -415,15 +419,5 @@ async function decide(ctx, p, work, { source, policy }) {
     }
   }
   await verifyRepair(ctx, e);
-  const held = await holdGranted(ctx, p, work, policy);
-  await requestLanding(ctx, p, { ...work, held }, policy);
-  const who = await approver(ctx, lane, e, policy);
-  if (policy.waitForRequiredCI && (checking || who)) {
-    const ready = await ciReady(ctx, p, lane, e);
-    if (!ready) {
-      e.state = 'checking';
-      return;
-    }
-  }
-  conclude(lane, e, { who, held });
+  await settleAlone(ctx, p, work, policy);
 }

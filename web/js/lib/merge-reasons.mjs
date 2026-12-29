@@ -1,4 +1,4 @@
-import { clock, plural } from './format.mjs';
+import { plural } from './format.mjs';
 
 /** @import { Tone } from '../types.d.ts' */
 
@@ -312,11 +312,17 @@ export const statusReason = (e, entries = new Map()) => {
     return 'The queue could not tell whether this landed. Check the remote history before anything else lands.';
   }
   if (e.state === 'needs decision') {
-    if (e.reason?.startsWith('The standing approval')) {
+    if (
+      e.reason?.startsWith('The standing approval') ||
+      e.reason?.startsWith('Waiting for successful GitHub checks')
+    ) {
       return plainReason(e.reason);
     }
     return (
-      e.landingDenied ?? e.short ?? 'Waiting for an owner to approve landing'
+      e.landingDenied ??
+      e.short ??
+      e.grantReason ??
+      'Waiting for an owner to approve landing'
     );
   }
   if (e.state === 'failed') {
@@ -413,19 +419,4 @@ export const retirement = e => {
       };
     }
   }
-};
-
-/** How far the approvals of a landing are, if there is anything to count.
- * @param {{counted?:{name:string,at?:number,standing?:boolean}[],needed?:number}} view - As the API answers it
- * @returns {string|undefined} E.g. `1 of 2 approvals (Ada, 10:42)` */
-export const approvalCount = ({ counted = [], needed }) => {
-  if (!needed) {
-    return;
-  }
-  const who = counted.map(({ name, at, standing }) => {
-    const when = standing ? 'standing' : at && clock(at);
-    return when ? `${name}, ${when}` : name;
-  });
-  const total = `${counted.length} of ${plural(needed, 'approval')}`;
-  return who.length ? `${total} (${who.join('; ')})` : total;
 };
