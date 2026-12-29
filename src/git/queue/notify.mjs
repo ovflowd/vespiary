@@ -8,7 +8,7 @@ import { policyFor } from './policy.mjs';
 
 /** Failures of a conflict that only another agent or a person can end. */
 const STOPPED_CONFLICT =
-  /^(?:\w*Error: )*(?:Repair attempts exhausted|No eligible review model|Conflicts with |Reviewed changes conflict with target|Conflict exceeds|Unsupported conflict|Binary conflict|Unsafe conflict|Ambiguous nested)/;
+  /^(?:\w*Error: )*(?:Repair attempts exhausted|No eligible review model|Conflicts with |Reviewed changes conflict with target|Conflict exceeds|Unsupported deletion or mode conflict|Unsupported conflict|Binary conflict|Unsafe conflict|Ambiguous nested)/;
 
 /** A refused result counts only if an agent wrote a part of it. */
 const REFUSED =
@@ -19,10 +19,18 @@ const REFUSED =
  * @returns {boolean} Whether a fix job takes this conflict over */
 const takesOver = (entry, policy) => {
   const reason = entry.reason ?? '';
+  // The final ancestry check can reject a stored fast-forward too. In
+  // that case a fresh candidate can still land under the current policy.
+  const missingParent =
+    policy.mergeMethod === 'keep' &&
+    !entry.candidate &&
+    Boolean(entry.settled) &&
+    /^(?:\w*Error: )*Keeping both parents/.test(reason);
   return (
     policy.conflicts &&
     !policy.parkStoppedConflicts &&
-    (STOPPED_CONFLICT.test(reason) ||
+    (missingParent ||
+      STOPPED_CONFLICT.test(reason) ||
       (Boolean(entry.repair?.attempts.length) && REFUSED.test(reason)))
   );
 };

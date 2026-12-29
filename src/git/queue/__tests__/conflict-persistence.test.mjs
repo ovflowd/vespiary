@@ -210,3 +210,47 @@ it('gives work under a moving target more tries than a changing candidate', () =
     assert.throws(again, /repeatedly|moved outside/);
   }
 });
+
+it('rejects one-sided answers before replay and tells the next writer which hunk failed', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, {
+    checks,
+    repairModels: ['claude', 'codex'],
+    maxRepairAttempts: 3,
+  });
+  const id = await twoConflicts(repo);
+  const both = ['target one\nwork one\n', 'target two\nwork two\n'];
+  const { entry } = await repo.drain(id, {
+    verdict: 'APPROVED',
+    answers: [['target one\n', both[1]], [both[0], 'work two\n'], both],
+  });
+  assert.equal(entry.state, 'landed', entry.reason);
+  const jobs = await workers(repo);
+  const writers = jobs.filter(job => job.title.startsWith('Conflict repair'));
+  assert.match(writers[1].prompt, /Hunk 1: Repair dropped reviewed work/);
+  assert.match(writers[2].prompt, /Hunk 2: Repair dropped the target change/);
+  assert.equal(jobs.filter(job => job.metadata.answers).length, 1);
+});
+
+it('hands a modify/delete conflict to a full fix without replaying it', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { checks });
+  const start = await repo.commit('start', { file: 'before\n' });
+  await repo.publish('HEAD');
+  await repo.commit('work', { file: 'approved\n' });
+  const item = await repo.submit(start);
+  await repo.review(item);
+  await repo.work('switch', '-qC', 'target', start);
+  await repo.work('rm', 'file');
+  const tip = await repo.commit('delete', {});
+  await repo.publish('HEAD');
+  const { entry } = await repo.drain(item.id);
+  assert.match(
+    String(entry.reason),
+    /Unsupported deletion or mode conflict.*file/
+  );
+  assert.equal(entry.integration, undefined);
+  assert.ok(entry.fix);
+  const main = await repo.run('rev-parse', 'main');
+  assert.equal(main, tip);
+});

@@ -13,11 +13,12 @@ import { triagePrompt } from '#src/review/triage.mjs';
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
+import { setValue } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
-import { matchesReview } from './children.mjs';
+import { matchesReview, partialFixReview } from './children.mjs';
 import { independentReviewer } from './convergence.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
@@ -283,6 +284,18 @@ export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
+  // Publication already checked this commit against the target. Avoid
+  // sending a read-only reviewer to a conflict it cannot resolve.
+  const { targetConflicts } = ctx.work.metadata;
+  if (!child && Array.isArray(targetConflicts) && targetConflicts.length) {
+    await queueFix(ctx, true);
+    return true;
+  }
+  if (child && partialFixReview(ctx, child)) {
+    data.reason =
+      'The previous review covered only part of the fix. Reviewing the complete change from the original base.';
+    child = undefined;
+  }
   const replaced = retry ? ['cancelled', 'failed', 'succeeded'] : ['cancelled'];
   if (child && replaced.includes(child.state)) {
     child = undefined;
@@ -308,6 +321,15 @@ export async function queueReview(ctx, retry = false) {
  * @returns {Promise<void>} Settles once the fix is queued or the series is
  * blocked. */
 export async function queueFix(ctx, refresh = false) {
+  if (
+    refresh &&
+    (!ctx.policy.autoFix || ctx.data.baseRefreshId === ctx.work.id)
+  ) {
+    const reason =
+      'Merge the current target into the work branch, resolve any conflicts and request a review of the new commit.';
+    ctx.data.reason = reason;
+    return save(ctx, 'blocked', reason);
+  }
   if (!ctx.policy.autoFix) {
     return save(ctx, 'blocked', 'Blockers require a manual fix.');
   }
@@ -319,6 +341,8 @@ export async function queueFix(ctx, refresh = false) {
   ctx.data.workId = child.id;
   if (refresh) {
     ctx.data.baseRefreshId = child.id;
+    ctx.data.reason =
+      'Resolving target conflicts before reviewing the updated commit.';
   }
   delete ctx.data.retryAt;
   delete ctx.data.fixFailures;
@@ -362,4 +386,20 @@ export async function queueTriage(ctx) {
   }
   // An unavailable target is distinct from a dispatch failure recorded as stuck.
   return child !== null;
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Job} job - Review that approved the current head */
+export async function enrollApproved({ deps, work }, job) {
+  await setValue(deps, {
+    namespace: 'merge.reviews',
+    key: `${job.finishedAt}-${job.id}`,
+    value: {
+      project: work.projectId,
+      id: work.id,
+      head: work.metadata.commit,
+      review: job.id,
+      autopilot: true,
+    },
+  });
 }

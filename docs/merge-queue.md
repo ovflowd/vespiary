@@ -343,8 +343,10 @@ With **Conflicts** enabled (the default), the executor applies the complete revi
 range to the current target. A squash keeps the approved tip's message and author.
 Rebase replays individual linear commits. Keep uses the resolved tree with both parents.
 Keep refuses work whose reviewed range starts at a commit the target does not contain,
-because the merge would add unreviewed commits to its history. Land that commit first
-or use squash or rebase.
+because the merge would add unreviewed commits to its history. With conflict repair
+enabled, the queue requests a separate fix against the target for a new review, subject
+to the same limits and `parkStoppedConflicts` setting as other conflicts. The original
+approval never authorizes the missing parent. You can also land that parent first.
 If the reviewed range changes after a candidate was built, the queue refuses to land it.
 Select **Retry** to build a new one. The queue cannot land work with a Git older than 2.43, neither on the leader nor
 on a node that runs its jobs ([Git version](deployment/bare-metal.md#git-version)).
@@ -493,7 +495,9 @@ Set an explicit order to control cost and disclosure.
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages, a diff summary, the messages of the target's commits to the
 conflicting files and, after a refused attempt, why it was refused. The executor accepts ordered replacements
-only inside conflict boundaries. It rejects a replacement that restores a line the
+only inside conflict boundaries. Before starting another integration job, the queue
+checks each answer for lost work and tells the next writer which hunk failed. The
+executor repeats the check against the actual conflict. It rejects a replacement that restores a line the
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
 start and to answer, then the next model takes over. If the lightweight reviewer waits more
 than 15 minutes for a slot, check model availability and retry integration.
@@ -518,6 +522,8 @@ Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **Conflict in N files** or **Conflict repair** on a row for the diff or pending hunks,
 models, duration and usage. Rejected proposals and check regressions can advance to the next model.
+When overlapping paths reveal a deletion or file mode conflict that text replacements
+cannot resolve, the queue can go straight to a separate fix without a replay job.
 Unsupported conflicts or exhausted attempts stop the repair, and the queue starts a fix job
 as described above. With `parkStoppedConflicts` the entry parks for an owner instead. **Retry**
 appears once the target, the settings or a new attempt could change the outcome.

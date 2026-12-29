@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Refresh known conflicts before review and request a full review of fixes that only
+  received an incremental review. Check repair answers before replay and queue a
+  separate fix for unsupported conflicts and unreviewed parents. Update the leader
+  first, then workers for target refreshes on rebase queues.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below

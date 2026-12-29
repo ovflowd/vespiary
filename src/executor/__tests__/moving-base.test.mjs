@@ -347,10 +347,10 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   assert.equal(job.metadata.targetCommit, tip);
   assert.deepEqual(job.metadata.targetConflicts, ['README.md']);
   assert.equal(git(source, ['show', `vespiary/${id}:README.md`]), 'job');
-  await assert.rejects(
-    run.review(),
-    /blocked: stale base.*Resolve merge conflicts with the target in README\.md/
-  );
+  await h.services.reviews.tick();
+  const [refresh] = await h.services.queue.list();
+  assert.equal(refresh.mode, 'rw');
+  assert.equal(refresh.metadata.fixCommit, job.metadata.commit);
   const [alert] = h.eventsOf('alert').filter(e => e.data.jobId === id);
   assert.equal(alert.data.kind, 'branch.conflict');
   assert.equal(alert.data.severity, 'warning');
@@ -374,7 +374,14 @@ for (const [convergence, fixed] of /** @type {const} */ ([
       work: fixed ? { feature: 'job\n' } : conflicting,
       move: fixed ? { earlier: 'main\n' } : moved,
       baseRequeues: 3,
-      overrides: { review: { convergence } },
+      overrides: {
+        review: { convergence },
+        mergeQueue: {
+          enabled: true,
+          baseBranches: ['main'],
+          mergeMethod: 'rebase',
+        },
+      },
     });
     const { h, source } = run;
     let work = await run.done();
@@ -396,9 +403,10 @@ for (const [convergence, fixed] of /** @type {const} */ ([
     }
     assert.deepEqual(work.metadata.targetConflicts, ['README.md']);
 
-    const stale = await run.next();
-    const failed = await waitForState(h.services, stale, ended);
-    assert.match(failed.error ?? '', /^blocked: stale base/);
+    await h.services.reviews.tick();
+    const [queued] = await h.services.queue.list();
+    assert.equal(queued.mode, 'rw');
+    assert.match(queued.title, /^Refresh base/);
     const refresh = await run.follow({ 'README.md': 'both\n' });
     assert.equal(refresh.state, 'succeeded', refresh.error ?? '');
     assert.equal(refresh.metadata.fixCommit, work.metadata.commit);

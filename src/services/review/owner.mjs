@@ -7,13 +7,14 @@ import { fromJson } from '#store/columns.mjs';
 
 import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
-import { setValue } from '../kv.mjs';
 import { latestRound } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
+import { missingFixBase, partialFixReview } from './children.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import {
+  enrollApproved,
   latestPinnedReview,
   queueFix,
   queueReview,
@@ -294,39 +295,35 @@ async function applyStandingApproval(ctx, approval, rule, action) {
 
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Latest reviewer
- * @param {string} [owner] - Explicit SHA-bound owner decision */
+ * @param {string} [owner] - Explicit SHA-bound owner decision
+ * @returns {Promise<void>} */
 export async function approve(ctx, job, owner) {
-  const { data, work, policy, deps } = ctx;
+  const { data, work, policy } = ctx;
   const head = work.metadata.commit;
+  if (partialFixReview(ctx, job)) {
+    return requestReview(ctx, true);
+  }
+  const missing = await missingFixBase(ctx);
+  if (missing) {
+    data.reason = missing;
+    return save(ctx, 'blocked', missing);
+  }
   await fileRemaining(ctx);
   data.approvedSha = head;
   if (owner) {
     data.ownerDecision = owner;
     data.followUps = [...new Set(data.history.flatMap(round => round.minors))];
   }
-  if (
-    data.history.at(-1)?.verdict === 'APPROVED' &&
-    enrollOnApproval(policy, owner)
-  ) {
-    await setValue(deps, {
-      namespace: 'merge.reviews',
-      key: `${job.finishedAt}-${job.id}`,
-      value: {
-        project: work.projectId,
-        id: work.id,
-        head,
-        review: job.id,
-        autopilot: true,
-      },
-    });
+  const approved = data.history.at(-1)?.verdict === 'APPROVED';
+  if (approved && enrollOnApproval(policy, owner)) {
+    await enrollApproved(ctx, job);
   }
   const reason = data.triagedBy
     ? 'Automatically approved after independent release triage. '
     : '';
-  const status =
-    data.history.at(-1)?.verdict === 'APPROVED'
-      ? 'Ready to land'
-      : 'Merge queue requires a fresh approved review';
+  const status = approved
+    ? 'Ready to land'
+    : 'Merge queue requires a fresh approved review';
   await save(ctx, 'approved', `${reason}${status}`);
 }
 
