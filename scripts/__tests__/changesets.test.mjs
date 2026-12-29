@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -109,6 +116,44 @@ for (const [separator, whitespace] of [
       readFileSync(join(dir.path, 'CHANGELOG.md'), 'utf8'),
       `# Notes\n\n## Unreleased\n\n## 1.0.1-rc.1 (2026-01-02)\n\n${legacy}\n- Last.\n\n${old}`
     );
+  });
+}
+
+for (const [file, legacyStart] of [
+  ['concurrent-landing.md', '- Retry branch verification when the merge queue'],
+  ['review-and-repair-ranges.md', '- Verify the live target before refreshing'],
+  [
+    'fit-review-terms-action.md',
+    '- Keep **Review terms** beside the notification title',
+  ],
+]) {
+  it(`prepares 0.1.3 without repeating the legacy note for ${file}`, async () => {
+    const root = join(import.meta.dirname, '../..');
+    const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+    const [, unreleased] = changelog.split(/^## /m);
+    // The first release consumes both inputs to this migration.
+    if (!existsSync(join(root, '.changeset', file))) {
+      assert.ok(!unreleased.includes(legacyStart));
+      return;
+    }
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'notes-'));
+    await using without = await mkdtempDisposable(join(tmpdir(), 'notes-'));
+    for (const path of [dir.path, without.path]) {
+      cpSync(join(root, '.changeset'), join(path, '.changeset'), {
+        recursive: true,
+      });
+      writeFileSync(join(path, 'CHANGELOG.md'), changelog);
+      writeFileSync(join(path, 'package.json'), '{"version":"0.1.3"}');
+    }
+    unlinkSync(join(without.path, '.changeset', file));
+    prepare(without.path, '2026-01-03');
+    prepare(dir.path, '2026-01-03');
+    const actual = readFileSync(join(dir.path, 'CHANGELOG.md'), 'utf8');
+    const expected = readFileSync(join(without.path, 'CHANGELOG.md'), 'utf8');
+    const [, , release] = actual.split(/^## /m);
+    assert.ok(release.startsWith('0.1.3 (2026-01-03)\n'));
+    assert.equal(release.split(legacyStart).length - 1, 1);
+    assert.equal(actual, expected);
   });
 }
 

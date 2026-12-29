@@ -2,8 +2,7 @@
 "vespiary": patch
 ---
 
-Review the complete fix before enrollment and refresh known target conflicts before
-dispatching a reviewer. Reject one-sided repair answers before replay. Route unsupported
-conflicts and unreviewed parents to a separate fix under the existing conflict policy.
-Update the leader first, then workers so automatic fixes can merge a moved target on
-rebase queues.
+Verify the live target before refreshing known conflicts and request a full review of
+fixes that only received an incremental review. Check repair answers before replay.
+Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
+Update the leader first, then workers for target refreshes on rebase queues.

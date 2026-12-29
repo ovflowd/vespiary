@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { openConflicts } from '#executor/conflict-hunks.mjs';
+import { git } from '#executor/git.mjs';
+import { comparisonTree, mergeLists } from '#executor/merge-lists.mjs';
+import { mergeTree } from '#executor/merge-work.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -9,6 +15,8 @@ import { processProject } from '../processor.mjs';
 import { lab } from './queue-lab.mjs';
 import { workers } from './repair-lab.mjs';
 /** @import {Lab} from './queue-lab.mjs' */
+/** @import {Run} from '#executor/conflict-hunks.mjs' */
+/** @import {WorkspaceContext} from '#executor/types.d.ts' */
 
 const intro = '# Changelog\n\n## Unreleased\n\n- Old entry\n';
 const older = '\n## 0.1.0\n\n- First release\n';
@@ -78,6 +86,89 @@ for (const [context, prefix, suffix] of [
     assert.equal(entry.state, 'failed');
     const actual = await repo.run('show', 'main:guide.md');
     assert.equal(`${actual}\n`, wrap(target)['guide.md']);
+  });
+}
+
+for (const [
+  label,
+  prefix,
+  targetEntry,
+  workEntry,
+  needsReview,
+] of /** @type {const} */ ([
+  [
+    'shared link destinations',
+    '',
+    '- [Old][setup]\n\n  [setup]: /old-setup\n',
+    '- [New][setup]\n\n  [SETUP]: /new-setup\n',
+    true,
+  ],
+  [
+    'shared image titles',
+    '',
+    '- ![Old][logo]\n\n  [logo]: /logo.svg "old"\n',
+    '- ![New][logo]\n\n  [logo]: /logo.svg "new"\n',
+    true,
+  ],
+  [
+    'shadowed definitions',
+    '[setup]: /original\n\n',
+    '- [Old][setup]\n\n  [setup]: /old-setup\n',
+    '- [New][setup]\n\n  [setup]: /new-setup\n',
+    true,
+  ],
+  [
+    'unchanged shared definition',
+    '[setup]: /original\n\n',
+    '- [Old][setup]\n',
+    '- [New][setup]\n',
+    false,
+  ],
+])) {
+  it(`verifies Markdown list merges with ${label}`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, { mergeMethod: 'squash' });
+    const path = 'guide.md';
+    const guide = `${prefix}- Existing\n`;
+    const id = await bothSides(
+      repo,
+      { [path]: guide + workEntry },
+      { [path]: guide + targetEntry },
+      { initial: { [path]: guide } }
+    );
+    const target = await repo.work('rev-parse', 'HEAD');
+    const head = await repo.work('rev-parse', '@{-1}');
+    const { entry, reviews } = await repo.drain(id, { verdict: 'BLOCKER' });
+    assert.equal(reviews, needsReview ? 1 : 0, entry.reason ?? label);
+    assert.equal(entry.state, needsReview ? 'failed' : 'landed', entry.reason);
+    const landed = await repo.run('show', `main:${path}`);
+    const combined = guide + targetEntry + workEntry;
+    assert.equal(`${landed}\n`, needsReview ? guide + targetEntry : combined);
+
+    const options = {
+      cwd: repo.root,
+      env: { PATH: process.env.PATH ?? '', HOME: t.paths.home },
+    };
+    /** @type {Run} */
+    const run = (args, input) => git(args, { ...options, input });
+    const context = /** @type {WorkspaceContext} */ ({ run: git });
+    const open = await openConflicts(run, target, head);
+    assert.deepEqual(open, needsReview ? [path] : []);
+    const marked = await mergeTree(context, options, head, target);
+    const original = await run(['cat-file', 'blob', `${marked.tree}:${path}`]);
+    assert.match(original, /^<<<<<<< /m);
+    const tree = await comparisonTree(context, options, head, target);
+    const compared = await run(['cat-file', 'blob', `${tree}:${path}`]);
+    assert.equal(compared, needsReview ? original : combined);
+    const file = join(repo.root, path);
+    await writeFile(file, original);
+    const pending = await mergeLists(repo.root, {
+      entries: marked.entries.filter(line => line.endsWith(`\t${path}`)),
+      base: target,
+    });
+    assert.equal(pending, needsReview);
+    const resolved = await readFile(file, 'utf8');
+    assert.equal(resolved, needsReview ? original : combined);
   });
 }
 

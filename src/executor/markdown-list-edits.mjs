@@ -4,6 +4,8 @@ import MarkdownIt from '../../web/vendor/markdown-it/markdown-it.esm.min.mjs';
 /** @typedef {{type:string, level:number, map:[number,number]|null}} Block */
 
 const markdown = new MarkdownIt({ html: true });
+// Keep the source ranges of definitions for conflict verification.
+markdown.disable('strip_references');
 
 /** @param {string[]} lines - Document lines
  * @returns {number} Last possible front matter line */
@@ -17,24 +19,33 @@ function frontMatter(lines) {
 }
 
 /** @param {string} text - Full Markdown document
- * @returns {Map<number,{end:number,list:number}>} Top-level bullet items by start line */
-function items(text) {
+ * @returns {{items:Map<number,{end:number,list:number}>,references:Set<number>}} Bullet items by start line and reference definition lines */
+function blocks(text) {
   const lines = text.split(/\r?\n/);
   const frontMatterEnd = frontMatter(lines);
-  const found = new Map();
+  const items = new Map();
+  const references = new Set();
   let list;
   for (const token of /** @type {Block[]} */ (markdown.parse(text, {}))) {
-    if (token.type === 'bullet_list_open' && token.level === 0 && token.map) {
-      list = token.map[0];
-    }
     if (token.type === 'bullet_list_close' && token.level === 0) {
       list = undefined;
+    }
+    if (!token.map) {
+      continue;
+    }
+    if (token.type === 'reference_definition') {
+      const [start, end] = token.map;
+      for (let line = start; line < end; line++) {
+        references.add(line);
+      }
+    }
+    if (token.type === 'bullet_list_open' && token.level === 0) {
+      list = token.map[0];
     }
     if (
       list !== undefined &&
       token.type === 'list_item_open' &&
-      token.level === 1 &&
-      token.map
+      token.level === 1
     ) {
       const [start, last] = token.map;
       if (start <= frontMatterEnd) {
@@ -44,10 +55,10 @@ function items(text) {
       while (end > start && !lines[end - 1].trim()) {
         end--;
       }
-      found.set(start, { end, list });
+      items.set(start, { end, list });
     }
   }
-  return found;
+  return { items, references };
 }
 
 /** Prove that each side and the combination occupy whole items of one list.
@@ -77,16 +88,22 @@ export function verifiedListEdits(text, edits) {
       return { edit, start, body };
     });
     document += text.slice(cursor);
-    const listItems = items(document);
+    const { items, references } = blocks(document);
     for (const { edit, start, body } of spans) {
       if (!verified.has(edit.start) || !body.trim()) {
         continue;
       }
       const lines = body.trimEnd().split('\n');
+      // Definitions can change links and images anywhere in the document.
+      // The parser emits every definition, including shadowed duplicates.
+      if (lines.some((_, index) => references.has(start + index))) {
+        verified.delete(edit.start);
+        continue;
+      }
       let index = lines.findIndex(value => value.trim());
-      const list = listItems.get(start + index)?.list;
+      const list = items.get(start + index)?.list;
       while (index < lines.length) {
-        const item = listItems.get(start + index);
+        const item = items.get(start + index);
         if (!item || item.list !== list || item.end > start + lines.length) {
           verified.delete(edit.start);
           break;

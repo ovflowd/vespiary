@@ -437,6 +437,8 @@ the queue keeps the target entries first. If these are the only conflicts, all i
 regular non-executable files, and the result matches the reviewed change, it needs no
 lightweight review. Configured checks and landing approvals still apply. The queue checks
 each rebased commit and verifies the reviewed change again before pushing.
+Conflicting entries that contain link or image reference definitions still need
+lightweight review because definitions can affect references elsewhere in the file.
 
 Two entries that end with the same wrapped line still count as a conflict. Other rule
 resolutions, including ones alongside list additions, still go to lightweight review.
