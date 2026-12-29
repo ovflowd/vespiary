@@ -48,7 +48,7 @@ export const registerMerge = (io, program) => {
       cmd
         .option(
           '--grant-project <id>',
-          'preview a landing grant for this project and --base'
+          'preview a landing grant with --base and an owner --session'
         )
         .option(
           '--session <source>',

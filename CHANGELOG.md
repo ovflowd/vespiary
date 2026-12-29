@@ -5,7 +5,7 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Landing grant confirmations show the target, local and GitHub checks, and which waiting reviews
-  the owner can include. The CLI can preview with the same owner session used to grant approval.
+  the owner can include. The CLI preview requires the owner passkey session used to grant approval.
   Update the primary first, then the satellites before using review selection.
 
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated

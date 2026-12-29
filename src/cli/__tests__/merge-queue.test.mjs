@@ -318,7 +318,7 @@ it('sends an owner session only to the selected dashboard for grants and waiting
   ]);
 });
 
-it('previews waiting reviews with the same passkey session used to grant', async test => {
+it('previews waiting reviews only for the owner who can grant them', async test => {
   await using t = await createTestServices();
   const repo = await lab(t, { approvalMode: 'automatic' });
   const { ctx, p } = repo;
@@ -338,6 +338,22 @@ it('previews waiting reviews with the same passkey session used to grant', async
   });
   try {
     const url = await server.app.listen({ host: '127.0.0.1', port: 0 });
+    const listing = ['merge-queue', 'ls', '--url', url, '--json'];
+    const target = ['--grant-project', p.id, '--base', 'main'];
+    await test.test('admin token', async () => {
+      const { token } = await t.services.tokens.create({
+        label: 'preview-admin',
+        role: 'admin',
+      });
+      const args = [...listing, '--token', token];
+      const ordinary = await cli(args);
+      assert.equal(ordinary.code, 0, ordinary.stderr);
+      assert.equal(ordinary.json()[0].grantPreview, undefined);
+      const preview = await cli([...args, ...target]);
+      assert.notEqual(preview.code, 0);
+      assert.match(preview.stderr, /owner passkey session/);
+      assert.equal(preview.stdout, '');
+    });
     for (const { owner, reason } of [
       { owner: 'operator', reason: 'You queued this work.' },
       { owner: 'another-owner', reason: undefined },
@@ -356,15 +372,7 @@ it('previews waiting reviews with the same passkey session used to grant', async
         const args = ['--url', url, '--session', '-', '--json'];
         const input = { stdin: `${sessionId}\n` };
         const preview = await cli(
-          [
-            'merge-queue',
-            'ls',
-            '--grant-project',
-            p.id,
-            '--base',
-            'main',
-            ...args,
-          ],
+          [...listing, ...target, '--session', '-'],
           input
         );
         assert.equal(preview.code, 0, preview.stderr);

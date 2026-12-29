@@ -151,6 +151,9 @@ const previewOf = async (ctx, request, selected) =>
  * @returns {Promise<{reviews: Awaited<ReturnType<typeof grantReviews>>, github: Awaited<ReturnType<typeof grantChecks>>}|undefined>} Current coverage and branch status
  */
 async function grantPreview(ctx, auth, queue) {
+  if (auth.via !== 'web' || !auth.credentialId || !auth.personId) {
+    throw forbidden('Use an owner passkey session to preview a landing grant');
+  }
   const project = await ctx.services.projects.get(queue.project);
   const { lane, policy } = await laneWithPolicy(ctx, project, queue.base);
   if (
@@ -159,7 +162,7 @@ async function grantPreview(ctx, auth, queue) {
   ) {
     return;
   }
-  const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
+  const actor = `person:${auth.personId}`;
   const [github, reviews] = await Promise.all([
     grantChecks(ctx, project, {
       base: lane.base,
