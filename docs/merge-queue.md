@@ -637,7 +637,11 @@ cannot bring a grant back, even if the queue was offline. Confirm the saved rule
 
 By default, the grant covers work reviewed from that moment, including any earlier work carried
 into a change only if its review also qualifies. **Include waiting work** also covers the earlier
-reviews shown in the confirmation. A changed list requires a fresh confirmation. Neither grant
+reviews listed in the confirmation, including waiting reviews already covered. The button counts
+only waiting reviews outside the active grant. A changed list requires a fresh confirmation.
+**Renew for** starts a new window for future reviews when the grant is saved. The queue
+shows the saved expiry. Use **Include waiting
+work** when offered to renew the window and carry the listed reviews into it. Neither grant
 covers work its giver wrote or queued. An individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
@@ -673,8 +677,9 @@ rebuilds it: only your approval does.
 
 Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
 required check or a failed check, the standing approval does not apply to that candidate: the queue
-asks you to approve it, and the row says why. It stays your decision until the queue builds a new
-candidate.
+asks you to approve it, and the row says why. When the last check found no required GitHub check,
+the header shows that saved result. It stays your decision until the queue builds a new candidate,
+even if the branch protection changes in the meantime.
 
 ### Change the settings
 

@@ -27,13 +27,38 @@ import { failureText, group } from './summary.mjs';
 const reviewKey = ({ id, head, review }) =>
   digest(JSON.stringify([id, head, review]));
 
+/** @param {Entry} entry - Reviewed work
+ * @returns {boolean} Whether the existing grant command can include this row */
+const canInclude = entry =>
+  ['Waiting', 'Landing'].includes(group(entry)) && !entry.approved;
+
+/** @param {Entry} entry - Reviewed work
+ * @param {NonNullable<Lane['grant']>} grant - Valid landing grant
+ * @returns {boolean} Whether its review falls within the grant */
+const includesReview = (entry, grant) =>
+  grant.since <= entry.reviewedAt ||
+  Boolean(grant.covered?.includes(reviewKey(entry)));
+
+/** @param {Entry} entry - Reviewed work
+ * @param {Lane['grant']} grant - Grant after the authority check
+ * @param {number} now - Server time
+ * @param {Rules['approvalMode']} mode - Saved approval policy
+ * @returns {'covered' | 'waiting' | undefined} Review coverage before landing checks */
+export function grantReview(entry, grant, now, mode) {
+  if (mode === 'per-entry' || !canInclude(entry)) {
+    return;
+  }
+  const active =
+    grant &&
+    grant.until > now &&
+    mode === (grant.automatic ? 'automatic' : 'standing');
+  return active && includesReview(entry, grant) ? 'covered' : 'waiting';
+}
+
 /** @param {Lane} lane - Current queue
  * @returns {string[]} Only active work already in this queue */
 const waitingReviews = lane =>
-  lane.entries
-    .filter(e => ['Waiting', 'Landing'].includes(group(e)) && !e.approved)
-    .map(reviewKey)
-    .toSorted();
+  lane.entries.filter(canInclude).map(reviewKey).toSorted();
 
 /** @param {Lane} lane - Queue shown to the owner
  * @param {boolean} includeWaiting - Also cover this snapshot of earlier reviews
@@ -174,9 +199,7 @@ function outsideGrant(parts, grant) {
     if (ownPart(part, grant.actor)) {
       return 'The owner who granted approval contributed to this work.';
     }
-    if (!(
-      grant.since <= part.reviewedAt || grant.covered?.includes(reviewKey(part))
-    )) {
+    if (!includesReview(part, grant)) {
       return 'Reviewed before approval. Include waiting work or approve this landing separately.';
     }
   }
@@ -229,6 +252,7 @@ const checkReader = (ctx, project, base) =>
   );
 
 const waits = 'The standing approval waits for the required checks of';
+const selectedWaits = 'Waiting for successful GitHub checks';
 
 /** After this long a person is asked too, because a check may never report. */
 const ASK_AFTER_MS = 30 * MINUTE_MS;
@@ -237,6 +261,11 @@ const ASK_AFTER_MS = 30 * MINUTE_MS;
  * @returns {boolean} Whether its standing approval waits for checks */
 export const waitsForChecks = ({ reason }) =>
   Boolean(reason?.startsWith(waits));
+
+/** @param {Entry} entry - Queue entry
+ * @returns {boolean} Whether the current reason is a required check wait */
+const hasCheckWaitReason = entry =>
+  waitsForChecks(entry) || Boolean(entry.reason?.startsWith(selectedWaits));
 
 /** @param {Entry} entry - Work that waits for checks
  * @param {number} now - Current time
@@ -340,7 +369,7 @@ async function holdChecks(
 ) {
   const now = ctx.clock.now();
   const waiting = !named
-    ? `Waiting for successful GitHub checks: ${selected?.join(', ')}`
+    ? `${selectedWaits}: ${selected?.join(', ')}`
     : `${waits} ${candidate}`;
   let reason = waiting;
   let refused = false;
@@ -348,11 +377,6 @@ async function holdChecks(
     const ready = await checkReader(ctx, project, lane.base);
     const passed = await ready(candidate, named, selected);
     if (passed) {
-      for (const item of items) {
-        if (item.reason?.startsWith('Waiting for successful GitHub checks')) {
-          delete item.reason;
-        }
-      }
       return false;
     }
   } catch (error) {
@@ -389,27 +413,31 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   );
   const selected = policy.requiredChecks;
   const explicit = Boolean(selected?.length);
-  if (!granted.length && !explicit) {
-    // Nothing waits any more once the grant ended or a person approved.
-    for (const item of units) {
-      if (item.reason?.startsWith(waits)) {
-        delete item.reason;
-      }
+  if (granted.length || explicit) {
+    const refusedByHistory = await refuseHistory(ctx, lane, granted);
+    if (refusedByHistory) {
+      return true;
     }
-    return false;
+    const { candidate = '' } = landingTip(lane, entry);
+    const held = await holdChecks(ctx, project, {
+      lane,
+      candidate,
+      items: granted.length ? granted : units,
+      named: granted.length > 0,
+      selected,
+    });
+    if (held) {
+      return true;
+    }
   }
-  const refusedByHistory = await refuseHistory(ctx, lane, granted);
-  if (refusedByHistory) {
-    return true;
+  // The tip passed or no longer needs checks. Members that gained individual
+  // approval may still carry the reason from an earlier read of the same tip.
+  for (const item of units) {
+    if (hasCheckWaitReason(item)) {
+      delete item.reason;
+    }
   }
-  const { candidate = '' } = landingTip(lane, entry);
-  return holdChecks(ctx, project, {
-    lane,
-    candidate,
-    items: granted.length ? granted : units,
-    named: granted.length > 0,
-    selected,
-  });
+  return false;
 }
 
 /** @param {ModuleContext} ctx - Leader

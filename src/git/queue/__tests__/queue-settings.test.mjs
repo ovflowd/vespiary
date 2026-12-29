@@ -548,12 +548,16 @@ for (const approvalMode of ['standing', 'automatic']) {
     await reach(repo, one, 'needs decision');
     const [lane] = await lanes(ctx);
     assert.match(String(lane.entries[0].grantReason), /Reviewed before/);
+    assert.equal(lane.entries[0].grantReview, 'waiting');
     await control(
       ctx,
       { ...grant, includeWaiting: true, scope: lane.waitingScope },
       owner,
       true
     );
+    const [included] = await lanes(ctx);
+    assert.equal(included.entries[0].grantReview, 'covered');
+    assert.equal(included.entries[0].grantReason, undefined);
     if (approvalMode === 'automatic') {
       t.clock.advance(169 * 3600000);
     }
@@ -593,6 +597,7 @@ for (const includeWaiting of [true, false]) {
 
     t.clock.advance(1000);
     const [visible] = await lanes(ctx);
+    assert.equal(visible.entries[0].grantReview, 'covered');
     await control(
       ctx,
       {

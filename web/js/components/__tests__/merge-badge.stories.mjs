@@ -156,16 +156,7 @@ export const Several = {
       throw new Error('Missing merge queue header');
     }
     const narrow = matchMedia('(width < 720px)').matches;
-    if (narrow) {
-      // The state goes below a name that needs the line for itself.
-      const pause = canvas.getByRole('button', { name: 'Pause' });
-      const gear = canvas.getByRole('link', { name: 'Merge queue settings' });
-      const edge = card.getBoundingClientRect().right;
-      await expect(pause.getBoundingClientRect().top).toBeLessThan(
-        heading.getBoundingClientRect().bottom
-      );
-      await expect(edge - gear.getBoundingClientRect().right).toBeLessThan(24);
-    } else {
+    if (!narrow) {
       await expectHeaderAlignment(heading, badge);
     }
     const original = card.style.width;
@@ -173,6 +164,21 @@ export const Several = {
       const widths = narrow ? [320, 390] : [720, 820, 940];
       for (const width of widths) {
         card.style.width = `${width}px`;
+        if (narrow) {
+          const pause = canvas.getByRole('button', { name: 'Pause' });
+          const gear = canvas.getByRole('link', {
+            name: 'Merge queue settings',
+          });
+          const headingBottom = heading.getBoundingClientRect().bottom;
+          const gearRect = gear.getBoundingClientRect();
+          await expect(pause.getBoundingClientRect().top).toBeLessThan(
+            headingBottom
+          );
+          await expect(gearRect.top).toBeLessThan(headingBottom);
+          const inset = card.getBoundingClientRect().right - gearRect.right;
+          await expect(inset).toBeGreaterThanOrEqual(0);
+          await expect(inset).toBeLessThan(24);
+        }
         const rect = title.getBoundingClientRect();
         await expect(rect.width).toBeGreaterThan(0);
         await expect(rect.right).toBeLessThanOrEqual(

@@ -54,6 +54,14 @@ All notable changes to Vespiary are listed here.
   and need individual landing approval when their branch differs or is unknown. A pending
   request with an older branch warning is replaced once. Update the
   primary first, then the remaining nodes before they can take over the queue.
+- The merge queue header groups landing approval, local checks and known landing blockers.
+  Standing approval confirms the duration and shows the saved expiry. **Include waiting
+  work** counts reviews outside the current grant and shows every waiting review the new
+  grant will cover. The header, row and status badge describe a missing required
+  GitHub check as the candidate's last check result. The header clears the GitHub
+  check wait across a tested batch once its checks pass and shows when work still needs
+  individual approval. Update the primary first for the server's review coverage and
+  local-check policy.
 
 ## 0.1.2 (2026-12-28)
 
