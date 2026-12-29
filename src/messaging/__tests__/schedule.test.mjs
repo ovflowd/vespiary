@@ -3,7 +3,9 @@ import { it } from 'node:test';
 
 import { messagingSchema } from '#config/sections/messaging.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
+import { createProject } from '#test/services.mjs';
 
+import { REMINDERS } from '../schedule.mjs';
 import { dms, groups } from './delivery-helpers.mjs';
 import { createHarness, GROUP } from './fixtures/harness.mjs';
 
@@ -59,7 +61,7 @@ it('defaults to human requests and errors without progress, broadcasts or the da
 });
 
 for (const group of [false, true]) {
-  it(`batches attention warnings and counts repeats in ${group ? 'group' : 'private'} digests`, async t => {
+  it(`counts main twice and release once in ${group ? 'group' : 'private'} warning digests`, async t => {
     const h = await createHarness({
       channels: [
         {
@@ -71,18 +73,24 @@ for (const group of [false, true]) {
       ],
     });
     t.after(() => h.stop());
-    const warn = (
-      /** @type {string} */ kind,
-      /** @type {string} */ alertTitle
-    ) =>
+    const project = await createProject(h.services, 'private-project');
+    const warn = (/** @type {string} */ base) =>
       h.services.eventsLog.append('alert', {
-        data: { kind, level: 'warn', alertTitle },
+        subject: { kind: 'project', id: project.id },
+        data: {
+          kind: 'merge.no-local-checks',
+          projectId: project.id,
+          level: 'warn',
+          alertTitle: 'No local merge checks selected',
+          text: `${project.name}/${base} has standing approval with no local checks.`,
+          details: { base },
+        },
       });
-    await warn('merge.no-local-checks', 'No local merge checks selected');
+    await warn('main');
     await h.settle();
     h.clock.advance(30 * MINUTE_MS);
-    await warn('merge.no-local-checks', 'No local merge checks selected');
-    await warn('merge.failure', 'Merge failed');
+    await warn('main');
+    await warn('release');
     await h.settle();
     assert.deepEqual(h.sent(), []);
     h.clock.advance(29 * MINUTE_MS);
@@ -94,13 +102,16 @@ for (const group of [false, true]) {
     assert.equal(sent.length, 1);
     assert.equal(sent[0].text.match(/2 occurrences/g)?.length, 1);
     if (group) {
-      assert.doesNotMatch(sent[0].text, /No local merge checks|Merge failed/);
+      assert.equal(sent[0].text.match(/Details are under Alerts/g)?.length, 2);
+      assert.doesNotMatch(
+        sent[0].text,
+        /private-project|\bmain\b|\brelease\b|No local merge checks/
+      );
     } else {
       assert.equal(
         sent[0].text.match(/No local merge checks selected/g)?.length,
-        1
+        2
       );
-      assert.match(sent[0].text, /Merge failed/);
     }
     h.clock.advance(MINUTE_MS);
     await h.hub.drainOutbox();
@@ -218,46 +229,69 @@ it('defers daily and immediate notices across midnight in the instance zone', as
   );
 });
 
-it('paces reminders from the last successful delivery', async t => {
-  const h = await createHarness({
-    messaging: { notifications: { reminderMinutes: 120 } },
-  });
-  t.after(() => h.stop());
-  const approval = await h.services.approvals.createDecision(
-    {
-      title: 'Choose',
-      context: 'Which one?',
-      options: [
-        { label: 'Now', consequence: 'Proceed' },
-        { label: 'Later', consequence: 'Wait' },
-      ],
-      expires_in: 86_400,
-    },
-    { by: 'token:orchestrator' }
-  );
-  await h.settle();
-  assert.equal(dms(h).length, 1);
-  await h.services.eventsLog.append('approval.requested', {
-    data: { approvalId: approval.id },
-  });
-  await h.settle();
-  assert.equal(dms(h).length, 1);
-  for (const [minutes, count] of [
-    [60, 1],
-    [60, 2],
-    [120, 2],
-    [120, 3],
-    [240, 3],
-    [240, 4],
-  ]) {
-    h.clock.advance(minutes * MINUTE_MS);
+for (const reminderMinutes of [120, 240]) {
+  it(`keeps a rollback-readable timestamp while backing off a ${reminderMinutes}-minute reminder`, async t => {
+    const h = await createHarness({
+      messaging: { notifications: { reminderMinutes } },
+    });
+    t.after(() => h.stop());
+    const approval = await h.services.approvals.createDecision(
+      {
+        title: 'Choose',
+        context: 'Which one?',
+        options: [
+          { label: 'Now', consequence: 'Proceed' },
+          { label: 'Later', consequence: 'Wait' },
+        ],
+        expires_in: 86_400,
+      },
+      { by: 'token:orchestrator' }
+    );
+    await h.settle();
+    assert.equal(dms(h).length, 1);
+    const alice = await h.services.people.get('Alice');
+    const key = `dm:${alice.id}:${approval.id}`;
+    let deliveredAt = h.clock.now();
+    const initial = await h.services.kv.get(REMINDERS, key);
+    assert.equal(initial, deliveredAt);
     await h.services.eventsLog.append('approval.requested', {
-      data: { approvalId: approval.id, reminder: true },
+      data: { approvalId: approval.id },
     });
     await h.settle();
-    assert.equal(dms(h).length, count);
-  }
-});
+    assert.equal(dms(h).length, 1);
+    const steps =
+      reminderMinutes === 120
+        ? [
+            [60, 1],
+            [60, 2],
+            [120, 2],
+            [120, 3],
+            [240, 3],
+            [240, 4],
+          ]
+        : [
+            [60, 1],
+            [180, 2],
+            [240, 2],
+            [240, 3],
+          ];
+    let previous = 1;
+    for (const [minutes, count] of steps) {
+      h.clock.advance(minutes * MINUTE_MS);
+      await h.services.eventsLog.append('approval.requested', {
+        data: { approvalId: approval.id, reminder: true },
+      });
+      await h.settle();
+      assert.equal(dms(h).length, count);
+      if (count > previous) {
+        deliveredAt = h.clock.now();
+      }
+      const saved = await h.services.kv.get(REMINDERS, key);
+      assert.equal(saved, deliveredAt);
+      previous = count;
+    }
+  });
+}
 
 it('rechecks pending approvals and delivery settings before sending a digest', async t => {
   const h = await createHarness({

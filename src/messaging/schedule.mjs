@@ -41,7 +41,7 @@ const routine = ({ presets }, level) =>
 
 /** Resolve the most specific rule without granting a new route.
  * @param {MessagingSettings} settings - Live settings
- * @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
+ * @param {Pick<OutboundMessage,'category'|'presets'> & { fallback?: string }} message - Notice and optional default
  * @param {string} channel - Channel id
  * @param {boolean} group - Public summary
  * @returns {string} Delivery frequency
@@ -64,7 +64,9 @@ export const frequencyFor = (
   if (category === 'brief' && !progress.dailyBrief) {
     return 'never';
   }
-  return override ?? presetFrequency(message, progress.level);
+  return (
+    override ?? message.fallback ?? presetFrequency(message, progress.level)
+  );
 };
 
 /** @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
@@ -127,6 +129,7 @@ export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
 };
 
 export const REMINDERS = 'messaging-reminders';
+export const REMINDER_BACKOFF = 'messaging-reminder-backoff';
 
 /** @param {OutboundMessage} message - Notice
  * @param {string} target - Private recipient or group
@@ -137,12 +140,20 @@ export const reminderKey = (message, target) =>
 
 /** @typedef {{at:number, count:number}} ReminderRecord */
 
-/** Read timestamps stored by earlier versions as the start of the backoff.
- * @param {number|ReminderRecord|undefined} value - Stored delivery state
- * @returns {ReminderRecord|undefined} Last successful delivery and reminder count
+/** Use backoff only for the matching timestamp. An older leader can update
+ * the timestamp on its own. Also accept objects from the earlier format.
+ * @param {HubDeps['services']['kv']} kv - Shared store
+ * @param {string} key - Reminder identity
+ * @returns {Promise<ReminderRecord|undefined>} Last delivery and backoff count
  */
-const reminderRecord = value =>
-  typeof value === 'number' ? { at: value, count: 0 } : value;
+const reminderRecord = async (kv, key) => {
+  const saved = await kv.get(REMINDERS, key);
+  if (typeof saved !== 'number') {
+    return saved;
+  }
+  const backoff = await kv.get(REMINDER_BACKOFF, key);
+  return { at: saved, count: backoff?.at === saved ? backoff.count : 0 };
+};
 
 /** Suppress duplicate approval notices even across leader changes.
  * @param {HubDeps} deps - Leader
@@ -155,8 +166,7 @@ export const repeated = async ({ hub, clock, services }, message, target) => {
   if (!key) {
     return false;
   }
-  const saved = await services.kv.get(REMINDERS, key);
-  const record = reminderRecord(saved);
+  const record = await reminderRecord(services.kv, key);
   if (!record) {
     return false;
   }
@@ -244,11 +254,16 @@ export const remember = async (deps, message, target) => {
       await kv.set(REMINDERS, key, at);
       return;
     }
-    const saved = await kv.get(REMINDERS, key);
-    const count = message.reminder
-      ? (reminderRecord(saved)?.count ?? 0) + 1
-      : 0;
-    await kv.set(REMINDERS, key, { at, count });
+    await kv.transaction(async () => {
+      let count = 0;
+      if (message.reminder) {
+        const previous = await reminderRecord(kv, key);
+        count = (previous?.count ?? 0) + 1;
+      }
+      // Older versions still enforce their reminder gap from this timestamp.
+      await kv.set(REMINDERS, key, at);
+      await kv.set(REMINDER_BACKOFF, key, { at, count });
+    });
   } catch (error) {
     deps.log.warn({ err: error }, 'reminder time not recorded');
   }

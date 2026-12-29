@@ -260,7 +260,7 @@ The **Needs attention only** preset (`attention`) is the default for new configu
 | Category    | What it covers                                                                                                        | Default                       |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | `approvals` | Pending approvals, decisions and their reminders                                                                      | Immediate                     |
-| `questions` | Questions and blockers sent to people, including human-owned requests and terms reviews                               | Immediate                     |
+| `questions` | Questions and blockers sent to people, including human-owned requests                                                 | Immediate                     |
 | `errors`    | Critical and error alerts, WhatsApp identity problems, failed or stale orchestrators and prompts needing intervention | Immediate                     |
 | `failed`    | Failed or parked jobs                                                                                                 | Immediate except manual holds |
 | `finished`  | Successful jobs                                                                                                       | Never                         |
@@ -270,6 +270,9 @@ The **Needs attention only** preset (`attention`) is the default for new configu
 | `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never                         |
 | `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never                         |
 | `messages`  | Notes the orchestrator or an admin addresses to people, and mentions                                                  | Immediate                     |
+
+A saved `warnings` rule also applies to terms reviews. With no such rule, subscribed terms
+reviews are immediate.
 
 Use `immediate`, an interval such as `30m` (1–1440 minutes), `daily` or `never`.
 An interval starts with the first waiting item. Notices for the same destination and interval

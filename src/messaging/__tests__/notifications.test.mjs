@@ -125,6 +125,52 @@ describe('notifications', () => {
     });
   }
 
+  for (const [label, rules, delivered] of /** @type {const} */ ([
+    ['no warning rule', {}, true],
+    ['instance warnings: never', { defaults: { warnings: 'never' } }, false],
+    [
+      'Web DM warnings: never over instance immediate',
+      {
+        defaults: { warnings: 'immediate' },
+        channels: { web: { dm: { warnings: 'never' } } },
+      },
+      false,
+    ],
+    ['instance questions: never', { defaults: { questions: 'never' } }, true],
+  ])) {
+    it(`schedules terms with ${label}`, async () => {
+      h = await createHarness({
+        messaging: { web: { enabled: true }, notifications: rules },
+      });
+      const { services, clock, hub } = h;
+      const { id } = await services.people.get('Alice');
+      const account = await services.accounts.create({
+        label: 'pending',
+        provider: 'copilot',
+        authKind: 'cli_login',
+      });
+      await services.accounts.ready('copilot', account.id);
+      await services.kv.set('notification-delivery', `person:${id}`, {
+        action: 'delivery',
+        kinds: ['terms'],
+        channels: ['web'],
+        start: 0,
+        end: 0,
+      });
+      await deliverInbox({
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      });
+      const messages = await services.webChat.list(id);
+      assert.equal(messages.length, delivered ? 1 : 0);
+      if (delivered) {
+        assert.match(messages[0].text, /Review GitHub Copilot terms/);
+      }
+    });
+  }
+
   it('delivers outstanding terms reviews once and clears them for every owner after a shared receipt', async () => {
     h = await createHarness({ messaging: { web: { enabled: true } } });
     const { services, clock, hub } = h;

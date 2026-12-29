@@ -178,7 +178,9 @@ const onAlert = async (deps, event) => {
   }
 
   const project = await alertProject(deps.services, event);
+  const projectId = project?.id;
   const text = await alertBody(deps, event, data, category);
+  const { cause, base } = data.details ?? {};
   const kind = classify(
     String(data.kind ?? 'Alert'),
     String(data.text ?? ''),
@@ -191,14 +193,15 @@ const onAlert = async (deps, event) => {
       warningKey:
         category === 'warnings'
           ? JSON.stringify([
-              project?.id,
+              projectId,
               source,
               event.subjectKind,
               event.subjectId,
               data.accountId,
               data.orchestratorId,
-              data.details?.cause,
+              cause,
               text,
+              ...(base === undefined ? [] : [base]),
             ])
           : undefined,
       category,
@@ -209,7 +212,7 @@ const onAlert = async (deps, event) => {
       text,
       to: alertLevel === 0 && !project ? ['role:owner'] : [],
       ownerOnly: !project,
-      projectId: project?.id,
+      projectId,
       requiredPermission: project ? `notifications.receive:${kind}` : undefined,
     },
     deps.clock.now()

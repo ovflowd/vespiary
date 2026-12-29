@@ -131,7 +131,7 @@ export const inboxCategory = ({ kind, severity, activity }) => {
   if (kind === 'approval') {
     return 'approvals';
   }
-  if (kind === 'request' || kind === 'terms') {
+  if (kind === 'request') {
     return 'questions';
   }
   if (activity === 'usage' || kind === 'usage') {
@@ -170,7 +170,13 @@ const scheduled = (deps, channel, rows) => {
   const settings = deps.hub.messagingSettings();
   const ruled = rows.map(row => {
     const category = inboxCategory(row);
-    const frequency = frequencyFor(settings, { category }, channel, false);
+    // Terms keep the saved warning rules but need immediate attention by default.
+    const frequency = frequencyFor(
+      settings,
+      { category, fallback: row.kind === 'terms' ? 'immediate' : undefined },
+      channel,
+      false
+    );
     return { row, category, frequency };
   });
   const open = new Set(

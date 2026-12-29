@@ -56,6 +56,7 @@ async function warnNoChecks(ctx, p, lane, checks) {
       projectId: p.id,
       level: 'warn',
       alertTitle: 'No local merge checks selected',
+      details: { base: lane.base },
       text: `${p.name}/${lane.base} has standing approval with no local checks. Configure merge queue checks or rely on required host checks alone.`,
     },
   });
