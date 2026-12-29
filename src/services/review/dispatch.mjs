@@ -5,6 +5,7 @@ import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
+import { liveReviewTarget } from '#git/review-target.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
@@ -277,6 +278,21 @@ export function reviewStage(data) {
   return tie ? 'tie-break' : 'reviewing';
 }
 
+/** @param {Context} ctx - Work to review
+ * @returns {Promise<boolean>} Whether recorded conflicts apply to the live target */
+async function stillConflicts({ work, deps, project }) {
+  const { targetCommit, targetConflicts } = work.metadata;
+  if (
+    typeof targetCommit !== 'string' ||
+    !Array.isArray(targetConflicts) ||
+    !targetConflicts.length
+  ) {
+    return false;
+  }
+  const live = await liveReviewTarget(deps, project, work.baseRef);
+  return live === targetCommit;
+}
+
 /** @param {Context} ctx - Current series
  * @param {boolean} [retry] - Fresh attempt
  * @returns {Promise<boolean>} False when no reviewer could be dispatched. */
@@ -284,12 +300,12 @@ export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
-  // Publication already checked this commit against the target. Avoid
-  // sending a read-only reviewer to a conflict it cannot resolve.
-  const { targetConflicts } = ctx.work.metadata;
-  if (!child && Array.isArray(targetConflicts) && targetConflicts.length) {
-    await queueFix(ctx, true);
-    return true;
+  if (!child) {
+    const conflicted = await stillConflicts(ctx);
+    if (conflicted) {
+      await queueFix(ctx, true);
+      return true;
+    }
   }
   if (child && partialFixReview(ctx, child)) {
     data.reason =

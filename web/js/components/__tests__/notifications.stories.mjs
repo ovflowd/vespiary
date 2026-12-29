@@ -578,8 +578,14 @@ const layoutItems = destinations.map(([kind, path, , title], index) => {
  */
 async function expectLabelInside(action, singleLine) {
   const range = document.createRange();
-  range.selectNodeContents(action);
-  const fragments = [...range.getClientRects()];
+  // A range over the action also counts the button's progress slot.
+  const text = document.createTreeWalker(action, NodeFilter.SHOW_TEXT);
+  const fragments = [];
+  for (let node = text.nextNode(); node; node = text.nextNode()) {
+    range.selectNodeContents(node);
+    fragments.push(...range.getClientRects());
+  }
+  await expect(fragments.length).toBeGreaterThan(0);
   const bounds = action.getBoundingClientRect();
   if (singleLine) {
     await expect(new Set(fragments.map(rect => rect.top)).size).toBe(1);

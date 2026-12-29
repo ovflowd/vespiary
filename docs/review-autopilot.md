@@ -107,9 +107,10 @@ review covered only the last fix, the loop requests a new review of the same com
 from the original base. The checkout can adjust the diff to exclude changes inherited
 from the target while keeping that original base on the review.
 
-When publication already found conflicts, the loop queues a writable refresh before
-starting a reviewer. If the target changes later, a conflict during review or triage
-also triggers a refresh. The next review checks the updated commit, including the
+When publication already found conflicts against the current target, the loop queues a
+writable refresh before starting a reviewer. If the target has moved or its tip cannot be
+verified, the pinned review checks for conflicts during its normal preflight. A conflict
+during review or triage also triggers a refresh. The next review checks the updated commit, including the
 resolution. Automatic fixes can merge the target even on rebase queues because the
 queue squashes the reviewed result. If automatic fixes are off or the refresh still
 conflicts, the loop asks for manual resolution.

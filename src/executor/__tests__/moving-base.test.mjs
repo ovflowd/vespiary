@@ -4,7 +4,7 @@
 /** @import { Workspace } from '../workspace-types.d.ts' */
 
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
@@ -360,6 +360,55 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   );
   const result = await h.services.jobs.readResult(id);
   assert.match(result ?? '', /^Conflicts with the target in README\.md\.\n\n/);
+});
+
+it('checks recorded conflicts against the live target before review', async t => {
+  for (const target of ['unchanged', 'moved', 'unavailable']) {
+    await t.test(`target=${target}, autoFix=false`, async sub => {
+      const run = await movedRun(sub, {
+        work: { 'README.md': 'job\n' },
+        move: { 'README.md': 'main\n' },
+        baseRequeues: 3,
+        overrides: { review: { autoFix: false } },
+      });
+      const { h, id, source, start, tip } = run;
+      const work = await run.done();
+      assert.equal(work.metadata.targetCommit, tip);
+      assert.deepEqual(work.metadata.targetConflicts, ['README.md']);
+      if (target === 'moved') {
+        git(source, ['restore', '--source', start, '--', 'README.md']);
+        const current = await run.commit({ upstream: 'main\n' });
+        git(source, [
+          'merge-tree',
+          '--write-tree',
+          current,
+          work.metadata.commit,
+        ]);
+      }
+      const hidden = `${source}-offline`;
+      if (target === 'unavailable') {
+        await rename(source, hidden);
+      }
+      try {
+        await h.services.reviews.tick();
+      } finally {
+        if (target === 'unavailable') {
+          await rename(hidden, source);
+        }
+      }
+      const saved = await h.services.jobs.get(id);
+      const queued = await h.services.queue.list();
+      if (target === 'unchanged') {
+        assert.equal(saved.autopilot?.status, 'blocked');
+        assert.equal(queued.length, 0);
+      } else {
+        assert.equal(saved.autopilot?.status, 'reviewing');
+        assert.equal(queued.length, 1);
+        assert.equal(queued[0].mode, 'ro');
+        assert.equal(queued[0].metadata.reviewCommit, work.metadata.commit);
+      }
+    });
+  }
 });
 
 for (const [convergence, fixed] of /** @type {const} */ ([

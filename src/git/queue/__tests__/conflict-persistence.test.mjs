@@ -232,25 +232,51 @@ it('rejects one-sided answers before replay and tells the next writer which hunk
   assert.equal(jobs.filter(job => job.metadata.answers).length, 1);
 });
 
-it('hands a modify/delete conflict to a full fix without replaying it', async () => {
-  await using t = await createTestServices();
-  const repo = await lab(t, { checks });
-  const start = await repo.commit('start', { file: 'before\n' });
-  await repo.publish('HEAD');
-  await repo.commit('work', { file: 'approved\n' });
-  const item = await repo.submit(start);
-  await repo.review(item);
-  await repo.work('switch', '-qC', 'target', start);
-  await repo.work('rm', 'file');
-  const tip = await repo.commit('delete', {});
-  await repo.publish('HEAD');
-  const { entry } = await repo.drain(item.id);
-  assert.match(
-    String(entry.reason),
-    /Unsupported deletion or mode conflict.*file/
-  );
-  assert.equal(entry.integration, undefined);
-  assert.ok(entry.fix);
-  const main = await repo.run('rev-parse', 'main');
-  assert.equal(main, tip);
+it('applies conflict parking before the generic fix fallback', async t => {
+  for (const failure of ['modify/delete', 'unreviewed keep parent']) {
+    for (const parkStoppedConflicts of [false, true]) {
+      await t.test(
+        `${failure}, parkStoppedConflicts=${parkStoppedConflicts}`,
+        async () => {
+          await using db = await createTestServices();
+          const keep = failure === 'unreviewed keep parent';
+          const repo = await lab(db, {
+            checks,
+            mergeMethod: keep ? 'keep' : 'rebase',
+            parkStoppedConflicts,
+            queueFixOnFailure: true,
+          });
+          const start = await repo.commit('start', { file: 'before\n' });
+          await repo.publish('HEAD');
+          let reviewedBase = start;
+          if (keep) {
+            reviewedBase = await repo.commit('unreviewed', {
+              parent: 'unreviewed\n',
+            });
+          }
+          await repo.commit('work', { file: 'approved\n' });
+          const item = await repo.submit(reviewedBase);
+          await repo.review(item);
+          await repo.work('switch', '-qC', 'target', start);
+          if (!keep) {
+            await repo.work('rm', 'file');
+          }
+          const tip = await repo.commit('target', { other: 'target\n' });
+          await repo.publish('HEAD');
+          const { entry } = await repo.drain(item.id);
+          assert.equal(entry.state, 'failed');
+          assert.match(
+            String(entry.reason),
+            keep
+              ? /outside the reviewed range/
+              : /Unsupported deletion or mode conflict.*file/
+          );
+          assert.equal(entry.integration, undefined);
+          assert.equal(Boolean(entry.fix), !parkStoppedConflicts, entry.reason);
+          const main = await repo.run('rev-parse', 'main');
+          assert.equal(main, tip);
+        }
+      );
+    }
+  }
 });

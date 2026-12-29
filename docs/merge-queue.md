@@ -157,9 +157,9 @@ the original message and the tested commits.
 
 An entry gets one fix job, and Retry is refused until that job fails or is cancelled. If the fix
 goes on in another round or its review runs, the row links to that job instead. To try the
-fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue starts
-fix jobs by itself for any failure. Without it, the queue still starts one when it cannot resolve
-a conflict, unless `parkStoppedConflicts` is on or `conflicts` is off. A review that refuses a
+fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue can
+start fix jobs for other failures too. A stopped conflict parks when `parkStoppedConflicts` is on
+or `conflicts` is off, even with `queueFixOnFailure` on. A review that refuses a
 result which no repair wrote is not such a case, and the entry stays for a person. It stops after
 `maxRepairAttempts` fixes (default 4, at least 1) of the same work. You can still queue another.
 
