@@ -130,34 +130,62 @@ for (const reminder of [false, true]) {
     assert.ok(text.includes(`${DASHBOARD}/approvals/${ref}`), text);
     assert.doesNotMatch(text, /Basic|redacted/);
   });
+}
 
-  it(`formats the title and action in the ${stage}`, async t => {
-    const h = await createHarness({
-      messaging: { notifications: { reminderMinutes: 60 } },
-    });
-    t.after(() => h.stop());
-    await h.services.settings.update('instance', { publicUrl: DASHBOARD });
-    const { ref } = await fileDecision(h, '🚀 Release the update?');
-    await h.settle();
-    if (reminder) {
-      h.clock.advance(60 * MINUTE_MS);
+for (const [title, shown] of [
+  ['🚀 Release the update?', '`Release the update?`'],
+  ['1️⃣ Approve the release?', '`Approve the release?`'],
+  ['#⃣ Approve option 2?', '`Approve option 2?`'],
+  ['🚀', 'Untitled decision'],
+  ['1️⃣', 'Untitled decision'],
+]) {
+  for (const frequency of ['immediate', '30m']) {
+    it(`formats ${title} in first notices and reminders (${frequency})`, async t => {
+      const h = await createHarness({
+        messaging: {
+          notifications: {
+            defaults: { approvals: frequency },
+            reminderMinutes: frequency === '30m' ? 30 : 60,
+          },
+        },
+      });
+      t.after(() => h.stop());
+      await h.services.settings.update('instance', { publicUrl: DASHBOARD });
+      const { ref } = await fileDecision(h, title);
+      await h.settle();
+      const delay = frequency === '30m' ? 30 : 0;
+      if (delay) {
+        h.clock.advance(delay * MINUTE_MS);
+        await h.hub.drainOutbox();
+      }
+      assert.equal(announced(h, ref).length, 1);
+
+      h.clock.advance((60 - delay) * MINUTE_MS);
       await h.services.approvals.expireDue();
       await h.settle();
-    }
+      if (delay) {
+        h.clock.advance(delay * MINUTE_MS);
+        await h.hub.drainOutbox();
+      }
 
-    const notices = announced(h, ref);
-    assert.equal(notices.length, reminder ? 2 : 1);
-    const text = notices.at(-1) ?? '';
-    assert.match(
-      text,
-      /Decision (?:requested|overdue): `Release the update\?`/
-    );
-    assert.doesNotMatch(text, /🚀/);
-    assert.ok(
-      text.split('\n').some(line => line.startsWith('To do: open Approvals')),
-      text
-    );
-  });
+      const notices = announced(h, ref);
+      assert.equal(notices.length, 2);
+      for (const [index, stage] of ['requested', 'overdue'].entries()) {
+        const text = notices[index];
+        assert.ok(
+          text.includes(`Decision ${stage}: ${shown} (\`${ref}\`)`),
+          text
+        );
+        assert.ok(text.includes(`${DASHBOARD}/approvals/${ref}`), text);
+        assert.ok(
+          text
+            .split('\n')
+            .some(line => line.startsWith('To do: open Approvals')),
+          text
+        );
+      }
+    });
+  }
 }
 
 for (const frequency of ['30m', 'immediate']) {

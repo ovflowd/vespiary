@@ -13,7 +13,8 @@ All notable changes to Vespiary are listed here.
   workers can verify its landings. Inspect earlier alerts before retrying blocked work.
 - Send repeat reminders for pending decisions only when a reminder interval is configured.
   Private decision notices and digests name the decision and link to it when the dashboard
-  has a public URL. The orchestrator leaves approval reminders out of its updates.
+  has a public URL. Chat decision titles drop emoji and use a plain title when nothing remains.
+  The orchestrator leaves approval reminders out of its updates.
   Update the primary first. Existing positive intervals still enable reminders.
   Set the interval to zero after all nodes are updated to turn them off.
 

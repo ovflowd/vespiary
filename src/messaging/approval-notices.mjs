@@ -197,11 +197,11 @@ const announcement = (approval, options) => {
  */
 const decisionTitle = summary => {
   const title = plainText(
-    summary.replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ').replaceAll('`', 'ˋ')
+    summary.replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ').replaceAll('`', 'ˋ'),
+    ''
   ).trim();
-  const shown = detailValue(title);
-  return title &&
-    scrubText(summary, Infinity) === summary &&
+  const shown = title ? detailValue(title) : 'Untitled decision';
+  return scrubText(summary, Infinity) === summary &&
     scrubText(shown, Infinity) === shown
     ? shown
     : 'Title withheld';

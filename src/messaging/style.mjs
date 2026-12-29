@@ -180,14 +180,15 @@ export const localizeTimes = (text, timezone) =>
 // Plain symbols such as ↔ and ✔ are pictographs to Unicode too, as are ©, ®
 // and ™, and stay.
 const PICTOGRAPH = String.raw`(?![©®™])(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}(?=[\uFE0F\p{Emoji_Modifier}]))(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic}\uFE0F?)*`;
+const EMOJI_SEQUENCE = String.raw`(?:[0-9#*]\uFE0F?\u20E3|${PICTOGRAPH})`;
 
-const EMOJI = new RegExp(`${PICTOGRAPH}[ \\t]?`, 'gu');
+const EMOJI = new RegExp(`${EMOJI_SEQUENCE}[ \\t]?`, 'gu');
 
 // Emoji with space before them. Each repetition needs both, so a run splits one
 // way only, and the match takes a whole run whatever follows it, so no part of
 // it is searched again.
 const SPACED_RUN = new RegExp(
-  `(?<![ \\t])(?:[ \\t]+${PICTOGRAPH})+[ \\t]?`,
+  `(?<![ \\t])(?:[ \\t]+${EMOJI_SEQUENCE})+[ \\t]?`,
   'gu'
 );
 
@@ -207,13 +208,13 @@ const trimLineEnds = text =>
  * only the header carries it. Code is left as written.
  *
  * @param {string} text - Agent-written Markdown
- * @returns {string} The text without emoji, or as written when nothing else
- * would be left
+ * @param {string} [fallback] - Text to use if removing emoji leaves no text
+ * @returns {string} The text without emoji, or the fallback when empty
  */
-export const plainText = text => {
+export const plainText = (text, fallback = text) => {
   const plain = outsideCode(text, prose =>
     trimLineEnds(prose).replaceAll(EMOJI, '')
   );
 
-  return plain.trim() ? plain : text;
+  return plain.trim() ? plain : fallback;
 };
