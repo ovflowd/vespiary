@@ -2,20 +2,22 @@ import { checkWorker } from '#git/queue/repair-policy.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
-import { inRotation } from '../account-selection.mjs';
 import { toJob } from '../job-model.mjs';
+import { PROVIDER_DOWN, unavailablePin } from './availability.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, selectNodeTarget } from './model.mjs';
 import { pinProblem } from './pin.mjs';
 import {
   noRefusalTarget,
   refusedTarget,
+  reviewCandidateSpecs,
   reviewExclusions,
 } from './refusal-targets.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { QueueDeps,LeaseRequest } from '../types.d.ts' */
+/** @import { QueueDeps } from '../types.d.ts' */
+/** @import { FallbackPolicy } from './availability.mjs' */
 
 /** Encodes a target exactly as stored in attemptedTargets.
  * @param {string} provider - Target provider
@@ -23,79 +25,6 @@ import {
  * @returns {string} A key unique to the provider and model.
  */
 export const targetKey = (provider, model) => JSON.stringify([provider, model]);
-
-/**
- * Reuse the account picker’s eligibility checks without marking an account used.
- * @param {QueueDeps} deps - Queue services
- * @param {LeaseRequest} request - Node login status
- * @returns {Promise<{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>}|null>} Order and public explanations
- */
-export const fallbackPolicy = async (deps, request) => {
-  const { fallbacks } = await deps.settings.get('swarm');
-  if (!fallbacks.length && !request.unavailable && !request.signedOut?.length) {
-    const providers = await deps.settings.get('providers');
-    if (
-      !Object.values(providers).some(config => config.preferredModels.length)
-    ) {
-      return null;
-    }
-  }
-  const reasons = new Map(
-    (request.signedOut ?? []).map(id => [id, 'is signed out'])
-  );
-  if (request.unavailable) {
-    for (const [id, reason] of Object.entries(request.unavailable)) {
-      reasons.set(id, reason);
-    }
-  } else if (!request.noFileProjects) {
-    await accountReasons(deps.accounts, reasons);
-  }
-  return {
-    nodeId: request.nodeId,
-    fallbacks,
-    reasons,
-    reported: Boolean(request.unavailable),
-  };
-};
-
-/** What stops a provider's pinned jobs too. */
-const PROVIDER_DOWN = /^is (?:disabled|unavailable|signed out)$/;
-
-/**
- * Check the executing node's accounts without reserving one.
- * @param {QueueDeps['accounts']} service - Node account picker
- * @param {Map<string,string>} reasons - Excluded providers
- */
-export const accountReasons = async (service, reasons) => {
-  const accounts = await service.list();
-  for (const provider of new Set(accounts.map(a => a.provider))) {
-    const { reason, until } = await service.resolve(provider);
-    if (!reason) {
-      continue;
-    }
-    if (until === undefined) {
-      // An account kept for pinned runs can still work, so this must not read
-      // as a signed-out CLI. Primaries refuse a reason they do not know.
-      const kept = accounts.some(
-        a => a.provider === provider && a.enabled && !inRotation(a)
-      );
-      reasons.set(provider, kept ? 'has no enabled accounts' : 'is signed out');
-      continue;
-    }
-    const weekly = accounts.some(
-      a =>
-        a.enabled &&
-        a.provider === provider &&
-        /weekly/i.test(a.lastError ?? '')
-    );
-    reasons.set(
-      provider,
-      weekly
-        ? 'hit its weekly limit'
-        : 'has no account outside cooldown or usage limits'
-    );
-  }
-};
 
 /**
  * A model rejection lasts for this job. Quota failures expire at reset.
@@ -203,10 +132,41 @@ function fallbackWait(metadata, { provider, model }, { reasons, skip, now }) {
 }
 
 /**
+ * Refusal retries consider every configured reviewer. Ordinary jobs use the
+ * configured failover order and try preferred models after a model rejection.
+ * @param {QueueDeps} deps - Account picker
+ * @param {Pick<Settings,'providers'|'swarm'>} config - Routing defaults
+ * @param {Row} row - Queued job
+ * @param {{excluded?: Awaited<ReturnType<typeof reviewExclusions>>, retryModel:boolean, fallbacks:string[]}} policy - Routing restrictions
+ * @returns {Promise<Iterable<string>>} Candidate specs in preference order
+ */
+async function replacementSpecs(
+  deps,
+  config,
+  row,
+  { excluded, retryModel, fallbacks }
+) {
+  if (excluded) {
+    const accounts = await deps.accounts.list();
+    return reviewCandidateSpecs(config, accounts);
+  }
+  if (!retryModel) {
+    return fallbacks;
+  }
+  const { providers } = config;
+  const current =
+    providers[/** @type {keyof typeof providers} */ (row.provider)];
+  return [
+    ...current.preferredModels.map(model => `${row.provider}:${model}`),
+    ...fallbacks,
+  ];
+}
+
+/**
  * Resolve a replacement before claiming, preserving node and role restrictions.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Queued job
- * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[]}} options - Policy and availability
+ * @param {FallbackPolicy & {skip:string[]}} options - Policy and availability
  * @param {{excluded?: Awaited<ReturnType<typeof reviewExclusions>>, parkOnExhaustion?: boolean}} [retry] - Refusal retry restrictions
  * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,skipped:string[]}|{park:string}|null>} First eligible target or permanent incompatibility
  */
@@ -216,25 +176,23 @@ const replacement = async (deps, row, options, retry = {}) => {
   const project = await deps.projects.get(row.project_id);
   const providers = await deps.settings.get('providers');
   const swarm = await deps.settings.get('swarm');
+  const config = { providers, swarm };
   const metadata = schedulingMetadata(row);
   const skipped = [];
   let waiting = false;
   const retryModel =
     rejected(row, metadata) || refusedTarget(excluded, row.provider, row.model);
-  const current =
-    providers[/** @type {keyof typeof providers} */ (row.provider)];
-  const choices = retryModel
-    ? [
-        ...current.preferredModels.map(model => `${row.provider}:${model}`),
-        ...fallbacks,
-      ]
-    : fallbacks;
+  const choices = await replacementSpecs(deps, config, row, {
+    excluded,
+    retryModel,
+    fallbacks,
+  });
   const route = { metadata, retryModel, excluded };
   const availability = { ...options, now: deps.clock.now() };
   const fit = { ...options, providers, nodeId: excluded ? nodeId : undefined };
   for (const spec of choices) {
     const target = fallbackTarget(
-      { providers, swarm },
+      config,
       project.providerOverrides,
       spec,
       nodeId
@@ -318,7 +276,7 @@ function routeReason(row, metadata, { reasons, now }, refused) {
  * may leave early only on another provider.
  * @param {QueueDeps} deps - Services
  * @param {Row} candidate - Queued job
- * @param {{reported?:boolean,nodeId?:string,fallbacks:string[],reasons:Map<string,string>,skip:string[],now:number}} options - Routing constraints
+ * @param {FallbackPolicy & {skip:string[],now:number}} options - Routing constraints
  * @returns {Promise<{provider:string,model:string|null,effort:string|null,targets:string|null,reason:string}|{park:string}|false|null>} Replacement, false for original, null to wait
  */
 const routeUnavailable = async (deps, candidate, options) => {
@@ -335,8 +293,12 @@ const routeUnavailable = async (deps, candidate, options) => {
     return null;
   }
   if (candidate.account_id) {
-    if (reasons.has(candidate.provider)) {
-      return null;
+    const down = await unavailablePin(deps, candidate, metadata, {
+      reasons,
+      localAccounts: excluded && options.localAccounts,
+    });
+    if (down) {
+      return excluded ? { park: noRefusalTarget } : null;
     }
     if (!refused && !rejected(candidate, metadata)) {
       return reason ? null : false;

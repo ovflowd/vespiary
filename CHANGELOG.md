@@ -7,9 +7,11 @@ All notable changes to Vespiary are listed here.
 - Compute finding IDs in the daemon and give resumable reviewers one turn to correct
   a missing outer JSON brace without changing the report's contents. Try one
   independent model after a provider policy refusal, including when a worker
-  needs a fallback for the retry. Keep Codex review homes outside the temporary
-  directory. Update the primary first for report validation and review routing,
-  then update workers for session and directory changes.
+  needs a fallback for the retry. Dispatch and leasing consider the same
+  configured reviewer choices. An unavailable pinned account sends the retry
+  to the owner once no eligible node can use it. Keep Codex review homes outside
+  the temporary directory. Update the primary first for report validation and
+  review routing, then update workers for session and directory changes.
 
 - Verify the live target before refreshing known conflicts and request a full review of
   fixes that only received an incremental review. Check repair answers before replay.

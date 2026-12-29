@@ -5,7 +5,11 @@ import { roleProblem } from '#providers/roles.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { pinProblem } from '../queue/pin.mjs';
-import { refusedTarget, refusedTargets } from '../queue/refusal-targets.mjs';
+import {
+  refusedTarget,
+  refusedTargets,
+  reviewCandidateSpecs,
+} from '../queue/refusal-targets.mjs';
 import { independentReviewer } from './convergence.mjs';
 
 /** @import {z} from 'zod' */
@@ -26,16 +30,7 @@ export async function reviewer({ deps, project, root, work, refused }, prior) {
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
   const accounts = await deps.accounts.list();
-  const specs = new Set([
-    ...swarm.fallbacks,
-    ...accounts
-      .filter(account => account.enabled)
-      .map(account => account.provider),
-    swarm.provider,
-    ...Object.entries(providers).flatMap(([name, p]) =>
-      p.preferredModels.map(model => `${name}:${model}`)
-    ),
-  ]);
+  const specs = reviewCandidateSpecs({ swarm, providers }, accounts);
   const node = await nextNode(deps, root, work);
   const excluded = refused && refusedTargets(refused);
   const labels = [...work.labels, ...project.labels];

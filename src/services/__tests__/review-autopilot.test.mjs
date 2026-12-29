@@ -19,8 +19,10 @@ import {
   changes,
 } from '#test/review.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
 
 import { createServices } from '../index.mjs';
+import { accountReasons } from '../queue/availability.mjs';
 
 /** @import { Job, Services } from '../types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
@@ -1158,7 +1160,8 @@ for (const reported of ['gpt-5-2025-08-07', 'gpt-5']) {
 
 for (const [alternate, stored] of [
   ['owner', 'persisted targets'],
-  ['copilot', 'persisted targets'],
+  ['Copilot swarm default', 'persisted targets'],
+  ['Copilot explicit fallback', 'persisted targets'],
   ['claude on another node', 'persisted targets'],
   ['owner', 'legacy predecessor ID'],
 ]) {
@@ -1182,7 +1185,14 @@ for (const [alternate, stored] of [
         version: '1',
       });
     }
-    await settings.update('swarm', { fallbacks: ['codex:gpt-5', 'claude'] });
+    await settings.update('swarm', {
+      fallbacks: [
+        'codex:gpt-5',
+        'claude',
+        ...(alternate === 'Copilot explicit fallback' ? ['copilot'] : []),
+      ],
+      ...(alternate === 'Copilot swarm default' && { provider: 'copilot' }),
+    });
     await reviews.tick();
     await finish(t, 'content_policy_violation', {
       baseCommit: head,
@@ -1192,11 +1202,6 @@ for (const [alternate, stored] of [
     await awaitRetry(t, 15000);
     const [retry] = await queue.list({ state: 'queued' });
     assert.equal(retry.provider, 'claude');
-    if (alternate === 'copilot') {
-      await settings.update('swarm', {
-        fallbacks: ['codex:gpt-5', 'claude', 'copilot'],
-      });
-    }
     if (stored === 'legacy predecessor ID') {
       await t.store.run(
         "UPDATE jobs SET metadata = json_remove(metadata, '$.refusalTargets') WHERE id = ?",
@@ -1222,7 +1227,78 @@ for (const [alternate, stored] of [
       assert.equal(other?.provider, 'claude');
     } else {
       assert.equal(lease?.id, retry.id);
-      assert.equal(lease?.provider, alternate);
+      assert.equal(lease?.provider, 'copilot');
+    }
+  });
+}
+
+for (const state of ['signed out', 'signed out beside Automatic', 'cooldown']) {
+  it(`keeps the Claude account pin when routing a refusal retry (${state})`, async () => {
+    await using t = await createTestServices();
+    const root = await setup(t, {
+      reviewer: { provider: 'codex', model: 'gpt-5' },
+    });
+    const { reviews, settings, queue, jobs, nodes, accounts } = t.services;
+    await nodes.register({
+      id: 'node',
+      name: 'box',
+      role: 'member',
+      version: '1',
+    });
+    const pin = await reviewedAccount(t.services, {
+      provider: 'claude',
+      label: 'reviewer',
+      authKind: 'api_key',
+      secret: 'test-reviewer',
+    });
+    await settings.update('swarm', {
+      provider: 'copilot',
+      fallbacks: ['claude'],
+      review: { provider: 'claude', account: pin.id },
+    });
+    await reviews.tick();
+    await finish(t, 'content_policy_violation');
+    await reviews.tick();
+    await awaitRetry(t, 15000);
+    const [retry] = await queue.list({ state: 'queued' });
+    assert.equal(retry.accountId, pin.id);
+
+    const until = t.clock.now() + 60000;
+    if (state === 'cooldown') {
+      await accounts.setCooldown(pin.id, { until, error: 'usage limit' });
+    } else {
+      await accounts.setError(pin.id, 'Authentication failed');
+    }
+    if (state === 'signed out beside Automatic') {
+      await reviewedAccount(t.services, {
+        provider: 'claude',
+        label: 'automatic',
+        authKind: 'api_key',
+        secret: 'test-automatic',
+      });
+    }
+    const reasons = new Map();
+    await accountReasons(accounts, reasons);
+    assert.equal(
+      reasons.get('claude') === 'is signed out',
+      state === 'signed out'
+    );
+    const lease = await queue.lease({
+      nodeId: 'node',
+      unavailable: Object.fromEntries(reasons),
+    });
+    assert.equal(lease, null);
+    await reviews.tick();
+    const saved = await jobs.get(root.id);
+    if (state === 'cooldown') {
+      assert.equal(saved.autopilot?.status, 'reviewing');
+      t.clock.advance(60000);
+      const resumed = await queue.lease({ nodeId: 'node', unavailable: {} });
+      assert.equal(resumed?.id, retry.id);
+      assert.equal(resumed?.accountId, pin.id);
+    } else {
+      assert.equal(saved.autopilot?.status, 'needs owner');
+      assert.match(saved.autopilot?.reason ?? '', /independent model/);
     }
   });
 }

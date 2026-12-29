@@ -1,9 +1,29 @@
 import { toJob } from '../job-model.mjs';
 
-/** @import {Job, QueueDeps} from '../types.d.ts' */
+/** @import {Account, Job, QueueDeps} from '../types.d.ts' */
+/** @import {Settings} from '#config/types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 
 export const reviewRefusalTargets = Symbol('reviewRefusalTargets');
+
+/**
+ * Keep dispatch and lease-time replacement in the same preference order.
+ * @param {Pick<Settings,'providers'|'swarm'>} config - Routing defaults
+ * @param {Account[]} accounts - Configured provider accounts
+ * @returns {Set<string>} Reviewer candidate specs, in order
+ */
+export function reviewCandidateSpecs({ swarm, providers }, accounts) {
+  return new Set([
+    ...swarm.fallbacks,
+    ...accounts
+      .filter(account => account.enabled)
+      .map(account => account.provider),
+    swarm.provider,
+    ...Object.entries(providers).flatMap(([name, p]) =>
+      p.preferredModels.map(model => `${name}:${model}`)
+    ),
+  ]);
+}
 
 /**
  * Record both the requested target and the model the provider reported. A job

@@ -150,9 +150,11 @@ node. It stops after two refused attempts, but keeps trying every five minutes w
 Git login is expired or the host is down. Retained worktrees stay intact. For unpushed
 work, use the fix job's recorded commit on its execution node. No job gets additional
 credentials. Automatic reviews prefer eligible subscription logins to metered API keys and
-retain usage-limit failover. A provider refusal retry excludes the refused targets
-when queued and when leased. It checks compatibility with a pinned node and asks
-the owner if no eligible alternative is available.
+retain usage-limit failover. A provider refusal retry considers the same configured
+reviewer choices when queued and when leased, and excludes the refused targets at
+both steps. Leasing respects node and account pins. It waits through a pinned
+account's cooldown and asks the owner when no eligible node can run the retry
+with the configured account policy.
 
 A dispute sends the previous report and evidence to a fresh read-only reviewer. The
 daemon prefers a different configured provider or model when available. That reviewer

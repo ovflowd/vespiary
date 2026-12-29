@@ -180,6 +180,7 @@ const refusal = async (deps, row, { id: nodeId, role }, policy) => {
   const decision = await routeJob(deps, row, nodeId, {
     reported: true,
     nodeId,
+    localAccounts: !offer.remote,
     fallbacks,
     reasons: new Map(Object.entries(offer.unavailable)),
     skip: [],

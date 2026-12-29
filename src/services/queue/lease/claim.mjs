@@ -2,8 +2,9 @@ import { randomToken } from '#core/ids.mjs';
 
 import { LEASE_CANDIDATES, LEASE_TOKEN_BYTES } from '../../constants.mjs';
 import { list as listNodes } from '../../nodes.mjs';
+import { fallbackPolicy } from '../availability.mjs';
 import { parkTarget } from '../failure.mjs';
-import { routeJob, recordFallback, fallbackPolicy } from '../fallbacks.mjs';
+import { routeJob, recordFallback } from '../fallbacks.mjs';
 import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
 import { estimateMemory } from '../memory.mjs';
