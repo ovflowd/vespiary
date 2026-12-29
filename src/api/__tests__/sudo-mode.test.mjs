@@ -774,6 +774,13 @@ const cases = () => [
     },
     sentence: 'Add the Git account “Club” on git.example.org',
   },
+  {
+    route: 'POST /api/v1/notifications/push',
+    body: {},
+    sentence:
+      'Turn on browser notifications that continue after your sign-in expires',
+    elsewhere: ALONE,
+  },
   // The same for oneself, which only a session of one's own can.
   {
     route: 'POST /api/v1/auth/profile/git/accounts',

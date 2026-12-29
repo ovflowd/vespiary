@@ -36,6 +36,7 @@ import type {
 import type { createNodesService } from './nodes.mjs';
 import type { withAccessFeed } from './people-access.mjs';
 import type { createProjectsService } from './projects.mjs';
+import type { createPushDevices } from './push-devices.mjs';
 import type { createQueueService } from './queue.mjs';
 import type { createRequestsService } from './requests.mjs';
 import type { ReviewServices } from './review/types.d.ts';
@@ -283,6 +284,7 @@ export interface Services extends ReviewServices, MachineServices {
   audit: AuditService;
   eventsLog: EventsLogService;
   logs: LogsService;
+  pushDevices: ReturnType<typeof createPushDevices>;
   webSessions: WebSessionsService;
   kv: KvService;
   withNotificationLock: ReturnType<

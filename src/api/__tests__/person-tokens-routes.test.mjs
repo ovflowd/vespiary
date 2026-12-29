@@ -64,6 +64,13 @@ const SESSION_ONLY = {
     'POST /api/v1/integrations/terms/install',
     'POST /api/v1/integrations/:id/terms',
   ]),
+  ...reasons('browser notifications belong to the dashboard session', [
+    'GET /api/v1/notifications/push',
+    'POST /api/v1/notifications/push',
+    'POST /api/v1/notifications/push/check',
+    'POST /api/v1/notifications/push/:id/test',
+    'DELETE /api/v1/notifications/push/:id',
+  ]),
   ...reasons('a person connects Git themselves, for whom it then speaks', [
     'GET /api/v1/auth/profile/git',
     'POST /api/v1/auth/profile/git/accounts',

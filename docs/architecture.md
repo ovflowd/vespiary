@@ -74,6 +74,14 @@ Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/mas
 A trusted satellite daemon holding a job lease can receive the Git transport credential for that
 job ([Git accounts and signing](security.md#git-accounts-and-signing)).
 
+The leader checks Web Push subscriptions every minute, separately from chat. Each browser gets
+only the kind of unread notice and whether other kinds are waiting. The same access rules,
+personal categories and quiet hours apply as for chat, and so do the instance's quiet hours and
+its [schedule for all channels](messaging.md#notification-settings). The bell has the details.
+Google, Mozilla, Apple or Microsoft can see delivery times and hold a message for up to four
+hours, even if access changes in the meantime. The server seals subscriptions with the master key and derives its
+Web Push signing key from it, so leaders share the same identity.
+
 Most state changes write a row to `events` in the same transaction. The dashboard follows them on
 `GET /api/v1/events`, which replays from an id and then streams, and chat progress messages
 subscribe to them. On PostgreSQL, each member polls the table every second to see events

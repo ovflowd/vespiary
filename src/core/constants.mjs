@@ -142,6 +142,7 @@ export const ID_PREFIX = Object.freeze({
   person: 'pe',
   group: 'gr',
   secret: 's',
+  pushDevice: 'pd',
   token: 't',
   node: 'n',
   usage: 'u',

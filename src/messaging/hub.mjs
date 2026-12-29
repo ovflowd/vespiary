@@ -21,6 +21,7 @@ import { createNotifier } from './notifier.mjs';
 import { createOutboxDrain } from './outbox-drain.mjs';
 import { prepareNotification, internalNotifySchema } from './outbox.mjs';
 import { createProgressReporter } from './progress.mjs';
+import { deliverPush } from './push/delivery.mjs';
 import { createRateLimiter } from './ratelimit.mjs';
 import { createReplyRelay } from './replies.mjs';
 import { createRouter } from './router.mjs';
@@ -79,7 +80,7 @@ export class Hub {
   #timers = [];
   /** @type {ReturnType<typeof createNotifier>} */
   #notifier;
-  #digest;
+  #deps;
   /** @type {{ sweep: () => Promise<void> }} */
   #relay;
   /** @type {Router} */
@@ -121,7 +122,7 @@ export class Hub {
         resolveSecret: ref => services.secrets.resolve(ref),
       });
 
-    this.#digest = deliverInbox.bind(null, deps);
+    this.#deps = deps;
     this.#notifier = createNotifier(deps);
     this.#relay = createReplyRelay(deps);
     this.#router = createRouter({ ...deps, transcriber, paths });
@@ -649,7 +650,8 @@ export class Hub {
     this.#repeat('outbox', () => this.drainOutbox(), outboxMs);
     this.#repeat('reply relay', () => this.sweepReplies(), repliesMs);
     this.#repeat('daily brief', () => this.sendBrief(), briefMs);
-    this.#repeat('inbox', this.#digest, 60000);
+    this.#repeat('inbox', () => deliverInbox(this.#deps), 60000);
+    this.#repeat('push', () => deliverPush(this.#deps), 60000);
     this.#repeat('channel supervision', () => this.supervise(), superviseMs);
     this.#repeat('map pruning', () => this.#pruneMessageMaps(), pruneMs);
   }

@@ -66,6 +66,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '085_confirming_passkey',
   '086_approval_project',
   '087_chat_conversations',
+  '088_push_devices',
 ]);
 
 const TABLES = [
@@ -94,6 +95,7 @@ const TABLES = [
   'approval_messages',
   'webauthn_credentials',
   'web_sessions',
+  'push_devices',
   'setup_state',
   'registration_invites',
   'api_tokens',
@@ -383,7 +385,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '087_chat_conversations');
+      assert.equal(applied.at(-1), '088_push_devices');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -470,7 +472,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '087_chat_conversations']
+        ['030_audit_publication', '088_push_devices']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -561,7 +563,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '087_chat_conversations');
+          assert.equal(applied.at(-1), '088_push_devices');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
