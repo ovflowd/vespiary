@@ -9,6 +9,7 @@ import {
   landingUnits,
   leaderOf,
 } from './batch.mjs';
+import { waitsForChecks } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { choseLanding, landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
@@ -18,7 +19,6 @@ import {
   ciReady,
   holdGranted,
   waitedLong,
-  waitsForChecks,
 } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 

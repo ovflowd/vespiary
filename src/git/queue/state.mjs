@@ -7,6 +7,7 @@ import {
 } from '#services/review/policy.mjs';
 
 import {
+  checkIncident,
   incidents,
   joined,
   recordRetirement,
@@ -182,6 +183,7 @@ export async function saveLane(ctx, old, next) {
   tally(old, next, now);
   await kv.transaction(async () => {
     await incidents(ctx, old, next);
+    await checkIncident(ctx, (stored ?? old).entries, next);
     await sendDigest(ctx, old, next);
     await closeRequests(ctx, stored ?? old, next);
     const existing = new Map(old.entries.map(e => [e.id, e.review]));

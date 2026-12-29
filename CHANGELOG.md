@@ -6,15 +6,25 @@ All notable changes to Vespiary are listed here.
 
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
+- Keep notification action labels inside their buttons in the dashboard. Actions move below
+  the notification text when they need more room.
+- Use the same diff for automatic review instructions and report validation after a branch
+  merges a newer target. Update the primary and review workers in either order. If a loop
+  stopped after rejecting the report, rerun the review after upgrading.
 - Let independent merge queue entries pass work waiting for an owner or a missing GitHub check.
   Alerts name missing checks. Run their workflows on pushes to `vespiary/**` and `vespiary-*`.
-  Queue fix reviews prefer a model that wrote none of the fix. Update the primary first.
+  Missing-check alerts follow the active waits. Individual approvals resume when the check
+  reports under optional protected CI. Queue fix reviews honor reviewer account settings
+  and prefer a model that wrote none of the fix when no reviewer account is pinned.
+  Update the primary first.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
 - Keep single-line inputs the same height in dashboard forms, including empty and
   monospace fields in project settings.
+- Restore the wrapper test's original umask after a shared job and skip the headless
+  zombie test when the sandbox's `/proc` cannot see its PIDs.
 
 ## 0.1.2 (2026-12-28)
 

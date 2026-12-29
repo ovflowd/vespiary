@@ -23,6 +23,7 @@ import { pinReview } from '../merge-policy.mjs';
 import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
+import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
@@ -277,15 +278,9 @@ async function prepare(deps, data) {
   const project = await deps.projects.get(data.project);
   await checkRequestedBranch(project, data.branch, deps.settings);
   const swarm = await deps.settings.get('swarm');
-  const defaults = data.kind === 'review' ? swarm.review : swarm;
-  const provider = data.provider ?? defaults.provider ?? swarm.provider;
-  if (
-    data.accountId === undefined &&
-    provider === (defaults.provider ?? swarm.provider)
-  ) {
-    data.accountId = defaults.account;
-    data.accountFailover ??= defaults.accountFailover;
-  }
+  const { provider, accountId, accountFailover } = accountTarget(swarm, data);
+  data.accountId = accountId;
+  data.accountFailover = accountFailover;
 
   data.labels = jobLabels(data, project.labels);
   const mode = data.mode ?? (data.kind === 'review' ? 'ro' : swarm.defaultMode);

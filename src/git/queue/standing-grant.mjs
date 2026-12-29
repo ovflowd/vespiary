@@ -1,19 +1,23 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
-import { onOneLine } from '#core/text.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { authorityRevision } from '#services/landing-revisions.mjs';
 
 import { ownPart } from '../contributors.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { checkReader, observeChecks, warnUnseen } from './check-reports.mjs';
+import {
+  checkReader,
+  holdChecks,
+  observeChecks,
+  waitsForChecks,
+  warnUnseen,
+} from './check-reports.mjs';
 import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { vetted } from './repair-policy.mjs';
-import { transient } from './retry.mjs';
-import { failureText, group } from './summary.mjs';
+import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -213,15 +217,8 @@ export function grantReason(lane, entry, now, policy) {
   return outsideGrant(parts, grant);
 }
 
-const waits = 'The standing approval waits for the required checks of';
-
 /** After this long a person is asked too, because a check may never report. */
 const ASK_AFTER_MS = 30 * MINUTE_MS;
-
-/** @param {Entry} entry - Queue entry
- * @returns {boolean} Whether its standing approval waits for checks */
-export const waitsForChecks = ({ reason }) =>
-  Boolean(reason?.startsWith(waits));
 
 /** @param {Entry} entry - Work that waits for checks
  * @param {number} now - Current time
@@ -310,73 +307,12 @@ export async function needsReviewDecision(ctx, lane, entry) {
   return false;
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned project
- * @param {{lane:Lane,entry:Entry,candidate:string,items:Entry[],named:boolean,selected?:string[]}} target - Exact tip and checks
- * @returns {Promise<boolean>} Whether this push must wait */
-async function holdChecks(
-  ctx,
-  project,
-  { lane, entry, candidate, items, named, selected }
-) {
-  const now = ctx.clock.now();
-  const waiting = !named
-    ? `Waiting for successful GitHub checks: ${selected?.join(', ')}`
-    : `${waits} ${candidate}`;
-  let reason = waiting;
-  let refused = false;
-  try {
-    const ready = await checkReader(ctx, project, lane.base);
-    const passed = await ready(
-      candidate,
-      named,
-      selected,
-      observeChecks(lane, entry, { candidate, now, named })
-    );
-    if (passed) {
-      for (const item of items) {
-        if (item.reason?.startsWith('Waiting for successful GitHub checks')) {
-          delete item.reason;
-        }
-      }
-      return false;
-    }
-  } catch (error) {
-    refused = named && !transient(error);
-    // It can quote the name of a check, which the host chose.
-    const why = onOneLine(failureText(error));
-    reason = refused
-      ? `The standing approval does not apply, so a person has to approve this. ${why}`
-      : `${waiting}. ${why}`;
-  }
-  if (entry.checksWait?.missingAt !== undefined) {
-    entry.checksWait.missingAt = now;
-    entry.reason ??= reason;
-    return true;
-  }
-  recordWait(items, { reason, refused, named, candidate, now });
-  return true;
-}
-
-/** @param {Entry[]} items - Entries waiting for checks
- * @param {{reason:string,refused:boolean,named:boolean,candidate:string,now:number}} result - Outcome of the host read */
-function recordWait(items, { reason, refused, named, candidate, now }) {
-  for (const item of items) {
-    item.reason = reason;
-    if (refused) {
-      item.unproven = item.candidate;
-    } else if (named && item.checksWait?.candidate !== candidate) {
-      item.checksWait = { candidate, since: now };
-    }
-  }
-}
-
 /** Both grants require protected checks on the pushed tip. Selected checks
  * apply in addition, even to individually approved work.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {QueuePosition} work - Leader of a batch, or single entry
- * @param {Rules} policy - Queue requirements
+ * @param {Rules & {waitForRequiredCI?:boolean}} policy - Queue requirements
  * @returns {Promise<boolean>} Whether it must not land now */
 export async function holdGranted(ctx, project, { lane, entry }, policy) {
   const now = ctx.clock.now();
@@ -390,7 +326,7 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   if (!granted.length && !explicit && !protectedWait) {
     // Nothing waits any more once the grant ended or a person approved.
     for (const item of units) {
-      if (item.reason?.startsWith(waits)) {
+      if (waitsForChecks(item)) {
         delete item.reason;
       }
     }
@@ -407,6 +343,8 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
     candidate,
     items: granted.length ? granted : units,
     named: granted.length > 0 || Boolean(protectedWait),
+    mandatory: policy.waitForRequiredCI,
+    grant: granted.length > 0,
     selected,
   });
 }
@@ -443,10 +381,7 @@ export async function ciReady(ctx, project, { lane, entry }, missing = false) {
     return false;
   }
   const candidate = entry.candidate ?? '';
-  return ready(
-    candidate,
-    false,
-    undefined,
-    observeChecks(lane, entry, { candidate, now: ctx.clock.now() })
-  );
+  return ready(candidate, false, undefined, {
+    observe: observeChecks(lane, entry, { candidate, now: ctx.clock.now() }),
+  });
 }

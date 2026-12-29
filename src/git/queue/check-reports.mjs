@@ -1,8 +1,10 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { onOneLine } from '#core/text.mjs';
 
+import { NoRequiredChecks } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { digest } from './policy.mjs';
+import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
 
 /** @import { CheckReader } from '../required-reader.mjs' */
@@ -88,9 +90,11 @@ export async function warnUnseen(ctx, project, lane, selected = []) {
         candidate &&
         checks.some(check => !lane.reportedChecks?.includes(key(check)))
       ) {
-        await read(candidate, true, selected, ({ reported }) =>
-          remember(lane, reported)
-        );
+        /** @param {Observation} result - Candidate reports read during preflight */
+        const observe = ({ reported }) => {
+          remember(lane, reported);
+        };
+        await read(candidate, true, selected, { observe });
       }
     }
   } catch {
@@ -106,8 +110,8 @@ export async function warnUnseen(ctx, project, lane, selected = []) {
         kind: 'merge.unseen-check',
         projectId: project.id,
         level: 'warn',
-        alertTitle: 'Required check unseen on candidate branches',
-        text: `${lane.name}/${lane.base} has never seen this required check on a candidate branch: ${names(unseen)}. ${hint}`,
+        alertTitle: 'Required check with no retained candidate report',
+        text: `${lane.name}/${lane.base} has no retained report for this required check on a candidate branch: ${names(unseen)}. ${hint}`,
       },
     });
   }
@@ -121,3 +125,129 @@ export async function warnUnseen(ctx, project, lane, selected = []) {
  */
 export const checkReader = (ctx, project, base) =>
   (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
+
+const waits = 'The standing approval waits for the required checks of';
+const selectedWait = 'Waiting for successful GitHub checks';
+const reportsWait = 'Waiting for GitHub check reports on';
+
+/** @param {Entry} entry - Queue entry
+ * @returns {boolean} Whether its standing approval waits for checks */
+export const waitsForChecks = ({ reason }) =>
+  Boolean(reason?.startsWith(waits));
+
+/** @typedef {{lane:Lane,entry:Entry,candidate:string,items:Entry[],named:boolean,mandatory?:boolean,grant:boolean,selected?:string[]}} CheckTarget */
+
+/** @param {CheckTarget} target - Exact tip and checks
+ * @returns {string} What the entry waits for */
+function waitingFor({ grant, mandatory, selected, candidate }) {
+  if (grant) {
+    return `${waits} ${candidate}`;
+  }
+  if (selected?.length) {
+    return `${selectedWait}: ${selected.join(', ')}`;
+  }
+  return mandatory
+    ? `${selectedWait} on ${candidate}`
+    : `${reportsWait} ${candidate}`;
+}
+
+/** Remove the obsolete missing-check report after a definitive protection read.
+ * @param {CheckTarget} target - Exact tip and checks */
+function forgetMissing({ entry, items, mandatory }) {
+  for (const item of new Set([entry, ...items])) {
+    if (mandatory && item.checksWait) {
+      delete item.checksWait.missingAt;
+    } else {
+      delete item.checksWait;
+    }
+    delete item.reason;
+  }
+}
+
+/** Protected CI may disappear after a candidate started to wait.
+ * @param {CheckReader} ready - Branch check reader
+ * @param {CheckTarget} target - Exact tip and checks
+ * @param {number} now - Check time
+ * @returns {Promise<boolean>} Whether this read satisfies the applicable checks */
+async function checkTip(ready, target, now) {
+  const { lane, entry, candidate, named, grant, mandatory, selected } = target;
+  try {
+    return await ready(candidate, named, selected, {
+      observe: observeChecks(lane, entry, { candidate, now, named }),
+      presenceOnly: named && !grant && !mandatory,
+    });
+  } catch (error) {
+    if (!(error instanceof NoRequiredChecks)) {
+      throw error;
+    }
+    forgetMissing(target);
+    if (!named || grant) {
+      throw error;
+    }
+    if (mandatory) {
+      const passed = await ready(candidate);
+      if (!passed) {
+        return false;
+      }
+    }
+    return selected?.length
+      ? ready(candidate, false, selected, {
+          observe: observeChecks(lane, entry, { candidate, now }),
+        })
+      : true;
+  }
+}
+
+/** Recheck protected reports and require success when the policy calls for it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned project
+ * @param {CheckTarget} target - Exact tip and checks
+ * @returns {Promise<boolean>} Whether this push must wait */
+export async function holdChecks(ctx, project, target) {
+  const { lane, entry, candidate, items, named, grant } = target;
+  const now = ctx.clock.now();
+  const waiting = waitingFor(target);
+  let reason = waiting;
+  let refused = false;
+  try {
+    const ready = await checkReader(ctx, project, lane.base);
+    const passed = await checkTip(ready, target, now);
+    if (passed) {
+      for (const item of items) {
+        if (
+          item.reason?.startsWith(selectedWait) ||
+          item.reason?.startsWith(reportsWait)
+        ) {
+          delete item.reason;
+        }
+      }
+      return false;
+    }
+  } catch (error) {
+    refused = grant && !transient(error);
+    const why = onOneLine(failureText(error));
+    reason = refused
+      ? `The standing approval does not apply, so a person has to approve this. ${why}`
+      : `${waiting}. ${why}`;
+  }
+  if (entry.checksWait?.missingAt !== undefined) {
+    entry.checksWait.missingAt = now;
+    entry.reason ??= reason;
+    return true;
+  }
+  recordWait(items, { reason, refused, named, candidate, now });
+  return true;
+}
+
+/** @param {Entry[]} items - Entries waiting for checks
+ * @param {{reason:string,refused:boolean,named:boolean,candidate:string,now:number}} result - Outcome of the host read */
+function recordWait(items, { reason, refused, named, candidate, now }) {
+  for (const item of items) {
+    item.reason = reason;
+    if (refused) {
+      item.unproven = item.candidate;
+    } else if (named && item.checksWait?.candidate !== candidate) {
+      item.checksWait = { candidate, since: now };
+    }
+  }
+}

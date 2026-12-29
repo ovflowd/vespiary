@@ -11,8 +11,10 @@ import {
 } from '../notification-controls.mjs';
 import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { TermsHost } from '../terms.mjs';
-import { notificationCanvas } from './notification-canvas.mjs';
-import styles from './notifications.module.css';
+import {
+  notificationCanvas,
+  openNotificationMenu,
+} from './notification-canvas.mjs';
 
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
@@ -73,7 +75,7 @@ export const Mixed = {
     const more = canvas.getByRole('button', {
       name: 'More options for Job failed',
     });
-    await userEvent.click(more);
+    await openNotificationMenu(more);
     await userEvent.click(canvas.getByRole('button', { name: 'Mark read' }));
     await expect(args.change).toHaveBeenCalledWith('read', '1');
     await userEvent.click(
@@ -402,13 +404,13 @@ export const GroupedActivity = {
     await expect(canvas.getByText('main').tagName).toBe('EM');
     await expect(canvas.queryByText('Open')).toBeNull();
     const more = canvas.getByRole('button', { name: /More options/ });
-    await userEvent.click(more);
+    await openNotificationMenu(more);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Show earlier activity' })
     );
     await expect(canvas.getByText('Earlier build')).toBeVisible();
     await expect(more).toHaveFocus();
-    await userEvent.click(more);
+    await openNotificationMenu(more);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Hide earlier activity' })
     );
@@ -501,97 +503,177 @@ export const JobProjects = {
   },
 };
 
-const advisory = 'UBUNTU-CVE-2026-113408';
-const layoutItems = [
-  {
-    ...items[0],
-    kind: 'security',
-    actionable: true,
-    title: advisory,
-    detail: `build-3 · git.example.org/${'production-dependencies/'.repeat(8)}`,
-  },
-  {
-    ...items[1],
-    kind: 'ci',
-    title: 'Production build '.repeat(30).trim(),
-    ci: {
-      project: 'p_build',
-      name: 'build-service',
-      sha: 'abc123',
-      url: 'https://example.org/runs/1',
-    },
-  },
-  { ...items[1], projectId: 'p_build' },
+const longProject = {
+  id: 'p_deploy',
+  name: 'production-platform-release-and-deployment-infrastructure',
+  sourceKind: 'git',
+  source: 'https://example.org/platform/deploy.git',
+};
+
+const destinations = [
+  ['ci', '/queue', 'View CI failure', 'Production build failed'],
+  ['security', '/security', 'View security alert', 'Dependency advisory'],
+  ['approval', '/approvals', 'Review approval', 'Approve emergency rollout'],
+  ['request', '/requests/one', 'View request', 'Choose a release branch'],
+  ['job', '/jobs/j_1', 'Open job', 'Publish release binaries'],
+  ['terms', '/integrations/installed', 'Review terms', 'Review provider terms'],
+  [
+    'account',
+    '/accounts?reauthorize=one',
+    'Re-authorize',
+    'Account access expired',
+  ],
+  ['update', '/updates', 'View updates', 'Runner update available'],
+  ['node', '/nodes', 'View nodes', 'Runner heartbeat overdue'],
+  ['doctor', '/settings', 'Open settings', 'Check approval delivery settings'],
+  ['alert', '/logs', 'View details', 'Release agent stopped'],
+  ['store', '/logs', 'View details', 'Notification store reported an error'],
+  [
+    'activity',
+    '/queue',
+    'Show earlier activity',
+    'Release preparation finished',
+  ],
 ];
 
-/**
- * Exercise both row arrangements at fixed sheet widths in the same viewport.
- * @param {'narrow'|'wide'} width - Sheet width
- * @returns {StoryObj<typeof Inbox>} Layout story
- */
-const layoutStory = width => ({
-  parameters: { layout: 'fullscreen' },
-  args: { items: layoutItems },
-  beforeEach: JobProjects.beforeEach,
-  render: args =>
-    html`<aside class=${`inbox-panel ${styles[width]}`}>
-      <${Inbox} ...${args} />
-    </aside>`,
-  play: async ({ canvas }) => {
-    const title = canvas.getByText(advisory);
-    const context = /** @type {CanvasRenderingContext2D} */ (
-      document.createElement('canvas').getContext('2d')
-    );
-    context.font = getComputedStyle(title).font;
-    const minimum = context.measureText('000000000000').width;
+const criticalKinds = new Set(['ci', 'security', 'alert', 'store']);
 
-    const range = document.createRange();
-    range.selectNodeContents(title);
-    const lines = new Set([...range.getClientRects()].map(rect => rect.top));
-    const bounds = title.getBoundingClientRect();
-    const action = canvas.getByRole('link', { name: 'View security alert' });
-    const menu = canvas.getByRole('button', {
-      name: `More options for ${advisory}`,
+const layoutItems = destinations.map(([kind, path, , title], index) => {
+  const item = {
+    key: kind,
+    kind,
+    path,
+    title: `${title} for the production deployment of the international customer portal`,
+    detail: 'Release infrastructure · Production',
+    at: Date.now() - index * 60000,
+    actionable: kind !== 'activity',
+    severity: kind === 'activity' ? 'info' : 'warning',
+    projectId: longProject.id,
+    projectName: longProject.name,
+    read: false,
+  };
+  return {
+    ...item,
+    ...(criticalKinds.has(kind) && { severity: 'critical' }),
+    ...(kind === 'terms' && {
+      review: { id: 'agent:day', kind: 'copilot', name: 'Daily' },
+    }),
+    ...(kind === 'ci' && {
+      ci: {
+        project: longProject.id,
+        name: longProject.name,
+        sha: 'abc123',
+        url: 'https://example.org/runs/1',
+      },
+    }),
+    ...(kind === 'activity' && { history: [{ ...item, key: 'earlier' }] }),
+  };
+});
+
+/**
+ * Check the actual text fragments, including overflow that a button's own
+ * bounding box would miss.
+ * @param {HTMLElement} action - Labelled action
+ * @param {boolean} singleLine - Whether the label should fit on one line
+ */
+async function expectLabelInside(action, singleLine) {
+  const range = document.createRange();
+  range.selectNodeContents(action);
+  const fragments = [...range.getClientRects()];
+  const bounds = action.getBoundingClientRect();
+  if (singleLine) {
+    await expect(new Set(fragments.map(rect => rect.top)).size).toBe(1);
+  }
+  for (const rect of fragments) {
+    await expect(rect.left).toBeGreaterThan(bounds.left);
+    await expect(rect.right).toBeLessThan(bounds.right);
+    await expect(rect.top).toBeGreaterThan(bounds.top);
+    await expect(rect.bottom).toBeLessThan(bounds.bottom);
+  }
+}
+
+/** @type {StoryObj<typeof Inbox>} */
+export const LongActions = {
+  ...SmallScreen,
+  beforeEach: () => {
+    inboxOpen.value = false;
+    const get = api.get;
+    api.get = async url =>
+      url === '/projects'
+        ? { projects: [longProject] }
+        : {
+            count: destinations.length - 1,
+            critical: criticalKinds.size,
+            unread: destinations.length,
+            next: null,
+            items: layoutItems,
+          };
+    return () => {
+      inboxOpen.value = false;
+      api.get = get;
+    };
+  },
+  render: () => html`<div class="shell"><${Bell} /><${Notifications} /></div>`,
+  play: async ({ canvas }) => {
+    const bell = await canvas.findByRole('button', {
+      name: `Notifications, ${destinations.length - 1} need attention`,
     });
-    const longTitle = canvas.getByText(layoutItems[1].title);
-    await expect(bounds.width).toBeGreaterThanOrEqual(minimum);
-    await expect(lines.size).toBeLessThanOrEqual(2);
-    await expect(getComputedStyle(longTitle).webkitLineClamp).toBe('2');
-    const project = await canvas.findByRole('link', { name: 'build-service' });
-    const job = canvas.getByRole('link', { name: 'Open job' });
-    await expect(job.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-      project.getBoundingClientRect().right
-    );
-    await expect(menu.closest('td')).toBe(action.closest('td'));
-    const column = action.closest('td')?.getBoundingClientRect();
-    for (const primary of [job, action]) {
-      const row = /** @type {HTMLElement} */ (primary.closest('tr'));
-      const dismiss = within(row).getByRole('button', { name: 'Dismiss' });
-      await expect(dismiss.closest('td')?.getBoundingClientRect().left).toBe(
-        column?.left
-      );
-      await expect(dismiss.getBoundingClientRect().right).toBeLessThanOrEqual(
-        row.getBoundingClientRect().right
+    await userEvent.click(bell);
+    const projects = await canvas.findAllByRole('link', {
+      name: longProject.name,
+    });
+    await expect(projects).toHaveLength(destinations.length);
+    for (const [index, [kind, , label]] of destinations.entries()) {
+      const title = canvas.getByText(layoutItems[index].title);
+      const row = /** @type {HTMLElement} */ (title.closest('tr'));
+      const scope = within(row);
+      const project = scope.getByRole('link', { name: longProject.name });
+      await expect(getComputedStyle(title).webkitLineClamp).toBe('2');
+      if (kind === 'activity') {
+        const more = scope.getByRole('button', { name: /^More options for/ });
+        await openNotificationMenu(more);
+        const action = scope.getByRole('button', { name: label });
+        await expectLabelInside(action, false);
+        await userEvent.click(more);
+        continue;
+      }
+      const action = scope.getByRole(kind === 'terms' ? 'button' : 'link', {
+        name: label,
+      });
+      await expectLabelInside(action, true);
+      const bounds = row.getBoundingClientRect();
+      for (const control of [action, ...scope.queryAllByRole('button')]) {
+        const rect = control.getBoundingClientRect();
+        await expect(rect.left).toBeGreaterThan(bounds.left);
+        await expect(rect.right).toBeLessThan(bounds.right);
+      }
+      if (kind === 'ci' || kind === 'security') {
+        await expect(action.getBoundingClientRect().top).toBeGreaterThan(
+          project.getBoundingClientRect().bottom
+        );
+      }
+    }
+    const dock = canvas.queryByRole('complementary', { name: 'Notifications' });
+    if (dock) {
+      const terms = canvas.getByRole('button', { name: 'Review terms' });
+      const title = canvas.getByText(layoutItems[5].title);
+      await expect(terms.getBoundingClientRect().left).toBeGreaterThan(
+        title.getBoundingClientRect().right
       );
     }
     const ci = canvas.getByRole('button', {
-      name: /More options for Production/,
+      name: /More options for Production build/,
     });
-    await expect(
-      canvas.getByRole('link', { name: 'View CI failure' })
-    ).toBeVisible();
-    await expect(canvas.queryByRole('link', { name: 'Open run' })).toBeNull();
-    await userEvent.click(ci);
+    await openNotificationMenu(ci);
     await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
     await userEvent.click(ci);
-    await userEvent.hover(longTitle);
-    const tooltip = await canvas.findByRole('tooltip');
-    await expect(tooltip).toHaveTextContent(layoutItems[1].title);
+    const inbox = /** @type {HTMLElement} */ (
+      canvas.getByText(layoutItems[0].title).closest('.inbox-scroll')
+    );
+    await expect(inbox.scrollWidth).toBe(inbox.clientWidth);
+    inbox.scrollTop = 0;
   },
-});
-
-export const NarrowSheet = layoutStory('narrow');
-export const WideSheet = layoutStory('wide');
+};
 
 /**
  * @param {HTMLElement} element - Story canvas

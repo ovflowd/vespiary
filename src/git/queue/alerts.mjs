@@ -193,23 +193,28 @@ const missingCheck = entry =>
 
 /** One alert covers all candidates waiting for workflows on this branch.
  * @param {LaneContext} ctx - Daemon
- * @param {Lane} old - Stored work
+ * @param {Entry[]} prior - Persisted entries before applying new terms
  * @param {Lane} lane - New queue */
-async function checkIncident(ctx, old, lane) {
+export async function checkIncident(ctx, prior, lane) {
   const missing = lane.entries.find(missingCheck);
-  const beforeMissing = old.entries.some(missingCheck);
+  const before = prior.find(missingCheck);
+  if (missing?.id === before?.id && missing?.reason === before?.reason) {
+    return;
+  }
   const issue = {
     kind: 'merge.missing-check',
     projectId: lane.project,
     base: lane.base,
   };
-  if (!missing && beforeMissing) {
+  if (before) {
     await ctx.services.eventsLog.endAlerts(
       issue,
-      'No candidate waits for a missing check'
+      missing
+        ? 'The missing check wait changed'
+        : 'No candidate waits for a missing check'
     );
   }
-  if (missing && !beforeMissing) {
+  if (missing) {
     await ctx.services.eventsLog.append('alert', {
       subject: { kind: 'project', id: lane.project },
       data: {
@@ -228,7 +233,6 @@ async function checkIncident(ctx, old, lane) {
  * @param {Lane} lane - New queue */
 export async function incidents(ctx, old, lane) {
   await stoppage(ctx, old, lane);
-  await checkIncident(ctx, old, lane);
   const current = new Map(lane.entries.map(item => [item.id, item]));
   for (const before of old.entries) {
     const e = current.get(before.id);

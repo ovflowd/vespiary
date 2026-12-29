@@ -16,6 +16,7 @@ import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
 import { latestReview } from '../merge-policy.mjs';
+import { accountTarget } from '../queue/account.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
@@ -37,15 +38,27 @@ async function reviewChoice(ctx, triage) {
   const { data, work, deps, policy } = ctx;
   const prior = data.history.findLast(round => round.reviewedSha);
   const disputed = prior?.responses?.some(item => item.status === 'disputed');
-  if (!triage && work.metadata.mergeFix && !policy.reviewer?.accountId) {
-    const eligible = await independentOfWriters(getJob.bind(null, deps), work);
-    const independent = await reviewer(
-      ctx,
-      disputed ? prior : undefined,
-      eligible
-    );
-    if (independent) {
-      return independent;
+  if (!triage && work.metadata.mergeFix) {
+    const swarm = await deps.settings.get('swarm');
+    const preferred = accountTarget(swarm, {
+      kind: 'review',
+      ...policy.reviewer,
+    });
+    if (!preferred.accountId) {
+      const eligible = await independentOfWriters(
+        getJob.bind(null, deps),
+        work
+      );
+      const first = policy.reviewer?.model
+        ? `${preferred.provider}:${policy.reviewer.model}`
+        : preferred.provider;
+      const independent = await reviewer(ctx, disputed ? prior : undefined, {
+        eligible,
+        first,
+      });
+      if (independent) {
+        return { accountId: policy.reviewer?.accountId, ...independent };
+      }
     }
   }
   if (triage || disputed) {
@@ -53,14 +66,6 @@ async function reviewChoice(ctx, triage) {
     return independent ?? null;
   }
   return policy.reviewer;
-}
-
-/** @param {Context['policy']['reviewer']} preferred - Configured reviewer
- * @param {string} fallback - Default provider
- * @returns {string} First candidate for a queue fix */
-function preferredSpec(preferred, fallback) {
-  const primary = preferred?.provider ?? fallback;
-  return preferred?.model ? `${primary}:${preferred.model}` : primary;
 }
 
 /** @param {Round|undefined} prior - Disputed review
@@ -79,24 +84,20 @@ function independentTarget(prior, { model, provider }, eligible) {
  * overriding the normal lease-time availability checks.
  * @param {Context} ctx - Current work
  * @param {Round|undefined} prior - Original reviewer
- * @param {(model:string|undefined)=>boolean} [eligible] - Queue fix writers
+ * @param {{eligible:(model:string|undefined)=>boolean,first:string}} [choice] - Queue fix constraints
  * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
- * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
+ * z.infer<typeof level> | null, accountId?: string | null } | undefined>} A reviewer
  * independent of the prior one, if configured. */
-async function reviewer(
-  { deps, project, root, work, policy },
-  prior,
-  eligible
-) {
+async function reviewer({ deps, project, root, work, policy }, prior, choice) {
+  const { eligible, first } = choice ?? {};
   if (!prior && !eligible) {
     return;
   }
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
   const accounts = await deps.accounts.list();
-  const first = preferredSpec(policy.reviewer, swarm.provider);
   const specs = new Set([
-    ...(eligible ? [first] : []),
+    ...(first ? [first] : []),
     ...swarm.fallbacks,
     ...accounts
       .filter(account => account.enabled)
@@ -123,21 +124,15 @@ async function reviewer(
     }
     const { model, effort, problem } = target;
     if (
-      !problem &&
-      independentTarget(prior, target, eligible) &&
-      !roleProblem(provider, {
-        providers,
-        model,
-        role: 'review',
-        jobMode: 'ro',
-      })
+      problem ||
+      !independentTarget(prior, target, eligible) ||
+      roleProblem(provider, { providers, model, role: 'review', jobMode: 'ro' })
     ) {
-      const selected =
-        eligible && spec === first
-          ? policy.reviewer?.effort
-          : level.parse(effort);
-      return { provider, model, effort: selected };
+      continue;
     }
+    const selected =
+      spec === first ? policy.reviewer?.effort : level.parse(effort);
+    return { provider, model, effort: selected };
   }
   return prior && !eligible ? anotherAccount(deps, prior) : undefined;
 }

@@ -199,7 +199,8 @@ it('uses the previous reviewed SHA when the original checkout is unknown', async
   await reviews.tick();
   const [verify] = await queue.list();
   assert.match(verify.prompt, /R01.*verify/i);
-  assert.ok(verify.prompt.includes(`changed since ${head}`));
+  assert.match(verify.prompt, /inspect every file in the review diff/);
+  assert.ok(verify.prompt.includes(`Otherwise compare against ${head}.`));
   assert.match(verify.prompt, /unchanged.*security/i);
   assert.ok(verify.prompt.includes(defect));
 });

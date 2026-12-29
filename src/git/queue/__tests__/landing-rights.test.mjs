@@ -1607,11 +1607,11 @@ it('still pauses for a red base when a candidate check is missing', async () => 
   });
   const base = await main(repo);
   repo.ctx.requiredChecks =
-    async () => async (sha, _named, _selected, observe) => {
+    async () => async (sha, _named, _selected, options) => {
       if (sha === base) {
         throw conflict('Required CI failed: build');
       }
-      observe?.({
+      options?.observe?.({
         missing: [{ context: 'build', app_id: null }],
         reported: [],
         any: true,
@@ -1624,3 +1624,120 @@ it('still pauses for a red base when a candidate check is missing', async () => 
   const after = await main(repo);
   assert.equal(after, base);
 });
+
+for (const batchSize of [1, 2]) {
+  const names = ['one', 'two'].slice(0, batchSize);
+
+  it(`lands individually approved work once a pending protected check reports (batch size ${batchSize})`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, names, {
+      batchSize,
+      waitForRequiredCI: false,
+    });
+    const { answer } = await github(repo);
+    answer.conclusion = undefined;
+    await passes(repo, 12);
+    t.clock.advance(5 * MINUTE_MS);
+    await passes(repo);
+    const missing = await entry(repo);
+    assert.match(String(missing.reason), /not reported.*test/);
+    const tip = await entry(repo, names.at(-1));
+    for (const name of names) {
+      await approve(repo, ADA, name);
+    }
+    await passes(repo);
+    const held = await main(repo);
+    assert.equal(held, missing.base);
+
+    answer.conclusion = null;
+    await passes(repo);
+    const landed = await main(repo);
+    assert.equal(landed, tip.candidate);
+    for (const name of names) {
+      const row = await entry(repo, name);
+      assert.equal(row.state, 'landed');
+    }
+  });
+
+  it(`asks for individual approval when the last protected check is removed (batch size ${batchSize})`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, names, {
+      batchSize,
+      waitForRequiredCI: false,
+      requiredChecks: ['build'],
+    });
+    const { answer } = await github(repo);
+    answer.conclusion = undefined;
+    await passes(repo, 12);
+    t.clock.advance(5 * MINUTE_MS);
+    await passes(repo);
+    const missing = await entry(repo);
+    assert.match(String(missing.reason), /not reported.*test/);
+
+    answer.checks = [];
+    t.clock.advance(31 * MINUTE_MS);
+    await passes(repo);
+    for (const name of names) {
+      const row = await entry(repo, name);
+      assert.ok(row.decisionRef);
+      assert.doesNotMatch(String(row.reason), /not reported.*test/);
+      await approve(repo, ADA, name);
+    }
+    await passes(repo);
+    const held = await main(repo);
+    assert.equal(held, missing.base);
+    answer.build = true;
+    await passes(repo);
+    for (const name of names) {
+      const row = await entry(repo, name);
+      assert.equal(row.state, 'landed');
+    }
+  });
+}
+
+for (const change of [
+  'switch to per-entry approval',
+  'remove the named candidate',
+]) {
+  it(`reconciles an open missing-check alert when you ${change}`, async () => {
+    await using t = await createTestServices();
+    const repo = await queued(t, ['one', 'two'], { waitForRequiredCI: false });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo, 14);
+    const first = await entry(repo);
+    const second = await entry(repo, 'two');
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const original = before.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.equal(original.length, 1);
+    assert.ok(String(original[0].data.text).includes(String(first.candidate)));
+
+    if (change === 'switch to per-entry approval') {
+      const { providerOverrides } = repo.p;
+      await t.services.projects.update(repo.p.id, {
+        providerOverrides: {
+          ...providerOverrides,
+          mergeQueue: { approvalMode: 'per-entry' },
+        },
+      });
+      const project = await t.services.projects.get(repo.p.id);
+      await processProject(repo.ctx, project);
+    } else {
+      await control(repo.ctx, { action: 'remove', id: first.id }, ADA, true);
+    }
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    const missing = after.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    if (change === 'switch to per-entry approval') {
+      assert.equal(missing.length, 0);
+    } else {
+      assert.equal(missing.length, 1);
+      assert.ok(
+        String(missing[0].data.text).includes(String(second.candidate))
+      );
+    }
+  });
+}

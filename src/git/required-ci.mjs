@@ -170,14 +170,16 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
- * @param {boolean|{named?:boolean,selected?:string[],observe?:(result:Observation)=>void}} [options] - Grants need a named
- * host rule even with additional project checks.
+ * @param {boolean|{named?:boolean,selected?:string[],presenceOnly?:boolean,observe?:(result:Observation)=>void}} [options] - Grants need a named
+ * host rule even with additional project checks. Presence alone can satisfy a
+ * protected check for an individual approval under optional CI.
  * @returns {Promise<boolean>} Whether each required check passed
  */
 export async function requiredContexts(get, base, sha, options = false) {
   const {
     named = false,
     selected = [],
+    presenceOnly = false,
     observe,
   } = typeof options === 'boolean' ? { named: options } : options;
   /** @type {z.infer<typeof requirements>} */
@@ -197,21 +199,34 @@ export async function requiredContexts(get, base, sha, options = false) {
     page => page.statuses,
     status => status.context
   );
-  if (observe) {
-    const all = [
+  if (observe || presenceOnly) {
+    const missing = [
       ...rule.checks,
       ...selected.map(name => ({ context: name, app_id: null })),
-    ];
-    const { missing = [], reported = [] } = Object.groupBy(all, check =>
-      check_runs.some(run => matchesRun(check, run)) ||
-      (Number(check.app_id) <= 0 &&
-        legacy.some(status => status.context === check.context))
-        ? 'reported'
-        : 'missing'
+    ].filter(
+      check =>
+        !check_runs.some(run => matchesRun(check, run)) &&
+        (Number(check.app_id) > 0 ||
+          !legacy.some(status => status.context === check.context))
     );
-    observe({ missing, reported, any: check_runs.length + legacy.length > 0 });
+    if (observe) {
+      /** @type {Requirement[]} */
+      const reported = [
+        ...new Set([
+          ...check_runs.map(run => run.name),
+          ...legacy.map(status => status.context),
+        ]),
+      ].map(name => ({ context: name, app_id: null }));
+      reported.push(
+        ...check_runs.map(run => ({ context: run.name, app_id: run.app.id }))
+      );
+      observe({ missing, reported, any: reported.length > 0 });
+    }
+    if (presenceOnly && missing.length) {
+      return false;
+    }
   }
-  if (!passed(rule, { check_runs }, { statuses: legacy })) {
+  if (!presenceOnly && !passed(rule, { check_runs }, { statuses: legacy })) {
     return false;
   }
   return selected.every(name => {

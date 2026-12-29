@@ -1,6 +1,7 @@
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { checkIncident } from './alerts.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
 import { sortEntries } from './edit-entry.mjs';
 import { digest, laneFor } from './policy.mjs';
@@ -225,6 +226,11 @@ export async function adoptQueues(ctx, p, base) {
   };
   await kv.transaction(async () => {
     await settleAlerts(ctx, lanes, next.entries);
+    const prior = [
+      ...(stored?.entries ?? []),
+      ...rows.flatMap(row => row.entries),
+    ];
+    await checkIncident(ctx, prior, next);
     const saved = await kv.compareAndSet(QUEUE_NAMESPACE, key, stored, next);
     if (!saved) {
       throw conflict('Queue changed');

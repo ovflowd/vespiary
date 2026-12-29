@@ -639,15 +639,19 @@ approvals too. This needs:
 - workflows that run on the branches that hold the candidates: `vespiary/**`, `vespiary-*`, or a
   job's own branch when the queue lands it as it is.
 
-When you give a grant, Alerts names any required check the queue has never seen on a
-candidate. The queue remembers reports from when you upgrade and can also check an existing
-candidate. This warning is advisory. Each landing needs fresh results for the exact commit.
+When you give a grant, Alerts names any required check without a retained candidate report.
+The queue keeps a bounded history of reports, including checks that were optional when they
+reported, and can also check an existing candidate. This warning is advisory. Landing with
+the grant requires fresh passing results for the exact commit.
 
 If other checks appear but a required check is absent, or no checks appear for five minutes,
 the row names the missing check. The queue raises one alert while the branch has this problem
 and lets independent work pass. Configure the workflow to run on pushes to both
 `vespiary/**` and `vespiary-*`, including when it already runs on pull requests and pushes to
-the target. The queue checks again. An owner approval cannot supply the missing result.
+the target. The queue checks again. Once the check reports, an individual approval can land
+with a pending protected check when protected CI is optional. Selected GitHub checks still
+need to pass. If the branch loses its last required check, the standing approval falls back
+to an owner decision.
 
 While a reported check still runs or GitHub does not answer for now, the entry waits
 and its row says so. You can approve it yourself in the meantime. After 30 minutes the queue also
