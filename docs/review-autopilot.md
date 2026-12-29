@@ -38,6 +38,11 @@ branches free to advance.
 If a reviewer finishes but its report fails validation, the failed attempt shows why.
 The loop can retry twice with backoff on the same commit, since the failed attempt did not
 produce a usable verdict. These attempts do not count toward the review round limit.
+[Review retries](review-convergence.md) include the refusal and the files to cover.
+After the last refusal, an administrator can choose **Request a fresh review** on
+the loop. The next cleanup stops showing a stuck loop as waiting once a later
+review approves its current commit or that commit enters the merge queue. The
+original reports stay in the history.
 
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are

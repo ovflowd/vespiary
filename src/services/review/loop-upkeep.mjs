@@ -4,17 +4,23 @@ import { sqlList } from '#store/sql.mjs';
 import { ALERT_VIEWS, endAlerts } from '../alert-lifecycle.mjs';
 import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
+import { latestReview } from '../merge-policy.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { fileRemaining, hasUnfiledFindings } from './followup-filing.mjs';
-import { landedAt } from './followup-work.mjs';
-import { transition, withdrawOwnerRequest } from './state.mjs';
+import { loopQueue } from './followup-work.mjs';
+import {
+  freshAfterLoop,
+  manualCutoff,
+  transition,
+  withdrawOwnerRequest,
+} from './state.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Deps,Series} from './autopilot.mjs' */
 /** @typedef {{id:string,projectId:string,branches:string[],head:string}} Site Commit of a loop, by its first job, and the branches the loop itself writes to */
 /** @typedef {(sites:Site[])=>Promise<Set<string>>} Inspect Finds the loops whose change is on their target */
 /** @typedef {{root:Row,data:Series,rounds:Row[],since:number,again:boolean}} Loop A loop with its jobs, when the last of them was queued, and whether somebody asked for another review of approved work */
-/** @typedef {'landed'|'superseded'|'review cancelled'|'cancelled'|'unchanged'} Outcome */
+/** @typedef {'reviewed'|'queued'|'landed'|'superseded'|'review cancelled'|'cancelled'|'unchanged'} Outcome */
 
 /** Nobody works on these. A new job can stand in for the first group. */
 const broken = ['fix failed', 'review cancelled', 'stuck', 'blocked'];
@@ -25,6 +31,8 @@ const landedReason = 'The work is on its target branch.';
 /** Why the alert of such a loop closes. */
 const reasons = {
   landed: landedReason,
+  reviewed: 'A later review approved this commit.',
+  queued: 'This commit entered the merge queue.',
   unchanged: 'The job made no changes.',
   superseded: 'Another job took over the work.',
   cancelled: 'Cancelled on purpose',
@@ -50,7 +58,7 @@ async function withRounds({ store }, roots) {
   const ids = roots.map(row => String(row.id));
   const list = sqlList(ids);
   const jobs = await store.all(
-    `SELECT id, review_root, kind, state, branch, metadata, created_at FROM jobs
+    `SELECT id, project_id, review_root, kind, state, branch, metadata, created_at FROM jobs
      WHERE id IN ${list} OR review_root IN ${list} ORDER BY created_at, id`,
     [...ids, ...ids]
   );
@@ -250,16 +258,22 @@ async function end(deps, { root }, outcome) {
     data.reason = landedReason;
     data.landed = true;
   }
-  if (outcome === 'unchanged') {
-    data.reason = reasons.unchanged;
+  const recovered = outcome === 'reviewed' || outcome === 'queued';
+  if (outcome === 'unchanged' || recovered) {
+    data.reason = reasons[outcome];
   }
   if (outcome === 'landed' || outcome === 'superseded') {
     await preserveFindings(deps, row, data, outcome);
   }
-  const status = ['landed', 'unchanged'].includes(outcome)
+  // Keep the manual review eligible for landing after this transition.
+  let cutoff;
+  if (recovered) {
+    cutoff = await manualCutoff(deps, row.id);
+  }
+  const status = ['landed', 'unchanged', 'queued', 'reviewed'].includes(outcome)
     ? 'stopped'
     : outcome;
-  await transition(deps, toJob(row), status, { data });
+  await transition(deps, toJob(row), status, { data, cutoff });
 }
 
 /** Older reviews only have text, so point back to their report without
@@ -304,12 +318,18 @@ export async function endFinishedLoops(deps, inspect) {
   }
   const loops = await withRounds(deps, roots);
   const ids = loops.flatMap(({ rounds }) => rounds.map(row => String(row.id)));
-  const landed = await landedAt(deps, ids);
+  const { landed, heads } = await loopQueue(deps, ids);
   const replaced = await replacements(deps, loops);
   const ended = await endedOnPurpose(deps, loops);
   const outcomes = new Map(
     loops.map(loop => [loop, outcomeOf(loop, { landed, replaced, ended })])
   );
+  for (const loop of loops) {
+    if (loop.root.review_status === 'stuck' && !outcomes.get(loop)) {
+      const recovered = await recovery(deps, loop, heads);
+      outcomes.set(loop, recovered);
+    }
+  }
   // The findings of a review that came after the landing still matter. Git
   // cannot tell when the work got there, but the queue can.
   const open = new Set(
@@ -333,6 +353,47 @@ export async function endFinishedLoops(deps, inspect) {
       : outcomes.get(loop);
     if (outcome) {
       await deps.tx.run(() => end(deps, loop, outcome));
+    }
+  }
+}
+
+/** Check only the current work of a stuck loop. A prior round's approval
+ * says nothing about a fix made since then.
+ * @param {Deps} deps - Services
+ * @param {Loop} loop - Stuck series
+ * @param {Awaited<ReturnType<typeof loopQueue>>['heads']} heads - Active entries
+ * @returns {Promise<'queued'|'reviewed'|undefined>} What replaced the loop */
+async function recovery(deps, { root, data, rounds }, heads) {
+  const id = data.workId ?? root.id;
+  const row = rounds.find(
+    item => item.id === id && item.project_id === root.project_id
+  );
+  if (!row) {
+    return;
+  }
+  const work = toJob(row);
+  const head = work.metadata.commit;
+  if (!head) {
+    return;
+  }
+  const entry = heads.get(id);
+  if (
+    entry &&
+    entry.project === work.projectId &&
+    entry.head === head &&
+    entry.reviewedAt >= Number(root.review_cutoff_at ?? root.updated_at)
+  ) {
+    return 'queued';
+  }
+  const review = await latestReview(deps, id);
+  if (
+    review?.state === 'succeeded' &&
+    review.metadata.verdict === 'APPROVED' &&
+    review.metadata.reviewedSha === head
+  ) {
+    const fresh = await freshAfterLoop(deps, toJob(root), work, review);
+    if (fresh) {
+      return 'reviewed';
     }
   }
 }

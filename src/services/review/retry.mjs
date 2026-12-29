@@ -8,7 +8,7 @@ import { retireParked, save } from './state.mjs';
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
 
-/** Retry infrastructure failures independently of the review round budget.
+/** Retry failed jobs and refused reports independently of the review round budget.
  * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
  * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage
@@ -25,21 +25,7 @@ export async function failedReview(ctx, job, round) {
   const failures = (data[key] ?? 0) + 1;
   data[key] = failures;
   if (round) {
-    data.history.push({
-      reviewId: job.id,
-      workId: round.workId,
-      head: round.head,
-      finishedAt: round.finishedAt,
-      verdict: 'review failed',
-      reviewedSha: null,
-      reviewFailure:
-        job.state === 'succeeded' ? round.reviewFailure : failureReason(job),
-      blockers: [],
-      minors: [],
-    });
-    if (job.state === 'succeeded') {
-      data.contractFailures = (data.contractFailures ?? 0) + 1;
-    }
+    recordFailure(data, job, round);
   }
   const spent = spentRetries(job, failures);
   if (spent) {
@@ -51,11 +37,18 @@ export async function failedReview(ctx, job, round) {
         return;
       }
     }
+    if (round && job.state === 'succeeded') {
+      return save(
+        ctx,
+        'stuck',
+        `Review report refused after ${spent}. ${round.reviewFailure} Request a fresh review, preferably with another model.`
+      );
+    }
     const stage = round ? 'Review infrastructure' : 'Independent triage';
     return save(
       ctx,
       'stuck',
-      `${stage} failed after ${spent}. ${failureReason(job, round)}`
+      `${stage} failed after ${spent}. ${failureReason(job)}`
     );
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
@@ -99,14 +92,35 @@ async function standingEscalation(ctx) {
 }
 
 /** @param {Job} job - Failed attempt
- * @param {Round} [round] - Reviewer evidence
  * @returns {string} Why the attempt did not count.
  */
-function failureReason(job, round) {
+function failureReason(job) {
   if (job.state !== 'succeeded') {
     return job.error ?? `Reviewer job state is ${job.state}.`;
   }
-  return round?.reviewFailure
-    ? `Invalid review output. ${round.reviewFailure}`
-    : (job.error ?? 'Invalid review output.');
+  return job.error ?? 'Invalid review output.';
+}
+
+/** @param {Context['data']} data - Review series
+ * @param {Job} job - Completed attempt
+ * @param {Round} round - Invalid verdict */
+function recordFailure(data, job, round) {
+  data.history.push({
+    reviewId: job.id,
+    refused: job.state === 'succeeded',
+    provider: round.provider,
+    model: round.model ?? job.model,
+    workId: round.workId,
+    head: round.head,
+    finishedAt: round.finishedAt,
+    verdict: 'review failed',
+    reviewedSha: null,
+    reviewFailure:
+      job.state === 'succeeded' ? round.reviewFailure : failureReason(job),
+    blockers: [],
+    minors: [],
+  });
+  if (job.state === 'succeeded') {
+    data.contractFailures = (data.contractFailures ?? 0) + 1;
+  }
 }

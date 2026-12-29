@@ -130,11 +130,16 @@ export const inspectionInstructions = triage =>
  * @param {z.infer<typeof inspection>} inspected - Reported inspection
  * @param {unknown} head - Pinned commit
  * @param {unknown} paths - Changed paths from the executor or leader
- * @param {boolean} [triage] - Independent triage permits sampling
+ * @param {{triage?:boolean,ignored?:string[]}} [options] - Sampling or extra paths to record
  * @returns {string | undefined}
  * A rejection reason, or undefined when the inspection agrees.
  */
-export function inspectionFailure(inspected, head, paths, triage = false) {
+export function inspectionFailure(
+  inspected,
+  head,
+  paths,
+  { triage = false, ignored = [] } = {}
+) {
   if (inspected.sha !== head) {
     return 'inspected.sha differs from the pinned head.';
   }
@@ -154,18 +159,34 @@ export function inspectionFailure(inspected, head, paths, triage = false) {
   if (changed.size !== paths.length) {
     return 'Executor reviewFiles contains duplicates.';
   }
-  /** @type {(string|number)[]} */
-  const files = inspected.files;
+  return coverageFailure(inspected.files, changed, triage, ignored);
+}
+
+/** @param {(string|number)[]} files - Distinct reported paths or indices
+ * @param {Set<string>} changed - Verified diff
+ * @param {boolean} triage - Require a sample of changed paths
+ * @param {string[]} ignored - Extra paths recorded for a full review
+ * @returns {string|undefined} Why the evidence is insufficient */
+function coverageFailure(files, changed, triage, ignored) {
   if (new Set(files).size !== files.length) {
     return 'inspected.files contains duplicates.';
   }
+  let covered = 0;
   for (const [i, file] of files.entries()) {
-    if (typeof file === 'number' ? file >= changed.size : !changed.has(file)) {
-      return `inspected.files[${i}] is ${typeof file === 'number' ? 'an out-of-range index' : 'outside the changed paths'}.`;
+    if (typeof file === 'number' && file >= changed.size) {
+      return `inspected.files[${i}] is an out-of-range index.`;
     }
+    if (typeof file === 'string' && !changed.has(file)) {
+      if (triage) {
+        return `inspected.files[${i}] is outside the changed paths.`;
+      }
+      ignored.push(file);
+      continue;
+    }
+    covered++;
   }
-  if (files.length < (triage ? Math.ceil(changed.size / 2) : changed.size)) {
-    return `inspected.files covers ${files.length} of ${changed.size} changed files.`;
+  if (covered < (triage ? Math.ceil(changed.size / 2) : changed.size)) {
+    return `inspected.files covers ${covered} of ${changed.size} changed files.`;
   }
 }
 
@@ -243,8 +264,8 @@ export function readBlock(report, tag) {
  * @param {unknown} head - Expected commit
  * @param {unknown} paths - Changed paths from the executor or leader
  * @param {unknown} actual - Executor checkout
- * @returns {{reason: string, findings?: undefined} | {reason?: undefined,
- * findings: Finding[]}}
+ * @returns {{reason: string, findings?: undefined, ignoredReviewFiles?: undefined} | {reason?: undefined,
+ * findings: Finding[], ignoredReviewFiles?: string[]}}
  * Validated findings or a reason the report cannot be accepted.
  */
 export function validateFindings(report, head, paths, actual) {
@@ -280,7 +301,11 @@ export function validateFindings(report, head, paths, actual) {
   if (parsed.data.head !== head) {
     return { reason: 'Reported head differs from the pinned head.' };
   }
-  const reason = inspectionFailure(inspected, head, paths);
+  /** @type {string[]} */
+  const ignoredReviewFiles = [];
+  const reason = inspectionFailure(inspected, head, paths, {
+    ignored: ignoredReviewFiles,
+  });
   if (reason) {
     return { reason };
   }
@@ -291,7 +316,9 @@ export function validateFindings(report, head, paths, actual) {
   if (findings.some((item, i) => item.id !== ids[i])) {
     return { reason: 'Finding id does not match its fingerprint.' };
   }
-  return { findings };
+  return ignoredReviewFiles.length
+    ? { findings, ignoredReviewFiles }
+    : { findings };
 }
 
 /** @param {string} report - Reviewer output

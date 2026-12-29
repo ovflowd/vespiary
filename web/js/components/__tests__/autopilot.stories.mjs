@@ -804,3 +804,29 @@ export const LandingAllowed = {
     await expect(hide).toHaveAttribute('aria-expanded', 'true');
   },
 };
+
+/** @type {StoryObj} */
+export const RefusedReport = {
+  render: () =>
+    loop('stuck', {
+      reason:
+        'Review report refused after two retries. inspected.files covers 1 of 2 changed files. Request a fresh review, preferably with another model.',
+      reviewId: 'j_refused',
+      history: [{ ...round, ignoredReviewFiles: ['README.md', 'src/context'] }],
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/inspected.files covers/)).toBeVisible();
+    await expect(
+      canvas.getByText(/Ignored 2 extra file entries/)
+    ).toBeVisible();
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Request a fresh review' })
+      );
+      await expect(post).toHaveBeenCalledWith('/jobs/j_refused/run-again', {});
+    } finally {
+      post.mockRestore();
+    }
+  },
+};

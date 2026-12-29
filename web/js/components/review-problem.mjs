@@ -7,6 +7,7 @@ import { CopyButton } from './buttons/copy-button.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { PushBranch } from './job-actions.mjs';
 import { Notice } from './notice.mjs';
+import { FreshReview } from './review-decisions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /**
@@ -91,6 +92,12 @@ export function ReviewProblem({ job, owner, publish, reload }) {
     return html`<${Notice} tone="warn" title="Publish failed"
       ><${Recovery} key=${reason} reason=${reason} job=${job} reload=${reload}
     /><//>`;
+  }
+  if (phase === 'stuck' && reason.startsWith('Review report refused')) {
+    return html`<${Notice} tone="warn" title="Review report refused">
+      <p>${reason}</p>
+      ${isAdmin() && job.autopilot.reviewId && html`<${FreshReview} id=${job.autopilot.reviewId} reload=${reload} />`}
+    <//>`;
   }
   const summary = reason.split(/(?<=\.)\s/)[0];
   return html`<${Notice}

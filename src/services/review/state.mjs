@@ -82,7 +82,7 @@ function reviewDetails(status, data, settled) {
   } else if (canLand(status, data)) {
     cta = 'Land';
   } else if (!settled && !automatic.includes(status)) {
-    cta = 'Review';
+    cta = refusedReview(status, data) ? 'Review again' : 'Review';
   }
   return {
     level: cta && cta !== 'Land' ? 'warn' : 'info',
@@ -298,3 +298,10 @@ export function resetFailures(data) {
   delete data.contractFailures;
   delete data.retryAt;
 }
+
+/** @param {string} status - Loop phase
+ * @param {Partial<Series>} [data] - Last transition
+ * @returns {boolean} Whether a fresh review can replace a refused report */
+export const refusedReview = (status, data) =>
+  status === 'stuck' &&
+  Boolean(data?.reason?.startsWith('Review report refused'));

@@ -93,7 +93,8 @@ it('repairs missing inspection evidence and files a downgraded finding against t
   await awaitRetry(t, 15000);
   const [repair] = await queue.list();
   assert.match(repair.prompt, /inspected/);
-  assert.match(repair.prompt, /missing or invalid structured findings block/);
+  assert.match(repair.prompt, /Invalid inspected \(invalid_type\)\./);
+  assert.ok(repair.prompt.includes(JSON.stringify(paths)));
   await finish(t, report(head, [finding()]));
   await reviews.tick();
   const [fix] = await queue.list();
@@ -214,21 +215,43 @@ it('stops automatic repairs after three invalid contracts', async () => {
   const root = await setup(t, { convergence: 'converge' });
   const { reviews, jobs, queue } = t.services;
   await reviews.tick();
+  await t.services.settings.update('swarm', { fallbacks: ['claude'] });
   await finish(t, 'missing contract');
   await reviews.tick();
   await awaitRetry(t, 15000);
   await finish(t, report(next, []));
   await reviews.tick();
   await awaitRetry(t, 30000);
+  const [last] = await queue.list();
+  assert.equal(last.provider, 'claude');
+  assert.match(last.prompt, /Reported head differs from the pinned head/);
   await finish(t, report(next, []));
   await reviews.tick();
   const waiting = await jobs.get(root.id);
   assert.match(
     waiting.autopilot?.reason ?? '',
-    /Invalid review output. Reported head differs from the pinned head/
+    /Review report refused after two retries. Reported head differs from the pinned head.*fresh review/
   );
   const pending = await queue.list({ state: 'queued' });
   assert.equal(pending.length, 0);
+  t.clock.advance(1);
+  const before = await reviews.metrics(null);
+  assert.equal(before.items[0].refusedReviewId, last.id);
+  const fresh = await queue.rerun(last.id, by);
+  assert.equal(fresh.parentId, root.id);
+  const result = await finish(t, report(head, []));
+  assert.equal(result.metadata.verdict, 'APPROVED');
+  t.clock.advance(1);
+  await reviews.endFinished(async () => new Set());
+  const recovered = await jobs.get(root.id);
+  assert.equal(recovered.autopilot?.status, 'stopped');
+  assert.equal(
+    recovered.autopilot?.reviewCutoffAt,
+    waiting.autopilot?.reviewCutoffAt
+  );
+  const metrics = await reviews.metrics(null);
+  assert.equal(metrics.stuck, 0);
+  assert.deepEqual(metrics.items, []);
 });
 
 it('releases the same-head slot when review or triage exhausts its retries', async t => {

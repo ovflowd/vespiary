@@ -41,7 +41,7 @@ const tones = {
 /** How many review loops the card shows. */
 const PREVIEWS = 5;
 
-/** @typedef {{id:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,findings:number,round?:number}} ReviewLoop */
+/** @typedef {{id:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,refusedReviewId?:string,findings:number,round?:number}} ReviewLoop */
 /** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
 /** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
 
@@ -116,6 +116,11 @@ const guidance = {
  */
 function LoopStatus({ item, held }) {
   if (item.needsAction) {
+    if (item.refusedReviewId) {
+      return html`<span class="review-next"
+        >Report refused. Run the review again</span
+      >`;
+    }
     const next = item.unpublished
       ? 'Check why the branch could not be published'
       : guidance[item.status];
@@ -178,7 +183,9 @@ function Chains({ items, reload, all, paused }) {
           />
           <${LoopStatus} item=${item} held=${held} />
           ${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}
-          <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
+          <${RowActions}
+            ><${RelatedRunAgain} id=${item.refusedReviewId ?? item.id}
+          /><//>
         </li>`;
       })}
     </ul> `;
@@ -289,7 +296,7 @@ function LoopTable({ items, admin, paused, reload, active, check }) {
           </td>
           <${ActionsCell}
             >${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}<${RelatedRunAgain}
-              id=${item.id}
+              id=${item.refusedReviewId ?? item.id}
           /><//>
         </tr>`
     )}

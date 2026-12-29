@@ -43,7 +43,7 @@ export function settledWork(ids, works) {
  * out. `leftAt` can be the time of the update, so it does not tell when.
  * @param {ServiceDeps} deps - Services
  * @returns {Promise<{ landed: Map<string, number>, live: Set<string>, removed:
- * Set<string>, projects: Set<string> }>} Which jobs the queues landed, hold or
+ * Set<string>, projects: Set<string>, heads:Map<string,{project:string,head:string,reviewedAt:number}> }>} Which jobs the queues landed, hold or
  * removed, and their projects
  */
 async function queued({ store }) {
@@ -53,6 +53,7 @@ async function queued({ store }) {
   /** @type {Map<string,number>} */
   const landed = new Map();
   const live = new Set();
+  const heads = new Map();
   const removed = new Set();
   const projects = new Set();
   for (const row of rows) {
@@ -67,10 +68,15 @@ async function queued({ store }) {
         removed.add(id);
       } else if (!['retired', 'superseded'].includes(state)) {
         live.add(id).add(gate?.of);
+        heads.set(id, {
+          project: lane.project,
+          head: e.head,
+          reviewedAt: e.reviewedAt,
+        });
       }
     }
   }
-  return { landed, live, removed, projects };
+  return { landed, live, removed, projects, heads };
 }
 
 /** The queue drops old entries, and the audit log does not know what it only
@@ -96,10 +102,11 @@ async function withAudit({ store }, ids, landed) {
 
 /** @param {ServiceDeps} deps - Services
  * @param {string[]} ids - Jobs
- * @returns {Promise<Map<string,number>>} When the merge queue landed them */
-export async function landedAt(deps, ids) {
-  const { landed } = await queued(deps);
-  return withAudit(deps, ids, landed);
+ * @returns {Promise<{landed:Map<string,number>,heads:Awaited<ReturnType<typeof queued>>["heads"]}>} Landings and active entries */
+export async function loopQueue(deps, ids) {
+  const { landed, heads } = await queued(deps);
+  const times = await withAudit(deps, ids, landed);
+  return { landed: times, heads };
 }
 
 /** Find work a person had reviewed outside its loop. It can land although the

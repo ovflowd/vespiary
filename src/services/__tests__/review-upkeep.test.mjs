@@ -622,3 +622,43 @@ it('recognizes a retry of an unsuccessful replacement once it takes over', async
     t.eventsOf('alert').some(event => event.data.kind === 'review.findings')
   );
 });
+
+it('retires a stuck card only for a live queue entry for the current fix and head', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t);
+  const { reviews, kv } = t.services;
+  await reviews.tick();
+  await finish(t, changes);
+  await reviews.tick();
+  const commit = 'c'.repeat(40);
+  const fix = await finish(t, 'B1 fixed: tests/save.test.mjs', { commit });
+  await t.store.run(
+    "UPDATE jobs SET review_status='stuck',review_cutoff_at=? WHERE id=?",
+    [t.clock.now(), root.id]
+  );
+  const entry = {
+    id: fix.id,
+    head: commit,
+    state: 'queued',
+    reviewedAt: t.clock.now(),
+  };
+  for (const patch of [
+    { id: root.id },
+    { head },
+    { state: 'removed' },
+    { reviewedAt: entry.reviewedAt - 1 },
+    {},
+  ]) {
+    await kv.set('merge.queue', 'lane', {
+      project: root.projectId,
+      entries: [{ ...entry, ...patch }],
+    });
+    await upkeep(t);
+    const count = await reviews.waitingCount(null);
+    assert.equal(count, Number(Object.keys(patch).length > 0));
+  }
+  const done = await loopOf(t, root.id);
+  assert.equal(done.status, 'stopped');
+  assert.match(done.reason ?? '', /merge queue/);
+  assert.equal(done.approvedSha, undefined);
+});

@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Explain refused review reports, retry with the required files and prefer a different
+  reviewer on the last retry. Extra paths no longer invalidate complete reviews.
+  Clear stuck cards after a later approval or merge queue entry. Update the primary
+  first so it recognizes fresh review reports from reruns.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
 - Keep notification action labels inside their buttons in the dashboard. Actions move below

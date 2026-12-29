@@ -231,6 +231,7 @@ export function completionOutcome(row, result) {
   const metadata = {
     ...previous,
     ...result.metadata,
+    automaticReviewFormat: previous.automaticReviewFormat,
     accountFailover: previous.accountFailover,
     usedAccountId: previous.usedAccountId,
     usedAccountLabel: previous.usedAccountLabel,
@@ -288,6 +289,7 @@ const recordReviewOutcome = (row, result, metadata, reviewCommit) => {
     metadata.baseCommit
   );
   delete metadata.reviewFailure;
+  delete metadata.ignoredReviewFiles;
   Object.assign(metadata, parsed);
   delete metadata.classifiedReview;
   metadata.reviewBlocked =
@@ -309,6 +311,7 @@ export function parseReview(row, text, expected, actual) {
   if (
     row.review_root ||
     row.created_by === 'review-autopilot' ||
+    fromJson(row.metadata, {}).automaticReviewFormat === true ||
     /(?:^|\n)VERDICT: /.test(text)
   ) {
     if (

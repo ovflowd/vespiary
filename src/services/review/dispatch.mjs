@@ -9,6 +9,7 @@ import { roleProblem } from '#providers/roles.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
@@ -164,15 +165,31 @@ async function childSpec(ctx, kind) {
       target: policy.fix,
     };
   }
-  const triage = kind === 'triage';
+  return reviewSpec(ctx, kind === 'triage');
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {boolean} triage - Whether to seek an independent ruling
+ * @returns {Promise<{target:any,prompt:string}|null>} Reviewer and instructions */
+async function reviewSpec(ctx, triage) {
+  const { work, policy, data } = ctx;
   const prior = data.history.findLast(round => round.reviewedSha);
   /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
   let target = policy.reviewer;
+  const { refusal, files } = await repairEvidence(ctx);
   if (triage || prior?.responses?.some(item => item.status === 'disputed')) {
     target = await reviewer(ctx, prior);
     if (!target) {
       return null;
     }
+  } else if (
+    refusal &&
+    data.contractFailures === 2 &&
+    !target?.accountId &&
+    !policy.account
+  ) {
+    const alternative = await reviewer(ctx, refusal);
+    target = alternative ?? target;
   }
   if (triage) {
     return {
@@ -182,6 +199,8 @@ async function childSpec(ctx, kind) {
   }
   const prompt = reviewPrompt(work, policy, data.history, {
     repair: Boolean(data.contractFailures),
+    refusal: refusal?.reviewFailure,
+    files,
     root: ctx.root,
   });
   if (policy.convergence === 'strict') {
@@ -362,4 +381,29 @@ export async function queueTriage(ctx) {
   }
   // An unavailable target is distinct from a dispatch failure recorded as stuck.
   return child !== null;
+}
+
+/** Read the original diff without copying large file lists into loop history.
+ * Older attempts lack the refusal flag, so also check the job state.
+ * @param {Context} ctx - Locked work
+ * @returns {Promise<{refusal?:Round,files?:unknown}>} Last refusal for this checkout */
+async function repairEvidence({ data, work, deps }) {
+  if (!data.contractFailures) {
+    return {};
+  }
+  const refusal = data.history.findLast(
+    round =>
+      round.refused !== false &&
+      round.reviewFailure &&
+      round.workId === work.id &&
+      round.head === work.metadata.commit
+  );
+  if (!refusal) {
+    return {};
+  }
+  const job = await deps.store.get(
+    "SELECT metadata FROM jobs WHERE id=? AND parent_id=? AND project_id=? AND kind='review' AND state='succeeded'",
+    [refusal.reviewId, work.id, work.projectId]
+  );
+  return job ? { refusal, files: fromJson(job.metadata, {}).reviewFiles } : {};
 }

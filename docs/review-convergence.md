@@ -92,8 +92,11 @@ found no issues.
 - Set `sha` to the same full SHA as `head`.
 - List distinct repository-relative paths actually opened in `files`. The
   executor collects changed paths with Git before starting the reviewer.
-  Every listed file must be in that diff. Reviews must cover every changed
-  file. Independent triage requires at least half, rounded up. Use the diff base
+  Reviews must cover every changed file. The daemon records and ignores extra
+  paths outside the diff. They cannot make up for a missing changed file.
+  Duplicate entries and out-of-range indices still invalidate the report.
+  Independent triage accepts only changed files and requires at least half,
+  rounded up. Use the diff base
   specified in the checkout instructions when one is provided. Otherwise use the
   comparison base in the review task. For large diffs, `files` can instead contain
   distinct zero-based indices of opened paths. Use the same base as the review and
@@ -294,7 +297,12 @@ conflicts to the author. The refreshed branch must pass the gate before review. 
 covers everything since the last completed one, not only the resolved conflicts.
 
 Failed reviewer jobs and invalid review output get two retries, with delays of 15 and
-30 seconds. Exhaustion raises one infrastructure alert and leaves the series stuck.
+30 seconds. A refused report sends the reason and the changed paths back to the
+reviewer. If the list is unavailable or too large for the prompt, the reviewer uses
+the checkout diff. After two refusals the final retry prefers another configured
+reviewer model when available. Account pins and independent tie-break rules still
+apply. If the last report is refused, the alert explains why and links to the work.
+Choose **Request a fresh review** on the review loop to try again.
 Only valid reviews spend rounds. A fix limited to tests or snapshots calls for owner
 review. In convergence mode the first blocking review beyond the soft limit asks
 for an owner decision with a blocker summary and recommended action. Existing

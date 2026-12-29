@@ -110,6 +110,9 @@ it('rejects partial path and index evidence even when most files are covered', a
     [0, 1, 3],
     [0, 'b', 2],
     ['a', 'b', 'x'],
+    ['a', 'b', 'c', '../x'],
+    ['a', 'b', 'c', 'c'],
+    [0, 1, 2, 3],
   ]) {
     assert.equal(
       parseFindings(
@@ -436,4 +439,22 @@ it('checks compact and long inspection paths for review and triage', () => {
     assert.ok(!accepts(large, [...half, 3000]));
     assert.ok(!accepts(large, [...half, large[0]]));
   }
+});
+
+it('records extra paths without losing blockers or counting them toward coverage', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  await t.services.reviews.tick();
+  const extras = ['README.md', 'src/context'];
+  const review = await finish(
+    t,
+    report(head, [finding()], [...extras, ...paths])
+  );
+  assert.equal(review.metadata.verdict, 'CHANGES REQUESTED');
+  assert.deepEqual(review.metadata.ignoredReviewFiles, extras);
+  assert.deepEqual(review.metadata.reviewFiles, paths);
+  await t.services.reviews.tick();
+  const saved = await t.services.jobs.get(root.id);
+  assert.deepEqual(saved.autopilot?.history?.[0].ignoredReviewFiles, extras);
+  assert.equal(saved.autopilot?.status, 'fixing');
 });
