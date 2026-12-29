@@ -462,7 +462,8 @@ for (const convergence of /** @type {const} */ (['strict', 'converge'])) {
       assert.equal(saved.autopilot?.status, 'reviewing');
       assert.equal(review.metadata.reviewCommit, last);
       assert.equal(review.metadata.reviewBase, start);
-      assert.ok(review.prompt.includes(` at ${last} against ${start}.`));
+      assert.ok(review.prompt.includes(` at ${last}.`));
+      assert.ok(review.prompt.includes(`Otherwise compare against ${start}.`));
     });
   }
 }

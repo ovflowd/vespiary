@@ -676,12 +676,11 @@ export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
   await expectNoOverflow(canvasElement);
 });
 
-/** Open every tab at one window width, and with less room beside a sidebar.
+/** Set an exact Storybook viewport for a responsive layout check.
  * @param {number} width - Window width
- * @returns {StoryObj} Wide content in all tabs */
-const atWidth = width => ({
+ * @returns {Pick<StoryObj, 'parameters' | 'globals'>} Viewport settings */
+const viewportAt = width => ({
   parameters: {
-    entries: [...all, ...manyRetired(60)],
     viewport: {
       options: {
         checked: {
@@ -693,25 +692,90 @@ const atWidth = width => ({
     },
   },
   globals: { viewport: { value: 'checked', isRotated: false } },
-  play: async ({ canvas, canvasElement }) => {
-    await expect(window.innerWidth).toBe(width);
-    const list = /** @type {HTMLElement} */ (canvasElement.firstElementChild);
-    for (const name of ['Active', 'Waiting', 'Landing', 'Failed', 'History']) {
-      await open(canvas, name);
-      await loaded(canvasElement);
-      for (const room of [0, 40, 250]) {
-        if (width - room >= 300) {
-          list.style.marginInlineEnd = `${room}px`;
-          await expectNoOverflow(canvasElement);
-        }
-      }
-      list.style.marginInlineEnd = '';
-    }
-  },
 });
+
+/** Open every tab at one window width, and with less room beside a sidebar.
+ * @param {number} width - Window width
+ * @returns {StoryObj} Wide content in all tabs */
+const atWidth = width => {
+  const viewport = viewportAt(width);
+  return {
+    ...viewport,
+    parameters: {
+      ...viewport.parameters,
+      entries: [...all, ...manyRetired(60)],
+    },
+    play: async ({ canvas, canvasElement }) => {
+      await expect(window.innerWidth).toBe(width);
+      const list = /** @type {HTMLElement} */ (canvasElement.firstElementChild);
+      for (const name of [
+        'Active',
+        'Waiting',
+        'Landing',
+        'Failed',
+        'History',
+      ]) {
+        await open(canvas, name);
+        await loaded(canvasElement);
+        for (const room of [0, 40, 250]) {
+          if (width - room >= 300) {
+            list.style.marginInlineEnd = `${room}px`;
+            await expectNoOverflow(canvasElement);
+          }
+        }
+        list.style.marginInlineEnd = '';
+      }
+    },
+  };
+};
 export const Width1280 = atWidth(1280);
 export const Width900 = atWidth(900);
 export const Width390 = atWidth(390);
+
+const selectionViewport = viewportAt(1280);
+const readableWork = tab(
+  'waiting',
+  waiting,
+  async ({ canvas, canvasElement }) => {
+    const queueCard = canvasElement.querySelector('.merge-lane');
+    if (!(queueCard instanceof HTMLElement)) {
+      throw new Error('Missing merge lane');
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    const cases = [
+      { width: 820, display: 'grid' },
+      { width: 1071, display: 'grid' },
+      { width: 1072, display: 'table-row' },
+    ];
+    queueCard.style.boxSizing = 'content-box';
+    for (const { width, display } of cases) {
+      queueCard.style.inlineSize = `${width}px`;
+      const label = `${width} px lane with selection enabled`;
+      for (const { title: name } of waiting) {
+        const title = canvas.getByRole('link', { name });
+        const row = title.closest('tr');
+        await expect(
+          title.scrollHeight,
+          `${label}: ${name}`
+        ).toBeLessThanOrEqual(title.clientHeight);
+        await expect(
+          title.scrollWidth,
+          `${label}: ${name}`
+        ).toBeLessThanOrEqual(title.clientWidth);
+        await expect(row, label).toHaveStyle({ display });
+        await expect(
+          canvas.getByRole('checkbox', { name: `Select ${name}` })
+        ).toBeVisible();
+      }
+    }
+  }
+);
+
+export const ReadableWorkAtBreakpoint = {
+  ...readableWork,
+  ...selectionViewport,
+  parameters: { ...readableWork.parameters, ...selectionViewport.parameters },
+};
 
 /** @type {StoryObj<typeof MergeTable>} */
 export const AutomaticLanding = {

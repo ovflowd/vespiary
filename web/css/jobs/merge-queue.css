@@ -137,7 +137,9 @@
   cursor: grab;
   color: var(--muted);
 }
-@container merge (width < 51rem) {
+/* Leave at least 12rem of Work content after its padding, the 29% Status
+   column and 34rem for Commit, Actions and the optional selection column. */
+@container merge (width < 67rem) {
   .merge-table :is(table, thead, tbody, caption):not(:where(dialog *)) {
     display: block;
   }
@@ -191,6 +193,14 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+}
+/* Keep the desktop reorder handle inside the Work cell on stacked rows. */
+@container merge (51rem <= width < 67rem) {
+  .merge-table .merge-work {
+    padding-inline-start: 1.75rem;
+  }
+}
+@container merge (width < 51rem) {
   .merge-grip {
     display: none;
   }

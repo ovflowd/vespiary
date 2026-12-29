@@ -5,15 +5,23 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Keep merge queue actions inside their column and the parent job’s **Run again**
-  icon on the same line as the job kind.
+  icon on the same line as the job kind. Stack merge queue rows when the lane
+  is too narrow to keep job titles readable, including in selection mode.
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
+- Keep notification action labels inside their buttons in the dashboard. Actions move below
+  the notification text when they need more room.
+- Use the same diff for automatic review instructions and report validation after a branch
+  merges a newer target. Update the primary and review workers in either order. If a loop
+  stopped after rejecting the report, rerun the review after upgrading.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
 - Keep single-line inputs the same height in dashboard forms, including empty and
   monospace fields in project settings.
+- Restore the wrapper test's original umask after a shared job and skip the headless
+  zombie test when the sandbox's `/proc` cannot see its PIDs.
 
 ## 0.1.2 (2026-12-28)
 

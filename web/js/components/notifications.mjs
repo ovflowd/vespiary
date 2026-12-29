@@ -20,7 +20,7 @@ import { PagingFooter } from './paging.mjs';
 import { SideSheet } from './side-sheet.mjs';
 import { SkeletonRow } from './skeleton.mjs';
 import { pendingReviews } from './terms.mjs';
-import { ACTIONS_COLUMN, DataTable, SELECT_COLUMN } from './ui/data-table.mjs';
+import { DataTable, SELECT_COLUMN } from './ui/data-table.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
 
 /** @import { Pages } from '../lib/bulk.mjs' */
@@ -105,7 +105,7 @@ export const Inbox = ({ items, change, count, pages }) => {
     html`<${DataTable}
       class="card flush table-wrap inbox-list"
       caption=${caption}
-      columns=${[bulk.active ? SELECT_COLUMN : null, { label: 'Status', class: 'inbox-status' }, 'Notification', ACTIONS_COLUMN]}
+      columns=${[bulk.active ? SELECT_COLUMN : null, { label: 'Status', class: 'inbox-status' }, 'Notification']}
     >
       ${rows.map(row => html`<${Row} active=${bulk.active} check=${bulk.check(row)} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
     <//>`;
