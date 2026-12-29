@@ -131,7 +131,8 @@
 .merge-work a:hover {
   text-decoration: underline;
 }
-@container merge (width < 46rem) {
+/* Stack before the selection column and the grip crowd out the job title. */
+@container merge (width < 64rem) {
   .merge-table :is(table, thead, tbody, caption):not(:where(dialog *)) {
     display: block;
   }

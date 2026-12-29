@@ -3,14 +3,17 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { endCommands, execGroup } from '../process-group.mjs';
+
 /** @import { TestContext } from 'node:test' */
-/** @import { ChildProcessByStdio } from 'node:child_process' */
+/** @import { ChildProcess, ChildProcessByStdio } from 'node:child_process' */
 /** @import { Readable } from 'node:stream' */
 
 const modulePath = fileURLToPath(new URL('../process.mjs', import.meta.url));
@@ -123,7 +126,7 @@ const gone = pids =>
     timeoutMs: 1000,
   });
 
-/** @param {ReturnType<typeof startAsDaemon>} child - A process to wait for */
+/** @param {ChildProcess} child - A process to wait for */
 const exited = async child => {
   if (child.exitCode === null && child.signalCode === null) {
     await once(child, 'exit');
@@ -307,14 +310,37 @@ describe(
     });
 
     it('can end them all, and waits until they have', async t => {
-      const { child, started } = await runIn(t, {
-        script: stubborn,
-        after: 'await groups.endCommands(); process.exitCode = 7;',
-      });
+      // Wait for the descendant to ignore SIGTERM before starting shutdown.
+      const script = `(trap '' TERM; exec /bin/sh -c 'echo "$$"; exec sleep 60') & wait`;
+      const child = execGroup(
+        '/bin/sh',
+        ['-c', script],
+        {
+          env: { PATH: process.env.PATH },
+          timeout: 0,
+          encoding: 'utf8',
+          maxBuffer: 1024,
+          windowsHide: true,
+          signal: t.signal,
+        },
+        () => {}
+      );
+      t.after(endCommands);
+      assert.ok(child.pid);
+      assert.ok(child.stdout);
+      const lines = createInterface({ input: child.stdout });
+      const { value } = await lines[Symbol.asyncIterator]().next();
+      lines.close();
+      const descendant = Number(value);
+      assert.ok(
+        Number.isInteger(descendant) && descendant > 1,
+        'expected a ready child PID'
+      );
+      assert.ok(isRunning(descendant));
+
+      await endCommands();
       await exited(child);
-      assert.equal(child.exitCode, 7);
-      assert.equal(started.length, 2);
-      await gone(started);
+      await gone([child.pid, descendant]);
     });
   }
 );

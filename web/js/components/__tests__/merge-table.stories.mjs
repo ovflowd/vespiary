@@ -718,12 +718,12 @@ export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
   await expectNoOverflow(canvasElement);
 });
 
-/** Open every tab at one window width, and with less room beside a sidebar.
- * @param {number} width - Window width
- * @returns {StoryObj} Wide content in all tabs */
-const atWidth = width => ({
+/** @param {number} width - Window width in CSS pixels
+ * @param {StoryObj['parameters']} parameters - Parameters for the story
+ * @returns {Pick<StoryObj, 'parameters' | 'globals'>} Fixed story viewport */
+const viewportAt = (width, parameters) => ({
   parameters: {
-    entries: [...all, ...manyRetired(60)],
+    ...parameters,
     viewport: {
       options: {
         checked: {
@@ -735,6 +735,15 @@ const atWidth = width => ({
     },
   },
   globals: { viewport: { value: 'checked', isRotated: false } },
+});
+
+/** Open every tab at one window width, and with less room beside a sidebar.
+ * @param {number} width - Window width
+ * @returns {StoryObj} Wide content in all tabs */
+const atWidth = width => ({
+  ...viewportAt(width, {
+    entries: [...all, ...manyRetired(60)],
+  }),
   play: async ({ canvas, canvasElement }) => {
     await expect(window.innerWidth).toBe(width);
     const list = /** @type {HTMLElement} */ (canvasElement.firstElementChild);
@@ -754,6 +763,34 @@ const atWidth = width => ({
 export const Width1280 = atWidth(1280);
 export const Width900 = atWidth(900);
 export const Width390 = atWidth(390);
+
+/** @param {number} width - Window width in CSS pixels
+ * @returns {StoryObj} Job titles remain pointer targets in selection mode */
+const selectedTitlesAt = width => {
+  const entries = [landing[0], waiting[0], waiting[2]];
+  return {
+    ...viewportAt(width, { entries }),
+    play: async ({ canvas, canvasElement }) => {
+      await expect(window.innerWidth).toBe(width);
+      await loaded(canvasElement);
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+      await canvas.findByRole('checkbox', {
+        name: 'Select all entries on this page',
+      });
+      for (const { title } of entries) {
+        const link = canvas.getByRole('link', { name: title });
+        link.scrollIntoView({ block: 'center' });
+        const box = link.getBoundingClientRect();
+        await expect(box.width, title).toBeGreaterThanOrEqual(96);
+        await expect(
+          link.contains(document.elementFromPoint(box.left + 4, box.top + 4))
+        ).toBe(true);
+      }
+    },
+  };
+};
+export const SelectedTitles780 = selectedTitlesAt(780);
+export const SelectedTitles800 = selectedTitlesAt(800);
 
 /** @type {StoryObj<typeof MergeTable>} */
 export const AutomaticLanding = {
