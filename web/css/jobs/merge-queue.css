@@ -131,10 +131,6 @@
 .merge-work a:hover {
   text-decoration: underline;
 }
-.merge-grip {
-  cursor: grab;
-  color: var(--muted);
-}
 @container merge (width < 46rem) {
   .merge-table :is(table, thead, tbody, caption):not(:where(dialog *)) {
     display: block;
@@ -188,8 +184,5 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-  .merge-grip {
-    display: none;
   }
 }
