@@ -276,13 +276,16 @@ async function cancel(ctx, project, client, move) {
  * @returns {boolean} Whether the account permits a cancellation attempt */
 function canCancel(account) {
   const { connection } = account;
+  // The scoped mint checks the target App installation's grant. Inspection
+  // aggregates grants across every installation on the account.
   return (
     account.method !== 'ssh' &&
     (!connection ||
       (connection.selection.ci === 'write' &&
-        !connection.inspection.grants.some(
-          g => g.capability === 'ci' && g.status === 'missing'
-        )))
+        (account.method === 'github-app' ||
+          !connection.inspection.grants.some(
+            g => g.capability === 'ci' && g.status === 'missing'
+          ))))
   );
 }
 

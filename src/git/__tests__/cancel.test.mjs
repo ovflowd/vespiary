@@ -8,7 +8,9 @@ import { createTestServices } from '#test/services.mjs';
 
 import { watchPush } from '../branches/ownership.mjs';
 import { cancelReplaced } from '../ci/cancel.mjs';
+import { connect, Limited } from '../ci/client.mjs';
 import { pending, replaced, repositoryKey } from '../ci/replaced.mjs';
+import { githubRepository } from '../github-repository.mjs';
 import { hostDeps } from '../host-deps.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
@@ -319,6 +321,7 @@ for (const [label, path, reply, continues] of /** @type {const} */ ([
 }
 
 const mint = '/app/installations/7/access_tokens';
+const lookup = '/installation';
 const cancelRun = '/actions/runs/1/cancel';
 const grantRefusal =
   'The permissions requested are not granted to this installation';
@@ -339,10 +342,26 @@ for (const [
     null,
   ],
   ['explicit mint HTTP 422', mint, 422, grantRefusal, true, null],
+  [
+    'explicit mint HTTP 422 with a period',
+    mint,
+    422,
+    `${grantRefusal}.`,
+    true,
+    null,
+  ],
   ['ambiguous mint HTTP 401', mint, 401, 'Try again later', false, null],
   ['ambiguous mint HTTP 403', mint, 403, 'Try again later', false, null],
   ['ambiguous mint HTTP 422', mint, 422, 'Try again later', false, null],
-  ['throttled mint HTTP 422', mint, 422, grantRefusal, false, '60'],
+  ['throttled mint HTTP 422', mint, 422, `${grantRefusal}.`, false, '60'],
+  [
+    'grant message from lookup HTTP 422',
+    lookup,
+    422,
+    `${grantRefusal}.`,
+    false,
+    null,
+  ],
   [
     'grant message outside mint HTTP 422',
     cancelRun,
@@ -356,9 +375,14 @@ for (const [
     await using t = await createTestServices();
     const { api, calls, sweep, warnings } = await setup(
       t,
-      path === mint ? appKey() : undefined
+      path === cancelRun ? undefined : appKey()
     );
-    api.set('/installation', { id: 7 });
+    const minted = Response.json(
+      { token: 'fake-installation' },
+      { status: 201 }
+    );
+    api.set(lookup, { id: 7 });
+    api.set(mint, minted);
     api.set(
       path,
       Response.json(
@@ -371,16 +395,14 @@ for (const [
     );
     await sweep();
     const count = calls.length;
-    assert.equal(calls.at(-1), `POST ${path}`);
+    const request = `${path === lookup ? 'GET' : 'POST'} ${path}`;
+    assert.equal(calls.at(-1), request);
     assert.equal(warnings.length, 1);
     assert.doesNotMatch(JSON.stringify(warnings), /fake-account/);
     assert.equal(/Actions write/.test(JSON.stringify(warnings)), denied);
-    api.set(
-      path,
-      path === mint
-        ? Response.json({ token: 'fake-installation' }, { status: 201 })
-        : new Response(null, { status: 202 })
-    );
+    api.set(lookup, { id: 7 });
+    api.set(mint, minted);
+    api.set(cancelRun, new Response(null, { status: 202 }));
     const laterRun = { ...run, head_sha: next };
     api.set('/actions/runs', { total_count: 1, workflow_runs: [laterRun] });
     api.set('/actions/runs/1', laterRun);
@@ -389,14 +411,71 @@ for (const [
       jobs: [{ ...task, head_sha: next }],
     });
     api.set(`/commits/${next}/branches-where-head`, []);
+    if (retryAfter) {
+      t.clock.advance(60_000);
+    }
     await sweep(next);
     assert.equal(warnings.length, 1);
     if (denied) {
       assert.equal(calls.length, count);
     } else {
-      assert.equal(calls.filter(call => call === `POST ${path}`).length, 2);
+      assert.equal(calls.filter(call => call === request).length, 2);
       assert.equal(calls.at(-1), `POST ${cancelRun}`);
     }
+  });
+}
+
+for (const [
+  operation,
+  endpoint,
+  status,
+  message,
+  headers,
+] of /** @type {const} */ ([
+  ['cancel', mint, 429, '', { 'retry-after': '60' }],
+  ['cancel', mint, 422, `${grantRefusal}.`, { 'retry-after': '60' }],
+  [
+    'cleanup',
+    lookup,
+    403,
+    'You have exceeded a secondary rate limit.',
+    undefined,
+  ],
+  ['observe', mint, 429, '', { 'retry-after': '60' }],
+])) {
+  it(`shares credential cooldown for ${operation} ${endpoint} HTTP ${status}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, project, api, calls, sweep } = await setup(t, appKey());
+    const minted = Response.json(
+      { token: 'fake-installation' },
+      { status: 201 }
+    );
+    api.set(lookup, { id: 7 });
+    api.set(mint, minted);
+    api.set(endpoint, Response.json({ message }, { status, headers }));
+    if (operation === 'cancel') {
+      await sweep();
+    } else {
+      const request =
+        operation === 'observe'
+          ? connect(ctx, project)
+          : githubRepository(ctx, project, operation);
+      await assert.rejects(request, Limited);
+    }
+    const request = endpoint === mint ? `POST ${mint}` : `GET ${lookup}`;
+    assert.equal(calls.at(-1), request);
+    const count = calls.length;
+    api.set(lookup, { id: 7 });
+    api.set(mint, minted);
+    t.clock.advance(59_999);
+    await sweep(next);
+    await assert.rejects(connect(ctx, project), Limited);
+    await assert.rejects(githubRepository(ctx, project, 'cleanup'), Limited);
+    assert.equal(calls.length, count);
+    t.clock.advance(1);
+    await sweep();
+    assert.equal(calls.filter(call => call === request).length, 2);
+    assert.equal(calls.at(-1), `POST ${cancelRun}`);
   });
 }
 
@@ -458,37 +537,94 @@ it('does not mistake transient failures or leader changes for a denial', async (
   assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
 });
 
-it('makes no request for a read-only connection and explains once', async () => {
-  await using t = await createTestServices();
-  const { calls, sweep, warnings } = await setup(t);
-  await t.services.git.updateAccount(
-    'ci',
-    {},
-    {
-      revision: 0,
-      state: {
-        baseUrl: 'https://github.com',
-        auth: 'fine-grained',
-        selection: { ci: 'read' },
-        needs: {},
-        requestedAt: null,
-        inspection: {
-          login: 'example',
-          scopes: null,
-          verifiedAt: 0,
-          expiresAt: null,
-          repositories: null,
-          organizations: null,
-          grants: [],
+for (const [auth, selection, targetGrant, cancels] of /** @type {const} */ ([
+  ['fine-grained', 'read', null, false],
+  ['fine-grained', 'write', null, false],
+  ['app', 'read', 'write', false],
+  ['app', 'write', 'read', false],
+  ['app', 'write', 'write', true],
+])) {
+  it(`checks cancellation opt-in and target grant for ${auth} CI ${selection} with target Actions ${targetGrant}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, api, calls, sweep, warnings } = await setup(
+      t,
+      auth === 'app' ? appKey() : undefined
+    );
+    await t.services.git.updateAccount(
+      'ci',
+      {},
+      {
+        revision: 0,
+        state: {
+          baseUrl: 'https://github.com',
+          auth,
+          selection: { ci: selection },
+          needs: {},
+          requestedAt: null,
+          inspection: {
+            login: 'example',
+            scopes: null,
+            verifiedAt: 0,
+            expiresAt: null,
+            repositories: null,
+            organizations: null,
+            grants: [
+              {
+                capability: 'ci',
+                access: 'write',
+                status: 'missing',
+                source: auth === 'app' ? 'reported' : 'probe',
+              },
+            ],
+          },
         },
-      },
+      }
+    );
+    api.set(lookup, { id: 7, permissions: { actions: targetGrant } });
+    api.set(
+      mint,
+      targetGrant === 'write'
+        ? Response.json({ token: 'fake-installation' }, { status: 201 })
+        : Response.json({ message: `${grantRefusal}.` }, { status: 422 })
+    );
+    const fetch = ctx.host.fetch;
+    ctx.host.fetch = async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === mint) {
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+          repositories: ['demo'],
+          permissions: {
+            contents: 'read',
+            administration: 'read',
+            actions: 'write',
+          },
+        });
+      }
+      if (path.endsWith(cancelRun)) {
+        assert.equal(
+          new Headers(init?.headers).get('authorization'),
+          'Bearer fake-installation'
+        );
+      }
+      return fetch(url, init);
+    };
+    await sweep();
+    if (cancels) {
+      assert.equal(calls.at(-1), `POST ${cancelRun}`);
+      assert.deepEqual(warnings, []);
+    } else {
+      await sweep(next);
+      assert.deepEqual(
+        calls,
+        auth === 'app' && selection === 'write'
+          ? [`GET ${lookup}`, `POST ${mint}`]
+          : []
+      );
+      assert.equal(warnings.length, 1);
+      assert.match(JSON.stringify(warnings), /Actions write/);
     }
-  );
-  await sweep();
-  await sweep();
-  assert.equal(calls.length, 0);
-  assert.equal(warnings.length, 1);
-});
+  });
+}
 
 it('keeps a commit that a live merge queue still needs', async () => {
   await using t = await createTestServices();

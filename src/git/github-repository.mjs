@@ -12,7 +12,7 @@ import { httpsToken, httpsUsername } from './credentials.mjs';
 import { refusal } from './github-rate-limit.mjs';
 import { resolveProject } from './grant.mjs';
 import { apiBase, installationRepository } from './hosts.mjs';
-import { hostRequest, expectOk } from './http.mjs';
+import { hostRequest, expectOk, HostHttpError } from './http.mjs';
 import { effectivePolicy } from './policy.mjs';
 
 /** @import { GitAccountRecord, HostDeps, RepoRef } from './types.d.ts' */
@@ -183,15 +183,21 @@ export const githubRepository = async (ctx, project, pulls = false) => {
   if (limited) {
     await checkLimit(ctx, account.id);
   }
-  const permissions = permissionsFor(pulls);
   const { token, apiHost, expiresAt, checkCurrent } = await httpsToken(
     ctx,
     account,
     {
       repo: path,
-      permissions,
+      permissions: permissionsFor(pulls),
     }
-  );
+  ).catch(async error => {
+    if (limited && error instanceof HostHttpError) {
+      // Record throttling while preserving explicit permission errors for the caller.
+      await checkResponse(ctx, account.id, error.response, null);
+      await checkLimit(ctx, account.id);
+    }
+    throw error;
+  });
   const fetch = apiHost.fetch;
   /** @param {string} suffix - Repository endpoint
    * @param {string} method - HTTP verb

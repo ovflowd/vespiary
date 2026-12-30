@@ -32,11 +32,13 @@ export class InstallationGrantDenied extends HostHttpError {}
 /** @param {Awaited<ReturnType<typeof hostRequest>>} response - Token mint reply
  * @returns {boolean} Whether the installation lacks the requested grant */
 function grantRefused(response) {
+  const message = response.body?.message;
   return (
     response.status === 422 &&
     !response.headers.has('retry-after') &&
     response.headers.get('x-ratelimit-remaining') !== '0' &&
-    response.body?.message ===
+    typeof message === 'string' &&
+    message.replace(/\.$/, '') ===
       'The permissions requested are not granted to this installation'
   );
 }

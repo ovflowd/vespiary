@@ -64,9 +64,10 @@ use them as substitutes for GitHub's protected-branch context requirements.
 For [queued run cancellation](git.md#queued-github-actions-runs), select **Allow write access for CI**
 on a managed GitHub connection. This adds Actions write and Contents read to CI read access.
 Vespiary reads branch protection with Administration read. Existing read-only selections stay
-read-only. When the account lacks access, the leader logs one warning for that account and
-repository and leaves runs alone. After granting access, update the account in Vespiary to
-resume cancellation on future branch changes.
+read-only. For a GitHub App, Vespiary verifies these permissions by requesting a token scoped
+to the repository's installation. When the account lacks access, the leader logs one warning
+for that account and repository and leaves runs alone. After granting access, update the account
+in Vespiary to resume cancellation on future branch changes.
 
 ## Inspect and renew a connection
 
