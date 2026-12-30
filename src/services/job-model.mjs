@@ -122,12 +122,23 @@ const jobError = error =>
 
 /**
  * The metadata of a job. An older node leaves the note about an earlier cancel
- * on a job that it queues again.
+ * on a job that it queues again, and development builds of 0.3.0 left what they
+ * found out about check rules.
  * @param {Row} row - Job data
  * @returns {Record<string,any>} Its metadata, with that note only on the job it is about
  */
 const jobMetadata = row => {
-  const { cancelled, ...metadata } = fromJson(row.metadata, {}) ?? {};
+  const {
+    cancelled,
+    checkShadow: _checkShadow,
+    proofResult: _proofResult,
+    shadowBase: _shadowBase,
+    ruleProof,
+    ...metadata
+  } = fromJson(row.metadata, {}) ?? {};
+  if (ruleProof) {
+    metadata.ruleProof = true;
+  }
   return cancelled &&
     row.state === 'cancelled' &&
     cancelled.at >= Number(row.finished_at)
@@ -252,7 +263,6 @@ const RESULT_KEYS = [
   'mergeBranch',
   'mergeReport',
   'mergeSource',
-  'proofResult',
   'pullRequest',
   'pushSkipped',
   'pushed',
@@ -290,7 +300,6 @@ const RUN_KEYS = new Set([
   'mergeBranch',
   'mergeReport',
   'mergeSource',
-  'proofResult',
   'pullRequest',
   'pushed',
   'repairModel',

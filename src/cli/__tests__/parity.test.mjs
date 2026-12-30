@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
-import { createServer as createHttpServer } from 'node:http';
 import { createConnection, createServer } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -644,36 +643,6 @@ before(async () => {
 
 after(() => resources.disposeAsync());
 
-// A decision needs HTTP and a passkey session. Record its request on a
-// loopback stand-in without forwarding a session to the Unix socket.
-async function checkRuleRoutes() {
-  await run(['merge-queue', 'rules', 'demo'], { check: true });
-  await using http = createHttpServer((request, response) => {
-    requests.add(`${request.method} ${request.url?.slice('/api/v1'.length)}`);
-    response.writeHead(200, { 'content-type': 'application/json' });
-    response.end('{"rules":[]}');
-  });
-  http.listen(0, '127.0.0.1');
-  await once(http, 'listening');
-  const address = http.address();
-  assert.ok(address && typeof address === 'object');
-  const result = await cli(
-    [
-      'merge-queue',
-      'rules',
-      'demo',
-      'retire',
-      'a'.repeat(64),
-      '--url',
-      `http://127.0.0.1:${address.port}`,
-      '--session',
-      '-',
-    ],
-    { stdin: 'fake-session~fake-key' }
-  );
-  assert.equal(result.code, 0, result.stderr);
-}
-
 /** Exercises the CLI equivalents of the owner dashboard approval actions. */
 async function approvalRuleRoutes() {
   const owner = await d.services.people.create({
@@ -942,7 +911,6 @@ describe('CLI parity with the dashboard', () => {
       await run(['merge-queue', 'settings', '{"maxRetries":4}'], {
         check: true,
       });
-      await checkRuleRoutes();
       await run(['merge-queue', 'ls'], { check: true });
       await run(['merge-queue', 'add', job.id]);
       await run(['jobs', 'show', job.id], { check: true });

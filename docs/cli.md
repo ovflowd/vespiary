@@ -63,14 +63,6 @@ To queue work for a different branch after reading the warning, repeat
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
-Use `vespiary merge-queue rules <project>` to see the last observed
-[check rules](merge-queue.md#preview-check-rules), their digests, missing evidence and misses.
-Project Admins and Owners can append `probe <digest>`, `trust <digest>` or `retire <digest>` with
-`--url <https-url> --session -` and supply a fresh passkey session on standard input.
-Tokens and the local socket cannot make these decisions. Trust requires complete proof.
-`probe` starts one [proof job](merge-queue.md#prove-a-rule-with-probes). The list shows how many probes
-are done, and another `probe` goes on from there.
-
 ## Local and remote
 
 On the daemon's machine, the CLI talks to it over the unix socket

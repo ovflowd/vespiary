@@ -135,11 +135,6 @@ export const ADMIN_ROUTES = {
     path: () => '/api/v1/projects/x0',
   },
   'GET /api/v1/projects/:id': 'read@P',
-  'GET /api/v1/projects/:id/check-rules': 'read@P',
-  'POST /api/v1/projects/:id/check-rules': {
-    needs: 'manage@P',
-    body: () => ({ action: 'retire', digest: 'a'.repeat(64) }),
-  },
   'GET /api/v1/projects/:id/members': 'manage@P',
   'PATCH /api/v1/projects/:id': 'manage@P',
   'GET /api/v1/projects/:id/snapshot': 'read@P',

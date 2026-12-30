@@ -438,9 +438,6 @@ export function affected(paths, tree, cache = {}) {
   const inputs = paths.filter(path => !assetOf(path));
   if (
     !paths.length ||
-    paths.some(path =>
-      /^src\/executor\/(?:node-es-modules|check-paths)\.mjs$/.test(path)
-    ) ||
     assets.some(path => !(tree ? tree.has(path) : pathExistsSync(path))) ||
     inputs.some(
       path =>

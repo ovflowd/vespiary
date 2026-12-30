@@ -994,13 +994,6 @@ const cases = () => [
     token: true,
   },
   {
-    route: 'POST /api/v1/projects/:id/check-rules',
-    path: `/projects/${ids.web}/check-rules`,
-    body: { action: 'retire', digest: 'a'.repeat(64) },
-    sentence: 'Confirm retire for a check rule in web',
-    elsewhere: /^A project admin must confirm with a passkey$/,
-  },
-  {
     route: 'PATCH /api/v1/projects/:id',
     path: `/projects/${ids.web}`,
     body: { providerOverrides: { mergeQueue: { enabled: true } } },
@@ -1291,7 +1284,6 @@ const inBrowser = target => async (method, path, body) => {
  */
 const lands = item =>
   item.route === 'POST /api/v1/merge-queue' ||
-  item.route === 'POST /api/v1/projects/:id/check-rules' ||
   item.route === 'DELETE /api/v1/projects/:id' ||
   [LAND, ADD].includes(/** @type {any} */ (item.body)?.option);
 
@@ -1658,13 +1650,6 @@ describe('sudo mode: actions on the list', () => {
         item.route
       );
     }
-
-    const retired = await bySocket('POST', `/projects/${ids.web}/check-rules`, {
-      action: 'retire',
-      digest: 'a'.repeat(64),
-    });
-    assert.equal(retired.status, 403, retired.body);
-    assert.match(retired.body, /A project admin must confirm with a passkey/);
 
     const { job, decision } = await testedCandidate('Fix the socket');
     const local = await d.services.projects.get('local');

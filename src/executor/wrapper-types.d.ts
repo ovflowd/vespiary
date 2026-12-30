@@ -50,7 +50,6 @@ export interface JobStatus {
   rechecked?: boolean;
   gateFailureSummary?: string;
   checkRuns?: import('./check-report.mjs').CheckRun[];
-  proofResult?: import('./rule-proof.mjs').ProofResult;
   mergeReport?: string[];
   /** Why a check could not run, or an empty text, in the same order. */
   checkProblems?: string[];
@@ -208,7 +207,6 @@ export interface WrapperRun {
   beforeFallback?: UsageEntry[];
   fallbackMs?: number;
   checkRuns?: import('./check-report.mjs').CheckRun[];
-  proofResult?: import('./rule-proof.mjs').ProofResult;
   mergeReport?: string[];
   checkProblems?: string[];
   checkDirs?: Record<string, string>;

@@ -52,6 +52,29 @@ const cases = {
   ],
 };
 
+/** @type {Record<string, [ZodType, unknown]>} */
+const developmentBuild = {
+  offer: [leaseBody, { capacity: 2, ruleProof: true }],
+  completion: [
+    completeBody,
+    {
+      ...lease,
+      shadow: { paths: ['a.mjs'], rules: [], guards: [] },
+      metadata: { proofResult: { state: 'passed' } },
+    },
+  ],
+  failure: [
+    failBody,
+    { ...lease, error: 'Tests failed', shadow: { reason: 'full' } },
+  ],
+};
+
+for (const [message, [schema, data]] of Object.entries(developmentBuild)) {
+  it(`takes the ${message} of a development build of 0.3.0, which knew check rules`, () => {
+    assert.ok(schema.safeParse(data).success);
+  });
+}
+
 for (const [message, [schema, data]] of Object.entries(cases)) {
   it(`accepts an in-flight ${message} from an upgraded satellite`, () => {
     const parsed = schema.parse(data);

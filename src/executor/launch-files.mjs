@@ -9,7 +9,6 @@ import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
-import { launchProof } from './check-snapshot.mjs';
 import {
   LAUNCH_FILE,
   SETUP_ENV,
@@ -191,12 +190,10 @@ export const writeLaunchSpec = async (runtime, item, input) => {
   const { invocation, workspace } = input;
   const review = parentReview(job) && workspace.isGit;
   const files = runtime.paths.job(job.id);
-  const proof = await launchProof(runtime, item, workspace);
   /** @type {LaunchSpec} */
   const spec = {
     version: 1,
     gate: input.gate,
-    proof,
     ...input.comparison,
     pendingMerge: workspace.pendingMerge,
     workspaceRoot: workspace.isGit && !review ? workspace.root : undefined,

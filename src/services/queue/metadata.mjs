@@ -15,7 +15,6 @@ export const initialMetadata = input => {
   delete metadata.accountFailover;
   delete metadata.usedAccountId;
   delete metadata.usedAccountLabel;
-  delete metadata.checkShadow;
   delete metadata.checkRuns;
   delete metadata.gateFailureSummary;
   delete metadata.providerCooldowns;

@@ -212,14 +212,13 @@ const seedProjects = (projects, options, checkFolder) =>
         await checkFolder?.(next);
       }
 
-      const restore = { restoreLegacyCheckSelection: true };
       if (!existing) {
-        return projects.create(/** @type {any} */ (input), restore);
+        return projects.create(/** @type {any} */ (input));
       }
 
       const { name: _name, sourceKind: _sourceKind, ...patch } = input;
 
-      return projects.update(existing.id, /** @type {any} */ (patch), restore);
+      return projects.update(existing.id, /** @type {any} */ (patch));
     }
   );
 

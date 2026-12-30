@@ -1010,12 +1010,8 @@ for (const driver of DRIVERS) {
         const first = await work();
         const second = await work();
         const jobs = [first, second];
-        const shadow = {
-          paths: ['a.mjs'],
-          rules: [],
-          guards: [],
-          catalogKnown: true,
-        };
+        // A comparison with the target takes the project for itself.
+        const target = { ...red, state: /** @type {const} */ ('target') };
         const run = t.store.run.bind(t.store);
         let written = 0;
         // Neither goes on after its insert before the other wrote or waits.
@@ -1041,8 +1037,7 @@ for (const driver of DRIVERS) {
             t.services.queue.fail(job.id, job.leaseToken, {
               error: 'red',
               retryable: false,
-              checkRuns: [red],
-              shadow,
+              checkRuns: [target, red],
             })
           )
         );

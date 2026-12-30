@@ -225,9 +225,6 @@ export const whoMayCall = op => {
   if (op.ownerOnly) {
     return 'Owner dashboard session or local owner socket. Bearer tokens are refused.';
   }
-  if (op.sessionOnly && op.person) {
-    return `A dashboard passkey session for a person who ${op.person}. Tokens and the socket are refused.`;
-  }
   if (op.sessionOnly && op.roles.includes('observer')) {
     return 'Any dashboard session, and nothing else. Tokens and the unix socket are refused.';
   }

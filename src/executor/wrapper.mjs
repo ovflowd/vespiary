@@ -503,8 +503,7 @@ export const runExecWrapper = async options => {
 
   const outcome = describeExit(run, ended, output);
   recordGate(run, ended, output, outcome);
-  const { checkRuns, proofResult } = run;
-  Object.assign(outcome, { checkRuns, proofResult });
+  outcome.checkRuns = run.checkRuns;
   if (run.mergeReport) {
     outcome.mergeReport = run.mergeReport;
     outcome.checkProblems = run.checkProblems;

@@ -11,7 +11,6 @@ import { getProvider } from '#providers/registry.mjs';
 import { namesRefusal, refusedSignIn } from '#providers/sign-in-refusal.mjs';
 
 import { triedLogins } from './account-lending.mjs';
-import { collectShadow } from './check-snapshot.mjs';
 import { LOGIN_RENEWED, RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
 import { exitKind } from './failure-kind.mjs';
 import { describeFailure, failureLog, timedOut } from './failure.mjs';
@@ -290,13 +289,11 @@ export const fail = async (runtime, item, status) => {
       now,
     });
   }
-  const shadow = await collectShadow(runtime, item);
   const done = await settle(runtime, item, usage =>
     runtime.queue.fail(item.id, item.token, {
       ...usage,
       error: failure,
       checkRuns: status?.checkRuns,
-      shadow,
       gateFailureSummary: status?.gateFailureSummary,
       kind: exitKind(item, status, { resource, message: said }),
       modelRejected,

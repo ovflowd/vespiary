@@ -201,16 +201,6 @@ function sameCoverage(first, retry) {
   );
 }
 
-/** @param {Tests|Compact} first - First candidate report
- * @param {Tests|Compact} retry - Retry report
- * @returns {boolean} Whether the retry covered the same tests */
-export function sameTestCoverage(first, retry) {
-  const legacy = Array.isArray(first) && Array.isArray(retry);
-  const a = view(first, legacy);
-  const b = view(retry, legacy);
-  return Boolean(a && b && sameCoverage(a, b));
-}
-
 /** @param {View} first - First candidate
  * @param {View} retry - Retry
  * @param {Tests} known - Failures allowed to remain

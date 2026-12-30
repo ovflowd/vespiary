@@ -27,10 +27,10 @@ export const pushesBranches = (project, mode) =>
  * Maps a `projects` row.
  *
  * @param {Row} row - The row
- * @param {boolean} includeLegacy - Include legacy settings for export and updates
+ * @param {boolean} includeLegacyCi - Include legacy CI settings for export and updates
  * @returns {Project} The project
  */
-export const toProject = (row, includeLegacy = false) => {
+export const toProject = (row, includeLegacyCi = false) => {
   const project = {
     id: row.id,
     name: row.name,
@@ -51,7 +51,7 @@ export const toProject = (row, includeLegacy = false) => {
   };
   return {
     ...project,
-    ...(includeLegacy && {
+    ...(includeLegacyCi && {
       providerOverrides: storedOverrides(row.provider_overrides, true),
     }),
     revision: Number(row.revision),

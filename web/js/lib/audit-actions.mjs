@@ -207,7 +207,6 @@ export const AUDIT_ACTIONS = new Map([
   ['person.unlink', 'Unlinked an identity'],
   ['person.permissions', 'Changed the permissions of a person'],
   ['project.create', 'Created a project'],
-  ['project.check-rule', 'Changed trust in a check rule'],
   ['project.update', 'Updated a project'],
   ['project.delete', 'Removed a project'],
   ['project.import', 'Imported a project'],
