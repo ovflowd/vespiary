@@ -393,14 +393,14 @@ export const Switch = {
   play: async ({ canvas }) => {
     const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
     try {
-      const toggle = canvas.getByRole('switch', {
+      const toggle = canvas.getByRole('button', {
         name: 'Queue reviewed work',
       });
-      await expect(toggle).toBeChecked();
-      await expect(canvas.getByText('On')).toBeVisible();
-      await userEvent.click(canvas.getByText('Queue reviewed work'));
-      await waitFor(() => expect(toggle).not.toBeChecked());
-      await expect(canvas.getByText('Off')).toBeVisible();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(toggle);
+      await waitFor(() =>
+        expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      );
       await expect(post).toHaveBeenCalledTimes(1);
       await expect(post.mock.calls[0][1]).toMatchObject({
         action: 'manual',
@@ -526,6 +526,9 @@ export const StandingApproval = {
     const screen = within(canvasElement.ownerDocument.body);
     /** @param {string} answer - Button of the dialog */
     const ask = async answer => {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Standing approval actions' })
+      );
       await userEvent.click(
         canvas.getByRole('button', { name: 'Approve for 8 h' })
       );

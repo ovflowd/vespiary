@@ -346,6 +346,11 @@ const grantOff = (approvalMode, action) => ({
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Landing grant is off')).toBeVisible();
+    const kind =
+      approvalMode === 'automatic' ? 'Automatic landing' : 'Standing approval';
+    await userEvent.click(
+      canvas.getByRole('button', { name: `${kind} actions` })
+    );
     await expect(canvas.getByRole('button', { name: action })).toBeVisible();
   },
 });
@@ -362,7 +367,7 @@ export const GrantForManager = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Automatic landing · Off')).toBeVisible();
     await expect(
-      canvas.queryByRole('button', { name: 'Enable automatic landing' })
+      canvas.queryByRole('button', { name: 'Automatic landing actions' })
     ).toBeNull();
   },
 };
