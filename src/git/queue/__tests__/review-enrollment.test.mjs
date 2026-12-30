@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { REFUSED } from '#services/refusals.mjs';
+import { finish as finishReview } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
+import { eachQueue } from '../each-queue.mjs';
+import { discover } from '../enrollment.mjs';
 import { prune } from '../hygiene.mjs';
+import { lanes } from '../merge.mjs';
+import { digest, policyFor } from '../policy.mjs';
 import { tick } from '../processor.mjs';
-import { readLane, saveLane } from '../state.mjs';
+import { readLane, readWorkLane, saveLane } from '../state.mjs';
 import { enrollment } from './merge-helpers.mjs';
+import { repository } from './merge-repo.mjs';
+import { completeQueuedJob } from './queue-fixture.mjs';
 
 for (const structured of [false, true]) {
   it(`revalidates persisted numbered approvals before enrollment (structured ${structured})`, async () => {
@@ -404,5 +412,330 @@ for (const terminal of ['stopped', 'blocked']) {
       control(ctx, { action: 'add', id: work.id }, 'owner', true),
       /Latest review must approve this exact head/
     );
+  });
+}
+
+it('resolves job-scoped controls to the matching lane and rejects ambiguity', async () => {
+  await using t = await createTestServices();
+  const { ctx, p: original, work, head } = await enrollment(t, false);
+  const p = await t.services.projects.update(original.id, {
+    providerOverrides: {
+      mergeQueue: { enabled: true, baseBranches: ['main', 'next'] },
+    },
+  });
+  const put = async (/** @type {string} */ base) => {
+    const lane = await readLane(ctx, p, base);
+    const entries = [
+      {
+        id: work.id,
+        state: 'waiting',
+        depends: [],
+        priority: 0,
+        head,
+        review: 'review',
+        reviewedAt: t.clock.now(),
+      },
+    ];
+    await saveLane(ctx, lane, { ...lane, entries });
+  };
+  await put('next');
+  await control(
+    ctx,
+    { action: 'priority', id: work.id, priority: 7 },
+    'owner',
+    true
+  );
+  const next = await readLane(ctx, p, 'next');
+  assert.equal(next.entries[0]?.priority, 7);
+
+  await put('main');
+  const remove = { action: /** @type {const} */ ('remove'), id: work.id };
+  await assert.rejects(
+    control(ctx, remove, 'owner', true),
+    /Specify the target branch/
+  );
+  await control(ctx, { ...remove, base: 'main' }, 'owner', true);
+  await control(ctx, remove, 'owner', true);
+  const removed = await readLane(ctx, p, 'next');
+  assert.equal(removed.entries[0]?.state, 'removed');
+});
+
+for (const state of ['waiting', 'unknown: verify']) {
+  it(`keeps an existing fallback lane when the literal branch appears (${state})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p: original } = await enrollment(t, false);
+    const repo = await repository(t.paths.home);
+    const { projects, queue } = t.services;
+    const p = await projects.update(original.id, {
+      source: repo.source,
+      defaultBranch: 'origin/main',
+    });
+    const actor = { by: 'test' };
+    const input = { project: p.id, title: 'work', prompt: 'edit' };
+    const work = await queue.enqueue(input, actor);
+    const finish = completeQueuedJob(queue, p.source);
+    await finish('Done', {
+      commit: repo.head,
+      checkedOutBase: 'main',
+      mergeBranch: `vespiary/${work.id}`,
+      pushed: true,
+    });
+    await queue.enqueue({ ...input, kind: 'review', parentId: work.id }, actor);
+    await finish('APPROVED', { baseCommit: repo.head });
+    await eachQueue(ctx, async () => {}, undefined, true);
+    await discover(ctx);
+    const lane = await readLane(ctx, p);
+    assert.equal(lane.base, 'main');
+    assert.equal(lane.entries[0]?.id, work.id);
+    await saveLane(ctx, lane, {
+      ...lane,
+      entries: [{ ...lane.entries[0], state }],
+    });
+
+    await repo.run('branch', 'origin/main', 'main');
+    /** @type {string[]} */
+    const visited = [];
+    await eachQueue(
+      ctx,
+      async (_ctx, _p, base) => {
+        visited.push(base);
+      },
+      undefined,
+      true
+    );
+    const after = await policyFor(ctx, p);
+    assert.deepEqual(after.bases, ['origin/main']);
+    assert.deepEqual(visited, ['origin/main', 'main']);
+    const listed = await lanes(ctx);
+    assert.equal(
+      listed.find(item => item.base === 'main')?.entries[0]?.state,
+      state
+    );
+    const explicit = await readWorkLane(ctx, p, work.id, 'main');
+    const inferred = await readWorkLane(ctx, p, work.id);
+    assert.equal(explicit.entries[0]?.state, state);
+    assert.equal(inferred.key, explicit.key);
+    assert.equal(explicit.key, lane.key);
+    if (state === 'unknown: verify') {
+      await assert.rejects(
+        control(
+          ctx,
+          { action: 'resume', id: p.id, base: 'main' },
+          'owner',
+          true
+        ),
+        /needs reconciliation/
+      );
+    } else {
+      await control(
+        ctx,
+        { action: 'priority', id: work.id, base: 'main', priority: 7 },
+        'owner',
+        true
+      );
+      const changed = await readLane(ctx, p, 'main');
+      assert.equal(changed.entries[0]?.priority, 7);
+    }
+  });
+}
+
+for (const [builtFor, hosted, rerun] of /** @type {const} */ ([
+  ['main', 'main', false],
+  ['main', 'origin/main', false],
+  ['origin/main', 'origin/main', false],
+  ['main', 'main', true],
+  ['main', 'origin/main', true],
+])) {
+  it(`defers the landing alert until target verification (built for ${builtFor}, host selects ${hosted}, rerun ${rerun})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p: original } = await enrollment(t, false);
+    const repo = await repository(t.paths.home);
+    const { jobs, kv, projects, queue, reviews } = t.services;
+    if (hosted === 'origin/main') {
+      await repo.run('branch', hosted, 'main');
+    }
+    const p = await projects.update(original.id, {
+      source: repo.source,
+      defaultBranch: 'origin/main',
+      providerOverrides: {
+        mergeQueue: { enabled: true },
+        review: { enabled: true, convergence: 'strict' },
+      },
+    });
+    const first = await queue.enqueue(
+      {
+        project: p.id,
+        title: 'work',
+        prompt: 'edit',
+        baseRef: builtFor,
+      },
+      { by: 'test' }
+    );
+    const finish = completeQueuedJob(queue, p.source);
+    let work = first;
+    if (rerun) {
+      await finish('Original run', {});
+      work = await queue.rerun(first.id, { by: 'test' });
+    }
+    await finish('Done', {
+      commit: repo.head,
+      checkedOutBase: builtFor,
+      mergeBranch: `vespiary/${work.id}`,
+      pushed: true,
+    });
+    await reviews.tick();
+    const review = await finishReview(t, `VERDICT: APPROVED ${repo.head}`, {
+      mergeSource: digest(p.source),
+      baseCommit: repo.head,
+    });
+    await reviews.tick();
+
+    const alertCount = () =>
+      t
+        .eventsOf('alert')
+        .filter(
+          event =>
+            event.data.workId === work.id && event.data.text === 'Ready to land'
+        ).length;
+    const pending = await jobs.get(work.id);
+    assert.equal(pending.autopilot?.status, 'approved');
+    assert.equal(pending.autopilot.root, work.id);
+    const row = await t.store.get(
+      'SELECT review_series_id FROM jobs WHERE id=?',
+      [work.id]
+    );
+    assert.equal(row?.review_series_id ?? work.id, first.id);
+    assert.match(
+      pending.autopilot?.reason ?? '',
+      /Waiting for the host to verify/
+    );
+    await discover(ctx);
+    const requests = await kv.keys('merge.reviews');
+    assert.equal(requests.length, 1);
+    assert.equal(alertCount(), 0);
+
+    await eachQueue(ctx, async () => {}, undefined, true);
+    await discover(ctx);
+    await discover(ctx);
+    const resolved = await jobs.get(work.id);
+    const lane = await readLane(ctx, p);
+    const refused = await kv.get(REFUSED, review.id);
+    assert.equal(resolved.autopilot?.status, 'approved');
+    assert.equal(lane.base, hosted);
+    if (builtFor === hosted) {
+      assert.equal(resolved.autopilot?.reason, undefined);
+      assert.equal(lane.entries[0]?.id, work.id);
+      assert.equal(alertCount(), 1);
+      assert.equal(refused, undefined);
+    } else {
+      assert.match(
+        resolved.autopilot?.reason ?? '',
+        /Built for main.*does not serve this branch/
+      );
+      assert.equal(refused, resolved.autopilot?.reason);
+      assert.deepEqual(lane.entries, []);
+      assert.equal(alertCount(), 0);
+    }
+  });
+}
+
+for (const scenario of [
+  'automatic',
+  'manual',
+  'manual at pickup',
+  'unrelated',
+  'wrong checkout',
+]) {
+  it(`honors retained lane replacement eligibility (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p: original } = await enrollment(t, false);
+    const repo = await repository(t.paths.home);
+    const { kv, projects, queue } = t.services;
+    const p = await projects.update(original.id, {
+      source: repo.source,
+      defaultBranch: 'origin/main',
+      providerOverrides: {
+        mergeQueue: { enabled: true, queueReviewedWork: scenario === 'manual' },
+        review: { enabled: false },
+      },
+    });
+    const actor = { by: 'owner' };
+    const input = { project: p.id, title: 'work', prompt: 'edit' };
+    const work = await queue.enqueue(input, actor);
+    const finish = completeQueuedJob(queue, p.source);
+    await finish('Done', {
+      commit: repo.head,
+      checkedOutBase: 'main',
+      mergeBranch: `vespiary/${work.id}`,
+      pushed: true,
+    });
+    await queue.enqueue({ ...input, kind: 'review', parentId: work.id }, actor);
+    await finish('APPROVED', { baseCommit: repo.head });
+    await eachQueue(ctx, async () => {}, undefined, true);
+    await control(ctx, { action: 'automatic', id: p.id }, 'owner', true);
+    await discover(ctx);
+
+    const lane = await readLane(ctx, p, 'main');
+    await saveLane(ctx, lane, {
+      ...lane,
+      automatic: scenario !== 'manual',
+      entries: [{ ...lane.entries[0], state: 'failed' }],
+    });
+    await repo.run('branch', 'origin/main', 'main');
+    await eachQueue(ctx, async () => {}, undefined, true);
+    const current = await readLane(ctx, p);
+    assert.equal(current.base, 'origin/main');
+
+    let fix;
+    if (scenario === 'unrelated') {
+      fix = await queue.enqueue(
+        { ...input, baseRef: 'main', metadata: { mergeFix: work.id } },
+        actor
+      );
+    } else {
+      await control(ctx, { action: 'fix', id: work.id }, 'owner', true);
+      const failed = await readLane(ctx, p, 'main');
+      assert.ok(failed.entries[0]?.fix);
+      fix = await t.services.jobs.get(failed.entries[0].fix);
+    }
+    const head = 'b'.repeat(40);
+    await finish('Done', {
+      commit: head,
+      checkedOutBase: scenario === 'wrong checkout' ? 'origin/main' : 'main',
+      mergeBranch: fix.branch ?? `vespiary/${fix.id}`,
+      pushed: true,
+    });
+    await queue.enqueue({ ...input, kind: 'review', parentId: fix.id }, actor);
+    const review = await finish('APPROVED', { baseCommit: head });
+    const pending = await kv.keys('merge.reviews');
+    assert.equal(
+      pending.length,
+      scenario === 'automatic' || scenario === 'manual at pickup' ? 1 : 0
+    );
+    if (scenario === 'manual at pickup') {
+      await control(
+        ctx,
+        { action: 'manual', id: p.id, base: 'main' },
+        'owner',
+        true
+      );
+    }
+    await discover(ctx);
+    if (scenario === 'manual at pickup') {
+      const refused = await kv.get(REFUSED, review.id);
+      assert.equal(refused, 'Enable automatic enrollment for this merge queue');
+    }
+    const after = await readLane(ctx, p, 'main');
+    const predecessor = after.entries.find(entry => entry.id === work.id);
+    assert.equal(
+      predecessor?.state,
+      scenario === 'automatic' ? 'superseded' : 'failed'
+    );
+    assert.equal(
+      predecessor?.supersededBy,
+      scenario === 'automatic' ? fix.id : undefined
+    );
+    const literal = await readLane(ctx, p);
+    assert.deepEqual(literal.entries, []);
   });
 }

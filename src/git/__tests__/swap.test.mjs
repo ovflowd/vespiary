@@ -51,7 +51,14 @@ it('sends only the pinned SHA and a non-forcing GitHub update', async () => {
       body: { object: { sha: head } },
     },
   });
-  await swap({ env: {} }, target('github.com'), host.fetch);
+  const result = await swap({ env: {} }, target('github.com'), host.fetch);
+  assert.equal(result.confirmed, false);
+  const observed = await reconcile(
+    async () => head,
+    { head, expected },
+    result
+  );
+  assert.equal(observed, head);
   assert.deepEqual(host.calls[1].body, { sha: head, force: false });
 });
 it('keeps the exact lease when only rulesets forbid rewinds and deletion', async () => {

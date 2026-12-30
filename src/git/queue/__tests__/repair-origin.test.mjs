@@ -7,11 +7,15 @@ import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
 import { discover } from '../enrollment.mjs';
+import { startRepair } from '../gate-repair.mjs';
+import { policyFor } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane } from '../state.mjs';
+import { enrollment } from './merge-helpers.mjs';
 import { entriesOf, filesAt, lab, settle, submitAll } from './queue-lab.mjs';
 import { approveReplacement, policy, repairs, script } from './repair-lab.mjs';
 
+/** @import { Entry } from '../types.d.ts' */
 /** @import {Lab} from './queue-lab.mjs' */
 
 /** @param {Lab} repo - Fixture
@@ -566,3 +570,44 @@ it('settles the issues and the alert of the original once its repair lands', asy
     .map(e => e.data.jobId);
   assert.deepEqual(cleared, [ids.bad]);
 });
+
+for (const explicit of [false, true]) {
+  it(`uses check repair fallback only for inherited targets (explicit ${explicit})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p: original, work, head } = await enrollment(t, false);
+    const { projects, settings, jobs } = t.services;
+    const p = await projects.update(original.id, {
+      providerOverrides: {
+        mergeQueue: { enabled: true },
+        ...(explicit && { review: { fix: { provider: 'codex' } } }),
+      },
+    });
+    await settings.update('swarm', { fallbacks: ['grok'] });
+    await settings.update('providers', { codex: { enabled: false } });
+    const lane = await readLane(ctx, p);
+    const effective = await policyFor(ctx, p);
+    /** @type {Entry} */
+    const entry = {
+      id: work.id,
+      state: 'checking',
+      reviewedAt: t.clock.now(),
+      review: 'review',
+      priority: 0,
+      depends: [],
+      head,
+      base: 'b'.repeat(40),
+      candidate: 'c'.repeat(40),
+      checks: ['check'],
+    };
+    const dispatch = () =>
+      startRepair({ ctx, p, lane, policy: effective }, entry, 'failed');
+    if (explicit) {
+      await assert.rejects(dispatch(), /Codex is disabled/);
+    } else {
+      await dispatch();
+      assert.ok(entry.gate?.job);
+      const repair = await jobs.get(entry.gate.job);
+      assert.equal(repair.provider, 'grok');
+    }
+  });
+}
