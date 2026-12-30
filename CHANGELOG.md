@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Show accepted merge queue retries and queued or running fixes as active in the dashboard,
+  API and CLI. Active repairs leave the Failed filter, failure badge and bulk failed actions.
+  Update the primary for the new display states. Existing queue entries carry over.
+
 - Verify the live target before refreshing known conflicts and request a full review of
   fixes that only received an incremental review. Check repair answers before replay.
   Apply the conflict parking policy to unsupported conflicts and unreviewed parents.

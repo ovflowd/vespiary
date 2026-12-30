@@ -10,7 +10,7 @@ import { branchWarning } from '#services/work-base.mjs';
 
 import { landingRange } from './batch.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
-import { effortsOf } from './entry-work.mjs';
+import { activeWork, effortsOf } from './entry-work.mjs';
 import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
 import {
@@ -66,6 +66,26 @@ const changesOf = async (ctx, p, lane) => {
     })
   );
 };
+/** Show the worker's progress while keeping the original failure in the stored lane.
+ * @param {ReturnType<typeof summary>[number]} entry - Summary of the stored row
+ * @param {Work|undefined} work - Job behind the entry
+ * @returns {Partial<typeof entry>} Fields that change while work is active */
+function activeStatus(entry, work) {
+  if (!activeWork(work)) {
+    return {};
+  }
+  if (entry.state === 'failed') {
+    return {
+      state: 'repairing',
+      category: 'Landing',
+      status: 'In progress · repairing',
+      failedAt: undefined,
+      needsPerson: undefined,
+    };
+  }
+  return { needsPerson: undefined };
+}
+
 /**
  * @param {ModuleContext} ctx - Daemon
  * @returns {Promise<{ digest: undefined; terms: undefined; landingLock: ReturnType<typeof landingLock>; entries: { branchWarning?:string; grantReason?:string; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; requireSignature: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; }[]>}
@@ -101,18 +121,22 @@ export async function lanes(ctx) {
         digest: undefined,
         terms: undefined,
         landingLock: landingLock(lease, ctx.clock.now()),
-        entries: summary(lane, ctx.clock.now()).map(e => ({
-          ...e,
-          branchWarning: branchWarning(bases.get(e.id), base),
-          ...(policy.approvalMode !== 'per-entry' &&
-            e.state === 'needs decision' &&
-            !e.approved && {
-              grantReason: grantReason(lane, e, ctx.clock.now(), policy),
-            }),
-          unchanged: unchanged(e, policy),
-          ...changes.get(e.id),
-          ...efforts.get(e.id),
-        })),
+        entries: summary(lane, ctx.clock.now()).map(e => {
+          const effort = efforts.get(e.id);
+          return {
+            ...e,
+            ...activeStatus(e, effort?.work),
+            branchWarning: branchWarning(bases.get(e.id), base),
+            ...(policy.approvalMode !== 'per-entry' &&
+              e.state === 'needs decision' &&
+              !e.approved && {
+                grantReason: grantReason(lane, e, ctx.clock.now(), policy),
+              }),
+            unchanged: !activeWork(effort?.work) && unchanged(e, policy),
+            ...changes.get(e.id),
+            ...effort,
+          };
+        }),
         scope: grantScope(lane, false),
         waitingScope: grantScope(lane, true),
         requiredChecks: policy.requiredChecks,

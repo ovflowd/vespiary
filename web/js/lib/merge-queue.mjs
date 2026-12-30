@@ -10,7 +10,8 @@ const rank = e => (pending(e) ? Number(queued(e)) : 2);
  * @returns {boolean} Whether the entry is waiting or stacked behind another entry.
  */
 export const queued = e =>
-  e.state === 'waiting' || Boolean(e.stackedOn && !e.leader);
+  e.state === 'waiting' ||
+  (e.state !== 'repairing' && Boolean(e.stackedOn && !e.leader));
 /**
  * @param {any} entry - Queue entry
  * @returns {boolean} Whether the entry has yet to reach a terminal state.
@@ -81,7 +82,7 @@ export function mergeBadge(e) {
     'needs decision': 'Needs approval',
     checking: 'Waiting for checks',
     rebasing: 'Waiting for integration',
-    repairing: 'Repairing failed checks',
+    repairing: e.work?.text ?? 'Repairing failed checks',
     waiting: e.depends?.length
       ? `Waiting for ${e.depends.join(', ')}`
       : `Waiting for a turn on ${e.target}`,

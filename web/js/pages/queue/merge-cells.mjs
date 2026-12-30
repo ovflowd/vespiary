@@ -64,7 +64,7 @@ export function workCell(props) {
         >`
       }
     </div>
-    ${e.repair && html`<${RepairDetails} repair=${e.repair} />`}
+    ${e.repair && html`<${RepairDetails} repair=${e.repair} work=${e.work} />`}
   </th>`;
 }
 

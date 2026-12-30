@@ -37,7 +37,9 @@ each waiting entry and why work is blocked. It also shows which entries land tog
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
 To queue work for a different branch after reading the warning, repeat
 `vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
-With a project, `retry-failed` and `remove-failed` change every failed entry at once.
+Accepted retries appear as waiting, and entries with a queued or running fix appear as
+repairing. With a project, `retry-failed` and `remove-failed` act on the failed entries
+and leave active repairs in the queue.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
 ## Local and remote

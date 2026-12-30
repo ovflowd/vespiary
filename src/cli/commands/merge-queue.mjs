@@ -269,6 +269,7 @@ export function compact(lanes) {
   }
   return lanes.flatMap(lane => {
     const live = lane.entries.filter(e => e.category !== 'Retired');
+    const failed = live.filter(e => e.category === 'Failed').length;
     const lines = live.map(e => {
       const line = [
         e.status || e.state,
@@ -289,7 +290,7 @@ export function compact(lanes) {
         ? ` · automatic landing ${(lane.grant?.until ?? 0) > Date.now() ? 'on' : 'off'}`
         : '';
     return [
-      `${lane.name} → ${lane.base}${paused}${automatic} · ${live.length} active · ${lane.entries.length - live.length} retired`,
+      `${lane.name} → ${lane.base}${paused}${automatic} · ${live.length - failed} active · ${failed} failed · ${lane.entries.length - live.length} retired`,
       ...lines,
     ];
   });

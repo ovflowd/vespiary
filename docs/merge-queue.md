@@ -158,10 +158,11 @@ members of a batch, how often the queue tried, and the job that works on each en
 `[Fix running, 4 min · j_fix]`. Use `--json` for complete records including history.
 
 In the dashboard, choose Active, Waiting, Landing, Failed or History. Active shows only what
-moves or needs someone. Failed work is in the Failed tab only, where **Retry all** and **Remove all
-failed** change all of it in one request after one confirmation. Entries that need reconciliation
-also show in Active and are not part of it, and **Retry all** leaves out work whose fix is still
-open. The CLI has the same two commands for a project.
+moves or needs someone. A retry returns an entry to Active as soon as the queue accepts it. An entry with a
+queued or running fix also appears in Active as Repairing. If the retry or repair fails,
+the entry returns to Failed. **Retry all** and **Remove all failed** act on failed
+entries after one confirmation. Entries that need reconciliation also show in Active
+and require a separate decision. The CLI has the same two commands for a project.
 
 ```sh
 vespiary merge-queue retry-failed demo --base main

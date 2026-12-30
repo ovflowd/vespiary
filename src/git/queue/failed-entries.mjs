@@ -1,6 +1,8 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { edit, sortEntries } from './edit-entry.mjs';
+import { activeWork, effortsOf } from './entry-work.mjs';
+import { policyFor } from './policy.mjs';
 import { reviewed, saveLane } from './state.mjs';
 
 /** @import {z} from 'zod' */
@@ -39,8 +41,14 @@ async function approved(ctx, p, e) {
  * @param {{input:z.infer<typeof controls> & {batch?:{id:string,requested:number}},actor:string}} command - Owner request */
 export async function changeFailed(ctx, p, { old, lane }, { input, actor }) {
   const action = input.action === 'retry-failed' ? 'retry' : 'remove';
+  const candidates = lane.entries.filter(row => row.state === 'failed');
+  const policy = await policyFor(ctx, p);
+  const efforts = await effortsOf(ctx, lane, policy, candidates);
   const failed = [];
-  for (const e of lane.entries.filter(row => row.state === 'failed')) {
+  for (const e of candidates) {
+    if (activeWork(efforts.get(e.id)?.work)) {
+      continue;
+    }
     let ready = true;
     if (action === 'retry') {
       ready = await approved(ctx, p, e);

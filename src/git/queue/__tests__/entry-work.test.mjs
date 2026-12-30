@@ -191,6 +191,14 @@ for (const [cause, settings, script, reason] of /** @type {const} */ ([
     const entries = await entriesOf(repo);
     assert.equal(entries.get(ids.b)?.state, 'waiting');
     assert.equal(entries.get(ids.b)?.needsPerson, undefined);
+    const retried = await shown(repo, ids.b);
+    assert.equal(retried.state, 'waiting');
+    assert.equal(retried.category, 'Waiting');
+    assert.match(retried.status, /^Retry queued/);
+    const { entry } = await drain(ids.b);
+    assert.equal(entry.state, 'failed');
+    const failed = await shown(repo, ids.b);
+    assert.equal(failed.category, 'Failed');
   });
 }
 
@@ -198,7 +206,7 @@ it('follows the fix of a failed entry and counts the tries', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { ...policy, maxRepairAttempts: 2 });
   await register(repo);
-  const { hooks, drain, queue } = repo;
+  const { hooks, drain, queue, ctx, p } = repo;
   hooks.check = async ref => {
     const files = await repo.run('ls-tree', '--name-only', ref);
     return files.split('\n').includes('a') ? red : 'ok';
@@ -206,7 +214,15 @@ it('follows the fix of a failed entry and counts the tries', async () => {
   const ids = await submitAll(repo, ['a']);
   await drain(ids.a);
   const waiting = await shown(repo, ids.a);
+  assert.equal(waiting.state, 'repairing');
+  assert.equal(waiting.category, 'Landing');
+  assert.equal(waiting.status, 'In progress · repairing');
+  assert.equal(waiting.failedAt, undefined);
   assert.equal(waiting.work.job, waiting.fix);
+  await assert.rejects(
+    control(ctx, { action: 'remove-failed', id: p.id }, 'owner', true),
+    /No failed entries/
+  );
   assert.equal(waiting.work.text, 'Fix waiting for a node');
   assert.deepEqual(waiting.tries, { used: 1, limit: 2 });
 
@@ -220,6 +236,9 @@ it('follows the fix of a failed entry and counts the tries', async () => {
   assert.equal(job?.id, waiting.fix);
   await queue.markRunning(String(job?.id), String(job?.leaseToken), { pid: 1 });
   const running = await shown(repo, ids.a);
+  assert.equal(running.state, 'repairing');
+  assert.equal(running.category, 'Landing');
+  assert.equal(running.needsPerson, undefined);
   assert.equal(running.work.text, 'Fix running');
   assert.equal(running.work.since, t.clock.now());
   assert.equal(running.work.note, undefined);
@@ -229,9 +248,14 @@ it('follows the fix of a failed entry and counts the tries', async () => {
     retryable: false,
   });
   const failed = await shown(repo, ids.a);
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.category, 'Failed');
   assert.equal(failed.work.text, 'Fix failed');
   assert.equal(failed.work.failed, true);
   assert.equal(failed.work.since, undefined);
+  await control(ctx, { action: 'remove-failed', id: p.id }, 'owner', true);
+  const removed = await shown(repo, ids.a);
+  assert.equal(removed.state, 'removed');
 });
 
 it('stops queuing fixes once the tries are used up', async () => {

@@ -17,6 +17,11 @@ import { lostJob, nodeOf } from './unjudged.mjs';
  * @typedef {{kind:Kind,job:string,state:string,text:string,failed:boolean,since?:number,note?:string}} Work */
 /** @typedef {{used:number,limit?:number}} Tries */
 
+/** @param {Work|undefined} work - Job behind the entry
+ * @returns {boolean} Whether somebody is still working on the entry */
+export const activeWork = work =>
+  Boolean(work && ['queued', 'leased', 'running'].includes(work.state));
+
 /** @type {Record<Kind,string>} */
 const names = {
   fix: 'Fix',
@@ -58,32 +63,30 @@ const conflictTask = ({ repair }) =>
 const checkTask = (lane, e) =>
   task('checks', ...(leaderOf(lane, e).checks ?? []).toReversed());
 
-/** The jobs behind an entry, also while nobody works on it any more.
+/** The jobs behind an entry, ordered with the most relevant work first.
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Queue entry
- * @returns {Task|undefined} What works on it, or did so last */
-export function taskOf(lane, e) {
-  if (group(e) === 'Retired') {
-    return;
-  }
+ * @returns {(Task|undefined)[]} Work it needs or last attempted */
+export function tasksOf(lane, e) {
   switch (e.state) {
     case 'repairing':
-      return gateTask(e);
+      return [gateTask(e)];
     case 'rebasing':
-      return e.repair?.active
-        ? conflictTask(e)
-        : task('integration', e.integration);
+      return [
+        e.repair?.active ? conflictTask(e) : task('integration', e.integration),
+      ];
     case 'checking':
-      return checkTask(lane, e);
+      return [checkTask(lane, e)];
     case 'failed':
-      return (
-        task('fix', e.fix) ??
-        gateTask(e) ??
-        checkTask(lane, e) ??
-        conflictTask(e) ??
-        task('integration', e.integration)
-      );
+      return [
+        task('fix', e.fix),
+        gateTask(e),
+        checkTask(lane, e),
+        conflictTask(e),
+        task('integration', e.integration),
+      ];
     default:
+      return [];
   }
 }
 
@@ -289,21 +292,26 @@ async function currentFix(ctx, id) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Pick<Policy,'maxRepairAttempts'>} policy - Its budgets
+ * @param {Entry[]} [entries] - Entries to look up
  * @returns {Promise<Map<string,{work?:Work,tries?:Tries}>>} By entry */
-export async function effortsOf(ctx, lane, policy) {
-  const tasks = new Map(lane.entries.map(e => [e.id, taskOf(lane, e)]));
-  const ids = [...tasks.values()].flatMap(found => found?.ids ?? []);
-  const workers = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
+export async function effortsOf(ctx, lane, policy, entries = lane.entries) {
+  const tasks = entries.map(e =>
+    tasksOf(lane, e).filter(found => found !== undefined)
+  );
+  const jobIds = tasks.flatMap(found => found.flatMap(({ ids }) => ids));
+  const workers = await ctx.services.jobs.mergeLabels([...new Set(jobIds)]);
   const efforts = new Map();
-  for (const e of lane.entries) {
-    let found = tasks.get(e.id);
-    if (found?.kind === 'fix' && workers.has(found.ids[0])) {
-      const { task: now, worker } = await currentFix(ctx, found.ids[0]);
+  for (const [index, e] of entries.entries()) {
+    const found = tasks[index];
+    const fix = found[0];
+    if (fix?.kind === 'fix' && workers.has(fix.ids[0])) {
+      const { task: now, worker } = await currentFix(ctx, fix.ids[0]);
       workers.set(now.ids[0], worker);
-      found = now;
+      found[0] = now;
     }
+    const work = found.map(job => workOf(e, job, workers));
     efforts.set(e.id, {
-      work: found && workOf(e, found, workers),
+      work: work.find(activeWork) ?? work[0],
       tries: triesOf(lane, e, policy),
     });
   }

@@ -284,6 +284,9 @@ const stepReason = e => {
     return;
   }
   if (e.state === 'repairing' && e.work) {
+    if (['fix', 'fixReview'].includes(e.work.kind)) {
+      return failedReason(e);
+    }
     return bareReason(e.gate?.failure ?? e.reason);
   }
   const step = /** @type {Record<string,string>} */ ({
@@ -321,6 +324,9 @@ export const statusReason = (e, entries = new Map()) => {
   }
   if (e.state === 'failed') {
     return failedReason(e);
+  }
+  if (e.state === 'waiting' && e.cause === 'manual-retry') {
+    return `Retry queued · ${waitReason(e, entries)}`;
   }
   return (
     stepReason(e) ?? (e.reason ? plainReason(e.reason) : waitReason(e, entries))

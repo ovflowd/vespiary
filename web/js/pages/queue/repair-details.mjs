@@ -88,18 +88,33 @@ const FileConflicts = ({ path, hunks, open }) =>
     )}
   <//>`;
 
+/** @param {string} stage - Stored conflict repair stage
+ * @param {{state:string,text:string}} [work] - Current worker
+ * @returns {{status:string,tone:'ok'|'info'|'warn'}} Label and tone for the conflict */
+function repairStatus(stage, work) {
+  if (stage === 'parked') {
+    if (work && ['queued', 'leased', 'running'].includes(work.state)) {
+      return { status: work.text, tone: 'info' };
+    }
+    return { status: stages.parked, tone: 'warn' };
+  }
+  return {
+    status: stages[stage] ?? stage,
+    tone: stage === 'verified' ? 'ok' : 'info',
+  };
+}
+
 /**
- * @param {{repair:any}} props - Stored repair evidence of a queue entry
+ * @param {{repair:any,work?:{state:string,text:string}}} props - Repair evidence and its current worker
  * @returns {Markup} A button and dialog for inspecting repair conflicts
  */
-export const RepairDetails = ({ repair }) => {
+export const RepairDetails = ({ repair, work }) => {
   const [open, setOpen] = useState(false);
   const { report, attempts, stage } = repair;
   const files = [
     ...Map.groupBy(report.hunks ?? [], (/** @type {any} */ hunk) => hunk.path),
   ];
-  const status = stages[stage] ?? stage;
-  const tone = stage === 'verified' ? 'ok' : 'info';
+  const { status, tone } = repairStatus(stage, work);
   const proposal = attempts.findLast((/** @type {any} */ a) =>
     ['proposed', 'accepted'].includes(a.status)
   );
@@ -127,7 +142,7 @@ export const RepairDetails = ({ repair }) => {
     >
       <div class="stack">
         <div class="row small" role="status">
-          <${Badge} tone=${stage === 'parked' ? 'warn' : tone}>${status}<//>
+          <${Badge} tone=${tone}>${status}<//>
           ${repair.approved && html`<${Badge} tone="ok">Approved<//>`}
           ${automatic ? 'Resolved by queue rules' : null}
           ${proposal && `Proposed by ${proposal.target}`}

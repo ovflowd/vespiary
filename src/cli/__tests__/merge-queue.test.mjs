@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
 
-import { taskOf, triesOf, workOf } from '#git/queue/entry-work.mjs';
+import { tasksOf, triesOf, workOf } from '#git/queue/entry-work.mjs';
 import { summary } from '#git/queue/summary.mjs';
 
 import { compact } from '../commands/merge-queue.mjs';
@@ -111,7 +111,7 @@ it('summarizes live work without dumping history or check details', () => {
   };
   const lines = compact([{ ...lane, entries: summary(lane, 10) }]);
   assert.deepEqual(lines, [
-    'Demo → main · 4 active · 3 retired',
+    'Demo → main · 3 active · 1 failed · 3 retired',
     'In progress · checking job-0',
     'Blocked · after job-3 job-1',
     'queued behind 1 job-2',
@@ -186,7 +186,7 @@ it('shows batch members, the job at work and used tries next to each entry', () 
     ],
   ]);
   const rows = summary(lane, 10).map(row => {
-    const task = taskOf(lane, row);
+    const [task] = tasksOf(lane, row);
     return {
       ...row,
       title: 'x'.repeat(200),

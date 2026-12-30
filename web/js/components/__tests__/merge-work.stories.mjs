@@ -3,6 +3,7 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { queueCounts } from '../../lib/merge-queue.mjs';
 import { MergeHead } from '../../pages/queue/merge-head.mjs';
 import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { ConfirmHost } from '../dialog.mjs';
@@ -42,15 +43,20 @@ const conflict = {
 const lost = 'build-1 lost its connection. Retrying.';
 const died = 'The process of the job on build-1 ended without a result';
 
-/** One row for each state of a failed entry and of the job on it. */
+/** One row for each state of a fix and its review. */
 const fixes = [
-  entry('j_1', 'failed', {
+  entry('j_1', 'repairing', {
     ...conflict,
+    repair: {
+      stage: 'parked',
+      attempts: [],
+      report: { hunks: [{ path: 'CHANGELOG.md' }] },
+    },
     title: 'Filter jobs by label',
     tries: { used: 2, limit: 4 },
     work: work('fix', 'running', 'Fix running', { since: now - 4.5 * MINUTE }),
   }),
-  entry('j_2', 'failed', {
+  entry('j_2', 'repairing', {
     ...conflict,
     title: 'Show build times',
     tries: { used: 1, limit: 4 },
@@ -78,7 +84,7 @@ const fixes = [
       note: 'build-1 lost its connection. Open it and run it again.',
     }),
   }),
-  entry('j_15', 'failed', {
+  entry('j_15', 'repairing', {
     ...conflict,
     title: 'Wrap long branch names',
     tries: { used: 1, limit: 4 },
@@ -211,9 +217,11 @@ export default {
 const row = (canvas, title) =>
   within(canvas.getByRole('row', { name: new RegExp(title) }));
 
+const repairing = fixes.filter(e => e.state === 'repairing');
+
 /** @type {StoryObj} */
-export const Fixes = {
-  parameters: { entries: fixes, query: '&state=failed' },
+export const Repairing = {
+  parameters: { entries: repairing },
   play: async ({ canvas, canvasElement }) => {
     const running = row(canvas, 'Filter jobs by label');
     await expect(
@@ -225,7 +233,13 @@ export const Fixes = {
         selector: '.merge-reason',
       })
     ).toBeVisible();
-    // The server refuses it while the fix may still land.
+    await expect(
+      running.getByText('Repairing', { selector: '.badge' })
+    ).toBeVisible();
+    await expect(
+      running.getByRole('button', { name: 'Conflict in 1 file · Fix running' })
+    ).toBeVisible();
+    await expect(canvas.queryByText(/needs a person/i)).toBeNull();
     await expect(running.queryByRole('button', { name: /^Retry/ })).toBeNull();
     const waiting = row(canvas, 'Show build times');
     await expect(
@@ -234,6 +248,26 @@ export const Fixes = {
     await expect(
       waiting.getByText(lost, { selector: '.merge-reason' })
     ).toBeVisible();
+    await expect(queueCounts({}, [lane(repairing)])).toMatchObject({
+      waiting: 3,
+      failed: 0,
+      tone: 'neutral',
+    });
+    await expectNoOverflow(canvasElement);
+    const chip = canvas.getByRole('button', { name: /^Failed\s*0$/ });
+    await userEvent.click(chip);
+    await expect(canvas.getByText('Nothing has failed')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Remove all failed' })
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: /^Active\s*3$/ }));
+  },
+};
+
+/** @type {StoryObj} */
+export const Fixes = {
+  parameters: { entries: fixes, query: '&state=failed' },
+  play: async ({ canvas, canvasElement }) => {
     await expect(canvas.queryByText(/Queue a fix/)).toBeNull();
     const failed = row(canvas, 'Remember the last tab');
     await expect(
@@ -242,7 +276,7 @@ export const Fixes = {
     await expect(
       failed.getByRole('button', { name: 'Retry Remember the last tab' })
     ).toBeVisible();
-    for (const title of ['Copy the job link', 'Wrap long branch names']) {
+    for (const title of ['Copy the job link', 'Add a branch selector']) {
       await expect(
         row(canvas, title).queryByRole('button', { name: /^Retry/ })
       ).toBeNull();
@@ -328,7 +362,7 @@ export const Moving = {
 
 export const Everything = {};
 
-const quiet = [...stuck, fixes[0], ...manyRetired(296)];
+const quiet = [...stuck, fixes[3], ...manyRetired(296)];
 
 /** Nothing moves: the queue holds only failed work and history. The Failed
  * chip counts the failed work, so the Active tab says only that it is empty.
@@ -478,7 +512,7 @@ export const RetryAllCounts = {
 
 /** @type {StoryObj} */
 export const NothingToRetry = {
-  parameters: { entries: [fixes[0], fixes[5]], query: '&state=failed' },
+  parameters: { entries: [fixes[3], fixes[4]], query: '&state=failed' },
   play: async ({ canvas }) => {
     await expect(
       canvas.queryByRole('button', { name: 'Retry all' })

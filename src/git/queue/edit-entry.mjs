@@ -129,12 +129,11 @@ function reorder(entries, index, input) {
 /** An owner's retry grants a new repair budget. Repaired work stays marked, so
  * the policy for landing it still applies.
  * @param {Entry} entry - Failed attempt
- * @returns {{ gate: { of: string; chain: string[] | undefined; attempts: number; }; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; solo: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; } | { gate: undefined; solo: undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
- * A waiting entry retaining the repair lineage while resetting its budget.
+ * @returns {Entry} A waiting entry retaining the repair lineage and resetting its budget.
  */
 function retryEntry(entry) {
   const { gate } = entry;
-  const next = waitingEntry(entry);
+  const next = { ...waitingEntry(entry), cause: 'manual-retry' };
   return gate?.of
     ? { ...next, gate: { of: gate.of, chain: gate.chain, attempts: 0 } }
     : { ...next, gate: undefined, solo: undefined };

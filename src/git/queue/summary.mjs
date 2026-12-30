@@ -81,6 +81,7 @@ export function summary(lane, now) {
     const missing = e.depends.filter(id => !landed.has(id));
     const together = leaderOf(lane, e).batch?.ids ?? [];
     const status = describe(e, { category, missing, together, now, lane });
+    const retry = e.state === 'waiting' && e.cause === 'manual-retry';
     // Members of a batch share a place, and a repair holds nobody up.
     const place = leaderOf(lane, e).id;
     const inLine =
@@ -97,7 +98,9 @@ export function summary(lane, now) {
       category,
       batchWith: together.filter(id => id !== e.id),
       status:
-        position(e, queuedBehind, status) + mostly(e, category, lane.base),
+        (retry ? 'Retry queued · ' : '') +
+        position(e, queuedBehind, status) +
+        mostly(e, category, lane.base),
       queuedBehind,
     };
   });
