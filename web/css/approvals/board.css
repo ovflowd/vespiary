@@ -99,6 +99,11 @@
 .approval-actions.row {
   min-width: 0;
 }
+/* Every card answers at one height: the menu of a review loop, an icon, does
+   not make its row taller than the rows with words only. */
+.approval .approval-actions.row.control-row[data-size='small'] {
+  --control-height: var(--control-sm);
+}
 @container (min-width: 46rem) {
   .approval-header {
     grid-template-columns: minmax(14rem, 1fr) auto auto;

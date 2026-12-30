@@ -90,8 +90,13 @@ export const ReviewLoop = {
     await expect(canvas.getByText('#7 Changes requested')).not.toBeVisible();
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.getByText('#7 Changes requested')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Another round' })
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Other answers' })
+    );
     for (const name of [
-      'Another round',
       'Three more rounds',
       'Cancel loop',
       'Accept findings',
@@ -156,6 +161,9 @@ export const ReviewLoopWithoutCurrentReview = {
     await expect(
       canvas.getByRole('button', { name: 'Another round' })
     ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Other answers' })
+    );
     await expect(
       canvas.getByRole('button', { name: 'Cancel loop' })
     ).toBeVisible();
@@ -877,7 +885,7 @@ export const LongReview = {
   },
   play: async ({ canvas }) => {
     const row = canvas.getByRole('article');
-    // Its title and its five decisions take more lines on a phone.
+    // A long title takes more lines on a phone.
     await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
       rowHeight(row) + (row.clientWidth > 800 ? 0 : 100)
     );
@@ -891,33 +899,32 @@ export const LongReview = {
     if (row.clientWidth > 800) {
       await expectHeaderAlignment(primary, details);
     }
+    // One button, its menu and Dismiss, all of one height and in words.
+    const others = canvas.getByRole('button', { name: 'Other answers' });
+    const dismiss = canvas.getByRole('button', { name: 'Dismiss' });
+    await expect(dismiss).toHaveTextContent('Dismiss');
+    for (const control of [others, dismiss]) {
+      await expect(control.getBoundingClientRect().height).toBe(
+        primary.getBoundingClientRect().height
+      );
+    }
     // Every answer is plain until the request is open.
     for (const answer of row.querySelectorAll('.approval-actions button')) {
       await expect(answer).not.toHaveClass('primary');
       await expect(answer).not.toHaveClass('danger');
     }
-    for (const name of ['Three more rounds', 'Class sweep', 'Cancel loop']) {
-      const button = canvas.getByRole('button', { name });
-      await expect(button.querySelector('svg')).toBeVisible();
-      await expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(
-        32
-      );
-      await userEvent.hover(button);
-      const tooltip = await canvas.findByRole('tooltip', {
-        name: new RegExp(name),
-      });
-      await expect(tooltip).toHaveTextContent(name);
-      await userEvent.unhover(button);
-    }
+    await userEvent.click(others);
     for (const name of [
-      'Another round',
       'Three more rounds',
       'Class sweep',
-      'Cancel loop',
       'Accept findings',
+      'Cancel loop',
     ]) {
-      await expect(canvas.getByRole('button', { name })).toBeVisible();
+      const answer = canvas.getByRole('button', { name });
+      await expect(answer).toBeVisible();
+      await expect(answer).toHaveTextContent(name);
     }
+    await userEvent.keyboard('{Escape}');
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.getAllByRole('row')).toHaveLength(13);
     await expect(canvas.getAllByText('2 blockers, 3 minor')).toHaveLength(12);

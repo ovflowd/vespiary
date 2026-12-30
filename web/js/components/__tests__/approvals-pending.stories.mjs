@@ -263,9 +263,11 @@ export const CancelLoop = {
   parameters: { pendingCount: 1, review: true },
   decorators: [main],
   play: async ({ canvas }) => {
-    const cancel = await canvas.findByRole('button', { name: 'Cancel loop' });
+    const others = await canvas.findByRole('button', { name: 'Other answers' });
     const card = canvas.getByRole('article');
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+    await userEvent.click(others);
+    const cancel = canvas.getByRole('button', { name: 'Cancel loop' });
     await userEvent.click(cancel);
     const dialog = await canvas.findByRole('dialog', {
       name: 'Deny A100?',
