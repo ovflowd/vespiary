@@ -301,6 +301,10 @@ export const pasteChip = (input, text) => {
   if (chars) {
     return Number(chars[1]) === Array.from(text).length;
   }
+  // Claude Code leaves the count out for one long line.
+  if (/^\[Pasted text #\d+\]$/u.test(input)) {
+    return !text.includes('\n');
+  }
   const lines = /^\[Pasted text(?: #\d+)? \+?(\d+) lines?\]$/u.exec(input);
   // Claude Code counts line breaks, one fewer than the lines of the payload.
   const count = text.split('\n').length;

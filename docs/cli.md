@@ -23,6 +23,24 @@ vespiary merge-queue grant demo --base main --scope "$scope" --url https://dashb
 vespiary merge-queue revoke demo --base main
 ```
 
+To preview a grant's GitHub checks and waiting reviews, pass the project ID from the queue listing to
+`vespiary merge-queue ls --grant-project "$project_id" --base main --json --url https://dashboard.example --session -`.
+The preview requires an owner passkey session. Use the same session for the preview and the grant.
+Previewing leaves the session available to authorize the grant.
+With `grant --include-waiting`, pass `--review-keys` with the comma-separated keys from the
+preview to select which waiting reviews the grant covers. Use the preview's `waitingScope`.
+
+To accept the listed findings on one reviewed commit, sign in with an owner passkey after
+the request appears. Within five minutes, supply the session and the displayed reference.
+This files follow-ups and submits the commit for checks. Acceptances recorded by earlier
+versions cannot be queued. Request a fresh review for them.
+
+```sh
+vespiary approvals approve ABCD --land-as-is --url https://dashboard.example --session -
+```
+
+For `--land-as-is`, supply the approval ID or its reference in any case.
+
 To approve several individual landings, use the listed `decisionRef` values.
 
 ```sh
@@ -35,6 +53,8 @@ before choosing an empty check list.
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
 each waiting entry and why work is blocked. It also shows which entries land together and
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
+To queue work for a different branch after reading the warning, repeat
+`vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
@@ -148,9 +168,9 @@ The rest are groups of subcommands:
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
   `remove`, `reset`, `edit`, `export`, `import`, `schema`
 - `orchestrator`, the default orchestrator `main`: `status`, `doctor`, `start`, `stop`, `restart`, `nudge`,
-  `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
+  `messages`, `drop`, `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
-  `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
+  `start`, `stop`, `restart`, `nudge`, `messages`, `drop`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
@@ -228,9 +248,11 @@ The rest are groups of subcommands:
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
   `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
-  Use `messaging progress attention` for actionable notices and
+  Use `messaging progress attention`, the default, for only what asks you to act and
   `config set messaging.notifications.channels.wa.dm.finished 30m` for a half-hourly digest
   on the channel named `wa`. See [notification settings](messaging.md#what-vespiary-sends).
+  Use `config set messaging.notifications.reminderMinutes 60` to enable repeat reminders
+  for pending decisions. The default is off. Set it to `0` to turn them off again.
   Use `messaging set <id> groupMessages approvals,progress,alerts,brief` with any of those kinds.
   Everyone in the group will see the selected summaries. Use `none` to return to private delivery.
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
@@ -577,6 +599,13 @@ session. Orchestrator tokens rely on automatic wakes and cannot use this control
 
 A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
 a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+
+A queued message is typed at most once. `vespiary orchestrator messages` lists IDs, kinds,
+lengths and states. An `unconfirmed` one was typed but not seen submitted, also across restarts:
+check `vespiary orchestrator pane`, press Enter there if it still waits in the input, or discard
+it with `vespiary orchestrator drop <message-id>` and send it again. A drop cannot recall a
+submitted turn. For another instance use `vespiary orchestrators messages <id>` and
+`vespiary orchestrators drop <id> <message-id>`.
 
 A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
 orchestrator, whatever words it uses. It waits on a person only when it is an approval

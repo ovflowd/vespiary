@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { DAY_MS } from '#core/constants.mjs';
 import { control } from '#git/queue/control.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { tick } from '#git/queue/processor.mjs';
 import { readLane } from '#git/queue/state.mjs';
+import { git } from '#test/executor.mjs';
 import { readText } from '#test/repo.mjs';
 import {
   approved,
@@ -14,6 +16,7 @@ import {
   head,
   next,
   note,
+  publishedReviewSource,
   awaitRetry,
   setup,
 } from '#test/review.mjs';
@@ -174,7 +177,8 @@ it('escalates after two claimed fixes of a recurring defect even if line numbers
   assert.equal(request.kind, 'approval');
   assert.match(String(request.detail.report), /:128/);
   assert.ok(Array.isArray(request.detail.options));
-  assert.equal(request.detail.options.length, 4);
+  assert.deepEqual(request.detail.choices, ['another', 'three', 'cancel']);
+  assert.match(request.summary, /Cannot queue/);
   assert.match(String(request.detail.rootCauses), /crash/);
   const pending = await queue.list();
   assert.deepEqual(pending, []);
@@ -291,30 +295,47 @@ const landingOverrides = {
 /** Prepare a pending landing decision with executor evidence from a Git project.
  * @param {TestServices} t - Test store
  * @param {boolean} pushed - Whether the work was published
- * @returns {Promise<{ job: Job, request: Approval }>}
+ * @param {{reviewAge?:number,base?:string}} [options] - Review age and checkout branch
+ * @returns {Promise<{ job: Job, request: Approval, commit:string, repo:string }>}
  */
-async function prepareLanding(t, pushed) {
+async function prepareLanding(t, pushed, { reviewAge = 0, base } = {}) {
   const { reviews, approvals, queue, projects } = t.services;
+  const { repo, source, commit } = await publishedReviewSource(t);
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
-    source: 'https://example.org/repo',
+    source,
     defaultBranch: 'main',
     pushBranches: true,
-    providerOverrides: landingOverrides,
+    providerOverrides: {
+      ...landingOverrides,
+      mergeQueue: {
+        ...landingOverrides.mergeQueue,
+        ...(reviewAge && { staleDays: 1 }),
+        ...(base && { baseBranches: ['main', base] }),
+      },
+    },
   });
   const job = await queue.enqueue(
-    { project: project.id, title: 'work', prompt: 'edit' },
+    { project: project.id, title: 'work', prompt: 'edit', baseRef: base },
     by
   );
   const mergeSource = digest(project.source);
-  await finish(t, 'done', { commit: head, pushed, mergeSource });
+  git(repo, ['branch', `vespiary/${job.id}`, 'topic']);
+  if (base) {
+    git(repo, ['branch', base, 'main']);
+  }
+  await finish(t, 'done', { commit, pushed, mergeSource });
   await reviews.tick();
-  await finish(t, changes, { baseCommit: head, mergeSource });
+  await finish(t, changes.replace(head, commit), {
+    baseCommit: commit,
+    mergeSource,
+  });
+  t.clock.advance(reviewAge);
   await reviews.tick();
   const [request] = await approvals.list({ jobId: job.id });
   assert.equal(request.state, 'pending');
-  return { job, request };
+  return { job, request, commit, repo };
 }
 
 for (const [scenario, patch] of Object.entries({
@@ -323,6 +344,11 @@ for (const [scenario, patch] of Object.entries({
     providerOverrides: { mergeQueue: { enabled: false } },
   },
   'there is no configured base': { defaultBranch: null },
+  'the checkout branch has no queue': {
+    providerOverrides: {
+      mergeQueue: { enabled: true, baseBranches: ['integration'] },
+    },
+  },
   'the project opts out of automatic enrollment': {
     providerOverrides: {
       mergeQueue: { enabled: true, queueReviewedWork: false },
@@ -344,17 +370,26 @@ for (const [scenario, patch] of Object.entries({
     } else {
       await control(ctx, { action: 'manual', id: project.id }, 'owner', true);
     }
+    const person = await t.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
+    const blocked = await approvals.reviewOffer(request);
+    assert.match(blocked.summary, /Cannot queue/);
+    assert.deepEqual(blocked.detail.choices, ['another', 'three', 'cancel']);
     /** @type {ApprovalDecision} */
     const decision = {
       approve: true,
       reviewChoice: 'land',
+      principal: person.id,
+      passkeyConfirmed: true,
       roles: ['owner'],
       by: 'human',
       via: 'web',
     };
     await assert.rejects(
       approvals.decide(request.id, decision),
-      /configured base|automatic enrollment/i
+      /configured base|automatic enrollment|does not serve this branch/i
     );
     const pending = await approvals.get(request.id);
     assert.equal(pending.state, 'pending');
@@ -375,20 +410,152 @@ for (const [scenario, patch] of Object.entries({
         true
       );
     }
+    const restored = await approvals.reviewOffer(request);
+    assert.deepEqual(restored.detail.choices, [
+      'land',
+      'another',
+      'three',
+      'cancel',
+    ]);
     await approvals.decide(request.id, decision);
     await reviews.tick();
     await tick(ctx);
     const lane = await readLane(ctx, project);
     assert.deepEqual(
       lane.entries.map(entry => entry.id),
-      []
+      [job.id]
     );
   });
 }
 
+for (const [scenario, reason] of /** @type {const} */ ([
+  ['review older than 1 day', /Review older than 1 days/],
+  ['source branch deleted', /Source branch deleted/],
+  ['source branch moved', /Reviewed branch moved/],
+  ['target branch deleted', /Target branch deleted/],
+])) {
+  it(`keeps acceptance pending for ${scenario}`, async () => {
+    await using t = await createTestServices();
+    const { approvals, kv, people } = t.services;
+    const { job, request, repo } = await prepareLanding(t, true, {
+      reviewAge: scenario === 'review older than 1 day' ? DAY_MS + 1 : 0,
+    });
+    if (scenario === 'source branch deleted') {
+      git(repo, ['branch', '-D', `vespiary/${job.id}`]);
+    }
+    if (scenario === 'source branch moved') {
+      git(repo, ['branch', '-f', `vespiary/${job.id}`, 'main']);
+    }
+    if (scenario === 'target branch deleted') {
+      git(repo, ['switch', '-q', 'topic']);
+      git(repo, ['branch', '-D', 'main']);
+    }
+    const offer = await approvals.reviewOffer(request);
+    assert.match(offer.summary, reason);
+    assert.deepEqual(offer.detail.choices, ['another', 'three', 'cancel']);
+    const person = await people.create({ name: 'Owner', roles: ['owner'] });
+    await assert.rejects(
+      approvals.decide(request.id, {
+        approve: true,
+        reviewChoice: 'land',
+        by: 'owner',
+        principal: person.id,
+        passkeyConfirmed: true,
+        roles: ['owner'],
+        via: 'web',
+      }),
+      reason
+    );
+    const pending = await approvals.get(request.id);
+    assert.equal(pending.state, 'pending');
+    const enrollments = await kv.keys('merge.reviews');
+    assert.deepEqual(enrollments, []);
+  });
+}
+
+for (const [via, scenario] of /** @type {const} */ ([
+  ['socket', 'awaiting processing'],
+  ['socket', 'already consumed'],
+  ['web', 'awaiting processing'],
+  ['web', 'already consumed'],
+])) {
+  it(`preserves legacy ${via} acceptance ${scenario} without queue admission`, async () => {
+    await using t = await createTestServices();
+    const { job, request, commit } = await prepareLanding(t, true);
+    const { jobs, kv, reviews } = t.services;
+    await t.store.run(
+      "UPDATE approvals SET state='approved', decided_via=?, detail=? WHERE id=?",
+      [via, JSON.stringify({ ...request.detail, choice: 'land' }), request.id]
+    );
+    if (scenario === 'already consumed') {
+      const current = await jobs.get(job.id);
+      await t.store.run(
+        "UPDATE jobs SET review_status='approved', review_data=? WHERE id=?",
+        [
+          JSON.stringify({
+            workId: job.id,
+            history: current.autopilot?.history,
+            reviewId: request.detail.reviewId,
+            ownerDecision: request.id,
+            approvedSha: commit,
+            followUps: [note],
+          }),
+          job.id,
+        ]
+      );
+    }
+    await reviews.tick();
+    const root = await jobs.get(job.id);
+    assert.equal(root.autopilot?.status, 'approved');
+    assert.equal(root.autopilot?.ownerDecision, request.id);
+    assert.equal(root.autopilot?.ownerAcceptanceConfirmed, false);
+    assert.deepEqual(root.autopilot?.followUps, [note]);
+    const enrollments = await kv.keys('merge.reviews');
+    assert.deepEqual(enrollments, []);
+    const ctx = /** @type {ModuleContext} */ (
+      /** @type {unknown} */ ({ ...t, log: console })
+    );
+    await assert.rejects(
+      control(ctx, { action: 'add', id: job.id }, 'owner', true),
+      /Request a fresh review/
+    );
+    if (scenario === 'awaiting processing') {
+      const alert = t
+        .eventsOf('alert')
+        .findLast(e => e.data.status === 'approved');
+      assert.equal(alert?.data.cta, 'Review');
+    }
+  });
+}
+
+it('explains a duplicate head before the owner can accept it', async () => {
+  await using t = await createTestServices();
+  const { job, request, commit } = await prepareLanding(t, true);
+  const { projects, queue, kv, approvals } = t.services;
+  const project = await projects.get(job.projectId);
+  const lane = await readLane(t, project);
+  const other = await queue.enqueue(
+    { project: project.id, title: 'Other', prompt: 'edit' },
+    by
+  );
+  lane.entries.push({
+    id: other.id,
+    head: commit,
+    review: 'older',
+    reviewedAt: 1,
+    state: 'waiting',
+    depends: [],
+    priority: 0,
+  });
+  await kv.set('merge.queue', lane.key, lane);
+  const offer = await approvals.reviewOffer(request);
+  assert.match(offer.summary, /already queued/);
+  assert.deepEqual(offer.detail.choices, ['another', 'three', 'cancel']);
+});
+
 it('keeps unavailable queue entries pending for Land as is', async () => {
   await using t = await createTestServices();
-  const { job, request } = await prepareLanding(t, true);
+  const { job, request, commit } = await prepareLanding(t, true);
   const { approvals, projects, kv, reviews } = t.services;
   const project = await projects.get(job.projectId);
   const lane = await readLane(t, project);
@@ -404,7 +571,7 @@ it('keeps unavailable queue entries pending for Land as is', async () => {
     lane.entries = [
       {
         id: job.id,
-        head,
+        head: commit,
         state,
         priority: 0,
         reviewedAt: 1,
@@ -433,17 +600,35 @@ it('keeps unavailable queue entries pending for Land as is', async () => {
   }
 });
 
-it('files owner follow-ups without enrolling a changes-requested review', async () => {
+it('recovers a previously accepted head through manual add and invalidates it on re-review', async () => {
   await using t = await createTestServices();
-  const { job, request } = await prepareLanding(t, true);
+  const { job, request, commit } = await prepareLanding(t, true, {
+    base: 'integration',
+  });
   const { reviews, approvals, jobs, kv } = t.services;
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, log: console })
+  );
+  const project = await t.services.projects.get(job.projectId);
+  await control(
+    ctx,
+    { action: 'manual', id: project.id, base: 'main' },
+    'owner',
+    true
+  );
   const before = await kv.keys('merge.reviews');
   assert.deepEqual(before, []);
+  const person = await t.services.people.create({
+    name: 'Owner',
+    roles: ['owner'],
+  });
   await approvals.decide(request.id, {
     approve: true,
     reviewChoice: 'land',
     roles: ['owner'],
-    by: 'human',
+    by: 'passkey:owner',
+    principal: person.id,
+    passkeyConfirmed: true,
     via: 'web',
   });
   await reviews.tick();
@@ -451,10 +636,15 @@ it('files owner follow-ups without enrolling a changes-requested review', async 
   assert.equal(root.autopilot?.ownerDecision, request.id);
   assert.deepEqual(root.autopilot?.followUps, [note]);
   const after = await kv.keys('merge.reviews');
-  assert.equal(after.length, 0);
+  assert.equal(after.length, 1);
+  // Earlier versions stored the owner decision without an enrollment.
+  await kv.delete('merge.reviews', after[0]);
+  await control(ctx, { action: 'add', id: job.id }, 'owner', true);
+  const lane = await readLane(ctx, project, 'integration');
+  assert.equal(lane.entries[0].head, commit);
   const alert = t.eventsOf('alert').findLast(e => e.data.status === 'approved');
-  assert.equal(alert?.data.cta, 'Review', 'it cannot land yet');
-  // Running the review again is how the owner gets the approval the queue needs.
+  assert.equal(alert?.data.cta, 'Land');
+  // A new attempt supersedes the earlier acceptance even on the same head.
   const { mode, job: fresh } = await runAgain(
     t.services,
     String(root.autopilot?.reviewId),
@@ -468,6 +658,10 @@ it('files owner follow-ups without enrolling a changes-requested review', async 
   const reopened = await jobs.get(job.id);
   assert.equal(reopened.autopilot?.status, 'reviewing');
   assert.equal(reopened.autopilot?.reviewId, fresh.id);
+  await assert.rejects(
+    control(ctx, { action: 'add', id: job.id }, 'owner', true),
+    /review loop is reviewing/
+  );
 });
 
 for (const scenario of ['unpublished', 'superseded']) {
@@ -478,6 +672,10 @@ for (const scenario of ['unpublished', 'superseded']) {
       scenario !== 'unpublished'
     );
     const { approvals, queue, kv } = t.services;
+    if (scenario === 'unpublished') {
+      assert.match(request.summary, /Cannot queue.*pushed work/);
+      assert.deepEqual(request.detail.choices, ['another', 'three', 'cancel']);
+    }
     if (scenario === 'superseded') {
       await queue.enqueue(
         {
@@ -635,9 +833,7 @@ for (const scenario of ['land', 'another', 'stop', 'stale rejection']) {
       assert.equal(pending.state, 'pending');
       assert.deepEqual(
         request.detail.choices,
-        scenario === 'land'
-          ? ['another', 'three', 'cancel']
-          : ['land', 'cancel']
+        scenario === 'land' ? ['another', 'three', 'cancel'] : ['cancel']
       );
     }
   });

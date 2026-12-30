@@ -10,6 +10,7 @@ import {
   readBlock,
   reachability,
   reportBudget,
+  reviewScope,
   severity,
 } from './contract.mjs';
 
@@ -32,14 +33,14 @@ const response = z.strictObject({
 /** @typedef {{jobId:string,provider:string,model:string|null,accountId:string|null,answers?:z.infer<typeof answer>[]}} TriageEvidence */
 
 /** @param {Round[]} history - Complete finding history
- * @param {unknown} base - Comparison commit
+ * @param {string} [base] - Recorded comparison commit
  * @returns {string} Triage instructions scoped to the remaining blockers.
  */
 export function triagePrompt(history, base) {
   const rounds = history.filter(round => round.reviewedSha);
   const last = rounds.at(-1);
   return [
-    `Independent release triage of ${last?.head} against ${base}. Read source and verify severity and reachability for every remaining blocker.`,
+    `Independent release triage of ${last?.head}. ${reviewScope(base ?? 'the default branch')} Read source and verify severity and reachability for every remaining blocker.`,
     'For each, answer whether to ship now with a follow-up. Respect the owner’s policy: races requiring multiple actors are follow-ups. A reproducible release blocker remains a blocker.',
     'End with a fenced vespiary-triage JSON block with version: 1, head, status, inspected, and answers. Each answer has id, severity (critical|high|medium|low), reachable (ordinary single-user flow|multi-actor race|admin-only|theoretical), ship (boolean), and justification (text).',
     'Set status to "complete" only after inspecting the source and reaching a decision on every blocker. Use "incomplete" otherwise.',
@@ -68,7 +69,7 @@ export function parseTriage(text, head, ids, paths) {
     !parsed.success ||
     parsed.data.status !== 'complete' ||
     parsed.data.head !== head ||
-    inspectionFailure(parsed.data.inspected, head, paths, true)
+    inspectionFailure(parsed.data.inspected, head, paths, { triage: true })
   ) {
     return;
   }

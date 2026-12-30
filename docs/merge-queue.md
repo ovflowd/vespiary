@@ -100,15 +100,51 @@ remain protected from ordinary job pushes even if the queue is off.
 review id and exact approved commit. Its read-only reviewer must use the
 [reviewer contract](review-convergence.md#reviewer-contract) or the
 [strict verdict format](review-prompt.md), depending on the review mode. A new review or a changed branch invalidates
-the old decision. Only a successful read-only review with an APPROVED verdict for that
-commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
-Integration, checks, signatures and landing authorization still apply.
-Autopilot requests enrollment on the first base by default. To keep it manual, set
+the old decision. The latest successful read-only review must approve that commit or an owner
+must [accept its findings](review-autopilot.md) with a passkey. Automatic triage alone cannot
+approve a changes-requested review for the queue. The queue checks the original decision and
+the owner’s current role again before landing. Integration, checks, signatures and landing
+authorization still apply. The original verdict still counts when checking a standing approval.
+
+If you already accepted findings in the dashboard and the queue is empty, run
+`vespiary merge-queue add <job-id>` for the reviewed work. This uses the recorded owner decision
+without filing the follow-ups again. If the owner, review or commit can no longer be verified,
+request a fresh review. Acceptances recorded by earlier versions stored no passkey confirmation,
+so they need a fresh review too.
+
+Autopilot requests enrollment only for the branch the job was built for. Accepting findings
+for landing requires automatic enrollment on that branch. The branch is the job's
+`--base-ref`, or the project default recorded when the job was queued. A missing base stays
+unknown even if the project later gets a default. A fix or follow-up inherits the original
+branch. If its recorded checkout and the original branch disagree, the branch is unknown.
+If `--base-ref origin/main` checks out the literal branch `origin/main`, the job is built for
+`origin/main`. If checkout falls back to tracking `main`, the job is built for `main`.
+Older runs with that shorthand need checkout evidence to identify their branch. For work
+stacked on a job branch or commit, Vespiary follows the earlier jobs in the same project.
+When a published job branch becomes the project default, fresh work on that default uses
+its own queue.
+An implicit queue normally uses the branch name from a qualified project default. If an
+earlier release already stored a queue under the qualified spelling, that existing lane
+keeps its address and its entries after upgrade.
+Each served branch has its own automatic enrollment switch. If the branch is
+unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
+There is no landing alert and no need to port the work.
+When selecting review follow-ups for one job, choose work from one known branch.
+Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
+
+To keep enrollment manual, set
 `review.autoQueue` or the project's `mergeQueue.queueReviewedWork` to false, or set
 the lane to manual. You can also request reviews manually.
 
 Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
-the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
+the queue to add newly approved work for that branch by itself. To add work to another
+branch, read the warning and confirm the target. On the CLI repeat the add with
+`--base <branch> --confirm-base`. For the API and `merge_queue_add`, supply `base` and
+`confirmBase: true`. This only adds the work. A person must still approve the tested
+candidate. Existing entries stay in their queues and show the same warning. A standing
+grant cannot land work built for another branch or work whose branch is unknown.
+
+Agents can use `merge_queue_add` to
 add, reorder or remove work in their project. Explicit removal requires confirmation.
 When a person approves an MCP removal, Vespiary removes that exact entry as part of the decision.
 The request cannot remove a newer review, even if the commit is unchanged. If the entry changed,
@@ -137,6 +173,10 @@ failed** change all of it in one request after one confirmation. Entries that ne
 also show in Active and are not part of it, and **Retry all** leaves out work whose fix is still
 open. The CLI has the same two commands for a project.
 
+A failed entry whose fix or repair is queued or running is not listed as failed: it shows in Active
+as `repairing`, in the dashboard, the CLI and the API, and the two commands above leave it alone. It
+returns to Failed if that work ends without success.
+
 ```sh
 vespiary merge-queue retry-failed demo --base main
 vespiary merge-queue remove-failed demo --base main
@@ -157,9 +197,9 @@ the original message and the tested commits.
 
 An entry gets one fix job, and Retry is refused until that job fails or is cancelled. If the fix
 goes on in another round or its review runs, the row links to that job instead. To try the
-fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue starts
-fix jobs by itself for any failure. Without it, the queue still starts one when it cannot resolve
-a conflict, unless `parkStoppedConflicts` is on or `conflicts` is off. A review that refuses a
+fix again, open it from the row and choose **Run again**. With `queueFixOnFailure` the queue can
+start fix jobs for other failures too. A stopped conflict parks when `parkStoppedConflicts` is on
+or `conflicts` is off, even with `queueFixOnFailure` on. A review that refuses a
 result which no repair wrote is not such a case, and the entry stays for a person. It stops after
 `maxRepairAttempts` fixes (default 4, at least 1) of the same work. You can still queue another.
 
@@ -298,6 +338,14 @@ member at fault runs alone, or every member does if the queue cannot tell.
 
 ## Repair failed checks
 
+When only commit message checks fail, the queue can rebuild a candidate once without
+a model, even with no agent repair attempts. It recognizes local commands and required
+GitHub checks named for commit messages, commit subjects, Conventional Commits or
+commitlint. It tries
+Conventional Commits for plain generated subjects and runs the project checks again.
+A second failure stops the entry. A check hidden inside a general test command
+follows the usual repair policy.
+
 Set `gateRepairAttempts` from 1 to 5 to let an agent repair work that fails the project
 checks. The default is 0, which parks the entry. Only new failures that the check jobs
 report start a repair. If `allowBaselineFailures` is false and the target fails one of the
@@ -343,8 +391,10 @@ With **Conflicts** enabled (the default), the executor applies the complete revi
 range to the current target. A squash keeps the approved tip's message and author.
 Rebase replays individual linear commits. Keep uses the resolved tree with both parents.
 Keep refuses work whose reviewed range starts at a commit the target does not contain,
-because the merge would add unreviewed commits to its history. Land that commit first
-or use squash or rebase.
+because the merge would add unreviewed commits to its history. With conflict repair
+enabled, the queue requests a separate fix against the target for a new review, subject
+to the same limits and `parkStoppedConflicts` setting as other conflicts. The original
+approval never authorizes the missing parent. You can also land that parent first.
 If the reviewed range changes after a candidate was built, the queue refuses to land it.
 Select **Retry** to build a new one. The queue cannot land work with a Git older than 2.43, neither on the leader nor
 on a node that runs its jobs ([Git version](deployment/bare-metal.md#git-version)).
@@ -418,9 +468,16 @@ entry. The queue cannot confirm that it landed.
 
 Before each push the leader repeats the comparison for the candidate, including one that only
 fast-forwards the target. Only files whose exact result had a lightweight review may differ. A
-rebase may contain only commits with the author, date and subject of a reviewed commit, in the
-same order, and without such a review each one must make the same change as its original. It may
+rebase must preserve the author, date and order of the reviewed commits. Without such
+a review each commit must make the same change as its original. It may
 leave out only commits that the target already contains or that change nothing there.
+
+A rebase or squash can correct a subject Vespiary wrote, using the job's signing
+settings. The job trailer must match a job in this project that recorded creating
+that exact commit. The leader plans each replacement before checks and verifies the
+exact subjects on a rebase. Other commits keep their subjects. A candidate that
+needs a correction cannot fast-forward directly to the original branch. Keeping both
+parents preserves the original history, including its messages.
 
 ### Resolve conflicts
 
@@ -430,10 +487,19 @@ lines from the incoming work. In the resolution, **Target** and **Work** label m
 **New** marks lines found on neither side and shared lines stay unmarked. The resulting diff
 below shows what changes on the target.
 
-The queue resolves some conflicts by rule. If every conflict is one of those, it needs no
-checks. The exact result gets the lightweight review and lands. This covers both sides adding
-entries to the same Markdown list, such as a changelog. The entries of the target come first.
-Two entries that end with the same wrapped line still count as a conflict.
+When both sides add complete entries to the same Markdown list, such as a changelog,
+the queue keeps the target entries first. If these are the only conflicts, all in existing
+regular non-executable files, and the result matches the reviewed change, it needs no
+lightweight review. Configured checks and landing approvals still apply. The queue checks
+each rebased commit and verifies the reviewed change again before pushing.
+Conflicting entries that contain link or image reference definitions still need
+lightweight review because definitions can affect references elsewhere in the file.
+Lightweight review also applies when the combined document changes how a link or image
+reference resolves on either side, even if its definition is outside the conflict.
+
+Two entries that end with the same wrapped line still count as a conflict. Other rule
+resolutions, including ones alongside list additions, still go to lightweight review.
+The queue can apply its rules even when the project has no checks.
 
 An agent can write the text for other conflicts, but only if the project has checks to test it.
 Without any, the entry stops and names the files, for example **Conflicts with main in
@@ -493,14 +559,16 @@ Set an explicit order to control cost and disclosure.
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages, a diff summary, the messages of the target's commits to the
 conflicting files and, after a refused attempt, why it was refused. The executor accepts ordered replacements
-only inside conflict boundaries. It rejects a replacement that restores a line the
+only inside conflict boundaries. Before starting another integration job, the queue
+checks each answer for lost work and tells the next writer which hunk failed. The
+executor repeats the check against the actual conflict. It rejects a replacement that restores a line the
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
 start and to answer, then the next model takes over. If the lightweight reviewer waits more
 than 15 minutes for a slot, check model availability and retry integration.
 Replies over 16,000 characters or 32,000 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
-commit lands. Unless lightweight review is disabled, a result that differs or had a conflict
+commit lands. Unless lightweight review is disabled, a result that differs or had a conflict beyond verified list additions
 needs an exact `APPROVED` verdict from a read-only worker. It receives the reviewed change, the
 later changes of the target and the result for each of these files. Configured checks run on
 the target and the candidate as usual. The audit links the original review to the tested SHA.
@@ -510,6 +578,11 @@ equivalent patches without conflicts and to the exact commit the lightweight rev
 approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
 
+For a queue fix, review autopilot prefers the configured reviewer if its model differs
+from every writer in the fix rounds, including helpers. Otherwise it looks through configured
+fallbacks, available accounts and preferred models. An explicit reviewer account stays pinned.
+If there is no suitable alternative, the usual reviewer can still review the fix.
+
 A standing grant takes the result of a queue fix job, or of its later rounds, only if
 `autoLandAfterRepair` is on, the project has `checks` and usage shows that the reviewer
 ran another model than each job that wrote it. A job that ran more than once, was
@@ -518,13 +591,17 @@ Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **Conflict in N files** or **Conflict repair** on a row for the diff or pending hunks,
 models, duration and usage. Rejected proposals and check regressions can advance to the next model.
+When overlapping paths reveal a deletion or file mode conflict that text replacements
+cannot resolve, the queue can go straight to a separate fix without a replay job.
 Unsupported conflicts or exhausted attempts stop the repair, and the queue starts a fix job
 as described above. With `parkStoppedConflicts` the entry parks for an owner instead. **Retry**
 appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
 
-With per-entry approval, independent work can pass an entry or batch waiting for a person.
+In every approval mode, independent work can pass an entry or batch waiting for a person.
+The request stays visible. When an owner approves, the entry resumes at its original place.
+A landing already in progress finishes first.
 The queue builds that work on the current target, discarding any preparation based on the
 unapproved commit. A conflict repair stays with the candidate it was prepared against.
 Dependencies still have to land first. Several requests can be open at
@@ -592,7 +669,9 @@ In the project's **Merge queue** settings, change **Approval needed** and save.
 | Automatic (`automatic`)                | One grant that lasts until revoked, the rules change or the owner loses authority.                                                               |
 
 For either grant, use the saved branch controls in the project or **Approvals → Merge queue**.
-Confirm the branch and checks with a fresh owner passkey. Saving settings alone grants nothing.
+The confirmation shows the local commands and whether the current branch tip meets the GitHub
+check requirement. Before each automatic landing, Vespiary checks the commit it would push.
+Confirm with a fresh owner passkey. Saving settings alone grants nothing.
 When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
 changes need individual approval. The prompt returns when a window expires.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
@@ -605,8 +684,15 @@ cannot bring a grant back, even if the queue was offline. Confirm the saved rule
 
 By default, the grant covers work reviewed from that moment, including any earlier work carried
 into a change only if its review also qualifies. **Include waiting work** also covers the earlier
-reviews shown in the confirmation. A changed list requires a fresh confirmation. Neither grant
-covers work its giver wrote or queued. An individual decision can still be necessary for a repair.
+reviews selected in the confirmation. Untick any review to leave it for individual approval.
+The list explains exclusions, such as a later review requesting changes, a superseded round,
+work the owner wrote or queued, or a continuation carrying an earlier review that cannot be
+selected. The list includes waiting reviews already covered, and the button counts only those
+outside the active grant. A changed list or a selection that becomes ineligible requires a fresh
+confirmation. **Renew for** starts a new window for future reviews when the grant is saved, and the
+queue shows the saved expiry. Use **Include waiting work** when offered to renew the window and
+carry the selected reviews into it. Neither grant covers work its giver wrote or queued. An
+individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
 
@@ -629,10 +715,28 @@ approvals too. This needs:
   protection, branch rules, check runs and statuses,
 - a target branch with at least one required status check in classic protection or an active
   ruleset, and
-- workflows that run on the branches that hold the candidates: `vespiary/*`, `vespiary-*`, or a
+- workflows that run on the branches that hold the candidates: `vespiary/**`, `vespiary-*`, or a
   job's own branch when the queue lands it as it is.
 
-While a check has not reported or still runs, or GitHub does not answer for now, the entry waits
+When you give a grant, Alerts names any required check without a retained candidate report.
+The queue keeps a bounded history of reports, including checks that were optional when they
+reported, and can also check an existing candidate. This warning is advisory. Landing with
+the grant requires fresh passing results for the exact commit.
+
+If other checks appear but a required check is absent, or no checks appear for five minutes,
+the row names the missing check. The queue raises one alert while the branch has this problem
+and lets independent work pass. Configure the workflow to run on pushes to both
+`vespiary/**` and `vespiary-*`, including when it already runs on pull requests and pushes to
+the target. The queue checks again. Once the check reports, an individual approval can land
+with a pending protected check when protected CI is optional. Selected GitHub checks still
+need to pass. If the branch loses its last required check, the standing approval falls back
+to an owner decision.
+The alert keeps naming the missing check if GitHub temporarily stops answering. It closes
+when the queue is disabled, the branch is removed from its targets, or a batch switches to
+a different tested commit. Under mandatory CI,
+a reported failure takes precedence over waiting for another check to report.
+
+While a reported check still runs or GitHub does not answer for now, the entry waits
 and its row says so. You can approve it yourself in the meantime. After 30 minutes the queue also
 files the landing request, unless `waitForRequiredCI` is set. The standing approval still lands the
 entry if the checks pass before anybody answers. Any other answer to a landing request of a job than
@@ -641,8 +745,9 @@ rebuilds it: only your approval does.
 
 Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
 required check or a failed check, the standing approval does not apply to that candidate: the queue
-asks you to approve it, and the row says why. It stays your decision until the queue builds a new
-candidate.
+asks you to approve it, and the row says why. When the last check found no required GitHub check,
+the header shows that saved result. It stays your decision until the queue builds a new candidate,
+even if the branch protection changes in the meantime.
 
 ### Change the settings
 

@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api, ApiError } from '../../lib/api.mjs';
+import { OPEN_KEY, toggleChat } from '../../lib/chat/preferences.mjs';
 import { RESULT_SUMMARY_CHARS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { MergeContext } from '../../lib/queue-resource.mjs';
@@ -22,8 +23,10 @@ import {
 } from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
+import { ReviewHistory } from '../autopilot.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
+import { Shell } from '../layout.mjs';
 import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 import { lane, refused } from './merge-fixtures.mjs';
 import { restoreSpies } from './restore-spies.mjs';
@@ -244,6 +247,57 @@ export const Header = {
     await expect(
       canvas.getByRole('button', { name: 'Copy job id' })
     ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const HeaderWithMergeFailure = {
+  render: () => {
+    const job = {
+      ...JOB,
+      merge: {
+        id: JOB.id,
+        target: 'main',
+        state: 'failed',
+        reason: 'Checks failed',
+      },
+      ci: { state: 'none' },
+      autopilot: { root: JOB.id, round: 1, limit: 7, status: 'approved' },
+    };
+    return html`<${JobHeader} job=${job}>
+        <${JobActions} labelled job=${job} reload=${() => {}} />
+      <//>
+      <${ReviewHistory} job=${job} reload=${() => {}} />`;
+  },
+  play: async ({ canvas }) => {
+    const state = canvas.getByText('Succeeded');
+    const merge = canvas.getByRole('link', { name: 'Merge failed' });
+    const ci = canvas.getByText('No CI checks');
+    const review = canvas.getByRole('button', {
+      name: 'Review loop: round 1/7',
+    });
+    const refresh = canvas.getByRole('button', { name: 'Refresh CI' });
+    const linkedBadge = within(merge).getByText('Merge failed');
+    const rect = state.getBoundingClientRect();
+    for (const badge of [linkedBadge, ci, review]) {
+      await expect(badge.getBoundingClientRect().height).toBe(rect.height);
+    }
+    // The link and its badge must occupy the same vertical space on any line.
+    await expect(linkedBadge.getBoundingClientRect().top).toBe(
+      merge.getBoundingClientRect().top
+    );
+    await expect(linkedBadge.getBoundingClientRect().bottom).toBe(
+      merge.getBoundingClientRect().bottom
+    );
+    if (matchMedia('(min-width: 900px)').matches) {
+      for (const badge of [linkedBadge, ci, review]) {
+        await expect(badge.getBoundingClientRect().top).toBe(rect.top);
+      }
+      const button = refresh.getBoundingClientRect();
+      await expect(button.top + button.height / 2).toBe(
+        rect.top + rect.height / 2
+      );
+    }
   },
 };
 
@@ -744,6 +798,87 @@ export const NotQueued = {
   },
 };
 
+/** @param {string} address - Queue address for the branch the job was built for
+ * @returns {StoryObj<typeof JobHeader>} The owner adds reviewed work */
+const addOnBuiltBranch = address => ({
+  render: () =>
+    html`<${MergeContext.Provider}
+      value=${{
+        data: ['main', address].map(base =>
+          lane([], { project: PROJECT.id, base })
+        ),
+        loading: false,
+        error: null,
+        reload: async () => {},
+        replace: () => {},
+      }}
+    >
+      <${JobPage} id=${JOB.id} />
+    <//>`,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      switch (endpoint.split('?')[0]) {
+        case jobPath(JOB.id):
+          return {
+            ...JOB,
+            kind: 'agent',
+            metadata: { ...JOB.metadata, pushed: true },
+            queueTarget: { base: 'next' },
+          };
+        case `${jobPath(JOB.id)}/output`:
+          return { text: 'Finished', next: 8 };
+        case `/projects/${PROJECT.id}`:
+          return PROJECT;
+        case '/approvals':
+          return { approvals: [] };
+        default:
+          return [];
+      }
+    });
+    const post = spyOn(api, 'post').mockResolvedValue({ items: [] });
+    return restoreSpies(get, post);
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const picker = await canvas.findByRole('combobox', {
+      name: 'Base branch',
+    });
+    await expect(picker).toHaveValue(address);
+    const button = canvas.getByRole('button', { name: 'Add to merge queue' });
+    const original = window.location.href;
+    const originalRoute = location.value;
+    try {
+      await userEvent.selectOptions(picker, 'main');
+      await userEvent.click(button);
+      const dialog = await within(canvasElement).findByRole('dialog', {
+        name: 'Add to the queue for main?',
+      });
+      await expect(within(dialog).getByText(/Built for next/)).toBeVisible();
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Cancel' })
+      );
+      await expect(api.post).not.toHaveBeenCalledWith(
+        '/merge-queue',
+        expect.anything()
+      );
+      await userEvent.selectOptions(picker, address);
+      await userEvent.click(button);
+      await waitFor(() => {
+        expect(api.post).toHaveBeenCalledWith('/merge-queue', {
+          action: 'add',
+          id: JOB.id,
+          base: address,
+        });
+      });
+    } finally {
+      window.history.replaceState(null, '', original);
+      location.value = originalRoute;
+    }
+  },
+});
+
+export const AddOnHeadsLane = addOnBuiltBranch('refs/heads/next');
+export const AddOnTrackingLane = addOnBuiltBranch('refs/remotes/origin/next');
+
 /**
  * A finished job whose agent wrote nothing to stderr.
  *
@@ -1026,3 +1161,126 @@ export const AutomaticAccountOnSatellite = {
     await expect(canvas.queryByText('acc_personal')).toBeNull();
   },
 };
+
+/**
+ * Opens Chat beside a finished job and clicks its worktree copy button.
+ * @param {number} width - Viewport width in pixels
+ * @returns {StoryObj<typeof JobHeader>} The dashboard story
+ */
+const copyWorktreeWithChat = width => ({
+  parameters: {
+    layout: 'fullscreen',
+    viewport: {
+      options: {
+        job: {
+          name: `${width} px`,
+          styles: { width: `${width}px`, height: '768px' },
+        },
+      },
+    },
+  },
+  globals: { viewport: { value: 'job' } },
+  beforeEach: () => {
+    const previous = status.value;
+    status.value = /** @type {any} */ ({
+      node: { leader: true, name: 'Hive', version: '0.3.0' },
+      jobs: {},
+      requests: {},
+      approvals: {},
+      chat: { enabled: true },
+    });
+    const key = `${OPEN_KEY}.person_story`;
+    const saved = localStorage.getItem(key);
+    toggleChat(false);
+    const path = jobPath(JOB.id);
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      switch (endpoint.split('?')[0]) {
+        case path:
+          return { ...JOB, relations: LONG_TIMELINE_JOB.relations.slice(0, 5) };
+        case `${path}/output`:
+          return { text: 'Finished', next: 8 };
+        case `${path}/usage`:
+          return { totals: { records: 0 } };
+        case `${path}/samples`:
+          return { samples: [] };
+        case `${path}/comments`:
+          return { comments: [] };
+        case `/projects/${PROJECT.id}`:
+          return PROJECT;
+        case `/nodes/${JOB.leaseNode}`:
+          return { name: 'hive-east' };
+        case '/approvals':
+          return { approvals: [] };
+        case '/messaging/web/messages':
+          return { messages: [] };
+        case '/messaging/web/commands':
+          return { commands: [] };
+        default:
+          return [];
+      }
+    });
+    const post = spyOn(api, 'post').mockResolvedValue({ items: [] });
+    return () => {
+      status.value = previous;
+      toggleChat(false);
+      if (saved === null) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, saved);
+      }
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () =>
+    html`<div data-motion="reduce">
+      <${Shell}><${JobPage} id=${JOB.id} /><//>
+    </div>`,
+  play: async ({ canvas, canvasElement }) => {
+    const write = spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    try {
+      const copy = await canvas.findByRole('button', {
+        name: 'Copy worktree path',
+      });
+      const [details, relations] = canvasElement.querySelectorAll(
+        '.relations-layout > *'
+      );
+      const card = canvas.getByRole('region', { name: 'Relations' });
+      await expect(within(card).getAllByRole('link')).toHaveLength(5);
+      await expect(relations.getBoundingClientRect().top).toBe(
+        details.getBoundingClientRect().top
+      );
+      await userEvent.click(canvas.getByRole('button', { name: 'Chat' }));
+      const panel = await canvas.findByRole('complementary', { name: 'Chat' });
+      const main = canvas.getByRole('main');
+      await waitFor(() =>
+        expect(panel.getBoundingClientRect().right).toBe(
+          main.getBoundingClientRect().left
+        )
+      );
+      await expect(
+        relations.getBoundingClientRect().top
+      ).toBeGreaterThanOrEqual(details.getBoundingClientRect().bottom);
+      copy.scrollIntoView({ block: 'center' });
+      const bounds = copy.getBoundingClientRect();
+      await expect(
+        copy.contains(
+          document.elementFromPoint(
+            bounds.x + bounds.width / 2,
+            bounds.y + bounds.height / 2
+          )
+        )
+      ).toBe(true);
+      await userEvent.click(copy);
+      await expect(write).toHaveBeenCalledWith(JOB.metadata.worktree);
+    } finally {
+      write.mockRestore();
+    }
+  },
+});
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CopyWorktreeWithChat1100 = copyWorktreeWithChat(1100);
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CopyWorktreeWithChat1280 = copyWorktreeWithChat(1280);

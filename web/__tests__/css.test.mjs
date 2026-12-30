@@ -184,14 +184,19 @@ describe('dashboard stylesheet layout', () => {
     );
     assert.deepEqual(declared(icon.body, 'width'), ['var(--icon-height)']);
     assert.deepEqual(declared(icon.body, 'height'), ['var(--icon-height)']);
-    const busy = rules.find(
-      rule => rule.selector === "button[aria-busy='true'] > .spinner + svg.icon"
-    );
-    assert.deepEqual(
-      declared(busy?.body ?? '', 'display'),
-      ['none'],
-      'a busy square button shows only its spinner'
-    );
+    for (const selector of [
+      "button[aria-busy='true']:has(> .action-progress) > svg.icon:first-child",
+      "button[aria-busy='true'] > .spinner + svg.icon",
+    ]) {
+      const busy = rules.find(rule =>
+        rule.selector.split(',\n').includes(selector)
+      );
+      assert.deepEqual(
+        declared(busy?.body ?? '', 'display'),
+        ['none'],
+        'a busy square button shows only its spinner'
+      );
+    }
   });
 
   it('names nothing like a social button, which ad blockers hide', () => {

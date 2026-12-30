@@ -73,10 +73,11 @@ notice shows the approval with its buttons, and a leading `/` lists the commands
 and approvers can attach files with Attach, drag and drop, or paste, including screenshots.
 Pasting more than 1,000 UTF-16 code units (an emoji such as 😀 counts as two) or 20 lines creates a
 removable `.txt` attachment. Preview it and choose **Edit in message** to insert the text at the cursor.
-Drag the panel's edge, or focus it and use the arrow keys, to resize it. On a narrow screen it
-opens full screen. On a touch
-screen, Enter starts a new line and the send button sends. Closing the panel keeps what you typed
-and attached.
+Drag the panel's edge, or focus it and use the arrow keys, to resize it. The page reflows
+beside chat when the sidebar and chat leave at least 400 px for the page. Job Overview stacks
+its details and relations when the page gets narrow. When space runs out, chat opens over the
+page, and on phones it opens full screen. On a touch screen, Enter starts a new line and the
+send button sends. Closing the panel keeps what you typed and attached.
 
 It is one more chat channel, **Dashboard chat** under Integrations → Chat
 ([messaging.md](messaging.md#the-dashboards-own-chat)). It shows for people who may `ask` or

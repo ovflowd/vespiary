@@ -385,7 +385,10 @@ for (const boundary of /** @type {const} */ ([
 it('bounds large digest batches and continues after one recipient fails', async t => {
   h = await createHarness({
     people: false,
-    messaging: { web: { enabled: true } },
+    messaging: {
+      notifications: { defaults: { errors: 'immediate' } },
+      web: { enabled: true },
+    },
   });
   const { services, hub } = h;
   const first = await services.people.create({

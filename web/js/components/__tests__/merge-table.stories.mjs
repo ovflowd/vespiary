@@ -1,8 +1,10 @@
+import { useState } from 'preact/hooks';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location as route } from '../../lib/router.mjs';
+import { authState } from '../../lib/session.mjs';
 import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { MergeTable, RetiredTable } from '../../pages/queue/merge-table.mjs';
 import { ConfirmHost } from '../dialog.mjs';
@@ -107,12 +109,13 @@ const all = [...landing, ...waiting, ...failed, ...outcomes, ...wide];
 
 /**
  * @param {any[]} lanes - Queues on the page
+ * @param {()=>Promise<void>} [reload] - Refresh after a queue action
  * @returns {VNode} Markup for the merge list.
  */
-const page = lanes =>
+const page = (lanes, reload = async () => {}) =>
   html`<${MergeList}
       projects=${[{ id: 'project', name: 'Dashboard', sourceKind: 'git', source: 'https://github.com/example/dashboard' }]}
-      resource=${{ data: lanes, reload: async () => {} }}
+      resource=${{ data: lanes, reload }}
     /><${ConfirmHost} />`;
 
 /** @type {Meta<typeof MergeTable>} */
@@ -484,7 +487,9 @@ export const History = tab('history', outcomes, async ({ canvasElement }) => {
   await expect(removed).toHaveTextContent('By');
   await expect(removed).toHaveTextContent('Robin');
   await expect(removed).toHaveTextContent('1 hour ago');
-  await userEvent.hover(within(removed).getByText('Removed'));
+  const badge = within(removed).getByText('Removed');
+  badge.scrollIntoView({ block: 'center' });
+  await userEvent.hover(badge);
   await waitFor(() =>
     expect(canvas.getByRole('tooltip')).toHaveTextContent(
       /Earlier failure: This change may already be on the target/
@@ -803,6 +808,7 @@ export const AutomaticLanding = {
             candidate: 'b'.repeat(40),
             decisionRef: 'LAND',
             change: landingChange,
+            grantReview: 'waiting',
             grantReason:
               'Reviewed before approval. Include waiting work or approve this landing separately.',
           }),
@@ -820,6 +826,10 @@ export const AutomaticLanding = {
     ]),
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Automatic landing · On')).toBeVisible();
+    await expect(canvas.getByText('1 local check')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Include waiting work (1)' })
+    ).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Revoke' })).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: /Approve all waiting/ })
@@ -827,33 +837,547 @@ export const AutomaticLanding = {
   },
 };
 
+const expired = [
+  lane(
+    [
+      entry('j_review', 'needs decision', {
+        title: 'Improve keyboard navigation',
+      }),
+    ],
+    {
+      grantPreview: { github: 'passing', reviews: [] },
+      approvalMode: 'standing',
+      approvalHours: 8,
+      grant: { actor: 'person:owner', until: 1 },
+    }
+  ),
+];
+
 /** @type {StoryObj<typeof MergeTable>} */
 export const ExpiredGrant = {
-  render: () =>
-    page([
-      lane(
-        [
-          entry('j_review', 'needs decision', {
-            title: 'Improve keyboard navigation',
-          }),
-        ],
-        {
-          approvalMode: 'standing',
-          approvalHours: 8,
-          grant: { actor: 'person:owner', until: 1 },
-        }
-      ),
-    ]),
+  render: () => page(expired),
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue(expired);
+    return () => {
+      get.mockRestore();
+    };
+  },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('Approval window expired')).toBeVisible();
     await userEvent.click(
       canvas.getByRole('button', { name: 'Approve for 8 h' })
     );
     const screen = within(canvasElement.ownerDocument.body);
-    const confirm = await screen.findByRole('button', {
+    const dialog = await screen.findByRole('dialog', {
+      name: /Start standing approval.*for 8 hours/,
+    });
+    await expect(
+      within(dialog).getByText(
+        'The approval window starts when the grant is saved.'
+      )
+    ).toBeVisible();
+    const confirm = await within(dialog).findByRole('button', {
       name: 'Confirm with passkey',
     });
     await expect(confirm).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   },
 };
+
+const blockedByGitHub =
+  'The standing approval does not apply, so a person has to approve this. The protection of main names no required check. Add a required status check in a GitHub ruleset or classic branch protection, or turn off waitForRequiredCI for personal approvals.';
+const candidate = 'b'.repeat(40);
+const lastCheckNotice = 'Last candidate check result';
+const lastCheckResult =
+  'GitHub reported no required status checks at the last check for this candidate.';
+const coveredReview = entry('j_covered', 'needs decision', {
+  title: 'Update the shortcuts guide',
+  grantReview: 'covered',
+  reason: blockedByGitHub,
+  candidate,
+  unproven: candidate,
+});
+const earlierReview = entry('j_earlier', 'waiting', {
+  title: 'Fix focus in the search box',
+  grantReview: 'waiting',
+});
+const standing = {
+  approvalMode: 'standing',
+  approvalHours: 168,
+  grant: { actor: 'passkey:Robin', until: Date.now() + 2 * 3600000 },
+  waitingScope: 'confirmed-waiting-scope',
+};
+
+/** @param {any} shown - Queue the page renders
+ * @returns {any} The same queue as the grant preview answers it */
+const previewed = shown => ({
+  ...shown,
+  grantPreview: {
+    github: 'passing',
+    reviews: shown.entries.map((/** @type {{id:string}} */ { id }) => ({
+      id,
+      key: id,
+    })),
+  },
+});
+
+/** @param {any} shown - Queue the page renders
+ * @returns {() => void} Restores the API after answering the preview */
+function answerPreview(shown) {
+  const get = api.get;
+  const spy = spyOn(api, 'get').mockImplementation((path, options) =>
+    path.startsWith('/merge-queue?')
+      ? Promise.resolve([previewed(shown)])
+      : get(path, options)
+  );
+  return () => {
+    spy.mockRestore();
+  };
+}
+
+const renewable = lane(
+  [
+    coveredReview,
+    ...Array.from({ length: 9 }, (_, i) =>
+      entry(`j_waiting_${i}`, 'waiting', { grantReview: 'waiting' })
+    ),
+  ],
+  {
+    ...standing,
+    checks: [
+      ['npm', 'ci'],
+      ['npm', 'test'],
+      ['npm', 'run', 'lint'],
+      ['npm', 'run', 'typecheck'],
+      ['npm', 'run', 'build'],
+    ],
+  }
+);
+
+/** @type {StoryObj<typeof MergeTable>} */
+export const StandingApproval = {
+  render: () => page([renewable]),
+  beforeEach: () => answerPreview(renewable),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('5 local checks')).toBeVisible();
+    await expect(canvas.getByText(lastCheckNotice)).toBeVisible();
+    const renew = canvas.getByRole('button', { name: 'Renew for 168 h' });
+    const include = canvas.getByRole('button', {
+      name: 'Include waiting work (9)',
+    });
+    const revoke = canvas.getByRole('button', { name: 'Revoke' });
+    await expect(renew.parentElement).toBe(include.parentElement);
+    await expect(revoke.parentElement).not.toBe(include.parentElement);
+    const gap = getComputedStyle(
+      /** @type {HTMLElement} */ (include.parentElement)
+    ).columnGap;
+    await expect(Number.parseFloat(gap)).toBeGreaterThan(0);
+    await expectNoOverflow(canvasElement);
+    await userEvent.click(renew);
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      'dialog'
+    );
+    await expect(dialog).toHaveAccessibleName(
+      /^Renew standing approval.*for 168 hours/
+    );
+    await expect(
+      within(dialog).getByText(
+        'The approval window starts when the grant is saved.'
+      )
+    ).toBeVisible();
+    await expect(
+      within(dialog).getByText(
+        'The 1 waiting review covered by the current grant will need individual approval after renewal.'
+      )
+    ).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+  },
+};
+
+const savedUntil = Date.now() + 168 * 3600000 + 5 * 60000;
+
+/** Reproduce the refreshed queue after the server saves the included review.
+ * @param {{approvalMode:string,allowBaselineFailures?:boolean}} props - Saved queue policy
+ * @returns {VNode} The replacement grant with its saved expiry */
+function IncludesWaitingStory({ approvalMode, allowBaselineFailures }) {
+  const [included, setIncluded] = useState(false);
+  let until = included ? savedUntil : standing.grant.until;
+  if (approvalMode === 'automatic') {
+    until = Number.MAX_SAFE_INTEGER;
+  }
+  return page(
+    [
+      lane(
+        [
+          coveredReview,
+          included
+            ? { ...earlierReview, grantReview: 'covered' }
+            : earlierReview,
+        ],
+        {
+          ...standing,
+          approvalMode,
+          allowBaselineFailures,
+          checks: allowBaselineFailures === undefined ? [] : [['npm', 'test']],
+          grant: {
+            ...standing.grant,
+            until,
+          },
+        }
+      ),
+    ],
+    async () => setIncluded(true)
+  );
+}
+
+/** @param {'standing'|'automatic'} approvalMode - Grant to replace
+ * @param {boolean} [allowBaselineFailures] - Local checks when specified
+ * @returns {StoryObj<typeof MergeTable>} Confirmation and save of the complete snapshot */
+const includesWaiting = (approvalMode, allowBaselineFailures) => ({
+  render: () =>
+    html`<${IncludesWaitingStory}
+      ...${{ approvalMode, allowBaselineFailures }}
+    />`,
+  beforeEach: () => {
+    const previous = authState.peek();
+    const get = api.get;
+    const shown = lane([coveredReview, earlierReview], {
+      ...standing,
+      approvalMode,
+      allowBaselineFailures,
+      checks: allowBaselineFailures === undefined ? [] : [['npm', 'test']],
+    });
+    const state = spyOn(api, 'get').mockImplementation((path, options) => {
+      if (path === '/auth/state') {
+        return Promise.resolve({ authenticated: false });
+      }
+      return path.startsWith('/merge-queue?')
+        ? Promise.resolve([previewed(shown)])
+        : get(path, options);
+    });
+    const value = new Uint8Array([1]).buffer;
+    const passkey = spyOn(navigator.credentials, 'get').mockResolvedValue(
+      /** @type {Credential} */ ({
+        id: 'test',
+        type: 'public-key',
+        rawId: value,
+        response: {
+          authenticatorData: value,
+          clientDataJSON: value,
+          signature: value,
+        },
+        getClientExtensionResults: () => ({}),
+      })
+    );
+    const post = spyOn(api, 'post').mockImplementation(async (path, body) => {
+      if (path === '/auth/login/options') {
+        return { ceremonyId: 'test', options: { challenge: 'AQ' } };
+      }
+      if (path === '/auth/login/verify') {
+        return { ok: true };
+      }
+      if (path === '/merge-queue') {
+        await expect(body).toMatchObject({
+          action: 'grant',
+          includeWaiting: true,
+          scope: standing.waitingScope,
+          hours:
+            approvalMode === 'standing' ? standing.approvalHours : undefined,
+        });
+        return { ok: true };
+      }
+      throw new Error(`Unexpected request to ${path}`);
+    });
+    return () => {
+      post.mockRestore();
+      passkey.mockRestore();
+      state.mockRestore();
+      authState.value = previous;
+    };
+  },
+  play: async ({ canvas, canvasElement }) => {
+    let policy =
+      'Required GitHub checks must pass. GitHub must require at least one status check.';
+    if (allowBaselineFailures !== undefined) {
+      policy = allowBaselineFailures
+        ? 'Local checks must pass or match existing failures on the target branch.'
+        : 'Local checks must pass.';
+    }
+    await expect(
+      canvas.getByText(
+        allowBaselineFailures === undefined
+          ? 'No local checks run'
+          : '1 local check'
+      )
+    ).toBeVisible();
+    await expectNoOverflow(canvasElement);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Include waiting work (1)' })
+    );
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      approvalMode === 'automatic' ? 'alertdialog' : 'dialog'
+    );
+    const confirmation = within(dialog);
+    const listed = confirmation.getAllByRole('listitem');
+    await expect(listed).toHaveLength(2);
+    await expect(listed[0]).toHaveTextContent('Update the shortcuts guide');
+    await expect(listed[1]).toHaveTextContent('Fix focus in the search box');
+    await expect(
+      confirmation.getByText(policy, { exact: false })
+    ).toBeVisible();
+    if (approvalMode === 'standing') {
+      await expect(dialog).toHaveAccessibleName(
+        /^Renew standing approval.*for 168 hours/
+      );
+      await expect(
+        confirmation.getByText(
+          'The approval window starts when the grant is saved.'
+        )
+      ).toBeVisible();
+    }
+    await userEvent.click(
+      confirmation.getByRole('button', { name: 'Confirm with passkey' })
+    );
+    const notice = await canvas.findByText('Waiting work included');
+    await expect(notice.parentElement).toHaveTextContent(policy);
+    if (approvalMode === 'standing') {
+      const expires = new Intl.DateTimeFormat(undefined, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(savedUntil);
+      await expect(
+        canvas.getByText(`until ${expires}`, { exact: false })
+      ).toBeVisible();
+    }
+    await expect(
+      canvas.getByText(/includes 1 additional review/)
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole('button', { name: /Include waiting work/ })
+      ).toBeNull()
+    );
+    await expect(canvas.getByText(lastCheckNotice)).toBeVisible();
+  },
+});
+export const IncludesWaitingWork = includesWaiting('standing');
+export const IncludesWaitingWorkAutomatic = includesWaiting('automatic');
+export const IncludesWaitingWorkMatchingFailures = includesWaiting(
+  'standing',
+  true
+);
+export const IncludesWaitingWorkPassingChecks = includesWaiting(
+  'standing',
+  false
+);
+
+/** @param {'standing'|'automatic'} approvalMode - Active grant on reload
+ * @param {boolean} approved - Whether an owner has since approved the candidate
+ * @returns {StoryObj<typeof MergeTable>} A saved result after the host rules change */
+const savedCheckResult = (approvalMode, approved) => {
+  const shown = lane(
+    [
+      {
+        ...coveredReview,
+        base: 'a'.repeat(40),
+        ...(approved && {
+          approved: 'passkey:Robin',
+          approvedBase: 'a'.repeat(40),
+          approvedHead: candidate,
+        }),
+      },
+      earlierReview,
+    ],
+    {
+      ...standing,
+      approvalMode,
+      grant: { ...standing.grant, since: coveredReview.reviewedAt },
+    }
+  );
+  return {
+    render: () => page([shown]),
+    beforeEach: () => answerPreview(shown),
+    play: async ({ canvas, canvasElement }) => {
+      await expect(
+        canvas.getByText(
+          `${approvalMode === 'automatic' ? 'Automatic landing' : 'Standing approval'} · On`
+        )
+      ).toBeVisible();
+      if (approved) {
+        await expect(canvas.queryByText(lastCheckNotice)).toBeNull();
+      } else {
+        const notice = canvas.getByText(lastCheckNotice).parentElement;
+        await expect(notice).toHaveTextContent(lastCheckResult);
+        await expect(notice).toHaveTextContent(
+          'This candidate still needs individual approval.'
+        );
+      }
+      const row = await canvas.findByRole('row', {
+        name: /Update the shortcuts guide/,
+      });
+      const work = within(row);
+      await expect(
+        work.getByText(lastCheckResult, { selector: '.merge-reason' })
+      ).toBeVisible();
+      await expect(work.queryByText('Standing landing approval')).toBeNull();
+      if (approved) {
+        await expect(work.getByText('Landing approved')).toBeVisible();
+      } else {
+        await expect(work.queryByText('Landing approved')).toBeNull();
+      }
+      const badge = work.getByText('Blocked', { selector: '.badge' });
+      badge.focus();
+      await expect(badge).toHaveFocus();
+      const tooltip = await work.findByRole('tooltip');
+      await expect(tooltip).toHaveTextContent(lastCheckResult);
+      await expect(tooltip).not.toHaveTextContent(
+        'Add a required status check'
+      );
+      const spoken = badge.querySelector('.sr-only');
+      await expect(spoken).toHaveTextContent(lastCheckResult);
+      await expect(spoken).not.toHaveTextContent('Add a required status check');
+      await userEvent.keyboard('{Escape}');
+      await expectNoOverflow(canvasElement);
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Include waiting work (1)' })
+      );
+      const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+        approvalMode === 'automatic' ? 'alertdialog' : 'dialog'
+      );
+      await expect(dialog).toHaveAccessibleName(
+        approvalMode === 'automatic'
+          ? /^Include waiting work/
+          : /^Renew standing approval.*for 168 hours/
+      );
+      await expect(dialog).toHaveTextContent(
+        'GitHub must require at least one status check.'
+      );
+      await expect(dialog).not.toHaveTextContent('Add a required status check');
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Cancel' })
+      );
+    },
+  };
+};
+export const SavedStandingCheckNeedsApproval = savedCheckResult(
+  'standing',
+  false
+);
+export const SavedStandingCheckAfterApproval = savedCheckResult(
+  'standing',
+  true
+);
+export const SavedAutomaticCheckNeedsApproval = savedCheckResult(
+  'automatic',
+  false
+);
+export const SavedAutomaticCheckAfterApproval = savedCheckResult(
+  'automatic',
+  true
+);
+
+const individualNotice = 'Some work needs individual approval';
+const waitingNotice = 'Waiting for GitHub checks';
+
+/** @param {object} state - Candidate check state on the queue row
+ * @param {string} [notice] - Expected header notice, if any
+ * @returns {StoryObj<typeof MergeTable>} Header uses the current candidate state */
+const grantCheckState = (state, notice) => ({
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_check', 'needs decision', {
+            category: 'Waiting',
+            grantReview: 'covered',
+            candidate,
+            checksWait: { candidate, since: 1 },
+            ...state,
+          }),
+        ],
+        standing
+      ),
+    ]),
+  play: async ({ canvas }) => {
+    for (const title of [individualNotice, waitingNotice]) {
+      if (title === notice) {
+        await expect(canvas.getByText(title)).toBeVisible();
+      } else {
+        await expect(canvas.queryByText(title)).toBeNull();
+      }
+    }
+  },
+});
+export const GrantCheckFailed = grantCheckState(
+  {
+    unproven: candidate,
+    reason:
+      'The standing approval does not apply, so a person has to approve this. Required CI failed.',
+  },
+  individualNotice
+);
+export const GrantCheckPending = grantCheckState(
+  {
+    reason: `The standing approval waits for the required checks of ${candidate}`,
+  },
+  waitingNotice
+);
+export const GrantSelectedCheckPending = grantCheckState(
+  {
+    checksWait: undefined,
+    reason: 'Waiting for successful GitHub checks: build',
+  },
+  waitingNotice
+);
+export const GrantCheckHistory = grantCheckState({
+  unproven: 'a'.repeat(40),
+  checksWait: { candidate: 'a'.repeat(40), since: 1 },
+});
+export const GrantCheckSettled = grantCheckState({});
+
+/** @param {boolean} pending - Whether the batch tip's checks are pending
+ * @returns {StoryObj<typeof MergeTable>} Header for a batch with mixed approval */
+const mixedApprovalBatch = pending => ({
+  render: () =>
+    page([
+      lane(
+        [
+          entry('j_earlier', 'needs decision', {
+            title: 'Fix focus in the search box',
+            category: 'Waiting',
+            grantReview: 'waiting',
+            grantReason: 'Reviewed before approval.',
+            decisionRef: 'decision-earlier',
+          }),
+          entry('j_individual', 'needs decision', {
+            title: 'Update the shortcuts guide',
+            category: 'Waiting',
+            grantReview: 'covered',
+            approved: 'passkey:Robin',
+          }),
+          entry('j_covered', 'needs decision', {
+            title: 'Refresh the navigation',
+            category: 'Waiting',
+            grantReview: 'covered',
+            candidate,
+            reason: pending
+              ? `The standing approval waits for the required checks of ${candidate}`
+              : undefined,
+          }),
+        ],
+        standing
+      ),
+    ]),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(pending ? waitingNotice : individualNotice)
+    ).toBeVisible();
+    await expect(
+      canvas.queryByText(pending ? individualNotice : waitingNotice)
+    ).toBeNull();
+  },
+});
+export const MixedApprovalChecksPending = mixedApprovalBatch(true);
+export const MixedApprovalChecksPassed = mixedApprovalBatch(false);

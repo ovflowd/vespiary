@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 
@@ -309,3 +310,79 @@ describe('the approval batch routes: bulk-approve and bulk-decide', () => {
     }
   });
 });
+
+for (const missing of ['root job', 'work job', 'project']) {
+  it(`keeps approval reads available with a missing review ${missing}`, async t => {
+    const { approvals, projects, queue } = d.services;
+    const { config } = d.daemon.ctx;
+    const store = openStore({ driver: 'sqlite', url: config.store.url });
+    t.after(() => store.close());
+    const project = await projects.create({
+      name: `missing-${missing.replaceAll(' ', '-')}`,
+      sourceKind: 'git',
+      source: 'https://example.org/repo',
+    });
+    const root = await queue.enqueue(
+      { project: project.id, title: 'Review root', prompt: 'Edit' },
+      { by: 'test' }
+    );
+    const work = await queue.enqueue(
+      { project: project.id, title: 'Review work', prompt: 'Edit' },
+      { by: 'test' }
+    );
+    const stale = await approvals.create(
+      {
+        kind: 'approval',
+        requestedBy: 'review-autopilot',
+        jobId: root.id,
+        summary: 'Accept findings',
+        detail: { workId: work.id, choices: ['land'] },
+      },
+      { system: true }
+    );
+    const unrelated = await approvals.create({
+      requestedBy: 'test',
+      summary: 'Unrelated approval',
+      kind: 'gate',
+      detail: { command: 'echo test' },
+    });
+    await store.run("UPDATE jobs SET state='succeeded' WHERE id IN (?, ?)", [
+      root.id,
+      work.id,
+    ]);
+    await store.run(
+      "UPDATE jobs SET review_status='needs owner', review_data=? WHERE id=?",
+      [
+        JSON.stringify({ approvalId: stale.id, workId: work.id, history: [] }),
+        root.id,
+      ]
+    );
+    if (missing === 'project') {
+      await projects.remove(project.id);
+    } else {
+      await store.run('DELETE FROM jobs WHERE id=?', [
+        missing === 'root job' ? root.id : work.id,
+      ]);
+    }
+    const list = await d.adminFetch('/api/v1/approvals?state=pending');
+    assert.equal(list.status, 200);
+    const listed = await list.json();
+    assert.ok(
+      listed.approvals.some(
+        (/** @type {Approval} */ item) => item.id === unrelated.id
+      )
+    );
+    const individual = await d.adminFetch(`/api/v1/approvals/${stale.ref}`);
+    assert.equal(individual.status, 200);
+    const single = await individual.json();
+    for (const item of [
+      single,
+      listed.approvals.find(
+        (/** @type {Approval} */ row) => row.id === stale.id
+      ),
+    ]) {
+      assert.match(item.summary, /Review decision is unavailable/);
+      assert.deepEqual(item.detail.choices, []);
+    }
+  });
+}

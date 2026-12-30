@@ -199,7 +199,8 @@ it('uses the previous reviewed SHA when the original checkout is unknown', async
   await reviews.tick();
   const [verify] = await queue.list();
   assert.match(verify.prompt, /R01.*verify/i);
-  assert.ok(verify.prompt.includes(`changed since ${head}`));
+  assert.match(verify.prompt, /inspect every file in the review diff/);
+  assert.ok(verify.prompt.includes(`Otherwise compare against ${head}.`));
   assert.match(verify.prompt, /unchanged.*security/i);
   assert.ok(verify.prompt.includes(defect));
 });
@@ -251,9 +252,26 @@ it('tells the reviewer which checks ran, and a fix which ones to run', async () 
   assert.doesNotMatch(full, /shorter list/);
 });
 
-for (const [name, metadata, shorter] of /** @type {const} */ ([
-  ['without a pull request', {}, true],
-  ['with a pull request', { pullRequest: { number: 7, state: 'open' } }, false],
+for (const [name, pinned, metadata, shorter] of /** @type {const} */ ([
+  ['with recorded lineage and without a pull request', 'branch', {}, true],
+  [
+    'with verified pinned lineage and without a pull request',
+    'known',
+    {},
+    true,
+  ],
+  [
+    'with unknown pinned lineage and without a pull request',
+    'unknown',
+    {},
+    false,
+  ],
+  [
+    'with recorded lineage and a pull request',
+    'branch',
+    { pullRequest: { number: 7, state: 'open' } },
+    false,
+  ],
 ])) {
   it(`names the checks that a fix on a branch ${name} runs`, async () => {
     await using t = await createTestServices();
@@ -271,14 +289,22 @@ for (const [name, metadata, shorter] of /** @type {const} */ ([
         mergeQueue: { enabled: true, checks, jobChecks },
       },
     });
+    if (pinned === 'known') {
+      const source = await queue.enqueue(
+        { project: project.id, title: 'source', prompt: 'p' },
+        by
+      );
+      await finish(t, 'done', { commit: head, pushed: true });
+      await reviews.stop(source.id);
+    }
     const root = await queue.enqueue(
       {
         project: project.id,
         title: 'a',
         prompt: 'p',
-        // As the queue starts the repair of failed checks.
-        baseRef: head,
-        metadata: { repairFrom: head, targetBranch: 'main' },
+        baseRef: pinned === 'branch' ? 'main' : head,
+        metadata:
+          pinned === 'branch' ? {} : { repairFrom: head, targetBranch: 'main' },
       },
       by
     );

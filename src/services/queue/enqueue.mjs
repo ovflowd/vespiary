@@ -23,12 +23,15 @@ import { pinReview } from '../merge-policy.mjs';
 import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
+import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
+import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
 
+/** @import { refusedTargets } from './refusal-targets.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {JobLinks} from '../issues/types.d.ts' */
 /** @import { Actor, Job, JobState, Project, QueueDeps } from '../types.d.ts' */
@@ -36,7 +39,7 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 
 export const rerunLinks = Symbol('rerunLinks');
 
-/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks}} EnqueueInput */
+/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks, [reviewRefusalTargets]?: ReturnType<typeof refusedTargets>}} EnqueueInput */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -74,10 +77,10 @@ export const enqueueSchema = z.strictObject({
   metadata: z.record(z.string(), z.unknown()).default({}),
 });
 
-const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref,
+const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref, enqueue_default,
          branch, labels, node_affinity, priority, rank, state, attempts, max_attempts, created_by, created_at,
          updated_at, metadata, requester_id, review_series_id, issue_links)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?)`;
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** Resolve the provider after the continuation has selected its node.
  * @param {QueueDeps} deps - Services
@@ -132,7 +135,6 @@ export const enqueue = async (deps, input, actor) => {
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
   const origin = { managed, rerunId: input[rerunSource], by: actor.by };
   await tx.run(async () => {
-    data.mode = mode;
     const linked = await linkWork(deps, project.id, data, origin);
     await keepLineage(deps, data);
     const target = await jobTarget(deps, data, actor, {
@@ -156,8 +158,9 @@ export const enqueue = async (deps, input, actor) => {
       target.effort,
       target.targets,
       data.accountId ?? null,
-      data.mode,
+      mode,
       data.baseRef ?? project.defaultBranch,
+      project.defaultBranch ?? '',
       data.branch ?? null,
       toJson(data.labels),
       data.nodeAffinity ?? null,
@@ -167,7 +170,7 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      jobMetadata(data, actor, linked.kept),
+      jobMetadata(data, linked.kept, input[reviewRefusalTargets]),
       actor.personId ?? null,
       linked.reviewSeries,
       links,
@@ -277,20 +280,14 @@ async function prepare(deps, data) {
   const project = await deps.projects.get(data.project);
   await checkRequestedBranch(project, data.branch, deps.settings);
   const swarm = await deps.settings.get('swarm');
-  const defaults = data.kind === 'review' ? swarm.review : swarm;
-  const provider = data.provider ?? defaults.provider ?? swarm.provider;
-  if (
-    data.accountId === undefined &&
-    provider === (defaults.provider ?? swarm.provider)
-  ) {
-    data.accountId = defaults.account;
-    data.accountFailover ??= defaults.accountFailover;
-  }
+  const { provider, accountId, accountFailover } = accountTarget(swarm, data);
+  data.accountId = accountId;
+  data.accountFailover = accountFailover;
 
   data.labels = jobLabels(data, project.labels);
-  const mode = data.mode ?? (data.kind === 'review' ? 'ro' : swarm.defaultMode);
+  data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
 
-  return { project, swarm, provider, mode };
+  return { project, swarm, provider, mode: data.mode };
 }
 
 /** @param {QueueDeps} deps - Transaction
@@ -330,13 +327,14 @@ async function keepLineage({ store }, data) {
 }
 
 /** @param {z.output<typeof enqueueSchema>} data - Validated input
- * @param {Actor} actor - Creator
  * @param {boolean} kept - Temporarily pinned for the source commit
+ * @param {EnqueueInput[typeof reviewRefusalTargets]} refused - Internal review exclusions
  * @returns {string} Stored job metadata
  */
-function jobMetadata(data, actor, kept) {
+function jobMetadata(data, kept, refused) {
   return toJson({
     ...initialMetadata(data.metadata),
+    ...(refused && { refusalTargets: refused }),
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),
   });

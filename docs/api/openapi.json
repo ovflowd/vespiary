@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Vespiary API",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "description": "Anything the dashboard or the CLI does, a script can do through this API. It lives under `/api/v1` on the daemon's port and on its unix socket, speaks JSON, and checks every body against the schemas shown here.\n\n## Signing in\n\n| Via             | How                                             | Role                                                                    |\n| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |\n| Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | `admin`                                                               |\n| Token           | `Authorization: Bearer vsp_...`               | The token's role                                                        |\n| Passkey session | The dashboard's cookie                          | `admin` for an owner's passkey, else `observer` and the person's actions |\n\nCreate a token with `vespiary tokens create --role <role> --label <label> [--ttl 30d]`. It is shown once. A passkey session must also send an `Origin` from `dashboard.origins` on every change; with none set, changes are accepted only from loopback, with the page's own origin.\n\nEach route says which roles may call it. A passkey session of someone who is not an owner reads what an `observer` reads, of their projects only when their permissions name some (each route says whether it is cut to them or refused), and may call a route that names a person action (`queue`, `approve` or `request`) when that person's roles or own permissions give it, in their projects only, as in chat. The read roles are `admin`, `operator`, `orchestrator` and `observer`; an `operator` is a person's own MCP client, which reads here and steers the work through MCP. An `agent` token belongs to one job: it reads only that job, and may ask requests and approvals, report gate decisions and sign the job's commits. A `node` token reaches only the cluster routes, and a `runner` token only the MCP server, as does a token an MCP client got by signing in with OAuth.\n\n## Errors\n\nAn error is `{ \"error\": { \"code\": \"E_NOT_FOUND\", \"message\": \"...\" } }` with the HTTP status of its code. A body or query that fails its schema is an `E_INVALID` (400) with the issues in `details`.\n\n## Limits and records\n\nTCP clients may make 600 requests a minute per address; the socket has no limit. A JSON body may be up to 1 MiB. Every change an admin makes goes to the audit log (`GET /api/v1/audit`), and every state change is an event (`GET /api/v1/events`).",
     "license": {
       "name": "BUSL-1.1",
@@ -3552,7 +3552,29 @@
           "Jobs"
         ],
         "summary": "List merge queues and standing approvals",
-        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.",
+        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. In grant-based queues, grantReview is waiting for reviews eligible for inclusion and covered for reviews already within the active grant window or its confirmed snapshot. Coverage still requires the separate landing checks. allowBaselineFailures and pauseOnRedBase describe the saved local-check policy. branchWarning explains a mismatch with the branch the job was built for. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays. Use an owner passkey session with grantProject and grantBase to preview waiting review eligibility and GitHub checks for one target.",
+        "parameters": [
+          {
+            "name": "grantProject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "grantBase",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255,
+              "pattern": "^(?!-)(?!.*\\.\\.)(?!.*\\.lock(?:\\/|$))[\\w-][\\w.-]*(?:\\/[\\w-][\\w.-]*)*(?<!\\.)$"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -3576,7 +3598,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Automatic enrollment alone does not grant landing. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. After a branch warning, repeat add with base and confirmBase true to queue the work for a different branch. Only a fresh owner passkey session can grant, approve or reconcile. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Optionally send reviewKeys from the grant preview to authorize only those eligible waiting reviews. Automatic enrollment alone does not grant landing. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3625,6 +3647,9 @@
                     "maxLength": 255,
                     "pattern": "^(?!-)(?!.*\\.\\.)(?!.*\\.lock(?:\\/|$))[\\w-][\\w.-]*(?:\\/[\\w-][\\w.-]*)*(?<!\\.)$"
                   },
+                  "confirmBase": {
+                    "type": "boolean"
+                  },
                   "priority": {
                     "type": "integer",
                     "minimum": -1000,
@@ -3645,6 +3670,13 @@
                   },
                   "includeWaiting": {
                     "type": "boolean"
+                  },
+                  "reviewKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
                   },
                   "hours": {
                     "type": "integer",
@@ -5741,7 +5773,7 @@
           "Approvals"
         ],
         "summary": "Reject, withdraw, dismiss or decide selected approvals",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. The land action selects only verified landing options and requires one fresh owner passkey for the batch.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. The land action selects only verified landing options and requires one fresh owner passkey for the batch. The review action with `reviewChoice: land` also requires a fresh owner passkey after the selected requests and queues the accepted commits for checks.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6191,7 +6223,7 @@
           "Approvals"
         ],
         "summary": "Approve",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests. Accepting review findings with `reviewChoice: land` requires a fresh owner passkey session after the request and its reference in `confirm`. This queues the reviewed commit for checks.",
         "parameters": [
           {
             "name": "ref",
@@ -8325,7 +8357,7 @@
                           },
                           "reminderMinutes": {
                             "type": "integer",
-                            "minimum": 1,
+                            "minimum": 0,
                             "maximum": 43200
                           }
                         },
@@ -15351,6 +15383,78 @@
         ]
       }
     },
+    "/api/v1/orchestrator/messages": {
+      "get": {
+        "operationId": "listOrchestratorMessagesMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "List queued messages for the `main` orchestrator",
+        "description": "Roles: `admin`.\n\nReturns IDs, kinds, character counts and delivery states. A message is typed at most once: an `unconfirmed` one is never typed again and stays until it is seen submitted or dropped.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/orchestrator/messages/drop": {
+      "post": {
+        "operationId": "dropOrchestratorMessageMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Drop one queued message for the `main` orchestrator",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messageId": {
+                    "type": "string",
+                    "pattern": "^wake_[0-9a-hjkmnp-tv-z]{22}$"
+                  }
+                },
+                "required": [
+                  "messageId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/orchestrator/nudge": {
       "post": {
         "operationId": "nudgeOrchestratorMain",
@@ -16041,6 +16145,100 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/orchestrators/{id}/messages": {
+      "get": {
+        "operationId": "listOrchestratorMessages",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "List queued messages for an orchestrator",
+        "description": "Roles: `admin`.\n\nReturns IDs, kinds, character counts and delivery states. A message is typed at most once: an `unconfirmed` one is never typed again and stays until it is seen submitted or dropped.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/orchestrators/{id}/messages/drop": {
+      "post": {
+        "operationId": "dropOrchestratorMessage",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Drop one queued message for an orchestrator",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messageId": {
+                    "type": "string",
+                    "pattern": "^wake_[0-9a-hjkmnp-tv-z]{22}$"
+                  }
+                },
+                "required": [
+                  "messageId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -19348,7 +19546,7 @@
           "Cluster"
         ],
         "summary": "Get a satellite job's git grant",
-        "description": "Roles: `node`.\n\nFor a trusted satellite daemon holding the job lease. GitHub App credentials are short-lived and repository-scoped. Other methods may return a long-lived transport credential, including managed PATs and OAuth access tokens.",
+        "description": "Roles: `node`.\n\nFor a trusted satellite daemon holding the job lease. The publications purpose returns only recent confirmed base updates for a writable job. GitHub App credentials are short-lived and repository-scoped. Other methods may return a long-lived transport credential, including managed PATs and OAuth access tokens.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19372,7 +19570,8 @@
                     "enum": [
                       "job",
                       "push",
-                      "commit"
+                      "commit",
+                      "publications"
                     ]
                   }
                 },

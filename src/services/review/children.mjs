@@ -1,9 +1,12 @@
+import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { getValue } from '../kv.mjs';
 import { activeSeries } from './state.mjs';
 import { sha } from './verdict.mjs';
 
+/** @import { Context } from './autopilot.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
 
@@ -55,5 +58,43 @@ export async function childRoot({ store }, child) {
     fromJson(root.review_data, {}).workId === work.id
   ) {
     return root;
+  }
+}
+
+/** A previous leader may have requested only the last fix. Adjusting the
+ * checkout diff for upstream changes leaves this original pin intact.
+ * @param {{root:Job, work:Job}} ctx - Review series
+ * @param {Job} review - Finished attempt
+ * @returns {boolean} Whether the complete fix still needs review */
+export function partialFixReview({ root, work }, review) {
+  return (
+    review.state === 'succeeded' &&
+    work.createdBy === 'review-autopilot' &&
+    work.id !== root.id &&
+    Boolean(root.metadata.baseCommit) &&
+    review.metadata.reviewBase !== root.metadata.baseCommit
+  );
+}
+
+/** Review-only projects can still inspect an old fix without its original base.
+ * @param {Context} ctx - Work awaiting approval
+ * @returns {Promise<string|undefined>} Why a queue cannot take the fix */
+export async function missingFixBase({ root, work, project, deps }) {
+  if (
+    work.id === root.id ||
+    work.createdBy !== 'review-autopilot' ||
+    sha.safeParse(root.metadata.baseCommit).success ||
+    project.sourceKind !== 'git' ||
+    !project.pushBranches
+  ) {
+    return;
+  }
+  const services = {
+    settings: deps.settings,
+    kv: { get: getValue.bind(null, deps) },
+  };
+  const policy = await queuePolicy({ services }, project);
+  if (policy.enabled) {
+    return 'Missing original base. Submit the complete change on the current target for a new review.';
   }
 }

@@ -128,10 +128,10 @@ for (const acceptsRetry of [true, false]) {
     };
     await h.orchestrator.tick();
     assert.equal(enters(h), 1);
-    assert.ok(tmuxDriver.pendingTurn);
+    assert.ok(tmuxDriver.watched);
     await h.orchestrator.tick();
     assert.equal(enters(h), 2);
-    assert.equal(tmuxDriver.pendingTurn, null);
+    assert.equal(Boolean(tmuxDriver.watched), !acceptsRetry);
     const remaining = await queuedMessages(runtime);
     assert.equal(remaining.length, acceptsRetry ? 0 : 1);
     if (!acceptsRetry) {

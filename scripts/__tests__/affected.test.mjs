@@ -124,6 +124,13 @@ for (const [path, readers] of Object.entries({
   });
 }
 
+it('selects changeset checks without running every story', () => {
+  const selected = affected(['.changeset/README.md']);
+  assert.ok(selected);
+  assert.ok(selected.test.includes('scripts/__tests__/changesets.test.mjs'));
+  assert.deepEqual(selected['test:storybook'], []);
+});
+
 it('runs every story for a style sheet and none for a type file', () => {
   const stories = globSync('web/js/components/__tests__/*.stories.mjs');
   const styled = affected(['web/css/app.css']);

@@ -14,4 +14,5 @@ it('keeps quiet hours in UTC across midnight and fractional offsets', () => {
   assert.equal(localDelivery(stored, 210).start, '15:55');
   assert.equal(localDelivery({ ...legacy, start: 6 }).quiet, false);
   assert.deepEqual(localDelivery().channels, []);
+  assert.deepEqual(localDelivery().kinds, ['approval', 'request']);
 });

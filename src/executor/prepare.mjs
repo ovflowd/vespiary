@@ -366,7 +366,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
   };
   const invocation = adapter.buildExec(options);
   const resume =
-    checks.commands.length || checks.continueWork
+    checks.commands.length || checks.continueWork || reviewExport
       ? adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
           .args
       : [];
@@ -432,6 +432,7 @@ export const prepare = async (runtime, item) => {
   const spec = await writeLaunchSpec(runtime, item, {
     invocation,
     gate: completionGate,
+    reviewResume: resume,
     workspace,
     setup,
     jobTimeoutMin: item.state.timeoutMin ?? all.swarm.jobTimeoutMin,
@@ -449,7 +450,7 @@ export const prepare = async (runtime, item) => {
   });
 
   const launchEnv = { ...env, ...gpuEnv(gpu) };
-  if (resume.length) {
+  if (!reviewExport && resume.length) {
     item.continuation = { env: launchEnv, spec, args: resume };
   }
   return { env: launchEnv, account, workspace };

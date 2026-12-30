@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { expect } from 'storybook/test';
+import { expect, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Field } from '../fields/field.mjs';
@@ -79,6 +79,35 @@ export const Numeric = {
 /** @type {StoryObj<typeof TextField>} */
 export const Monospace = {
   args: { label: 'Group id', mono: true, value: '-1001234567890' },
+};
+
+/** @type {StoryObj<typeof TextField>} */
+export const MatchingHeights = {
+  render: () =>
+    html`<div class="form-grid">
+      <${Controlled}
+        label="Default branch"
+        value="main"
+        placeholder="repository default"
+      />
+      <${Controlled} label="Setup command" value="" mono=${true} />
+      <${Controlled} label="Repository" value="" placeholder="owner/repo" />
+    </div>`,
+  play: async ({ canvas }) => {
+    const branch = canvas.getByRole('textbox', { name: 'Default branch' });
+    const setup = canvas.getByRole('textbox', { name: 'Setup command' });
+    const repository = canvas.getByRole('textbox', { name: 'Repository' });
+    const height = branch.getBoundingClientRect().height;
+
+    await expect(setup.getBoundingClientRect().height).toBe(height);
+    await expect(repository.getBoundingClientRect().height).toBe(height);
+    await userEvent.type(setup, 'npm ci');
+    await expect(setup).toHaveValue('npm ci');
+    await expect(setup.getBoundingClientRect().height).toBe(height);
+    await userEvent.clear(branch);
+    await expect(branch).toHaveValue('');
+    await expect(branch.getBoundingClientRect().height).toBe(height);
+  },
 };
 
 /** @type {StoryObj<typeof TextField>} */

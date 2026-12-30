@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { fingerprint } from '#src/review/contract.mjs';
+import { git } from '#test/executor.mjs';
 import { createProject } from '#test/services.mjs';
 
 /** @import { Job } from '#services/models.d.ts' */
@@ -22,7 +26,18 @@ const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
  * @returns {Promise<Job>}
  */
 async function setup(t, review = {}, branch = 'topic', options = {}) {
-  const { queue, projects } = t.services;
+  const { nodes, queue, projects } = t.services;
+  const known = await nodes.list();
+  // A test that needs another platform registers its runner first.
+  if (!known.some(node => node.id === 'node')) {
+    await nodes.register({
+      id: 'node',
+      name: 'Review runner',
+      role: 'standalone',
+      version: '1',
+      platform: 'linux',
+    });
+  }
   const project = await createProject(t.services);
   await projects.update(project.id, {
     providerOverrides: { review: { convergence: 'strict', ...review } },
@@ -71,13 +86,32 @@ async function finish(
 
 export { setup, finish, by, head, next, approved, defect, note, changes };
 
+/** Create a remote that advertises a real source commit.
+ * @param {TestServices} t - Test store
+ * @returns {Promise<{repo:string,source:string,commit:string}>} Published topic branch */
+export async function publishedReviewSource(t) {
+  const repo = join(t.paths.home, 'published.git');
+  await mkdir(repo);
+  git(repo, ['init', '--quiet', '-b', 'main']);
+  git(repo, ['commit', '--quiet', '--allow-empty', '-m', 'Published work']);
+  git(repo, ['switch', '-qc', 'topic']);
+  git(repo, ['commit', '--quiet', '--allow-empty', '-m', 'Reviewed change']);
+  git(repo, ['switch', '-q', 'main']);
+  return {
+    repo,
+    source: pathToFileURL(repo).href,
+    commit: git(repo, ['rev-parse', 'topic']),
+  };
+}
+
 /** @param {TestServices} t - Test store
- * @param {number} delay - Backoff in milliseconds */
-export async function awaitRetry(t, delay) {
+ * @param {number} delay - Backoff in milliseconds
+ * @param {string[]} [labels] - Runner labels */
+export async function awaitRetry(t, delay, labels = []) {
   const { reviews, queue } = t.services;
   t.clock.advance(delay - 1);
   await reviews.tick();
-  const early = await queue.lease({ nodeId: 'node' });
+  const early = await queue.lease({ nodeId: 'node', labels });
   assert.equal(early, null);
   t.clock.advance(1);
   await reviews.tick();

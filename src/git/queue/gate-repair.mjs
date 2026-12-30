@@ -21,6 +21,7 @@ import { assertHooksRun } from './integration-guards.mjs';
 import { digest } from './policy.mjs';
 import { inherit } from './repair-origin.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
+import { sourceMessage } from './subjects.mjs';
 import { failureText } from './summary.mjs';
 import { lostJob, nodeOf } from './unjudged.mjs';
 
@@ -75,6 +76,7 @@ export async function startRepair(scope, e, failure) {
 async function dispatch({ ctx, p, lane, policy }, e, gate) {
   const { jobs, settings, audit } = ctx.services;
   const source = await jobs.get(e.id);
+
   const { fix } = await reviewPolicyFor(settings, p);
   const { provider, model } = source;
   const prompt = await instructions(ctx, e, gate, policy);
@@ -97,6 +99,8 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
     metadata: {
       mergeHead: e.head,
       repairFrom: gate.base,
+      mergeMessage: sourceMessage(source),
+      subjects: e.subjects,
       targetBranch: lane.base,
     },
     ...target,

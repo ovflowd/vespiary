@@ -96,6 +96,7 @@ const deliver = async (kind, denied) => {
       return denied ? { status: 403 } : { status: 201, body: open };
     },
     [`GET ${root}/12`]: { body: merged },
+    [`GET ${root}/12/commits`]: { body: [{ sha: commit }] },
   });
   const deps = {
     services: fixture.services,
@@ -182,6 +183,7 @@ const deliver = async (kind, denied) => {
     branch,
     base: 'main',
     state: 'merged',
+    head: commit,
   });
 };
 
