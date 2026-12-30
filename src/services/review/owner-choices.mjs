@@ -1,5 +1,8 @@
 import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
-import { queueAddress } from '#git/branches/work-target.mjs';
+import {
+  qualifiedBranchName,
+  queueAddress,
+} from '#git/branches/work-target.mjs';
 import { assertIdle } from '#git/queue/edit-entry.mjs';
 import { addReviewed } from '#git/queue/enrollment-commands.mjs';
 import { checkAddition } from '#git/queue/hygiene.mjs';
@@ -88,11 +91,29 @@ export async function reviewForDecision(ctx, previous) {
   }
 }
 
+/** Resolve the branch the queue would actually land this work on.
+ * @param {ReviewContext} ctx - Current work
+ * @returns {Promise<string>} Configured queue address */
+async function queueTarget({ deps, project, work }) {
+  const queue = await queuePolicy({ services: deps }, project);
+  const bases = await workBases(deps, project, [work.id]);
+  const base = bases.get(work.id);
+  const address = base && queueAddress(queue.bases, base);
+  if (!address) {
+    throw conflict(
+      outsideQueue(base, queue.bases) ?? 'Choose a configured base'
+    );
+  }
+  return address;
+}
+
 /** Check the same published head, review evidence and queue before offering
  * acceptance and again under lock when the owner answers.
  * @param {ReviewContext} ctx - Current work
- * @param {Job} review - Latest pinned review */
-export async function checkQueue({ deps, root, project, work }, review) {
+ * @param {Job} review - Latest pinned review
+ * @returns {Promise<string>} Exact target branch */
+export async function checkQueue(ctx, review) {
+  const { deps, root, project, work } = ctx;
   await landingHead(project, work, latestRound.bind(null, deps));
   if (
     !approves(review, work.metadata, true) ||
@@ -108,19 +129,13 @@ export async function checkQueue({ deps, root, project, work }, review) {
       'Request a fresh review of the complete change on this head.'
     );
   }
-  const ctx = { services: deps };
-  const queue = await queuePolicy(ctx, project);
-  const bases = await workBases(deps, project, [work.id]);
-  const base = bases.get(work.id);
-  const address = base && queueAddress(queue.bases, base);
-  if (!address) {
-    throw conflict(
-      outsideQueue(base, queue.bases) ?? 'Choose a configured base'
-    );
-  }
-  const { lane, policy } = await laneWithPolicy(ctx, project, address, {
-    autopilot: true,
-  });
+  const address = await queueTarget(ctx);
+  const { lane, policy } = await laneWithPolicy(
+    { services: deps },
+    project,
+    address,
+    { autopilot: true }
+  );
   assertIdle(lane.entries);
   const proposed = structuredClone(lane);
   addReviewed(proposed.entries, work, review, {
@@ -139,44 +154,69 @@ export async function checkQueue({ deps, root, project, work }, review) {
       `Review older than ${policy.staleDays} days. Request a fresh review.`
     );
   }
+  return qualifiedBranchName(address);
 }
 
 /** @param {ReviewContext['project']} project - Remote identity
  * @param {Job} work - Pinned branch and head
+ * @param {string} target - Configured target branch
  * @returns {string} Identity to recheck after reading the remote */
-const sourcePin = (project, work) =>
+const branchPin = (project, work, target) =>
   JSON.stringify([
     project.id,
     project.source,
     work.id,
     sourceBranch(work),
     work.metadata.commit,
+    target,
   ]);
 
-/** @typedef {{pin:string,tip:string|null|undefined}} SourceObservation */
+/** @typedef {{pin:string,sourceTip:string|null|undefined,targetTip:string|null|undefined}} BranchObservation */
 
 /** @param {ReviewContext} ctx - Published work
- * @returns {Promise<SourceObservation>} Remote observation */
-export async function probeSource({ deps, project, work }) {
-  const branch = sourceBranch(work);
-  if (!branch) {
-    return { pin: sourcePin(project, work), tip: undefined };
+ * @param {string} [target] - Exact target if queue eligibility was checked
+ * @returns {Promise<BranchObservation>} Remote observation */
+export async function probeBranches(ctx, target) {
+  const { deps, project, work } = ctx;
+  let base = target;
+  if (base === undefined) {
+    const address = await queueTarget(ctx);
+    base = qualifiedBranchName(address);
   }
-  const tip = await advertisedReviewTip(deps, project, branch);
-  return { pin: sourcePin(project, work), tip };
+  const branch = sourceBranch(work);
+  const pin = branchPin(project, work, base);
+  const [sourceTip, targetTip] = await Promise.all([
+    branch && advertisedReviewTip(deps, project, branch),
+    advertisedReviewTip(deps, project, base),
+  ]);
+  return { pin, sourceTip, targetTip };
 }
 
 /** @param {ReviewContext} ctx - Current work
- * @param {Awaited<ReturnType<typeof probeSource>>|undefined} source - Remote observation */
-export function assertSource({ project, work }, source) {
-  if (source?.pin !== sourcePin(project, work) || source.tip === undefined) {
+ * @param {string} target - Current configured target
+ * @param {BranchObservation|undefined} observation - Remote observation */
+export function assertBranches({ project, work }, target, observation) {
+  if (observation?.pin !== branchPin(project, work, target)) {
+    throw conflict(
+      'The review branches changed. Reopen the request and try again.'
+    );
+  }
+  const { sourceTip, targetTip } = observation;
+  if (sourceTip === undefined) {
     throw conflict(
       'Could not verify the reviewed source branch. Check the remote and try again.'
     );
   }
-  if (source.tip !== work.metadata.commit) {
+  if (sourceTip !== work.metadata.commit) {
     throw conflict(
-      source.tip === null ? 'Source branch deleted.' : 'Reviewed branch moved.'
+      sourceTip === null ? 'Source branch deleted.' : 'Reviewed branch moved.'
+    );
+  }
+  if (!targetTip) {
+    throw conflict(
+      targetTip === null
+        ? `Target branch ${target} is missing or symbolic.`
+        : `Could not verify target branch ${target}. Check the remote and try again.`
     );
   }
 }
@@ -215,15 +255,16 @@ export async function pendingReview(deps, approval) {
  * Refresh a pending review card when the queue or publication changed.
  * @param {ApprovalsDeps} deps - Current settings and jobs
  * @param {Approval} approval - Visible request
+ * @param {boolean} [live] - Verify branches when opening a single request
  * @returns {Promise<Approval>} The choices that still apply
  */
-export async function reviewOffer(deps, approval) {
+export async function reviewOffer(deps, approval, live = true) {
   if (approval.requestedBy !== 'review-autopilot') {
     return approval;
   }
   try {
     const ctx = await pendingReview(deps, approval);
-    return await refreshOffer(ctx, approval);
+    return await refreshOffer(ctx, approval, live);
   } catch (error) {
     if (
       !hasErrorCode(error, 'E_NOT_FOUND') &&
@@ -235,15 +276,21 @@ export async function reviewOffer(deps, approval) {
       ...approval,
       summary:
         'Review decision is unavailable. The project or work is missing or the review changed.',
-      detail: { ...approval.detail, options: [], choices: [] },
+      detail: {
+        ...approval.detail,
+        options: [],
+        choices: [],
+        reviewBranchesPending: false,
+      },
     };
   }
 }
 
 /** @param {Awaited<ReturnType<typeof pendingReview>>} ctx - Visible review
  * @param {Approval} approval - Pending request
+ * @param {boolean} live - Whether to verify branches remotely
  * @returns {Promise<Approval>} Current offer */
-async function refreshOffer(ctx, approval) {
+async function refreshOffer(ctx, approval, live) {
   const { deps, work, project, data } = ctx;
   const policy = await policyFor(deps.settings, project);
   policy.convergence = data.policy ?? policy.convergence;
@@ -255,12 +302,16 @@ async function refreshOffer(ctx, approval) {
     ctx,
     data.reason ?? 'Review needs an owner decision.',
     actions,
-    { data, live: true }
+    { data, live }
   );
   return {
     ...approval,
     summary: offer.summary,
-    detail: { ...approval.detail, ...offer.detail },
+    detail: {
+      ...approval.detail,
+      ...offer.detail,
+      reviewBranchesPending: offer.reviewBranchesPending,
+    },
   };
 }
 
@@ -269,20 +320,22 @@ async function refreshOffer(ctx, approval) {
  * @param {string} reason - Escalation trigger
  * @param {Awaited<ReturnType<typeof available>>} actions - Eligible choices
  * @param {{data:Series, live?:boolean}} view - Reviewed rounds and whether to verify the remote
- * @returns {Promise<{summary:string,detail:Record<string,unknown>}>} Current offer */
+ * @returns {Promise<{summary:string,detail:Record<string,unknown>,reviewBranchesPending:boolean}>} Current offer */
 async function describeChoices(ctx, reason, actions, { data, live }) {
   const { work } = ctx;
   const head = work.metadata.commit;
   let blocked;
+  let reviewBranchesPending = false;
   if (actions.land) {
     try {
-      await checkQueue(ctx, actions.land);
+      const target = await checkQueue(ctx, actions.land);
       if (live) {
-        const source = await probeSource(ctx);
-        assertSource(ctx, source);
+        const branches = await probeBranches(ctx, target);
+        assertBranches(ctx, target, branches);
       } else {
+        reviewBranchesPending = true;
         blocked =
-          'Open this request to verify the source branch before accepting findings.';
+          'Open this request to verify the source and target branches before accepting findings.';
       }
     } catch (error) {
       if (
@@ -314,6 +367,7 @@ async function describeChoices(ctx, reason, actions, { data, live }) {
   return {
     summary: `${reason} ${blocked ? `${blocked} ` : ''}Blockers: ${details.trend.slice(-20).join(' → ') || 'unknown'}. ${details.recommendation} Review ${work.branch} at ${head}. Choices: ${options.join(', ')}.`,
     detail: { ...details, options, choices },
+    reviewBranchesPending,
   };
 }
 

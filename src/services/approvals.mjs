@@ -34,10 +34,10 @@ import { assertLandDecision } from './land-decision.mjs';
 import { settleRequest } from './request-thread.mjs';
 import {
   pendingReview,
-  probeSource,
+  probeBranches,
   reviewOffer,
 } from './review/owner-choices.mjs';
-import { assertOwnerChoice, needsSourceProbe } from './review/owner.mjs';
+import { assertOwnerChoice, needsBranchProbe } from './review/owner.mjs';
 import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
 
 /**
@@ -67,16 +67,36 @@ const isRemoval = (approval, decision) =>
     approval.detail.removal
   );
 
+/** @param {Approval} approval - Stored request
+ * @param {ApprovalDecision} decision - Authenticated answer
+ * @param {boolean|undefined} ownerPasskeyVerified - Verified review acceptance
+ * @returns {Approval['detail']} Details to save with the decision */
+const recordedDetail = (approval, decision, ownerPasskeyVerified) =>
+  approval.kind === 'approval'
+    ? {
+        ...approval.detail,
+        choice: decision.approve
+          ? (decision.reviewChoice ?? 'another')
+          : 'cancel',
+        ownerPasskeyVerified,
+      }
+    : approval.detail;
+
 /**
  * Records a decision on a pending approval, inside the caller's transaction.
  *
  * @param {ApprovalsDeps} deps - The store, transactor and clock
  * @param {Approval} approval - The pending approval
  * @param {ApprovalDecision} decision - The decision
- * @param {string|null} reviewSeriesId - Bound review series
+ * @param {{reviewSeriesId:string|null,ownerPasskeyVerified?:true}} evidence - Bound review series and verified owner passkey
  * @returns {Promise<void>}
  */
-const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
+const recordDecision = async (
+  deps,
+  approval,
+  decision,
+  { reviewSeriesId, ownerPasskeyVerified }
+) => {
   const { store, tx, clock } = deps;
   const state = decision.approve ? 'approved' : 'denied';
   const removal = isRemoval(approval, decision);
@@ -92,16 +112,7 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
       decision.via,
       personPrincipal(decision.principal),
       clock.now(),
-      toJson(
-        approval.kind === 'approval'
-          ? {
-              ...approval.detail,
-              choice: decision.approve
-                ? (decision.reviewChoice ?? 'another')
-                : 'cancel',
-            }
-          : approval.detail
-      ),
+      toJson(recordedDetail(approval, decision, ownerPasskeyVerified)),
       approval.id,
     ]
   );
@@ -182,9 +193,9 @@ const decide = async (deps, ref, decision) => {
     throw forbidden('only owners and approvers can decide approvals');
   }
 
-  /** @type {Awaited<ReturnType<typeof probeSource>>|undefined} */
-  let source;
-  if (needsSourceProbe(decision)) {
+  /** @type {Awaited<ReturnType<typeof probeBranches>>|undefined} */
+  let branches;
+  if (needsBranchProbe(decision)) {
     const request = await get(deps, ref);
     await assertMayDecide(deps, request, decision);
     if (
@@ -193,7 +204,7 @@ const decide = async (deps, ref, decision) => {
       request.expiresAt > deps.clock.now()
     ) {
       const current = await pendingReview(deps, request);
-      source = await probeSource(current);
+      branches = await probeBranches(current);
     }
   }
 
@@ -215,8 +226,16 @@ const decide = async (deps, ref, decision) => {
 
     const selfDecision = checkSelfDecision(approval, row, decision);
 
-    await assertOwnerChoice(deps, approval, decision, source);
-    await recordDecision(deps, approval, decision, row.review_series_id);
+    const ownerPasskeyVerified = await assertOwnerChoice(
+      deps,
+      approval,
+      decision,
+      branches
+    );
+    await recordDecision(deps, approval, decision, {
+      reviewSeriesId: row.review_series_id,
+      ownerPasskeyVerified,
+    });
 
     return { id: approval.id, selfDecision };
   });

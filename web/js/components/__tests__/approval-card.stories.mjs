@@ -99,6 +99,57 @@ export const ReviewLoop = {
   },
 };
 
+/** @type {StoryObj<typeof ApprovalCard>} */
+export const DeferredReviewVerification = {
+  args: {
+    approval: approval({
+      kind: 'approval',
+      ref: 'R3VE',
+      requestedBy: 'review-autopilot',
+      summary: 'Open this request to verify the source and target branches.',
+      detail: {
+        head: 'a'.repeat(40),
+        choices: ['another', 'cancel'],
+        reviewBranchesPending: true,
+      },
+    }),
+  },
+  play: async ({ canvas, args }) => {
+    const real = globalThis.fetch;
+    const listed = args.approval;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).endsWith('/approvals/R3VE')) {
+        return Response.json({
+          ...listed,
+          summary: 'Source and target branches verified.',
+          detail: {
+            ...listed.detail,
+            choices: ['land', 'another', 'cancel'],
+            reviewBranchesPending: false,
+          },
+        });
+      }
+      return real(input, init);
+    };
+    try {
+      await expect(
+        canvas.queryByRole('button', { name: 'Accept findings' })
+      ).not.toBeInTheDocument();
+      await userEvent.click(canvas.getByText('Details'));
+      const accept = await canvas.findByRole('button', {
+        name: 'Accept findings',
+      });
+      await expect(accept).toBeVisible();
+      const description = await canvas.findByText(
+        'Source and target branches verified.'
+      );
+      await expect(description).toBeVisible();
+    } finally {
+      globalThis.fetch = real;
+    }
+  },
+};
+
 /**
  * A decided review names the answer, and shows one it does not know as stored.
  *

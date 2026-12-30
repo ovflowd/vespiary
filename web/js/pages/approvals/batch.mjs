@@ -129,8 +129,13 @@ function commands(rows) {
     for (const [reviewChoice, label] of REVIEW_CHOICES) {
       if (
         reviewChoice !== 'cancel' &&
-        rows.every(row =>
-          (row.detail?.choices ?? ['another', 'land']).includes(reviewChoice)
+        rows.every(
+          row =>
+            (row.detail?.choices ?? ['another', 'land']).includes(
+              reviewChoice
+            ) ||
+            (reviewChoice === 'land' &&
+              row.detail?.reviewBranchesPending === true)
         )
       ) {
         items.push({ action: 'review', reviewChoice, label });

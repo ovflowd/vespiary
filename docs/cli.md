@@ -25,8 +25,9 @@ vespiary merge-queue revoke demo --base main
 
 To accept the listed findings on one reviewed commit, sign in with an owner passkey after
 the request appears. Within five minutes, supply the session and the displayed reference.
-This files follow-ups and submits the commit for checks. For an earlier dashboard acceptance
-that never reached the queue, use the second command with the reviewed job ID.
+This files follow-ups and submits the commit for checks. If an acceptance recorded with
+passkey proof never reached the queue, use the second command with the reviewed job ID.
+For acceptances that predate recorded passkey proof, request a fresh review.
 
 ```sh
 vespiary approvals approve ABCD --land-as-is --url https://dashboard.example --session -

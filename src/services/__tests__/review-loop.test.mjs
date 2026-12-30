@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { control } from '#git/queue/control.mjs';
+import { discover } from '#git/queue/enrollment.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { tick } from '#git/queue/processor.mjs';
 import { readLane } from '#git/queue/state.mjs';
@@ -30,6 +31,7 @@ import { structuredVerdict, outcomes } from '../review/reports.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { TestContext } from 'node:test' */
 /** @import { ApprovalDecision, Job, Approval } from '../types.d.ts' */
 
 it('requires a single final decision matching checkout and findings', () => {
@@ -301,6 +303,9 @@ const landingOverrides = {
 async function prepareLanding(t, pushed, { reviewAge = 0, base } = {}) {
   const { reviews, approvals, queue, projects } = t.services;
   const { repo, source, commit } = await publishedReviewSource(t);
+  if (base) {
+    git(repo, ['branch', base, 'main']);
+  }
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
@@ -425,16 +430,47 @@ for (const [scenario, patch] of Object.entries({
   });
 }
 
+/** Change a saved branch after the remote read and before the decision lock.
+ * @param {TestContext} test - The test's mock lifetime
+ * @param {TestServices} t - The SQLite fixture
+ * @param {string} jobId - Reviewed work
+ * @param {boolean} target - Whether to change the target or source identity */
+function changeBranchBeforeDecision(test, { store }, jobId, target) {
+  const tx = store.tx.bind(store);
+  /** @type {typeof store.tx} */
+  const change = async (fn, options) => {
+    before.mock.restore();
+    await store.run(
+      target
+        ? "UPDATE jobs SET checked_out_base='main' WHERE id=?"
+        : "UPDATE jobs SET branch='topic' WHERE id=?",
+      [jobId]
+    );
+    return tx(fn, options);
+  };
+  const before = test.mock.method(store, 'tx', change);
+}
+
 for (const [scenario, reason] of /** @type {const} */ ([
   ['review older than 1 day', /Review older than 1 days/],
   ['source branch deleted', /Source branch deleted/],
   ['source branch moved', /Reviewed branch moved/],
+  ['configured target branch deleted', /Target branch integration is missing/],
+  [
+    'configured target branch symbolic',
+    /Target branch integration is missing or symbolic/,
+  ],
+  ['source branch identity changed', /The review branches changed/],
+  ['configured target branch identity changed', /The review branches changed/],
 ])) {
-  it(`keeps acceptance pending for ${scenario}`, async () => {
+  it(`keeps acceptance pending for ${scenario}`, async test => {
     await using t = await createTestServices();
     const { approvals, kv, people } = t.services;
     const { job, request, repo } = await prepareLanding(t, true, {
       reviewAge: scenario === 'review older than 1 day' ? DAY_MS + 1 : 0,
+      base: scenario.startsWith('configured target')
+        ? 'integration'
+        : undefined,
     });
     if (scenario === 'source branch deleted') {
       git(repo, ['branch', '-D', `vespiary/${job.id}`]);
@@ -442,10 +478,32 @@ for (const [scenario, reason] of /** @type {const} */ ([
     if (scenario === 'source branch moved') {
       git(repo, ['branch', '-f', `vespiary/${job.id}`, 'main']);
     }
-    const offer = await approvals.reviewOffer(request);
-    assert.match(offer.summary, reason);
-    assert.deepEqual(offer.detail.choices, ['another', 'three', 'cancel']);
+    if (scenario === 'configured target branch deleted') {
+      git(repo, ['branch', '-D', 'integration']);
+      const deferred = await approvals.reviewOffer(request, false);
+      assert.equal(deferred.detail.reviewBranchesPending, true);
+      assert.match(deferred.summary, /Open this request to verify/);
+      assert.deepEqual(deferred.detail.choices, ['another', 'three', 'cancel']);
+    }
+    if (scenario === 'configured target branch symbolic') {
+      git(repo, ['symbolic-ref', 'refs/heads/integration', 'refs/heads/main']);
+    }
     const person = await people.create({ name: 'Owner', roles: ['owner'] });
+    const offer = await approvals.reviewOffer(request);
+    if (scenario.endsWith('identity changed')) {
+      assert.ok(
+        /** @type {string[]} */ (offer.detail.choices).includes('land')
+      );
+      changeBranchBeforeDecision(
+        test,
+        t,
+        job.id,
+        scenario.startsWith('configured target')
+      );
+    } else {
+      assert.match(offer.summary, reason);
+      assert.deepEqual(offer.detail.choices, ['another', 'three', 'cancel']);
+    }
     await assert.rejects(
       approvals.decide(request.id, {
         approve: true,
@@ -465,14 +523,25 @@ for (const [scenario, reason] of /** @type {const} */ ([
   });
 }
 
-for (const scenario of ['awaiting processing', 'already consumed']) {
-  it(`preserves legacy socket acceptance ${scenario} without queue admission`, async () => {
+for (const [channel, scenario] of /** @type {const} */ ([
+  ['socket', 'awaiting processing'],
+  ['socket', 'already consumed'],
+  ['web', 'awaiting processing'],
+  ['web', 'already consumed'],
+])) {
+  it(`preserves legacy ${channel} acceptance ${scenario} without queue admission`, async () => {
     await using t = await createTestServices();
     const { job, request, commit } = await prepareLanding(t, true);
-    const { jobs, kv, reviews } = t.services;
+    const { jobs, kv, people, projects, reviews } = t.services;
+    const person = await people.create({ name: 'Owner', roles: ['owner'] });
     await t.store.run(
-      "UPDATE approvals SET state='approved', decided_via='socket', detail=? WHERE id=?",
-      [JSON.stringify({ ...request.detail, choice: 'land' }), request.id]
+      "UPDATE approvals SET state='approved', decided_via=?, decider_person_id=?, detail=? WHERE id=?",
+      [
+        channel,
+        channel === 'web' ? person.id : null,
+        JSON.stringify({ ...request.detail, choice: 'land' }),
+        request.id,
+      ]
     );
     if (scenario === 'already consumed') {
       const current = await jobs.get(job.id);
@@ -511,6 +580,22 @@ for (const scenario of ['awaiting processing', 'already consumed']) {
         .eventsOf('alert')
         .findLast(e => e.data.status === 'approved');
       assert.equal(alert?.data.cta, 'Review');
+    } else {
+      // An older primary may already have written the enrollment request.
+      const review = String(request.detail.reviewId);
+      await kv.set('merge.reviews', review, {
+        id: job.id,
+        project: job.projectId,
+        head: commit,
+        review,
+        autopilot: true,
+      });
+      await discover(ctx);
+      const after = await kv.keys('merge.reviews');
+      assert.deepEqual(after, []);
+      const project = await projects.get(job.projectId);
+      const lane = await readLane(ctx, project);
+      assert.deepEqual(lane.entries, []);
     }
   });
 }
@@ -609,7 +694,7 @@ it('recovers a previously accepted head through manual add and invalidates it on
     name: 'Owner',
     roles: ['owner'],
   });
-  await approvals.decide(request.id, {
+  const decided = await approvals.decide(request.id, {
     approve: true,
     reviewChoice: 'land',
     roles: ['owner'],
@@ -618,6 +703,7 @@ it('recovers a previously accepted head through manual add and invalidates it on
     passkeyConfirmed: true,
     via: 'web',
   });
+  assert.equal(decided.detail.ownerPasskeyVerified, true);
   await reviews.tick();
   const root = await jobs.get(job.id);
   assert.equal(root.autopilot?.ownerDecision, request.id);

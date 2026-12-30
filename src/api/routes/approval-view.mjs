@@ -16,10 +16,11 @@ const GONE =
 /** @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Caller
  * @param {Approval} approval - Visible approval
+ * @param {boolean} [live] - Verify review branches on a single request
  * @returns {Promise<Approval & Viewed>} The approval, with the reason if this caller cannot land its work */
-export const viewLanding = async (ctx, auth, approval) => {
+export const viewLanding = async (ctx, auth, approval, live = true) => {
   if (approval.kind === 'approval' && approval.state === 'pending') {
-    return ctx.services.approvals.reviewOffer(approval);
+    return ctx.services.approvals.reviewOffer(approval, live);
   }
   if (
     approval.state !== 'pending' ||

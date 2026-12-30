@@ -193,6 +193,7 @@ automatically. Owners have 24 hours to choose.
   findings for this review and commit, files follow-ups and submits the work to the merge queue.
   The reviewer’s verdict stays in the history. A new review or a different commit needs its own
   approval. Checks, signatures and any separate landing decision still apply.
+  Opening the request checks both the reviewed branch and the queue's target branch.
   If the queue cannot take the work, the request explains why and leaves out this choice.
   Resolve the problem and reopen the request to see the available choices.
   See [CLI approval and recovery](cli.md#merge-queue).

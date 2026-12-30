@@ -1,6 +1,9 @@
 import { conflict, forbidden } from '#core/errors.mjs';
 import { digest } from '#git/queue/policy.mjs';
-import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
+import {
+  findingsAcceptance,
+  passkeyAcceptance,
+} from '#git/queue/review-approval.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 
@@ -18,12 +21,12 @@ import {
   available,
   ownerRequest,
   checkQueue,
-  assertSource,
+  assertBranches,
 } from './owner-choices.mjs';
 import { policyFor } from './policy.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
 
-/** @import {SourceObservation} from './owner-choices.mjs' */
+/** @import {BranchObservation} from './owner-choices.mjs' */
 /** @import {Context,Series} from './autopilot.mjs' */
 /** @import {Approval,ApprovalDecision,ApprovalsDeps,Job} from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -65,15 +68,16 @@ const confirmed = decision =>
 
 /** @param {ApprovalDecision} decision - Authenticated response
  * @returns {boolean} Whether this decision requires a remote observation */
-export const needsSourceProbe = decision =>
+export const needsBranchProbe = decision =>
   decision.approve && decision.reviewChoice === 'land' && confirmed(decision);
 
 /** Recheck the live series before storing a positive owner decision.
  * @param {ApprovalsDeps} deps - Approval services
  * @param {Approval} approval - Pending request
  * @param {ApprovalDecision} decision - Authenticated choice
- * @param {SourceObservation} [source] - Remote observation */
-export async function assertOwnerChoice(deps, approval, decision, source) {
+ * @param {BranchObservation} [branches] - Remote observation
+ * @returns {Promise<true|undefined>} Verified passkey evidence for acceptance */
+export async function assertOwnerChoice(deps, approval, decision, branches) {
   if (approval.kind !== 'approval') {
     return;
   }
@@ -110,14 +114,16 @@ export async function assertOwnerChoice(deps, approval, decision, source) {
   }
   if (choice === 'land' && actions.land) {
     const ctx = { deps, root: toJob(root), project, work };
-    await checkQueue(ctx, actions.land);
+    const target = await checkQueue(ctx, actions.land);
     if (!confirmed(decision)) {
       throw forbidden(
         'Confirm Accept findings in the dashboard with a fresh owner passkey.'
       );
     }
-    assertSource(ctx, source);
+    assertBranches(ctx, target, branches);
+    return true;
   }
+  return undefined;
 }
 
 /** @param {Context} ctx - Locked work
@@ -265,8 +271,9 @@ export async function resolveOwner(ctx) {
   const actions = await available(ctx);
   if (approval.detail.choice === 'land') {
     if (
-      approval.decidedVia !== 'socket' &&
-      !passkeyAcceptance(approval, ctx.root.id)
+      !findingsAcceptance(approval, ctx.root.id) ||
+      (approval.decidedVia !== 'socket' &&
+        !(approval.decidedVia === 'web' && approval.deciderPersonId))
     ) {
       return save(
         ctx,

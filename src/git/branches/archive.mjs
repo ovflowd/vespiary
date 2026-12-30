@@ -46,13 +46,19 @@ export async function archive(home, project, env) {
  */
 export async function targetTip(options, url, target) {
   const ref = target === null ? 'HEAD' : `refs/heads/${target}`;
-  const output = await git([...flags, 'ls-remote', '--', url, ref], options);
-  const line = output
+  const output = await git(
+    [...flags, 'ls-remote', '--symref', '--', url, ref],
+    options
+  );
+  const lines = output
     .trim()
     .split('\n')
-    .find(row => row.endsWith(`\t${ref}`));
-  const [tip, name] = line?.split('\t') ?? [];
-  return name === ref && /^[a-f0-9]{40}$/.test(tip) ? tip : undefined;
+    .filter(row => row.endsWith(`\t${ref}`));
+  if (target !== null && lines.length !== 1) {
+    return;
+  }
+  const tip = lines.at(-1)?.split('\t')[0];
+  return tip && /^[a-f0-9]{40}$/.test(tip) ? tip : undefined;
 }
 
 /** @param {GitOptions} options - Local archive

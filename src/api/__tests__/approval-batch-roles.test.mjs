@@ -311,6 +311,63 @@ describe('the approval batch routes: bulk-approve and bulk-decide', () => {
   });
 });
 
+for (const view of ['', '&view=full', '&view=summary']) {
+  it(`defers review verification in the ${view.slice(6) || 'default'} approval list`, async t => {
+    const { approvals } = d.services;
+    const unrelated = await plain();
+    const reviews = [];
+    for (let i = 0; i < 3; i++) {
+      const request = await approvals.create(
+        {
+          kind: 'approval',
+          requestedBy: 'review-autopilot',
+          summary: `Pending review ${i}`,
+        },
+        { system: true }
+      );
+      reviews.push(request);
+    }
+    const ids = new Set(reviews.map(review => review.id));
+    const verify = t.mock.method(
+      approvals,
+      'reviewOffer',
+      async (/** @type {Approval} */ review, live = true) => {
+        if (!ids.has(review.id)) {
+          return review;
+        }
+        return {
+          ...review,
+          detail: {
+            choices: live ? ['land', 'cancel'] : ['cancel'],
+            reviewBranchesPending: !live,
+          },
+        };
+      }
+    );
+    const list = await d.adminFetch(`/api/v1/approvals?state=pending${view}`);
+    assert.equal(list.status, 200);
+    const listed = await list.json();
+    for (const review of reviews) {
+      const item = listed.approvals.find(
+        (/** @type {Approval} */ row) => row.id === review.id
+      );
+      assert.deepEqual(item.detail.choices, ['cancel']);
+      assert.equal(item.detail.reviewBranchesPending, true);
+    }
+    assert.ok(
+      listed.approvals.some(
+        (/** @type {Approval} */ item) => item.id === unrelated.id
+      )
+    );
+    assert.ok(verify.mock.calls.every(call => call.arguments[1] === false));
+    const detail = await d.adminFetch(`/api/v1/approvals/${reviews[0].ref}`);
+    assert.equal(detail.status, 200);
+    const opened = await detail.json();
+    assert.deepEqual(opened.detail.choices, ['land', 'cancel']);
+    assert.equal(opened.detail.reviewBranchesPending, false);
+  });
+}
+
 for (const missing of ['root job', 'work job', 'project']) {
   it(`keeps approval reads available with a missing review ${missing}`, async t => {
     const { approvals, projects, queue } = d.services;

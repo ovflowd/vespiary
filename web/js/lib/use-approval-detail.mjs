@@ -10,7 +10,8 @@ import { useResource } from './use-resource.mjs';
 
 /**
  * An approval with its whole detail. A list leaves the long parts out and
- * names them in `omitted`; they are fetched once its row opens.
+ * names them in `omitted`. Fetch those parts and verify review branches
+ * once the row opens.
  *
  * @param {any} approval - The approval as a list or its own page has it
  * @param {boolean} opened - Whether its row is open
@@ -18,7 +19,8 @@ import { useResource } from './use-resource.mjs';
  * to show instead of its long parts until they are there
  */
 export const useApprovalDetail = (approval, opened) => {
-  const partial = approval.omitted?.length > 0;
+  const verify = approval.detail?.reviewBranchesPending === true;
+  const partial = verify || approval.omitted?.length > 0;
   const wanted = partial && opened;
   const full = useResource(
     signal =>
@@ -32,9 +34,13 @@ export const useApprovalDetail = (approval, opened) => {
     return { approval, waiting: null };
   }
 
-  if (full.data) {
+  if (full.data && (!verify || wanted)) {
     return {
-      approval: { ...approval, detail: full.data.detail },
+      approval: {
+        ...approval,
+        detail: full.data.detail,
+        ...(verify && { summary: full.data.summary }),
+      },
       waiting: null,
     };
   }

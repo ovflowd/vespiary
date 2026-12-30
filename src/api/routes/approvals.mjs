@@ -142,7 +142,7 @@ const listApprovals = async (ctx, request) => {
   });
   const approvals = [];
   for (const approval of listed) {
-    const viewed = await viewLanding(ctx, auth, approval);
+    const viewed = await viewLanding(ctx, auth, approval, false);
     approvals.push(viewed);
   }
 

@@ -18,8 +18,6 @@ export async function acceptedFindings(ctx, root, job, review) {
   }
   const decision = await ctx.services.approvals.get(pilot.ownerDecision);
 
-  // Older versions already recorded the owner's passkey session and the
-  // exact review. Keep the verdict intact for independent landing checks.
   if (
     decision.id !== pilot.ownerDecision ||
     !passkeyAcceptance(decision, root.id)
@@ -38,19 +36,31 @@ export async function acceptedFindings(ctx, root, job, review) {
   return true;
 }
 
-/** Older dashboard decisions already recorded the owner's passkey session.
+/** Match the recorded decision to its review series.
  * @param {Approval} decision - Recorded approval
  * @param {string} root - Review series ID
- * @returns {decision is Approval & {deciderPersonId:string}} Whether it records owner passkey evidence */
-export function passkeyAcceptance(decision, root) {
+ * @returns {boolean} Whether it accepts the findings */
+export function findingsAcceptance(decision, root) {
   return (
     decision.kind === 'approval' &&
     decision.requestedBy === 'review-autopilot' &&
     decision.jobId === root &&
     decision.state === 'approved' &&
+    decision.detail.choice === 'land'
+  );
+}
+
+/** Require explicit evidence because old web decisions include a person ID
+ * even when a fresh passkey was never checked.
+ * @param {Approval} decision - Recorded approval
+ * @param {string} root - Review series ID
+ * @returns {decision is Approval & {deciderPersonId:string}} Whether it records owner passkey evidence */
+export function passkeyAcceptance(decision, root) {
+  return (
+    findingsAcceptance(decision, root) &&
     decision.decidedVia === 'web' &&
     Boolean(decision.deciderPersonId) &&
-    decision.detail.choice === 'land'
+    decision.detail.ownerPasskeyVerified === true
   );
 }
 
