@@ -261,6 +261,20 @@ for (const driver of DRIVERS) {
     }
   });
 
+  it(`notes the satellite that ran a step of a repair (${driver})`, async () => {
+    const made = await cluster(driver);
+    await using t = made.t;
+    await join(t, 'sat');
+    await enqueue(t, made.project, {
+      mode: 'ro',
+      metadata: { hunkOnly: true },
+    });
+
+    const leased = await ask(t, 'sat');
+
+    assert.deepEqual(leased?.metadata.ranOn, ['sat']);
+  });
+
   it(`drops the mark of an earlier holder once another node reviews (${driver})`, async () => {
     const made = await cluster(driver);
     await using t = made.t;

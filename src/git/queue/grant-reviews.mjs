@@ -25,6 +25,34 @@ export const canInclude = entry =>
  * @returns {Entry[]} Active work that still awaits personal approval */
 export const waitingReviews = lane => lane.entries.filter(canInclude);
 
+/** The lease notes which satellites ran a job. A job that is gone proves nothing.
+ * @param {ModuleContext['services']['jobs']} jobs - Jobs
+ * @param {Entry} entry - Repaired work
+ * @returns {Promise<boolean>} Whether one ran a part of the repair */
+async function ranOnSatellite(jobs, { integration, repair }) {
+  if (!repair || repair.onSatellite) {
+    return Boolean(repair);
+  }
+  const writers = repair.attempts.map(attempt => attempt.id);
+  for (const id of [integration, repair.review, ...writers]) {
+    if (!id) {
+      continue;
+    }
+    try {
+      const job = await jobs.get(id);
+      if (job.metadata.ranOn) {
+        return true;
+      }
+    } catch (error) {
+      if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+        throw error;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Work whose reviews a grant would rely on
@@ -39,6 +67,10 @@ export async function reviewDecisionReason(ctx, lane, entry) {
     const warning = branchWarning(bases.get(part.id), lane.base);
     if (warning) {
       return { warning };
+    }
+    const onSatellite = await ranOnSatellite(jobs, part);
+    if (onSatellite) {
+      return { reason: 'A satellite took part in repairing this work.' };
     }
     const independent = await jobs.independentReview(part);
     if (!independent) {

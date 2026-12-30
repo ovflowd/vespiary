@@ -191,6 +191,7 @@ export async function inspectReplay(request, job) {
   }
   const r = e.repair;
   r.report = report;
+  r.onSatellite ||= Boolean(m.ranOn);
   if (r.cheap && !applied(r)) {
     plain(e, 'Saved answers did not match the replay.');
     return true;

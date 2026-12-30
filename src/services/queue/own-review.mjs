@@ -97,7 +97,7 @@ export const noteRun = async (deps, request, id) => {
       return;
     }
     metadata.ownWork = own || undefined;
-  } else if (noFileProjects && row.mode === 'rw') {
+  } else if (noFileProjects && (row.mode === 'rw' || metadata.hunkOnly)) {
     metadata.ranOn = [...new Set([...ranOn(metadata), nodeId])];
   } else {
     return;

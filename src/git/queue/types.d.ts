@@ -215,6 +215,8 @@ export type Repair = {
   models: string[];
   stage: string;
   report: ReplayReport;
+  /** A satellite ran one of the integrations. The entry keeps only the last. */
+  onSatellite?: boolean;
   attempts: Attempt[];
   pending?: Hunk[];
   prefix?: string[];

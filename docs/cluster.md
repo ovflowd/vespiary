@@ -414,7 +414,8 @@ A satellite acts only on what the primary gave it:
   another node. It takes the review itself when no other node is there, or none took it within 5
   minutes. Such a review counts for no
   [standing or automatic approval](merge-queue.md#standing-approvals), so a person decides the
-  landing. With one satellite and no other node that runs jobs, that is every landing.
+  landing. With one satellite and no other node that runs jobs, that is every landing. A landing whose conflict repair a satellite integrated,
+  wrote or reviewed waits for a person too.
 - **Where a review starts.** At a commit that the target branch or an earlier approval has.
   Otherwise it starts where the work left the target, or the default branch if the target is gone,
   so everything new is read.

@@ -5,9 +5,13 @@ import { describe, it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 
 import { cluster, landed, SATELLITE } from '../../__tests__/lending-lab.mjs';
+import { control } from '../control.mjs';
+import { processProject } from '../processor.mjs';
+import { readLane } from '../state.mjs';
 import { submitAll } from './queue-lab.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
+/** @import {Entry} from '../types.d.ts' */
 
 /** The node with the key takes no jobs: it is drained and its limit is 0.
  * @param {TestServices} t - Scratch home of that node
@@ -35,6 +39,33 @@ const conflicting = async (repo, file) => {
   await commit('target', { [file]: 'top\ntarget\nend\n' });
   await publish('HEAD');
   return item.id;
+};
+
+/** A satellite wrote and reviewed the repair, so no standing approval covers
+ * it. Works the queue until it asks a person.
+ * @param {Awaited<ReturnType<typeof cluster>>['repo']} repo - Fixture
+ * @param {string} id - Queued entry
+ * @param {string[]} answer - Resolved text of the conflict
+ * @returns {Promise<Entry>} The waiting entry */
+const untilAsked = async (repo, id, answer) => {
+  const answers = [answer];
+  for (let i = 0; i < 40; i++) {
+    await processProject(repo.ctx, repo.p);
+    const lane = await readLane(repo.ctx, repo.p);
+    const entry = lane.entries.find(item => item.id === id);
+    if (entry?.reason?.includes('A satellite took part')) {
+      return entry;
+    }
+    await repo.serve(async job => {
+      if (job.title.startsWith('Lightweight review')) {
+        return 'APPROVED';
+      }
+      return job.metadata.hunkOnly
+        ? JSON.stringify(answers.shift() ?? [])
+        : undefined;
+    });
+  }
+  return assert.fail('The queue never asked for a person');
 };
 
 describe('a node with the key that takes no jobs', () => {
@@ -72,15 +103,21 @@ describe('a node with the key that takes no jobs', () => {
     });
     await idle(t, repo, { drained: true });
     const id = await conflicting(repo, 'file');
-    const { entry } = await repo.drain(id, {
-      verdict: 'APPROVED',
-      answers: [['target\nwork\n']],
-    });
-    assert.equal(entry.state, 'landed', entry.reason);
+    const waiting = await untilAsked(repo, id, ['target\nwork\n']);
     assert.ok(seen.built.length > 0);
     assert.ok(seen.built.every(([, node]) => node === t.nodeId));
     const rows = await lentRows();
     assert.deepEqual(rows, [], 'no other node got a signature');
+    const { base: expected, candidate } = waiting;
+    const yes = /** @type {const} */ ({
+      action: 'approve',
+      id,
+      expected,
+      candidate,
+    });
+    await control(repo.ctx, yes, 'person:operator', true);
+    const { entry } = await repo.drain(id);
+    assert.equal(entry.state, 'landed', entry.reason);
   });
 
   for (const [drained, why] of /** @type {const} */ ([
