@@ -26,6 +26,9 @@ try {
   } else if (process.argv[2] === 'status-line') {
     process.argv.splice(2, 1);
     await import('../src/providers/claude/status-line-entry.mjs');
+  } else if (['gate', 'git-sign', 'sign'].includes(process.argv[2] ?? '')) {
+    const { runAgentCommand } = await import('#cli/agent-commands.mjs');
+    await runAgentCommand(process.argv, { exit });
   } else {
     const { run } = await import('#cli/index.mjs');
     await run(process.argv, { exit });

@@ -26,6 +26,7 @@ const SCANS = {
     'src/__tests__/daemon.test.mjs',
     'src/__tests__/own-programs.test.mjs',
     'src/access/__tests__/access.test.mjs',
+    'src/cli/__tests__/agent-commands.test.mjs',
     'src/core/__tests__/cut-text.test.mjs',
     'src/core/__tests__/events.test.mjs',
     'src/executor/__tests__/command-advice.test.mjs',

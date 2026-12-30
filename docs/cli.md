@@ -336,7 +336,9 @@ The rest are groups of subcommands:
   ([updates.md](updates.md#system-packages); `--remove` takes it out)
 
 `gate`, `exec-wrapper`, `sign`, `git-sign` and `signer serve` are internal: the gate hook, the job
-launcher, the commit signer and the signing program of [git profiles](#git).
+launcher, the commit signer and the signing program of [git profiles](#git). Agents and their git
+run `gate`, `sign` and `git-sign` all the time, so these three load only what they need, not the
+whole CLI.
 
 ## Capacity
 
