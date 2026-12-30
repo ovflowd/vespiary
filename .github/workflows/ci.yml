@@ -136,7 +136,7 @@ jobs:
       fail-fast: false
       matrix:
         node: ['24', '26']
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       VESPIARY_TEST_PG_URL: postgres://postgres:vespiary@127.0.0.1:5432/vespiary
     steps:
@@ -246,7 +246,7 @@ jobs:
       - name: Check merged coverage
         run: |
           mkdir -p coverage/tmp
-          for shard in 1 2 3 4 5 6; do
+          for shard in 1 2 3 4 5 6 7 8 9 10; do
             tar -xzf "reports/raw-$shard/coverage.tgz" -C coverage/tmp \
               --transform="s|^./coverage-|$shard-coverage-|" --wildcards './coverage-*.json'
           done
@@ -291,7 +291,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
@@ -351,7 +351,7 @@ jobs:
           VESPIARY_REQUIRE_REVIEW_SANDBOX: '1'
           SHARD: ${{ matrix.shard }}
         run: |
-          node --test --test-shard="$SHARD/3" --experimental-test-module-mocks --test-timeout=180000 \
+          node scripts/shard.mjs "$SHARD/5" --experimental-test-module-mocks --test-timeout=180000 \
             --import ./src/__tests__/fixtures/machine.mjs \
             "src/git/**/*.test.mjs" "src/executor/**/*.test.mjs" "src/janitor/**/*.test.mjs" \
             "src/sources/**/*.test.mjs" "src/services/__tests__/review-*.test.mjs"
