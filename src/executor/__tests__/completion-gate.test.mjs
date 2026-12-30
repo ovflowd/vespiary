@@ -20,6 +20,7 @@ import {
   cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
+  git,
   waitForState,
 } from '#test/executor.mjs';
 
@@ -177,14 +178,20 @@ it('settles quota text from a failing check without provider failover', async t 
   );
 });
 
-for (const [list, enabled] of /** @type {const} */ ([
+for (const [list, enabled, baseRef, literal] of /** @type {const} */ ([
   ['jobChecks', true],
   ['checks', false],
+  ['checks', true, 'origin/main', true],
+  ['checks', true, 'origin/main', false],
+  ['jobChecks', true, 'refs/remotes/origin/main', true],
 ])) {
-  it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'}`, async t => {
+  it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'} (${baseRef ?? 'default'}, literal branch ${Boolean(literal)})`, async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
+    if (literal) {
+      git(source, ['branch', 'origin/main']);
+    }
     const executor = h.executor();
     cleanupExecutors(t, h, executor);
     const ran = join(h.paths.home, 'ran');
@@ -208,7 +215,13 @@ for (const [list, enabled] of /** @type {const} */ ([
       },
     });
     const job = await h.services.queue.enqueue(
-      { project: 'demo', provider: 'claude', title: 'Work', prompt: 'edit' },
+      {
+        project: 'demo',
+        provider: 'claude',
+        title: 'Work',
+        prompt: 'edit',
+        baseRef,
+      },
       { by: 'test' }
     );
     await executor.start();

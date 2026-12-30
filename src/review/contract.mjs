@@ -49,8 +49,9 @@ const inspectionPath = z
       !path.includes('\\') &&
       !path.split('/').some(part => ['', '.', '..'].includes(part))
   );
-export const finding = z.strictObject({
-  id: z.string().regex(/^[a-f0-9]{64}$/),
+const reportedFinding = z.strictObject({
+  // Older prompts requested an id. It never identifies a finding for us.
+  id: z.unknown().optional(),
   class: z.enum(classes),
   severity,
   origin: z.enum([
@@ -82,7 +83,7 @@ export const finding = z.strictObject({
  */
 export function reviewBase(work, root) {
   const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
-  if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
+  if (work.createdBy !== 'review-autopilot') {
     return baseCommit;
   }
   if (
@@ -92,6 +93,9 @@ export function reviewBase(work, root) {
     root.metadata.baseCommit
   ) {
     return root.metadata.baseCommit;
+  }
+  if (typeof fixCommit !== 'string') {
+    return baseCommit;
   }
   if (originalBase) {
     return originalBase;
@@ -130,11 +134,16 @@ export const inspectionInstructions = triage =>
  * @param {z.infer<typeof inspection>} inspected - Reported inspection
  * @param {unknown} head - Pinned commit
  * @param {unknown} paths - Changed paths from the executor or leader
- * @param {boolean} [triage] - Independent triage permits sampling
+ * @param {{triage?:boolean,ignored?:string[]}} [options] - Sampling or extra paths to record
  * @returns {string | undefined}
  * A rejection reason, or undefined when the inspection agrees.
  */
-export function inspectionFailure(inspected, head, paths, triage = false) {
+export function inspectionFailure(
+  inspected,
+  head,
+  paths,
+  { triage = false, ignored = [] } = {}
+) {
   if (inspected.sha !== head) {
     return 'inspected.sha differs from the pinned head.';
   }
@@ -154,20 +163,41 @@ export function inspectionFailure(inspected, head, paths, triage = false) {
   if (changed.size !== paths.length) {
     return 'Executor reviewFiles contains duplicates.';
   }
-  /** @type {(string|number)[]} */
-  const files = inspected.files;
+  return coverageFailure(inspected.files, changed, triage, ignored);
+}
+
+/** @param {(string|number)[]} files - Distinct reported paths or indices
+ * @param {Set<string>} changed - Verified diff
+ * @param {boolean} triage - Require a sample of changed paths
+ * @param {string[]} ignored - Extra paths recorded for a full review
+ * @returns {string|undefined} Why the evidence is insufficient */
+function coverageFailure(files, changed, triage, ignored) {
   if (new Set(files).size !== files.length) {
     return 'inspected.files contains duplicates.';
   }
+  let covered = 0;
   for (const [i, file] of files.entries()) {
-    if (typeof file === 'number' ? file >= changed.size : !changed.has(file)) {
-      return `inspected.files[${i}] is ${typeof file === 'number' ? 'an out-of-range index' : 'outside the changed paths'}.`;
+    if (typeof file === 'number' && file >= changed.size) {
+      return `inspected.files[${i}] is an out-of-range index.`;
     }
+    if (typeof file === 'string' && !changed.has(file)) {
+      if (triage) {
+        return `inspected.files[${i}] is outside the changed paths.`;
+      }
+      ignored.push(file);
+      continue;
+    }
+    covered++;
   }
-  if (files.length < (triage ? Math.ceil(changed.size / 2) : changed.size)) {
-    return `inspected.files covers ${files.length} of ${changed.size} changed files.`;
+  if (covered < (triage ? Math.ceil(changed.size / 2) : changed.size)) {
+    return `inspected.files covers ${covered} of ${changed.size} changed files.`;
   }
 }
+
+export const finding = reportedFinding.transform(item => ({
+  ...item,
+  id: fingerprint(item),
+}));
 
 export const contract = z.strictObject({
   version: z.literal(1),
@@ -180,7 +210,7 @@ export const contract = z.strictObject({
 /** @typedef {z.infer<typeof finding>} Finding */
 
 /** Identify the same site even after the surrounding lines move.
- * @param {Pick<Finding,'location'|'class'>} item - Finding site
+ * @param {Pick<z.infer<typeof reportedFinding>,'location'|'class'>} item - Finding site
  * @returns {string} The stable identifier used to match findings across rounds.
  */
 export function fingerprint(item) {
@@ -203,6 +233,8 @@ export function boundResultText(text) {
   }
   return cutText(text, RESULT_TEXT_MAX);
 }
+
+export const malformedJson = 'Malformed JSON in terminal block.';
 
 /** Parse one terminal tagged block and ignore any quoted examples in the report.
  * @param {string} report - Reviewer output
@@ -235,7 +267,7 @@ export function readBlock(report, tag) {
   try {
     return { value: /** @type {unknown} */ (JSON.parse(json)) };
   } catch {
-    return { reason: 'Malformed JSON in terminal block.' };
+    return { reason: malformedJson };
   }
 }
 
@@ -243,8 +275,8 @@ export function readBlock(report, tag) {
  * @param {unknown} head - Expected commit
  * @param {unknown} paths - Changed paths from the executor or leader
  * @param {unknown} actual - Executor checkout
- * @returns {{reason: string, findings?: undefined} | {reason?: undefined,
- * findings: Finding[]}}
+ * @returns {{reason: string, findings?: undefined, ignoredReviewFiles?: undefined} | {reason?: undefined,
+ * findings: Finding[], ignoredReviewFiles?: string[]}}
  * Validated findings or a reason the report cannot be accepted.
  */
 export function validateFindings(report, head, paths, actual) {
@@ -280,18 +312,21 @@ export function validateFindings(report, head, paths, actual) {
   if (parsed.data.head !== head) {
     return { reason: 'Reported head differs from the pinned head.' };
   }
-  const reason = inspectionFailure(inspected, head, paths);
+  /** @type {string[]} */
+  const ignoredReviewFiles = [];
+  const reason = inspectionFailure(inspected, head, paths, {
+    ignored: ignoredReviewFiles,
+  });
   if (reason) {
     return { reason };
   }
-  const ids = findings.map(fingerprint);
+  const ids = findings.map(item => item.id);
   if (new Set(ids).size !== ids.length) {
     return { reason: 'Duplicate finding fingerprints.' };
   }
-  if (findings.some((item, i) => item.id !== ids[i])) {
-    return { reason: 'Finding id does not match its fingerprint.' };
-  }
-  return { findings };
+  return ignoredReviewFiles.length
+    ? { findings, ignoredReviewFiles }
+    : { findings };
 }
 
 /** @param {string} report - Reviewer output
@@ -321,9 +356,9 @@ export const findingsFormat = head =>
     inspectionInstructions(false),
     reportBudget,
     'Set status to "incomplete" if you could not inspect the code or finish the review.',
-    'Each finding has id, class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
+    'Each finding has class, severity, origin, reachable, blocking, reproduction, location, suggestion.',
     'location has single-line file (repo-relative) and symbol, component (stable subsystem), and line (positive integer).',
-    'id is lowercase hex SHA-256 of compact JSON.stringify([location.file, location.symbol, class]), UTF-8. Reuse the same symbol and component across rounds.',
+    'Omit the id. The daemon assigns it. Reuse the same symbol and component across rounds.',
     `class: ${classes.join(' | ')}. severity: ${severity.options.join(' | ')}.`,
     `reachable: ${reachability.options.join(' | ')}.`,
     'origin: previous-unfixed | introduced-by-fix | pre-existing-in-branch | out-of-scope.',

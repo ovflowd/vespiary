@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import promises, {
   mkdir,
   mkdtempDisposable,
+  realpath,
   stat,
   symlink,
   writeFile,
@@ -15,6 +16,7 @@ import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { shellJoin } from '#core/shell.mjs';
 import { fingerprint, reportedModel } from '#git/queue/repair-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import {
@@ -118,6 +120,96 @@ it('gives the agent a short private directory for sockets and removes it', async
   assert.ok(Buffer.byteLength(observed) <= 32, observed);
   await assert.rejects(stat(observed), { code: 'ENOENT' });
 });
+
+for (const kind of ['agent', 'project setup', 'merge check', 'integration']) {
+  it(
+    `handles unavailable system temp directories for ${kind}`,
+    { skip: process.platform === 'win32' && 'uses POSIX temporary paths' },
+    async t => {
+      await using fixture = await mkdtempDisposable(
+        join(tmpdir(), 'vsp-fallback-')
+      );
+      const home = await realpath(fixture.path);
+      const jobId = 'fallback';
+      const files = createPaths(home).job(jobId);
+      await mkdir(files.scratch, { recursive: true, mode: 0o700 });
+      const script = [
+        "const fs = require('node:fs');",
+        "const assert = require('node:assert/strict');",
+        'const { TMPDIR, TMP, TEMP, TMUX_TMPDIR } = process.env;',
+        'for (const path of [TMP, TEMP, TMUX_TMPDIR]) assert.equal(path, TMPDIR);',
+        "fs.writeFileSync(TMPDIR + '/probe', 'writable');",
+        `fs.writeFileSync(${JSON.stringify(kind)}, TMPDIR);`,
+      ].join(' ');
+      const command = [process.execPath, '-e', script];
+      await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+        version: 1,
+        jobId,
+        attempt: 'first',
+        provider: 'claude',
+        parser: 'claude',
+        model: null,
+        command: kind === 'agent' ? process.execPath : '/bin/true',
+        args: kind === 'agent' ? command.slice(1) : [],
+        cwd: home,
+        stdin: 'ignore',
+        timeoutMs: 10_000,
+        ...(kind === 'project setup'
+          ? {
+              setup: {
+                command: shellJoin(command),
+                timeoutMs: 10_000,
+                env: [],
+              },
+            }
+          : {}),
+        ...(kind === 'merge check' ? { checks: [command] } : {}),
+        ...(kind === 'integration'
+          ? { checks: [], queueIntegration: true }
+          : {}),
+      });
+
+      const access = promises.access;
+      /** @type {typeof access} */
+      const refuseSystemWrites = async (path, mode = 0) => {
+        if (
+          [
+            '/tmp',
+            '/var/tmp',
+            '/private/tmp',
+            '/private/var/tmp',
+            '/dev/shm',
+          ].includes(String(path)) &&
+          (mode & promises.constants.W_OK) !== 0
+        ) {
+          throw new Error('system temp is read-only');
+        }
+        await access(path, mode);
+      };
+      const denied = t.mock.method(promises, 'access', refuseSystemWrites);
+      const allocate = t.mock.method(promises, 'mkdtemp');
+      syncBuiltinESMExports();
+      restoreBuiltinsAfter(t);
+
+      const code = await runExecWrapper({ home, jobId, env: {} });
+      const status = await readJson(files.status, null);
+      assert.equal(code, 0, JSON.stringify(status));
+      if (kind === 'integration') {
+        assert.ok(
+          denied.mock.calls.every(
+            ({ arguments: [, mode] }) =>
+              ((mode ?? 0) & promises.constants.W_OK) === 0
+          )
+        );
+        assert.equal(allocate.mock.calls.length, 0);
+        return;
+      }
+      const observed = await promises.readFile(join(home, kind), 'utf8');
+      assert.ok(observed.startsWith(join(files.dir, 'v-')), observed);
+      await assert.rejects(stat(observed), { code: 'ENOENT' });
+    }
+  );
+}
 
 describe('result file', () => {
   it('reads a regular file, capped at what a result keeps', async () => {

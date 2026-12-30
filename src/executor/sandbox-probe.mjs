@@ -10,6 +10,7 @@ import {
   SANDBOX_PROBE_STDERR_MAX,
 } from './constants.mjs';
 import { rebuiltHome } from './review-folders.mjs';
+import { freshProcFailure } from './sandbox-hint.mjs';
 
 /** @import { SandboxProbe } from './types.d.ts' */
 
@@ -137,9 +138,11 @@ const detectClosedParents = async (roots, env) => {
   }
   if (result.code !== 0) {
     rebuildsHome = undefined;
-    throw new Error(
-      `review export requires working bubblewrap isolation with a fresh /proc matching its PID namespace: ${result.error ?? result.stderr}`
-    );
+    const said = result.error ?? result.stderr;
+    const requirement = freshProcFailure(said)
+      ? 'a fresh /proc matching its PID namespace'
+      : 'working bubblewrap isolation';
+    throw new Error(`review export requires ${requirement}: ${said}`);
   }
   checkedPath = env.PATH;
 };

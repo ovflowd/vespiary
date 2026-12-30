@@ -6,6 +6,8 @@ import { classify, describe } from '#src/review/convergence.mjs';
 import { RESULT_TEXT_MAX } from '../constants.mjs';
 import { parseVerdict } from './verdict.mjs';
 
+/** @import { FindingDecision } from '#src/review/convergence.mjs' */
+
 const finalLine =
   /^VERDICT: (APPROVED|CHANGES REQUESTED) ([0-9a-f]{40}(?:[0-9a-f]{24})?)$/;
 const report = z.string().max(RESULT_TEXT_MAX).trim().min(1);
@@ -43,10 +45,15 @@ export function structuredVerdict(raw, expected, actual) {
  * @param {unknown} expected - Parent commit
  * @param {unknown} actual - Executor checkout
  * @param {unknown} paths - Executor diff
- * @returns {ReturnType<typeof parseVerdict> & { reviewFailure?: string }}
+ * @returns {ReturnType<typeof parseVerdict> & { findings?: FindingDecision[], reviewFailure?: string, ignoredReviewFiles?: string[] }}
  * Verdict derived from which findings block. */
 export function findingsVerdict(raw, expected, actual, paths) {
-  const { findings, reason } = validateFindings(raw, expected, paths, actual);
+  const { findings, reason, ignoredReviewFiles } = validateFindings(
+    raw,
+    expected,
+    paths,
+    actual
+  );
   if (!findings) {
     return { ...parseVerdict('', expected, actual), reviewFailure: reason };
   }
@@ -54,10 +61,12 @@ export function findingsVerdict(raw, expected, actual, paths) {
   const decisions = findings.map(item => classify(item, true, []));
   const blockers = decisions.filter(item => item.blocks).map(describe);
   return {
+    ...(ignoredReviewFiles && { ignoredReviewFiles }),
     verdict: blockers.length ? 'CHANGES REQUESTED' : 'APPROVED',
     reviewedSha,
     blockers,
     minors: decisions.filter(item => !item.blocks).map(describe),
+    findings: decisions,
   };
 }
 

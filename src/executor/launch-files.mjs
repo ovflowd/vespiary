@@ -198,7 +198,13 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     cwd: review
       ? reviewCwd(workspace, attemptScratch(files.scratch, attempt))
       : workspace.cwd,
-    review: review ? reviewSpec(item, workspace) : undefined,
+    review: review
+      ? {
+          ...reviewSpec(item, workspace),
+          resumeArgs:
+            invocation.stdin === 'prompt' ? input.reviewResume : undefined,
+        }
+      : undefined,
     stdin: invocation.stdin,
     // The executor enforces the timeout while it runs; the wrapper's own limit
     // only matters while it is down.

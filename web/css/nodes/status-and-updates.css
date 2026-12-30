@@ -100,6 +100,7 @@
   align-self: stretch;
   grid-row: span 5;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: subgrid;
   row-gap: 0.75rem;
 }
@@ -445,6 +446,6 @@ td .error {
 }
 .usage-windows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.4rem;
-  min-width: min(10rem, 40vw);
 }

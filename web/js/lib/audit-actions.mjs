@@ -186,6 +186,7 @@ export const AUDIT_ACTIONS = new Map([
   ['orchestrator.stop', 'Stopped the orchestrator'],
   ['orchestrator.restart', 'Restarted the orchestrator'],
   ['orchestrator.nudge', 'Woke the orchestrator'],
+  ['orchestrator.message.drop', 'Dropped a queued orchestrator message'],
   ['orchestrator.doctor.wake', 'Woke a silent orchestrator'],
   ['orchestrator.doctor.recover', 'Restarted a silent orchestrator'],
   ['orchestrator.doctor.alert', 'Gave up on a silent orchestrator'],

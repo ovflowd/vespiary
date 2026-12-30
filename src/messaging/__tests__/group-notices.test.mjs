@@ -176,7 +176,10 @@ const refusals = {
 
 for (const [name, refusal] of Object.entries(refusals)) {
   it(`sends privately when the group post meets ${name}`, async t => {
-    const h = await createHarness({ channels: [channel] });
+    const h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+      channels: [channel],
+    });
     t.after(() => h.stop());
     const post = t.mock.method(h.platform(), 'sendGroup', async () => {
       throw refusal;
@@ -212,7 +215,10 @@ const passing = {
 
 for (const [name, failure] of Object.entries(passing)) {
   it(`retries the group after ${name}`, async t => {
-    const h = await createHarness({ channels: [channel] });
+    const h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+      channels: [channel],
+    });
     t.after(() => h.stop());
     const post = t.mock.method(h.platform(), 'sendGroup', async () => {
       throw failure;

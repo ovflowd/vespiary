@@ -17,6 +17,7 @@ export const initialMetadata = input => {
   delete metadata.gateFailureSummary;
   delete metadata.providerCooldowns;
   delete metadata.attemptedTargets;
+  delete metadata.refusalTargets;
   delete metadata.mergeRuns;
   delete metadata.usageLimitUntil;
   delete metadata.baseRequeues;
@@ -39,6 +40,7 @@ export const initialMetadata = input => {
   delete metadata.parkReason;
   delete metadata.pullRequest;
   delete metadata.gateChecks;
+  delete metadata.checkedOutBase;
   return metadata;
 };
 

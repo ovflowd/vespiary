@@ -42,8 +42,11 @@ const decision = (action, summary) => ({
   params: refParams,
   body: action === 'cancel' ? 'none' : decisionBody,
   ...(action !== 'cancel' && {
-    description:
-      'Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.',
+    description: `Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in \`confirm\`. Bearer tokens and the CLI socket cannot decide their own requests.${
+      action === 'approve'
+        ? ' Accepting review findings with `reviewChoice: land` requires a fresh owner passkey session after the request and its reference in `confirm`. This queues the reviewed commit for checks.'
+        : ''
+    }`,
   }),
 });
 
@@ -187,7 +190,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Reject, withdraw, dismiss or decide selected approvals',
     description:
-      'Returns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. The land action selects only verified landing options and requires one fresh owner passkey for the batch.',
+      'Returns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. The land action selects only verified landing options and requires one fresh owner passkey for the batch. The review action with `reviewChoice: land` also requires a fresh owner passkey after the selected requests and queues the accepted commits for checks.',
     roles: ADMIN,
     action: 'approve',
     body: bulkDecisionBody,

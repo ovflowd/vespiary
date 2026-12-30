@@ -10,6 +10,14 @@ const PROFILE = join(import.meta.dirname, '../../deploy/apparmor/bwrap');
 const INSTALLED_PROFILE = '/etc/apparmor.d/bwrap';
 
 /**
+ * Whether the review sandbox failed to mount procfs or verify its PID view.
+ * @param {string} said - What bubblewrap or the check shell printed
+ * @returns {boolean} True for a procfs failure
+ */
+export const freshProcFailure = said =>
+  /mount proc\b|\/proc\/self does not match the PID namespace/i.test(said);
+
+/**
  * Whether the kernel refused bubblewrap its user namespace.
  *
  * @param {string} said - What bubblewrap printed
@@ -35,6 +43,11 @@ const PROFILE_HINT =
  * @returns {string | null} The hint, or null for another failure
  */
 export const sandboxHint = (said, container) => {
+  if (freshProcFailure(said)) {
+    return container
+      ? `check whether the container permits a fresh /proc (${CONTAINER_DOCS})`
+      : 'check whether the worker service permits a fresh /proc for parent reviews';
+  }
   if (!namespaceRefused(said)) {
     return null;
   }

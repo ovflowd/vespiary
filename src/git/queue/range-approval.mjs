@@ -3,6 +3,7 @@ import { reviewBase } from '#src/review/contract.mjs';
 
 import { missingOrConflict } from './errors.mjs';
 import { policyFor } from './policy.mjs';
+import { reviewExpired } from './review-approval.mjs';
 import { currentApproval } from './state.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -95,7 +96,7 @@ const approvalStands = async (ctx, p, row, rows) => {
     }
   }
   const { staleDays } = await policyFor(ctx, p);
-  if (ctx.clock.now() - row.reviewedAt > staleDays * 86400000) {
+  if (reviewExpired(ctx.clock.now(), row.reviewedAt, staleDays)) {
     return false;
   }
   try {

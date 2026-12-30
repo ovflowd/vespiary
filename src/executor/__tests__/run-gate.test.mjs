@@ -10,6 +10,14 @@ import { inspect } from 'node:util';
 import { KeyMask } from '#core/key-mask.mjs';
 import { MaskedLog } from '#core/masked-log.mjs';
 import { gateFailureInChat } from '#messaging/gate-failure.mjs';
+import { parseFindings } from '#src/review/contract.mjs';
+import {
+  block as reviewBlock,
+  finding,
+  head,
+  paths,
+  report as reviewReport,
+} from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import {
@@ -21,6 +29,7 @@ import { checkFolders } from '../check-environment.mjs';
 import { gateSpec } from '../completion-gate.mjs';
 import { STATUS_ERROR_MAX } from '../constants.mjs';
 import { describeFailure } from '../failure.mjs';
+import { createOutputCollector } from '../output-collector.mjs';
 import { finishGate } from '../run-gate.mjs';
 import { createSupervisor } from '../supervisor.mjs';
 import { describeExit } from '../wrapper-usage.mjs';
@@ -438,3 +447,102 @@ for (const driver of DRIVERS) {
     }
   });
 }
+
+/** @param {string} report - First reply
+ * @param {string} sessionId - Session from the provider
+ * @param {string} reply - Next reply
+ * @returns {Promise<{turns:number,text:string}>} */
+async function review(report, sessionId, reply) {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-report-'));
+  const collector = createOutputCollector(line => JSON.parse(line));
+  const spec = {
+    timeoutMs: 20000,
+    review: { resumeArgs: ['resume', 'VESPIARY_RESUME_SESSION'] },
+  };
+  const run = { spec, files: { dir: dir.path } };
+  let turns = 0;
+  using supervisor = createSupervisor({
+    cancelGraceMs: 1000,
+    stopFile: join(dir.path, 'stop'),
+  });
+  await finishGate(
+    /** @type {any} */ (run),
+    supervisor,
+    /** @type {any} */ ({ collector }),
+    async (launch, controls, { stdin }) => {
+      turns++;
+      if (turns === 2) {
+        assert.ok(stdin);
+        const prompt = await stdin.readFile('utf8');
+        assert.match(prompt, /only that fenced block/);
+        assert.doesNotMatch(prompt, /bad|dismissed/);
+        assert.deepEqual(launch.spec.args, ['resume', sessionId]);
+        assert.equal(launch.spec.review, spec.review);
+        assert.ok(launch.spec.timeoutMs <= spec.timeoutMs);
+        assert.equal(controls, supervisor);
+      }
+      const text = turns === 1 ? report : reply;
+      collector.push(
+        Buffer.from(`${JSON.stringify({ type: 'result', sessionId, text })}\n`)
+      );
+      return DONE;
+    }
+  );
+  return { turns, text: collector.result().finalText };
+}
+
+describe('review report correction', () => {
+  const opening = '```vespiary-review\n';
+  const suffix = '\n```';
+  const prose = 'B1 dismissed: the caller checks the value.\n';
+  const invalid = `${prose}${opening}{bad}${suffix}`;
+  const incomplete = `${opening}{"status":"incomplete"}${suffix}`;
+  const item = finding();
+  const triage = reviewBlock('vespiary-triage', {
+    status: 'complete',
+    answers: [{ id: item.id, ship: false }],
+  });
+
+  for (const [name, original, changed] of [
+    ['review findings', reviewReport(head, [item]), reviewReport(head, [])],
+    [
+      'review status fields',
+      incomplete,
+      incomplete.replace('incomplete', 'complete'),
+    ],
+    ['triage rulings', triage, triage.replace('false', 'true')],
+  ]) {
+    it(`only repairs a missing brace when ${name} are preserved`, async () => {
+      const tag = original.indexOf('```vespiary-');
+      const valid = original.slice(tag);
+      const broken = prose + valid.replace(`}${suffix}`, suffix);
+      const fixed = await review(broken, 'session', valid);
+      assert.deepEqual(fixed, { turns: 2, text: prose + valid });
+
+      const changedBlock = changed.slice(changed.indexOf('```vespiary-'));
+      const rejected = await review(broken, 'session', changedBlock);
+      assert.deepEqual(rejected, { turns: 2, text: broken });
+
+      if (name === 'review findings') {
+        assert.deepEqual(parseFindings(fixed.text, head, paths), [item]);
+        assert.equal(parseFindings(fixed.text, head, ['another']), undefined);
+        assert.equal(parseFindings(rejected.text, head, paths), undefined);
+      }
+    });
+  }
+
+  it('leaves unverifiable syntax and unsafe sessions alone', async () => {
+    const broken = incomplete.replace(`}${suffix}`, suffix);
+    for (const [report, session] of [
+      [incomplete, 'ok'],
+      [invalid, 'ok'],
+      [`I could not review the code.\n${broken}`, 'ok'],
+      [broken, '--last'],
+      [broken, ''],
+      ['No block', 'ok'],
+    ]) {
+      const result = await review(report, session, incomplete);
+      assert.deepEqual(result, { turns: 1, text: report });
+    }
+  });
+});

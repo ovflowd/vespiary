@@ -8,6 +8,7 @@ import {
   truncate,
 } from './batch.mjs';
 import { judge, startChecks } from './check-jobs.mjs';
+import { resetCheckWait } from './edit-entry.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
 import { enqueueChecks } from './integration.mjs';
@@ -120,7 +121,7 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const fits = item =>
     !batch.skipped?.includes(item.id) &&
     (item.retryAt ?? 0) <= now &&
-    (!granted || Boolean(approver(lane, item, now, policy)));
+    Boolean(granted) === Boolean(approver(lane, item, now, policy));
   for (;;) {
     const units = landingUnits(lane, e);
     const last = /** @type {Entry} */ (units.at(-1));
@@ -181,6 +182,8 @@ async function probe(ctx, p, work, inputs) {
     const done = await verdict(ctx, p, { lane, view }, inputs);
     if (!done) {
       e.checks = view.checks;
+      e.checksWait = view.checksWait;
+      e.reason = view.reason;
       return false;
     }
     batch.good = size;
@@ -229,6 +232,7 @@ const tested = (e, tip) => ({
  * @param {Policy} policy - Checks */
 async function test(ctx, p, { lane, entry: e, batch, size }, policy) {
   const { candidate } = landingUnits(lane, e)[size - 1];
+  resetCheckWait(e, candidate);
   if (policy.checks.length) {
     // Every prefix has the same target, so one run on it is enough.
     e.checks = batch.probe ? e.checks?.slice(0, -1) : [];
@@ -247,7 +251,9 @@ async function verdict(ctx, p, { lane, view }, { policy }) {
   if (view.state === 'checking') {
     return false;
   }
-  return policy.waitForRequiredCI ? ciReady(ctx, p, lane, view) : true;
+  return policy.waitForRequiredCI
+    ? ciReady(ctx, p, { lane, entry: view })
+    : true;
 }
 
 /** The base passed, so a failure of the commit above it belongs to some member,

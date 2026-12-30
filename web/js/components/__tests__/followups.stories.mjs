@@ -3,6 +3,7 @@ import { expect, spyOn, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { setQuery } from '../../lib/router.mjs';
 import { FollowupsList, FollowupsPage } from '../../pages/followups.mjs';
 import { ConfirmHost } from '../dialog.mjs';
@@ -662,7 +663,11 @@ export const NeedsYou = {
       expect.stringContaining('for=person'),
       expect.anything()
     );
-    await expect(canvas.getByText(security.needsPerson)).toBeVisible();
+    const decision = canvas.getByText(security.needsPerson);
+    await expect(decision).toBeVisible();
+    await expect(decision.parentElement?.textContent).toContain(
+      security.finding.suggestion + security.needsPerson
+    );
     await expect(canvas.queryByLabelText('Search')).toBeNull();
     const row = /** @type {HTMLElement} */ (
       canvas.getByText(asked.needsPerson).closest('tr')
@@ -697,6 +702,127 @@ export const NothingNeedsYou = {
     ).toBeVisible();
   },
 };
+
+/** @type {StoryObj} */
+export const FixInReview = {
+  beforeEach: () => {
+    const restore = serve([
+      {
+        ...item,
+        jobId: 'j_fix',
+        jobTitle: 'Preserve conflicting edits',
+        jobState: 'reviewing',
+      },
+    ]);
+    setQuery({ view: 'agents' });
+    return restore;
+  },
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas }) => {
+    const fix = await canvas.findByRole('link', {
+      name: 'Preserve conflicting edits',
+    });
+    await expect(fix).toHaveAttribute('href', expect.stringContaining('j_fix'));
+    await expect(fix.parentElement).toHaveTextContent('Reviewing');
+    await expect(
+      canvas.queryByRole('button', { name: /Fix with an agent/ })
+    ).toBeNull();
+  },
+};
+
+/** @param {'registry'|'detail'|'members'} view - View showing the fix
+ * @returns {StoryObj} Refreshes a visible fix as it leases and runs */
+function liveFixStatus(view) {
+  const events = new EventTarget();
+  let jobState = 'queued';
+  const fixed = () => ({
+    ...item,
+    jobId: 'j_fix',
+    jobTitle: 'Preserve the draft',
+    jobState,
+  });
+  return {
+    beforeEach: () => {
+      jobState = 'queued';
+      const other = { ...fixed(), id: 'b'.repeat(64), jobTitle: 'Another fix' };
+      const get = spyOn(api, 'get').mockImplementation(async path => {
+        if (path === `/followups/${item.id}`) {
+          return fixed();
+        }
+        const params = new URL(path, 'https://example.test').searchParams;
+        /** @type {(ReturnType<typeof fixed> & {groupId?: string, selection?: string[]})[]} */
+        let items = [];
+        if (params.get('groupId')) {
+          items = [other, fixed()];
+        } else if (
+          params.get('status') === 'Job queued' &&
+          view === 'members'
+        ) {
+          items = [
+            { ...other, groupId: item.id, selection: [other.id, item.id] },
+          ];
+        } else if (params.get('status') === 'Job queued') {
+          items = [fixed()];
+        }
+        return {
+          items,
+          total: items.length,
+          counts: { 'Job queued': 2 },
+          facets: { project: [item.project] },
+        };
+      });
+      const stream = spyOn(api, 'stream').mockReturnValue(
+        /** @type {EventSource} */ (Object.assign(events, { close() {} }))
+      );
+      setQuery({ view: 'agents' });
+      connectLive();
+      return () => {
+        disconnectLive();
+        stream.mockRestore();
+        get.mockRestore();
+        setQuery({ view: null });
+      };
+    },
+    render: () =>
+      html`<${FollowupsPage} id=${view === 'detail' ? item.id : undefined} />`,
+    play: async ({ canvas, userEvent }) => {
+      if (view !== 'detail') {
+        const queued = await canvas.findByRole('button', {
+          name: 'Job queued',
+        });
+        await userEvent.click(queued);
+        await expect(queued).toHaveAttribute('aria-pressed', 'true');
+      }
+      if (view === 'members') {
+        const expand = await canvas.findByRole('button', { name: /^Details/ });
+        await userEvent.click(expand);
+      }
+      const fix = await canvas.findByRole('link', {
+        name: 'Preserve the draft',
+      });
+      await expect(fix.parentElement).toHaveTextContent('Queued');
+      for (const [type, status, label] of [
+        ['job.leased', 'leased', 'Leased'],
+        ['job.started', 'running', 'Running'],
+      ]) {
+        jobState = status;
+        events.dispatchEvent(
+          new MessageEvent(type, { data: JSON.stringify({ type }) })
+        );
+        await waitFor(() =>
+          expect(
+            canvas.getByRole('link', { name: 'Preserve the draft' })
+              .parentElement
+          ).toHaveTextContent(label)
+        );
+      }
+    },
+  };
+}
+
+export const LiveFixRegistry = liveFixStatus('registry');
+export const LiveFixDetail = liveFixStatus('detail');
+export const LiveFixMembers = liveFixStatus('members');
 
 /** @type {StoryObj} */
 export const ForAgents = {

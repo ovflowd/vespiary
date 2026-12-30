@@ -1,7 +1,15 @@
-import { access, constants, lstat, mkdir, mkdtemp } from 'node:fs/promises';
+import {
+  access,
+  constants,
+  lstat,
+  mkdir,
+  mkdtemp,
+  realpath,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
+import { LAUNCH_FILE } from './constants.mjs';
 import { gitConfigEnv, gitEnv, workspaceConfig } from './git.mjs';
 import { removeTree } from './remove-tree.mjs';
 
@@ -10,11 +18,16 @@ import { removeTree } from './remove-tree.mjs';
 /**
  * @param {string[]} paths - Every directory from the trust boundary down
  * @param {number|undefined} owner - Trusted owner
+ * @param {number} mode - Required access to each directory
  */
-const verifyParent = async (paths, owner) => {
+const verifyParent = async (
+  paths,
+  owner,
+  mode = constants.R_OK | constants.X_OK
+) => {
   for (const path of paths) {
     const info = await lstat(path);
-    await access(path, constants.R_OK | constants.X_OK);
+    await access(path, mode);
     if (
       !info.isDirectory() ||
       (info.uid !== 0 && info.uid !== owner) ||
@@ -26,11 +39,30 @@ const verifyParent = async (paths, owner) => {
 };
 
 /**
- * Choose a short, readable system path as the user running the wrapper.
- * Never descend through the daemon home or take a path from the job.
+ * Validate the descent from the daemon home against the launch file's owner.
+ * @param {string} dir - Executor job directory
+ * @returns {Promise<string>} Canonical, writable job directory
+ */
+async function jobTempParent(dir) {
+  const jobs = dirname(dir);
+  const launch = await lstat(join(dir, LAUNCH_FILE));
+  const canonical = await realpath(dir);
+  if (!launch.isFile() || canonical !== dir) {
+    throw new Error(`Untrusted parent of check directory: ${dir}`);
+  }
+  // The isolated worker may traverse the daemon home without listing it.
+  await verifyParent([dirname(jobs), jobs, dir], launch.uid, constants.X_OK);
+  await access(dir, constants.W_OK | constants.X_OK);
+  return dir;
+}
+
+/**
+ * Prefer a short, readable system path as the wrapper user. If system
+ * locations are unavailable, validate the executor's own job directory.
+ * @param {string} dir - Executor job directory
  * @returns {Promise<string>} Parent for private temporary directories
  */
-export async function checkParent() {
+async function checkParent(dir) {
   if (process.platform === 'win32') {
     return tmpdir();
   }
@@ -61,13 +93,23 @@ export async function checkParent() {
   // In a nested sandbox host owners can be unmapped. Bubblewrap mounts
   // a separate /dev owned by the sandbox user. Only use that private mount.
   if (process.platform === 'linux') {
-    const root = await lstat('/');
-    const dev = await lstat('/dev');
-    if (dev.dev !== root.dev && dev.uid === process.getuid?.()) {
-      await verifyParent(['/dev', '/dev/shm'], process.getuid?.());
-      await access('/dev/shm', constants.W_OK | constants.X_OK);
-      return '/dev/shm';
+    try {
+      const root = await lstat('/');
+      const dev = await lstat('/dev');
+      if (dev.dev !== root.dev && dev.uid === process.getuid?.()) {
+        await verifyParent(['/dev', '/dev/shm'], process.getuid?.());
+        await access('/dev/shm', constants.W_OK | constants.X_OK);
+        return '/dev/shm';
+      }
+    } catch (error) {
+      failures.push(String(error));
     }
+  }
+  try {
+    const parent = await jobTempParent(dir);
+    return parent;
+  } catch (error) {
+    failures.push(String(error));
   }
   throw new Error(
     `No trusted writable temporary directory: ${failures.join(', ')}`
@@ -162,16 +204,20 @@ export async function addTemporaryFolders(run, stack) {
   if (spec.review) {
     return;
   }
-  const parent = await checkParent();
-  if (!spec.checks) {
+  const agent = !spec.checks;
+  const checks =
+    (agent && spec.gate) ||
+    (!spec.queueIntegration && spec.checks?.length) ||
+    (spec.setup && !spec.setup.reviewInstall);
+  if (!agent && !checks) {
+    return;
+  }
+  const parent = await checkParent(run.files.dir);
+  if (agent) {
     const temp = await privateTemp(parent, stack);
     Object.assign(run.env, tempEnv(temp));
   }
-  if (
-    spec.gate ||
-    spec.checks?.length ||
-    (spec.setup && !spec.setup.reviewInstall)
-  ) {
+  if (checks) {
     run.checkDirs = await checkFolders(parent, stack);
   }
 }

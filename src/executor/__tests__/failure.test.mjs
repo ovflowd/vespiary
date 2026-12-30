@@ -38,6 +38,24 @@ const status = overrides => ({
 });
 
 describe('describeFailure', () => {
+  it('distinguishes a timeout from a signal after a Codex startup warning', () => {
+    const warning =
+      'WARNING: proceeding, even though we could not create PATH aliases: Cannot create Codex helper binaries because CODEX_HOME resolves to a temporary path';
+    const signal = { signal: 'SIGTERM', exitCode: null };
+    assert.equal(
+      describeFailure(item(), status(signal), warning),
+      `killed by SIGTERM: ${warning}`
+    );
+    assert.equal(
+      describeFailure(
+        item(),
+        status({ ...signal, reason: 'timeout' }),
+        warning
+      ),
+      'timed out after 30 min (swarm.jobTimeoutMin)'
+    );
+  });
+
   it('removes spaced URL credentials from status and stderr', () => {
     const url = 'https://user@example.org:dummy @secret@primary.example.com/x';
     const failure = describeFailure(item(), status({ error: url }), url);

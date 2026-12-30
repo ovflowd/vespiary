@@ -49,6 +49,7 @@ export function confirmLanding(lane, item) {
   return confirmAction({
     title: `Land “${mergeEntryName(item)}” on ${lane.base}?`,
     body: html`<div class="stack">
+      ${item.branchWarning && html`<p>${item.branchWarning}</p>`}
       ${others > 0 && html`<p>It lands together with ${plural(others, 'other change')}.</p>`}
       <${LandingChange} change=${item.change} commits=${item.commits} />
     </div>`,

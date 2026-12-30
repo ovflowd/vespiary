@@ -28,7 +28,9 @@ import {
   waitForState,
 } from '#test/executor.mjs';
 import { writeReviewDependency } from '#test/review-dependency.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
+import { SETUP_MARKER } from '../constants.mjs';
 import { setupSpec } from '../launch-files.mjs';
 import { materialize, settleExport } from '../review-export.mjs';
 import { checkInstallTree, reviewInvocation } from '../review-install.mjs';
@@ -249,15 +251,28 @@ cat "$FAKE_AGENT_LINES_FILE"
     { mode: 0o700 }
   );
   await h.services.settings.update('providers', { claude: { command } });
-  await executor.start();
-  const done = await waitForState(h.services, review.id, [
-    'succeeded',
-    'failed',
-    'parked',
-  ]);
   const files = h.paths.job(review.id);
+  const marker = join(files.dir, SETUP_MARKER);
+  const ended = ['succeeded', 'failed', 'parked'];
+  await executor.start();
+  // Setup and the reviewer each run npm ci. Wait for the wrapper's atomic
+  // setup marker before timing the reviewer, and surface early failures.
+  await waitUntil(
+    async () => {
+      const installed = await pathExists(marker);
+      if (installed) {
+        return true;
+      }
+      const job = await h.services.jobs.get(review.id);
+      return ended.includes(job.state);
+    },
+    { what: 'npm ci in the private review export' }
+  );
+  const done = await waitForState(h.services, review.id, ended);
   const stderr = await readFile(files.stderr, 'utf8');
   assert.equal(done.state, 'succeeded', `${done.error} ${stderr}`);
+  const setup = await readFile(marker, 'utf8');
+  assert.match(setup, /^npm ci .*--ignore-scripts\b/);
   const prompt = await readFile(files.prompt, 'utf8');
   const dir = prompt.match(/writable export at (.*)\/export /)?.[1];
   assert.ok(

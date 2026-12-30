@@ -490,7 +490,10 @@ for (const driver of DRIVERS) {
   it(`reminds once per escalation window and selects the passive default on expiry (${driver})`, async () => {
     const t = await createTestServices({ driver });
     try {
-      const { approvals } = t.services;
+      const { approvals, settings } = t.services;
+      await settings.update('messaging', {
+        notifications: { reminderMinutes: 60 },
+      });
       const approval = await approvals.createDecision(
         { ...input, expires_in: 7200 },
         origin

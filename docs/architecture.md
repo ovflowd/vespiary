@@ -247,7 +247,11 @@ and the primary only answers what the job waits for.
 ### Commit messages
 
 For uncommitted changes, write a subject of 1–100 characters and an optional body to
-`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the job title.
+`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the work title.
+A fix or base refresh inherits the previous work's subject. Queue labels such as
+`Fix` and `Integrate` stay out of fallback subjects. When the last ten non-merge
+commits (or all available in a shorter history) use Conventional Commits, Vespiary
+adds `fix:` to plain subjects.
 Vespiary appends `Vespiary-Job` and the project's `providerOverrides.commitTrailers`. For example,
 to set the overrides on a new project (include any existing overrides you want to keep), run
 
@@ -301,6 +305,12 @@ receive the keys.
 If the nudge remains after recovery, the guard raises one `orchestrator.nudge_pending`
 alert. Successful recovery stops stale alerts for those waiting items. An ambiguous
 delivery keeps the cooldown and approval decisions and does not count toward a restart.
+
+A queued message is different: it is held in the queue under another key before its first
+keystroke and is never cleared or typed again, across restarts and leader changes. Only Enter is
+repeated, while the input still holds it. It leaves the queue once the transcript shows its turn,
+whoever pressed Enter. Otherwise the guard raises `orchestrator.delivery_uncertain` and an admin
+[drops it](cli.md#orchestrators).
 
 If the agent stays idle after confirmed nudges, the guard restarts it with
 its session continued. An idle orchestrator with nothing to do gets periodic heartbeats. The

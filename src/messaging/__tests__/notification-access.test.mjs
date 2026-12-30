@@ -167,7 +167,12 @@ it('scrubs headers and embedded JSON and rejects a GitHub token session id', asy
 });
 
 it('charges explicit app DMs, refunds failed sends and exempts alerts', async () => {
-  h = await createHarness({ messaging: { rateLimit: { perHour: 1 } } });
+  h = await createHarness({
+    messaging: {
+      notifications: { defaults: { errors: 'immediate' } },
+      rateLimit: { perHour: 1 },
+    },
+  });
   h.platform().memory.failSends(1);
   for (const text of ['failed', 'one', 'two', 'alert']) {
     await enqueueNotification(

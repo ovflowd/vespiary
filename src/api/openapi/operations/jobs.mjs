@@ -3,6 +3,7 @@ import { recoverySchema } from '#api/routes/job-push.mjs';
 import { dismissReviewLoops, reviewControl } from '#api/routes/job-review.mjs';
 import { stackBody } from '#api/routes/job-stack.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
+import { mergeQueueQuery } from '#api/routes/merge-queue.mjs';
 import { idParams } from '#api/validation.mjs';
 import { controls } from '#git/queue/control.mjs';
 import { removeSchema } from '#services/jobs.mjs';
@@ -108,8 +109,9 @@ export const JOB_OPERATIONS = [
     id: 'listMergeQueue',
     tag: 'Jobs',
     summary: 'List merge queues and standing approvals',
+    query: mergeQueueQuery,
     description:
-      'One queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.',
+      'One queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. In grant-based queues, grantReview is waiting for reviews eligible for inclusion and covered for reviews already within the active grant window or its confirmed snapshot. Coverage still requires the separate landing checks. allowBaselineFailures and pauseOnRedBase describe the saved local-check policy. branchWarning explains a mismatch with the branch the job was built for. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays. Use an owner passkey session with grantProject and grantBase to preview waiting review eligibility and GitHub checks for one target.',
     roles: ADMIN,
   },
   {
@@ -119,7 +121,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Manage reviewed work and landing grants',
     description:
-      'Use the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Automatic enrollment alone does not grant landing. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.',
+      'Use the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. After a branch warning, repeat add with base and confirmBase true to queue the work for a different branch. Only a fresh owner passkey session can grant, approve or reconcile. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Optionally send reviewKeys from the grant preview to authorize only those eligible waiting reviews. Automatic enrollment alone does not grant landing. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.',
     roles: ADMIN,
     body: controls,
   },

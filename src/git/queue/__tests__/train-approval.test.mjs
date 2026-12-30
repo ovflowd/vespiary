@@ -449,6 +449,10 @@ it('refuses to keep parents that bring unreviewed commits', async () => {
     assert.equal(entry.state, 'failed');
     assert.match(String(entry.reason), /outside the reviewed range/);
     assert.equal(entry.integration, undefined);
+    const fix = await t.services.jobs.get(String(entry.fix));
+    assert.equal(fix.baseRef, 'main');
+    assert.equal(fix.metadata.mergeFix, id);
+    assert.ok(fix.prompt.includes(`${b}..${c}`));
 
     const tree = await run('rev-parse', `${c}^{tree}`);
     const head = await run(

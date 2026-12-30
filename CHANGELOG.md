@@ -4,25 +4,69 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
-- Give jobs and checks short private temporary directories for Unix sockets and
-  tools that read parent folders. Parent reviews require a fresh `/proc` in their
-  PID namespace. Check workers with `vespiary doctor`. Update nodes in either order.
+## 0.1.3 (2026-12-30)
 
-- Keep dashboard action buttons in place when they show a spinner, including
-  **Include waiting work** in the merge queue.
-- Keep notification action labels inside their buttons in the dashboard. Actions move below
-  the notification text when they need more room.
-- Use the same diff for automatic review instructions and report validation after a branch
-  merges a newer target. Update the primary and review workers in either order. If a loop
-  stopped after rejecting the report, rerun the review after upgrading.
-- Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
-  commits with copy controls, and the footer offers **Close** when nothing would be deleted.
-- Record the sources of the branch cleanup screenshots and synchronize the process-group
-  shutdown test with child readiness on Node 26.
-- Keep single-line inputs the same height in dashboard forms, including empty and
-  monospace fields in project settings.
-- Restore the wrapper test's original umask after a shared job and skip the headless
-  zombie test when the sandbox's `/proc` cannot see its PIDs.
+Fewer stalls, a quieter chat and a calmer dashboard. 0.1.3 is the last 0.1 release.
+
+### Upgrading
+
+Back up first (`vespiary backup <file>` for SQLite, `pg_dump` for PostgreSQL) with the key and
+configuration. Update the primary first, then every node before it can take over. Database
+migrations 081 to 084 run at start. Service units did not change, so `vespiary install service` is
+not needed.
+
+- Chat is quiet by default under the `attention` preset: approvals once, questions, direct messages
+  and mentions. Turn other categories on in **Settings → Messaging → Notifications**. Saved rules,
+  the `quiet`, `normal` and `verbose` presets and saved personal subscriptions keep what they send;
+  change them there, or in your profile's delivery settings, to hear less.
+- Repeat reminders for pending decisions are off unless you saved a positive interval.
+- Findings you accepted with follow-ups on an earlier version need a fresh review before they land.
+- Older jobs without a record of their branch may need your approval to land.
+- A queued follow-up fix that depends on an earlier one waits until that fix and its review finish.
+
+Rolling back to 0.1.2 needs no restore, with two exceptions. If you set the reminder interval to
+`0`, first set it to a positive number or remove it, or 0.1.2 cannot read any messaging setting.
+A follow-up fix waiting on an earlier one never starts on 0.1.2: cancel it and queue the follow-up
+again.
+
+### Merge queue
+
+- Work waiting for an owner or for a missing GitHub check is set aside, so the others keep landing.
+  A check that never arrives raises one alert: wait for it or remove the entry.
+- A failed entry whose fix or repair is queued or running shows as repairing, outside the Failed
+  list and its bulk actions.
+- Commits Vespiary writes no longer carry job labels in their subject, and a candidate that fails
+  only commit message checks is rebuilt once without a model.
+- Simple Markdown list conflicts skip the lightweight review and the approval of the repair when
+  both additions are kept exactly.
+- Known conflicts are checked against the live target first, and fixes that only had an incremental
+  review get a full one.
+- Branch creation retries when the queue lands work at the same time.
+- Approved work joins only the queue of its base branch.
+
+### Reviews and follow-ups
+
+- Accepting findings with an owner passkey files the follow-ups and queues the reviewed commit.
+- A stuck review loop is reviewed once more after Vespiary or the project setup changes.
+- A refused or malformed report is retried with a correction or another model instead of looping,
+  and a finished review is no longer lost to report bookkeeping.
+- Automatic reviews cover the same diff that the report is checked against after a branch merges a
+  newer target.
+- The same problem found again stays on one follow-up.
+
+### Chat and orchestrator
+
+- Pending approvals are announced once, not repeated.
+- A queued orchestrator message is typed at most once, across restarts too. Long messages that show
+  as a paste chip are submitted; one that is not seen submitted raises an alert and is held.
+
+### Dashboard
+
+- The merge queue header groups the standing approval, lane rules and blockers. Confirming a grant
+  shows the local checks, the target branch's GitHub status and the reviews it covers.
+- Pages reflow beside the chat panel.
+- Badges, inputs, busy buttons and notification actions keep their alignment.
+- The branch cleanup preview can be filtered.
 
 ## 0.1.2 (2026-12-28)
 
@@ -137,6 +181,11 @@ coverage: run `vespiary messaging progress attention` to get only what needs you
   eligible channel. Daily items stay due across quiet hours.
   Progress digests keep their own hourly limit, including after delivery resumes.
   Held approvals recheck owner and decision permissions before delivery.
+  Human decision notices and reminders stay private even with group approval summaries enabled.
+  Update the messaging leader and any node that can take over to apply this to queued notices.
+  Early decision reminders wait for their destination's delivery gap. Persistent store and
+  terms notices keep their first-seen time across inbox sweeps. Queued warnings retain the
+  previous version's preset behavior after rollback.
   A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
 - Chat messages share one layout: a header per category, the same state words, a `To do:` line
   when you have to act and times in the instance time zone. The orchestrator's notes and mentions

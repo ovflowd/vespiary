@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { DECISION_KIND } from '#services/constants.mjs';
+import { DECISION_OVERDUE } from '#services/decision-input.mjs';
 import {
   deliverySchema,
   digestBatch,
@@ -10,7 +12,9 @@ import {
 } from '#services/notifications.mjs';
 import { effectivePermissions, listensTo } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
+import { ATTENTION_WARNING_INTERVAL } from '#web/lib/notification-defaults.mjs';
 
+import { decisionTitle } from './approval-notices.mjs';
 import {
   dmOn,
   guardDispatch,
@@ -153,6 +157,21 @@ export const inboxCategory = ({ kind, severity, activity }) => {
 };
 
 /**
+ * A subscription is the person turning an entry on, so the schedule that keeps
+ * `attention` quiet for everyone else must not silence it.
+ *
+ * @param {{kind:string}} row - Inbox entry
+ * @param {string} category - Its chat category
+ * @param {string} level - Base schedule
+ * @returns {string} What a subscription does without a rule
+ */
+const subscribedFrequency = ({ kind }, category, level) =>
+  // Terms keep the saved warning rules but need immediate attention by default.
+  level === 'attention' && category === 'warnings' && kind !== 'terms'
+    ? ATTENTION_WARNING_INTERVAL
+    : 'immediate';
+
+/**
  * The chat schedule holds for a subscription too: a category set to never is
  * left out, an interval or daily rule holds entries back until one of them is
  * due, and nothing goes out in the instance's quiet hours.
@@ -170,7 +189,17 @@ const scheduled = (deps, channel, rows) => {
   const settings = deps.hub.messagingSettings();
   const ruled = rows.map(row => {
     const category = inboxCategory(row);
-    const frequency = frequencyFor(settings, { category }, channel, false);
+    const fallback = subscribedFrequency(
+      row,
+      category,
+      settings.progress.level
+    );
+    const frequency = frequencyFor(
+      settings,
+      { category, fallback },
+      channel,
+      false
+    );
     return { row, category, frequency };
   });
   const open = new Set(
@@ -304,6 +333,21 @@ const sendBatch = (deps, prepared, { text, keys, prefs, pending }) => {
   });
 };
 
+/** Formats a subscribed digest item for a chat platform.
+ * @param {Parameters<typeof digestLine>[0]} row - Visible inbox item
+ * @returns {string} The line with its category marker
+ */
+const chatDigestLine = row => {
+  const decision =
+    row.kind === 'approval' &&
+    (row.detail === DECISION_KIND || row.detail === DECISION_OVERDUE);
+  const line =
+    decision && row.digest === undefined
+      ? digestLine({ ...row, digest: decisionTitle(row.title) })
+      : digestLine(row);
+  return marked(inboxCategory(row), line);
+};
+
 /**
  * Send at most one digest per platform per minute, privately. Recheck
  * visibility before each send so queued items cannot survive a role change.
@@ -345,11 +389,7 @@ const deliverPerson = async (deps, personId) => {
     }
     const { text, count } = digestBatch(
       // The dashboard rebuilds its copy from the entries themselves.
-      unsent.map(row =>
-        channel === 'web'
-          ? digestLine(row)
-          : marked(inboxCategory(row), digestLine(row))
-      ),
+      unsent.map(channel === 'web' ? digestLine : chatDigestLine),
       Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
     );
     const pending = unsent.slice(0, count);

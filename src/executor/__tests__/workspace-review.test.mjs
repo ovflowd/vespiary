@@ -215,10 +215,10 @@ for (const conflict of [false, true]) {
       );
     assert.deepEqual(validate(changed), { findings: [] });
     assert.deepEqual(validate(changed.map((_, i) => i)), { findings: [] });
-    assert.equal(
-      validate(inherited).reason,
-      'inspected.files[2] is outside the changed paths.'
-    );
+    assert.deepEqual(validate(inherited), {
+      findings: [],
+      ignoredReviewFiles: ['upstream'],
+    });
     assert.equal(
       validate(inherited.map((_, i) => i)).reason,
       'inspected.files[2] is an out-of-range index.'

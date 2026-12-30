@@ -144,13 +144,8 @@ const createWorkflowServices = (deps, options, actions) => {
   const settings = createSettingsService(deps, { secrets: secretsService });
   const git = createGitService(deps, { secrets: secretsService });
 
-  const projects = createProjectsService({
-    ...deps,
-    settings,
-    paths,
-    git,
-    secretsService,
-  });
+  const projectDeps = { ...deps, settings, paths, git, secretsService };
+  const projects = createProjectsService(projectDeps);
   const accounts = createAccountsService(
     { ...deps, paths },
     { secrets: secretsService }
@@ -188,7 +183,7 @@ const createWorkflowServices = (deps, options, actions) => {
   const issues = createIssuesService({ ...deps, projects, audit, provider });
   const kv = createKvService(deps);
   const approvals = createApprovalsService(
-    deps,
+    projectDeps,
     { ...services, kv, queue: queueActions, ...actions },
     options.approvals
   );
@@ -207,7 +202,13 @@ const createWorkflowServices = (deps, options, actions) => {
     approvals,
     queue,
     followups: createFollowupsService({ ...deps, projects, settings }, queue),
-    reviews: createReviewService({ ...deps, ...services, approvals, queue }),
+    reviews: createReviewService({
+      ...projectDeps,
+      ...services,
+      kv,
+      approvals,
+      queue,
+    }),
   };
 };
 

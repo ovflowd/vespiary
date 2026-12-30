@@ -21,6 +21,7 @@ import { socketPath } from '#test/socket.mjs';
 
 import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
+import { sandboxHint } from '../sandbox-hint.mjs';
 import {
   probeSandbox,
   sandboxedCommand,
@@ -90,22 +91,46 @@ describe('sandbox probe', () => {
     );
   });
 
-  it('refuses a shared procfs before launching the export', async () => {
-    const bin = await fakeBwrap(
-      join(dir, 'proc-denied'),
-      `
+  const failures = /** @type {const} */ ([
+    [
+      'denied proc mount',
+      'bwrap: Cannot mount proc on /proc: Operation not permitted',
+      /fresh \/proc.*PID namespace/,
+      /worker service permits a fresh \/proc/,
+    ],
+    [
+      'mismatched PID namespace',
+      '/proc/self does not match the PID namespace',
+      /fresh \/proc.*PID namespace/,
+      /worker service permits a fresh \/proc/,
+    ],
+    [
+      'denied UID map',
+      'bwrap: setting up uid map: Permission denied',
+      /requires working bubblewrap isolation/,
+      /apparmor_parser/,
+    ],
+  ]);
+  for (const [kind, message, requirement, hint] of failures) {
+    it(`refuses the export and diagnoses ${kind}`, async () => {
+      const bin = await fakeBwrap(
+        join(dir, kind),
+        `
 case "$*" in
-  *"--proc /proc"*) echo 'bwrap: Cannot mount proc' >&2; exit 1 ;;
+  *"--proc /proc"*) echo '${message}' >&2; exit 1 ;;
   *) exit 0 ;;
 esac`
-    );
-    const probe = await probeSandbox({ PATH: bin });
-    assert.equal(probe.code, 1);
-    await assert.rejects(
-      sandboxedCommand([dir], { command: 'git', args: [] }, { PATH: bin }),
-      /fresh \/proc.*PID namespace.*Cannot mount proc/
-    );
-  });
+      );
+      const probe = await probeSandbox({ PATH: bin });
+      assert.equal(probe.code, 1);
+      assert.equal(probe.stderr, message);
+      assert.match(sandboxHint(probe.stderr, false) ?? '', hint);
+      await assert.rejects(
+        sandboxedCommand([dir], { command: 'git', args: [] }, { PATH: bin }),
+        requirement
+      );
+    });
+  }
 
   it('reports a missing bwrap', async () => {
     const probe = await probeSandbox({ PATH: join(dir, 'empty') });

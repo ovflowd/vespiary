@@ -65,6 +65,10 @@ export const fixBase = ({ baseRef, metadata }) =>
 const recordFix = (data, original) => {
   data.parentId = original.id;
   data.metadata.fixOf = original.id;
+  const { subjectBody, workSubject } = original.metadata;
+  const message = typeof subjectBody === 'string' ? subjectBody : workSubject;
+  data.metadata.workSubject =
+    typeof message === 'string' ? message.split('\n', 1)[0] : original.title;
   data.metadata.fixBranch = original.branch;
   delete data.metadata.fixCommit;
   if (typeof original.metadata.commit === 'string') {
@@ -173,6 +177,12 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
 // A JSON enqueue request cannot supply the source of a trusted rerun.
 export const rerunSource = Symbol('rerunSource');
 
+/** @param {Row} root - Review series root
+ * @returns {boolean} Whether automatic review still reserves its branch */
+export const fixReserved = root =>
+  fromJson(root.review_data, {}).policy === 'converge' &&
+  activeSeries.includes(root.review_status);
+
 /** Serialize fixes with the controller before either caller can enqueue.
  * @param {QueueDeps} deps - Queue
  * @param {string} id - Continued work
@@ -184,10 +194,7 @@ async function assertFixSlot(deps, id, managed) {
   );
   const root = await lockJob(deps, parent?.review_root ?? id);
   const data = fromJson(root.review_data, {});
-  if (
-    data.policy !== 'converge' ||
-    !activeSeries.includes(root.review_status)
-  ) {
+  if (!fixReserved(root)) {
     return;
   }
   if (!managed || data.workId !== id) {
@@ -213,9 +220,23 @@ async function seriesOf(deps, projectId, data, rerunId) {
   let source;
   if (sourceId) {
     source = await deps.store.get(
-      'SELECT id FROM jobs WHERE id = ? AND project_id = ?',
+      'SELECT id, kind, created_by, parent_id, metadata FROM jobs WHERE id = ? AND project_id = ?',
       [sourceId, projectId]
     );
+  }
+  // Fresh copies keep the original prompt even after leaving the loop.
+  // Carry its format only from the verified source, never from input metadata.
+  delete data.metadata.automaticReviewFormat;
+  if (
+    rerunId &&
+    data.kind === 'review' &&
+    source?.kind === 'review' &&
+    source.parent_id &&
+    source.parent_id === data.parentId &&
+    (source.created_by === 'review-autopilot' ||
+      fromJson(source.metadata, {}).automaticReviewFormat === true)
+  ) {
+    data.metadata.automaticReviewFormat = true;
   }
   if (rerunId && !source) {
     throw invalid(`rerun source ${rerunId} not found in this project`);
