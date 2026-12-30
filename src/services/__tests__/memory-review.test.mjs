@@ -308,7 +308,7 @@ for (const driver of DRIVERS) {
     assert.deepEqual(versions, [], 'the private text stays private');
     const used = await s.memories.context(coworker.job);
     assert.match(used, /Node 24/);
-    assert.doesNotMatch(used, /Orchid|tea/);
+    assert.doesNotMatch(used, /Orchid|likes tea/);
   });
 
   it(`keeps suggestions with the person whose notes a job read (${driver})`, async () => {
@@ -455,7 +455,8 @@ for (const driver of DRIVERS) {
       { code: 'E_NOT_FOUND' }
     );
     const stored = await t.store.all('SELECT * FROM memory_versions');
-    assert.doesNotMatch(JSON.stringify(stored), /npm/);
+    // Three letters alone may be part of a random id.
+    assert.doesNotMatch(JSON.stringify(stored), /Run npm/);
     await memoryCommand(s, admin, { action: 'delete', id });
     const left = await t.store.get('SELECT count(*) AS n FROM memory_versions');
     assert.equal(Number(left?.n), 0);
