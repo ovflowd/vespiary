@@ -25,15 +25,16 @@ const fields = out => out.split('\0').filter(Boolean);
  * @param {string} target - Commit whose merge attributes apply, because a bare
  * repository has no checkout to read them from
  * @param {string[]} args - Options and the two sides
+ * @param {(entries:string[])=>void} [inspect] - Inspect unmerged stages before replay
  * @returns {Promise<Merged>} Merged content */
-export async function mergeTree(run, target, args) {
+export async function mergeTree(run, target, args, inspect) {
   try {
     const out = await run([
       ...SAME_MERGE.flatMap(pair => ['-c', pair]),
       `--attr-source=${target}`,
       'merge-tree',
       '--write-tree',
-      '--name-only',
+      ...(inspect ? [] : ['--name-only']),
       '--no-messages',
       '-z',
       ...args,
@@ -44,7 +45,17 @@ export async function mergeTree(run, target, args) {
     if (!(error instanceof MergeConflictError)) {
       throw error;
     }
-    return { tree: error.tree, conflicts: new Set(error.entries) };
+    const { entries, tree } = error;
+    if (inspect) {
+      inspect(entries);
+      return {
+        tree,
+        conflicts: new Set(
+          entries.map(entry => entry.slice(entry.indexOf('\t') + 1))
+        ),
+      };
+    }
+    return { tree, conflicts: new Set(entries) };
   }
 }
 

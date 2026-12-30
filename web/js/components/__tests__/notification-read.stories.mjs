@@ -6,7 +6,10 @@ import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { toasts } from '../../lib/toast.mjs';
 import { Bell, Notifications } from '../notifications.mjs';
-import { notificationCanvas } from './notification-canvas.mjs';
+import {
+  notificationCanvas,
+  openNotificationMenu,
+} from './notification-canvas.mjs';
 
 /** @import {StoryObj} from '@storybook/preact-vite' */
 const group = {
@@ -115,10 +118,7 @@ const markRead = async (element, row) => {
   const menu = canvas.getByRole('button', {
     name: `More options for ${row.title}`,
   });
-  await waitFor(() =>
-    expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(0)
-  );
-  await userEvent.click(menu);
+  await openNotificationMenu(menu);
   await userEvent.click(canvas.getByRole('button', { name: 'Mark read' }));
   await expect(api.post).toHaveBeenCalledWith('/notifications', {
     action: 'read',

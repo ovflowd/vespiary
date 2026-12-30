@@ -9,6 +9,11 @@ import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
 import { guardedFetch } from '#src/githosts/network.mjs';
 
 import { githubPushRule } from './github-push-rule.mjs';
+import {
+  inspectTips,
+  transitions,
+  describeChanges,
+} from './protected-refs.mjs';
 
 /** @import {FetchLike} from '#git/types.d.ts' */
 /** @import {HostResponse} from '#git/http.mjs' */
@@ -23,44 +28,6 @@ export const SHARED_TIP =
   'push refused: destination shares a protected branch commit and may be symbolic';
 
 const protocol = ['-c', 'protocol.version=2'];
-
-/**
- * @param {string} refs - Git's symbolic and resolved refs
- * @param {string} destination - Full destination ref
- * @param {(ref: string) => boolean} isProtected - Matches protected branch refs
- * @returns {{ expected: string; error: string | null; protectedRefs: Set<string>; protectedTip: boolean; }}
- * The expected tip, protected refs, and any discovery error.
- */
-const inspectTips = (refs, destination, isProtected) => {
-  const protectedTips = new Set();
-  const protectedRefs = new Set();
-  let error = null;
-  let expected = '';
-  for (const line of refs.split('\n')) {
-    const [value, name] = line.split('\t');
-    if (name === 'HEAD' || (name && isProtected(name))) {
-      protectedTips.add(value);
-      protectedRefs.add(line);
-    }
-    if (name !== destination) {
-      continue;
-    }
-    if (value.startsWith('ref: ')) {
-      error = 'push skipped: symbolic remote branch';
-      continue;
-    }
-    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value) || expected) {
-      error = 'push skipped: ambiguous remote branch';
-    }
-    expected = value;
-  }
-  return {
-    expected,
-    error,
-    protectedRefs,
-    protectedTip: protectedTips.has(expected),
-  };
-};
 
 /**
  * A login or host that fails here says nothing about the branch, so the same
@@ -83,7 +50,7 @@ const unadvertised = error => {
  * @param {VerifiedRef} target - Verified destination
  * @param {GitOptions} pushOptions - Private transport
  * @param {string[]} args - Hardened Git options
- * @returns {Promise<string | { destination: string; expected: string; advertise: () => Promise<string>; isProtected: (ref: string) => boolean; protectedRefs: Set<string>; }>}
+ * @returns {Promise<string | { destination: string; expected: string; advertise: () => Promise<string>; isProtected: (ref: string) => boolean; protectedRefs: Set<string>; prove?: Awaited<ReturnType<NonNullable<VerifiedRef['landings']>>>; }>}
  * A verified push target, or the reason the push must be skipped.
  */
 export const inspectBranch = async (target, pushOptions, args) => {
@@ -108,6 +75,7 @@ export const inspectBranch = async (target, pushOptions, args) => {
       ],
       pushOptions
     );
+  const prove = await target.landings?.().catch(() => undefined);
   const refs = await advertise().catch(unadvertised);
   const head = refs && /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs);
   if (!refs || !head) {
@@ -133,6 +101,7 @@ export const inspectBranch = async (target, pushOptions, args) => {
     expected,
     advertise,
     isProtected,
+    prove,
     protectedRefs: tips.protectedRefs,
   };
 };
@@ -143,9 +112,16 @@ export const inspectBranch = async (target, pushOptions, args) => {
  * @param {Exclude<Awaited<ReturnType<typeof inspectBranch>>, string>} before - Preflight
  * @param {string} commit - Pushed object
  * @param {boolean} accepted - Whether push reported success
+ * @param {number} [remaining] - Bound reads even on a busy branch
+ * @returns {Promise<void>} Resolves after verification
  */
-export const verifyCreation = async (before, commit, accepted) => {
-  const { destination, isProtected, protectedRefs } = before;
+export const verifyCreation = async (
+  before,
+  commit,
+  accepted,
+  remaining = 3
+) => {
+  const { destination, isProtected, protectedRefs, prove } = before;
   const refs = await before.advertise().catch(() => null);
   const after = inspectTips(refs ?? '', destination, isProtected);
   const changed = protectedRefs.symmetricDifference(after.protectedRefs);
@@ -154,7 +130,27 @@ export const verifyCreation = async (before, commit, accepted) => {
     reason = 'cannot verify remote refs';
   } else if (changed.size) {
     const names = new Set([...changed].map(line => line.split('\t')[1]));
-    reason = `protected refs changed: ${[...names].join(', ')}`;
+    const moves = transitions(protectedRefs, after.protectedRefs, names);
+    let ours = false;
+    if (remaining && moves && prove) {
+      ours = await prove(moves).catch(() => false);
+    }
+    if (
+      ours &&
+      !after.error &&
+      !after.protectedTip &&
+      after.expected === commit
+    ) {
+      // Retry the read, never the push. Require a stable snapshot and check
+      // the independent destination again before recording ownership.
+      return verifyCreation(
+        { ...before, protectedRefs: after.protectedRefs },
+        commit,
+        true,
+        remaining - 1
+      );
+    }
+    reason = describeChanges(protectedRefs, after.protectedRefs, names);
   } else if (accepted && (after.error || after.expected !== commit)) {
     reason = 'cannot verify an independent branch at the pushed commit';
   } else {

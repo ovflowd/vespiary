@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { forbidden } from '#core/errors.mjs';
+import {
+  qualifiedBranchName,
+  queueAddress,
+} from '#git/branches/work-target.mjs';
 import { control, controls } from '#git/queue/control.mjs';
 import { grantReviews } from '#git/queue/grant-reviews.mjs';
 import { lanes } from '#git/queue/merge.mjs';
@@ -86,12 +90,11 @@ export const MERGE_ROUTES = [
         }
       }
 
-      return queues.map((queue, i) => ({
+      return queues.map(queue => ({
         ...queue,
         ...(queue === selected && { grantPreview: preview }),
-        // Approved work goes to the first branch of its project.
         refused: refused.filter(
-          r => i === queues.findIndex(other => other.project === r.project)
+          r => queue.project === r.project && queue.base === r.base
         ),
         entries: queue.entries.map(entry => {
           const landing = views.get(queue.key + entry.id);
@@ -165,7 +168,7 @@ async function grantPreview(ctx, auth, queue) {
   const actor = `person:${auth.personId}`;
   const [github, reviews] = await Promise.all([
     grantChecks(ctx, project, {
-      base: lane.base,
+      base: qualifiedBranchName(lane.base),
       selected: policy.requiredChecks,
     }),
     grantReviews(ctx, lane, actor, policy),
@@ -175,12 +178,33 @@ async function grantPreview(ctx, auth, queue) {
 /**
  * @param {ModuleContext} ctx - Daemon
  * @param {Awaited<ReturnType<typeof lanes>>} queues - Every queue
- * @returns {ReturnType<ModuleContext['services']['jobs']['refusals']>} Approved
+ * @returns {Promise<(Awaited<ReturnType<ModuleContext['services']['jobs']['refusals']>>[number] & {base?:string})[]>} Approved
  * work outside the queues, which must not hide them if it fails
  */
 async function readRefusals(ctx, queues) {
   try {
-    return await ctx.services.jobs.refusals(queues);
+    const refused = await ctx.services.jobs.refusals(queues);
+    const result = [];
+    for (const [id, items] of Map.groupBy(refused, item => item.project)) {
+      const addresses = queues
+        .filter(queue => queue.project === id)
+        .map(queue => queue.base);
+      if (!addresses.length) {
+        continue;
+      }
+      const project = await ctx.services.projects.get(id);
+      const bases = await ctx.services.jobs.workBases(
+        project,
+        items.map(item => item.id)
+      );
+      for (const item of items) {
+        result.push({
+          ...item,
+          base: queueAddress(addresses, bases.get(item.id)),
+        });
+      }
+    }
+    return result;
   } catch (err) {
     ctx.log.warn({ err }, 'Could not read why the merge queue refused work');
     return [];

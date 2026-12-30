@@ -16,7 +16,7 @@ import { addOwner, createTestServices } from '#test/services.mjs';
 import { compact } from '../commands/merge-queue.mjs';
 import { cli } from './fixtures/cli.mjs';
 
-it('changes all failed work with one request', async () => {
+it('sends one request per queue action and forwards explicit branch confirmation', async () => {
   /** @type {object[]} */
   const bodies = [];
   await using http = createServer(async (request, response) => {
@@ -33,13 +33,14 @@ it('changes all failed work with one request', async () => {
   await once(http, 'listening');
   const address = http.address();
   assert.ok(address && typeof address === 'object');
-  for (const action of ['retry-failed', 'remove-failed']) {
+  for (const command of [
+    ['retry-failed', 'demo', '--base', 'main'],
+    ['remove-failed', 'demo', '--base', 'main'],
+    ['add', 'job-1', '--base', 'release', '--confirm-base'],
+  ]) {
     const result = await cli([
       'merge-queue',
-      action,
-      'demo',
-      '--base',
-      'main',
+      ...command,
       '--url',
       `http://127.0.0.1:${address.port}`,
       '--token',
@@ -50,6 +51,7 @@ it('changes all failed work with one request', async () => {
   assert.deepEqual(bodies, [
     { id: 'demo', action: 'retry-failed', base: 'main' },
     { id: 'demo', action: 'remove-failed', base: 'main' },
+    { id: 'job-1', action: 'add', base: 'release', confirmBase: true },
   ]);
 });
 

@@ -5,6 +5,7 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { workBases } from '../work-base.mjs';
 import { lockJob } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -98,6 +99,10 @@ export async function prepareSpawn(deps, project, data, by) {
   data.labels = [...new Set([...job.labels, ...data.labels])];
   if (legacy) {
     return;
+  }
+  if (data.followUpOf && project.sourceKind === 'git') {
+    const bases = await workBases(deps, project, [origin]);
+    data.baseRef = bases.get(origin) ?? job.baseRef;
   }
   const context = JSON.stringify({
     origin,

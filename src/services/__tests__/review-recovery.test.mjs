@@ -401,3 +401,74 @@ for (const stage of ['review', 'triage', 'tie-break']) {
     });
   }
 }
+
+it('replaces an incremental fix approval with a review from the original base', async () => {
+  await using t = await createTestServices();
+  const baseCommit = 'c'.repeat(40);
+  const root = await setup(t, { convergence: 'converge' }, 'topic', {
+    checkout: { commit: head, baseCommit },
+  });
+  const { reviews, queue, kv, jobs } = t.services;
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  await finish(t, 'B1 fixed: regression test', {
+    commit: next,
+    baseCommit: head,
+  });
+  await reviews.tick();
+  const [old] = await queue.list();
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ ...old.metadata, reviewBase: head }),
+    old.id,
+  ]);
+  await finish(t, report(next, []), { baseCommit: next });
+  await reviews.tick();
+  const [full] = await queue.list();
+  assert.equal(full.metadata.reviewBase, baseCommit);
+  assert.equal(full.metadata.reviewCommit, next);
+  const pending = await kv.keys('merge.reviews');
+  assert.equal(pending.length, 0);
+  await finish(t, report(next, []), { baseCommit: next });
+  await reviews.tick();
+  const done = await jobs.get(root.id);
+  assert.equal(done.autopilot?.status, 'approved');
+  assert.equal(done.autopilot?.reviewId, full.id);
+});
+
+it('reports a missing original base instead of enrolling an incomplete fix', async () => {
+  await using t = await createTestServices();
+  const { projects, queue, reviews, jobs, kv } = t.services;
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/repo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      mergeQueue: { enabled: true },
+      review: { convergence: 'converge' },
+    },
+  });
+  const root = await queue.enqueue(
+    { project: project.id, title: 'work', prompt: 'edit' },
+    by
+  );
+  await finish(t, 'done', { commit: head, pushed: true });
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  await finish(t, 'B1 fixed: regression test', {
+    commit: next,
+    baseCommit: head,
+    pushed: true,
+  });
+  await reviews.tick();
+  await finish(t, report(next, []), { baseCommit: next });
+  await reviews.tick();
+  const done = await jobs.get(root.id);
+  assert.equal(done.autopilot?.status, 'blocked');
+  assert.match(String(done.autopilot?.reason), /Missing original base/);
+  const pending = await kv.keys('merge.reviews');
+  assert.equal(pending.length, 0);
+});

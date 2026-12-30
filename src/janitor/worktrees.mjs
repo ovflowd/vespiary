@@ -1,8 +1,10 @@
+import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { HOUR_MS } from '#core/constants.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
+import { checkoutBaseFile } from '#executor/checkout-base.mjs';
 import { dropGone, dropNew, isOwnList } from '#executor/checkout-list.mjs';
 import { isUnfinished } from '#executor/checkouts.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
@@ -269,7 +271,10 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
   const size = await treeSize(dir);
   const entry = { what: 'worktree', path: dir, bytes: size };
   /** @returns {Promise<void>} */
-  const remove = () => safeRemoveTree(dir, [pass.paths.worktreesDir]);
+  const remove = async () => {
+    await safeRemoveTree(dir, [pass.paths.worktreesDir]);
+    await rm(checkoutBaseFile(pass.paths, basename(dir)), { force: true });
+  };
   const unfinished = await isUnfinished(dir);
   if (unfinished) {
     const gone = await perform(

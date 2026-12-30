@@ -9,11 +9,17 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import {
+  inspectBranch,
+  verifyCreation,
+  PushSecurityError,
+} from '#executor/push.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { control, controls } from '../control.mjs';
 import { nextEntry } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
+import { recordPublication, watchLandings } from '../publications.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
@@ -628,3 +634,101 @@ for (const scenario of [
   };
   it(`gates a real fast-forward: ${scenario}`, verifyScenario);
 }
+
+for (const publisher of ['queue', 'foreign', 'queue then foreign']) {
+  it(`checks a ${publisher} fast-forward between branch creation reads`, async () => {
+    await using t = await createTestServices();
+    const review = await prepareReview(t, 'concurrent');
+    const { ctx, p, source, run, base, head, moved } = review;
+    await approveAndDepend(review);
+    const ref = 'refs/heads/vespiary/j_concurrent';
+    let reads = 0;
+    const before = await inspectBranch(
+      {
+        url: source,
+        ref,
+        branchRules: [],
+        landings: watchLandings(t.services.kv, p.id, p),
+        context: {
+          run: args => {
+            reads++;
+            return run(...args);
+          },
+        },
+      },
+      { env: {} },
+      []
+    );
+    assert.ok(typeof before !== 'string');
+    await run('push', source, `${moved}:${ref}`);
+    let tip = head;
+    if (publisher !== 'foreign') {
+      await processProject(ctx, p, 'main');
+      const lane = await readLane(ctx, p);
+      assert.equal(lane.entries[0].state, 'landed', lane.entries[0].reason);
+      if (publisher === 'queue') {
+        await verifyCreation(before, moved, true);
+        assert.equal(reads, 3);
+        return;
+      }
+      const tree = await run('rev-parse', `${head}^{tree}`);
+      tip = await run('commit-tree', tree, '-p', head, '-m', 'foreign');
+    }
+    // Even the approved candidate and correct ancestry prove no publication.
+    await run('push', source, `${tip}:refs/heads/main`);
+    await assert.rejects(verifyCreation(before, moved, true), error => {
+      assert.ok(error instanceof PushSecurityError);
+      assert.ok(error.message.includes(`refs/heads/main (${base} -> ${tip})`));
+      return true;
+    });
+    assert.equal(reads, 2);
+  });
+}
+
+it('requires a continuous chain of fresh publications on the same base', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, source, run, base, head, moved } = await prepareReview(
+    t,
+    'concurrent'
+  );
+  const tree = await run('rev-parse', `${head}^{tree}`);
+  const tip = await run('commit-tree', tree, '-p', head, '-m', 'second');
+  const options = {
+    cwd: join(t.paths.home, 'remote.git'),
+    env: { PATH: process.env.PATH ?? '' },
+  };
+  const open = watchLandings(t.services.kv, p.id, p);
+  assert.ok(open);
+  const prove = await open();
+  const successive = await open();
+  const reject = await open();
+  const first = { source, base: 'main', expected: base, head, confirmed: true };
+  await recordPublication(ctx, p.id, first, options);
+  const later = await open();
+  await recordPublication(
+    ctx,
+    p.id,
+    { ...first, expected: head, head: tip },
+    options
+  );
+  const change = { ref: 'refs/heads/main', old: base, tip };
+  const chain = await prove([change]);
+  assert.equal(chain, true);
+  const one = await successive([{ ...change, tip: head }]);
+  const two = await successive([{ ...change, old: head }]);
+  assert.ok(one && two);
+  // The competing commit descends from the original base, not the new tip.
+  await recordPublication(
+    ctx,
+    p.id,
+    { ...first, expected: tip, head: moved },
+    options
+  );
+  const rejected = await Promise.all([
+    later([change]),
+    reject([{ ...change, old: moved }]),
+    reject([{ ...change, tip: moved }]),
+    reject([change, { ...change, ref: 'refs/heads/stable' }]),
+  ]);
+  assert.deepEqual(rejected, [false, false, false, false]);
+});

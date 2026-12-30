@@ -1,5 +1,6 @@
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
+import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
 import { digest } from './policy.mjs';
@@ -100,9 +101,15 @@ const turnedDown = async ({ services }, { base }, { id }) => {
  * @param {Entry} entry - Work whose reviews a grant would rely on
  * @returns {Promise<string|undefined>} Why the work needs a person */
 export async function reviewDecisionReason(ctx, lane, entry) {
-  const { jobs } = ctx.services;
+  const { jobs, projects } = ctx.services;
+  const project = await projects.get(lane.project);
   const parts = new Set([entry, ...carried(lane, entry)]);
   for (const part of parts) {
+    const bases = await jobs.workBases(project, [part.id]);
+    const warning = branchWarning(bases.get(part.id), lane.base);
+    if (warning) {
+      return warning;
+    }
     const independent = await jobs.independentReview(part);
     if (!independent) {
       const latest = await jobs.latestReview(part.id);

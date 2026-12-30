@@ -4,17 +4,59 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Verify the live target before refreshing known conflicts and request a full review of
+  fixes that only received an incremental review. Check repair answers before replay.
+  Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
+  Update the leader first, then workers for target refreshes on rebase queues.
+- Retry branch verification when the merge queue lands work during branch creation.
+  Alerts for other protected ref changes show both IDs. Update the primary first so
+  workers can verify its landings. Inspect earlier alerts before retrying blocked work.
+
 - Keep dashboard action buttons in place when they show a spinner, including
   **Include waiting work** in the merge queue.
-- Landing grant confirmations show the target, local and GitHub checks, and which waiting reviews
-  the owner can include. The CLI preview requires the owner passkey session used to grant approval.
-  Update the primary first, then the satellites before using review selection.
+- Keep notification action labels inside their buttons in the dashboard. Actions move below
+  the notification text when they need more room.
+- Keep **Review terms** beside the notification title in the desktop dock while
+  reserving space for its spinner.
+- Use the same diff for automatic review instructions and report validation after a branch
+  merges a newer target. Update the primary and review workers in either order. If a loop
+  stopped after rejecting the report, rerun the review after upgrading.
+- Attention-mode chat batches non-urgent warnings and counts repeats in the digest. Decision
+  reminders start at four hours by default and back off after each delivery. Package rollback
+  preserves the last delivery time. Terms reviews are immediate by default and honor saved warning
+  rules. Daily digests still arrive at 11:00 when the daily overview is off. Update the primary
+  first for the new chat schedule, then the satellites so it also applies after failover.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
 - Keep single-line inputs the same height in dashboard forms, including empty and
   monospace fields in project settings.
+- Restore the wrapper test's original umask after a shared job and skip the headless
+  zombie test when the sandbox's `/proc` cannot see its PIDs.
+- Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
+  branch. If a job branch becomes the project default, new work on that default
+  stays on it even if the default changes again. This includes defaults written as
+  `refs/heads/develop` or `refs/remotes/origin/develop`. When a job requests `origin/next`,
+  enrollment uses the branch selected at checkout, including retries on retained worktrees.
+  When a checkout branch cannot be established, the job runs the full check list. Older jobs without evidence of which
+  branch satisfied that shorthand need personal approval. Existing queues stored under a
+  qualified default keep their entries and original address, including queues stored under
+  a former policy key. Older jobs based on another job branch
+  lack a record of the original default and need personal approval. Missing or conflicting
+  base records leave the branch unknown. Automatic clean-up
+  leaves those follow-ups open and continues with work on known branches. Work for an
+  unknown or unserved branch stays reviewed without a landing alert. Generated branch names
+  require checkout evidence before the queue follows them to another branch. Owners can
+  accept findings and file follow-ups even when the branch has no queue. Qualified queue
+  addresses show enrollment refusals and are selected for same-branch adds on the job page.
+  Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
+  and need individual landing approval when their branch differs or is unknown. A pending
+  request with an older branch warning is replaced once. Update the
+  primary first, then the remaining nodes before they can take over the queue.
+- Landing grant confirmations show the target, local and GitHub checks, and which waiting reviews
+  the owner can include. The CLI preview requires the owner passkey session used to grant approval.
+  Update the primary first, then the satellites before using review selection.
 
 ## 0.1.2 (2026-12-28)
 
@@ -129,6 +171,11 @@ coverage: run `vespiary messaging progress attention` to get only what needs you
   eligible channel. Daily items stay due across quiet hours.
   Progress digests keep their own hourly limit, including after delivery resumes.
   Held approvals recheck owner and decision permissions before delivery.
+  Human decision notices and reminders stay private even with group approval summaries enabled.
+  Update the messaging leader and any node that can take over to apply this to queued notices.
+  Early decision reminders wait for their destination's delivery gap. Persistent store and
+  terms notices keep their first-seen time across inbox sweeps. Queued warnings retain the
+  previous version's preset behavior after rollback.
   A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
 - Chat messages share one layout: a header per category, the same state words, a `To do:` line
   when you have to act and times in the instance time zone. The orchestrator's notes and mentions

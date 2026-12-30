@@ -29,12 +29,14 @@ export const registerMerge = (io, program) => {
   registerPolicy(io, merge);
   registerReconcile(io, merge);
   registerGrant(io, merge);
+  registerListing(io, merge);
   for (const action of MERGE_ACTIONS) {
     const cmd = merge
       .command(action)
-      .description(DESCRIPTIONS[action] ?? `${action} merge queue`);
-    if (action !== 'ls') {
-      cmd.argument('<id>', 'job or project ID');
+      .description(DESCRIPTIONS[action] ?? `${action} merge queue`)
+      .argument('<id>', 'job or project ID');
+    if (action === 'add') {
+      cmd.option('--confirm-base', 'acknowledge the branch warning for --base');
     }
     cmd
       .option('--base <branch>', 'configured target branch')
@@ -44,27 +46,7 @@ export const registerMerge = (io, program) => {
         intArg({ min: -1000, max: 1000 })
       )
       .option('--depends <ids>', 'comma-separated job IDs');
-    if (action === 'ls') {
-      cmd
-        .option(
-          '--grant-project <id>',
-          'preview a landing grant with --base and an owner --session'
-        )
-        .option(
-          '--session <source>',
-          'owner passkey session from -, @file or env:NAME'
-        );
-    }
     bind(io, clientOptions(cmd), async (ctx, id) => {
-      if (action === 'ls') {
-        const queues = await listQueues(ctx);
-        ctx.out.result(queues, data => {
-          for (const line of compact(data)) {
-            ctx.out.line(line);
-          }
-        });
-        return;
-      }
       const client = await ctx.client();
       const response = await client.post('/merge-queue', {
         id,
@@ -72,6 +54,7 @@ export const registerMerge = (io, program) => {
         priority: ctx.opts.priority,
         depends: ctx.opts.depends?.split(','),
         base: ctx.opts.base,
+        confirmBase: ctx.opts.confirmBase,
       });
       ctx.out.result(response, data =>
         ctx.out.line(JSON.stringify(data, null, 2))
@@ -79,6 +62,37 @@ export const registerMerge = (io, program) => {
     });
   }
 };
+
+/** @param {Io} io - Streams
+ * @param {Command} merge - Queue command */
+function registerListing(io, merge) {
+  const cmd = merge
+    .command('ls')
+    .description('ls merge queue')
+    .option('--base <branch>', 'configured target branch')
+    .option(
+      '--priority <number>',
+      'higher goes first',
+      intArg({ min: -1000, max: 1000 })
+    )
+    .option('--depends <ids>', 'comma-separated job IDs')
+    .option(
+      '--grant-project <id>',
+      'preview a landing grant with --base and an owner --session'
+    )
+    .option(
+      '--session <source>',
+      'owner passkey session from -, @file or env:NAME'
+    );
+  bind(io, clientOptions(cmd), async ctx => {
+    const queues = await listQueues(ctx);
+    ctx.out.result(queues, data => {
+      for (const line of compact(data)) {
+        ctx.out.line(line);
+      }
+    });
+  });
+}
 
 /** Preview eligibility as the same owner who can submit the grant.
  * @param {CommandContext} ctx - Listing and preview options
@@ -213,7 +227,6 @@ function registerGrant(io, merge) {
 }
 
 const MERGE_ACTIONS = [
-  'ls',
   'add',
   'up',
   'down',
@@ -297,7 +310,7 @@ function notes({ batchWith, work, tries, landingDenied }) {
   ].filter(Boolean);
 }
 /**
- * @param {Array<{name:string,base:string,approvalMode?:string,grant?:{until:number},paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response
+ * @param {Array<{name:string,base:string,approvalMode?:string,grant?:{until:number},paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string,branchWarning?:string} & Progress>}>} lanes - Dashboard response
  * @returns {string[]} Queue lines in display order.
  */
 export function compact(lanes) {
@@ -315,7 +328,9 @@ export function compact(lanes) {
         .filter(Boolean)
         .join('  ')
         .replaceAll(/\s+/g, ' ');
-      return [cutText(line, 160), ...notes(e)].join('  ');
+      return [cutText(line, 160), ...notes(e), e.branchWarning]
+        .filter(Boolean)
+        .join('  ');
     });
     const reason = lane.pauseReason ? `: ${lane.pauseReason}` : '';
     const paused = lane.paused ? ` (paused${reason})` : '';

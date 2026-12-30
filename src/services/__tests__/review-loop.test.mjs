@@ -3,8 +3,8 @@ import { it } from 'node:test';
 
 import { control } from '#git/queue/control.mjs';
 import { digest } from '#git/queue/policy.mjs';
-import { tick } from '#git/queue/processor.mjs';
 import { readLane } from '#git/queue/state.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { readText } from '#test/repo.mjs';
 import {
   approved,
@@ -291,17 +291,27 @@ const landingOverrides = {
 /** Prepare a pending landing decision with executor evidence from a Git project.
  * @param {TestServices} t - Test store
  * @param {boolean} pushed - Whether the work was published
+ * @param {{base?:string, enroll?:boolean}} [options] - Branch and pending verdict
  * @returns {Promise<{ job: Job, request: Approval }>}
  */
-async function prepareLanding(t, pushed) {
+async function prepareLanding(
+  t,
+  pushed,
+  { base = 'main', enroll = true } = {}
+) {
   const { reviews, approvals, queue, projects } = t.services;
   const project = await projects.create({
     name: 'demo',
     sourceKind: 'git',
     source: 'https://example.org/repo',
-    defaultBranch: 'main',
+    defaultBranch: base,
     pushBranches: true,
-    providerOverrides: landingOverrides,
+    providerOverrides: {
+      ...landingOverrides,
+      ...(base !== 'main' && {
+        mergeQueue: { enabled: true, baseBranches: ['main'] },
+      }),
+    },
   });
   const job = await queue.enqueue(
     { project: project.id, title: 'work', prompt: 'edit' },
@@ -314,6 +324,19 @@ async function prepareLanding(t, pushed) {
   await reviews.tick();
   const [request] = await approvals.list({ jobId: job.id });
   assert.equal(request.state, 'pending');
+  if (enroll) {
+    // Approved reviews normally finish without an owner request. Supply that
+    // verdict to exercise the enrollment guards on a pending decision.
+    const row = await t.store.get('SELECT review_data FROM jobs WHERE id=?', [
+      job.id,
+    ]);
+    const data = fromJson(row?.review_data, {});
+    data.history.at(-1).verdict = 'APPROVED';
+    await t.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+      toJson(data),
+      job.id,
+    ]);
+  }
   return { job, request };
 }
 
@@ -377,12 +400,8 @@ for (const [scenario, patch] of Object.entries({
     }
     await approvals.decide(request.id, decision);
     await reviews.tick();
-    await tick(ctx);
-    const lane = await readLane(ctx, project);
-    assert.deepEqual(
-      lane.entries.map(entry => entry.id),
-      []
-    );
+    const submitted = await kv.keys('merge.reviews');
+    assert.equal(submitted.length, 1);
   });
 }
 
@@ -433,42 +452,53 @@ it('keeps unavailable queue entries pending for Land as is', async () => {
   }
 });
 
-it('files owner follow-ups without enrolling a changes-requested review', async () => {
-  await using t = await createTestServices();
-  const { job, request } = await prepareLanding(t, true);
-  const { reviews, approvals, jobs, kv } = t.services;
-  const before = await kv.keys('merge.reviews');
-  assert.deepEqual(before, []);
-  await approvals.decide(request.id, {
-    approve: true,
-    reviewChoice: 'land',
-    roles: ['owner'],
-    by: 'human',
-    via: 'web',
+for (const [base, pushed] of /** @type {const} */ ([
+  ['main', true],
+  ['integration', true],
+  ['integration', false],
+])) {
+  it(`files owner follow-ups without enrollment (${base}, pushed ${pushed})`, async () => {
+    await using t = await createTestServices();
+    const { job, request } = await prepareLanding(t, pushed, {
+      base,
+      enroll: false,
+    });
+    const { reviews, approvals, jobs, kv } = t.services;
+    const before = await kv.keys('merge.reviews');
+    assert.deepEqual(before, []);
+    await approvals.decide(request.id, {
+      approve: true,
+      reviewChoice: 'land',
+      roles: ['owner'],
+      by: 'human',
+      via: 'web',
+    });
+    await reviews.tick();
+    const root = await jobs.get(job.id);
+    assert.equal(root.autopilot?.ownerDecision, request.id);
+    assert.deepEqual(root.autopilot?.followUps, [note]);
+    const after = await kv.keys('merge.reviews');
+    assert.equal(after.length, 0);
+    const alert = t
+      .eventsOf('alert')
+      .findLast(e => e.data.status === 'approved');
+    assert.equal(alert?.data.cta, 'Review', 'it cannot land yet');
+    // Running the review again is how the owner gets the approval the queue needs.
+    const { mode, job: fresh } = await runAgain(
+      t.services,
+      String(root.autopilot?.reviewId),
+      { actor: by },
+      async input => {
+        const queued = await t.services.queue.enqueue(input, by);
+        return { job: queued, approvalRef: null };
+      }
+    );
+    assert.equal(mode, 'new');
+    const reopened = await jobs.get(job.id);
+    assert.equal(reopened.autopilot?.status, 'reviewing');
+    assert.equal(reopened.autopilot?.reviewId, fresh.id);
   });
-  await reviews.tick();
-  const root = await jobs.get(job.id);
-  assert.equal(root.autopilot?.ownerDecision, request.id);
-  assert.deepEqual(root.autopilot?.followUps, [note]);
-  const after = await kv.keys('merge.reviews');
-  assert.equal(after.length, 0);
-  const alert = t.eventsOf('alert').findLast(e => e.data.status === 'approved');
-  assert.equal(alert?.data.cta, 'Review', 'it cannot land yet');
-  // Running the review again is how the owner gets the approval the queue needs.
-  const { mode, job: fresh } = await runAgain(
-    t.services,
-    String(root.autopilot?.reviewId),
-    { actor: by },
-    async input => {
-      const queued = await t.services.queue.enqueue(input, by);
-      return { job: queued, approvalRef: null };
-    }
-  );
-  assert.equal(mode, 'new');
-  const reopened = await jobs.get(job.id);
-  assert.equal(reopened.autopilot?.status, 'reviewing');
-  assert.equal(reopened.autopilot?.reviewId, fresh.id);
-});
+}
 
 for (const scenario of ['unpublished', 'superseded']) {
   it(`keeps a landing decision pending for ${scenario} work`, async () => {
