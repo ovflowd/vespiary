@@ -351,6 +351,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           node --test --test-shard="$SHARD/3" --experimental-test-module-mocks --test-timeout=180000 \
+            --import ./src/__tests__/fixtures/machine.mjs \
             "src/git/**/*.test.mjs" "src/executor/**/*.test.mjs" "src/janitor/**/*.test.mjs" \
             "src/sources/**/*.test.mjs" "src/services/__tests__/review-*.test.mjs"
 

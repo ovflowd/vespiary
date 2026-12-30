@@ -398,6 +398,11 @@ describe('GitHub workflows', () => {
     const { shard } = job.strategy.matrix;
     assert.deepEqual(shard, [1, 2, 3]);
     assert.ok(script.includes(`--test-shard="$SHARD/${shard.length}"`));
+    // As everywhere: a home of its own for each file, and no wait for the disk.
+    assert.match(
+      script,
+      /--import \.\/src\/__tests__\/fixtures\/machine\.mjs /
+    );
     assert.match(script, /^bwrap --unshare-user /m);
     for (const area of ['git', 'executor', 'janitor', 'sources']) {
       assert.ok(script.includes(`"src/${area}/**/*.test.mjs"`), area);
