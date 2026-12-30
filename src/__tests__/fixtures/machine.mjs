@@ -1,7 +1,7 @@
 /**
  * Loaded with `--import` before every test file: the test gets a home, a temp
  * folder and Git settings of its own, whatever the machine or the Vespiary job
- * around the suite has.
+ * around the suite has, and does not wait for the disk.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,4 +34,5 @@ if (
   /(?:\.test|__tests__[\\/]e2e[\\/][\w-]+)\.mjs$/.test(process.argv[1] ?? '')
 ) {
   isolate();
+  await import('./unsynced.mjs');
 }

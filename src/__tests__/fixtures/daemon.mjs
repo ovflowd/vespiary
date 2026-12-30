@@ -13,8 +13,10 @@ import { createLogger } from '#core/logger.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { dropJail } from '#executor/git-jail/index.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { SQLITE_FILE_MODE } from '#store/constants.mjs';
 import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
+import { migratedDatabase } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 mockHookHost();
@@ -88,6 +90,14 @@ export const startTestDaemon = async (options = {}) => {
     ...(options.seed && { seed: options.seed }),
     ...(options.files && { files: options.files }),
   };
+  // Else every start runs all migrations, which took most of its time.
+  if (config.store.driver === 'sqlite') {
+    const database = await migratedDatabase();
+    await writeFile(config.store.url, database, {
+      mode: SQLITE_FILE_MODE,
+      flag: 'wx',
+    });
+  }
 
   const daemon = await startDaemon({
     env,

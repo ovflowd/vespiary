@@ -163,6 +163,29 @@ const SCOPES = [
   ),
 ];
 
+/** What is asked of every person, in words made once: there are millions. */
+const RESOURCE_QUESTIONS = PERMISSIONS.flatMap(permission =>
+  RESOURCES.map(resource => {
+    const asked = `${permission} ${JSON.stringify(resource)}`;
+
+    return {
+      permission,
+      resource,
+      can: `can ${asked}`,
+      recipients: `recipientsFor ${asked}`,
+    };
+  })
+);
+const SCOPE_QUESTIONS = new Map(
+  ACTIONS.map(action => [
+    action,
+    SCOPES.map(scope => ({
+      scope,
+      asked: `may ${action} ${JSON.stringify(scope)}`,
+    })),
+  ])
+);
+
 /**
  * The person's dashboard session.
  *
@@ -219,30 +242,28 @@ const answers = function* (person, stored) {
   const now = { ...person, id: 'pe_me' };
   const before = { ...stored, id: 'pe_me' };
 
-  for (const permission of PERMISSIONS) {
-    for (const resource of RESOURCES) {
-      const asked = `${permission} ${JSON.stringify(resource)}`;
-      yield [
-        `can ${asked}`,
-        can(now, permission, resource),
-        beforeAccess.can(before, permission, resource),
-      ];
+  for (const question of RESOURCE_QUESTIONS) {
+    const { permission, resource } = question;
+    yield [
+      question.can,
+      can(now, permission, resource),
+      beforeAccess.can(before, permission, resource),
+    ];
 
-      if (resource) {
-        const event = { permission, resource };
-        yield [
-          `recipientsFor ${asked}`,
-          recipientsFor(event, [now]).length,
-          beforeAccess.recipientsFor(event, [before]).length,
-        ];
-      }
+    if (resource) {
+      const event = { permission, resource };
+      yield [
+        question.recipients,
+        recipientsFor(event, [now]).length,
+        beforeAccess.recipientsFor(event, [before]).length,
+      ];
     }
   }
 
   for (const action of ACTIONS) {
-    for (const scope of SCOPES) {
+    for (const { scope, asked } of SCOPE_QUESTIONS.get(action) ?? []) {
       yield [
-        `may ${action} ${JSON.stringify(scope)}`,
+        asked,
         may(now, action, scope),
         beforePermissions.may(before, action, scope),
       ];
@@ -323,7 +344,16 @@ const summaries = function* (now, before) {
 };
 
 /**
- * Compares both answers to every question about some people.
+ * How many questions were asked about each person already compared.
+ *
+ * @type {Map<string, number>}
+ */
+const compared = new Map();
+
+/**
+ * Compares both answers to every question about some people. The answers follow
+ * from the person and the row alone, so the same ones are compared once: both
+ * stores read the same people.
  *
  * @param {Iterable<{ person: Principal, stored: Stored }>} pairs - Each person
  * as read now, with what 0.3 read
@@ -335,14 +365,28 @@ const compare = pairs => {
 
   for (const { person, stored } of pairs) {
     count += 1;
+    const key = JSON.stringify([person, stored]);
+    let asked = compared.get(key);
 
-    for (const [question, now, before] of answers(person, stored)) {
-      questions += 1;
+    if (asked === undefined) {
+      asked = 0;
 
-      if (now !== before) {
-        assert.deepEqual(now, before, `${JSON.stringify(stored)}: ${question}`);
+      for (const [question, now, before] of answers(person, stored)) {
+        asked += 1;
+
+        if (now !== before) {
+          assert.deepEqual(
+            now,
+            before,
+            `${JSON.stringify(stored)}: ${question}`
+          );
+        }
       }
+
+      compared.set(key, asked);
     }
+
+    questions += asked;
   }
 
   return { people: count, questions };
@@ -465,12 +509,12 @@ const repliedBefore = async (stored, visibility, deferred) => {
 
 describe('people from before groups', () => {
   it('may do exactly what they might', t => {
-    const compared = compare(
+    const result = compare(
       people(LIMITS).map(stored => ({ person: stored, stored }))
     );
-    t.diagnostic(`${compared.people} people, ${compared.questions} questions`);
-    assert.ok(compared.people > 6000);
-    assert.ok(compared.questions > 3_000_000);
+    t.diagnostic(`${result.people} people, ${result.questions} questions`);
+    assert.ok(result.people > 6000);
+    assert.ok(result.questions > 3_000_000);
   });
 
   it('read the same projects and get the same private answers', async t => {
@@ -551,7 +595,7 @@ for (const driver of DRIVERS) {
 
       await kv.transaction(() => storeAsBefore(test, everyone));
       const untouched = await pairs();
-      const compared = compare(untouched);
+      const result = compare(untouched);
       const written = await test.store.get(
         'SELECT COUNT(*) AS n FROM people WHERE member_of IS NOT NULL'
       );
@@ -572,7 +616,7 @@ for (const driver of DRIVERS) {
       }
 
       t.diagnostic(
-        `${compared.people} people, ${compared.questions} questions, twice`
+        `${result.people} people, ${result.questions} questions, twice`
       );
     });
 

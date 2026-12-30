@@ -9,13 +9,21 @@ import { tempDirectory } from '#test/temp.mjs';
 
 const setup = import.meta.resolve('#test/machine.mjs');
 
+const store = import.meta.resolve('#store/sqlite.mjs');
+
+/** SQLite's own numbers for `PRAGMA synchronous`. */
+const SYNCHRONOUS = { OFF: 0, FULL: 2 };
+
 /** Prints what a test file would work with. */
 const PROBE = `
 import { statSync } from 'node:fs';
+import { openSqliteStore } from '${store}';
+const db = openSqliteStore({ path: ':memory:' });
+const { synchronous } = await db.get('PRAGMA synchronous');
 const { HOME, TMPDIR, VESPIARY_HOME, GIT_CONFIG_COUNT, XDG_CONFIG_HOME } =
   process.env;
 console.log(JSON.stringify({ HOME, TMPDIR, VESPIARY_HOME, GIT_CONFIG_COUNT,
-  XDG_CONFIG_HOME, umask: process.umask(), mode: statSync(TMPDIR).mode & 0o777 }));
+  XDG_CONFIG_HOME, synchronous, umask: process.umask(), mode: statSync(TMPDIR).mode & 0o777 }));
 `;
 
 it(
@@ -57,7 +65,7 @@ it(
      * @param {string} name - The probe's file name
      * @returns {Promise<{HOME: string, TMPDIR: string, VESPIARY_HOME?: string,
      * GIT_CONFIG_COUNT?: string, XDG_CONFIG_HOME?: string, umask: number, mode:
-     * number}>}
+     * number, synchronous: number}>}
      */
     const probe = async name => {
       const file = join(dir.path, name);
@@ -74,10 +82,12 @@ it(
     assert.equal(test.VESPIARY_HOME, undefined);
     assert.equal(test.XDG_CONFIG_HOME, undefined);
     assert.equal(test.GIT_CONFIG_COUNT, undefined);
+    assert.equal(test.synchronous, SYNCHRONOUS.OFF);
 
     // What a test starts keeps the environment the test gave it.
     const started = await probe('started.mjs');
     assert.equal(started.umask, 0o007);
+    assert.equal(started.synchronous, SYNCHRONOUS.FULL, 'the store is durable');
     assert.equal(started.HOME, scratch);
     assert.equal(started.VESPIARY_HOME, '/var/lib/vespiary');
 

@@ -230,7 +230,7 @@ before(async () => {
 
 after(() => d.stop());
 
-/** @type {Map<string, Things>} */
+/** @type {Map<string, [Things, Things]>} */
 const shared = new Map();
 
 /** @type {Place[]} */
@@ -245,23 +245,24 @@ const PLACES = ['x0', 'alpha', 'bravo'];
 const isNamed = key => /:(id|ref)\b/.test(key) || Object.hasOwn(BODIES, key);
 
 /**
- * What a call is about: something new for one that may change it.
+ * What the calls of a session and of a token are about, each their own:
+ * nothing another call may have changed.
  *
  * @param {string} project - The project
- * @param {string} key - The route
- * @returns {Promise<Things>} Its ids
+ * @returns {Promise<[Things, Things]>} Their ids
  */
-const things = async (project, key) => {
+const things = async project => {
   const known = shared.get(project);
 
-  if (known && (key.startsWith('GET ') || !isNamed(key))) {
+  if (known) {
     return known;
   }
 
-  const made = await makeThings(project);
-  shared.set(project, made);
+  const mine = await makeThings(project);
+  const theirs = await makeThings(project);
+  shared.set(project, [mine, theirs]);
 
-  return made;
+  return [mine, theirs];
 };
 
 /**
@@ -471,13 +472,19 @@ function expectedForToken(name, key, answer) {
 const compare = async (name, key, place) => {
   const { session, token } = callers[name] ?? assert.fail(name);
   const project = place === 'x0' ? 'alpha' : place;
+  const reads = key.startsWith('GET ');
+  const [mine, other] = await things(project);
   // Each caller gets their own things where the call may change them.
-  const mine = await things(project, key);
-  const theirs = await things(project, key);
+  const theirs = reads ? mine : other;
   const cookie = await session();
   const answer = await call(key, place, cookie, mine);
   const wanted = expectedForToken(name, key, answer);
   const got = await call(key, place, token, theirs);
+
+  // What was refused is as it was.
+  if (!reads && (wanted.status < 400 || got.status < 400)) {
+    shared.clear();
+  }
 
   if (isDeepStrictEqual(got, wanted)) {
     return null;

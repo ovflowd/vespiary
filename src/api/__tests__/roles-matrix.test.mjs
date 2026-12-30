@@ -208,16 +208,15 @@ const makeThings = async project => {
 const shared = new Map();
 
 /**
- * What a call is about: something new for one that may change it.
+ * What a call is about: nothing another call may have changed.
  *
  * @param {Place} place - The project
- * @param {string} key - The route
  * @returns {Promise<Things>} Its ids
  */
-const things = async (place, key) => {
+const things = async place => {
   const known = shared.get(place);
 
-  if (known && key.startsWith('GET ')) {
+  if (known) {
     return known;
   }
 
@@ -260,7 +259,7 @@ const call = async (key, persona, place) => {
   const [method = '', url = ''] = key.split(' ');
   const route = ROUTES[key];
   const writes = method !== 'GET' && method !== 'DELETE';
-  const ids = await things(place, key);
+  const ids = await things(place);
   const headers = await (sessions.get(persona.name) ?? assert.fail())();
   host += 1;
   const response = await d.daemon.server.app.inject({
@@ -278,8 +277,14 @@ const call = async (key, persona, place) => {
       payload: (typeof route === 'object' && route.body?.(place, ids)) || {},
     }),
   });
+  const { statusCode } = response;
 
-  return response.statusCode;
+  // What was refused is as it was.
+  if (method !== 'GET' && ![401, 403, 404].includes(statusCode)) {
+    shared.clear();
+  }
+
+  return statusCode;
 };
 
 /** @returns {string[]} Every route as `METHOD /pattern`, HEAD left out */
