@@ -127,7 +127,16 @@ export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
 };
 
 export const REMINDERS = 'messaging-reminders';
-export const REMINDER_BACKOFF = 'messaging-reminder-backoff';
+const REMINDER_BACKOFF = 'messaging-reminder-backoff';
+
+/** Forgets when old requests were last reminded about.
+ * @param {HubDeps['services']['kv']} kv - Store of the reminders
+ * @param {number} before - Older than this
+ * @returns {Promise<void>} */
+export const pruneReminders = async (kv, before) => {
+  await kv.prune(REMINDERS, before);
+  await kv.prune(REMINDER_BACKOFF, before);
+};
 
 /** @param {OutboundMessage} message - Notice
  * @param {string} target - Private recipient or group

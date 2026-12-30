@@ -36,7 +36,7 @@ import {
   triedLogins,
 } from '../account-lending.mjs';
 import { cleanup, removeCredentials } from '../cleanup.mjs';
-import { ACCOUNT_DIR } from '../constants.mjs';
+import { ACCOUNT_DIR, FIX_ACCOUNT_DIR } from '../constants.mjs';
 import { loadState, saveState } from '../state.mjs';
 import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 import { claudeLogin, codexLogin, holds, LOGINS } from './fixtures/logins.mjs';
@@ -244,6 +244,30 @@ describe('returnLogin', () => {
     const renewed = claudeLogin('orchestrator', { at: 5 });
     await writeFile(lent.own, renewed);
     await returnLogin(lent.runtime, lent.first.item, ENDED);
+    await holds(lent.own, renewed);
+  });
+
+  it('keeps the renewed login although the one of the first fix cannot be read', async t => {
+    const lent = await lend(t);
+    const { item, path } = lent.first;
+    const text = codexLogin('first');
+    const parsed = parseLogin(text, getProvider('codex').storedLogin);
+    const own = accountHome(lent.home, 'acc_fix');
+    const copies = join(dirname(dirname(path)), FIX_ACCOUNT_DIR);
+    for (const dir of [own, copies]) {
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'auth.json'), text);
+    }
+    await chmod(join(copies, 'auth.json'), 0);
+    item.state.fixLogin = {
+      accountId: 'acc_fix',
+      provider: 'codex',
+      files: { 'auth.json': loginKey(parsed) },
+    };
+    const renewed = claudeLogin('second', { at: 5 });
+    await writeFile(path, renewed);
+    // The error keeps the copies of a job that is only put off.
+    await assert.rejects(returnLogin(lent.runtime, item, ENDED));
     await holds(lent.own, renewed);
   });
 

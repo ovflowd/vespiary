@@ -164,6 +164,8 @@ const onRequestPosted = async (wiring, event) => {
  */
 const onApproval = async ({ runtime, headless }, event) => {
   const { kind, ref } = event.data;
+
+  // The gate's own questions hold the call until they are answered.
   if (kind === 'gate' || kind === GATE_OWNER_KIND || typeof ref !== 'string') {
     return;
   }

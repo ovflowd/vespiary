@@ -3,6 +3,7 @@ import { NO_HOOKS } from '#services/queue/node-holds.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
+/** @import { Entry } from './merge.mjs' */
 
 /** A worker that no node can run because of Git hooks would stay queued for
  * good. A node that drains or is silent may still come back for it.
@@ -24,5 +25,23 @@ export async function assertHooksRun(ctx, job, failure) {
     await queue.cancel(job.id, { by: 'merge-queue' });
     const reason = 'No matching node has the agent user that Git hooks need';
     throw conflict(failure ? `${failure}. ${reason}` : reason);
+  }
+}
+
+/** @param {Entry} e - Active entry
+ * @param {Job} job - Integration
+ * @param {string} current - Base the worker had to check out */
+export function pinCheckout(e, job, current) {
+  const { baseCommit } = job.metadata;
+  if (
+    /checkout is at [a-f0-9]+, not the requested (?:base )?[a-f0-9]+/i.test(
+      [job.resultSummary, job.error].join(' ')
+    ) ||
+    (baseCommit && current !== baseCommit)
+  ) {
+    throw conflict(`Integration checkout mismatch. Expected ${current}`);
+  }
+  if (baseCommit === current) {
+    e.base = current;
   }
 }

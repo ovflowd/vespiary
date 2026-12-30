@@ -6,7 +6,7 @@ import { liveCapacity } from '#executor/pool/index.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
-import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import { requireEverywhere, requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 
@@ -107,9 +107,9 @@ const capacity = async (ctx, request) => {
 };
 
 /**
- * Clear estimates and audit the owner action.
+ * Clear the estimates of every project and audit who did.
  * @param {RouteContext} ctx - Daemon services
- * @param {FastifyRequest} request - Authenticated owner
+ * @param {FastifyRequest} request - Who operates every project
  * @returns {ReturnType<RouteContext['services']['queue']['resetMemoryHistory']>}
  * The number of historical estimates removed.
  */
@@ -134,7 +134,7 @@ const routes = [
   {
     method: 'POST',
     url: '/capacity/reset',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: reset,
   },
 ];

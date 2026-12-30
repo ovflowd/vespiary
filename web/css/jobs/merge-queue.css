@@ -76,6 +76,7 @@
 .merge-reason {
   display: block;
   max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .merge-reason[data-explained='true'] {
   cursor: help;

@@ -73,13 +73,10 @@ export const createAuthContext = ctx => {
   const startSession = async (request, reply, credentialId) => {
     const previous = sessionIdOf(request);
 
-    if (previous) {
-      await webSessions.revoke(previous);
-    }
-
     const ttlMs = await sessionTtlMs();
     const session = await webSessions.create({
       credentialId,
+      previous,
       ttlMs,
       ip: request.ip ?? null,
       userAgent: request.headers['user-agent'] ?? null,

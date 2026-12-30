@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { poolReading } from '#cluster/pool-reading.mjs';
+import { saveLane } from '#git/queue/state.mjs';
 import { OUTBOX_NAMESPACE } from '#messaging/constants.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -26,6 +27,24 @@ import { OPERATIONS } from '../openapi/operations/index.mjs';
  * @type {Record<string, string>}
  */
 const GLOBAL = {
+  'GET /api/v1/notifications/push': 'their own browsers',
+  'POST /api/v1/notifications/push': 'their own browsers',
+  'POST /api/v1/notifications/push/check': 'their own browsers',
+  'POST /api/v1/notifications/push/:id/test': 'their own browsers',
+  'DELETE /api/v1/notifications/push/:id': 'their own browsers',
+  'GET /api/v1/auth/profile/git': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/accounts': 'their own Git accounts',
+  'PATCH /api/v1/auth/profile/git/accounts/:id': 'their own Git accounts',
+  'DELETE /api/v1/auth/profile/git/accounts/:id': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/accounts/:id/test': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/device': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/device/:id/poll': 'their own Git accounts',
+  'GET /api/v1/auth/profile/git/device/:id/qr': 'their own Git accounts',
+  'DELETE /api/v1/auth/profile/git/device/:id': 'their own Git accounts',
+  'POST /api/v1/auth/profile/git/profiles': 'their own Git accounts',
+  'PATCH /api/v1/auth/profile/git/profiles/:id': 'their own Git accounts',
+  'DELETE /api/v1/auth/profile/git/profiles/:id': 'their own Git accounts',
+  'POST /api/v1/integrations/terms/challenge': 'the terms of a service',
   'GET /api/docs': 'the API reference',
   'GET /api/docs/openapi.json': 'the API reference',
   'GET /api/docs/redoc.standalone.js': 'the API reference',
@@ -51,7 +70,7 @@ const GLOBAL = {
   'GET /api/v1/providers': 'the agent CLIs',
   'GET /api/v1/providers/:id': 'an agent CLI',
   'GET /api/v1/providers/:id/models': "an agent CLI's models",
-  'DELETE /mcp': 'ends an MCP session, which they cannot open',
+  'DELETE /mcp': 'ends an MCP session without reading data',
   'GET /api/v1/security/gate': "the gate's rules",
   'POST /api/v1/security/gate/check':
     'what the gate would decide on a command, which names no job',
@@ -62,6 +81,8 @@ const GLOBAL = {
   'GET /api/v1/updates': 'versions of Vespiary and the agent CLIs',
   'GET /api/v1/updates/releases/:component': 'public upstream release notes',
   'GET /api/v1/usage/limits': "accounts' usage windows",
+  'GET /api/v1/live':
+    'an empty answer; live.test.mjs checks that each stream on the socket is scoped as its route',
 };
 
 /** The reads that stream until the caller leaves; checked on their own. */
@@ -513,11 +534,11 @@ describe('reads of a person limited to some projects', () => {
 
       const answer = await get(sessions.scoped, pathFor(op.path, 'alpha'));
 
-      // A job file or result the test never wrote is missing either way, and
-      // only a file project has a snapshot and writes back.
+      // A job file, result or commit the test never wrote is missing either
+      // way, and only a file project has a snapshot and writes back.
       if (
         answer.status !== 200 &&
-        !/output|log|result|snapshot|writes/.test(op.path)
+        !/output|log|result|changes|diff|snapshot|writes/.test(op.path)
       ) {
         failed.push(`${op.path} answered ${answer.status}`);
       }
@@ -722,6 +743,40 @@ describe('reads of a person limited to some projects', () => {
     assert.deepEqual(leaks(recentDeleted.text), []);
   });
 
+  it('hears of the merge queues of their projects only', async () => {
+    const marker = await d.services.eventsLog.maxId();
+    for (const project of [ids.bravo, ids.alpha]) {
+      const lane = {
+        project,
+        name: 'queue',
+        base: 'main',
+        key: `events ${project}`,
+        terms: 'terms',
+        paused: false,
+        entries: [],
+      };
+      await saveLane(d.daemon.ctx, lane, { ...lane, paused: true });
+    }
+    /**
+     * @param {Record<string, string>} headers - The caller
+     * @returns {Promise<any>} What the stream sent first.
+     */
+    const heard = async headers => {
+      const { body } = await get(
+        headers,
+        '/api/v1/events/recent?limit=10&types=merge.updated'
+      );
+
+      return body.events
+        .filter((/** @type {any} */ event) => event.id > marker)
+        .map((/** @type {any} */ event) => event.subject);
+    };
+    const all = await heard(sessions.member);
+    assert.equal(all.length, 2);
+    const own = await heard(sessions.scoped);
+    assert.deepEqual(own, [{ kind: 'project', id: ids.alpha }]);
+  });
+
   it('reads only the log entries about their projects, never the audit log', async () => {
     await d.services.audit.record({
       actor: 'cli',
@@ -875,14 +930,14 @@ describe('reads of a person limited to some projects', () => {
     }
   );
 
-  it('refuses them MCP, which reads every project, but not owners', async () => {
+  it('scopes the MCP queue and leaves owners reading everything', async () => {
     const body = BODIES['POST /mcp'];
-    const refused = await get(sessions.scoped, '/mcp', {
+    const scoped = await get(sessions.scoped, '/mcp', {
       method: 'POST',
       body,
     });
-    assert.equal(refused.status, 403);
-    assert.deepEqual(leaks(refused.text), []);
+    assert.equal(scoped.status, 200);
+    assert.deepEqual(leaks(scoped.text), []);
     const owner = await get(sessions.owner, '/mcp', { method: 'POST', body });
     assert.equal(owner.status, 200, owner.text);
     assert.match(owner.text, /bravo job title/);

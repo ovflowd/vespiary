@@ -315,6 +315,27 @@ export const remoteBody = draft => {
 };
 
 /**
+ * The PATCH /sources/remotes/:id body from what was edited: the port as a
+ * number, and an emptied field as what it is without a value.
+ *
+ * @param {Record<string, string>} edited - The edited fields
+ * @returns {Record<string, unknown>} The body
+ */
+export const remoteChanges = edited => {
+  const { port, root, domain, privateKey, password, ...fields } = edited;
+  const plain = Object.entries(fields).map(([key, text]) => [key, text.trim()]);
+
+  return {
+    ...Object.fromEntries(plain),
+    ...(port === undefined ? {} : { port: port.trim() ? Number(port) : null }),
+    ...(root === undefined ? {} : { root: root.trim() || '.' }),
+    ...(domain === undefined ? {} : { domain: domain.trim() || null }),
+    ...(privateKey ? { privateKey } : {}),
+    ...(password ? { password } : {}),
+  };
+};
+
+/**
  * The POST /projects/import body for a Git account's repository.
  *
  * @param {{ id: string }} account - The Git account

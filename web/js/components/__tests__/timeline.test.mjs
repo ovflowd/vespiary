@@ -194,9 +194,9 @@ describe('LiveBadge', () => {
   it('explains the state in a tooltip, and to screen readers after it', () => {
     const tree = expand(LiveBadge({ state: 'offline' }));
     assert.equal(tree.type, Tooltip);
-    assert.match(tree.props.content, /retries in a few seconds/);
+    assert.match(tree.props.content, /until the event stream is back/);
     const [badge] = [tree.props.children].flat();
-    assert.match(text(badge), /Offline.+retries in a few seconds/);
+    assert.match(text(badge), /Offline.+until the event stream is back/);
   });
 
   it('names the visible status and the action when the badge is a button', () => {

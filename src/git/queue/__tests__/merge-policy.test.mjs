@@ -5,11 +5,12 @@ import { createTestServices } from '#test/services.mjs';
 
 import { control, controls } from '../control.mjs';
 import { regressions } from '../evidence.mjs';
+import { grantCovers } from '../grant-cover.mjs';
 import { nextEntry } from '../merge.mjs';
 import { tick } from '../processor.mjs';
-import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
+
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Lane } from '../types.d.ts' */
 
@@ -52,7 +53,7 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
    * @returns {string | undefined}
    */
   const by = (now, changes) =>
-    approver(
+    grantCovers(
       lane,
       dependent,
       now,

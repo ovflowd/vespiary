@@ -256,7 +256,7 @@
       }
     },
     {
-      "files": ["web/js/**"],
+      "files": ["web/js/**", ".storybook/visual.setup.mjs"],
       "env": {
         "browser": true,
         "node": false
@@ -276,7 +276,7 @@
       }
     },
     {
-      "files": ["**/*.stories.mjs", ".storybook/vitest.config.mjs"],
+      "files": ["**/*.stories.mjs", ".storybook/*.config.mjs"],
       "rules": {
         "import/no-default-export": "off"
       }

@@ -323,6 +323,7 @@ async function sendSaved(
     const custom = foreignBranch(job, series, grant);
     /** @type {Parameters<typeof publishRound>[0]} */
     const target = {
+      names: { services, job, identity: grant.identity },
       project: grant.pushProject,
       owner: jobBranchOwner(services.kv, project.id, id),
       landings: watchLandings(services.kv, project.id, grant.pushProject),

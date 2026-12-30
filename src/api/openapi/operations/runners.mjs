@@ -32,6 +32,7 @@ export const RUNNER_OPERATIONS = [
     description:
       'With their slots, warnings, whether each is on the node that answers (`local`), and the kinds.',
     roles: ADMIN,
+    person: 'may `operate` in every project',
   },
   {
     method: 'POST',
@@ -54,6 +55,7 @@ export const RUNNER_OPERATIONS = [
     summary: "Check this node's runner setup",
     description: 'Its install, units, secret and health.',
     roles: ADMIN,
+    person: 'may `operate` in every project',
   },
   {
     method: 'GET',
@@ -63,6 +65,7 @@ export const RUNNER_OPERATIONS = [
     summary: 'Read a runner pool',
     description: 'A GitHub Actions pool also has its last jobs.',
     roles: ADMIN,
+    person: 'may `operate` in every project',
     params: poolParams,
   },
   {
@@ -110,6 +113,7 @@ export const RUNNER_OPERATIONS = [
     description:
       'An action that ends live work answers 409 without `force`. A slot runs one session and is never restarted: drain or stop it.',
     roles: ADMIN,
+    person: 'may `operate` in every project',
     params: actionParams,
     body: actionBody,
     status: 202,
@@ -123,6 +127,7 @@ export const RUNNER_OPERATIONS = [
     description:
       "On the pool's node, which another node answers with a 409. A GitHub Actions pool has a log per slot and needs `slot`.",
     roles: ADMIN,
+    person: 'may `operate` in every project',
     params: poolParams,
     query: logsQuery,
   },

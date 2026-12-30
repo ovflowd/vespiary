@@ -101,3 +101,34 @@ export const Preview = {
     await expect(deleted).toHaveBeenCalledWith(false, 'reviewed');
   },
 };
+
+/** @type {StoryObj<typeof BulkActionBar>} */
+export const SelectionTooLarge = {
+  args: {
+    count: 1200,
+    total: 1714,
+    remove: {
+      description: 'Job logs and results will be removed.',
+      selectedReason:
+        'Select up to 1,000 individual jobs or choose all matching.',
+      run: fn(),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(canvas.getByRole('menuitem', { name: /Delete/ }));
+    const opened = await canvas.findByRole('dialog');
+    const dialog = within(opened);
+    await expect(
+      dialog.getByRole('button', { name: 'Delete 1,200 records' })
+    ).toBeDisabled();
+    await userEvent.click(
+      dialog.getByRole('radio', { name: 'All matching filters 1,714' })
+    );
+    await userEvent.type(dialog.getByRole('textbox'), '1714');
+    await expect(
+      dialog.getByRole('button', { name: 'Delete 1,714 records' })
+    ).toBeEnabled();
+  },
+};

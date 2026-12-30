@@ -1,13 +1,22 @@
 import { conflict } from '#core/errors.mjs';
 
+import { advanceProposals } from '../check-proposal.mjs';
 import { adoptQueues, closeForgotten } from './adoption.mjs';
+import {
+  catchUp,
+  provenByCI,
+  settleAlone,
+  startsLanding,
+  takeNext,
+} from './aside.mjs';
 import { saveOutcome, deliver } from './audit.mjs';
-import { advanceBatch, failBatch } from './batch-run.mjs';
+import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { judge } from './check-jobs.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
 import { discover } from './enrollment.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { sweep } from './equivalence.mjs';
 import { compare, failedGate, validateIntegration } from './evidence.mjs';
 import { awaitsNode, needsPerson } from './failure-cause.mjs';
@@ -17,17 +26,21 @@ import { confirmLanding } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
 import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
-import { readyApprover } from './landing-readiness.mjs';
 import { leaseKey, leased } from './lease.mjs';
 import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { retryRepair } from './repair-dispatch.mjs';
 import { assertPolicy, verifyRepair } from './repair.mjs';
-import { requeue, retryTransient, settledWith, transient } from './retry.mjs';
+import {
+  assertReady,
+  requeue,
+  retryTransient,
+  settledWith,
+  transient,
+} from './retry.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 import { saveStopped } from './revocation.mjs';
-import { ciReady } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { retryMessages, retryHostMessages } from './subjects.mjs';
 import { failureText } from './summary.mjs';
@@ -36,6 +49,7 @@ import { restack, prepareFollowers, selectWork } from './train.mjs';
 
 /** @import { RepairRequest, Lane, Entry, QueuePosition } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @typedef {QueueWork & {waiting:Set<string>}} SelectedWork */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { QueueWork } from './land.mjs' */
 
@@ -91,11 +105,9 @@ async function land(ctx, p, work, policy) {
   if (fresh.state !== 'needs decision') {
     throw conflict('Missing checks');
   }
-  if (policy.waitForRequiredCI) {
-    const ready = await ciReady(ctx, p, { lane, entry: fresh });
-    if (!ready) {
-      throw conflict('Required checks no longer pass');
-    }
+  const proven = await provenByCI(ctx, p, work, { fresh, policy });
+  if (!proven) {
+    return;
   }
   for (const item of units) {
     delete item.reason;
@@ -110,11 +122,10 @@ async function land(ctx, p, work, policy) {
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {Set<string>} waiting - Leaders waiting for a person
- * @param {QueueWork} work - Current entry and resources held until persistence
+ * @param {SelectedWork} work - Current entry, the work passed over for it, and resources held until persistence
  * @returns {Promise<void>}
  */
-const advance = async (ctx, p, waiting, work) => {
+const advance = async (ctx, p, work) => {
   const { lane, entry: e } = work;
   const { jobs } = ctx.services;
   const { policy, terms } = await laneFor(ctx, p, lane.base);
@@ -151,9 +162,9 @@ const advance = async (ctx, p, waiting, work) => {
   if (e.state === 'rebasing') {
     return check(ctx, p, source, work);
   }
-  const tip = await remote(ctx, p, work);
-  if (tip !== e.base) {
-    return requeue(work, policy, ctx.clock.now());
+  const stale = await catchUp(ctx, p, work, policy);
+  if (stale) {
+    return;
   }
   const sourceHash = source.metadata.mergeSource;
   const together = await advanceBatch(ctx, p, work, { policy, sourceHash });
@@ -161,7 +172,7 @@ const advance = async (ctx, p, waiting, work) => {
     return;
   }
 
-  return decide(ctx, p, work, { source, policy, waiting });
+  return decide(ctx, p, work, { source, policy });
 };
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - One project
@@ -176,6 +187,7 @@ export async function processProject(ctx, p, base) {
     processLane(ctx, p, { base: target, id })
   );
 }
+
 /** @param {QueuePosition} work - Failed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
  * @param {unknown} error - Cause */
@@ -204,23 +216,11 @@ const park = ({ lane, entry }, policy, error) => {
   if (entry.repair) {
     entry.repair.stage = 'parked';
   }
-  delete entry.approved;
+  unapprove(entry);
   entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
 };
 
-/** One push carries a whole batch, so its outcome is unknown for every member.
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Leader or single entry
- * @param {string} reason - What was observed */
-function doubt(lane, entry, reason) {
-  lane.paused = true;
-  for (const item of landingUnits(lane, entry)) {
-    item.state = 'unknown: verify';
-    item.reason = reason;
-    delete item.approved;
-  }
-}
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {{base:string,id:string}} claim - Leased branch */
@@ -236,7 +236,8 @@ async function processLane(ctx, p, { base, id }) {
   await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
-  const { entry, waiting } = await selectWork(ctx, lane, policy);
+  const first = await takeNext(ctx, p, lane, policy);
+  const { entry, waiting } = selectWork(ctx, lane, first);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
       await saveLane(ctx, old, lane);
@@ -248,14 +249,14 @@ async function processLane(ctx, p, { base, id }) {
     await recover(ctx, p, { lane, entry, cleanup }, old);
     return;
   }
-  if (entry.state === 'landing') {
+  if (startsLanding(lane, entry)) {
     entry.inFlight = id;
     await saveLane(ctx, old, lane);
     old = structuredClone(lane);
   }
   try {
     assertReady(entry);
-    await advance(ctx, p, waiting, { lane, entry, cleanup });
+    await advance(ctx, p, { lane, entry, cleanup, waiting });
   } catch (error) {
     const again = await startsOver(ctx, p, { lane, entry }, error);
     if (again) {
@@ -367,6 +368,8 @@ async function drain(ctx, signal) {
     return;
   }
   await deliver(ctx);
+  const projects = await ctx.services.projects.list();
+  await advanceProposals(ctx, projects);
   // Reviewed work must find the entries it replaces.
   await eachQueue(ctx, adoptQueues, signal, true);
   try {
@@ -378,22 +381,13 @@ async function drain(ctx, signal) {
   await eachQueue(ctx, processProject, signal);
 }
 
-/** @param {Entry} entry - Next work
- */
-function assertReady(entry) {
-  delete entry.retryAt;
-  if (entry.unverified) {
-    throw conflict(entry.unverified);
-  }
-}
-
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {QueueWork} work - Active entry
- * @param {Pick<RepairRequest,'source'|'policy'> & {waiting:Set<string>}} inputs - Current requirements
+ * @param {SelectedWork} work - Active entry
+ * @param {Pick<RepairRequest,'source'|'policy'>} inputs - Current requirements
  * @returns {Promise<void>}
  */
-async function decide(ctx, p, work, { source, policy, waiting }) {
+async function decide(ctx, p, work, { source, policy }) {
   const { entry: e, lane } = work;
   if (e.state === 'checking') {
     try {
@@ -422,11 +416,7 @@ async function decide(ctx, p, work, { source, policy, waiting }) {
     }
   }
   await verifyRepair(ctx, e);
-  const who = await readyApprover(ctx, p, work, policy).catch(error =>
+  await settleAlone(ctx, p, work, policy).catch(error =>
     retryHostMessages(work, error)
   );
-  if (who && nextEntry(lane, waiting) === e) {
-    e.actor = who;
-    e.state = 'landing';
-  }
 }

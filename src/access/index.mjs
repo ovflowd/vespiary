@@ -1,4 +1,13 @@
+import { PERSON_ROLES } from '#services/constants.mjs';
 import { effectivePermissions, may } from '#services/permissions.mjs';
+
+import {
+  approvesByGroup,
+  grantsOf,
+  isGranted,
+  isGrantedEverywhere,
+  isShown,
+} from './groups.mjs';
 
 /**
  * @import {
@@ -22,7 +31,6 @@ import { effectivePermissions, may } from '#services/permissions.mjs';
 
 const reads = new Set(['activity', 'update']);
 const writes = new Map([
-  ['approval', 'job.approve'],
   ['request', 'request.answer'],
   ['terms', 'integration.manage'],
   ['account', 'integration.manage'],
@@ -41,6 +49,38 @@ const projectOf = resource => {
   return resource?.scope === 'system' ? null : undefined;
 };
 
+/** The notices about what whoever operates or manages runs. */
+const RUN_KINDS = new Set(['alert', 'node']);
+
+/**
+ * @param {Principal} person - Current identity
+ * @param {Resource} [resource] - Scope of a notice
+ * @returns {boolean} Whether they operate or manage there: in that project, or
+ * in every one for what belongs to none
+ */
+const runs = (person, resource) =>
+  (resource?.scope === 'project' || resource?.scope === 'system') &&
+  (isGranted(person, 'operate', projectOf(resource)) ||
+    isGranted(person, 'manage', projectOf(resource)));
+
+/**
+ * @param {Principal} person - Current identity
+ * @param {Resource} [resource] - Scope of an approval
+ * @returns {boolean} Whether there is any approval there they may answer: a
+ * decision takes `steer`, a confirmation `manage`
+ */
+const answersApprovals = (person, resource) => {
+  const project = projectOf(resource);
+  if (project === null) {
+    return (
+      can(person, 'job.approve', resource) || isGranted(person, 'manage', null)
+    );
+  }
+  return /** @type {const} */ (['approve', 'steer', 'manage']).some(
+    permission => isGranted(person, permission, project)
+  );
+};
+
 /**
  * @param {Principal} person - Current identity
  * @param {string} kind - Notification category
@@ -49,8 +89,14 @@ const projectOf = resource => {
  * Whether this person may receive notices about the resource.
  */
 const receives = (person, kind, resource) => {
-  if (resource?.scope === 'person') {
+  if (
+    resource?.scope === 'person' ||
+    (RUN_KINDS.has(kind) && runs(person, resource))
+  ) {
     return true;
+  }
+  if (kind === 'approval') {
+    return answersApprovals(person, resource);
   }
   const feature = writes.get(kind);
   if (feature) {
@@ -72,21 +118,22 @@ const receives = (person, kind, resource) => {
   return can(person, 'settings.edit', resource);
 };
 
+/**
+ * The permission each operation needs, or null where seeing the project is
+ * enough. What is missing here is for owners only.
+ *
+ * @type {Map<string, PersonAction | null>}
+ */
 const operations = new Map([
-  ['project.view', 'ask'],
-  ['job.view', 'ask'],
+  ['project.view', null],
+  ['job.view', null],
   ['chat.ask', 'ask'],
   ['job.approve', 'approve'],
 ]);
-const administrative = new Set([
-  'request.answer',
-  'settings.edit',
-  'integration.manage',
-  'node.manage',
-]);
 
 /**
- * Temporary presets and personal grants, behind the feature-permission API.
+ * Whether somebody may do something. Notices, approvals and routes all ask
+ * here, so nobody is offered what they would then be refused.
  * @param {Principal} person - Current identity
  * @param {string} permission - Feature permission
  * @param {Resource} [resource] - Scope of the operation
@@ -102,6 +149,9 @@ export const can = (person, permission, resource) => {
   if (person.roles.includes('owner')) {
     return true;
   }
+  if (grantsOf(person).length === 0) {
+    return false;
+  }
   if (permission.startsWith('notifications.receive:')) {
     return receives(
       person,
@@ -109,46 +159,37 @@ export const can = (person, permission, resource) => {
       resource
     );
   }
-  if (permission === 'decision.answer') {
-    return person.roles.includes('admin');
+  // A project's landings are also for whoever may land there. Without a
+  // project this is one of the things only owners may.
+  if (permission === 'decision.authorize' && resource?.scope === 'project') {
+    return isGranted(person, 'land', projectOf(resource));
+  }
+  const needed = operations.get(permission);
+  if (needed === undefined) {
+    return false;
   }
   const project = projectOf(resource);
-  const admin =
-    person.roles.includes('admin') && inAdministrativeScope(person, project);
-  if (administrative.has(permission)) {
-    return admin;
+  if (needed === null) {
+    return isShown(person, project);
   }
-  const action = operations.get(permission);
-  return Boolean(
-    action &&
-    (admin || may(person, /** @type {'ask'|'approve'} */ (action), { project }))
-  );
+  return project === null
+    ? isGrantedEverywhere(person, needed)
+    : isGranted(person, needed, project);
 };
 
 /**
- * @param {Principal} person - Current identity
- * @param {ReturnType<typeof projectOf>} project - The affected project, if any
- * @returns {boolean} Whether the project is in scope, including a global grant.
- */
-const inAdministrativeScope = (person, project) => {
-  const { projects } = effectivePermissions(person);
-  return (
-    projects === null ||
-    Boolean(
-      project &&
-      [project.id, project.name].some(name => projects.includes(name))
-    )
-  );
-};
-
-/**
- * Match persisted role selectors while migrating legacy chat access.
+ * Whether a role selects somebody, as in a message to `role:approver`. That
+ * one means everybody whose group lets them approve; owners have a role of
+ * their own.
  * @param {Principal} person - Current identity
  * @param {readonly string[]} roles - Required legacy roles
  * @returns {boolean} Whether any selected role is held by the person.
  */
 export const matchesRoles = (person, roles) =>
-  person.roles.some(role => roles.includes(role));
+  person.roles.some(role => roles.includes(role)) ||
+  (roles.includes('approver') &&
+    !person.roles.includes('owner') &&
+    approvesByGroup(person));
 
 /**
  * Resolve the live audience for a scoped event. The supplied directory or
@@ -201,7 +242,7 @@ export const accessFor = people => ({
  */
 export const historyGrants = person => ({
   owner: can(person, 'instance.owner'),
-  roles: person.roles,
+  roles: PERSON_ROLES.filter(role => matchesRoles(person, [role])),
   ...effectivePermissions(person),
 });
 

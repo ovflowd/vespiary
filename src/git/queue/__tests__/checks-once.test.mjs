@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { compactTests } from '#executor/check-report.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -253,3 +254,200 @@ for (const [policy, reason] of /** @type {const} */ ([
     assert.deepEqual(entries.get(b)?.baseline, [red]);
   });
 }
+
+it('requires a person for inherited reader failures and files each item once', async () => {
+  await using t = await createTestServices();
+  const { repo } = await scripted(t, {
+    checkReaders: [{ command: checks[0], reader: 'junit' }],
+  });
+  const ids = await submitAll(repo, ['a']);
+  repo.hooks.check = async ref => {
+    repo.hooks.checkRuns = [
+      {
+        command: 'npm test',
+        index: 0,
+        code: 1,
+        reason: 'exit',
+        durationMs: 42,
+        tests: [
+          {
+            id: 'a'.repeat(64),
+            file: 'test.js',
+            name: 'old',
+            message: 'b'.repeat(64),
+            status: 'failed',
+          },
+        ],
+      },
+    ];
+    return ref === target ? red : other;
+  };
+  const target = await repo.run('rev-parse', 'main');
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return entries.get(ids.a)?.state === 'needs decision';
+  });
+  const page = await t.services.followups.list(
+    { projects: null, private: true },
+    { for: 'checks', limit: 10 }
+  );
+  assert.equal(page.items.length, 1);
+  assert.equal(page.items[0].jobId, null);
+  assert.match(page.items[0].finding.suggestion, new RegExp(target));
+  const lane = await readLane(repo.ctx, repo.p);
+  const [entry] = lane.entries;
+  await control(
+    repo.ctx,
+    {
+      action: 'approve',
+      id: entry.id,
+      candidate: entry.candidate,
+      expected: target,
+    },
+    'person:operator',
+    true
+  );
+  await settle(repo);
+  const entries = await entriesOf(repo);
+  assert.equal(entries.get(ids.a)?.state, 'landed');
+  assert.equal(
+    t.eventsOf('alert').filter(e => e.data.kind === 'check.known').length,
+    1
+  );
+});
+
+/** @param {number} count - Tests
+ * @param {boolean} [failing] - Whether they fail
+ * @returns {object} What a node reports for one command */
+const redRun = (count, failing = true) => ({
+  command: 'npm test',
+  index: 0,
+  code: Number(failing),
+  reason: 'exit',
+  durationMs: 1,
+  tests: Array.from({ length: count }, (_, i) => ({
+    id: i.toString(16).padStart(64, 'a'),
+    file: 'test.js',
+    name: `old ${i}`,
+    message: 'b'.repeat(64),
+    status: failing ? 'failed' : 'passed',
+  })),
+});
+
+for (const [why, runs] of /** @type {const} */ ([
+  ['a node reports no tests', () => undefined],
+  [
+    'the report of the target disagrees with its result',
+    (/** @type {boolean} */ target) => [redRun(1, target)],
+  ],
+  [
+    'the target has no readable report',
+    () => [{ ...redRun(1), tests: undefined }],
+  ],
+  [
+    'the report of the change is too big to keep',
+    (/** @type {boolean} */ target) => [
+      target ? redRun(1) : { ...redRun(1), tests: undefined, oversize: true },
+    ],
+  ],
+])) {
+  it(`decides as before when ${why}`, async () => {
+    await using t = await createTestServices();
+    const { repo } = await scripted(t, {
+      checkReaders: [{ command: checks[0], reader: 'junit' }],
+    });
+    const ids = await submitAll(repo, ['a']);
+    const target = await repo.run('rev-parse', 'main');
+    let targets = 0;
+    repo.hooks.check = async ref => {
+      targets += Number(ref === target);
+      repo.hooks.checkRuns = /** @type {object[]|undefined} */ (
+        runs(ref === target)
+      );
+      return 'ok';
+    };
+    await settle(repo);
+    const entries = await entriesOf(repo);
+    const entry = entries.get(ids.a);
+    assert.equal(entry?.state, 'landed', entry?.reason);
+    assert.equal(targets, 1);
+  });
+}
+
+it('tells the owner of many new known failures once, not one by one', async () => {
+  await using t = await createTestServices();
+  const { repo } = await scripted(t, {
+    checkReaders: [{ command: checks[0], reader: 'junit' }],
+  });
+  repo.hooks.check = async () => {
+    repo.hooks.checkRuns = [redRun(25)];
+    return red;
+  };
+  const ids = await submitAll(repo, ['a']);
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return entries.get(ids.a)?.state === 'needs decision';
+  });
+  const page = await t.services.followups.list(
+    { projects: null, private: true },
+    { for: 'checks', limit: 100 }
+  );
+  assert.equal(page.items.length, 25);
+  const alerts = t.eventsOf('alert').filter(e => e.data.kind === 'check.known');
+  assert.equal(alerts.length, 11);
+  assert.match(String(alerts.at(-1)?.data.text), /^15 more/);
+});
+
+it('lands a change that passes when the checks of the target are lost', async () => {
+  await using t = await createTestServices();
+  const { repo } = await scripted(t, {
+    checkReaders: [{ command: checks[0], reader: 'junit' }],
+  });
+  const ids = await submitAll(repo, ['a']);
+  const target = await repo.run('rev-parse', 'main');
+  let lost = 0;
+  // No result means that the check job failed.
+  repo.hooks.check = async ref => {
+    lost += Number(ref === target);
+    return /** @type {string} */ (ref === target ? undefined : 'ok');
+  };
+  await settle(repo);
+  const entries = await entriesOf(repo);
+  const entry = entries.get(ids.a);
+  assert.equal(entry?.state, 'landed', entry?.reason);
+  assert.equal(lost, 1);
+});
+
+it('stops a green candidate that lost a passing test from a compact target on an older worker', async () => {
+  await using t = await createTestServices();
+  const { repo } = await scripted(t, {
+    checkReaders: [{ command: checks[0], reader: 'junit' }],
+  });
+  const ids = await submitAll(repo, ['a']);
+  const target = await repo.run('rev-parse', 'main');
+  const tests = ['a', 'b'].map(name => ({
+    id: name.repeat(64),
+    file: 'test.js',
+    name,
+    status: /** @type {const} */ ('passed'),
+  }));
+  const compact = compactTests(tests);
+  assert.ok(compact);
+  repo.hooks.check = async ref => {
+    const report = ref === target ? { compact } : { tests: tests.slice(1) };
+    repo.hooks.checkRuns = [
+      {
+        command: 'npm test',
+        index: 0,
+        code: 0,
+        reason: 'exit',
+        durationMs: 1,
+        ...report,
+      },
+    ];
+    return 'ok';
+  };
+  await settle(repo);
+  const entries = await entriesOf(repo);
+  assert.match(String(entries.get(ids.a)?.reason), /incomplete test report/);
+});

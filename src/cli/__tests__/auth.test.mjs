@@ -8,11 +8,14 @@ import { d, env, fails, json, ok } from './fixtures/command-daemon.mjs';
 
 describe('tokens, secrets, nodes, auth, usage and audit', () => {
   it('creates, lists and revokes tokens', async () => {
+    await d.services.people.create({ name: 'Tess', roles: ['approver'] });
     const created = await ok([
       'tokens',
       'create',
-      '--role',
-      'agent',
+      '--for',
+      'tess',
+      '--allow',
+      'approve,queue',
       '--label',
       'ci',
       '--ttl',
@@ -20,17 +23,55 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     ]);
     const token = created.stdout.trim();
     assert.match(token, /^vsp_/);
-    assert.match(created.stderr, /not shown again/);
+    assert.match(created.stderr, /acts as Tess, ends in 30d.*not shown again/);
     const list = await json(['tokens', 'ls']);
     const ci = list.tokens.find((/** @type {any} */ t) => t.label === 'ci');
-    assert.equal(ci?.createdBy, 'cli');
+    assert.equal(ci?.person.name, 'Tess');
+    assert.deepEqual(ci?.permissions, ['approve', 'queue']);
     assert.doesNotMatch(JSON.stringify(list), new RegExp(token));
+    await ok(['tokens', 'create', '--role', 'observer', '--label', 'graphs']);
+    const kept = await ok([
+      'tokens',
+      'create',
+      '--for',
+      'tess',
+      '--allow',
+      'none',
+      '--ttl',
+      'never',
+    ]);
+    assert.match(kept.stderr, /never ends/);
     const table = await ok(['tokens', 'ls']);
-    assert.match(table.stdout, /created +by +last used/i);
-    assert.match(table.stdout, / ci .* cli /);
+    assert.match(table.stdout, /label +whose +may +scope/i);
+    assert.match(table.stdout, / ci +Tess +approve,queue /);
+    assert.match(table.stdout, / Tess +only read /);
+    assert.match(table.stdout, / graphs +nobody +role observer /);
     await ok(['tokens', 'revoke', ci.id]);
     const badRole = await fails(['tokens', 'create', '--role', 'god']);
     assert.match(badRole, /role/);
+    const badWord = await fails(['tokens', 'create', '--allow', 'fly']);
+    assert.match(badWord, /permission must be one of ask, request/);
+    const both = await fails([
+      'tokens',
+      'create',
+      '--allow',
+      'none',
+      '--role',
+      'observer',
+    ]);
+    const neither = await fails(['tokens', 'create', '--label', 'x']);
+
+    for (const text of [both, neither]) {
+      assert.match(text, /say what it may do with --allow/);
+    }
+
+    for (const mixed of [
+      ['--role', 'admin', '--for', 'tess'],
+      ['--allow', 'none', '--for', 'tess', '--scope', 'job:j_1'],
+    ]) {
+      const text = await fails(['tokens', 'create', ...mixed]);
+      assert.match(text, /a person is for permissions, and a scope for a role/);
+    }
     const posing = await fails([
       'tokens',
       'create',
@@ -75,6 +116,47 @@ describe('tokens, secrets, nodes, auth, usage and audit', () => {
     assert.equal(shown.id, node.id);
     await ok(['nodes', 'drain', node.id]);
     await ok(['nodes', 'undrain', node.id]);
+  });
+
+  it('marks a node that runs another build', async () => {
+    const { nodes } = d.services;
+    await nodes.register({
+      id: 'n_drifted',
+      name: 'drifted',
+      role: 'satellite',
+      version: '1.2.3',
+    });
+    await nodes.heartbeat('n_drifted', { stats: { build: '0123456789ab' } });
+
+    const table = await ok(['nodes', 'ls']);
+    assert.match(table.stdout, / 1\.2\.3 \(other build\) /);
+    assert.equal(table.stdout.match(/other build/g)?.length, 1);
+    await nodes.remove('n_drifted', { by: 'test' });
+  });
+
+  it('says that removing a satellite ends its token', async () => {
+    const { nodes, tokens } = d.services;
+    await nodes.register({
+      id: 'n_retired',
+      name: 'retired',
+      role: 'satellite',
+      version: '1',
+    });
+    const { token } = await tokens.create({
+      label: 'retired',
+      role: 'node',
+      scope: 'node:n_retired',
+    });
+
+    const asked = await fails(['nodes', 'rm', 'n_retired']);
+    assert.match(asked, /token ends with it/);
+    const kept = await tokens.verify(token);
+    assert.ok(kept, 'nothing is removed before it is confirmed');
+
+    const removed = await ok(['nodes', 'rm', 'n_retired', '--yes']);
+    assert.match(removed.stdout, /sign-ins on that machine stay there/);
+    const ended = await tokens.verify(token);
+    assert.equal(ended, null);
   });
 
   it('manages dashboard access', async () => {

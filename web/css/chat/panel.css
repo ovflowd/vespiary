@@ -213,6 +213,13 @@ dialog.chat-sheet > .dialog-body {
   margin-left: auto;
   align-self: center;
 }
+.chat-conversations {
+  flex-wrap: nowrap;
+}
+.chat-conversations > select {
+  flex: 1;
+  min-width: 0;
+}
 .chat-offline {
   display: flex;
   align-items: center;

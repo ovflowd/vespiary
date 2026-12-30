@@ -7,7 +7,7 @@ import {
 } from '#integrations/terms.mjs';
 import { installVersion } from '#services/terms.mjs';
 
-import { requireAdmin } from '../auth/guard.mjs';
+import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { validate } from '../validation.mjs';
 
@@ -19,11 +19,13 @@ const routes = [
   {
     method: 'POST',
     url: '/integrations/terms/challenge',
-    preHandler: requireAdmin(),
+    // Everybody reviews the terms of the accounts they connect for themselves.
+    // `issueTerms` refuses tokens.
+    preHandler: requireRead(),
     /**
      * Start a personal review.
      * @param {RouteContext} ctx - Daemon
-     * @param {FastifyRequest} request - Owner request
+     * @param {FastifyRequest} request - A person's request
      * @returns {Promise<{ challengeId: string, kind: string, termsVersion: string, expiresAt: number, acknowledgedVersion: string | undefined }>}
      * The challenge and the version already acknowledged, if any.
      */

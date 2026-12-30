@@ -1,15 +1,14 @@
-import { z } from 'zod';
-
 import { authOf } from '#api/auth/caller.mjs';
 import { requireRead } from '#api/auth/guard.mjs';
-import { visibleProject } from '#api/auth/scope/visibility.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
+import { detectQuery, listOptions } from './list-query.mjs';
 import { loginInstructions, registerLoginRoutes } from './login-routes.mjs';
 import { loginNeeded } from './login.mjs';
-import { detectQuery, modelsRoute } from './model-routes.mjs';
+import { modelsRoute } from './model-routes.mjs';
+import { createNodeLogins } from './node-logins.mjs';
 import { providerRoles } from './provider-roles.mjs';
 import { getProvider, listProviders } from './registry.mjs';
 import { registerSessionRoutes } from './session-routes.mjs';
@@ -22,38 +21,6 @@ import { registerSessionRoutes } from './session-routes.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { LoginSessions } from './login-sessions.mjs' */
 /** @import { Detector, ProviderAdapter, ProviderStatus } from './types.d.ts' */
-
-export const providerListQuery = detectQuery.extend({
-  project: z.string().min(1).optional(),
-  nodeAffinity: z.string().min(1).optional(),
-});
-
-/**
- * @param {ModuleContext} ctx - Daemon services
- * @param {FastifyRequest} request - Provider list request
- * @returns {Promise<{ refresh: boolean;
- * target?: undefined;
- * } | { refresh: boolean;
- * target: { overrides: Record<string, unknown>;
- * nodeAffinity: string | undefined;
- * };
- * }>} Refresh options and any project-specific target overrides.
- */
-const listOptions = async (ctx, request) => {
-  const { refresh, project, nodeAffinity } = validate(
-    providerListQuery,
-    request.query
-  );
-  if (!project) {
-    return { refresh };
-  }
-  const { providerOverrides } = await visibleProject(
-    ctx.services,
-    authOf(request),
-    project
-  );
-  return { refresh, target: { overrides: providerOverrides, nodeAffinity } };
-};
 
 /**
  * @typedef {object} NodeInfo
@@ -153,9 +120,11 @@ const describeProvider = (
  * @param {FastifyInstance} app - The API's Fastify instance
  * @param {ModuleContext} ctx - The module context
  * @param {Detector} detector - The caching detector
- * @param {LoginSessions} logins - The node's sign-ins
+ * @param {LoginSessions} sessions - The sign-ins on this node
  */
-export const registerProviderRoutes = (app, ctx, detector, logins) => {
+export const registerProviderRoutes = (app, ctx, detector, sessions) => {
+  const logins = createNodeLogins(ctx, sessions);
+
   registerLoginRoutes(app, ctx, logins);
   registerSessionRoutes(app, logins);
 

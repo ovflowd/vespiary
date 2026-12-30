@@ -1,14 +1,14 @@
 /** @import { Auth } from '#api/types.d.ts' */
 
 /**
- * The identity a caller acts as in records: their person, else the principal
- * behind their token, else the actor label.
+ * Who asks for something, as an approval keeps it: a person in a session, and
+ * otherwise the token itself. A person may answer what their token asked for,
+ * but no program may answer itself.
  *
- * @param {Auth} auth - Current caller
- * @returns {string} The principal
+ * @param {Auth} auth - The caller
+ * @returns {string} The person, the token, the MCP client or the actor label
  */
-export const principalOf = auth =>
-  auth.personId ?? auth.principal ?? auth.actor;
+export const askerOf = auth => auth.principal ?? auth.actor;
 
 /**
  * The recipient whose inbox a caller reads.

@@ -74,7 +74,9 @@ export const registerAccountChecks = (io, accounts) => {
     const client = await ctx.client();
     const id = await accountId(client, ref);
 
-    await ctx.confirm(`Delete account ${ref}?`);
+    await ctx.confirm(
+      `Delete account ${ref}? Satellites it was signed in on from here delete their login too.`
+    );
     await client.delete(`/accounts/${enc(id)}`);
     ctx.out.result({ id, deleted: true }, () =>
       ctx.out.success(`deleted ${ref}`)

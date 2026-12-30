@@ -186,14 +186,19 @@ describe('KeyMask', () => {
     '%2525&amp;amp;\\u005cu0025',
   ]) {
     it(`reads ${JSON.stringify(piece)} over and over in a time that grows with its length`, () => {
-      const [small, large] = [2 ** 16, 2 ** 18].map(size => {
+      // The same amount of text in 32 parts and in one. Slower memory makes the
+      // one up to twice as dear, reading it again from each place 32 times.
+      const whole = 2 ** 19;
+      const [parts, one] = [whole / 32, whole].map(size => {
         const text = piece.repeat(size / piece.length);
         return () => {
-          assert.equal(mask.mask(text), text);
-          mask.openAt(text);
+          for (let read = 0; read < whole; read += size) {
+            assert.equal(mask.mask(text), text);
+            mask.openAt(text);
+          }
         };
       });
-      assertLinear(small, large);
+      assertLinear(parts, one, 'one long text', 3);
     });
   }
 });

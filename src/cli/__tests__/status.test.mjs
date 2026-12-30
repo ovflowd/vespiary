@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { ownBuild } from '#core/build.mjs';
+
 import { cli } from './fixtures/cli.mjs';
 import { d, env, json, ok } from './fixtures/command-daemon.mjs';
 
@@ -44,8 +46,12 @@ describe('status and version', () => {
   it('prints the version', async () => {
     const version = await json(['version']);
     assert.equal(version.node, process.versions.node);
-    const plain = await ok(['--version']);
-    assert.equal(plain.stdout.trim(), version.version);
+    const build = await ownBuild();
+    assert.equal(version.build, build);
+    for (const args of [['--version'], ['version']]) {
+      const plain = await ok(args);
+      assert.equal(plain.stdout.trim(), version.version);
+    }
   });
 
   it('reports an unreachable daemon clearly', async () => {

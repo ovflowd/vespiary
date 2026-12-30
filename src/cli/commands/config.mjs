@@ -18,6 +18,7 @@ import { exportSeed, parseSeedDocument } from '../settings-export.mjs';
 import { formatPath, parsePath, resolvePath } from '../settings-path.mjs';
 import {
   isSecretPath,
+  notePrimary,
   sectionSchema,
   updateSectionConfirmed,
 } from '../settings.mjs';
@@ -58,16 +59,20 @@ const getSetting = async (ctx, pathText) => {
   if (!pathText) {
     const body = await client.get('/settings');
 
-    ctx.out.result(body, data =>
+    ctx.out.result(body, data => {
+      /** @type {[string, any][]} */
+      const sections = Object.entries(data.sections);
+
       ctx.out.yaml(
-        Object.fromEntries(
-          Object.entries(data.sections).map(([name, entry]) => [
-            name,
-            /** @type {any} */ (entry).value,
-          ])
-        )
-      )
-    );
+        Object.fromEntries(sections.map(([name, { value }]) => [name, value]))
+      );
+
+      for (const [name, entry] of sections) {
+        if (entry.fromPrimary) {
+          notePrimary(ctx.out, { [name]: entry.fromPrimary });
+        }
+      }
+    });
 
     return;
   }
@@ -77,10 +82,19 @@ const getSetting = async (ctx, pathText) => {
   const entry = await client.get(`/settings/${section}`);
   const inner = resolvePath(entry.value, path.slice(1));
   const value = getAt(entry.value, inner);
+  const fromPrimary = getAt(entry.fromPrimary, inner);
 
   ctx.out.result(
-    { path: formatPath([section, ...inner]), value, version: entry.version },
-    data => printValue(ctx.out, data.value)
+    {
+      path: formatPath([section, ...inner]),
+      value,
+      version: entry.version,
+      fromPrimary,
+    },
+    data => {
+      printValue(ctx.out, data.value);
+      notePrimary(ctx.out, data.fromPrimary);
+    }
   );
 };
 

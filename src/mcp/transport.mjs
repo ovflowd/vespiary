@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
+import { assertInGroup } from '#api/auth/guard.mjs';
 import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { bearerChallenge, issuerOf } from '#api/auth/oauth/site.mjs';
-import { isProjectLimited } from '#api/auth/scope/visibility.mjs';
+import { isPerson, rightsOf } from '#api/auth/rights.mjs';
 import { MCP_ROLES } from '#api/constants.mjs';
 import {
   forbidden,
@@ -81,8 +82,7 @@ const socketCaller = (request, auth) => {
 };
 
 /**
- * Throws unless the caller may use MCP. A dashboard session whose person is
- * limited to some projects may not: its tools read every project.
+ * Throws unless the caller may use MCP.
  *
  * @param {FastifyRequest} request - The request
  * @returns {Auth} The caller
@@ -98,11 +98,7 @@ const mcpCaller = request => {
     throw forbidden(`role ${auth.role} cannot use MCP`);
   }
 
-  if (isProjectLimited(auth)) {
-    throw forbidden(
-      `${auth.personName ?? 'this person'} is limited to some projects, and MCP reads all of them`
-    );
-  }
+  assertInGroup(auth);
 
   return auth.via === 'socket' ? socketCaller(request, auth) : auth;
 };
@@ -117,6 +113,15 @@ const mcpCaller = request => {
  * @returns {string} The owner
  */
 const ownerOf = auth => {
+  // The SDK server captures auth at initialization. Reconnect if the
+  // person, access token or effective grants change, even within one role.
+  if (isPerson(auth)) {
+    return JSON.stringify([
+      auth.tokenId ?? auth.sessionKey,
+      auth.personId,
+      rightsOf(auth),
+    ]);
+  }
   if (auth.scope?.startsWith(OAUTH_SCOPE_PREFIX)) {
     return auth.scope;
   }
@@ -126,7 +131,7 @@ const ownerOf = auth => {
   }
 
   return auth.via === 'web'
-    ? `web:${auth.sessionHash}`
+    ? `web:${auth.sessionKey}`
     : `${auth.via}:${auth.role}`;
 };
 
@@ -140,7 +145,10 @@ const ownerOf = auth => {
  * @returns {boolean} True when it gets a session
  */
 const wantsSession = (auth, body) => {
-  if (!(/** @type {readonly Role[]} */ (SESSION_ROLES).includes(auth.role))) {
+  if (
+    !isPerson(auth) &&
+    !(/** @type {readonly Role[]} */ (SESSION_ROLES).includes(auth.role))
+  ) {
     return false;
   }
 
@@ -325,6 +333,7 @@ const openSession = async (deps, { auth, request, reply }) => {
     await ctx.services.audit.record({
       actor: auth.actor,
       actorPersonId: auth.personId,
+      tokenId: auth.tokenId,
       via: 'mcp',
       action: 'mcp.session',
       target: transport.sessionId,
@@ -426,22 +435,22 @@ export const registerMcpRoutes = async (app, ctx, sessions) => {
     scope.addHook('onSend', (request, reply, payload) =>
       challenge(ctx, request, reply, payload)
     );
-    scope.post(
-      '/mcp',
-      {
-        /**
-         * Refuses a caller that may not use MCP.
-         *
-         * @param {FastifyRequest} request - The request
-         * @returns {Promise<void>}
-         */
-        preHandler: async request => {
-          mcpCaller(request);
-        },
+    const guarded = {
+      /**
+       * Refuses a caller that may not use MCP.
+       *
+       * @param {FastifyRequest} request - The request
+       * @returns {Promise<void>}
+       */
+      preHandler: async request => {
+        mcpCaller(request);
       },
-      (request, reply) => post(deps, request, reply)
-    );
+    };
+
+    scope.post('/mcp', guarded, (request, reply) => post(deps, request, reply));
     scope.get('/mcp', notAllowed);
-    scope.delete('/mcp', (request, reply) => remove(deps, request, reply));
+    scope.delete('/mcp', guarded, (request, reply) =>
+      remove(deps, request, reply)
+    );
   });
 };

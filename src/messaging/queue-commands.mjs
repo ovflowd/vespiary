@@ -1,6 +1,6 @@
 import { truncate } from '#core/text.mjs';
 
-import { jobProjectScope } from './command-access.mjs';
+import { queueProjectScope } from './command-access.mjs';
 import { actorOf, auditCommand } from './command-audit.mjs';
 import { CommandError } from './command-errors.mjs';
 import { shortId } from './format.mjs';
@@ -52,14 +52,14 @@ const moveJob = async (ctx, jobId, to) => {
   await ctx.services.queue.move(jobId, move, actorOf(ctx));
   await auditCommand(ctx, 'queue.move', jobId, { to: move });
 
-  const projectIds = await jobProjectScope(ctx, true);
+  const projectIds = await queueProjectScope(ctx);
   const { jobs } = await ctx.services.queue.page({
     state: 'queued',
     projectIds,
     q: jobId,
   });
   const position = jobs.find(item => item.id === jobId)?.position;
-  ctx.visibility.requiredProjects = projectIds ?? [];
+  ctx.visibility.requiredProjects = projectIds;
 
   return `Moved \`${shortId(jobId)}\` ${move}${position ? `, now #${position}` : ''}.`;
 };

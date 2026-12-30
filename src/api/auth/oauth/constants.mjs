@@ -1,20 +1,13 @@
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 /**
- * The roles an MCP client may be granted, lowest first. They are also the
- * OAuth scopes: the person approving picks one.
+ * Older grants carry one role. New grants also record a permission list.
  */
 export const OAUTH_ROLES = /** @type {const} */ ([
   'observer',
   'operator',
   'admin',
 ]);
-
-/**
- * The role the consent page offers first, unless the client asks for
- * `observer` only. It never offers `admin` first: the person picks that.
- */
-export const DEFAULT_OAUTH_ROLE = 'operator';
 
 /**
  * The scope prefix of the API tokens OAuth issues (`oauth:<client id>`).

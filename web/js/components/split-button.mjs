@@ -7,7 +7,7 @@ import { Toggletip } from './tooltip.mjs';
 
 /**
  * Joins a default action with a dropdown of related actions.
- * @param {{label:string, menuLabel:string, onClick:()=>unknown, children:Markup, menu:Markup, variant?:'primary'|'secondary'|'danger', small?:boolean, iconOnly?:boolean, title?:string, disabled?:boolean, menuDisabled?:boolean}} props - Action, options and presentation
+ * @param {{label:string, menuLabel:string, onClick:()=>unknown, children:Markup, menu:Markup, variant?:'primary'|'secondary'|'danger', small?:boolean, iconOnly?:boolean, title?:string, disabled?:boolean, menuDisabled?:boolean, denied?:string|null}} props - Action, options and presentation
  * @returns {Markup} The two buttons and their dropdown
  */
 export const SplitButton = ({
@@ -22,6 +22,7 @@ export const SplitButton = ({
   title,
   disabled,
   menuDisabled,
+  denied,
 }) => {
   const appearance = classes(
     variant !== 'secondary' && variant,
@@ -34,6 +35,7 @@ export const SplitButton = ({
       label=${label}
       title=${title}
       disabled=${disabled}
+      denied=${denied}
       onClick=${onClick}
       >${children}<//
     >

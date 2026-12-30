@@ -79,6 +79,15 @@ const nodeShare = ctx => {
     },
   };
   const state = shareState(options);
+  /** The primary audits its end. Only this node knows what waits here. */
+  state.onHold = async () => {
+    try {
+      await ctx.services.eventsLog.changed('node');
+    } catch (error) {
+      // The file is already held, even if the notification fails.
+      ctx.log.warn({ err: error }, 'could not signal a waiting file');
+    }
+  };
   const made = {
     share: createFileShare(options, state),
     holds: createFileHolds(state),

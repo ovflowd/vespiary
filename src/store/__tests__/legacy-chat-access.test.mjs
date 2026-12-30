@@ -30,11 +30,17 @@ it('hides old owner replies from history and unread counts after a SQLite upgrad
     secrets: createSecrets(TEST_KEY),
     nodeId: TEST_NODE_ID,
   });
-  const person = await services.people.create({
-    name: 'Owner',
-    roles: ['owner'],
-  });
-  await services.people.create({ name: 'Other owner', roles: ['owner'] });
+  const person = { id: 'pe_owner' };
+  for (const [id, name] of [
+    [person.id, 'Owner'],
+    ['pe_other', 'Other owner'],
+  ]) {
+    await t.store.run(
+      `INSERT INTO people (id, name, roles, identities, prefer_dm, created_at)
+       VALUES (?, ?, '["owner"]', '{}', 0, ?)`,
+      [id, name, clock.now()]
+    );
+  }
   for (const text of [
     'Private People roster',
     '**Private branch cookie: [redacted]**',

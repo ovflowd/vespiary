@@ -2,7 +2,7 @@ import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { mayEverywhere } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -18,7 +18,7 @@ export const RequestBacklog = ({ count = 0 }) =>
       <strong
         >${`Orchestrator is behind: ${count} ${count === 1 ? 'request' : 'requests'} waiting`}</strong
       >
-      ${isAdmin() && html`<${ActionButton} class="small" onClick=${nudge}>Nudge<//>`}
+      ${mayEverywhere('operate') && html`<${ActionButton} class="small" onClick=${nudge}>Nudge<//>`}
     </div>
   <//>`;
 

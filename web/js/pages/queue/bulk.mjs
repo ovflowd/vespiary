@@ -8,7 +8,12 @@ import { batchOptions, exportAction, runBatch } from '../../lib/bulk.mjs';
 import { ACTIVE_STATES } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { deniedReason, isAdmin } from '../../lib/rights.mjs';
+import {
+  deniedReason,
+  EVERY_PROJECT,
+  may,
+  QUEUE_RUNNERS,
+} from '../../lib/rights.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { deleteJobs, deletionScope, previewJobs } from './history.mjs';
 import { useMatching } from './selection.mjs';
@@ -141,42 +146,55 @@ async function execute({ ids, picked, selection, reload, priority }, path) {
   }
 }
 /**
- * @param {{query:QueueQuery,project:string,ids:string[],clear:()=>void,reload:()=>Promise<void>}} scope - Filtered history
+ * @param {{query:QueueQuery,project:string,ids:string[],picked?:any[],clear:()=>void,reload:()=>Promise<void>}} scope - Filtered history
  * @returns {Removal | undefined} Deletion controls and eligibility reasons for the history view
  */
-export function removal({ query, project, ids, clear, reload }) {
-  return query.view === 'history' && isAdmin() && (!query.project || project)
-    ? {
-        noun: 'job',
-        description:
-          'Finished jobs, logs and results will be removed while token usage stays in the totals.',
-        selectedReason:
-          ids.length > 1000
-            ? 'Select up to 1,000 individual jobs or choose all matching.'
-            : undefined,
-        // The server cannot filter a deletion by relation.
-        allReason: query.relation
-          ? 'Clear the Relation filter to delete all matching jobs.'
-          : undefined,
-        /**
-         * @param {boolean} all - Filter scope
-         * @returns {ReturnType<typeof previewJobs>} The matching jobs and
-         * confirmation details for the chosen scope
-         */
-        preview: all =>
-          previewJobs(deletionScope(ids, { ...query, project }, all)),
-        /** @param {boolean} all - Filter scope
-         * @param {string} [expected] - Reviewed set */
-        run: async (all, expected) => {
-          await deleteJobs(
-            deletionScope(ids, { ...query, project }, all),
-            expected
-          );
-          clear();
-          await reload();
-        },
-      }
-    : undefined;
+export function removal({ query, project, ids, picked = [], clear, reload }) {
+  const where = project ? { id: project } : undefined;
+  if (
+    query.view !== 'history' ||
+    !may('manage', where) ||
+    (query.project && !project)
+  ) {
+    return;
+  }
+  // The server deletes all the named jobs or none.
+  const unmanaged = picked
+    .map(job => deniedReason('manage', { id: job.projectId }))
+    .find(Boolean);
+  const everywhere =
+    where || may('manage', EVERY_PROJECT)
+      ? undefined
+      : 'Filter by a project you manage to delete all matching jobs.';
+  return {
+    noun: 'job',
+    description:
+      'Finished jobs, logs and results will be removed while token usage stays in the totals.',
+    selectedReason:
+      ids.length > 1000
+        ? 'Select up to 1,000 individual jobs or choose all matching.'
+        : (unmanaged ?? undefined),
+    // The server cannot filter a deletion by relation.
+    allReason: query.relation
+      ? 'Clear the Relation filter to delete all matching jobs.'
+      : everywhere,
+    /**
+     * @param {boolean} all - Filter scope
+     * @returns {ReturnType<typeof previewJobs>} The matching jobs and
+     * confirmation details for the chosen scope
+     */
+    preview: all => previewJobs(deletionScope(ids, { ...query, project }, all)),
+    /** @param {boolean} all - Filter scope
+     * @param {string} [expected] - Reviewed set */
+    run: async (all, expected) => {
+      await deleteJobs(
+        deletionScope(ids, { ...query, project }, all),
+        expected
+      );
+      clear();
+      await reload();
+    },
+  };
 }
 /**
  * @param {{items:any[],saving:boolean,save:(busy:boolean)=>void,edit:(open:boolean)=>void,run:(path:string)=>Promise<void>,set:(value:string)=>void,priority:string,disabled:boolean}} props - Priority editor
@@ -227,11 +245,10 @@ export function JobBulk({ query, list, total, selection, reload }) {
   const [priority, set] = useState('0');
   const [saving, save] = useState(false);
   const project = query.project ? list[0]?.projectId : '';
+  const needs = active ? QUEUE_RUNNERS : 'queue';
   const denied =
-    deniedReason('queue') ||
-    picked
-      .map(job => deniedReason('queue', { id: job.projectId }))
-      .find(Boolean);
+    deniedReason(needs) ||
+    picked.map(job => deniedReason(needs, { id: job.projectId })).find(Boolean);
   /** Clears all pages.
    * @returns {void} No value
    */
@@ -285,7 +302,7 @@ export function JobBulk({ query, list, total, selection, reload }) {
             : selectAll
         }
         actions=${actions}
-        remove=${removal({ query, project, ids, clear, reload })}
+        remove=${removal({ query, project, ids, picked, clear, reload })}
       />
       ${editing && html`<${Priority} ...${{ items: picked, saving, edit, save, run, set, priority, disabled: !ids.length || Boolean(denied) }} />`}`
   );

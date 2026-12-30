@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
-import { deciderOf } from '#api/routes/approval-batch.mjs';
+import { isPerson } from '#api/auth/rights.mjs';
+import { readScope, visibleApproval } from '#api/auth/scope/visibility.mjs';
+import { assertMayWithdraw, deciderOf } from '#api/routes/approval-batch.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
@@ -89,7 +91,7 @@ export const approvalTools = [
         summary: args.summary,
         detail: args.detail ?? {},
         requestedBy: call.auth.actor,
-        requesterId: principalOf(call.auth),
+        requesterId: askerOf(call.auth),
         sessionId: args.session_id ?? null,
         jobId,
         timeoutSec: args.timeout_sec,
@@ -142,17 +144,23 @@ export const approvalTools = [
      */
     async run(args, call) {
       if (args.ref) {
-        const approval = await call.services.approvals.get(args.ref);
+        const approval = await visibleApproval(
+          call.services,
+          call.auth,
+          args.ref
+        );
 
         return result(approvalLine(approval), { approvals: [approval] });
       }
 
+      const projectIds = await readScope(call.services, call.auth);
       const approvals = await (args.limit ||
       args.before ||
       args.fromExpiry !== undefined ||
       args.jobId
         ? call.services.approvals.list({
             state: 'pending',
+            projectIds,
             jobId: args.jobId,
             limit: args.limit,
             before: args.before,
@@ -161,7 +169,7 @@ export const approvalTools = [
               call.ctx.clock.now() + 1
             ),
           })
-        : call.services.approvals.pending());
+        : call.services.approvals.pending(projectIds));
 
       return result(
         approvals.map(approvalLine).join('\n') || 'No pending approvals.',
@@ -191,8 +199,11 @@ export const approvalTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      const approval = await call.services.approvals.get(args.ref);
-
+      const approval = await visibleApproval(
+        call.services,
+        call.auth,
+        args.ref
+      );
       const own = await askedByCaller(call, approval);
 
       if (own) {
@@ -204,7 +215,7 @@ export const approvalTools = [
       const denied = await call.services.approvals.decide(approval.ref, {
         approve: false,
         by: call.auth.actor,
-        principal: principalOf(call.auth),
+        principal: askerOf(call.auth),
         via: 'mcp',
         ...deciderOf(call.auth),
       });
@@ -234,11 +245,17 @@ export const approvalTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      const approval = await call.services.approvals.get(args.ref);
+      const approval = await visibleApproval(
+        call.services,
+        call.auth,
+        args.ref
+      );
 
       const own = await askedByCaller(call, approval);
 
-      if (call.auth.role !== 'admin' && !own) {
+      if (isPerson(call.auth)) {
+        await assertMayWithdraw(call.ctx, call.auth, approval);
+      } else if (call.auth.role !== 'admin' && !own) {
         throw forbidden(
           `${approval.ref} was requested by someone else: only an admin withdraws it`
         );

@@ -61,7 +61,7 @@ export const recordPush = async (deps, job, error, sent = job) => {
 export const recordPullState = async (deps, id, number, { state, head }) =>
   deps.tx.run(async () => {
     const row = await lockJob(deps, id);
-    const { metadata } = toJob(row);
+    const { metadata, projectId } = toJob(row);
     const prior = metadata.pullRequest;
     if (prior?.number !== number) {
       return false;
@@ -78,6 +78,11 @@ export const recordPullState = async (deps, id, number, { state, head }) =>
     await deps.store.run(
       'UPDATE jobs SET metadata = ?, updated_at = ? WHERE id = ?',
       [toJson({ ...metadata, pullRequest }), deps.clock.now(), id]
+    );
+    await deps.tx.append(
+      'job.updated',
+      { kind: 'job', id },
+      { jobIds: [id], projectIds: [projectId] }
     );
     return prior.state !== state;
   });

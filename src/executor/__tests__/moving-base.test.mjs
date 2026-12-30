@@ -4,12 +4,21 @@
 /** @import { Workspace } from '../workspace-types.d.ts' */
 
 import assert from 'node:assert/strict';
-import { mkdir, rename, rm, writeFile, readFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtempDisposable,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 import { failBody } from '#cluster/schemas.mjs';
 import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { contiguous } from '#git/queue/range-approval.mjs';
 import { assertRange } from '#git/queue/reviewed-range.mjs';
 import {
@@ -348,9 +357,11 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   assert.deepEqual(job.metadata.targetConflicts, ['README.md']);
   assert.equal(git(source, ['show', `vespiary/${id}:README.md`]), 'job');
   await h.services.reviews.tick();
-  const [refresh] = await h.services.queue.list();
-  assert.equal(refresh.mode, 'rw');
-  assert.equal(refresh.metadata.fixCommit, job.metadata.commit);
+  const pending = await h.services.queue.list();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].mode, 'rw');
+  assert.match(pending[0].title, /Refresh base/);
+  assert.equal(pending[0].metadata.fixCommit, job.metadata.commit);
   const [alert] = h.eventsOf('alert').filter(e => e.data.jobId === id);
   assert.equal(alert.data.kind, 'branch.conflict');
   assert.equal(alert.data.severity, 'warning');
@@ -360,6 +371,20 @@ it('pushes a branch that still conflicts when it may not go back again', async t
   );
   const result = await h.services.jobs.readResult(id);
   assert.match(result ?? '', /^Conflicts with the target in README\.md\.\n\n/);
+});
+
+it('still rejects a conflict introduced after the work finished', async t => {
+  const run = await movedRun(t, {
+    work: { 'README.md': 'job\n' },
+    move: { earlier: 'main\n' },
+  });
+  const work = await run.done();
+  assert.equal(work.metadata.targetConflicts, undefined);
+  await run.commit({ 'README.md': 'main\n' });
+  await assert.rejects(
+    run.review(),
+    /blocked: stale base.*Resolve merge conflicts with the target in README\.md/
+  );
 });
 
 it('checks recorded conflicts against the live target before review', async t => {
@@ -457,6 +482,8 @@ for (const [convergence, fixed] of /** @type {const} */ ([
     assert.equal(queued.mode, 'rw');
     assert.match(queued.title, /^Refresh base/);
     const refresh = await run.follow({ 'README.md': 'both\n' });
+    assert.match(refresh.title, /Refresh base/);
+    assert.equal(refresh.mode, 'rw');
     assert.equal(refresh.state, 'succeeded', refresh.error ?? '');
     assert.equal(refresh.metadata.fixCommit, work.metadata.commit);
 
@@ -507,6 +534,38 @@ it('rechecks work that no review or merge queue looks at again', async t => {
   assert.equal(job.metadata.baseRequeues, undefined);
   git(root, ['merge-base', '--is-ancestor', tip, 'HEAD']);
 });
+
+for (const used of [false, true]) {
+  it(`keeps the first fix for the updated base unless it ran (ran ${used})`, async t => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-fix-'));
+    const seen = join(dir.path, 'seen');
+    if (!used) {
+      await writeFile(seen, '');
+    }
+    const check = `test ! -e new || test -e '${seen}' || { touch '${seen}'; exit 1; }`;
+    const run = await movedRun(t, {
+      work: { new: 'job\n' },
+      move: { upstream: 'main\n' },
+      overrides: {
+        ...withoutReview,
+        mergeQueue: {
+          checks: [['/bin/sh', '-c', check]],
+          firstFixModel: 'claude:other',
+        },
+      },
+    });
+    const job = await run.done();
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    assert.equal(job.metadata.baseCommit, run.tip);
+    const launch = join(run.h.paths.job(run.id).dir, 'launch.json');
+    const { gate } = await readJson(launch, null);
+    assert.equal(gate.firstFix.spent, used);
+    assert.equal(gate.firstFix.base, run.tip);
+    assert.equal(gate.firstFix.invocation.model, 'other');
+    const models = used ? undefined : ['claude-sonnet-5'];
+    assert.deepEqual(job.metadata.reportedModels, models);
+  });
+}
 
 it('finishes without a review when the merge queue checks the work', async t => {
   const run = await movedRun(t, {

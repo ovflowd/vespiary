@@ -7,12 +7,12 @@ import {
 } from '#services/review/policy.mjs';
 
 import {
-  checkIncident,
   incidents,
   joined,
   recordRetirement,
   resolveApproval,
 } from './alerts.mjs';
+import { checkIncident } from './check-incidents.mjs';
 import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from './constants.mjs';
 import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
 import { missingOrConflict } from './errors.mjs';
@@ -192,6 +192,21 @@ const closeRequests = async ({ services: { approvals } }, old, next) => {
 
 /** @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Snapshot
+ * @param {Lane} next - Updated copy, which may hold newly reviewed work */
+async function recordArrivals(ctx, old, next) {
+  const existing = new Map(old.entries.map(e => [e.id, e.review]));
+  for (const entry of next.entries) {
+    if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
+      await recordRetirement(ctx, next, entry);
+      await resolveApproval(ctx, next, entry);
+    } else if (existing.get(entry.id) !== entry.review) {
+      await joined(ctx, entry);
+    }
+  }
+}
+
+/** @param {LaneContext} ctx - Daemon
+ * @param {Lane} old - Snapshot
  * @param {Lane} next - Updated copy */
 export async function saveLane(ctx, old, next) {
   const { kv } = ctx.services;
@@ -220,15 +235,7 @@ export async function saveLane(ctx, old, next) {
     await checkIncident(ctx, (stored ?? old).entries, next);
     await sendDigest(ctx, old, next);
     await closeRequests(ctx, stored ?? old, next);
-    const existing = new Map(old.entries.map(e => [e.id, e.review]));
-    for (const entry of next.entries) {
-      if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
-        await recordRetirement(ctx, next, entry);
-        await resolveApproval(ctx, next, entry);
-      } else if (existing.get(entry.id) !== entry.review) {
-        await joined(ctx, entry);
-      }
-    }
+    await recordArrivals(ctx, old, next);
     const saved = await kv.compareAndSet(
       QUEUE_NAMESPACE,
       old.key,
@@ -251,7 +258,10 @@ export async function saveLane(ctx, old, next) {
       ctx,
       requestsOf(stored ?? old).difference(requestsOf(next))
     );
-    await ctx.services.eventsLog.append('merge.updated');
+    // The project decides who may hear of it.
+    await ctx.services.eventsLog.append('merge.updated', {
+      subject: { kind: 'project', id: next.project },
+    });
   });
 }
 

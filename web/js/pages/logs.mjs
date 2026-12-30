@@ -15,6 +15,7 @@ import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
 import { PageBudget, readMore, REPLAY } from '../lib/paging.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { followLive, useResource } from '../lib/use-resource.mjs';
 import { LIVE_LIST_TOP_PX, scrollToNewest } from './live-list-scroll.mjs';
@@ -44,8 +45,8 @@ const insert = (entries, entry) => {
 
 /**
  * Hands each live event that passes the filters, and is not shown yet, to
- * `add`. Once the feed opens late or again, reads what was missed until then
- * as well.
+ * `add`. One without an id is not stored, so it is no line of the log. Once
+ * the feed opens late or again, reads what was missed until then as well.
  *
  * @param {LogFilters} filters - The filters
  * @param {{ current: Set<string> }} shown - The ids shown or waiting
@@ -66,7 +67,7 @@ const useLiveEntries = (filters, shown, add) => {
     const unsubscribe = subscribe('*', event => {
       const entry = fromLive(event);
 
-      if (passes(entry, filters)) {
+      if (event.id !== undefined && passes(entry, filters)) {
         show(entry);
       }
     });
@@ -331,7 +332,7 @@ export const LogsPage = () => {
   const filters = filtersOf(location.value.query);
   const log = useLog(filters);
   const nodes = useResource(signal => api.get('/nodes', { signal }), []);
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   /** @type {any[]} */
   const nodeList = nodes.data?.nodes ?? [];
   const names = useLogNames(log.entries, [

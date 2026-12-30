@@ -62,12 +62,9 @@ const APPROVER_GONE =
 const REVOKED = 'the sign-in was revoked: sign in again';
 
 /**
- * The role a grant still carries: the one approved, while the person who
- * approved it may give it. Only an owner gives more than `observer`, so a
- * grant of someone no longer an owner goes on as `observer`, and that of
- * someone removed from People, or now limited to some projects (MCP reads
- * every project), ends. A grant made before grants named their person keeps
- * its role.
+ * Personal grants use the person's current permissions on every call.
+ * Owner grants end on loss of ownership. Older grants keep the original
+ * role rules, including revocation when limited to some projects.
  *
  * @param {Services} services - The people service
  * @param {Grant} grant - The grant
@@ -75,13 +72,13 @@ const REVOKED = 'the sign-in was revoked: sign in again';
  */
 const roleNow = async (services, grant) => {
   if (!grant.approvedById) {
-    return grant.role;
+    return grant.permissions ? null : grant.role;
   }
 
   let person;
 
   try {
-    person = await services.people.get(grant.approvedById);
+    person = await services.people.get(grant.approvedById, { idOnly: true });
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
       return null;
@@ -90,6 +87,12 @@ const roleNow = async (services, grant) => {
     throw error;
   }
 
+  if (grant.permissions) {
+    return grant.permissions.includes('owner') &&
+      !person.roles.includes('owner')
+      ? null
+      : 'observer';
+  }
   if (person.roles.includes('owner')) {
     return grant.role;
   }
@@ -128,13 +131,21 @@ const issue = async ({ services, store, clock }, client, grant) => {
     throw new OAuthError('invalid_grant', APPROVER_GONE);
   }
 
-  const access = await services.tokens.create({
-    ownerId: grant.approvedById ?? undefined,
-    label: accessLabel(client),
-    role,
-    ttl: ACCESS_TTL_MS,
-    scope: tokenScope(client.id),
-  });
+  const access = await (grant.permissions && grant.approvedById
+    ? services.tokens.createOAuth({
+        clientId: client.id,
+        personId: grant.approvedById,
+        permissions: grant.permissions,
+        label: accessLabel(client),
+        ttl: ACCESS_TTL_MS,
+      })
+    : services.tokens.create({
+        ownerId: grant.approvedById ?? undefined,
+        label: accessLabel(client),
+        role,
+        ttl: ACCESS_TTL_MS,
+        scope: tokenScope(client.id),
+      }));
   const refresh = randomToken(32);
   const now = clock.now();
 
@@ -142,6 +153,7 @@ const issue = async ({ services, store, clock }, client, grant) => {
     grantId: grant.grantId,
     clientId: client.id,
     role,
+    permissions: grant.permissions,
     resource: grant.resource,
     approvedBy: grant.approvedBy,
     approvedById: grant.approvedById ?? null,
@@ -173,7 +185,7 @@ const issue = async ({ services, store, clock }, client, grant) => {
     token_type: 'Bearer',
     expires_in: ACCESS_TTL_MS / 1000,
     refresh_token: refresh,
-    scope: role,
+    scope: [role, ...(grant.permissions ?? [])].join(' '),
   };
 };
 

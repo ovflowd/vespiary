@@ -85,8 +85,13 @@ export async function previewFailed(ctx, p, lane, retry) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {{old:Lane,lane:Lane}} queue - Snapshot and updated copy
- * @param {{input:z.infer<typeof controls> & {batch?:{id:string,requested:number}},actor:string}} command - Owner request */
-export async function changeFailed(ctx, p, { old, lane }, { input, actor }) {
+ * @param {{input:z.infer<typeof controls> & {batch?:{id:string,requested:number}},actor:string,behind?:{actorPersonId?:string|null,tokenId?:string}}} command - Owner request, with the person and token behind it for the audit log */
+export async function changeFailed(
+  ctx,
+  p,
+  { old, lane },
+  { input, actor, behind }
+) {
   const action = input.action === 'retry-failed' ? 'retry' : 'remove';
   const failed = await eligibleFailed(ctx, p, lane, action === 'retry');
   if (input.failedIds) {
@@ -108,17 +113,23 @@ export async function changeFailed(ctx, p, { old, lane }, { input, actor }) {
     );
   }
   for (const { id } of failed) {
-    edit(lane.entries, { action, id }, actor);
+    edit(lane.entries, { action, id }, { by: actor, at: ctx.clock.now() });
   }
   sortEntries(lane.entries);
   await saveLane(ctx, old, lane);
   for (const { id } of failed) {
     await ctx.services.audit.record({
       actor,
+      ...behind,
       via: 'merge-queue',
       action: `merge.${action}`,
       target: id,
-      data: { action: input.action, id, base: lane.base },
+      data: {
+        action: input.action,
+        id,
+        base: lane.base,
+        batch: input.batch,
+      },
     });
   }
 }

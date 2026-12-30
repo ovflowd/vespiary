@@ -114,6 +114,8 @@ export const reply = async ({ store, tx, clock }, id, text, options) => {
 
     const row = replyTarget(found, id, options);
     const projectId = await replyProject(store, row, options.projectId);
+    // Every reader hears this event, and the chat's id can name a person.
+    const { chatId: _chatId, ...route } = routing(row);
 
     await store.run(
       'INSERT INTO replies (id, request_id, text, by, at, project_id) VALUES (?, ?, ?, ?, ?, ?)',
@@ -134,7 +136,7 @@ export const reply = async ({ store, tx, clock }, id, text, options) => {
         requestId: id,
         replyId,
         by: options.by,
-        ...routing(row),
+        ...route,
         closed: closing,
       }
     );

@@ -84,6 +84,10 @@ const failures = [
     'New failures in checks $1. Open the candidate log, then queue a fix.',
   ],
   [
+    /^(`.+` could not run: (?:command not found|not executable))[\s\S]*/,
+    "$1. Fix the command or the project's setup command, then retry.",
+  ],
+  [
     /^Base checks failed/,
     'The checks already fail on the target branch. Repair it, then retry.',
   ],
@@ -150,7 +154,7 @@ const failures = [
   ],
 ];
 
-/** Why the queue dropped an entry, or did not take an approval.
+/** Why the queue itself dropped an entry, or did not take approved work.
  * @type {[RegExp, string][]} */
 const drops = [
   [/^Review no longer covers this head/, 'the work changed after its review'],
@@ -169,6 +173,10 @@ const drops = [
     'its latest review has not approved this commit',
   ],
   [
+    /^Expected pushed work from this remote/,
+    'its branch is not pushed to this repository',
+  ],
+  [
     /^(?:Enable automatic enrollment|Review approval requires manual).*/,
     'automatic queuing was off',
   ],
@@ -177,11 +185,8 @@ const drops = [
     /^Source branch or reviewed commit already queued/,
     'another job in the queue has the same branch or commit',
   ],
+  // Only an entry that left the queue still counts as queued here.
   [/^Already queued/, 'it was removed from the queue before'],
-  [
-    /^Expected pushed work from this remote/,
-    'its branch is not pushed to this repository',
-  ],
 ];
 
 /** @param {[RegExp, string][]} rules - Known texts and their plain wording
@@ -260,7 +265,7 @@ const failedReason = e => {
   return known ?? `${plain}.${adviceOn(e, plain)}`;
 };
 
-/** @param {string} [reason] - Stored reason of a retirement or a refusal
+/** @param {string} [reason] - Stored reason of a retirement or refusal
  * @returns {string} Why the queue does not have the work, to follow a colon */
 export const dropReason = reason => {
   const text = bareReason(reason);
@@ -311,6 +316,20 @@ const stepReason = e => {
   return step && (e.work ? '' : step);
 };
 
+/** Waits whose stored reason says more than the state of the entry. */
+const checkWait =
+  /^(?:The standing approval|Waiting for successful GitHub checks)/;
+
+/** @param {any} e - Entry that waits for a person
+ * @returns {string} Who or what it waits for */
+const decisionReason = e =>
+  checkWait.test(e.reason ?? '')
+    ? plainReason(e.reason)
+    : (e.landingDenied ??
+      e.short ??
+      e.grantReason ??
+      'Waiting for an owner to approve landing');
+
 /** @param {any} e - Entry that has not retired
  * @param {Map<string,any>} [entries] - The lane by ID
  * @returns {string} What happens now or what went wrong */
@@ -322,17 +341,7 @@ export const statusReason = (e, entries = new Map()) => {
     return plainReason(e.reason);
   }
   if (e.state === 'needs decision') {
-    if (
-      e.reason?.startsWith('The standing approval') ||
-      e.reason?.startsWith('Waiting for successful GitHub checks')
-    ) {
-      return plainReason(e.reason);
-    }
-    return (
-      e.grantReason ??
-      e.landingDenied ??
-      'Waiting for an owner to approve landing'
-    );
+    return decisionReason(e);
   }
   if (e.state === 'failed') {
     return failedReason(e);
@@ -373,19 +382,15 @@ export const retirements = (audit, lane) => {
       latest.set(key, row);
     }
   }
-  return new Map(
-    lane.entries.flatMap((/** @type {any} */ e) => {
-      const row = latest.get(`${retiringActions[e.state]} ${e.id}`);
-      return row
-        ? [
-            [
-              e.id,
-              { at: row.at, actor: row.actor, personId: row.actorPersonId },
-            ],
-          ]
-        : [];
-    })
-  );
+  const found = new Map();
+  for (const { id, state } of lane.entries) {
+    const row = latest.get(`${retiringActions[state]} ${id}`);
+    if (row) {
+      const { at, actor, actorPersonId: personId } = row;
+      found.set(id, { at, actor, personId });
+    }
+  }
+  return found;
 };
 
 /** Newest first. Older entries have neither an audit record nor a stored time,

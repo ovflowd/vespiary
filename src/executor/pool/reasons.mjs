@@ -10,6 +10,7 @@ export const POOL_REASON = Object.freeze(
     resuming: 'Job resuming',
     paused: 'Paused for memory',
     insufficient: 'Insufficient memory',
+    insufficientCpu: 'Insufficient CPU',
   })
 );
 

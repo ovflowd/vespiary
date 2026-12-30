@@ -47,11 +47,12 @@ const SOURCE_FIELD = {
 /**
  * Name, source kind and source of a new project.
  *
- * @param {DraftProps} props - Field values, a setter factory and the inline
- * errors
+ * @param {DraftProps & {hosted?: boolean}} props - Field values, a setter
+ * factory, the inline errors, and whether only a repository on another host
+ * may be added
  * @returns {Markup} The fields
  */
-const ProjectSource = ({ draft, set, errors }) => {
+const ProjectSource = ({ draft, set, errors, hosted }) => {
   const field =
     draft.sourceKind === 'git' ? SOURCE_FIELD.git : SOURCE_FIELD.path;
   const setName = set('name');
@@ -66,17 +67,20 @@ const ProjectSource = ({ draft, set, errors }) => {
         hint="Lower-case letters, digits, . - and _."
         error=${errors.name}
       />
-      <${SelectField}
-        label="Source"
-        value=${draft.sourceKind}
-        onChange=${set('sourceKind')}
-        options=${SOURCE_KINDS}
-      />
+      ${
+        !hosted &&
+        html`<${SelectField}
+          label="Source"
+          value=${draft.sourceKind}
+          onChange=${set('sourceKind')}
+          options=${SOURCE_KINDS}
+        />`
+      }
     </div>
     <${TextField}
       label=${field.label}
       placeholder=${field.placeholder}
-      hint=${field.hint}
+      hint=${hosted ? 'A repository on another host, by SSH or HTTPS.' : field.hint}
       value=${draft.source}
       onInput=${set('source')}
       required=${true}
@@ -121,6 +125,8 @@ const BranchAndSetup = ({ draft, set, errors }) =>
  * @property {(source:string) => string} [accountFor] - Account picked for a clone URL
  * @property {(source: string | null) => Markup} [gitFields] - More fields for
  * a git project, given its URL as typed (null for a local folder)
+ * @property {boolean} [hosted] - Only a hosted repository, with no branch or
+ * setup command: what an admin of every project may add
  */
 
 /**
@@ -189,7 +195,13 @@ const createProject = (draft, labels, push, accountFor) => {
  * cancel handler and the page's own git fields
  * @returns {Markup} The form
  */
-export const ProjectForm = ({ onDone, onCancel, gitFields, accountFor }) => {
+export const ProjectForm = ({
+  onDone,
+  onCancel,
+  gitFields,
+  accountFor,
+  hosted,
+}) => {
   const [draft, set] = useDraft(
     {
       name: '',
@@ -217,9 +229,9 @@ export const ProjectForm = ({ onDone, onCancel, gitFields, accountFor }) => {
   );
 
   return html`<${SubmitForm} submission=${form}>
-    <${ProjectSource} draft=${draft} set=${set} errors=${form.errors} />
+    <${ProjectSource} ...${{ draft, set, hosted }} errors=${form.errors} />
     ${gitFields?.(draft.sourceKind === 'git' ? draft.source : null)}
-    <${BranchAndSetup} draft=${draft} set=${set} errors=${form.errors} />
+    ${!hosted && html`<${BranchAndSetup} draft=${draft} set=${set} errors=${form.errors} />`}
     <${ChipsField}
       label="Labels"
       draftState=${form.labelDraft}

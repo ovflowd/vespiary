@@ -5,7 +5,7 @@ import { Icon } from '../../components/icons.mjs';
 import { NudgeDialog } from '../../components/nudge-dialog.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { BoardCard } from './board-card.mjs';
 import {
@@ -38,8 +38,49 @@ const stateOf = (item, fleet) => ({
 });
 
 /**
- * What anyone but an owner sees of one orchestrator: its state and its part
- * of the board, without controls or its pane.
+ * An orchestrator's state, with start, restart, stop and nudge for who
+ * operates every project.
+ *
+ * @param {{ item: any, fleet: Resource<any> }} props - Its status from GET
+ * /orchestrators, and the page's GET /orchestrators
+ * @returns {Markup} The card and its nudge dialog
+ */
+const ControlledState = ({ item, fleet }) => {
+  const { id } = item;
+  const [nudging, setNudging] = useState(false);
+  const operates = mayEverywhere('operate');
+
+  /** @param {Control} action - What to do */
+  const control = async action => {
+    const done = await controlOrchestrator(id, action);
+    if (!done) {
+      return;
+    }
+
+    toast(`Orchestrator ${id} ${CONTROL_PROGRESS[action]}.`, 'ok');
+    await fleet.reload();
+  };
+
+  return html`<${StateCard}
+      state=${stateOf(item, fleet)}
+      actions=${
+        operates &&
+        html`<${Controls}
+          control=${control}
+          onNudge=${() => setNudging(true)}
+        />`
+      }
+    />
+    <${NudgeDialog}
+      id=${id}
+      open=${nudging}
+      onClose=${() => setNudging(false)}
+    />`;
+};
+
+/**
+ * What anyone but an owner sees of one orchestrator: its state, its controls
+ * where they operate, and its part of the board, without settings or its pane.
  *
  * @param
  * {{ item: any, fleet: Resource<any>, board: Resource<any> }}
@@ -49,7 +90,7 @@ const stateOf = (item, fleet) => ({
  */
 const ReadOnlyPanel = ({ item, fleet, board }) =>
   html`<div class="stack">
-    <${StateCard} state=${stateOf(item, fleet)} />
+    <${ControlledState} item=${item} fleet=${fleet} />
     <${BoardCard} id=${item.id} board=${board} />
   </div>`;
 
@@ -65,19 +106,6 @@ const ReadOnlyPanel = ({ item, fleet, board }) =>
  */
 const OwnerPanel = ({ item, fleet, board }) => {
   const { id } = item;
-  const [nudging, setNudging] = useState(false);
-  const state = stateOf(item, fleet);
-
-  /** @param {Control} action - What to do */
-  const control = async action => {
-    const done = await controlOrchestrator(id, action);
-    if (!done) {
-      return;
-    }
-
-    toast(`Orchestrator ${id} ${CONTROL_PROGRESS[action]}.`, 'ok');
-    await fleet.reload();
-  };
 
   /** Removes it, after asking, and leaves its tab for main's. */
   const remove = async () => {
@@ -92,13 +120,7 @@ const OwnerPanel = ({ item, fleet, board }) => {
 
   return html`<div class="stack">
     <div class="grid pair">
-      <${StateCard}
-        state=${state}
-        actions=${html`<${Controls}
-          control=${control}
-          onNudge=${() => setNudging(true)}
-        />`}
-      />
+      <${ControlledState} item=${item} fleet=${fleet} />
       <${Card}
         title="Provider and model"
         actions=${
@@ -114,11 +136,6 @@ const OwnerPanel = ({ item, fleet, board }) => {
     </div>
     <${BoardCard} id=${id} board=${board} />
     <${PaneSnapshot} key=${id} id=${id} item=${item} />
-    <${NudgeDialog}
-      id=${id}
-      open=${nudging}
-      onClose=${() => setNudging(false)}
-    />
   </div>`;
 };
 

@@ -338,6 +338,79 @@ async function prepareLanding(t, pushed, { reviewAge = 0, base } = {}) {
   return { job, request, commit, repo };
 }
 
+it('lets a project admin with a fresh passkey accept findings, and nobody without the right or the passkey', async () => {
+  await using t = await createTestServices();
+  const { job, request } = await prepareLanding(t, true);
+  const { approvals, people, projects, reviews } = t.services;
+  const other = await projects.create({
+    name: 'other',
+    sourceKind: 'git',
+    source: 'https://github.com/example/other.git',
+  });
+  const [admin, developer, elsewhere] = await Promise.all(
+    [
+      { name: 'Ada', group: 'admin', project: job.projectId },
+      { name: 'Dev', group: 'developer', project: job.projectId },
+      { name: 'Eve', group: 'admin', project: other.id },
+    ].map(({ name, group, project }) =>
+      people.create({ name, groups: [{ group, projects: [project] }] })
+    )
+  );
+  /** @type {(person: typeof admin, given?: Partial<ApprovalDecision>) => Promise<unknown>} */
+  const accept = (person, given) =>
+    approvals.decide(request.id, {
+      approve: true,
+      reviewChoice: 'land',
+      by: `person:${person.id}`,
+      principal: person.id,
+      // What a session claims never counts, only the rights of now.
+      roles: ['owner'],
+      passkeyConfirmed: true,
+      via: 'web',
+      ...given,
+    });
+  for (const person of [developer, elsewhere]) {
+    await assert.rejects(accept(person), /Only owners and admins/, person.name);
+  }
+  for (const given of /** @type {const} */ ([
+    { passkeyConfirmed: false },
+    { via: 'token' },
+    { via: 'socket' },
+    { principal: undefined, by: 'cli', via: 'socket' },
+    { principal: undefined, by: 'worker' },
+  ])) {
+    await assert.rejects(
+      accept(admin, given),
+      /with a passkey, after the request/,
+      JSON.stringify(given)
+    );
+  }
+  const pending = await approvals.get(request.id);
+  assert.equal(pending.state, 'pending');
+
+  await accept(admin);
+  await reviews.tick();
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
+  );
+  await tick(ctx);
+  const project = await projects.get(job.projectId);
+  const lane = await readLane(ctx, project);
+  assert.deepEqual(
+    lane.entries.map(entry => entry.id),
+    [job.id]
+  );
+
+  await control(ctx, { action: 'remove', id: job.id }, 'owner', true);
+  await people.update(admin.id, {
+    groups: [{ group: 'developer', projects: [project.id] }],
+  });
+  await assert.rejects(
+    control(ctx, { action: 'add', id: job.id }, 'owner', true),
+    /may no longer do so in this project/
+  );
+});
+
 for (const base of ['refs/heads/main', 'refs/remotes/origin/main']) {
   it(`accepts a live target on a legacy lane (${base})`, async () => {
     await using t = await createTestServices();

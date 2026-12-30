@@ -22,7 +22,10 @@ import { KEPT_CREDENTIAL } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
+import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { integrationPath } from '../integrations/sections.mjs';
+import { useDropSettings } from '../integrations/settings-form.mjs';
 import { AccountToggle } from './account-dialogs.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -65,6 +68,24 @@ const removeAccount = async account => {
 };
 
 /**
+ * "Replace key" for an account with a stored credential.
+ *
+ * @param {{ account: any, onReplace: (account: any) => void }} props - The
+ * account and what opens the dialog
+ * @returns {Markup} The button, or nothing for a sign-in on the node
+ */
+export const ReplaceKeyButton = ({ account, onReplace }) =>
+  account.authKind === 'cli_login'
+    ? null
+    : html`<button
+        type="button"
+        class="small"
+        onClick=${() => onReplace(account)}
+      >
+        <${Icon} name="key" />Replace key
+      </button>`;
+
+/**
  * @param {AccountRowProps} props - Account and dialog openers
  * @returns {Markup} Guided sign-in, then account and provider controls with removal last
  */
@@ -76,11 +97,13 @@ const AccountControls = ({
   onLogin,
   onSettings,
 }) => {
+  const dropSettings = useDropSettings();
   const state = useAccountState(account);
   /** Removes the account, unless the user backs out. */
   const remove = async () => {
     const removed = await removeAccount(account);
     if (removed) {
+      dropSettings(account.id);
       reload();
     }
   };
@@ -177,7 +200,9 @@ export const AccountRow = ({
   html`<tr class="agent-account">
     ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
-      ${account.label}
+      <a href=${href(integrationPath({ group: 'agent', ref: account.id }))}
+        >${account.label}</a
+      >
       <div class="muted small">${accountMethod(account)}</div>
       <${LoginTool} id=${account.provider} />
     </th>

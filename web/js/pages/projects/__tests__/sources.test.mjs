@@ -17,6 +17,7 @@ import {
   preferredKey,
   projectNameFrom,
   remoteBody,
+  remoteChanges,
   repoOf,
 } from '../../../lib/project-sources.mjs';
 
@@ -131,6 +132,18 @@ describe('project sources helpers', () => {
       share: 'docs',
       protection: 'encrypt',
       password: 'pw',
+    });
+  });
+
+  it('changes only what was edited, and empties what may be empty', () => {
+    assert.deepEqual(
+      remoteChanges({ host: ' files ', port: '2222', password: ' pw ' }),
+      { host: 'files', port: 2222, password: ' pw ' }
+    );
+    assert.deepEqual(remoteChanges({ port: '', root: '', domain: ' ' }), {
+      port: null,
+      root: '.',
+      domain: null,
     });
   });
 

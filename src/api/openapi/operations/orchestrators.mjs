@@ -16,11 +16,31 @@ import { ADMIN, READ } from '../roles.mjs';
 const PANE_STREAM =
   'Supply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.';
 
+const OPERATES = 'may `operate` in every project';
+
 const SESSION = {
   start: ['Start', 'Start the orchestrator session'],
   stop: ['Stop', 'Stop the orchestrator session'],
   restart: ['Restart', 'Restart the orchestrator session'],
 };
+
+/**
+ * @param
+ * {{ base: string, suffix: string, which: string, common: Pick<Operation, 'tag' | 'roles' | 'params'> }}
+ * orchestrator - Where its routes are, how they are named and what they share
+ * @returns {Operation} The nudge route
+ */
+const nudge = ({ base, suffix, which, common }) => ({
+  method: 'POST',
+  path: `${base}/nudge`,
+  id: `nudgeOrchestrator${suffix}`,
+  ...common,
+  summary: `Nudge ${which}`,
+  description:
+    'Types a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open. Only an owner may send `text`.',
+  person: OPERATES,
+  body: nudgeBody,
+});
 
 /**
  * The controls of one orchestrator: `/orchestrator/*` acts on `main`,
@@ -56,7 +76,7 @@ const controls = named => {
       ...common,
       summary: `Read the tmux pane of ${which}`,
       description:
-        "A credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or the latest headless turn. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "A credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
       query: paneQuery,
     },
     {
@@ -76,9 +96,11 @@ const controls = named => {
       ...common,
       summary: named ? `${verb} an orchestrator session` : summary,
       description: 'On the node that runs it.',
+      person: OPERATES,
       body: /** @type {const} */ ('none'),
     })),
     ...messages(base, suffix, common, which),
+    nudge({ base, suffix, which, common }),
   ];
 };
 
@@ -106,16 +128,6 @@ const messages = (base, suffix, common, which) => [
     ...common,
     summary: `Drop one queued message for ${which}`,
     body: dropBody,
-  },
-  {
-    method: 'POST',
-    path: `${base}/nudge`,
-    id: `nudgeOrchestrator${suffix}`,
-    ...common,
-    summary: `Nudge ${which}`,
-    description:
-      'Types a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open.',
-    body: nudgeBody,
   },
 ];
 

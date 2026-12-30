@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import type { TokenPermission } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { CLIENT_AUTH_METHODS, OAUTH_ROLES } from './constants.mjs';
@@ -30,8 +31,10 @@ export interface PendingRequest {
   codeChallenge: string;
   resource: string;
   role: OAuthRole;
+  /** The boxes shown on a personal consent page. */
+  offered?: TokenPermission[];
   /** The dashboard session that saw the page; only it may answer. */
-  sessionHash: string;
+  sessionKey: string;
   expiresAt: number;
 }
 
@@ -40,6 +43,8 @@ export interface Grant {
   clientId: string;
   role: OAuthRole;
   resource: string;
+  /** Absent on older, role-only grants. */
+  permissions?: TokenPermission[];
   /** The person who approved it on the consent page. */
   approvedBy: string;
   /**
@@ -74,7 +79,7 @@ export interface TokenResponse {
   token_type: 'Bearer';
   expires_in: number;
   refresh_token: string;
-  scope: OAuthRole;
+  scope: string;
 }
 
 /** A client as the admin API lists it, with its live grants. */
@@ -87,6 +92,7 @@ export interface ClientView {
   lastUsedAt: number | null;
   grants: {
     role: OAuthRole;
+    permissions?: TokenPermission[];
     approvedBy: string;
     createdAt: number;
     expiresAt: number;

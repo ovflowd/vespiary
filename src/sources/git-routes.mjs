@@ -1,18 +1,22 @@
 import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { queryFlag } from '#api/query-schemas.mjs';
+import { confirmLoosening } from '#api/routes/landing-confirm.mjs';
+import { projectAction } from '#api/sensitive-words.mjs';
 import { validate } from '#api/validation.mjs';
 
 import { accountRepos, gitSources } from './account-repos.mjs';
 import { MAX_REPOS } from './constants.mjs';
-import { importGitProject } from './git-import.mjs';
+import { importGitProject, importSchema } from './git-import.mjs';
 import { repoBranches } from './repo-branches.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { GitImportDeps } from './types.d.ts' */
@@ -83,6 +87,20 @@ const listBranches = async (ctx, request) => {
 };
 
 /**
+ * Importing a project with a setup command, the one field for owners an
+ * import takes.
+ *
+ * @param {GitRouteContext} _ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction | null} The action
+ */
+const importsCommand = (_ctx, request) => {
+  const { name, setupCommand } = validate(importSchema, request.body, 'import');
+
+  return projectAction(null, { name, setupCommand });
+};
+
+/**
  * Creates a project from an account's repository and maps it to the account.
  *
  * @param {GitRouteContext} ctx - The route context
@@ -93,7 +111,8 @@ const listBranches = async (ctx, request) => {
 const importProject = async (ctx, request, reply) => {
   const project = await importGitProject(
     ctx.gitImport(),
-    /** @type {any} */ (request.body ?? {})
+    /** @type {any} */ (request.body ?? {}),
+    { confirmLoosening: confirmLoosening(ctx, authOf(request)) }
   );
 
   await audit(ctx.services, request, {
@@ -130,6 +149,7 @@ const ROUTES = [
     method: 'POST',
     url: '/projects/import',
     preHandler: requireAdmin(),
+    sensitive: { lines: ['commands'], action: importsCommand },
     handler: importProject,
   },
 ];

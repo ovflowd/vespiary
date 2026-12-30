@@ -3,7 +3,7 @@ import { conflict } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { sqlList, whereClause } from '#store/sql.mjs';
 
-import { countRequests } from './request-query.mjs';
+import { countRequests, readableChats } from './request-query.mjs';
 import { requestTextSchema } from './request-thread.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -19,15 +19,17 @@ const fromPerson = "person_id IS NOT NULL AND source IN ('chat', 'web')";
 /** Count overdue requests until the assignee handles them.
  * @param {ServiceDeps} deps - Store and clock
  * @param {string} [personId] - Restricted poster
+ * @param {string | null} [dmReader] - Whose private chats to count
  * @returns {Promise<number>} Requests late for the orchestrator or a human.
  */
-export const countStale = async ({ store, clock }, personId) => {
+export const countStale = async ({ store, clock }, personId, dmReader) => {
   const filter = whereClause([
     [
       `((${overdue}) OR (waiting_on = 'human' AND stale_at IS NOT NULL))`,
       clock.now() - deadline,
     ],
     personId && ['person_id = ?', personId],
+    dmReader !== undefined && readableChats(dmReader),
   ]);
 
   return countRequests(store, filter);
@@ -36,15 +38,17 @@ export const countStale = async ({ store, clock }, personId) => {
 /** Count queue entries that survived a wake or passed their wall-clock deadline.
  * @param {ServiceDeps} deps - Store and clock
  * @param {string} [personId] - Restricted poster
+ * @param {string | null} [dmReader] - Whose private chats to count
  * @returns {Promise<number>} Requests the orchestrator is behind on.
  */
-export const countBehind = async ({ store, clock }, personId) => {
+export const countBehind = async ({ store, clock }, personId, dmReader) => {
   const filter = whereClause([
     [
       "waiting_on = 'agent' AND (wake_at IS NOT NULL OR updated_at <= ?)",
       clock.now() - deadline,
     ],
     personId && ['person_id = ?', personId],
+    dmReader !== undefined && readableChats(dmReader),
   ]);
 
   return countRequests(store, filter);

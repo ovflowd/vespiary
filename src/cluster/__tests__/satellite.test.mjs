@@ -95,6 +95,20 @@ describe('satellite cluster API', () => {
       'E_CONFLICT'
     );
 
+    const offer = {
+      capacity: 2,
+      cpu: { free: 0, defaultCores: 1, ceiling: 2 },
+    };
+    let waits = false;
+    const blocked = await client.lease({
+      ...offer,
+      /** Notes the reason. */
+      cpuBlocked: () => {
+        waits = true;
+      },
+    });
+    assert.equal(blocked, null);
+    assert.ok(waits);
     const leased = await client.lease({ nodeId: 'n_spoofed', capacity: 2 });
     assert.ok(leased);
     assert.equal(leased.id, queued.id);
@@ -183,6 +197,7 @@ describe('satellite cluster API', () => {
     assert.equal(detail.resources.memoryMax, null);
     assert.equal(detail.resources.tasksMax, 55);
     assert.equal(detail.resources.cpuQuota, '75%');
+    assert.equal(detail.resources.cpu, null);
     assert.equal(detail.resources.limitState, 'enforced');
     assert.equal(done.resultSummary, 'all good');
     assert.equal(detail.metadata.usedAccountLabel, 'Personal');
@@ -290,7 +305,7 @@ describe('satellite cluster API', () => {
     await projects.update('demo', { providerOverrides: {} });
   });
 
-  it('sends the checks of the instance with a job once jobs have their own', async () => {
+  it('sends the checks of the instance with a job, whatever jobs run themselves', async () => {
     const token = await nodeToken('sat-checks');
     const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
     await client.join({
@@ -301,10 +316,7 @@ describe('satellite cluster API', () => {
     const checks = [['npm', 'test']];
     const { queue, settings } = primary.services;
     // A satellite reads the settings of its own instance, not these.
-    for (const [jobChecks, sent] of /** @type {const} */ ([
-      [[], {}],
-      [[['npm', 'run', 'test:changed']], { mergeQueue: { checks } }],
-    ])) {
+    for (const jobChecks of [[], [['npm', 'run', 'test:changed']]]) {
       await settings.update('mergeQueue', { checks, jobChecks });
       const queued = await queue.enqueue(
         { project: 'demo', title: 'work', prompt: 'p' },
@@ -312,7 +324,9 @@ describe('satellite cluster API', () => {
       );
       const leased = await client.lease({});
       assert.equal(leased?.id, queued.id);
-      assert.deepEqual(leased.project.providerOverrides, sent);
+      assert.deepEqual(leased.project.providerOverrides, {
+        mergeQueue: { checks },
+      });
       await queue.cancel(queued.id, { by: 'test' });
     }
     await settings.update('mergeQueue', { checks: [], jobChecks: [] });
@@ -1209,3 +1223,37 @@ for (const provider of /** @type {const} */ (['codex', 'claude'])) {
     assert.equal(leased?.id, job.id);
   });
 }
+
+it('records CPU readback after an early running transition', async () => {
+  await using daemon = await startTestDaemon({
+    modules: [createClusterModule()],
+  });
+  const project = await createProject(daemon.services);
+  const { queue } = daemon.services;
+  await queue.enqueue(
+    { project: project.id, title: 'Readback', prompt: 'read' },
+    { by: 'test' }
+  );
+  const job = await queue.lease({ nodeId: 'n1' });
+  assert.ok(job);
+  await queue.markRunning(job.id, job.leaseToken);
+  const cpu = {
+    cores: 3.5,
+    actualCores: 2,
+    affinity: '1-2',
+    actualAffinity: null,
+  };
+  await queue.markRunning(job.id, job.leaseToken, {
+    limits: {
+      state: 'enforced',
+      memoryMax: null,
+      tasksMax: null,
+      cpuQuota: '200%',
+      detached: false,
+      cpu,
+    },
+  });
+  const response = await daemon.adminFetch(`/api/v1/jobs/${job.id}`);
+  const detail = await response.json();
+  assert.deepEqual(detail.resources.cpu, cpu);
+});

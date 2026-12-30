@@ -19,6 +19,7 @@ import { parseInput } from '#core/validation.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 
+import { cliFor, cliLoginFlow } from './cli-flows.mjs';
 import {
   CLI_LOGIN_CODE_WAIT_MS,
   CLI_LOGINS_DIR,
@@ -51,98 +52,6 @@ const TOKEN_PATTERN = /^[\x21-\x7e]{8,4096}$/;
 
 /** Polling the CLI for its code while a sign-in starts. */
 const CODE_POLL_MS = 100;
-
-/**
- * gh's device sign-in: `--web` without a terminal prints the code and the
- * link instead of opening a browser.
- *
- * @param {string} host - The host
- * @returns {string[]} The arguments
- */
-const ghLoginArgs = host => [
-  'auth',
-  'login',
-  '--hostname',
-  host,
-  '--web',
-  '--git-protocol',
-  'https',
-  '--insecure-storage',
-  '--skip-ssh-key',
-];
-
-/**
- * glab's device sign-in (GitLab 17.9 or later).
- *
- * @param {string} host - The host
- * @param {string | null} apiHost - The API's host, when not the host
- * @returns {string[]} The arguments
- */
-const glabLoginArgs = (host, apiHost) => [
-  'auth',
-  'login',
-  '--hostname',
-  host,
-  ...(apiHost ? ['--api-host', apiHost] : []),
-  '--device',
-  '--git-protocol',
-  'https',
-  '--insecure-storage',
-];
-
-/**
- * The host (and port) of an account's API, when it is not the host itself.
- *
- * @param {string} host - The host
- * @param {string | null | undefined} apiUrl - The API, when not the default
- * @returns {string | null} The API's host, or null
- */
-const apiHostOf = (host, apiUrl) => {
-  const apiHost = apiUrl ? URL.parse(apiUrl)?.host : null;
-
-  return apiHost && apiHost !== host ? apiHost : null;
-};
-
-/**
- * Each host type's CLI and its device sign-in. Credentials go to the
- * config file, never the desktop keyring, which the sign-in cannot reach.
- */
-const CLIS = Object.freeze({
-  github: { cli: /** @type {GitCli} */ ('gh'), args: ghLoginArgs },
-  gitlab: { cli: /** @type {GitCli} */ ('glab'), args: glabLoginArgs },
-});
-
-/**
- * The CLI that signs in on a host type.
- *
- * @param {'github' | 'gitlab'} hostType - The host type
- * @returns {GitCli} gh or glab
- */
-const cliFor = hostType => CLIS[hostType].cli;
-
-/**
- * How the sign-in's output is read: the link on the host, the code after
- * "one-time code", nothing else.
- *
- * @param {'github' | 'gitlab'} hostType - The host type
- * @param {string} host - The host
- * @param {string | null} [apiUrl] - The API, when not the default
- * @returns {LoginFlow} The flow
- */
-export const cliLoginFlow = (hostType, host, apiUrl = null) => ({
-  method: CLIS[hostType].cli,
-  label: `${CLIS[hostType].cli} auth login`,
-  args: CLIS[hostType].args(host, apiHostOf(host, apiUrl)),
-  kind: 'device',
-  authKind: 'cli_login',
-  tty: false,
-  urlHosts: [new URL(`https://${host}`).host],
-  exactHost: true,
-  userCodeAfter: /one-time code/i,
-  userCode: /\b[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})?\b/,
-  success: /Authentication complete|Logged in/i,
-  failures: [],
-});
 
 /**
  * Where a sign-in's login lives.
@@ -373,6 +282,19 @@ export const removeCliLoginDir = async dir => {
 };
 
 /**
+ * Removes the logins of accounts that are gone.
+ *
+ * @param {string} home - VESPIARY_HOME
+ * @param {string[]} names - Their directories' names
+ * @returns {Promise<void>}
+ */
+export const removeCliLogins = async (home, names) => {
+  for (const name of names) {
+    await removeCliLoginDir(cliLoginDir(home, name));
+  }
+};
+
+/**
  * The name of the sign-in directory a `cli` account's record names.
  *
  * @param {Pick<Services, 'secrets'>} services - The secrets
@@ -436,7 +358,7 @@ export const sweepCliLogins = async (services, home) => {
     return [];
   }
 
-  const accounts = await services.git.listAccounts();
+  const accounts = await services.git.listAllAccounts();
   const used = new Set();
   for (const account of accounts.filter(isCliAccount)) {
     try {
@@ -506,8 +428,9 @@ const setGlabClientId = async (bin, host, clientId, dir) => {
  * link and the code it shows.
  *
  * @param {HostDeps} host - The home and the binaries
- * @param {{ host: string, hostType: 'github' | 'gitlab', apiUrl?: string | null, clientId?: string | null }}
- * input - The host, its API and, for glab, an OAuth application's client id
+ * @param {{ host: string, hostType: 'github' | 'gitlab', apiUrl?: string | null, clientId?: string | null, emails?: boolean }}
+ * input - The host, its API, for glab an OAuth application's client id, and
+ * whether to ask for the user's addresses too
  * @param {{ waitMs?: number }} [options] - How long to wait for the code
  * @returns {Promise<{ run: CliRun, url: string, userCode: string }>} The
  * running CLI, the link and the code
@@ -532,7 +455,12 @@ export const startCliLogin = async (host, input, options = {}) => {
       `${missingCliMessage(cli, host.node)}. Run vespiary install tools ${cli}`
     );
   }
-  const flow = cliLoginFlow(input.hostType, input.host, input.apiUrl);
+  const flow = cliLoginFlow(
+    input.hostType,
+    input.host,
+    input.apiUrl,
+    input.emails
+  );
   const { name, dir } = await makeCliLoginDir(host.home);
   /** @type {LoginTerminal} */
   let terminal;

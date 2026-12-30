@@ -1,6 +1,6 @@
 # Vespiary documentation
 
-Vespiary 0.1.3 is the current release. It runs coding agents on your machines and is
+Vespiary 0.2.0 is the current release. It runs coding agents on your machines and is
 source-available under the [Business Source License 1.1](../LICENSE).
 If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to-010) by hand.
 
@@ -23,7 +23,8 @@ If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to
 
 ### Work with agents
 
-- [Issues and chat references](issues.md) links jobs, issues and people.
+- [Issues and chat references](issues.md) links jobs, issues and people, and shows how far the work
+  on an issue got.
 - [Dashboard Markdown](markdown.md) shows how to format messages, memories and results.
 - [Memories](memories.md) explains what jobs remember and who can see it.
 - [Job relations](job-relations.md) covers sub-jobs, follow-ups and dependencies.
@@ -65,6 +66,8 @@ If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to
 - [Coder](deployment/coder.md) offers Docker and Azure VM templates.
 - [macOS](deployment/macos.md) runs a file satellite at login with launchd.
 - [Windows](deployment/windows.md) runs a file satellite with Task Scheduler.
+- [Cloud machines](deployment/cloud.md) makes a new virtual machine a node on its first boot, with
+  a script or Terraform templates for Azure, AWS and Google Cloud.
 
 ## Security
 

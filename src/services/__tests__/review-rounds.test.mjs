@@ -19,6 +19,7 @@ it('retries refused and malformed approvals without enrolling them', async () =>
   await using t = await createTestServices();
   const work = await setup(t);
   const { reviews, jobs, kv } = t.services;
+  await t.services.settings.update('swarm', { fallbacks: ['claude'] });
   await reviews.tick();
   await finish(t, "APPROVED\nI'm unable to complete this review.");
   await reviews.tick();

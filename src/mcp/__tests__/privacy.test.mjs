@@ -4,8 +4,9 @@ import { describe, it } from 'node:test';
 
 import { call, ok } from '#test/mcp-client.mjs';
 
-/** @import { TestDaemon } from '#test/types.d.ts' */
 import { setupMcp } from './mcp-helpers.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
 
 describe('MCP server', () => {
   /** @type {TestDaemon} */

@@ -7,6 +7,9 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { TOKEN_BINDINGS } from '../constants.mjs';
 
+/** @import { TokenRole } from '../token-models.d.ts' */
+/** @import { NodeInfo } from '../models.d.ts' */
+
 for (const driver of DRIVERS) {
   describe(`nodes service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -59,7 +62,7 @@ for (const driver of DRIVERS) {
 
     /**
      * @param {string} id - A satellite's node id
-     * @returns {Promise<unknown>} The registered node
+     * @returns {Promise<NodeInfo>} The registered node
      */
     const satellite = id =>
       t.services.nodes.register({
@@ -72,20 +75,27 @@ for (const driver of DRIVERS) {
     it('ends the tokens of a removed node, by scope and by first join, and no other', async () => {
       const { nodes, tokens, kv } = t.services;
       /**
-       * @param {{ scope?: string, ttl?: number }} [extra] - Scope and life
-       * @returns {Promise<{ id: string, token: string }>} The created token
+       * @param {string} [scope] - The scope it was made with
+       * @returns {Promise<{ id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }>} The created token.
        */
-      const nodeToken = extra =>
-        tokens.create({ label: 'sat', role: 'node', ...extra });
+      const nodeToken = scope =>
+        tokens.create({ label: 'sat', role: 'node', scope });
       await satellite('n1');
       await satellite('n10');
 
-      const scoped = await nodeToken({ scope: 'node:n1' });
+      const scoped = await nodeToken('node:n1');
       const joined = await nodeToken();
       await kv.set(TOKEN_BINDINGS, joined.id, 'n1');
-      const expired = await nodeToken({ scope: 'node:n1', ttl: 1000 });
+      const second = await nodeToken();
+      await kv.set(TOKEN_BINDINGS, second.id, 'n1');
+      const expired = await tokens.create({
+        label: 'sat',
+        role: 'node',
+        scope: 'node:n1',
+        ttl: 1000,
+      });
       t.clock.advance(1001);
-      const otherScope = await nodeToken({ scope: 'node:n10' });
+      const otherScope = await nodeToken('node:n10');
       const otherJoin = await nodeToken();
       await kv.set(TOKEN_BINDINGS, otherJoin.id, 'n10');
       const unused = await nodeToken();
@@ -98,17 +108,27 @@ for (const driver of DRIVERS) {
       /** @type {string[]} */
       const ended = [];
       t.events.onRevocation(key => ended.push(key));
-      await nodes.remove('n1', { by: 'admin' });
+      const revoked = await nodes.remove('n1', { by: 'admin' });
 
-      const expected = [scoped.id, joined.id].toSorted();
+      const expected = [scoped.id, joined.id, second.id].toSorted();
+      assert.equal(revoked, expected.length);
       const audit = await t.services.audit.list({ action: 'token.revoke' });
       assert.deepEqual(audit.map(entry => entry.target).toSorted(), expected);
-      assert.deepEqual(audit[0]?.data, {
-        label: 'sat',
-        role: 'node',
-        nodeId: 'n1',
-        reason: 'its node was removed',
-      });
+      for (const { actor, via, data } of audit) {
+        assert.deepEqual(
+          { actor, via, data },
+          {
+            actor: 'vespiary',
+            via: 'daemon',
+            data: {
+              label: 'sat',
+              role: 'node',
+              nodeId: 'n1',
+              reason: 'its node was removed',
+            },
+          }
+        );
+      }
       assert.deepEqual(
         ended.toSorted(),
         expected.map(id => `token:${id}`)
@@ -120,6 +140,110 @@ for (const driver of DRIVERS) {
           .map(({ id }) => id)
           .toSorted()
       );
+    });
+
+    it('removes a member and this node itself, which have no token', async () => {
+      const { nodes, tokens } = t.services;
+      const unused = await tokens.create({ label: 'sat', role: 'node' });
+
+      for (const id of ['n_member', t.nodeId]) {
+        const member = { id, name: id, version: '1' };
+        await nodes.register({ ...member, role: 'member' });
+        const revoked = await nodes.remove(id, { by: 'admin' });
+        assert.equal(revoked, 0);
+
+        const back = await nodes.register({ ...member, role: 'member' });
+        assert.equal(back.id, id, 'it registers again when it starts');
+      }
+
+      const live = await tokens.verify(unused.token);
+      assert.ok(live, 'a token no node joined with stays');
+    });
+
+    it('revokes nothing when the removal is refused or rolled back', async () => {
+      const { nodes, tokens } = t.services;
+      await nodes.register({
+        id: 'n1',
+        name: 'box',
+        role: 'satellite',
+        version: '1',
+      });
+      const { token } = await tokens.create({
+        label: 'sat',
+        role: 'node',
+        scope: 'node:n1',
+      });
+      const project = await createProject(t.services);
+      await t.services.queue.enqueue(
+        { project: project.id, title: 'x', prompt: 'y' },
+        { by: 'a' }
+      );
+      await t.services.queue.lease({ nodeId: 'n1' });
+      /** @type {string[]} */
+      const ended = [];
+      t.events.onRevocation(key => ended.push(key));
+
+      await assert.rejects(nodes.remove('n1', { by: 'admin' }), {
+        code: 'E_CONFLICT',
+      });
+      const held = await tokens.verify(token);
+      assert.ok(held);
+
+      await nodes.register({
+        id: 'n2',
+        name: 'idle',
+        role: 'satellite',
+        version: '1',
+      });
+      const idle = await tokens.create({
+        label: 'sat',
+        role: 'node',
+        scope: 'node:n2',
+      });
+      await assert.rejects(
+        t.services.kv.transaction(async () => {
+          await nodes.remove('n2', { by: 'admin' });
+          throw new Error('rolled back');
+        }),
+        /rolled back/
+      );
+      const back = await tokens.verify(idle.token);
+      assert.ok(back);
+      assert.deepEqual(ended, []);
+      const audit = await t.services.audit.list({ action: 'token.revoke' });
+      assert.deepEqual(audit, []);
+    });
+
+    it('gives a satellite a job or removes it, never both', async () => {
+      const { jobs, nodes, queue } = t.services;
+      const project = await createProject(t.services);
+
+      for (let round = 0; round < 20; round += 1) {
+        const id = `n_race${round}`;
+        await nodes.register({ id, name: id, role: 'satellite', version: '1' });
+        const queued = await queue.enqueue(
+          { project: project.id, title: 'x', prompt: 'y' },
+          { by: 'a' }
+        );
+        const remove = () => nodes.remove(id, { by: 'admin' });
+        const lease = () => queue.lease({ nodeId: id, noFileProjects: true });
+        const calls = round % 2 === 0 ? [remove, lease] : [lease, remove];
+
+        const outcomes = await Promise.allSettled(calls.map(call => call()));
+
+        const failed = outcomes.filter(({ status }) => status === 'rejected');
+        const [refused] = /** @type {PromiseRejectedResult[]} */ (failed);
+        const all = await nodes.list();
+        const removed = !all.some(node => node.id === id);
+        const job = await jobs.get(queued.id);
+        assert.equal(failed.length, 1, `round ${round}`);
+        assert.equal(
+          refused?.reason.code,
+          removed ? 'E_NOT_FOUND' : 'E_CONFLICT'
+        );
+        assert.equal(job.leaseNode, removed ? null : id);
+        await queue.cancel(queued.id, { by: 'a' });
+      }
     });
 
     it('keeps the tokens of a node it refuses to remove', async () => {

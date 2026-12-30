@@ -630,7 +630,15 @@ describe('updates module', () => {
     assert.equal(apply.status, 403);
   });
 
-  it('syncs a satellite: its report, a check, a request and its outcome', async () => {
+  it('syncs a satellite: its report, a check, a request and its outcome', async t => {
+    /** @type {unknown[]} */
+    const heard = [];
+    const stop = daemon.daemon.ctx.events.on('data.changed', ({ data }) => {
+      if (data.area === 'updates') {
+        heard.push(data);
+      }
+    });
+    t.after(stop);
     const created = await daemon.services.tokens.create({
       label: 'sat',
       role: 'node',
@@ -647,13 +655,25 @@ describe('updates module', () => {
       version: VERSION,
     });
     const report = cliUpdateReport('spoofed', 'npm @anthropic-ai/claude-code');
+    /**
+     * Counts what open pages were told since the last call.
+     *
+     * @returns {number} The signals counted since the last call.
+     */
+    const signals = () => {
+      const { length } = heard;
+      heard.length = 0;
+      return length;
+    };
     const first = await client.syncUpdates({ report, request: null });
     assert.deepEqual(first, { request: null, check: false });
+    assert.equal(signals(), 1, 'its report');
 
     const check = await call('/updates/check', { node: 'n_satb' });
     assert.equal(check.status, 202);
     const second = await client.syncUpdates({ report, request: null });
     assert.equal(second.check, true);
+    assert.equal(signals(), 0, 'the same report again');
 
     const apply = await call('/updates/apply', {
       node: 'n_satb',
@@ -664,10 +684,17 @@ describe('updates module', () => {
     assert.equal(apply.body.request.version, '2.0.0');
     const sat = await daemon.services.nodes.get('n_satb');
     assert.equal(sat.draining, true);
+    assert.ok(signals() > 0, 'the request');
     const handed = await client.syncUpdates({
       report,
       request: { id: apply.body.request.id, state: 'running', detail: null },
     });
+    assert.equal(signals(), 1, 'it installs');
+    await client.syncUpdates({
+      report,
+      request: { id: apply.body.request.id, state: 'running', detail: null },
+    });
+    assert.equal(signals(), 0, 'it still does');
     assert.equal(handed.request.id, apply.body.request.id);
     const listed = await call('/updates');
     const row = listed.body.nodes.find(
@@ -691,6 +718,7 @@ describe('updates module', () => {
       request: null,
     });
     assert.equal(done.request, null);
+    assert.ok(signals() > 0, 'the outcome');
     const undrained = await daemon.services.nodes.get('n_satb');
     assert.equal(undrained.draining, false);
   });

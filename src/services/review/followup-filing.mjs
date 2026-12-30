@@ -39,10 +39,10 @@ const QUOTED = [
   'private_context',
 ];
 
-/** @param {Context} ctx - Locked work item
+/** @param {Pick<Context,'deps'|'root'>} ctx - Locked work item
  * @param {string} [reviewId] - Report that may have read its own personal notes
  * @returns {Promise<boolean>} Whether its reports may quote personal notes */
-async function readsPersonal({ deps, root }, reviewId = root.id) {
+export async function readsPersonal({ deps, root }, reviewId = root.id) {
   const row = await deps.store.get(
     'SELECT 1 FROM job_personal_context WHERE job_id IN (?, ?) LIMIT 1',
     [root.id, reviewId]
@@ -53,12 +53,13 @@ async function readsPersonal({ deps, root }, reviewId = root.id) {
 /** One record per project, class and place. A new report updates it, whichever
  * work item it comes from. A person's dismissal stays unless the new report is
  * more severe. Something the daemon closed by itself opens again.
- * @param {Context} ctx - Locked work item
- * @param {Round} round - Review that reported it
+ * @param {Omit<Context,'data'>} ctx - Locked work item
+ * @param {Pick<Round,'reviewId'|'head'|'findings'>} round - Review that reported it
  * @param {FindingDecision} item - Finding
- * @param {{rule:string,hidden:boolean}} options - Why it is filed, and whether the review is private
+ * @param {{rule:string,hidden:boolean,announce?:()=>boolean}} options - Why it is filed, whether the review is private, and whether a new record is told
  * @returns {Promise<string>} The record's id */
-async function report({ deps, root, project }, round, item, { rule, hidden }) {
+export async function report({ deps, root, project }, round, item, options) {
+  const { rule, hidden, announce } = options;
   const { store, clock } = deps;
   const source = digest(project.source);
   const saved = await matchingReport(
@@ -80,25 +81,7 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
     landed: Number(item.origin === 'out-of-scope'),
   };
   if (!saved) {
-    // A validated review can distinguish an alias from its former card.
-    await store.run(
-      'DELETE FROM review_followup_aliases WHERE project_id=? AND source_digest=? AND fingerprint=?',
-      [root.projectId, source, item.id]
-    );
-    const id = hash('sha256', JSON.stringify([root.projectId, item.id]));
-    const row = {
-      ...latest,
-      id,
-      project_id: root.projectId,
-      fingerprint: item.id,
-      works: root.id,
-      created_at: latest.seen_at,
-    };
-    await store.run(
-      `INSERT INTO review_followups (${Object.keys(row).join(', ')}) VALUES ${sqlList(Object.keys(row))}`,
-      Object.values(row)
-    );
-    return id;
+    return create(deps, latest, item, { projectId: root.projectId, announce });
   }
   const { set, params } = assignments(updated(saved, latest, item));
   await store.run(`UPDATE review_followups SET ${set} WHERE id=?`, [
@@ -109,6 +92,48 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
 }
 
 /** @typedef {{work_id:string,private_context:number,landed:number}&Record<string,SqlValue>} Report Columns of a new report */
+
+/** @param {ServiceDeps} deps - Transaction
+ * @param {Report} latest - First report of a problem
+ * @param {FindingDecision} item - Its finding
+ * @param {{projectId:string,announce?:()=>boolean}} options - Project, and whether the new record is told
+ * @returns {Promise<string>} The new record's id */
+async function create({ store, tx }, latest, item, { projectId, announce }) {
+  // A validated review can distinguish an alias from its former card.
+  await store.run(
+    'DELETE FROM review_followup_aliases WHERE project_id=? AND source_digest=? AND fingerprint=?',
+    [projectId, latest.source_digest, item.id]
+  );
+  const id = hash('sha256', JSON.stringify([projectId, item.id]));
+  const row = {
+    ...latest,
+    id,
+    project_id: projectId,
+    fingerprint: item.id,
+    works: latest.work_id,
+    created_at: latest.seen_at,
+  };
+  await store.run(
+    `INSERT INTO review_followups (${Object.keys(row).join(', ')}) VALUES ${sqlList(Object.keys(row))}`,
+    Object.values(row)
+  );
+  if (announce?.()) {
+    await tx.append(
+      'alert',
+      { kind: 'followups', id },
+      {
+        kind: 'check.known',
+        level: 'info',
+        projectId,
+        alertTitle: 'Known test failure',
+        text: latest.private_context
+          ? 'A private job reported a failing check on the target.'
+          : item.suggestion,
+      }
+    );
+  }
+  return id;
+}
 
 /** @param {Row} saved - Record
  * @param {boolean} worse - More severe than the record

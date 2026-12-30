@@ -1,7 +1,6 @@
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
 
-import { checkEnvironment } from './check-environment.mjs';
-import { checkOutput } from './check-output.mjs';
+import { checkCommand } from './check-command.mjs';
 import { checkProblem } from './check-problem.mjs';
 import { metFullDisk } from './failure-kind.mjs';
 
@@ -25,32 +24,17 @@ export async function runChecks(run, supervisor, { output, collector }) {
   run.checkProblems = [];
   const timer = setTimeout(() => supervisor.stop('timeout'), spec.timeoutMs);
   try {
-    for (const [command, ...args] of spec.checks ?? []) {
-      const report = checkOutput();
-      output.write(`${JSON.stringify([command, ...args])}\n`);
-      exit = await supervisor.run(
-        command,
-        args,
-        {
-          cwd: spec.cwd,
-          env: checkEnvironment(run, spec.checksEnv ?? [], spec.workspaceRoot),
-          privateFiles: !run.spec.shared,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-        child => {
-          child.stdout?.on('data', report.output);
-          child.stderr?.on('data', report.error);
-          for (const stream of [child.stdout, child.stderr]) {
-            stream?.on('data', chunk => output.write(chunk));
-          }
-        }
+    for (const [index, argv] of (spec.checks ?? []).entries()) {
+      const { exit: ended, report } = await checkCommand(
+        { run, supervisor, output },
+        index,
+        Boolean(spec.readers && !spec.checkBase)
       );
-      const problem = await checkProblem(
-        [command, ...args],
-        exit,
-        report.ends(),
-        { cwd: spec.cwd, root: spec.workspaceRoot ?? spec.cwd }
-      );
+      exit = ended;
+      const problem = await checkProblem(argv, exit, report.ends(), {
+        cwd: spec.cwd,
+        root: spec.workspaceRoot ?? spec.cwd,
+      });
       const code = problem ? EXIT_CANNOT_START : exit.code;
       if (code === null || supervisor.reason !== 'exit') {
         break;

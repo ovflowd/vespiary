@@ -11,6 +11,13 @@ import { status } from '../status.mjs';
 export const chatOpen = signal(false);
 export const inboxOpen = signal(false);
 
+export const conversations = signal(
+  /** @type {{id:string,title:string}[]} */ ([])
+);
+export const conversationId = signal('');
+export const conversationVersion = signal(0);
+export const unreadCounts = signal(/** @type {Record<string,number>} */ ({}));
+
 /** The person's thread, oldest first. */
 export const chatMessages = signal(/** @type {ChatMessage[]} */ ([]));
 
@@ -79,7 +86,8 @@ export const chatAvailable = () => {
 };
 
 /**
- * Whether the signed-in person may attach files: owners and approvers.
+ * Whether the signed-in person may attach files: owners, approvers and people
+ * whose group may approve.
  *
  * @returns {boolean} True when Attach shows
  */
@@ -95,6 +103,9 @@ export let chatGeneration = 0;
 export const resetChat = () => {
   chatGeneration += 1;
   chatOpen.value = false;
+  conversations.value = [];
+  conversationId.value = '';
+  unreadCounts.value = {};
   clearChatDraft();
   chatMessages.value = [];
   chatReadId.value = 0;

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { can } from '#access/index.mjs';
 import { matchNode } from '#core/node-name.mjs';
 import {
   ADMIN_EVENT_TYPES,
@@ -13,9 +12,11 @@ import { LOG_PAGE, MAX_LOG_PAGE } from '#services/logs/index.mjs';
 import { canReadAlert } from '#services/notification-posts.mjs';
 
 import { authOf } from '../auth/caller.mjs';
+import { withoutOthersDms } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
+import { holdsEverywhere, readerOf } from '../auth/rights.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
-import { visibleProject } from '../auth/scope/visibility.mjs';
+import { dmReaderOf, visibleProject } from '../auth/scope/visibility.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
@@ -156,7 +157,9 @@ const listInScope = async (ctx, query, scope) => {
 
   for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
     const result = await ctx.services.logs.list({
+      includeAudit: query.includeAudit,
       excludeTypes: query.excludeTypes,
+      hideChats: query.hideChats,
       before,
       limit: MAX_LOG_PAGE,
     });
@@ -195,15 +198,38 @@ const listInScope = async (ctx, query, scope) => {
  * @param {RouteContext} ctx - Daemon
  * @param {Auth} auth - Current caller
  * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
- * Log visibility, with alert headlines hidden from restricted readers.
+ * Log visibility, with alert headlines hidden from restricted readers and
+ * private chat requests from those who do not read them.
  */
 const logScope = async (ctx, auth) => {
+  const scope = await grantScope(ctx, auth);
+
+  if (dmReaderOf(auth) === undefined) {
+    return scope;
+  }
+
+  /** @type {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} */
+  const filter = scope ? scope.filter : async event => event;
+
+  return {
+    projects: scope?.projects,
+    filter: withoutOthersDms(auth, ctx.services, filter),
+  };
+};
+
+/**
+ * @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - Current caller
+ * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
+ * What the caller's grants let it read, or null for everything.
+ */
+const grantScope = async (ctx, auth) => {
   const scope = await eventScope(ctx.services, auth);
   if (!auth.personId) {
     return scope;
   }
-  const person = await ctx.services.people.get(auth.personId, { idOnly: true });
-  if (can(person, 'notifications.receive:alert', { scope: 'system' })) {
+  const person = await readerOf(ctx.services, auth);
+  if (person.roles.includes('owner')) {
     return scope;
   }
   return {
@@ -224,7 +250,8 @@ const logScope = async (ctx, auth) => {
 };
 
 /**
- * One page of the log, newest first: events, and for an admin the audit log.
+ * One page of the log, newest first: events, and for who manages every
+ * project the audit log.
  * A caller limited to some projects reads only the events about them
  * (`eventScope`).
  *
@@ -256,7 +283,8 @@ const listLogs = async (ctx, request) => {
     q: query.q,
     since: query.since,
     until: query.until,
-    includeAudit: auth.role === 'admin',
+    includeAudit: auth.role === 'admin' || holdsEverywhere(auth, 'manage'),
+    hideChats: auth.role !== 'admin',
     excludeTypes: [
       'notification.read',
       'webchat.message',

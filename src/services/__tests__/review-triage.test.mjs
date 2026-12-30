@@ -156,7 +156,10 @@ it('opens an owner decision after triage and files blockers only when accepted',
   );
   await t.services.people.create({ name: 'Other owner', roles: ['owner'] });
   await t.services.people.update(person.id, { roles: ['member'] });
-  await assert.rejects(queueReview(ctx, project, approved), /owner/);
+  await assert.rejects(
+    queueReview(ctx, project, approved),
+    /may no longer do so in this project/
+  );
 });
 
 it('keeps the round and the owner request when a triage job runs again', async () => {

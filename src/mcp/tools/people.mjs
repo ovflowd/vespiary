@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { readScope } from '#api/auth/scope/visibility.mjs';
 import {
   notificationSettings,
   progressSchema,
@@ -15,6 +16,7 @@ import { confirmThen, confirmInput } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { result } from './result.mjs';
 import { senderLine, senderView } from './sender-view.mjs';
+import { confirmedSettings } from './sensitive.mjs';
 
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
@@ -79,7 +81,10 @@ export const peopleTools = [
       const act = async () => {
         const { settings } = call.services;
         if (patch) {
-          await settings.update('messaging', patch, call.actor);
+          await settings.update('messaging', patch, {
+            ...call.actor,
+            check: confirmedSettings(call),
+          });
           await audit(call, 'messaging.notifications', 'global', {
             keys: Object.keys(patch),
           });
@@ -92,9 +97,11 @@ export const peopleTools = [
         return act();
       }
       return confirmThen(call, {
+        owner: true,
         tool: 'notification_settings',
         target: 'global',
         summary: `Change chat notifications to ${JSON.stringify(patch)}`,
+        whole: true,
         args: { patch },
         waitSec: wait_sec,
         ref: approval_ref,
@@ -120,16 +127,19 @@ export const peopleTools = [
      */
     async run(_args, call) {
       const projects = await call.services.projects.list();
-      const view = projects.map(project => ({
-        id: project.id,
-        name: project.name,
-        sourceKind: project.sourceKind,
-        source: redactUrl(project.source),
-        defaultBranch: project.defaultBranch,
-        pushBranches: project.pushBranches,
-        jobBranchPatterns: projectJobBranches(project),
-        labels: project.labels,
-      }));
+      const scope = await readScope(call.services, call.auth);
+      const view = projects
+        .filter(p => !scope || scope.includes(p.id))
+        .map(project => ({
+          id: project.id,
+          name: project.name,
+          sourceKind: project.sourceKind,
+          source: redactUrl(project.source),
+          defaultBranch: project.defaultBranch,
+          pushBranches: project.pushBranches,
+          jobBranchPatterns: projectJobBranches(project),
+          labels: project.labels,
+        }));
       const lines = view.map(
         project =>
           `- ${project.name} (${project.sourceKind} ${project.source}, branch ${project.defaultBranch ?? 'default'}` +

@@ -18,7 +18,9 @@ const TITLE = 'Approvals can now be answered in private messages';
 const telegram = { id: 'telegram', platform: 'telegram' };
 const off = { channels: [telegram], approvals: { inDm: false } };
 const on = { channels: [telegram], approvals: { inDm: true } };
-const before = MIGRATIONS.filter(({ id }) => id < '079');
+// Everything but the change itself: the services of this version need the
+// tables of the migrations after it.
+const before = MIGRATIONS.filter(({ id }) => !id.startsWith('079'));
 
 /** @type {Migration} What 0.3.0-rc.5 ran, which noted nothing. */
 const rc5 = {

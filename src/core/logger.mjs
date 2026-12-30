@@ -1,6 +1,8 @@
 import { pino } from 'pino';
 
 import { MAX_REDACT_DEPTH, REDACT_PATHS } from './constants.mjs';
+import { scrubRecord } from './scrub.mjs';
+import { cutText } from './text.mjs';
 import { redactUrl } from './url.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -8,6 +10,24 @@ import { redactUrl } from './url.mjs';
 
 const SENSITIVE_KEY =
   /(token|secret|password|passwd|api[-_]?key|authorization|cookie|private[-_]?key|credential|master[-_]?key|setup[-_]?code)/i;
+
+/** The longest string a line keeps: masking a longer one can take seconds. */
+const MAX_LOG_STRING = 8 * 1024;
+
+/**
+ * Masks a finished line: its message, errors and bindings can all quote a
+ * credential that no key name gives away.
+ *
+ * @param {string} line - A JSON line from pino
+ * @returns {string} The line without credentials
+ */
+const scrubLine = line => {
+  const record = JSON.parse(line, (_key, value) =>
+    typeof value === 'string' ? cutText(value, MAX_LOG_STRING) : value
+  );
+
+  return `${JSON.stringify(scrubRecord(record))}\n`;
+};
 
 /**
  * Creates the daemon's structured logger, with credentials redacted.
@@ -20,6 +40,7 @@ export const createLogger = (options = {}) => {
     level: options.level ?? 'info',
     base: options.base ?? null,
     redact: { paths: REDACT_PATHS, censor: '[redacted]' },
+    hooks: { streamWrite: scrubLine },
     timestamp: pino.stdTimeFunctions.isoTime,
   };
 

@@ -24,6 +24,9 @@ import { ADMIN, ORCHESTRATOR, ORCHESTRATOR_OR_AGENT, READ } from '../roles.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
+const ACCEPTS =
+  ' Accepting review findings with `reviewChoice: land` takes `manage` in the project like any other answer, and a dashboard session with a passkey confirmation newer than the request and its reference in `confirm`. API tokens and the CLI on the server may not. This queues the reviewed commit for checks.';
+
 /**
  * Approving, denying and cancelling share their shape.
  *
@@ -41,13 +44,10 @@ const decision = (action, summary) => ({
   ...(action === 'cancel' ? {} : { action: 'approve' }),
   params: refParams,
   body: action === 'cancel' ? 'none' : decisionBody,
-  ...(action !== 'cancel' && {
-    description: `Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in \`confirm\`. Bearer tokens and the CLI socket cannot decide their own requests.${
-      action === 'approve'
-        ? ' Accepting review findings with `reviewChoice: land` requires a fresh owner passkey session after the request and its reference in `confirm`. This queues the reviewed commit for checks.'
-        : ''
-    }`,
-  }),
+  description:
+    action === 'cancel'
+      ? 'Takes `manage` in the project of the approval, or in every project for one of none.'
+      : `Who may decide depends on what is asked and in which project. A confirmation of a destructive tool call takes \`manage\` there, a stuck review too, a landing \`land\`, anything else of a project \`approve\`. Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in \`confirm\`. Bearer tokens and the CLI socket cannot decide their own requests.${action === 'approve' ? ACCEPTS : ''}`,
 });
 
 /** @type {Operation[]} */
@@ -59,6 +59,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Close open requests from finished jobs',
     roles: ORCHESTRATOR,
+    person: 'may `manage` in every project',
     body: cleanupBody,
   },
   {
@@ -105,6 +106,8 @@ export const REQUEST_OPERATIONS = [
     description:
       'With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
+    person:
+      'may `manage` in every project, for a request that does not wait for an owner',
     errors: [409],
     params: idParams,
     body: replyBody,
@@ -119,6 +122,8 @@ export const REQUEST_OPERATIONS = [
     description:
       'Its replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
+    person:
+      'may `manage` in every project, for a request that does not wait for an owner',
     errors: [409],
     params: idParams,
     body: 'none',
@@ -132,6 +137,7 @@ export const REQUEST_OPERATIONS = [
     description:
       'The orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
+    person: 'may `manage` in every project',
     errors: [409],
     params: idParams,
     body: 'none',
@@ -143,7 +149,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'List approvals',
     description:
-      'By state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.',
+      'By state (`decided` for every state but pending) and by text in the ref, kind, summary or either person, or with `kinds` (comma-separated) in those kinds too, newest first. For the next page, pass the id of the last approval as `before`. Filter by `jobId` for one job. Personal approvals include `requesterPersonId` and `deciderPersonId` when recorded. `landingDenied` says why the caller cannot approve the landing that a pending decision asks for, and `approveDenied` why nobody can approve a file edit that does not show its change. For earliest deadlines first, start with `fromExpiry=0`, then send the last expiresAt as `fromExpiry` and id as `before` together. `view=summary` leaves the long parts of `detail`, such as a review report, out and names them in `omitted`; `GET /approvals/{ref}` has them. An unchanged `If-None-Match` is a 304.',
     roles: READ,
     projects: 'scoped',
     query: approvalsQuery,
@@ -190,9 +196,10 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Reject, withdraw, dismiss or decide selected approvals',
     description:
-      'Returns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. The land action selects only verified landing options and requires one fresh owner passkey for the batch. The review action with `reviewChoice: land` also requires a fresh owner passkey after the selected requests and queues the accepted commits for checks.',
+      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation of the last ten minutes covers the batch. The review action with `reviewChoice: land` takes `manage` in each project and a dashboard session with a passkey confirmation newer than the selected requests, and queues the accepted commits for checks.',
     roles: ADMIN,
     action: 'approve',
+    person: 'may `steer` in the project',
     body: bulkDecisionBody,
   },
   {
@@ -245,9 +252,10 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Close a pending approval without answering it',
     description:
-      'For whoever may answer it. It ends as cancelled with `dismissed`, which approves nothing: whatever waits on it takes it as no.',
+      "For whoever may answer it: `steer` for a decision, and what denying takes for any other approval. A person's token cannot dismiss what that person asked for. It ends as cancelled with `dismissed`, which approves nothing: whatever waits on it takes it as no.",
     roles: ADMIN,
     action: 'approve',
+    person: 'may `steer` in the project',
     params: refParams,
     body: 'none',
   },
@@ -258,7 +266,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Answer a decision by choosing an option',
     description:
-      'Answers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice also requires a fresh owner passkey session. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.',
+      'Answers an approval of kind `orchestrator.decision`. The option says who may choose it: `steer` in the project of the decision and of the job it acts on, `manage` everywhere without a project, `land` for landing, an owner for what changes Vespiary itself. A landing choice requires a fresh passkey session, one that adds checks an owner’s. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.',
     roles: ADMIN,
     projects: 'scoped',
     params: refParams,

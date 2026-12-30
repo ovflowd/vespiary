@@ -23,7 +23,7 @@ import {
   requestReplyDraftKey,
   saveRequestReplyDraft,
 } from '../../lib/request-reply-drafts.mjs';
-import { isAdmin, owesReply } from '../../lib/rights.mjs';
+import { mayEverywhere, owesReply } from '../../lib/rights.mjs';
 import { authState } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -242,10 +242,10 @@ const Origin = ({ data }) =>
 
 /**
  * @param {any} data - Request with its resolution
- * @returns {boolean} Whether the request permits an owner edit
+ * @returns {boolean} Whether the viewer may answer or close it
  */
 const canEdit = data =>
-  isAdmin() &&
+  mayEverywhere('manage') &&
   !data.approvalRef &&
   data.closeReason !== 'info' &&
   data.closeReason !== 'obsolete';
@@ -305,7 +305,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
         : null
     }
     ${
-      isAdmin() &&
+      mayEverywhere('manage') &&
       html`<${ReplyForm}
         key=${data.id}
         id=${data.id}

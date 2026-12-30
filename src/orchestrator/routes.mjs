@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
-import { actorOf } from '#api/auth/caller.mjs';
-import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
+import { actorOf, authOf } from '#api/auth/caller.mjs';
+import {
+  requireAdmin,
+  requireEverywhere,
+  requireWholeRead,
+} from '#api/auth/guard.mjs';
 import { expectedVersion } from '#api/revision.mjs';
 import { validate } from '#api/validation.mjs';
 import { effort } from '#config/effort.mjs';
@@ -13,7 +17,12 @@ import {
   orchestratorId,
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
-import { hasErrorCode, notFound, unavailable } from '#core/errors.mjs';
+import {
+  forbidden,
+  hasErrorCode,
+  notFound,
+  unavailable,
+} from '#core/errors.mjs';
 
 import { NOT_HERE, PANE_VIEW_LINES } from './constants.mjs';
 import {
@@ -252,6 +261,9 @@ const registerStatus = (app, ctx, fleet, { prefix, idOf }) => {
   );
 };
 
+/** Starting, stopping and waking an orchestrator is operations work. */
+const operates = requireEverywhere('operate');
+
 /**
  * Mount the session controls next to the read-only status routes.
  * @param {FastifyInstance} app - API server
@@ -301,26 +313,22 @@ const registerControls = (app, ctx, fleet, mount) => {
   );
 
   for (const action of SESSION_ACTIONS) {
-    app.post(
-      `${prefix}/${action}`,
-      { preHandler: requireAdmin() },
-      async request => {
-        const id = idOf(request);
-        const orchestrator = runningOf(fleet, id);
-        const status = await runSessionAction(
-          orchestrator,
-          action,
-          actorOf(request)
-        );
-        await audit(ctx.services, request, {
-          action: `orchestrator.${action}`,
-          target: ctx.nodeId,
-          data: { orchestrator: id },
-        });
+    app.post(`${prefix}/${action}`, { preHandler: operates }, async request => {
+      const id = idOf(request);
+      const orchestrator = runningOf(fleet, id);
+      const status = await runSessionAction(
+        orchestrator,
+        action,
+        actorOf(request)
+      );
+      await audit(ctx.services, request, {
+        action: `orchestrator.${action}`,
+        target: ctx.nodeId,
+        data: { orchestrator: id },
+      });
 
-        return status;
-      }
-    );
+      return status;
+    });
   }
 
   registerMessages(app, ctx, fleet, mount);
@@ -366,9 +374,17 @@ const registerMessages = (app, ctx, fleet, { prefix, idOf }) => {
     }
   );
 
-  app.post(`${prefix}/nudge`, { preHandler: requireAdmin() }, async request => {
+  app.post(`${prefix}/nudge`, { preHandler: operates }, async request => {
     const id = idOf(request);
     const { text } = validate(nudgeBody, request.body, 'body');
+
+    // The orchestrator takes a message as coming from an admin of Vespiary.
+    if (text && authOf(request).role !== 'admin') {
+      throw forbidden(
+        'only an owner may send a message: nudge without one to wake it'
+      );
+    }
+
     const result = await runningOf(fleet, id).nudge({
       by: actorOf(request).by,
       text,
@@ -376,7 +392,7 @@ const registerMessages = (app, ctx, fleet, { prefix, idOf }) => {
     await audit(ctx.services, request, {
       action: 'orchestrator.nudge',
       target: ctx.nodeId,
-      data: { message: Boolean(text), orchestrator: id },
+      data: { message: Boolean(text), orchestrator: id, text },
     });
 
     return result;

@@ -75,12 +75,14 @@ const patch = async (run, from, to, files) => {
 
 /** @param {Run} run - Protected Git
  * @param {ReplayReport} report - Hunk evidence
- * @param {Range} range - Original and new range
+ * @param {Range & {reset:(to:string)=>Promise<void>}} range - Original and new
+ * range, and what takes the checkout back
  * @param {boolean} listsOnly - Only ordinary Markdown conflicts without model answers or generation
  * @returns {Promise<ReplayReport>}
  * The replay report with the result of the equivalence check.
  */
-export async function compare(run, report, { base, head, fork }, listsOnly) {
+export async function compare(run, report, range, listsOnly) {
+  const { base, head, fork, reset } = range;
   if (report.generate) {
     // The generator still has to replace a part of this commit.
     return report;
@@ -96,7 +98,7 @@ export async function compare(run, report, { base, head, fork }, listsOnly) {
   report.files = [...new Set([...report.files, ...different, ...files])];
   const landed = await changedPaths(run, base, 'HEAD');
   if (!landed.size) {
-    await run(['reset', '--hard', base]);
+    await reset(base);
     return report;
   }
   if (!report.files.length) {

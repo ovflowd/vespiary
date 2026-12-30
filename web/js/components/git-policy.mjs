@@ -8,6 +8,7 @@ import { ActionButton } from './buttons/action-button.mjs';
 import { CommitHash } from './ci.mjs';
 import { Modal } from './dialog.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
+import { Locked } from './fields/form-lock.mjs';
 import { SearchField } from './fields/search-field.mjs';
 import { TextField } from './fields/text-field.mjs';
 import { Icon } from './icons.mjs';
@@ -366,10 +367,16 @@ function usePolicyEditor({ value, onInput, schema, draftForm }) {
 
 /**
  * Edit the sparse JSON draft saved with the rest of the project.
- * @param {PolicyEditor & {project:string,defaults:Patch,onInvalid:(invalid:boolean)=>void}} props - Project, draft and global settings
+ * @param {PolicyEditor & {project:string,locked?:boolean,defaults:Patch,onInvalid:(invalid:boolean)=>void}} props - Project, draft and global settings, and whether the viewer may only clean up
  * @returns {Markup} Markup for “Git policy”, or no content when hidden.
  */
-export const GitPolicy = ({ project, defaults, onInvalid, ...editor }) => {
+export const GitPolicy = ({
+  project,
+  defaults,
+  onInvalid,
+  locked = false,
+  ...editor
+}) => {
   const { value, schema, draftForm } = editor;
   const { raw, setRaw, patch, issues, jsonIssues, replacePolicy, input, edit } =
     usePolicyEditor(editor);
@@ -379,28 +386,30 @@ export const GitPolicy = ({ project, defaults, onInvalid, ...editor }) => {
     value=${draftForm ? { form: draftForm, path: 'policy', secret: true } : null}
     ><${SettingsCard}
       title="Git policy"
-      count=${overrideCount(patch)}
+      count=${locked ? 0 : overrideCount(patch)}
       clearDisabled=${raw !== null}
       clear=${() => replacePolicy({}, '{}')}
       commands=${[`vespiary projects policy ${project}`, `vespiary projects policy ${project} --set '{"deleteMerged":false}'`]}
       description=${html`How to deliver work and clean up branches. What you don’t change follows the <a href="#/settings/gitPolicy">global defaults</a>.`}
-      footer=${html`<${Advanced}
-          value=${raw ?? value}
-          discard=${raw === null ? undefined : () => setRaw(null)}
-          apply=${raw !== null && !jsonIssues.length ? () => input(raw, true) : undefined}
-          input=${input}
-          issues=${jsonIssues}
-        /><${Cleanup} project=${project} />`}
+      footer=${html`<${Locked} locked=${locked}
+          ><${Advanced}
+            value=${raw ?? value}
+            discard=${raw === null ? undefined : () => setRaw(null)}
+            apply=${raw !== null && !jsonIssues.length ? () => input(raw, true) : undefined}
+            input=${input}
+            issues=${jsonIssues} /><//
+        ><${Cleanup} project=${project} />`}
     >
-      <${PolicyGroups}
-        groups=${gitGroups}
-        columns=${gitColumns}
-        section="gitPolicy"
-        schema=${schema}
-        defaults=${defaults}
-        patch=${patch}
-        edit=${edit}
-        issues=${issues}
-      /> <//
+      <${Locked} locked=${locked}
+        ><${PolicyGroups}
+          groups=${gitGroups}
+          columns=${gitColumns}
+          section="gitPolicy"
+          schema=${schema}
+          defaults=${defaults}
+          patch=${patch}
+          edit=${edit}
+          issues=${issues}
+      /><//> <//
   ><//>`;
 };

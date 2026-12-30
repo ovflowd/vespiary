@@ -13,6 +13,7 @@ import { liveCapacity } from '#executor/pool/index.mjs';
  * tasks: unknown,
  * memoryMax: unknown,
  * tasksMax: unknown,
+ * cpu:z.output<typeof launchLimits>['cpu']|null,
  * cpuQuota: string | null,
  * limitState: z.output<typeof launchLimits>['state'] | 'unknown',
  * detached: boolean
@@ -85,6 +86,7 @@ const usageFields = (last, limits) => ({
   memoryBytes: last?.rssBytes ?? null,
   tasks: last?.data.tasks ?? null,
   ...sampledCeilings(last?.data, limits),
+  cpu: limits?.cpu ?? null,
   cpuQuota: limits?.cpuQuota ?? null,
   limitState: limits?.state ?? 'unknown',
   detached: limits?.detached ?? last?.data.source === 'proc',
@@ -125,8 +127,8 @@ const resourceMemory = (ctx, job, last, fields) => {
  */
 export const jobResources = async (ctx, job) => {
   const { id } = job;
-  const [start, lease] = await Promise.all(
-    ['job.started', 'job.leased'].map(type =>
+  const [start, lease, reading] = await Promise.all(
+    ['job.started', 'job.leased', 'job.limits'].map(type =>
       ctx.services.eventsLog.latest(type, { subjectId: id })
     )
   );
@@ -136,7 +138,9 @@ export const jobResources = async (ctx, job) => {
     !['queued', 'leased'].includes(job.state)
       ? start
       : null;
-  const limits = launchLimits.safeParse(current?.data.limits).data;
+  const latest =
+    current && reading && reading.id > current.id ? reading : current;
+  const limits = launchLimits.safeParse(latest?.data.limits).data;
   let last = null;
   if (current) {
     const [sample] = await ctx.services.samples.list({

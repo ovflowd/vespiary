@@ -1,5 +1,6 @@
 import { forbidden, TOKEN_REFUSED, unauthenticated } from '#core/errors.mjs';
 import { isLoopbackAddress } from '#core/net.mjs';
+import { withoutChatIdentities } from '#services/chat-identities.mjs';
 
 import {
   BASIC_AUTH_PREFIX,
@@ -14,13 +15,22 @@ import {
   OAUTH_SCOPE_PREFIX,
   PATHS,
 } from './oauth/constants.mjs';
-import { authOfSession, hasAction, refusal } from './rights.mjs';
-import { isProjectLimited } from './scope/visibility.mjs';
+import {
+  authOfSession,
+  authOfToken,
+  hasAction,
+  holdsEverywhere,
+  isInNoGroup,
+  isPerson,
+  isPersonToken,
+  refusal,
+} from './rights.mjs';
+import { dmReaderOf, isProjectLimited } from './scope/visibility.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { PersonAction } from '#services/types.d.ts' */
+/** @import { Permission } from '#services/types.d.ts' */
 /** @import { Auth, Role } from '../types.d.ts' */
 
 /** @import { AuthDeps, PreHandler } from './types.d.ts' */
@@ -81,15 +91,7 @@ const bearerAuth = async (header, services) => {
     throw unauthenticated(TOKEN_REFUSED);
   }
 
-  return {
-    role: token.role,
-    actor: `token:${token.label}`,
-    via: 'token',
-    tokenId: token.id,
-    principal: token.id,
-    ownerId: token.ownerId,
-    scope: token.scope,
-  };
+  return authOfToken(token);
 };
 
 /**
@@ -164,10 +166,9 @@ export const resolveAuth = async (request, deps) => {
 };
 
 /**
- * Cookie-authenticated, state-changing requests must come from an allowed
- * origin: one of `dashboard.origins`, or, when none are configured and the
- * client is on loopback, the request's own host. Defends against CSRF on top
- * of SameSite=Strict.
+ * Throws unless a request comes from an allowed origin: one of
+ * `dashboard.origins`, or, when none are configured and the client is on
+ * loopback, the request's own host.
  *
  * @param {FastifyRequest} request - The request
  * @param {string[]} allowedOrigins - The configured dashboard origins
@@ -175,11 +176,7 @@ export const resolveAuth = async (request, deps) => {
  * @throws {VespiaryError} `E_FORBIDDEN` for a
  * missing or foreign origin
  */
-export const assertSameOrigin = (request, allowedOrigins) => {
-  if (SAFE_METHODS.has(request.method)) {
-    return;
-  }
-
+export const assertAllowedOrigin = (request, allowedOrigins) => {
   const origin = request.headers.origin;
 
   if (!origin) {
@@ -208,15 +205,50 @@ export const assertSameOrigin = (request, allowedOrigins) => {
 };
 
 /**
+ * Cookie-authenticated, state-changing requests must come from an allowed
+ * origin. Defends against CSRF on top of SameSite=Strict.
+ *
+ * @param {FastifyRequest} request - The request
+ * @param {string[]} allowedOrigins - The configured dashboard origins
+ * @returns {void}
+ */
+export const assertSameOrigin = (request, allowedOrigins) => {
+  if (!SAFE_METHODS.has(request.method)) {
+    assertAllowedOrigin(request, allowedOrigins);
+  }
+};
+
+/**
  * Why a caller's role was refused, for the 403.
  *
  * @param {Auth} auth - The caller
  * @returns {string} The message
  */
-const roleRefusal = auth =>
-  auth.via === 'web'
+const roleRefusal = auth => {
+  if (!isPerson(auth)) {
+    return `role ${auth.role} cannot do this`;
+  }
+
+  return auth.via === 'web'
     ? `${auth.personName ?? 'this person'} is not an owner, and only owners can do this from the dashboard`
-    : `role ${auth.role} cannot do this`;
+    : 'only owners can do this, and this token may not do everything an owner can';
+};
+
+/**
+ * Throws for somebody in no group, whose session and tokens still say who they
+ * are but open nothing.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {void}
+ * @throws {VespiaryError} `E_FORBIDDEN`
+ */
+export const assertInGroup = auth => {
+  if (isInNoGroup(auth)) {
+    throw forbidden(
+      `${auth.personName ?? 'this person'} is in no group, and may not even read`
+    );
+  }
+};
 
 /**
  * Fastify preHandler allowing the listed roles. `admin` is always allowed.
@@ -230,6 +262,8 @@ export const requireRole = (...roles) => {
   return async request => {
     const auth = authOf(request);
 
+    assertInGroup(auth);
+
     if (!allowed.has(auth.role)) {
       throw forbidden(roleRefusal(auth));
     }
@@ -237,23 +271,49 @@ export const requireRole = (...roles) => {
 };
 
 /**
- * Fastify preHandler allowing the listed roles, as `requireRole` does, and a
- * dashboard session whose person may take `action`: what their roles or own
- * permissions allow in chat, they may do on the dashboard. A route that
- * changes something of one project checks that project with `assertMayIn`.
+ * Fastify preHandler allowing the listed roles, as `requireRole` does, and
+ * whoever acts as a person who may take `action`: what their roles or own
+ * permissions allow in chat, they may do on the dashboard, and a token of
+ * theirs that has it. They have it somewhere, so a route that changes
+ * something of one project checks that project with `assertMayIn`.
  *
- * @param {PersonAction} action - The person action that lets a session in
+ * @param {Permission | Permission[]} action - The permission that lets somebody
+ * in, or several of which one is enough
  * @param {...Role} roles - The roles to allow besides admin
  * @returns {PreHandler} The preHandler
  */
 export const requireAction = (action, ...roles) => {
   const allowed = new Set([...roles, 'admin']);
+  const wanted = [action].flat();
 
   return async request => {
     const auth = authOf(request);
 
-    if (!allowed.has(auth.role) && !hasAction(auth, action)) {
-      throw forbidden(refusal(auth, action));
+    if (
+      !allowed.has(auth.role) &&
+      !wanted.some(permission => hasAction(auth, permission))
+    ) {
+      throw forbidden(refusal(auth, /** @type {Permission} */ (wanted[0])));
+    }
+  };
+};
+
+/**
+ * Fastify preHandler for what belongs to no project: the listed roles, and
+ * whoever acts as a person with the permission for every project.
+ *
+ * @param {Permission} permission - The permission that lets somebody in
+ * @param {...Role} roles - The roles to allow besides admin
+ * @returns {PreHandler} The preHandler
+ */
+export const requireEverywhere = (permission, ...roles) => {
+  const allowed = new Set([...roles, 'admin']);
+
+  return async request => {
+    const auth = authOf(request);
+
+    if (!allowed.has(auth.role) && !holdsEverywhere(auth, permission)) {
+      throw forbidden(refusal(auth, permission));
     }
   };
 };
@@ -266,8 +326,8 @@ export const requireAction = (action, ...roles) => {
 export const requireRead = () => requireRole(...READ_ROLES);
 
 /**
- * Fastify preHandler allowing the read roles, but not a dashboard session
- * whose person is limited to some projects: for reads that cover every
+ * Fastify preHandler allowing the read roles, but not a person who is limited
+ * to some projects, nor their tokens: for reads that cover every
  * project and cannot be cut to some, such as the board, the orchestrators
  * and the brief, which may mention any of them.
  *
@@ -290,11 +350,63 @@ export const requireWholeRead = () => {
 };
 
 /**
+ * Fastify preHandler for what is a person's alone: their dashboard session,
+ * whatever their role. Owners, tokens and the server's own command have no way
+ * around it.
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireSelf = () => {
+  const read = requireRead();
+
+  return async request => {
+    await read(request);
+
+    if (request.auth?.via !== 'web' || !request.auth.personId) {
+      throw forbidden(
+        'only the person themselves can do this, signed in to the dashboard'
+      );
+    }
+  };
+};
+
+/**
  * Fastify preHandler allowing admins only.
  *
  * @returns {PreHandler} The preHandler
  */
 export const requireAdmin = () => requireRole('admin');
+
+/**
+ * Fastify preHandler allowing admins, and anybody signed in to the dashboard
+ * for what is their own. A person's token is refused, though it acts as them:
+ * whoever stole one should not learn of the others, nor end them.
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireInPerson = () => {
+  const admin = requireAdmin();
+
+  return async request => {
+    const { auth } = request;
+
+    if (auth) {
+      assertInGroup(auth);
+    }
+
+    if (auth?.via === 'web' && auth.personId) {
+      return;
+    }
+
+    if (auth && isPersonToken(auth) && auth.role !== 'admin') {
+      throw forbidden(
+        'no token can do this: do it in person, on the dashboard under Profile'
+      );
+    }
+
+    return admin(request);
+  };
+};
 
 /**
  * The job a job-scoped agent token belongs to (`job:<id>`).
@@ -389,3 +501,42 @@ export const requireReadOrOwnJob = () => {
     assertCanReadJob(auth, id);
   };
 };
+
+/**
+ * A request as a caller reads it. Which chat, session and account it came from
+ * is for owners, whoever answers it and whoever sent it.
+ *
+ * @template {{ personId?: string | null, sessionId?: string | null, accountRef?: string | null }} T
+ * @param {Auth} auth - The caller
+ * @param {T} request - The request
+ * @returns {T} The request for this caller
+ */
+export const requestView = (auth, request) => {
+  const reader = dmReaderOf(auth);
+
+  if (
+    reader === undefined ||
+    (reader !== null && request.personId === reader) ||
+    request.accountRef === callerRef(auth)
+  ) {
+    return request;
+  }
+
+  return withoutChatIdentities({
+    ...request,
+    sessionId: null,
+    accountRef: null,
+  });
+};
+
+/**
+ * What a caller reads: all of it for an owner, else without the chat accounts
+ * of people.
+ *
+ * @template T
+ * @param {Pick<Auth, 'role'>} auth - The caller
+ * @param {T} value - JSON data
+ * @returns {T} The data as the caller may read it
+ */
+export const readableBy = (auth, value) =>
+  auth.role === 'admin' ? value : withoutChatIdentities(value);

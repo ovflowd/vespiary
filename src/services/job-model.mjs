@@ -63,6 +63,17 @@ export const branchOutcome = metadata => {
 };
 
 /**
+ * Whether a job's own commits are drafts, as noted when it was leased: Vespiary
+ * writes and signs the final ones. A note of another node's lease does not
+ * count.
+ *
+ * @param {Pick<Job,'leaseNode'|'metadata'>} job - Leased job
+ * @returns {boolean} False when the job signs its commits itself
+ */
+export const leavesDrafts = ({ leaseNode, metadata }) =>
+  leaseNode !== null && metadata.finalCommits?.node === leaseNode;
+
+/**
  * Include memory outcomes when an executor supplied evidence.
  * @param {Row} row - Job data
  * @returns {{ memoryPeak?: number }} The peak, or nothing
@@ -220,6 +231,78 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
     ? mergeBranch
     : (row.branch ?? null);
 
+/** What a run reports about itself. A completion sets no other metadata: the
+ * rest belongs to the queue. */
+const RESULT_KEYS = [
+  'accountId',
+  'baseCommit',
+  'checkProblems',
+  'checkRuns',
+  'commit',
+  'committed',
+  'commits',
+  'diffStat',
+  'gateChecks',
+  'gateCommit',
+  'gatePassed',
+  'gitError',
+  'landedTip',
+  'launcher',
+  'leftBehindTip',
+  'mergeBranch',
+  'mergeReport',
+  'mergeSource',
+  'pullRequest',
+  'pushSkipped',
+  'pushed',
+  'repairModel',
+  'replay',
+  'reportedModel',
+  'reportedModels',
+  'repositoryIdentity',
+  'reviewAccountId',
+  'reviewFiles',
+  'sessionId',
+  'sourceWrite',
+  'sourceWriteError',
+  'subjectBody',
+  'targetCommit',
+  'targetConflicts',
+  'testsKept',
+  'testsOnlyFix',
+  'worktree',
+];
+
+/** Those that are about one run: an earlier run's value does not stay. */
+const RUN_KEYS = new Set([
+  'baseCommit',
+  'checkProblems',
+  'checkRuns',
+  'commit',
+  'committed',
+  'diffStat',
+  'gateChecks',
+  'gateCommit',
+  'gatePassed',
+  'landedTip',
+  'leftBehindTip',
+  'mergeBranch',
+  'mergeReport',
+  'mergeSource',
+  'pullRequest',
+  'pushed',
+  'repairModel',
+  'replay',
+  'reportedModel',
+  'reportedModels',
+  'reviewFiles',
+  'subjectBody',
+  'targetCommit',
+  'targetConflicts',
+  'testsKept',
+  'testsOnlyFix',
+]);
+
 /**
  * Never accept evidence supplied as enqueue metadata.
  * @param {Row} row - Leased job
@@ -230,39 +313,19 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
  */
 export function completionOutcome(row, result) {
   const previous = fromJson(row.metadata, {});
-  const metadata = {
-    ...previous,
-    ...result.metadata,
-    automaticReviewFormat: previous.automaticReviewFormat,
-    accountFailover: previous.accountFailover,
-    usedAccountId: previous.usedAccountId,
-    usedAccountLabel: previous.usedAccountLabel,
-  };
-  metadata.model = modelId.safeParse(result.metadata?.model).data;
-  for (const key of [
-    'commit',
-    'diffStat',
-    'reviewFiles',
-    'repairModel',
-    'reportedModel',
-    'reportedModels',
-    'pushed',
-    'committed',
-    'pullRequest',
-    'baseCommit',
-    'targetCommit',
-    'targetConflicts',
-    'mergeSource',
-    'mergeBranch',
-    'landedTip',
-    'leftBehindTip',
-    'mergeReport',
-    'checkProblems',
-    'gateChecks',
-    'replay',
-    'subjectBody',
-  ]) {
-    metadata[key] = result.metadata?.[key];
+  const reported = result.metadata ?? {};
+  const metadata = { ...previous };
+  for (const key of RESULT_KEYS) {
+    if (RUN_KEYS.has(key) || Object.hasOwn(reported, key)) {
+      metadata[key] = reported[key];
+    }
+  }
+  metadata.model = modelId.safeParse(reported.model).data;
+
+  // Only another attempt reads these, and a folder can have hundreds.
+  delete metadata.finalCommits?.others;
+  if (row.created_by === 'merge-queue') {
+    delete metadata.comparison;
   }
 
   const round =

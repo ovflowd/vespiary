@@ -1,12 +1,11 @@
 import { useState } from 'preact/hooks';
 
-import { api } from '../lib/api.mjs';
 import { inboxOpen as open } from '../lib/chat/state.mjs';
 import { ago } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { href } from '../lib/router.mjs';
-import { useResource } from '../lib/use-resource.mjs';
 import { needsSignIn } from './account-status.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
@@ -66,12 +65,7 @@ const actionLabel = row => {
  * @returns {Map<string,Project>} Visible projects
  */
 export const useInboxProjects = items => {
-  const hasProjects = items.some(row => row.projectId);
-  const projects = useResource(
-    signal =>
-      hasProjects ? api.get('/projects', { signal }) : Promise.resolve(null),
-    [hasProjects]
-  );
+  const projects = useProjects(items.some(row => row.projectId));
   return new Map(
     (projects.data?.projects ?? []).map((/** @type {any} */ project) => [
       project.id,

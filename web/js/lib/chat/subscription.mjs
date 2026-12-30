@@ -2,12 +2,14 @@ import { computed, effect, untracked } from '@preact/signals';
 
 import { connection, subscribe } from '../live.mjs';
 import { lastId, loadChat, markChatRead } from './messages.mjs';
+import { chatPreference, CONVERSATION_KEY } from './preferences.mjs';
 import {
   chatGeneration,
   chatMessages,
   chatOpen,
   chatUnread,
   chatWaiting,
+  conversationId,
 } from './state.mjs';
 
 /** The event that tells a person's sessions their thread changed. */
@@ -64,15 +66,24 @@ const followWait = generation => {
  */
 export const followChat = () => {
   const generation = chatGeneration;
+  conversationId.value = chatPreference(CONVERSATION_KEY) ?? '';
   void loadChat();
 
   const unsubscribe = subscribe(CHAT_EVENT, event => {
     if (generation !== chatGeneration) {
       return;
     }
+    const { messageId, conversationId: changed } = event.data ?? {};
+    // Clearing takes messages away, and an empty thread starts at its end.
+    if (changed === conversationId.peek() || !lastId()) {
+      void loadChat();
+      return;
+    }
     // Without a message only the read state changed, as in another tab.
-    const messageId = Number(event.data?.messageId ?? Infinity);
-    const from = Math.max(0, Math.min(lastId(), messageId - 1));
+    const from = Math.max(
+      0,
+      Math.min(lastId(), Number(messageId ?? Infinity) - 1)
+    );
 
     void loadChat(from);
   });

@@ -8,7 +8,7 @@ import {
   reviewerEvidence,
 } from './convergence.mjs';
 import { refreshReview, resultText } from './decision.mjs';
-import { queueFix } from './dispatch.mjs';
+import { declinedProviders, queueFix } from './dispatch.mjs';
 import { reviewForDecision } from './owner-choices.mjs';
 import { approve, escalate } from './owner.mjs';
 import { failedReview } from './retry.mjs';
@@ -111,6 +111,7 @@ function readTriage(ctx, job, round, report) {
   const { work } = ctx;
   if (
     job.state !== 'succeeded' ||
+    declinedProviders(ctx.data).has(job.provider) ||
     partialFixReview(ctx, job) ||
     !independentReviewer(round, reviewerEvidence(job)) ||
     job.metadata.baseCommit !== work.metadata.commit ||

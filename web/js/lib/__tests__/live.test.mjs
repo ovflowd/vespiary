@@ -2,8 +2,14 @@ import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import { api } from '../api.mjs';
-import { LIVE_RETRY_MS } from '../constants.mjs';
-import { connectLive, disconnectLive, onReopen } from '../live.mjs';
+import { LIVE_OPEN_TIMEOUT_MS, LIVE_RETRY_MS } from '../constants.mjs';
+import {
+  connection,
+  connectLive,
+  disconnectLive,
+  onReopen,
+  subscribe,
+} from '../live.mjs';
 import { refreshStatus, status, stopStatus, trackStatus } from '../status.mjs';
 
 /** Stands in for the browser's EventSource. */
@@ -15,9 +21,14 @@ class FakeStream extends EventTarget {
 
   readyState = 0;
 
-  /** Keeps the stream, so a test can drive it. */
-  constructor() {
+  /**
+   * Keeps the stream, so a test can drive it.
+   *
+   * @param {string} [last] - The event id it goes on after
+   */
+  constructor(last) {
     super();
+    this.last = last;
     FakeStream.all.push(this);
   }
 
@@ -37,10 +48,14 @@ class FakeStream extends EventTarget {
     this.dispatchEvent(new Event('error'));
   }
 
-  /** Delivers one event of a job. */
-  send() {
-    const type = 'job.queued';
-    const message = JSON.stringify({ type, data: {} });
+  /**
+   * Delivers one event, by default of a job.
+   *
+   * @param {string} [type] - Its type
+   * @param {Record<string, unknown>} [data] - Its payload
+   */
+  send(type = 'job.queued', data = {}) {
+    const message = JSON.stringify({ type, data });
     this.dispatchEvent(new MessageEvent(type, { data: message }));
   }
 
@@ -111,7 +126,12 @@ const REOPENINGS = {
 
 beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
-  mock.method(api, 'stream', () => new FakeStream());
+  mock.method(
+    api,
+    'stream',
+    (/** @type {string} */ _path, /** @type {string} */ last) =>
+      new FakeStream(last)
+  );
 });
 afterEach(() => {
   stopStatus();
@@ -154,21 +174,72 @@ describe('onReopen', () => {
     const listener = mock.fn();
     t.after(onReopen(listener));
     connectLive();
-    pass(LIVE_RETRY_MS);
+    pass(LIVE_OPEN_TIMEOUT_MS);
     latest().open();
     assert.equal(listener.mock.callCount(), 1);
   });
 });
 
 describe('connectLive', () => {
+  it('goes on after the last event, also with a new stream', () => {
+    connectLive();
+    assert.equal(latest().last, undefined);
+    latest().open();
+    latest().last = '7';
+
+    for (const reopen of Object.values(REOPENINGS)) {
+      reopen();
+      assert.equal(latest().last, '7');
+    }
+
+    disconnectLive();
+    connectLive();
+    assert.equal(latest().last, undefined, 'the next person starts afresh');
+  });
+
   it('stays closed when the page returns to who may not have it', () => {
     connectLive();
     latest().drop(true);
     disconnectLive();
+    // As the dashboard says for somebody in no group.
+    connection.value = 'offline';
     const opened = FakeStream.all.length;
     leaveAndReturn();
     pass(LIVE_RETRY_MS);
     assert.equal(FakeStream.all.length, opened);
+  });
+
+  it('says that it is offline once a lost stream did not come back', () => {
+    connectLive();
+    latest().drop(false);
+    latest().drop(false);
+    assert.equal(connection.value, 'connecting', 'it was never there');
+    latest().open();
+    assert.equal(connection.value, 'open');
+
+    latest().drop(false);
+    assert.equal(connection.value, 'connecting');
+    latest().drop(false);
+    assert.equal(connection.value, 'offline');
+    latest().drop(false);
+    assert.equal(connection.value, 'offline');
+    latest().open();
+    assert.equal(connection.value, 'open');
+  });
+});
+
+describe('subscribe', () => {
+  it('offers a change signal under the name of its area', t => {
+    const account = mock.fn();
+    const others = mock.fn();
+    t.after(subscribe('changed.account', account));
+    t.after(subscribe(['changed.person', 'job.*'], others));
+    connectLive();
+    latest().open();
+
+    latest().send('data.changed', { area: 'account' });
+    assert.equal(account.mock.callCount(), 1);
+    assert.equal(others.mock.callCount(), 0);
   });
 });
 
@@ -189,6 +260,13 @@ const signIn = () => {
 };
 
 describe('trackStatus', () => {
+  it('refreshes for account changes within a second', () => {
+    const loads = signIn();
+    latest().send('data.changed', { area: 'account' });
+    pass(1000);
+    assert.equal(loads(), 1);
+  });
+
   it('loads after the quiet time that follows one event', () => {
     const loads = signIn();
     latest().send();
