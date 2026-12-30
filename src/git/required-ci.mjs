@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { conflict, unavailable, VespiaryError } from '#core/errors.mjs';
+import { conflict, VespiaryError } from '#core/errors.mjs';
 
 import { pages, recordPage } from './github-pages.mjs';
 
@@ -96,6 +96,17 @@ const statuses = z.object({
   statuses: z.array(z.object({ context: z.string(), state: z.string() })),
 });
 
+/** A successful GitHub response did not establish the complete result set. */
+export class IncompleteResults extends VespiaryError {
+  /** @param {string} path - Results endpoint */
+  constructor(path) {
+    super(
+      'E_UNAVAILABLE',
+      `GitHub returned incomplete results for ${path}. Retry the required CI check.`
+    );
+  }
+}
+
 /** Read a stable set of results before evaluating any required context.
  * @template {{total_count?: number}} Page
  * @template T
@@ -137,9 +148,7 @@ export async function resultsFor(get, { path, schema }, items, identity) {
       break;
     }
   }
-  throw unavailable(
-    `GitHub returned incomplete results for ${path}. Retry the required CI check.`
-  );
+  throw new IncompleteResults(path);
 }
 
 /** @typedef {z.infer<typeof requirements>['checks'][number]} Requirement */

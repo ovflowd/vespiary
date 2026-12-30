@@ -131,8 +131,10 @@ that mention secret scanning in the workflow file, workflow name, jobs or steps.
 hidden inside a script a descriptive job name such as **Secret scan**, or make it a required
 check. A later push may cover a different range of commits.
 
-Cancellation is best effort. If GitHub cannot confirm the runs, jobs, workflow or branch rules,
-Vespiary leaves the work queued. This does not block publication or landing. See
+Cancellation is best effort and does not block publication or landing. If GitHub cannot confirm
+an individual run, its jobs or workflow, Vespiary leaves that run queued and checks the others.
+An incomplete list of runs, missing branch protection evidence, lost access or a rate limit
+stops the cancellation sweep for that update. See
 [GitHub permissions](git-hosts.md#delivery-and-ci) for account setup.
 
 ## Hooks and landing

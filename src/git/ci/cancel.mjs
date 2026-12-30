@@ -1,19 +1,21 @@
-import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { resolveProject } from '../grant.mjs';
 import { canAskAgain, HostHttpError } from '../http.mjs';
+import { InstallationGrantDenied } from '../minting.mjs';
 import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
 import { policyFor } from '../queue/policy.mjs';
 import { group } from '../queue/summary.mjs';
 import {
+  IncompleteResults,
   NoRequiredChecks,
   requiredChecks,
   resultsFor,
 } from '../required-ci.mjs';
 import { pending, replacement, repositoryKey } from './replaced.mjs';
+import { optionalWorkflow, scanner } from './workflow.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Lane } from '../queue/types.d.ts' */
@@ -42,7 +44,7 @@ const runs = z.object({
   workflow_runs: z.array(z.object({ id }).loose()),
 });
 const jobs = z.object({
-  total_count: id,
+  total_count: z.int().nonnegative(),
   jobs: z.array(
     z.object({
       id,
@@ -54,29 +56,6 @@ const jobs = z.object({
     })
   ),
 });
-const patterns = z.array(name).nonempty();
-const branchPush = z
-  .strictObject({
-    branches: patterns.optional(),
-    'branches-ignore': patterns.optional(),
-    paths: patterns.optional(),
-    'paths-ignore': patterns.optional(),
-  })
-  .refine(push => Boolean(push.branches) !== Boolean(push['branches-ignore']));
-const workflow = z.object({
-  on: z.object({ push: branchPush }),
-  jobs: z.record(
-    name,
-    z.object({
-      name: name.optional(),
-      uses: z.never().optional(),
-      needs: z.unknown().optional(),
-    })
-  ),
-});
-const scanner =
-  /secret|git[-_ ]?leaks|truffle[-_ ]?hog|git[-_ ]?guardian|ggshield|credential[-_ ]?scan|credscan|trivy|noseyparker|kingfisher|detect[-_ ]?leaks|leak[-_ ]?scan/i;
-
 /** A workflow path may include an @ref suffix. Only the file goes to Contents.
  * @param {string} value - GitHub workflow path
  * @param {string} branch - Displaced branch
@@ -167,8 +146,14 @@ async function optional(get, item, required) {
     { path: `/actions/runs/${item.id}/jobs`, schema: jobs },
     page => page.jobs,
     j => j.id
-  );
+  ).catch(error => {
+    if (error instanceof IncompleteResults) {
+      return [];
+    }
+    throw error;
+  });
   if (
+    !rows.length ||
     !rows.every(
       job =>
         job.run_id === item.id &&
@@ -184,38 +169,7 @@ async function optional(get, item, required) {
   // A dependent job may not appear in the jobs list yet. Check the workflow
   // at this commit too, including scanner actions with generic job names.
   const raw = await get(`/contents/${item.path}?ref=${item.head_sha}`);
-  const file = z
-    .object({ encoding: z.literal('base64'), content: name })
-    .parse(raw);
-  const encoded = z.base64().parse(file.content.replaceAll(/\s/g, ''));
-  const source = Buffer.from(encoded, 'base64').toString();
-  if (scanner.test(source)) {
-    return false;
-  }
-  // GitHub reports the short name for both branches and tags. A workflow at
-  // this SHA with branch-only push filters excludes tags with the same name.
-  const parsed = workflow.safeParse(
-    parseYaml(source, { maxAliasCount: 0, logLevel: 'silent' })
-  );
-  if (!parsed.success) {
-    return false;
-  }
-  const definitions = Object.entries(parsed.data.jobs);
-  return (
-    definitions.length > 0 &&
-    definitions.every(([key, job]) => {
-      const label = job.name ?? key;
-      return (
-        !scanner.test(label) &&
-        !required.has(label) &&
-        !(
-          job.needs &&
-          (label.includes('${{') ||
-            [...required].some(check => check.startsWith(`${label} (`)))
-        )
-      );
-    })
-  );
+  return optionalWorkflow(raw, required);
 }
 
 /** A commit can still be waiting for checks in a different lane.
@@ -332,6 +286,17 @@ function canCancel(account) {
   );
 }
 
+/** @param {unknown} error - GitHub request failure
+ * @returns {boolean} Whether GitHub explicitly refused access */
+function permissionRefused(error) {
+  return (
+    error instanceof HostHttpError &&
+    !canAskAgain(error) &&
+    (error instanceof InstallationGrantDenied ||
+      (error.response.status === 403 && error.response.denied))
+  );
+}
+
 /** Remember a refusal until the account changes. Unrelated GitHub errors and
  * shared rate limits must not disable later attempts.
  * @param {Context} ctx - Leader
@@ -368,12 +333,7 @@ async function processMove(ctx, move) {
       }
       return;
     } catch (error) {
-      if (
-        !(error instanceof HostHttpError) ||
-        canAskAgain(error) ||
-        error.response.status !== 403 ||
-        !error.response.denied
-      ) {
+      if (!permissionRefused(error)) {
         throw error;
       }
     }

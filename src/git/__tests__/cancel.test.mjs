@@ -256,38 +256,130 @@ it('keeps the whole workflow on a protected job, scan, incomplete answer or race
   );
 });
 
-it('reports a denial once and does not ask again for the same account', async () => {
-  await using t = await createTestServices();
-  const { api, calls, sweep, warnings } = await setup(t);
-  api.set(
-    '/actions/runs/1/cancel',
-    Response.json(
-      { message: 'Resource not accessible by integration' },
-      { status: 403 }
-    )
-  );
-  await sweep();
-  const count = calls.length;
-  assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
-  await sweep();
-  assert.equal(calls.length, count);
-  assert.equal(warnings.length, 1);
-  assert.doesNotMatch(JSON.stringify(warnings), /fake-account/);
-  assert.match(JSON.stringify(warnings), /Actions write/);
-});
-
-for (const status of [401, 403, 422]) {
-  it(`retries App token minting on the next move after ambiguous HTTP ${status}`, async () => {
+const firstJobs = '/actions/runs/1/jobs';
+const firstFile = `/contents/${run.path}`;
+const protection = '/branches/main/protection/required_status_checks';
+for (const [label, path, reply, continues] of /** @type {const} */ ([
+  ['run metadata missing', '/actions/runs', null, true],
+  ['zero jobs', firstJobs, { total_count: 0, jobs: [] }, true],
+  ['incomplete jobs page', firstJobs, { total_count: 2, jobs: [task] }, true],
+  ['malformed job', firstJobs, { total_count: 1, jobs: [{}] }, true],
+  ['missing workflow bytes', firstFile, {}, true],
+  ['invalid base64', firstFile, { encoding: 'base64', content: '!' }, true],
+  [
+    'duplicate workflow YAML keys',
+    firstFile,
+    {
+      encoding: 'base64',
+      content: Buffer.from(
+        `${branchTrigger}\n${branchTrigger}\n${workflowJobs}`
+      ).toString('base64'),
+    },
+    true,
+  ],
+  [
+    'workflow YAML alias',
+    firstFile,
+    {
+      encoding: 'base64',
+      content: Buffer.from('on: *missing').toString('base64'),
+    },
+    true,
+  ],
+  ['run detail missing', '/actions/runs/1', {}, true],
+  ['missing protection evidence', protection, {}, false],
+  ['lost access', firstJobs, Response.json({}, { status: 401 }), false],
+  ['host throttling', firstJobs, Response.json({}, { status: 429 }), false],
+])) {
+  it(`isolates run evidence failures from receipt failures for ${label}`, async () => {
     await using t = await createTestServices();
-    const { api, calls, sweep } = await setup(t, appKey());
-    const mint = '/app/installations/7/access_tokens';
-    api.set('/installation', { id: 7 });
-    api.set(mint, Response.json({ message: 'Try again later' }, { status }));
+    const { api, calls, sweep, warnings } = await setup(t);
+    const second = { ...run, id: 2, path: '.github/workflows/other.yml' };
+    api.set('/actions/runs', {
+      total_count: 2,
+      workflow_runs: [path === '/actions/runs' ? { id: 1 } : run, second],
+    });
+    api.set('/actions/runs/2', second);
+    api.set('/actions/runs/2/jobs', {
+      total_count: 1,
+      jobs: [{ ...task, run_id: 2 }],
+    });
+    api.set(`/contents/${second.path}`, api.get(firstFile));
+    api.set('/actions/runs/2/cancel', new Response(null, { status: 202 }));
+    if (path !== '/actions/runs') {
+      api.set(path, reply);
+    }
     await sweep();
-    assert.equal(calls.at(-1), `POST ${mint}`);
+    assert.deepEqual(
+      calls.filter(call => call.startsWith('POST')),
+      continues ? ['POST /actions/runs/2/cancel'] : []
+    );
+    assert.equal(warnings.length, continues ? 0 : 1);
+  });
+}
+
+const mint = '/app/installations/7/access_tokens';
+const cancelRun = '/actions/runs/1/cancel';
+const grantRefusal =
+  'The permissions requested are not granted to this installation';
+for (const [
+  label,
+  path,
+  status,
+  message,
+  denied,
+  retryAfter,
+] of /** @type {const} */ ([
+  [
+    'explicit cancellation HTTP 403',
+    cancelRun,
+    403,
+    'Resource not accessible by integration',
+    true,
+    null,
+  ],
+  ['explicit mint HTTP 422', mint, 422, grantRefusal, true, null],
+  ['ambiguous mint HTTP 401', mint, 401, 'Try again later', false, null],
+  ['ambiguous mint HTTP 403', mint, 403, 'Try again later', false, null],
+  ['ambiguous mint HTTP 422', mint, 422, 'Try again later', false, null],
+  ['throttled mint HTTP 422', mint, 422, grantRefusal, false, '60'],
+  [
+    'grant message outside mint HTTP 422',
+    cancelRun,
+    422,
+    grantRefusal,
+    false,
+    null,
+  ],
+])) {
+  it(`classifies cancellation permission failures for ${label}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep, warnings } = await setup(
+      t,
+      path === mint ? appKey() : undefined
+    );
+    api.set('/installation', { id: 7 });
     api.set(
-      mint,
-      Response.json({ token: 'fake-installation' }, { status: 201 })
+      path,
+      Response.json(
+        { message },
+        {
+          status,
+          headers: retryAfter ? { 'retry-after': retryAfter } : undefined,
+        }
+      )
+    );
+    await sweep();
+    const count = calls.length;
+    assert.equal(calls.at(-1), `POST ${path}`);
+    assert.equal(warnings.length, 1);
+    assert.doesNotMatch(JSON.stringify(warnings), /fake-account/);
+    assert.equal(/Actions write/.test(JSON.stringify(warnings)), denied);
+    api.set(
+      path,
+      path === mint
+        ? Response.json({ token: 'fake-installation' }, { status: 201 })
+        : new Response(null, { status: 202 })
     );
     const laterRun = { ...run, head_sha: next };
     api.set('/actions/runs', { total_count: 1, workflow_runs: [laterRun] });
@@ -298,8 +390,13 @@ for (const status of [401, 403, 422]) {
     });
     api.set(`/commits/${next}/branches-where-head`, []);
     await sweep(next);
-    assert.equal(calls.filter(call => call === `POST ${mint}`).length, 2);
-    assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
+    assert.equal(warnings.length, 1);
+    if (denied) {
+      assert.equal(calls.length, count);
+    } else {
+      assert.equal(calls.filter(call => call === `POST ${path}`).length, 2);
+      assert.equal(calls.at(-1), `POST ${cancelRun}`);
+    }
   });
 }
 
