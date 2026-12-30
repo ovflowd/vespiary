@@ -272,6 +272,10 @@ const obey = async (prompt, mode, memory) => {
 /** Runs one print-mode turn. */
 const run = async () => {
   const mode = process.env.FAKE_CLAUDE;
+  if (mode === 'stubborn') {
+    // Before anybody can see that it runs, or an early signal still ends it.
+    process.on('SIGTERM', () => {});
+  }
   const prompt = await text(process.stdin);
   const log = join(home, 'runs.jsonl');
   const ranBefore = existsSync(log);
@@ -287,9 +291,6 @@ const run = async () => {
   const session = resumed ?? randomUUID();
   emit({ type: 'system', subtype: 'init', session_id: session });
   if (mode === 'hangs' || mode === 'stubborn') {
-    if (mode === 'stubborn') {
-      process.on('SIGTERM', () => {});
-    }
     setInterval(() => {}, 1000);
     return;
   }
