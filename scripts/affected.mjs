@@ -147,8 +147,7 @@ export function changes(base = comparisonBase()) {
 /** Changes on the target after this branch left it are not this branch's.
  * @returns {string} Commit shared by the change and its target */
 export function comparisonBase() {
-  // On the 0.2.0 branch. Drop its ref before it merges to main.
-  const remotes = ['refs/remotes/origin/0.2.0', 'refs/remotes/origin/main'];
+  const remotes = ['refs/remotes/origin/main'];
   const known = git('for-each-ref', '--format=%(refname)', ...remotes).split(
     '\n'
   );

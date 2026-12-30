@@ -421,7 +421,8 @@ describe('compose', async () => {
     'deploy/compose/compose.cluster.yaml',
   ];
 
-  const version = '0.2.0';
+  // Always ahead of the release the shipped example pins.
+  const version = '99.0.0';
   const image = `ghcr.io/ovflowd/vespiary:${version}`;
   const dotenvExample = await readText('deploy/compose/.env.example');
   const original = parseEnv(dotenvExample);

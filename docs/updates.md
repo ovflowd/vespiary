@@ -464,15 +464,20 @@ project, such as nodes, settings and accounts. Remove them, or their passkeys, b
 An automatic rollback does not wait for that. What you change in 0.1 about somebody's roles or
 permissions counts when you update again; everybody else is back in their groups.
 
-0.3 refuses every [token](security.md#tokens) that acts as its person, so what uses one gets a 401
-until you update again, also after an automatic rollback. For what must work in 0.3 too, keep its
+0.1 refuses every [token](security.md#tokens) that acts as its person, so what uses one gets a 401
+until you update again, also after an automatic rollback. For what must work in 0.1 too, keep its
 older token, or make one on the server with `vespiary tokens create --role`.
 
 An older version shows your dashboard conversations as one thread, with an empty bubble for each
 message you cleared. They are apart again when you update.
 
-Let running jobs end before you go back: 0.3 pushes the commits their agents made without a
+Let running jobs end before you go back: 0.1 pushes the commits their agents made without a
 signature, which a host that requires signed commits refuses.
+
+0.1.3 also rejects three settings it does not know: remove `mergeQueue.checkReaders`,
+`mergeQueue.firstFixModel` (also from projects) and `executor.limits.cpuCores` first if you set
+them. With the first two its merge queue fails, and with the third it replaces all executor
+settings with their defaults.
 
 ### Deployment channels
 

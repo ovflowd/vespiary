@@ -25,8 +25,7 @@ In a review export Vespiary sets `VESPIARY_GATE_REPO` to the read-only checkout 
 compares the reviewed files even when the export has different agent instructions.
 
 The changed gate compares the working tree (including untracked files) with the merge base of
-HEAD and `origin/0.2.0` (on this branch), or `origin/main` if that is absent, falling back to
-local `main` when neither is there.
+HEAD and `origin/main`, falling back to local `main` when that is not there.
 For a pending merge the comparison includes the merge parent alongside HEAD.
 Set `VESPIARY_TEST_BASE` for another base. The gate follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
@@ -37,7 +36,7 @@ table there), and a style sheet every story. Shared setup, preview dependencies,
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
 An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
 The changeset check still requires a shared commit. If none is available, restore
-`refs/remotes/origin/0.2.0` or `refs/remotes/origin/main` and its history or set `VESPIARY_TEST_BASE` to an available
+`refs/remotes/origin/main` and its history or set `VESPIARY_TEST_BASE` to an available
 target ref or commit that shares history with HEAD.
 
 The gate runs `changesets`, `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),

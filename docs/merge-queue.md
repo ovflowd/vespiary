@@ -765,7 +765,7 @@ projects, and [leaving a rule behind](security.md#job-pushes-and-experimental-la
 project or its repository. A number above the number of people who can approve is refused, and so is
 raising it while a cluster member runs an older release.
 
-Releases up to 0.1.0 ignore both settings and land on one approval of another person. So do the
+0.1 releases ignore both settings and land on one approval of another person. So do the
 original 0.3.0 release candidates through 0.3.0-rc.12, published before version numbering restarted. Set
 the number back to 1 before you return to one of these. A member on such a release that joins or
 comes back later is not kept out: the other members raise an alert, and while it leads, work that
@@ -911,7 +911,7 @@ approval settings ends automatic approval. Changing an inherited review or repai
 counts for landing also ends automatic approval. Restoring the rule or restoring the grant
 giver's owner role cannot bring a grant back, even if the queue was offline. Confirm the saved rules again.
 
-Release 0.1.2 kept no record of the passkey behind a grant. An automatic grant from it ends with the
+0.1 releases kept no record of the passkey behind a grant. An automatic grant from one ends with the
 upgrade, because nothing could end it together with that passkey. An alert names each queue, and an
 owner turns automatic landing on again there.
 
