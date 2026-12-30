@@ -180,17 +180,16 @@ describe('MCP server', () => {
     assert.equal(item.waitingOn, 'human');
     assert.equal(item.escalationReason, 'Owner decision');
     assert.deepEqual(item.replies, []);
-    assert.ok(item.approvalRef);
-    await d.services.approvals.decide(item.approvalRef, {
-      roles: ['owner'],
+    // A person has to answer in words, so there is nothing to approve.
+    assert.equal(item.approvalRef, null);
+    await requests.reply(item.id, 'Owner response', {
       by: 'Owner',
-      via: 'test',
-      approve: true,
-      option: 'Answer in note',
-      note: 'Owner response',
+      agentOnly: false,
     });
-    const closed = await requests.get(String(handoff));
-    assert.equal(closed.status, 'closed');
+    const answered = await requests.get(item.id);
+    assert.equal(answered.status, 'open');
+    assert.equal(answered.waitingOn, 'agent');
+    assert.ok(Number(answered.revision) > Number(item.revision));
   });
 
   for (const requester of /** @type {const} */ (['member', 'owner'])) {

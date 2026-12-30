@@ -183,19 +183,38 @@ get up to two retries. See [review recovery](review-convergence.md#completion-ch
 
 ## Automatic extensions
 
-In **Settings → Swarm → Review**, `autoExtend` is on by default. At the initial
-limit the daemon can add `autoExtendRounds` (3 by default, range 1–8). It checks
-for convergence after every additional review and can extend again at the new limit.
-`maxTotalRounds` (12 by default, range 1–20) caps all
-unattended rounds, even if a project sets a higher initial limit. With defaults,
-the daemon can extend seven rounds to ten and then to twelve.
+In **Settings → Swarm → Review**, **Give more rounds without asking** (`autoExtend`) is on by
+default. A project can turn it on or off for itself. While it is on and fixes are automatic,
+Vespiary goes on without a person: at the initial limit it adds `autoExtendRounds` (3 by default,
+range 1–8) and can do so again at the new limit. `maxTotalRounds` (12 by default, range 1–20) caps
+all unattended rounds, even if a project sets a higher initial limit. With defaults, the daemon
+extends seven rounds to ten and then to twelve. Neither the triage limit (`softLimit`) nor what
+triage recommends asks anybody by itself.
 
-Only completed reviews count. The blocker count must stay level or fall, at least
-one blocker reported fixed must be gone and no current class may appear for a
-third time. The successful fix job must explicitly report `Checks: passed`.
-Missing or failed check evidence prevents an extension. Each grant and its reason
-appear in the work history and the `review.extended` audit entry. The badge shows
-the current round and whether the daemon extended it.
+A person is asked once, with the blocker trend and the report, when the ceiling is reached or the
+series is stuck:
+
+- a blocker is back after two fixes reported it fixed. In convergence mode the same file, symbol
+  and class is the same blocker, however a review words it,
+- two fixes in a row removed none of the blockers,
+- neither of the last two fixes reported passing checks, or
+- four fixes in a row did not lower the number of blockers, with two or more left. One new blocker
+  per round counts as progress and goes on to the ceiling.
+
+In convergence mode Vespiary runs an independent triage before that question, so that it can offer
+to accept the findings. It does not repeat a failed one, and it asks without one where none can be
+queued. With `autoShipWhenTriaged`, triage also
+runs at its usual round and can approve. A fix report with missing lines goes to the next review,
+unless it disputes a blocker.
+
+Rounds a person grants run as given, ended early only by a blocker that is back after two claimed
+fixes. Afterwards Vespiary goes on by itself again. An extra round only spends usage: it never
+approves or lands work, and drops no finding.
+
+With the setting off, a person is asked at every limit: at the initial limit, at the triage limit,
+after a triage and for a fix report with missing lines. Each grant and its reason appear in the
+work history and the `review.extended` audit entry. The badge shows the current round and whether
+the daemon extended it.
 
 ## Approval and owner decisions in strict mode
 
@@ -213,9 +232,9 @@ A branch change that supersedes a loop cancels queued reviews pinned to its old 
 fix on another branch also cancels queued reviews of the commit it replaces. Reviews already
 running can finish, and their verdicts still have to match the current head.
 
-A blocker that survives two claimed fixes triggers an owner decision before another fix, with
-related sites grouped by root cause. Blockers at a limit without an automatic
-extension also put the item in **needs owner**. The decision request appears in Approvals and the
+A stuck series and blockers at a limit without an
+[automatic extension](#automatic-extensions) put the item in **needs owner**, with related sites
+grouped by root cause. The decision request appears in Approvals and the
 notification center’s **Needs attention** section, and goes by private message to the people who may
 answer it. Check the blocker trend, recommendation and report. The daemon applies the owner's answer
 automatically. Owners have 24 hours to choose.
@@ -223,6 +242,7 @@ automatically. Owners have 24 hours to choose.
 - **Three more rounds** (`vespiary approvals approve REF --three-rounds`) grants
   three rounds, even beyond the unattended ceiling.
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
+  Automatic extensions stay on afterwards.
   If the next step is a fix, automatic fixes must be enabled.
 - **Accept findings** asks you to confirm with your passkey, unless you did so in that
   browser session [in the last ten minutes](security.md#sensitive-actions) and after the request

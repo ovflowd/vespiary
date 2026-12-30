@@ -31,6 +31,7 @@ export const reviewPolicy = z.strictObject({
   autoShipWhenTriaged: z.boolean().optional(),
   softLimit: z.int().min(1).max(MAX_REVIEW_ROUNDS).optional(),
   enabled: z.boolean().optional(),
+  autoExtend: z.boolean().optional(),
   maxRounds: z.int().min(1).max(MAX_REVIEW_ROUNDS).optional(),
   autoFix: z.boolean().default(true),
   autoQueue: z.boolean().default(true),

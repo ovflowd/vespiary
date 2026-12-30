@@ -161,7 +161,8 @@ missing tests and findings nobody can reach. A later round can still fix those.
 ### What is filed
 
 - A finding outside the scope of the change is filed at once, because the loop
-  will not touch it. All others wait until the work is approved.
+  will not touch it. All others wait until the work is approved or the loop asks
+  a person, whichever comes first.
 - The next reviewer sees what earlier rounds of the work left and the open
   follow-ups whose code is on the target. It says which ones the change fixes
   and which are still there. One the change causes or makes worse is reported
@@ -394,6 +395,7 @@ Only valid reviews spend rounds. A reproducible new test failure triggers the
 usual automatic fix within those limits. If every blocker is in a test, a fix
 limited to tests or snapshots that removes none goes straight to verification
 after the usual fix report checks. Other test-only fixes require an owner
-decision. A loosened test is a release blocker. In convergence mode the first blocking review beyond the soft limit asks
-for an owner decision with a blocker summary and recommended action. Existing
-round grants and strict-mode round limits still apply.
+decision. A loosened test is a release blocker. With
+[automatic extensions](review-autopilot.md#automatic-extensions) off, the first blocking review in
+convergence mode beyond the soft limit asks for an owner decision with a blocker summary and
+recommended action. Existing round grants and strict-mode round limits still apply.

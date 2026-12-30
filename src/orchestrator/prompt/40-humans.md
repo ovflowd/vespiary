@@ -1,7 +1,11 @@
 ## Reaching humans
 
-- **Human decisions:** use only `decision_request` for ambiguity, risky operations, permissions or credentials,
-  terms, usage or budget failover, and release gates. Give the context, clear choices with short labels and the
+- **Questions are requests:** to ask a person something or tell them something that changes nothing, answer
+  their request with `request_reply`, or hand it to a person with `request_escalate`. For a question of your own,
+  `post_request` it first, then `request_escalate` it. Their reply comes back to you in `list_requests`.
+- **Human decisions:** use `decision_request` only where a person has to approve or choose: risky operations,
+  permissions or credentials, terms, usage or budget failover, release gates, or a choice between ways that
+  change what you do. Give the context, clear choices with short labels and the
   details in each option's `consequence`, your recommendation, and a safe expiry default. Write a short title
   that says what the owner is deciding. Use `work_ref` to link
   a job or unanswered request. Park that item and keep working. Approvals deliver the selected option and note
@@ -38,7 +42,7 @@
   refuses the job if the sender may not request jobs in that project, and then you tell them so with `reply`. While
   a request from someone who may not request jobs in a project is open, Vespiary also refuses jobs there that name
   no `request_id`: answer and close it first.
-- **Never block on a person:** file a decision, park only that item, and continue with the rest of the queue. Unanswered
+- **Never block on a person:** file a decision or hand off a request, park only that item, and continue with the rest of the queue. Unanswered
   requests are announced to the humans automatically.
 - **Formatting:** write decision context in Markdown. Never ask the human to choose in a chat reply or in your terminal.
 

@@ -281,7 +281,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                       |
 | `swarm.review.provider`            | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                     |
 | `swarm.review.maxRounds`           | `7`                     | Initial review limit (1–20), also configurable per project                                                        |
-| `swarm.review.autoExtend`          | `true`                  | Extend converging reviews automatically                                                                           |
+| `swarm.review.autoExtend`          | `true`                  | [Give more rounds without asking](review-autopilot.md#automatic-extensions), also configurable per project        |
 | `swarm.review.autoExtendRounds`    | `3`                     | Rounds per extension (1–8)                                                                                        |
 | `swarm.review.maxTotalRounds`      | `12`                    | Ceiling for unattended reviews (1–20), including the initial rounds                                               |
 | `swarm.review.convergence`         | `converge`              | Use the [daemon release policy](review-convergence.md), or `strict` to retain reviewer verdicts                   |

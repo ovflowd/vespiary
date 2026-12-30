@@ -216,6 +216,7 @@ const projectReview = {
   softLimit: [2, false, true],
   enabled: [false, true],
   maxRounds: [3, false, true],
+  autoExtend: [false, false],
   autoFix: [false, false],
   autoQueue: [false, false],
   reviewer: [{ provider: 'claude' }, true],

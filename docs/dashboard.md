@@ -437,7 +437,8 @@ or decided, so that it cannot pass for one of Vespiary's.
 
 In **Settings → Standing approvals**, an owner can authorize review retries
 after two reviewer failures or two invalid structured reviews, or allow one
-more round when the ordinary review round limit is reached. Choose explicit
+more round when the ordinary review round limit is reached, which happens only
+where [automatic extensions](review-autopilot.md#automatic-extensions) are off. Choose explicit
 projects, a maximum total number of review attempts per series, and an
 expiration in your browser’s local time. Failed attempts count toward the
 limit. Standing approvals start disabled until an owner creates a rule.

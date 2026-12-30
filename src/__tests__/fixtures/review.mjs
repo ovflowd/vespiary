@@ -39,8 +39,12 @@ async function setup(t, review = {}, branch = 'topic', options = {}) {
     });
   }
   const project = await createProject(t.services);
+  // Off, the loop asks at every limit, which most tests use to stop it. Tests
+  // of the default pass `autoExtend: true`.
   await projects.update(project.id, {
-    providerOverrides: { review: { convergence: 'strict', ...review } },
+    providerOverrides: {
+      review: { convergence: 'strict', autoExtend: false, ...review },
+    },
   });
   const job = await queue.enqueue(
     {

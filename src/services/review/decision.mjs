@@ -10,10 +10,16 @@ import {
   recordConvergence,
 } from './convergence.mjs';
 import { declinedProviders, queueFix } from './dispatch.mjs';
-import { approve, escalate, requestReview, requestTriage } from './owner.mjs';
+import {
+  approve,
+  escalate,
+  goOn,
+  requestReview,
+  requestTriage,
+} from './owner.mjs';
 import { outcomes } from './reports.mjs';
 import { failedReview } from './retry.mjs';
-import { roundDecision } from './rounds.mjs';
+import { selfExtends } from './rounds.mjs';
 import { retireParked, save } from './state.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -73,17 +79,11 @@ export async function verifyFix(ctx) {
     text,
     prior.blockers.map((_, i) => `B${i + 1}`)
   );
-  if (!responses) {
-    return escalate(
-      ctx,
-      'Incomplete fix report. Each blocker needs a named test or dispute evidence.'
-    );
-  }
-  if (prior.sweep?.length && !hasSweepCoverage(text, prior.sweep)) {
-    return escalate(
-      ctx,
-      'Incomplete class sweep report. List each known site and its regression coverage.'
-    );
+  const gap = reportGap(text, responses, prior);
+  // The next review reads the code, so a gap needs no person while Vespiary
+  // goes on by itself. A dispute has to be named: it needs another reviewer.
+  if (gap && (!selfExtends(ctx.policy) || /^\s*B\d+ disputed/m.test(text))) {
+    return escalate(ctx, gap);
   }
   prior.responses = responses;
   const checks = text
@@ -93,12 +93,25 @@ export async function verifyFix(ctx) {
     work.metadata.gatePassed === true ||
     (checks.length === 1 && checks[0].trim() === 'Checks: passed');
   if (
-    !responses.some(item => item.status === 'disputed') &&
+    !responses?.some(item => item.status === 'disputed') &&
     data.history.some(r => r.reviewedSha === work.metadata.commit)
   ) {
     return escalate(ctx, 'Fix returned a previously reviewed commit.');
   }
   return requestReview(ctx);
+}
+
+/** @param {string} text - Fix outcome
+ * @param {Round['responses']} responses - Its outcomes, if all are named
+ * @param {Round} prior - The review it answers
+ * @returns {string | undefined} What the report leaves out */
+function reportGap(text, responses, prior) {
+  if (!responses) {
+    return 'Incomplete fix report. Each blocker needs a named test or dispute evidence.';
+  }
+  if (prior.sweep?.length && !hasSweepCoverage(text, prior.sweep)) {
+    return 'Incomplete class sweep report. List each known site and its regression coverage.';
+  }
 }
 
 /** @param {Round|undefined} prior - Last complete review
@@ -194,6 +207,7 @@ export async function decide(ctx, job) {
   data.failures = 0;
   delete data.contractFailures;
   delete data.retryAt;
+  delete data.askReason;
   round.recurring = round.findings
     ? []
     : recurring(
@@ -215,7 +229,9 @@ async function afterReview(ctx, job, round) {
     return approve(ctx, job);
   }
   const rounds = ctx.data.history.filter(item => item.reviewedSha);
+  const own = selfExtends(ctx.policy);
   if (
+    !own &&
     ctx.policy.convergence === 'converge' &&
     ctx.data.roundLimit === undefined &&
     rounds.length > ctx.policy.softLimit
@@ -233,14 +249,12 @@ async function afterReview(ctx, job, round) {
       `Review exceeded its soft limit of ${ctx.policy.softLimit} rounds. ${round.blockers.length} blocker(s) remain. Investigate the remaining root causes before continuing.`
     );
   }
-  if (triage) {
+  // While Vespiary goes on by itself, a triage now can only matter where it
+  // may approve. Otherwise it waits until there is something to ask.
+  if (triage && (!own || ctx.policy.autoShipWhenTriaged)) {
     return requestTriage(ctx);
   }
-  const reason = await roundDecision(ctx);
-  if (reason) {
-    return escalate(ctx, reason);
-  }
-  return queueFix(ctx);
+  return goOn(ctx);
 }
 
 /** @param {Context} ctx - Locked work

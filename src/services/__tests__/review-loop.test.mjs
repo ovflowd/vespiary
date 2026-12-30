@@ -289,7 +289,7 @@ it('dismisses the approved SHA as soon as the branch moves', async () => {
 
 const landingOverrides = {
   mergeQueue: { enabled: true },
-  review: { maxRounds: 1, convergence: 'strict' },
+  review: { maxRounds: 1, convergence: 'strict', autoExtend: false },
 };
 
 /** Prepare a pending landing decision with executor evidence from a Git project.

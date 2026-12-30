@@ -311,7 +311,7 @@ export const runtimeChecks = (status, settings, runtime) => [
       id: `decision:${id}`,
       label: `orchestrator ${id} decisions`,
       status: 'warn',
-      detail: 'waiting for a human without a pending approval',
+      detail: 'waiting for a human, and the question could not be posted',
     })
   ),
   capacityCheck(settings, runtime.executor),

@@ -29,7 +29,15 @@ import { shipAnswer, startTieBreak, startTriage } from './review-fixture.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 
-it('opens an owner decision after triage and files blockers only when accepted', async () => {
+for (const autoExtend of [false, true]) {
+  it(`offers to accept findings after triage and files them only then (autoExtend ${autoExtend})`, () =>
+    acceptAfterTriage(autoExtend));
+}
+
+/** Off, triage runs at its round. On, only before the one question.
+ * @param {boolean} autoExtend - Whether Vespiary gives rounds itself
+ * @returns {Promise<void>} */
+async function acceptAfterTriage(autoExtend) {
   await using t = await createTestServices();
   const {
     reviews,
@@ -57,7 +65,7 @@ it('opens an owner decision after triage and files blockers only when accepted',
     pushBranches: true,
     providerOverrides: {
       mergeQueue: { enabled: true },
-      review: { convergence: 'converge', softLimit: 1 },
+      review: { convergence: 'converge', softLimit: 1, autoExtend },
     },
   });
   const root = await queue.enqueue(
@@ -70,7 +78,10 @@ it('opens an owner decision after triage and files blockers only when accepted',
     pushed: true,
     mergeSource: digest(project.source),
   });
-  await settings.update('swarm', { fallbacks: ['claude'] });
+  await settings.update('swarm', {
+    fallbacks: ['claude'],
+    ...(autoExtend && { review: { maxTotalRounds: 1 } }),
+  });
   const reviewed = { baseCommit: commit, mergeSource: digest(project.source) };
   const item = finding();
   await reviews.tick();
@@ -160,7 +171,7 @@ it('opens an owner decision after triage and files blockers only when accepted',
     queueReview(ctx, project, approved),
     /may no longer do so in this project/
   );
-});
+}
 
 it('keeps the round and the owner request when a triage job runs again', async () => {
   await using t = await createTestServices();

@@ -13,7 +13,7 @@ import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
 import { missingFixBase, partialFixReview } from './children.mjs';
 import { queueFix, queueReview, queueTriage } from './dispatch.mjs';
-import { fileRemaining } from './followup-filing.mjs';
+import { fileMinors, fileRemaining } from './followup-filing.mjs';
 import {
   available,
   ownerRequest,
@@ -21,6 +21,7 @@ import {
   assertSource,
 } from './owner-choices.mjs';
 import { policyFor } from './policy.mjs';
+import { roundDecision, selfExtends } from './rounds.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
 
 /** @import {SourceObservation} from './owner-choices.mjs' */
@@ -125,6 +126,8 @@ export async function assertOwnerChoice(deps, approval, decision, source) {
  * @returns {Promise<void>} */
 export async function escalate(ctx, reason) {
   const { deps, data, work, root } = ctx;
+  // The notes show as follow-ups now, not only once somebody has answered.
+  await fileMinors(ctx);
   const actions = await available(ctx);
   let rule;
   if (
@@ -153,6 +156,29 @@ export async function escalate(ctx, reason) {
   if (rule) {
     await applyStandingApproval(ctx, approval, rule, actions.another);
   }
+}
+
+/** Go on to the next fix, or ask a person once.
+ * @param {Context} ctx - Locked work after a review with blockers
+ * @returns {Promise<void>} */
+export async function goOn(ctx) {
+  const reason = await roundDecision(ctx);
+  if (!reason) {
+    return queueFix(ctx);
+  }
+  const { policy, data } = ctx;
+  const round = data.history.at(-1);
+  // Triaged first, the one question can also offer to accept the findings.
+  if (
+    selfExtends(policy) &&
+    policy.convergence === 'converge' &&
+    round?.findings &&
+    !round.triage
+  ) {
+    data.askReason = reason;
+    return requestTriage(ctx);
+  }
+  return escalate(ctx, reason);
 }
 
 /** @param {Context} ctx - Locked work
@@ -313,17 +339,25 @@ function continueAfterDecision(ctx, actions, approval) {
   return actions.another === 'fix' ? queueFix(ctx) : requestReview(ctx, true);
 }
 
-/** @param {Context} ctx - Locked work awaiting independent evidence */
+/** @param {Context} ctx - Locked work awaiting independent evidence
+ * @returns {Promise<void>} */
 export async function requestTriage(ctx) {
   const handled = await queueTriage(ctx);
-  if (!handled) {
-    delete ctx.data.triageId;
-    delete ctx.data.triageFailures;
-    await escalate(
-      ctx,
-      'No independent reviewer is available for release triage.'
-    );
+  if (handled) {
+    return;
   }
+  const { data, policy } = ctx;
+  delete data.triageId;
+  delete data.triageFailures;
+  const reason = data.askReason;
+  delete data.askReason;
+  if (!reason && selfExtends(policy)) {
+    return goOn(ctx);
+  }
+  return escalate(
+    ctx,
+    reason ?? 'No independent reviewer is available for release triage.'
+  );
 }
 
 /** @param {Context} ctx - Locked work

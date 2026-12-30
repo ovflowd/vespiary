@@ -75,7 +75,12 @@ for (const accepted of [false, true]) {
     const { source, run, head, base } = await repository(t.paths.home);
     const { queue, reviews, approvals, people } = t.services;
     const p = await createQueueProject(t.services, source, {
-      review: { enabled: accepted, maxRounds: 1, convergence: 'strict' },
+      review: {
+        enabled: accepted,
+        maxRounds: 1,
+        autoExtend: false,
+        convergence: 'strict',
+      },
       land: {
         enabled: true,
         requireSignature: false,

@@ -277,6 +277,16 @@ export function hasUnfiledFindings(history) {
   return leftovers(history).some(({ item, round }) => !round.filed?.[item.id]);
 }
 
+/** File the notes of the reviews so far, which block nothing.
+ * @param {Pick<Context,'deps'|'root'|'project'|'data'>} ctx - Locked work item */
+export async function fileMinors(ctx) {
+  for (const { item, round } of leftovers(ctx.data.history)) {
+    if (!item.blocks && worthFiling(item)) {
+      await file(ctx, round, [item]);
+    }
+  }
+}
+
 /** File what an approved work item leaves behind.
  * @param {Context} ctx - Locked work item */
 export async function fileRemaining(ctx) {
@@ -315,13 +325,10 @@ export async function fileAfterLoop(deps, work, fresh) {
   if (fresh) {
     await file(ctx, fresh, (fresh.findings ?? []).filter(fileOutside));
   }
-  for (const { item, round } of leftovers(
-    fresh ? [...history, fresh] : history
-  )) {
-    if (!item.blocks && worthFiling(item)) {
-      await file(ctx, round, [item]);
-    }
-  }
+  await fileMinors({
+    ...ctx,
+    data: { ...data, history: fresh ? [...history, fresh] : history },
+  });
 }
 
 /**

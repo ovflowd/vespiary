@@ -163,7 +163,7 @@ it('freezes the extended limit even when project settings later increase', async
   });
   await reviews.tick();
   await projects.update(work.projectId, {
-    providerOverrides: { review: { maxRounds: 7 } },
+    providerOverrides: { review: { maxRounds: 7, autoExtend: false } },
   });
   for (const digit of ['b']) {
     const commit = digit.repeat(40);

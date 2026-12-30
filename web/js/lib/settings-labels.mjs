@@ -103,7 +103,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'swarm.review.provider':
     'Provider for read-only review jobs. Leave empty to use the swarm provider.',
   'swarm.review.maxRounds': 'Initial review round limit (1–20).',
-  'swarm.review.autoExtend': 'Allow extra rounds while blockers converge.',
+  'swarm.review.autoExtend':
+    'Vespiary asks only when the fixes get nowhere or the most rounds are used. Off asks at every limit.',
   'swarm.review.autoExtendRounds':
     'Extra rounds per automatic extension (1–8).',
   'swarm.review.maxTotalRounds':

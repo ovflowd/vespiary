@@ -96,7 +96,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'swarm.review.enabled': 'Review finished work',
   'swarm.review.paused': 'Pause all reviews',
   'swarm.review.maxRounds': 'Rounds per review',
-  'swarm.review.autoExtend': 'Allow extra rounds',
+  'swarm.review.autoExtend': 'Give more rounds without asking',
   'swarm.review.autoExtendRounds': 'Extra rounds at a time',
   'swarm.review.maxTotalRounds': 'Most rounds without an owner',
   'swarm.review.convergence': 'New findings in later rounds',

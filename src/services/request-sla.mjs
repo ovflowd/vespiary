@@ -3,7 +3,7 @@ import { conflict } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { sqlList, whereClause } from '#store/sql.mjs';
 
-import { PRIVATE_DECISION } from './constants.mjs';
+import { LATE_NOTE, PRIVATE_DECISION } from './constants.mjs';
 import { countRequests, readableChats } from './request-query.mjs';
 import { requestTextSchema } from './request-thread.mjs';
 
@@ -11,7 +11,6 @@ import { requestTextSchema } from './request-thread.mjs';
 /** @import { Actor, ServiceDeps } from './types.d.ts' */
 
 const deadline = 10 * MINUTE_MS;
-const note = 'The orchestrator did not answer.';
 const overdue = "waiting_on = 'agent' AND updated_at <= ?";
 // What a person wrote to the orchestrator stays owed by it: handing it back
 // to the people who asked would drop it from the orchestrator's queue.
@@ -81,6 +80,8 @@ export const recordWake = async ({ store, clock }, requests) => {
 };
 
 /** Transfer responsibility without substituting a reply or creating an approval.
+ * A question that was routed to a person at once can be handed off too, so that
+ * the answer comes back to the orchestrator.
  * @param {ServiceDeps} deps - Store and clock
  * @param {string} id - Thread
  * @param {string} reason - Reason to show the human
@@ -90,12 +91,26 @@ export const recordWake = async ({ store, clock }, requests) => {
 export const handOff = ({ store, tx, clock }, id, reason, actor) => {
   const text = parseInput(requestTextSchema, reason, 'escalation reason');
   return tx.run(async () => {
-    const { changes } = await store.run(
-      "UPDATE requests SET waiting_on = 'human', escalation_reason = ?, updated_at = ? WHERE id = ? AND waiting_on = 'agent'",
-      [text, clock.now(), id]
-    );
-    if (!changes) {
-      throw conflict('expected a request waiting for the orchestrator');
+    /** @param {string} where - Which requests may move
+     * @returns {Promise<number | bigint>} Whether this one did */
+    const take = async where => {
+      const { changes } = await store.run(
+        `UPDATE requests SET waiting_on = 'human', escalation_reason = ?, updated_at = ?
+          WHERE id = ? AND ${where}`,
+        [text, clock.now(), id]
+      );
+      return changes;
+    };
+    const moved = await take("waiting_on = 'agent'");
+    if (!moved) {
+      // It already waited for a person, who was told then.
+      const taken = await take(
+        "waiting_on = 'human' AND escalation_reason IS NULL AND kind <> 'approval'"
+      );
+      if (!taken) {
+        throw conflict('expected a request waiting for the orchestrator');
+      }
+      return;
     }
     await tx.append(
       'request.escalated',
@@ -115,7 +130,7 @@ export const restoreOwed = async ({ store }) => {
     `UPDATE requests SET waiting_on = 'agent', escalation_reason = NULL
       WHERE status = 'open' AND waiting_on = 'human' AND kind <> 'approval'
         AND stale_at IS NOT NULL AND escalation_reason = ? AND ${fromPerson}`,
-    [note]
+    [LATE_NOTE]
   );
   // Earlier versions also held an admin's own request for a person to answer.
   const own = await store.run(
@@ -152,7 +167,8 @@ const recordTimeouts = async (tx, rows, waitingOn) => {
 };
 
 /** Move overdue requests once, including when the orchestrator is stopped.
- * A person's own message is only marked late and stays with the orchestrator.
+ * A person's own message is only marked late and stays with the orchestrator,
+ * and what a person already answered does not go back to them.
  * @param {ServiceDeps} deps - Store and clock
  * @returns {Promise<number>} How many requests were newly marked late.
  */
@@ -167,8 +183,9 @@ export const checkStale = ({ store, tx, clock }) =>
     await recordTimeouts(tx, late, 'agent');
     const rows = await store.all(
       `UPDATE requests SET waiting_on = 'human', updated_at = ?, stale_at = ?, escalation_reason = ?
-        WHERE ${overdue} AND NOT (${fromPerson}) RETURNING id`,
-      [now, now, note, now - deadline]
+        WHERE ${overdue} AND NOT (${fromPerson})
+          AND escalation_reason IS NULL RETURNING id`,
+      [now, now, LATE_NOTE, now - deadline]
     );
     await recordTimeouts(tx, rows, 'human');
     return late.length + rows.length;

@@ -6,7 +6,7 @@ import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import { PRIVATE_DECISION } from './constants.mjs';
+import { LATE_NOTE, PRIVATE_DECISION } from './constants.mjs';
 import { NOTE_CHOICE } from './decision-input.mjs';
 
 /** @import { HumanRequest } from './request-types.d.ts' */
@@ -60,6 +60,17 @@ const replyTarget = (row, id, options) => {
   }
   return row;
 };
+
+/** A second reply, sent before the orchestrator read the first, counts too.
+ *
+ * @param {Row} row - Locked thread
+ * @param {{agentOnly?:boolean}} options - Reply restrictions
+ * @returns {boolean} Whether a person answers what the orchestrator handed them */
+const answersHandOff = (row, { agentOnly }) =>
+  agentOnly === false &&
+  row.kind !== 'approval' &&
+  Boolean(row.escalation_reason) &&
+  ![LATE_NOTE, PRIVATE_DECISION].includes(row.escalation_reason);
 
 /**
  * Retain the reply's scope after job pruning. A stale job id fails closed.
@@ -130,6 +141,7 @@ export const reply = async ({ store, tx, clock }, id, text, options) => {
       [replyId, id, body, options.by, now, projectId]
     );
     const closing = Boolean(options.close);
+    const returned = !closing && answersHandOff(row, options);
 
     await store.run(
       `UPDATE requests SET answered_revision = revision, waiting_on = 'none', updated_at = ?${closing ? ", status = 'closed', closed_at = ?, closed_by = ?, close_reason = ?" : ''} WHERE id = ?`,
@@ -137,6 +149,13 @@ export const reply = async ({ store, tx, clock }, id, text, options) => {
         ? [now, now, options.by, options.resolution ?? 'answered', id]
         : [now, id]
     );
+    // A new revision, so that the orchestrator is woken for it again.
+    if (returned) {
+      await store.run(
+        "UPDATE requests SET waiting_on = 'agent', revision = revision + 1, wake_at = NULL, stale_at = NULL WHERE id = ?",
+        [id]
+      );
+    }
     await tx.append(
       'request.replied',
       { kind: 'request', id },

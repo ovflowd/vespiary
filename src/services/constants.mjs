@@ -452,6 +452,9 @@ export const REQUEST_TITLE_MAX = 80;
 export const PRIVATE_DECISION =
   'Only a person may decide this. The orchestrator asks an owner without your private chat.';
 
+/** Why a request left the orchestrator's queue when it was too slow. */
+export const LATE_NOTE = 'The orchestrator did not answer.';
+
 export const PROGRESS_TEXT_MAX = 2000;
 export const OUTPUT_TAIL_LINES = 200;
 /** Finished jobs `unacked` scans, newest first. */

@@ -10,9 +10,10 @@ import {
 import { refreshReview, resultText } from './decision.mjs';
 import { declinedProviders, queueFix } from './dispatch.mjs';
 import { reviewForDecision } from './owner-choices.mjs';
-import { approve, escalate } from './owner.mjs';
+import { approve, escalate, goOn } from './owner.mjs';
 import { failedReview } from './retry.mjs';
-import { save } from './state.mjs';
+import { selfExtends } from './rounds.mjs';
+import { retireParked, save } from './state.mjs';
 
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
@@ -26,7 +27,7 @@ export async function finishTriage(ctx, job) {
   if (!triageComplete(job)) {
     return;
   }
-  const { data, deps, policy } = ctx;
+  const { data, deps } = ctx;
   const round = data.history.at(-1);
   if (!round?.findings) {
     return save(ctx, 'stuck', 'Triage has no structured findings.');
@@ -43,15 +44,65 @@ export async function finishTriage(ctx, job) {
     answers,
   };
   await inheritContext(deps, ctx.root.id, new Set([job.id]));
-  if (!answers && job.state !== 'cancelled') {
+  // Before a question it only adds an offer, so a failed one is not repeated.
+  if (!answers && job.state !== 'cancelled' && !data.askReason) {
     return failedReview(ctx, job, undefined, report);
   }
+  await retireParked(ctx, job);
   delete data.triageId;
   delete data.triageFailures;
-  if (canShipAfterTriage(round)) {
-    return shipAfterTriage(ctx, job, round);
+  const asked = data.askReason;
+  delete data.askReason;
+  const approved = await shipAfterTriage(ctx, job, round);
+  if (!approved) {
+    await followTriage(ctx, round, asked);
   }
-  if (!answers) {
+}
+
+/** @param {Context} ctx - Locked release decision
+ * @param {Job} job - Independent reviewer
+ * @param {Round} round - Triaged review
+ * @returns {Promise<boolean>} Whether the triage approved the work, which only a
+ * project that says so allows */
+async function shipAfterTriage(ctx, job, round) {
+  const { data, policy } = ctx;
+  if (
+    !canShipAfterTriage(round) ||
+    policy.convergence !== 'converge' ||
+    !policy.autoShipWhenTriaged
+  ) {
+    return false;
+  }
+  const review = await reviewForDecision(ctx, round);
+  if (!review) {
+    return false;
+  }
+  data.triagedBy = job.id;
+  data.reason = 'Automatically approved after independent release triage.';
+  await approve(ctx, review);
+  return true;
+}
+
+/** @param {Context} ctx - Locked release decision
+ * @param {Round} round - Triaged review
+ * @param {string} [asked] - Question that waited for this triage
+ * @returns {Promise<void>} Settles once the person is asked or a fix is queued */
+function followTriage(ctx, round, asked) {
+  const { data, policy } = ctx;
+  if (asked) {
+    return escalate(ctx, asked);
+  }
+  // Nobody is asked about a triage while Vespiary goes on by itself.
+  if (selfExtends(policy)) {
+    return goOn(ctx);
+  }
+  if (canShipAfterTriage(round)) {
+    return escalate(
+      ctx,
+      'Independent triage recommends accepting the findings with follow-ups.'
+    );
+  }
+  if (!round.triage?.answers) {
     return escalate(
       ctx,
       'Triage did not return valid, independent release evidence.'
@@ -65,27 +116,6 @@ export async function finishTriage(ctx, job) {
     );
   }
   return queueFix(ctx);
-}
-
-/** @param {Context} ctx - Locked decision
- * @param {Job} job - Independent reviewer
- * @param {Round} round - Review being validated
- * @returns {Promise<void>} Settles once shipped or handed to the owner.
- */
-async function shipAfterTriage(ctx, job, round) {
-  const { data, policy } = ctx;
-  if (policy.convergence === 'converge' && policy.autoShipWhenTriaged) {
-    const review = await reviewForDecision(ctx, round);
-    if (review) {
-      data.triagedBy = job.id;
-      data.reason = 'Automatically approved after independent release triage.';
-      return approve(ctx, review);
-    }
-  }
-  return escalate(
-    ctx,
-    'Independent triage recommends accepting the findings with follow-ups.'
-  );
 }
 
 /**

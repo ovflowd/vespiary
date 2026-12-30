@@ -71,6 +71,11 @@ async function queueChild(ctx, kind) {
       (isVespiaryError(error) &&
         ['E_INVALID', 'E_NOT_FOUND', 'E_FORBIDDEN'].includes(error.code))
     ) {
+      // A question waits for this triage: asking beats stopping.
+      if (kind === 'triage' && ctx.data.askReason) {
+        ctx.deps.log.warn({ err: error }, 'Asking without a triage');
+        return null;
+      }
       await save(
         ctx,
         'stuck',
@@ -137,7 +142,7 @@ async function reviewSpec(ctx, triage, node) {
     declined,
   });
   if (target === null) {
-    if (!declined.size) {
+    if (!declined.size || (triage && data.askReason)) {
       return null;
     }
     await save(

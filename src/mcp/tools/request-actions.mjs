@@ -80,7 +80,8 @@ export const requestEscalate = defineTool({
   name: 'request_escalate',
   title: 'Hand off a request to a human',
   description:
-    'File a decision approval for an open request. Use decision_request with work_ref for structured choices or executable options.',
+    'Hand an open request to a person who has to answer it in words. It stays a request and comes back to you with their reply. ' +
+    'For a choice that changes something, use decision_request with work_ref. A private chat becomes an approval, since nobody else may read it.',
   access: 'orchestrator',
   input: z.strictObject({ id: requestId, reason: requestTextSchema.max(2000) }),
   annotations: { destructiveHint: false, openWorldHint: false },
@@ -92,7 +93,15 @@ export const requestEscalate = defineTool({
   async run(args, call) {
     await assertSeesDm(call.services, call.auth, args.id);
     await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);
-    return fileRequestDecision(call, args.id, args.reason);
+    const request = await call.services.requests.get(args.id);
+    if (request.chatKind === 'dm') {
+      return fileRequestDecision(call, args.id, args.reason);
+    }
+    await call.services.requests.handOff(args.id, args.reason, call.actor);
+    await audit(call, 'request.escalate', args.id);
+    return result(`Request ${args.id} is waiting for a person.`, {
+      waitingOn: 'human',
+    });
   },
 });
 

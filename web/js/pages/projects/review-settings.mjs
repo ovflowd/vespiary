@@ -136,6 +136,16 @@ const Guidance = ({ review, set }) =>
  * @returns {Markup} Fields for the project's review convergence policy
  */
 const ConvergenceSettings = ({ review, set }) => html`
+  <${SelectField}
+    label="Give more rounds without asking"
+    value=${String(review.autoExtend ?? '')}
+    options=${[
+      { value: '', label: 'Use swarm settings' },
+      { value: 'true', label: 'Until the fixes get nowhere' },
+      { value: 'false', label: 'Ask at every limit' },
+    ]}
+    onChange=${(/** @type {string} */ v) => set('autoExtend')(v ? v === 'true' : undefined)}
+  />
   <${Locked} locked=${!isAdmin()}>
     <${SelectField}
       label="Convergence policy"
