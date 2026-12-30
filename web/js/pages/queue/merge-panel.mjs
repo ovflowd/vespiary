@@ -107,19 +107,19 @@ function FailedActions({ entries, run }) {
   if (!failed.length) {
     return null;
   }
-  const retry = failed.filter(e => !beingFixed(e));
+
   return html`<div
     class="row control-row merge-failed-actions"
     data-size="small"
   >
     ${
-      retry.length > 0 &&
+      failed.some(e => !beingFixed(e)) &&
       html`<${RowAction}
         labelled
         icon="rerun"
         label="Retry all"
         title="Retry all"
-        onClick=${() => run('retry-failed', retry)}
+        onClick=${() => run('retry-failed')}
       />`
     }
     <${RowAction}
@@ -128,7 +128,7 @@ function FailedActions({ entries, run }) {
       icon="trash"
       label="Remove all failed"
       title="Remove all failed"
-      onClick=${() => run('remove-failed', failed)}
+      onClick=${() => run('remove-failed')}
     />
   </div>`;
 }
@@ -244,15 +244,29 @@ function confirmCommand(action, lane, items) {
 
 /** @param {any} lane - Branch
  * @param {string} action - Command for the whole group
- * @param {any[]} items - Failed entries it changes
  * @param {()=>Promise<void>} reload - Refresh after the edit */
-async function changeFailed(lane, action, items, reload) {
-  const ok = await confirmFailed(lane, action, items);
+async function changeFailed(lane, action, reload) {
+  const target = { action, id: lane.project, base: lane.base };
+  const { entries } = await api.post('/merge-queue', {
+    ...target,
+    previewFailed: true,
+  });
+  if (!entries.length) {
+    throw new Error(
+      action === 'retry-failed'
+        ? 'No failed entries that can be retried.'
+        : 'No failed entries to remove.'
+    );
+  }
+  const ok = await confirmFailed(lane, action, entries);
   if (!ok) {
     return;
   }
   try {
-    await applyCommand(action, lane.project, { base: lane.base });
+    await api.post('/merge-queue', {
+      ...target,
+      failedIds: entries.map((/** @type {{id:string}} */ entry) => entry.id),
+    });
   } finally {
     await reload();
   }
@@ -269,7 +283,7 @@ function commands(lane, reload) {
    * @param {object} [extra] - Command arguments */
   async function run(action, items = [{ id: lane.project }], extra = {}) {
     if (action.endsWith('-failed')) {
-      await changeFailed(lane, action, items, reload);
+      await changeFailed(lane, action, reload);
       return;
     }
     const ok = await confirmCommand(action, lane, items);

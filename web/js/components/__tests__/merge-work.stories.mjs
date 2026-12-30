@@ -485,6 +485,10 @@ export const Reorder = {
 export const RetryAllCounts = {
   parameters: { entries: fixes, query: '&state=failed' },
   decorators: [story => html`${story()}<${ConfirmHost} />`],
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValue({ entries: [fixes[2]] });
+    return () => post.mockRestore();
+  },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.queryByText(/failed entr/)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Retry all' }));

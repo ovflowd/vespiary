@@ -5,8 +5,10 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { setQuery } from '../../lib/router.mjs';
+import { toasts } from '../../lib/toast.mjs';
 import { FollowupsList, FollowupsPage } from '../../pages/followups.mjs';
-import { ConfirmHost } from '../dialog.mjs';
+import { ConfirmHost, openDialogs } from '../dialog.mjs';
+import { Toasts } from '../toasts.mjs';
 import { expectAttached } from './attached-pager.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 
@@ -497,6 +499,80 @@ export const NarrowGroup = {
   ...Repeated,
   globals: { viewport: { value: 'compact' } },
 };
+
+/**
+ * @param {'group'|'selection'} scope - Where the dismissal starts
+ * @returns {StoryObj} Partial failure feedback after the group collapses
+ */
+function partialDismissal(scope) {
+  const first = { ...item, groupId: 'g' };
+  const second = {
+    ...first,
+    id: 'b'.repeat(64),
+    workTitle: 'Surviving finding',
+  };
+  return {
+    beforeEach: () => {
+      // The toast host follows the top dialog. Start with this story's canvas.
+      openDialogs.value = [];
+      toasts.value = [];
+      return () => {
+        toasts.value = [];
+      };
+    },
+    render: function PartialDismissal() {
+      const [items, setItems] = useState([first, second]);
+      return html`<${FollowupsList}
+          items=${items}
+          refresh=${() => setItems([second])}
+          admin
+        /><${Toasts} />`;
+    },
+    play: async ({ canvas, userEvent }) => {
+      const post = spyOn(api, 'post');
+      post
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error('Dismissal refused'));
+      try {
+        await expect(canvas.getByText('2 findings')).toBeVisible();
+        if (scope === 'group') {
+          await userEvent.click(
+            canvas.getByRole('button', { name: 'Dismiss editor.mjs:12' })
+          );
+        } else {
+          await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+          await userEvent.click(canvas.getByLabelText('Select page'));
+          await userEvent.click(
+            canvas.getByRole('button', { name: 'Actions' })
+          );
+          await userEvent.click(
+            canvas.getByRole('menuitem', { name: 'Dismiss 2' })
+          );
+        }
+        await userEvent.click(
+          canvas.getByRole('button', { name: 'Dismiss 2 follow-ups' })
+        );
+        await waitFor(() =>
+          expect(canvas.queryByText('2 findings')).toBeNull()
+        );
+        const messages = await canvas.findByRole('list', { name: 'Messages' });
+        const feedback = await within(messages).findByText(
+          /Item 2 of 2 failed\. 1 completed\. Dismissal refused/
+        );
+        await expect(feedback).toBeVisible();
+        await expect(post.mock.calls.map(([path]) => path)).toEqual([
+          `/followups/${first.id}/dismiss`,
+          `/followups/${second.id}/dismiss`,
+        ]);
+      } finally {
+        post.mockRestore();
+      }
+    },
+  };
+}
+
+export const PartialGroupDismissal = partialDismissal('group');
+export const PartialSelectionDismissal = partialDismissal('selection');
 
 /** @type {StoryObj} */
 export const ServerGroup = {

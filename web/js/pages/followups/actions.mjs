@@ -14,6 +14,7 @@ import { runBatch } from '../../lib/bulk.mjs';
 import { useDraftValue } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { toastError } from '../../lib/toast.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 import { bulkScope, siteOf } from './filters.mjs';
 
@@ -209,7 +210,17 @@ const reviewedFinding = item => ({
  * @returns {Markup} Bulk dismissal confirmation
  */
 function DismissBulk({ items, reason, setReason, dismiss, close }) {
-  const submit = useSubmit(dismiss, { onSuccess: close });
+  const submit = useSubmit(
+    async () => {
+      try {
+        await dismiss();
+      } catch (error) {
+        // Refreshing can replace the group or selection that owns this dialog.
+        toastError(error);
+      }
+    },
+    { onSuccess: close }
+  );
   return html`<${BulkConfirmation}
     title="Dismiss follow-ups?"
     description="These findings move out of the open follow-ups list."
@@ -217,8 +228,6 @@ function DismissBulk({ items, reason, setReason, dismiss, close }) {
     confirmLabel=${`Dismiss ${bulkQuantity(items.length, 'follow-up')}`}
     danger
     busy=${submit.busy}
-    error=${submit.error ?? undefined}
-    disabled=${Boolean(submit.error)}
     close=${close}
     submit=${submit.onSubmit}
   >

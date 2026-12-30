@@ -7,7 +7,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control } from '../control.mjs';
+import { control, inspectFailed } from '../control.mjs';
 import { finishedWork, forgetFinished } from '../finished-work.mjs';
 import { lanes } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
@@ -464,7 +464,7 @@ it('changes every failed entry in one request, for owners only', async () => {
   const [first, second, waiting] = ids;
   /** @param {'retry-failed'|'remove-failed'} action - Bulk command
    * @param {boolean} [owner] - Privileged caller
-   * @returns {Promise<void | { tip: string; outcome: string; explanation: string; }>}
+   * @returns {ReturnType<typeof control>}
    */
   const all = (action, owner = true) =>
     control(ctx, { action, id: p.id }, 'owner', owner);
@@ -499,6 +499,53 @@ it('changes every failed entry in one request, for owners only', async () => {
     [first, second].toSorted()
   );
 });
+
+for (const action of /** @type {const} */ (['retry-failed', 'remove-failed'])) {
+  it(`previews and verifies eligible entries for ${action}`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p, add, fail } = await lab(t);
+    const first = await add('first', { first: 'x\n' });
+    const second = await add('second', { second: 'x\n' });
+    const later = await add('later', { later: 'x\n' });
+    await fail(first);
+    await fail(second);
+    const review = await t.services.jobs.latestReview(second);
+    assert.ok(review);
+    await t.services.jobs.removeOne(review.id, { by: 'owner' });
+
+    const command = { action, id: p.id };
+    const before = await readLane(ctx, p);
+    await assert.rejects(inspectFailed(ctx, command, false), /Owner approval/);
+    const shown = await inspectFailed(ctx, command, true);
+    const ids = shown.entries.map(entry => entry.id);
+    assert.deepEqual(
+      shown.entries.map(entry => entry.title).toSorted(),
+      action === 'retry-failed' ? ['first'] : ['first', 'second']
+    );
+    const afterPreview = await readLane(ctx, p);
+    assert.deepEqual(afterPreview, before);
+
+    await fail(later);
+    const changed = await readLane(ctx, p);
+    await assert.rejects(
+      control(ctx, { ...command, failedIds: ids }, 'owner', true),
+      /Eligible failed entries changed/
+    );
+    const afterConflict = await readLane(ctx, p);
+    assert.deepEqual(afterConflict, changed);
+
+    const refreshed = await inspectFailed(ctx, command, true);
+    const failedIds = refreshed.entries.map(entry => entry.id);
+    await control(ctx, { ...command, failedIds }, 'owner', true);
+    const after = await readLane(ctx, p);
+    assert.deepEqual(
+      Object.fromEntries(after.entries.map(e => [e.id, e.state])),
+      action === 'retry-failed'
+        ? { [first]: 'waiting', [second]: 'failed', [later]: 'waiting' }
+        : { [first]: 'removed', [second]: 'removed', [later]: 'removed' }
+    );
+  });
+}
 
 it('keeps the approved work behind a live repair on record', async () => {
   await using t = await createTestServices();

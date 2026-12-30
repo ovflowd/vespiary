@@ -30,12 +30,15 @@ export const Defaults = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const web = canvas.getByRole('switch', { name: 'Dashboard chat' });
+    const jobs = canvas.getByRole('switch', { name: 'Jobs' });
     await expect(web).not.toBeChecked();
+    await expect(jobs).not.toBeChecked();
     await expect(
       canvas.getByRole('link', { name: 'Connect Telegram' })
     ).toHaveAttribute('href', '#/profile/notifications?connect=telegram');
     await userEvent.click(web);
     await canvas.findByText('Saved');
+    await userEvent.click(jobs);
     await userEvent.click(
       canvas.getByRole('checkbox', { name: 'Only critical for Jobs' })
     );
