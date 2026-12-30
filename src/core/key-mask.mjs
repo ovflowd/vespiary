@@ -125,9 +125,10 @@ const slot = (text, at) =>
  * A text with its escapes resolved, and without its breaks and colors.
  *
  * @param {string} text - The text
+ * @param {boolean} [trackOrigin] - Whether to record the original offsets
  * @returns {{ flat: string, parts: Part[] }} It, and where its parts come from
  */
-const flatten = text => {
+const flatten = (text, trackOrigin = true) => {
   /** @type {Part[]} */
   const parts = [];
   let flat = '';
@@ -140,7 +141,9 @@ const flatten = text => {
    */
   const add = (piece, start, end, exact) => {
     if (piece) {
-      parts.push({ flat: flat.length, start, end, exact });
+      if (trackOrigin) {
+        parts.push({ flat: flat.length, start, end, exact });
+      }
       flat += piece;
     }
   };
@@ -332,7 +335,11 @@ export class KeyMask {
     }
     /** @type {Span[]} */
     const spans = [];
-    const { flat, parts } = flatten(text);
+    // Most suspicious texts contain no key. Only build the offset map if a
+    // normalized match needs to be mapped back to the original text.
+    const { flat } = flatten(text, false);
+    /** @type {Part[] | undefined} */
+    let parts;
     for (const needle of this.#needles) {
       // A key can hold what looks like an escape, so the text as it is counts
       // too.
@@ -340,11 +347,12 @@ export class KeyMask {
         let at = view.indexOf(needle);
         while (at !== -1) {
           const end = at + needle.length;
-          spans.push(
-            view === text
-              ? [at, end]
-              : [origin(parts, at)[0], origin(parts, end - 1)[1]]
-          );
+          if (view === text) {
+            spans.push([at, end]);
+          } else {
+            parts ??= flatten(text).parts;
+            spans.push([origin(parts, at)[0], origin(parts, end - 1)[1]]);
+          }
           at = view.indexOf(needle, end);
         }
       }

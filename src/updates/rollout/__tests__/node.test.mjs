@@ -28,28 +28,36 @@ import { runRelease } from '../node.mjs';
 const workers = /** @type {const} */ ([
   'old Git',
   'denied proc mount',
+  'mismatched PID namespace',
   'denied UID map',
 ]);
 for (const worker of workers) {
   it(`checks package activation health with ${worker}`, async t => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));
     const procProbe = join(dir.path, 'proc-probe');
-    const bwrapScripts = {
-      'old Git': 'exit 0',
-      'denied UID map':
-        "echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1",
-      'denied proc mount': `
+    const reviewFailures = {
+      'denied proc mount':
+        "bwrap: Can't mount proc on /proc: Operation not permitted",
+      'mismatched PID namespace': '/proc/self does not match the PID namespace',
+    };
+    let bwrap;
+    if (worker === 'old Git') {
+      bwrap = 'exit 0';
+    } else if (worker === 'denied UID map') {
+      bwrap = "echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1";
+    } else {
+      bwrap = `
 case "$*" in
   *"--proc /proc"*)
     : > ${shellQuote(procProbe)}
-    echo "bwrap: Can't mount proc on /proc: Operation not permitted" >&2
+    echo ${shellQuote(reviewFailures[worker])} >&2
     exit 1 ;;
   *"--unshare-user"*"/bin/true") exit 0 ;;
   *) exit 2 ;;
-esac`,
-    };
+esac`;
+    }
     const tools = {
-      bwrap: bwrapScripts[worker],
+      bwrap,
       git: 'echo "git version 2.39.5"',
       claude: 'echo "2.1.352 (Claude Code)"',
       codex: 'echo "codex-cli 0.150.0"',
@@ -126,6 +134,9 @@ esac`,
             assert.equal(report.detail, undefined);
             await access(procProbe);
             await access(`${path}.${id}.ok`);
+            await assert.rejects(access(`${path}.${id}.failed`), {
+              code: 'ENOENT',
+            });
           }
         },
         () => awaitHealth(path, id),
