@@ -293,9 +293,11 @@ describe('GitHub workflows', () => {
     const raw = await readText('package.json');
     const { scripts } = JSON.parse(raw);
     const [coverage, options] = scripts['test:ci'].split(' node --test ');
+    const { shard: shards } = ci.jobs.test.strategy.matrix;
+    assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     assert.equal(
       scripts['test:ci:shard'],
-      `node --test --test-shard="$SHARD/6" ${options}`
+      `node scripts/shard.mjs "$SHARD/${shards.length}" ${options}`
     );
     // The shards trim their coverage, so it fits in memory in one go, which
     // takes an eighth of the time.
@@ -303,7 +305,6 @@ describe('GitHub workflows', () => {
       scripts['test:ci:report'],
       coverage.replace('c8 --merge-async ', 'c8 report ')
     );
-    assert.deepEqual(ci.jobs.test.strategy.matrix.shard, [1, 2, 3, 4, 5, 6]);
     assert.equal(ci.jobs.coverage.needs, 'test');
     // Branch protection names both. Each fails unless every shard passed.
     assert.equal(ci.jobs.coverage.name, 'Node 24');
@@ -333,8 +334,7 @@ describe('GitHub workflows', () => {
     const merge = ci.jobs.coverage.steps.find((/** @type {any} */ step) =>
       step.run?.includes('test:ci:report')
     );
-    const { shard } = ci.jobs.test.strategy.matrix;
-    assert.ok(merge.run.includes(`for shard in ${shard.join(' ')}; do`));
+    assert.ok(merge.run.includes(`for shard in ${shards.join(' ')}; do`));
     for (const [job, script] of [
       ['test', 'test:ci:shard'],
       ['coverage', 'test:ci:report'],
@@ -399,8 +399,10 @@ describe('GitHub workflows', () => {
     assert.doesNotMatch(script, /\bsudo\b|\bdocker\b/);
     assert.match(script, /MIN_GIT_VERSION/);
     const { shard } = job.strategy.matrix;
-    assert.deepEqual(shard, [1, 2, 3]);
-    assert.ok(script.includes(`--test-shard="$SHARD/${shard.length}"`));
+    assert.deepEqual(shard, [1, 2, 3, 4, 5]);
+    assert.ok(
+      script.includes(`node scripts/shard.mjs "$SHARD/${shard.length}" `)
+    );
     // As everywhere: a home of its own for each file, and no wait for the disk.
     assert.match(
       script,
