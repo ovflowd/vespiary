@@ -10,7 +10,13 @@ import { waitsForChecks } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
 import { choseLanding } from './landing-approval.mjs';
-import { comparison, digest, policyFor, projectPage } from './policy.mjs';
+import {
+  comparison,
+  digest,
+  laneBases,
+  policyFor,
+  projectPage,
+} from './policy.mjs';
 import { waitedLong } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
@@ -403,7 +409,7 @@ export const fileDecision = async (ctx, input, origin) => {
   const policy = await policyFor(ctx, project);
 
   return ctx.services.kv.transaction(async () => {
-    for (const base of policy.bases) {
+    for (const base of laneBases(policy)) {
       const old = await readLane(ctx, project, base);
       const lane = structuredClone(old);
       const entry = lane.entries.find(

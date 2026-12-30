@@ -5,7 +5,6 @@ import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
-import { queueAddress } from '../branches/work-target.mjs';
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
 import {
@@ -33,12 +32,12 @@ import {
 import { fixLineage } from './fix-lineage.mjs';
 import { fix } from './integration-fix.mjs';
 import { approve, ownApproval, recordLand } from './landing-approval.mjs';
-import { policyFor } from './policy.mjs';
+import { enrollmentTarget, laneBases, policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { setAutomatic } from './rules.mjs';
 import { grantStanding, TURNED_DOWN } from './standing-grant.mjs';
-import { readLane, reviewed } from './state.mjs';
+import { readLane, readWorkLane, reviewed } from './state.mjs';
 
 /** @import { QueueControl, Enrollment, Entry, Lane } from './types.d.ts' */
 /** @import { Project, Job } from '#services/types.d.ts' */
@@ -162,9 +161,10 @@ const configure = async (ctx, p, lane, { input, actor, passkey }) => {
     await grantStanding(ctx, p, lane, given);
   } else if (switches.has(action)) {
     // Work must not start landing on a branch nobody switched on. With one
-    // branch the project setting says it, and a value here would win over it.
-    const { bases } = await policyFor(ctx, p);
-    if (bases.length > 1) {
+    // queue the project setting says it, and a value here would win over it.
+    // An older queue kept for its entries counts as another.
+    const policy = await policyFor(ctx, p);
+    if (laneBases(policy).length > 1) {
       lane.automatic = action === 'automatic';
     } else {
       delete lane.automatic;
@@ -226,22 +226,27 @@ async function withdrawRejection(ctx, lane, id, actor) {
  * @param {Project} p - Repository
  * @param {string} id - Latest work
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
- * @returns {Promise<Lane|undefined>} No lane for unrelated automatic work */
+ * @returns {Promise<Lane>} Queue for the validated command */
 async function commandLane(ctx, p, id, input) {
   if (input.action !== 'add') {
-    return readLane(ctx, p, input.base);
+    return projectActions.has(input.action)
+      ? readLane(ctx, p, input.base)
+      : readWorkLane(ctx, p, id, input.base);
   }
-  const bases = await ctx.services.jobs.workBases(p, [id]);
-  const builtFor = bases.get(id);
-  const policy = await policyFor(ctx, p);
-  const served = builtFor && queueAddress(policy.bases, builtFor);
+  const target = await enrollmentTarget(ctx, p, id);
+  const { builtFor, policy } = target;
   if (input.enrollment) {
-    if (!served) {
-      return;
+    if (!target.address) {
+      if (!policy.enabled || p.sourceKind !== 'git' || !p.pushBranches) {
+        throw conflict(
+          'Enable the Git merge queue and branch pushes and choose a configured base'
+        );
+      }
+      throw conflict(target.reason ?? 'Choose a configured base');
     }
-    return readLane(ctx, p, served, input.enrollment);
+    return readLane(ctx, p, target.address, input.enrollment);
   }
-  const lane = await readLane(ctx, p, input.base ?? (served || undefined));
+  const lane = await readLane(ctx, p, input.base ?? target.address);
   const warning = branchWarning(builtFor, lane.base);
   if (warning && !(input.base && input.confirmBase)) {
     throw conflict(
@@ -269,9 +274,6 @@ export async function control(
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
   const old = await commandLane(ctx, p, id, input);
-  if (!old) {
-    return;
-  }
   authorize(old, input, id, owner);
   if (action === 'revoke') {
     return revoke(ctx, p, old, { input, actor, behind });
@@ -338,7 +340,7 @@ export async function inspectFailed(ctx, input, owner) {
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Queue project
  * @param {{old:Lane,lane:Lane}} change - Before and after
- * @param {QueueControl & {own:boolean,id:string,behind?:Behind}} command - Authorized edit, and whether they approved work they had a part in */
+ * @param {Omit<QueueControl,'input'> & {input:z.infer<typeof controls> & {enrollment?:Enrollment},own:boolean,id:string,behind?:Behind}} command - Authorized edit, and whether they approved work they had a part in */
 async function persistControl(
   ctx,
   p,
@@ -349,6 +351,9 @@ async function persistControl(
   const { audit, kv } = ctx.services;
   await kv.transaction(async () => {
     await recordLand(ctx, lane, input, actor);
+    if (input.enrollment?.autopilot) {
+      await ctx.services.reviews.finishEnrollment(input.enrollment);
+    }
     await saveControl(ctx, p, { old, lane, action });
     if (switches.has(action) && lane.automatic === undefined) {
       await setAutomatic(ctx, p, action === 'automatic', true);

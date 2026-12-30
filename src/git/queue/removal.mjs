@@ -4,7 +4,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { settleBatches } from './batch.mjs';
 import { assertIdle, edit, sortEntries } from './edit-entry.mjs';
-import { readLane, saveLane } from './state.mjs';
+import { readWorkLane, saveLane } from './state.mjs';
 
 /** @import { LaneContext,Lane } from './types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
@@ -27,7 +27,7 @@ export const snapshot = z.strictObject({
 async function prepare(ctx, id, target) {
   const job = await ctx.services.jobs.get(id);
   const project = await ctx.services.projects.get(job.projectId);
-  const old = await readLane(ctx, project, target);
+  const old = await readWorkLane(ctx, project, id, target);
   assertIdle(old.entries);
   const lane = structuredClone(old);
   const entry = lane.entries.find(e => e.id === id);

@@ -371,7 +371,7 @@ async function drain(ctx, signal) {
   const projects = await ctx.services.projects.list();
   await advanceProposals(ctx, projects);
   // Reviewed work must find the entries it replaces.
-  await eachQueue(ctx, adoptQueues, signal);
+  await eachQueue(ctx, adoptQueues, signal, true);
   try {
     await closeForgotten(ctx);
   } catch (error) {

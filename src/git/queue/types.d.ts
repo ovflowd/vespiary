@@ -238,7 +238,13 @@ export interface QueuePosition {
   entry: Entry;
 }
 export interface QueueSettingsContext {
-  services: { settings: SettingsService; kv: Pick<KvService, 'get'> };
+  services: {
+    settings: SettingsService;
+    kv: Pick<KvService, 'get'> & Partial<Pick<KvService, 'keys'>>;
+    jobs?: {
+      get: (id: string) => Promise<{ metadata: Record<string, unknown> }>;
+    };
+  };
 }
 export interface QueueControl {
   input: z.infer<typeof controls>;

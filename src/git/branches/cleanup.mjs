@@ -175,7 +175,11 @@ async function plan(
   const open = await pages(get, '/pulls?state=open&', pullSchema);
   const pulls = new Set(open.flatMap(pr => [pr.head.ref, pr.base.ref]));
   const state = await dependencies(services, project, restoreKey);
-  return classify({ options, url }, branches, state, { ...current, pulls });
+  return classify({ options, url }, branches, state, {
+    ...current,
+    pulls,
+    workBases: services.jobs.workBases,
+  });
 }
 
 /** @param {Session} session - Pinned remote
