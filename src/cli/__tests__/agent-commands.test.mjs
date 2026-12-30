@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
+  mkdir,
   mkdtemp,
   open,
   readFile,
@@ -16,6 +17,7 @@ import { text } from 'node:stream/consumers';
 import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { createPaths } from '#core/paths.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
@@ -225,8 +227,30 @@ const invoke = async (options, preload = {}) => {
   return { code, ...JSON.parse(seen) };
 };
 
+const JOB = ['exec-wrapper', '--job', 'j_none', '--home', 'HOME/data'];
+
 /** @type {Record<string, Case>} */
 const CASES = {
+  'exec-wrapper: a job without its files': {
+    args: JOB,
+    code: 1,
+    stderr: /expected object/,
+  },
+  'exec-wrapper: the options the other way round': {
+    args: ['exec-wrapper', '--home=HOME/data', '--job', 'j_none'],
+    code: 1,
+    stderr: /expected object/,
+  },
+  'exec-wrapper: no job': {
+    args: ['exec-wrapper', '--home', 'HOME/data'],
+    code: 1,
+    stderr: /needs --job or --socket/,
+  },
+  'exec-wrapper: an option it does not know': {
+    args: [...JOB, '--other'],
+    code: 1,
+    stderr: /unknown option '--other'/,
+  },
   'gate: an ordinary command': { args: GATE, stdin: bash('npm test') },
   'gate: a credential': { args: GATE, stdin: DENIED, stdout: /"deny"/ },
   'gate: a question without a daemon': {
@@ -454,6 +478,7 @@ describe(
         ['/src/cli/index.mjs', ['gate', '--config=HOME/gate.json']],
         ['/src/security/gate.mjs', GATE],
         ['/src/security/gate-rules.mjs', GATE],
+        ['/src/executor/wrapper.mjs', JOB],
         ['/zod/index.js', GATE],
         ['/src/security/signer.mjs', ['sign', ...SSH, 'commit']],
         ['/src/git/sign-client.mjs', ['git-sign', ...SSH, 'commit']],
@@ -471,6 +496,48 @@ describe(
         );
         assert.equal(failed.files['/commit.sig'], undefined);
       }
+    });
+
+    it('run a job without the commands and the API of the CLI', async () => {
+      const home = await mkdtemp(join(dir, 'job-'));
+      const files = createPaths(home).job('j_one');
+      await mkdir(files.scratch, { recursive: true });
+      const launch = {
+        version: 1,
+        jobId: 'j_one',
+        attempt: 'first',
+        provider: 'claude',
+        parser: 'claude',
+        model: null,
+        command: '/bin/echo',
+        args: ['{"type":"result","subtype":"success","result":"done"}'],
+        cwd: files.scratch,
+        stdin: 'ignore',
+        timeoutMs: 20_000,
+        cancelGraceMs: 500,
+        setup: null,
+      };
+      await writeFile(join(files.dir, 'launch.json'), JSON.stringify(launch));
+      const list = join(home, 'loaded.json');
+      const ended = await invoke(
+        { args: ['exec-wrapper', '--job', 'j_one', '--home', home] },
+        { TEST_LOADED: list }
+      );
+      assert.deepEqual([ended.code, ended.stderr], [0, '']);
+      const status = await readFile(files.status, 'utf8');
+      assert.equal(JSON.parse(status).resultText, 'done');
+      const loaded = await readFile(list, 'utf8');
+      /** @type {string[]} */
+      const urls = JSON.parse(loaded);
+      assert.ok(urls.some(url => url.endsWith('/src/executor/wrapper.mjs')));
+      assert.deepEqual(
+        urls.filter(url =>
+          /\/src\/(?:cli\/(?:index|commands)|api)\b|\/node_modules\/(?:commander|pg|fastify)\//.test(
+            url
+          )
+        ),
+        []
+      );
     });
 
     it('load nothing but what they need', async () => {

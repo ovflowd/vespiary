@@ -26,9 +26,6 @@ try {
   } else if (process.argv[2] === 'status-line') {
     process.argv.splice(2, 1);
     await import('../src/providers/claude/status-line-entry.mjs');
-  } else if (['gate', 'git-sign', 'sign'].includes(process.argv[2] ?? '')) {
-    const { runAgentCommand } = await import('#cli/agent-commands.mjs');
-    await runAgentCommand(process.argv, { exit });
   } else if (
     process.argv[2] === 'exec-wrapper' &&
     process.argv[3] === '--socket' &&
@@ -39,6 +36,11 @@ try {
     const { resolveHome } = await import('#core/paths.mjs');
     const { serveAgentRequest } = await import('#executor/isolation.mjs');
     process.exitCode = await serveAgentRequest({ home: resolveHome() });
+  } else if (
+    ['exec-wrapper', 'gate', 'git-sign', 'sign'].includes(process.argv[2] ?? '')
+  ) {
+    const { runAgentCommand } = await import('#cli/agent-commands.mjs');
+    await runAgentCommand(process.argv, { exit });
   } else {
     const { run } = await import('#cli/index.mjs');
     await run(process.argv, { exit });
