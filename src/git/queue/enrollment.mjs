@@ -3,6 +3,7 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { REFUSED } from '#services/refusals.mjs';
 
 import { control } from './control.mjs';
+import { VERIFYING_TARGET } from './policy.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Enrollment} from './merge.mjs' */
@@ -33,6 +34,9 @@ export async function discover(ctx) {
         false
       );
     } catch (error) {
+      if (isVespiaryError(error) && error.message === VERIFYING_TARGET) {
+        continue;
+      }
       if (
         !isVespiaryError(error) ||
         !['E_CONFLICT', 'E_NOT_FOUND'].includes(error.code) ||
@@ -51,8 +55,11 @@ export async function discover(ctx) {
             text: `Cannot restore merge request ${key} for ${item.id}. ${error.message}. Request a new review.`,
           },
         });
-      } else if (!error.message.startsWith('Enable the Git merge queue')) {
-        await quietly(ctx, refuse(ctx, item.review, error.message));
+      } else {
+        await ctx.services.reviews.finishEnrollment(item, error.message);
+        if (!error.message.startsWith('Enable the Git merge queue')) {
+          await quietly(ctx, refuse(ctx, item.review, error.message));
+        }
       }
     }
     await kv.delete('merge.reviews', key);

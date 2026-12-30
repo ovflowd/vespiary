@@ -8,7 +8,6 @@ import { publishableBranch } from '#services/job-branch.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
-import { queueAddress } from '../branches/work-target.mjs';
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
 import { settleBatches } from './batch.mjs';
@@ -20,14 +19,18 @@ import {
 } from './edit-entry.mjs';
 import { addReviewed, forgetRemoval } from './enrollment-commands.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
-import { changeFailed, coversFailed } from './failed-entries.mjs';
+import {
+  changeFailed,
+  coversFailed,
+  previewFailed,
+} from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
-import { policyFor } from './policy.mjs';
+import { enrollmentTarget } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { grantStanding } from './standing-grant.mjs';
-import { readLane, reviewed } from './state.mjs';
+import { readLane, readWorkLane, reviewed } from './state.mjs';
 
 /** @import { Entry } from './types.d.ts' */
 /** @import { QueueControl, Enrollment, Lane } from './types.d.ts' */
@@ -78,6 +81,8 @@ export const controls = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   includeWaiting: z.boolean().optional(),
+  previewFailed: z.literal(true).optional(),
+  failedIds: z.array(z.string().min(1).max(100)).optional(),
   reviewKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   hours: z.number().int().min(1).max(168).optional(),
   expected: z
@@ -181,22 +186,27 @@ async function fix(ctx, lane, job, { actor, project }) {
  * @param {Project} p - Repository
  * @param {string} id - Latest work
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
- * @returns {Promise<Lane|undefined>} No lane for unrelated automatic work */
+ * @returns {Promise<Lane>} Queue for the validated command */
 async function commandLane(ctx, p, id, input) {
   if (input.action !== 'add') {
-    return readLane(ctx, p, input.base);
+    return projectActions.has(input.action)
+      ? readLane(ctx, p, input.base)
+      : readWorkLane(ctx, p, id, input.base);
   }
-  const bases = await ctx.services.jobs.workBases(p, [id]);
-  const builtFor = bases.get(id);
-  const policy = await policyFor(ctx, p);
-  const served = builtFor && queueAddress(policy.bases, builtFor);
+  const target = await enrollmentTarget(ctx, p, id);
+  const { builtFor, policy } = target;
   if (input.enrollment) {
-    if (!served) {
-      return;
+    if (!target.address) {
+      if (!policy.enabled || p.sourceKind !== 'git' || !p.pushBranches) {
+        throw conflict(
+          'Enable the Git merge queue and branch pushes and choose a configured base'
+        );
+      }
+      throw conflict(target.reason ?? 'Choose a configured base');
     }
-    return readLane(ctx, p, served, input.enrollment);
+    return readLane(ctx, p, target.address, input.enrollment);
   }
-  const lane = await readLane(ctx, p, input.base ?? (served || undefined));
+  const lane = await readLane(ctx, p, input.base ?? target.address);
   const warning = branchWarning(builtFor, lane.base);
   if (warning && !(input.base && input.confirmBase)) {
     throw conflict(
@@ -219,9 +229,6 @@ export async function control(ctx, input, actor, owner) {
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
   const old = await commandLane(ctx, p, id, input);
-  if (!old) {
-    return;
-  }
   authorize(old, input, id, owner);
   if (action === 'revoke') {
     return revoke(ctx, p, old, { input, actor });
@@ -265,11 +272,30 @@ export async function control(ctx, input, actor, owner) {
   await persistControl(ctx, p, { old, lane }, { input, actor, alone, id });
 }
 
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {z.infer<typeof controls>} input - Failed-entry command to preview
+ * @param {boolean} owner - Owner session or local socket
+ * @returns {ReturnType<typeof previewFailed>} Entries eligible for the command
+ */
+export async function inspectFailed(ctx, input, owner) {
+  if (!coversFailed(input.action)) {
+    throw conflict(
+      'A failed-entry preview applies only to bulk retry or removal'
+    );
+  }
+  const project = await ctx.services.projects.get(input.id);
+  const lane = await readLane(ctx, project, input.base);
+  authorize(lane, input, input.id, owner);
+  assertIdle(lane.entries);
+  return previewFailed(ctx, project, lane, input.action === 'retry-failed');
+}
+
 /** Keep the change and its audit record together.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Queue project
  * @param {{old:Lane,lane:Lane}} change - Before and after
- * @param {QueueControl & {alone:boolean,id:string}} command - Authorized edit */
+ * @param {Omit<QueueControl,'input'> & {input:z.infer<typeof controls> & {enrollment?:Enrollment},alone:boolean,id:string}} command - Authorized edit */
 async function persistControl(
   ctx,
   p,
@@ -280,6 +306,9 @@ async function persistControl(
   const { audit } = ctx.services;
   await ctx.services.kv.transaction(async () => {
     await recordLand(ctx, lane, input, { actor, alone });
+    if (input.enrollment?.autopilot) {
+      await ctx.services.reviews.finishEnrollment(input.enrollment);
+    }
     await saveControl(ctx, p, { old, lane, action });
     await audit.record({
       actor,
@@ -330,6 +359,11 @@ async function recordLand(ctx, lane, input, { actor, alone }) {
  * @param {boolean} owner - Privileged caller */
 function authorize(old, input, id, owner) {
   const { action } = input;
+  if (input.failedIds && !coversFailed(action)) {
+    throw conflict(
+      'Confirmed failed entries apply only to bulk retry or removal'
+    );
+  }
   if (
     action !== 'reconcile' &&
     action !== 'inspect' &&

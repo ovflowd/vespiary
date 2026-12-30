@@ -315,7 +315,7 @@ export const RejectSelected = {
     );
     const dialog = await canvas.findByRole('alertdialog');
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Confirm' })
+      within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
     await canvas.findByText(/Skipped — Already decided/);
     await waitFor(() =>
@@ -341,9 +341,9 @@ export const DismissSelected = {
       canvas.getByRole('menuitem', { name: /Dismiss selected/ })
     );
     const dialog = await canvas.findByRole('alertdialog');
-    await expect(dialog).toHaveTextContent('Nothing is approved');
+    await expect(dialog).toHaveTextContent('cancelling held jobs');
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Confirm' })
+      within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
     await canvas.findByText(/Skipped — Already decided/);
   },
@@ -373,7 +373,7 @@ export const SharedOption = {
     const dialog = await canvas.findByRole('alertdialog');
     await expect(dialog).toHaveTextContent('Note: When?');
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Confirm' })
+      within(dialog).getByRole('button', { name: /· 2 requests/ })
     );
     await canvas.findByText(/Skipped — Already decided/);
     await waitFor(() =>
@@ -409,7 +409,7 @@ export const KeepsNoteAfterFailure = {
     await userEvent.click(first.getByRole('button', { name: 'Continue' }));
     const confirm = await canvas.findByRole('alertdialog');
     await userEvent.click(
-      within(confirm).getByRole('button', { name: 'Confirm' })
+      within(confirm).getByRole('button', { name: /· 2 requests/ })
     );
     await waitFor(() => expect(canvas.queryByRole('alertdialog')).toBeNull());
     const retry = await ask();
@@ -445,7 +445,7 @@ export const LandOthersOnly = landings(1, async canvas => {
     canvas.getByRole('menuitem', { name: 'Land tested commit 1' })
   );
   const dialog = await canvas.findByRole('alertdialog', {
-    name: 'Land tested commit (1)?',
+    name: 'Land tested commit?',
   });
   await expect(within(dialog).queryByText('A100')).toBeNull();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
