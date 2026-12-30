@@ -98,6 +98,21 @@ export class WhatsAppNumbers {
   }
 
   /**
+   * Replace the prior alias in both lookup directions after a private link.
+   * @param {string} phone - Verified phone digits
+   * @param {string} lid - Current account
+   */
+  rememberAccount(phone, lid) {
+    const { byLid } = this.#answer;
+    for (const [previous, named] of byLid) {
+      if (named.phone === phone) {
+        byLid.delete(previous);
+      }
+    }
+    byLid.set(lid, { phone, at: Date.now() });
+  }
+
+  /**
    * Retrieve fresh address evidence for a private link or group membership.
    * @param {string[]} phones - Phone addresses from a link or the roster
    * @returns {Promise<Map<string, string>>} Phone digits by currently known LID

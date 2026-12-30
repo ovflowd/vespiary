@@ -174,6 +174,10 @@ range on the current page. Use the header checkbox or **Select page** for the pa
 Choose the main button for the first available command or open **Actions** for all commands.
 Use the arrow keys to move through the menu and Escape to close it. Escape again or the ×
 beside the count leaves selection mode. Completing a command also clears the selection.
+Confirmation dialogs list the affected items and their count. A scope choice appears
+when the eligible selection and the eligible filter results differ. Use the arrow keys
+to switch scopes, or Tab to a long list and scroll it with the keyboard. For large job
+history deletions and queue clears, the server shows up to 100 jobs from the confirmed set.
 When a list runs individual requests in order, a failure stops the batch. Check the error
 and the number completed before retrying. Completed changes remain in effect.
 

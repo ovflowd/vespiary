@@ -718,6 +718,49 @@ describe('who a WhatsApp message is from', () => {
   }
 });
 
+for (const evidence of ['phone-addressed', 'LID-addressed alias']) {
+  it(`keeps Alice's link code and People unchanged when Carol owns the verified account: ${evidence}`, async t => {
+    const { services, receive, sent, whatsapp } = await setup(t);
+    const before = await services.people.get('Alice');
+    const alice = await services.people.unlink(
+      before.id,
+      'whatsapp',
+      PHONES.alice
+    );
+    const carol = await services.people.link('Carol', 'whatsapp', LID);
+    whatsapp.accounts[PHONES.alice] = LID;
+    const { code } = await services.people.createLinkCode(alice.id);
+
+    if (evidence === 'phone-addressed') {
+      await receive(`/link ${code}`, { from: jid(PHONES.alice) });
+      assert.match(
+        sent.at(-1)?.content.text ?? '',
+        /already linked to someone else/
+      );
+    } else {
+      await assert.rejects(
+        services.people.redeemLinkCode(code, 'whatsapp', {
+          id: PHONES.alice,
+          channelId: 'wa',
+          chatId: LID,
+          lid: LID,
+        }),
+        { code: 'E_CONFLICT' }
+      );
+    }
+
+    const recipient = await services.people.get(alice.id);
+    assert.deepEqual(recipient.identities, alice.identities);
+    const accountOwner = await services.people.get(carol.id);
+    assert.deepEqual(accountOwner.identities, carol.identities);
+    const proofs = await services.kv.keys('private-chat');
+    assert.deepEqual(proofs, []);
+    whatsapp.accounts[PHONES.alice] = ALICE_LID;
+    await receive(`/link ${code}`, { from: jid(PHONES.alice) });
+    assert.match(sent.at(-1)?.content.text ?? '', /Linked:.*Alice/);
+  });
+}
+
 const reassignedEvidence = new Set([
   'reassigned phone',
   'former account linked to Carol',
@@ -793,6 +836,7 @@ for (const [path, from, evidence] of /** @type {const} */ ([
   ['digest', jid(PHONES.alice), 'reassigned phone'],
   ['test', jid(PHONES.alice), 'former account linked to Carol'],
   ['digest', jid(PHONES.alice), 'former account linked to Carol'],
+  ['help', jid(PHONES.alice), 'former account linked to Carol'],
   ['unconfirmed', ALICE_LID, 'authenticated LID linked to Carol'],
   [
     'unconfirmed',
@@ -824,6 +868,8 @@ for (const [path, from, evidence] of /** @type {const} */ ([
       clock,
       hub,
       alerts,
+      receive,
+      stats,
       personId,
     } = await redeemPrivateLink(t, from, evidence);
     if (evidence === 'account linked to Carol after confirmation') {
@@ -836,6 +882,9 @@ for (const [path, from, evidence] of /** @type {const} */ ([
       await services.people.link('Carol', 'whatsapp', LID);
       sent.length = 0;
       await hub.drainOutbox();
+      assert.deepEqual(sent, []);
+      await receive('/help', { from });
+      assert.equal(stats().droppedUnknown, 1);
       assert.deepEqual(sent, []);
     }
     const status = await deliveryStatus(services, personId, undefined, hub);
@@ -873,6 +922,25 @@ for (const [path, from, evidence] of /** @type {const} */ ([
         assert.equal(proof?.lid, LID);
         assert.equal(proof?.phoneLid, LID);
       }
+    }
+    if (path === 'help') {
+      sent.length = 0;
+      await receive('/help', { from });
+      assert.equal(stats().droppedUnknown, 0);
+      assert.equal(stats().commands, 1);
+      assert.deepEqual(
+        sent.map(message => message.jid),
+        [from]
+      );
+      await receive('/help', { from: finalAccount });
+      assert.equal(stats().commands, 2);
+      await receive('/help', { from: ALICE_LID });
+      assert.equal(stats().commands, 3);
+      assert.deepEqual(
+        sent.map(message => message.jid),
+        [from, finalAccount, ALICE_LID]
+      );
+      return;
     }
     whatsapp.accounts[PHONES.alice] = LID;
     await reconnect();

@@ -25,7 +25,7 @@ import { platformLabel } from './model.mjs';
  */
 const redeem = async ({ services }, { runtime, message }, code) => {
   try {
-    return await services.people.redeemLinkCode(
+    const person = await services.people.redeemLinkCode(
       code,
       /** @type {PersonPlatform} */ (runtime.config.platform),
       message.chatKind === 'dm'
@@ -38,6 +38,13 @@ const redeem = async ({ services }, { runtime, message }, code) => {
           }
         : message.sender.platformId
     );
+    if (person && message.chatKind === 'dm' && message.sender.phoneLid) {
+      runtime.platform?.rememberPrivateAccount?.(
+        message.chatId,
+        message.sender.phoneLid
+      );
+    }
+    return person;
   } catch (error) {
     if (!hasErrorCode(error, 'E_CONFLICT')) {
       throw error;

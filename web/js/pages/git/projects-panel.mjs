@@ -219,6 +219,8 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
     [
       {
         label: 'Use defaults',
+        noun: 'project',
+        confirmVerb: 'Use defaults for',
         icon: 'undo',
         confirm:
           'Each selected project drops its chosen account, profile and gh or glab access, and uses the defaults.',

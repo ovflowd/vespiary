@@ -1,8 +1,10 @@
 import { PLATFORMS } from '#config/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 import { newShortCode } from '#core/ids.mjs';
 
 import { LINK_CODE_LENGTH, LINK_CODE_TTL_MS } from './constants.mjs';
 import { getValue, setValue } from './kv.mjs';
+import { lockPeople } from './people-checks.mjs';
 
 /** @import { Person, Identities, Platform, ServiceDeps } from './types.d.ts' */
 /** @typedef {{id:string,channelId:string,chatId:string,lid?:string,phoneLid?:string}} PrivateSender */
@@ -90,14 +92,26 @@ export const linkCodes = (get, link, findIdentity) => {
         return null;
       }
 
-      const person = await link(
-        deps,
-        row.person_id,
-        platform,
-        typeof sender === 'string' ? sender : sender.id
-      );
+      const id = typeof sender === 'string' ? sender : sender.id;
+      const account =
+        platform === 'whatsapp' && typeof sender !== 'string'
+          ? whatsappDestination(id, sender.chatId, sender)
+          : null;
+      if (account) {
+        await lockPeople(deps);
+        const available = await accountAvailable(
+          { ...deps, findIdentity },
+          account,
+          row.person_id
+        );
+        if (!available) {
+          throw conflict('This WhatsApp account is linked to someone else');
+        }
+      }
+
+      const person = await link(deps, row.person_id, platform, id);
       if (typeof sender !== 'string') {
-        await confirmChat({ ...deps, findIdentity }, person, platform, sender);
+        await confirmChat(deps, person, platform, { ...sender, account });
       }
       return person;
     });
@@ -145,44 +159,31 @@ const whatsappDestination = (id, chatId, { lid, phoneLid }) => {
 /**
  * An account explicitly linked to another person cannot confirm a phone alias.
  * @param {PrivateChatDeps} deps - Current store and identity lookup
- * @param {Person} person - Recipient
- * @param {string} id - Person's identity used by the private chat
- * @param {{chatId:string,lid?:string,phoneLid?:string}} evidence - Private chat and account evidence
- * @returns {Promise<string|null>} Verified account
+ * @param {string} account - Verified WhatsApp account
+ * @param {string} personId - Intended recipient
+ * @returns {Promise<boolean>} Whether this person may confirm the account
  */
-const privateAccount = async (deps, person, id, evidence) => {
-  const account = whatsappDestination(id, evidence.chatId, evidence);
-  if (!account || person.identities.whatsapp?.includes(account)) {
-    return account;
-  }
+const accountAvailable = async (deps, account, personId) => {
   const owner = await deps.findIdentity(deps, 'whatsapp', account);
-  return !owner || owner.id === person.id ? account : null;
+  return !owner || owner.id === personId;
 };
 
 /**
  * Store proof for the sender and for a first-listed LID proved by this chat.
- * @param {PrivateChatDeps} deps - Current transaction and identity lookup
+ * @param {ServiceDeps} deps - Current transaction
  * @param {Person} person - Linked recipient
  * @param {Platform} platform - External platform
- * @param {PrivateSender} sender - Observed private chat
+ * @param {PrivateSender & {account:string|null}} sender - Observed private chat and verified WhatsApp account
  */
 const confirmChat = async (
   deps,
   person,
   platform,
-  { id, channelId, chatId, lid, phoneLid }
+  { id, channelId, chatId, phoneLid, account }
 ) => {
   const identities = new Set([id]);
-  let account = null;
-  if (platform === 'whatsapp') {
-    account = await privateAccount(deps, person, id, {
-      chatId,
-      lid,
-      phoneLid,
-    });
-    if (account && person.identities.whatsapp?.[0] === account) {
-      identities.add(account);
-    }
+  if (account && person.identities.whatsapp?.[0] === account) {
+    identities.add(account);
   }
   for (const identity of identities) {
     await setValue(deps, {
@@ -225,7 +226,12 @@ const verifiedDm = async (deps, person, platform, { channelId, id }) => {
   }
   const { chatId } = proof;
   if (platform === 'whatsapp') {
-    return privateAccount(deps, person, id, { ...proof, chatId });
+    const account = whatsappDestination(id, chatId, proof);
+    if (!account) {
+      return null;
+    }
+    const available = await accountAvailable(deps, account, person.id);
+    return available ? account : null;
   }
   return matchesChat(platform, id, chatId) ? id : null;
 };

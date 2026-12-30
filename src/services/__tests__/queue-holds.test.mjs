@@ -154,6 +154,25 @@ queueSuite(
       assert.equal(lease?.provider, 'claude');
     });
 
+    it('reports a pinned node that has never registered', async () => {
+      const { nodes, queue } = t.services;
+      const node = await nodes.register({
+        id: 'n1',
+        name: 'n1',
+        role: 'member',
+        version: '1',
+      });
+      const job = await enqueue('pinned', { nodeAffinity: 'future-node' });
+      const reason = 'waiting for pinned node future-node to register';
+      const hold = await queue.jobHold(job.id, [node]);
+      assert.equal(hold, reason);
+      const summary = await queue.holds([node]);
+      assert.deepEqual(summary, {
+        total: 1,
+        reasons: { [reason]: 1 },
+      });
+    });
+
     it('skips missing first and fallback CLIs despite unknown auth', async () => {
       const { queue, settings } = t.services;
       await settings.update('swarm', { fallbacks: ['grok', 'claude'] });
@@ -498,7 +517,6 @@ queueSuite(
           accountId: pin.id,
           accountFailover: true,
         });
-        const auto = await enqueue('auto', { nodeAffinity: 'elsewhere' });
         const reason = 'no node has a usable account for this pin';
         /**
          * @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable]
@@ -528,9 +546,6 @@ queueSuite(
           const hold = await queue.jobHold(job.id, [satellite]);
           assert.equal(hold, reason);
         }
-        const other = await queue.jobHold(auto.id, [satellite]);
-        assert.equal(other, null, 'no live node matches it');
-
         await poll(['codex', 'codex:theirs']);
         const terms = await queue.holds([satellite]);
         assert.deepEqual(terms.reasons, {

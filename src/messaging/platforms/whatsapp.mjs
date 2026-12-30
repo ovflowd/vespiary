@@ -263,6 +263,17 @@ class WhatsAppPlatform extends PlatformBase {
   }
 
   /**
+   * Refresh inbound aliases with the server answer used to redeem the code.
+   * @param {string} chatId - The authenticated private phone address
+   * @param {string} account - The account verified by WhatsApp for that address
+   */
+  rememberPrivateAccount(chatId, account) {
+    if (isPhoneJid(chatId) && isLidJid(account)) {
+      this.#numbers.rememberAccount(userOf(chatId), account);
+    }
+  }
+
+  /**
    * Messages a member of the group privately.
    *
    * @param {DirectMessage} message - The message

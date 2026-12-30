@@ -221,6 +221,8 @@ export interface Platform {
   listGroups(): Promise<GroupInfo[]>;
   listMembers(): Promise<MemberInfo[]>;
   canDm?(id: string): Promise<boolean>;
+  /** Refresh sender resolution after a verified private phone link. */
+  rememberPrivateAccount?(chatId: string, account: string): void;
   /** Looks a user up in the platform's directory; null when it cannot. */
   describeUser?(platformId: string): Promise<UserNames | null>;
   /** Opens a pairing window and waits briefly for a QR (or a phone-number code). */
