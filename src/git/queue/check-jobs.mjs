@@ -25,7 +25,7 @@ export const enqueueCheck = async (
     setup,
     comparison,
     maxAttempts = 1,
-    title = `Check ${ref ?? 'the default branch'}`,
+    title,
     priority,
     ruleProof,
   }
@@ -35,7 +35,8 @@ export const enqueueCheck = async (
       project: p.id,
       parentId: e.id,
       maxAttempts,
-      title,
+      title: `Check ${ref ?? 'the default branch'}`,
+      ...(title && { title }),
       priority,
       mode: 'ro',
       baseRef: ref,
