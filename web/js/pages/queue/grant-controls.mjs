@@ -1,8 +1,10 @@
 import { useState } from 'preact/hooks';
 
+import { ActionMenu } from '../../components/action-menu.mjs';
 import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
@@ -37,10 +39,21 @@ function candidateCheck(entry) {
   }
 }
 
+/** @param {any} lane - Saved policy
+ * @param {boolean} active - Whether a grant is in force
+ * @returns {string} What giving or renewing the grant is called */
+function grantLabel(lane, active) {
+  if (lane.approvalMode === 'automatic') {
+    return 'Enable automatic landing';
+  }
+  const verb = active ? 'Renew' : 'Approve';
+  return `${verb} for ${lane.approvalHours} h`;
+}
+
 /** @param {any} lane - Current queue and observed landing results
  * @param {boolean} active - Whether the approval window is open
  * @param {boolean} blocked - Whether a previous push needs reconciliation
- * @returns {{title:string,text:string,tone?:'warn'} | undefined} Action needed to clear a known obstacle */
+ * @returns {{title:string,text?:string,tone?:'warn',tab?:string} | undefined} Action needed to clear a known obstacle, and the tab with the entries it is about */
 function blocker(lane, active, blocked) {
   if (blocked || lane.paused) {
     return {
@@ -54,12 +67,13 @@ function blocker(lane, active, blocked) {
   const live = /** @type {any[]} */ (lane.entries).filter(
     e => e.category === 'Waiting' || e.category === 'Landing'
   );
-  const lastCheck = live.map(candidateCheck).find(Boolean);
-  if (lastCheck) {
+  const checked = live.find(candidateCheck);
+  if (checked) {
     return {
+      tab: checked.category,
       tone: 'warn',
       title: 'Last candidate check result',
-      text: `${lastCheck} This candidate still needs individual approval.`,
+      text: `${candidateCheck(checked)} This candidate still needs individual approval.`,
     };
   }
   if (!active) {
@@ -67,88 +81,120 @@ function blocker(lane, active, blocked) {
       tone: 'warn',
       title: lane.grant ? 'Approval window expired' : 'Landing grant is off',
       text: isAdmin()
-        ? 'Enable the grant with an owner passkey, or approve landings individually.'
+        ? `Choose “${grantLabel(lane, false)}” in the ⋯ menu and confirm with your passkey, or approve landings individually.`
         : 'Changes need individual approval until an owner enables the grant with a passkey.',
     };
   }
-  const waitingForChecks = live.some(
+  const waitingForChecks = live.find(
     e =>
       e.reason?.startsWith(
         'The standing approval waits for the required checks of '
       ) || e.reason?.startsWith('Waiting for successful GitHub checks')
   );
-  if (
-    live.some(
-      e =>
-        !e.approved &&
-        ((e.unproven && e.unproven === e.candidate) ||
-          (e.grantReason &&
-            (e.grantReview === 'covered' ||
-              (e.grantReview === 'waiting' && !waitingForChecks))))
-    )
-  ) {
+  const individual = live.find(
+    e =>
+      !e.approved &&
+      ((e.unproven && e.unproven === e.candidate) ||
+        (e.grantReason &&
+          (e.grantReview === 'covered' ||
+            (e.grantReview === 'waiting' && !waitingForChecks))))
+  );
+  if (individual) {
     return {
+      tab: individual.category,
       tone: 'warn',
       title: 'Some work needs individual approval',
-      text: 'Review the reason on each waiting entry and approve its candidate when ready.',
     };
   }
   if (waitingForChecks) {
     return {
+      tab: waitingForChecks.category,
       title: 'Waiting for GitHub checks',
       text: 'Check that the required workflows run on the candidate branch and pass.',
     };
   }
 }
 
-/** Giving a grant is an owner's: it lands without asking.
- * @param {{lane:any,active:boolean,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>}} props - Saved policy and grant action
- * @returns {Markup} Approval actions, or nothing when there are none to use */
-function GrantActions({ lane, active, waiting, grant }) {
-  const automatic = lane.approvalMode === 'automatic';
-  const hours = lane.approvalHours;
-  const canApprove = !active || !automatic;
-  if (!isAdmin() || (!canApprove && waiting === 0)) {
-    return null;
-  }
-  let label = `Approve for ${hours} h`;
-  if (automatic) {
-    label = 'Enable automatic landing';
-  } else if (active) {
-    label = `Renew for ${hours} h`;
-  }
-  return html`<div
-    class="row control-row merge-grant-actions"
-    data-size="small"
-  >
-    ${canApprove && html`<${ActionButton} onClick=${() => grant(false)}>${label}<//>`}
-    ${waiting > 0 && html`<${ActionButton} onClick=${() => grant(true)}>Include waiting work (${waiting})<//>`}
-  </div>`;
-}
-
-/** The grant as it stands, and the way to end it.
- * @param {{lane:any,active:boolean,revokes:boolean,revoke:()=>Promise<void>}} props - Saved grant and whether the viewer may revoke it
- * @returns {Markup} The line that heads the lane's approval */
-function GrantState({ lane, active, revokes, revoke }) {
+/** What the signed-in person may do with the grant, what ends it last. Giving
+ * one is an owner's: it lands without asking.
+ * @param {{lane:any,active:boolean,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>,revoke:(()=>Promise<void>)|undefined,more?:Markup}} props - Saved policy, its actions and the queue's own
+ * @returns {Markup} The menu, or nothing when it would be empty */
+function GrantMenu({ lane, active, waiting, grant, revoke, more }) {
   const automatic = lane.approvalMode === 'automatic';
   const kind = automatic ? 'Automatic landing' : 'Standing approval';
-  return html`<div class="row">
-    <${Badge} tone=${active ? 'ok' : 'info'}
-      >${kind} · ${active ? 'On' : 'Off'}<//
-    >
-    ${active && html`<span>Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> ${automatic ? 'until revoked' : `until ${dateTime.format(lane.grant.until)}`}${revokes && html` <${ActionButton} class="ghost small" label=${`Revoke ${kind.toLowerCase()}`} onClick=${revoke}>Revoke<//>`}</span>`}
+  const approves = isAdmin() && (!active || !automatic);
+  const includes = isAdmin() && waiting > 0;
+  if (!approves && !includes && !revoke && !more) {
+    return null;
+  }
+  return html`<${ActionMenu} label=${`${kind} actions`}>
+    ${approves && html`<${ActionButton} class="small ghost" onClick=${() => grant(false)}><${Icon} name=${active ? 'rerun' : 'check'} />${grantLabel(lane, active)}<//>`}
+    ${includes && html`<${ActionButton} class="small ghost" onClick=${() => grant(true)}><${Icon} name="plus" />Include waiting work (${waiting})<//>`}
+    ${more}
+    ${revoke && html`<${ActionButton} class="small ghost danger" label=${`Revoke ${kind.toLowerCase()}`} onClick=${revoke}><${Icon} name="close" />Revoke<//>`}
+  <//>`;
+}
+
+/** The grant as it stands.
+ * @param {{lane:any,active:boolean,menu:Markup}} props - Saved grant and the ways to change or end it
+ * @returns {Markup} The line that heads the lane's approval */
+function GrantState({ lane, active, menu }) {
+  const automatic = lane.approvalMode === 'automatic';
+  const kind = automatic ? 'Automatic landing' : 'Standing approval';
+  return html`<div class="merge-approval">
+    <div class="row">
+      <${Badge} tone=${active ? 'ok' : 'info'}
+        >${kind} · ${active ? 'On' : 'Off'}<//
+      >
+      ${active && html`<span class="muted">Approved by <${UserLink} actor=${lane.grant.actor} via="web" />, ${automatic ? 'until revoked' : `until ${dateTime.format(lane.grant.until)}`}</span>`}
+    </div>
+    ${menu}
   </div>`;
 }
 
-/** @param {{lane:any,reload:()=>Promise<void>,rules?:Markup,blocked?:boolean,locked?:boolean}} props - A saved
- * project branch, its rule badges, and whether only its state shows
+/** One line about the grant, inside its box.
+ * @param {{title:string,tone?:string,role?:'status',children?:Markup}} props - What happened and what to do
+ * @returns {Markup} The line */
+const GrantNote = ({ title, tone = 'info', role, children }) =>
+  html`<p class="merge-note" data-tone=${tone} role=${role}>
+    <${Icon} name=${{ ok: 'check', warn: 'alert' }[tone] ?? 'info'} />
+    <span><strong>${title}</strong> ${children}</span>
+  </p>`;
+
+/** @param {{lane:any,active:boolean,included:number,obstacle:ReturnType<typeof blocker>,onShow?:(tab:string)=>void}} props - What was just
+ * included, what stands in the way, and how to open the entries it is about
+ * @returns {Markup} The notes under the grant */
+function GrantNotes({ lane, active, included, obstacle, onShow }) {
+  const tab = obstacle?.tab;
+  return html`${
+    active &&
+    included > 0 &&
+    html`<${GrantNote} tone="ok" role="status" title="Waiting work included">
+      The grant now includes ${plural(included, 'additional review')}.
+      ${checkPolicy(lane)}
+    <//>`
+  }
+  ${
+    obstacle &&
+    html`<${GrantNote} tone=${obstacle.tone} title=${obstacle.title}>
+      ${obstacle.text ?? (!onShow && 'Review the reason on each waiting entry and approve its candidate when ready.')}
+      ${onShow && tab && html`<button type="button" class="merge-jump" onClick=${() => onShow(tab)}>Show ${tab.toLowerCase()} entries</button>`}
+    <//>`
+  }`;
+}
+
+/** @param {{lane:any,reload:()=>Promise<void>,more?:Markup,blocked?:boolean,locked?:boolean,onShow?:(tab:string)=>void}} props - A saved
+ * project branch, further actions for its menu,
+ * whether only its state shows, and how to open the tab of the entries a note
+ * is about
  * @returns {Markup} Current authorization, separate from the editable draft */
 export function GrantControls({
   lane,
   reload,
-  rules,
+  more,
   blocked = false,
   locked = false,
+  onShow,
 }) {
   const [included, setIncluded] = useState(0);
   const now = Date.now();
@@ -175,33 +221,29 @@ export function GrantControls({
     setIncluded(0);
     await reload();
   }
+  const menu =
+    !locked &&
+    html`<${GrantMenu}
+      ...${{ lane, active, grant, more }}
+      waiting=${waiting.length}
+      revoke=${revokes ? revoke : undefined}
+    />`;
   return html`<div class="merge-grant small">
-    <${GrantState} ...${{ lane, active, revokes, revoke }} />
-    ${rules}
-    ${lane.requiredChecks?.length > 0 && html`<p class="muted">Additional required GitHub checks: ${lane.requiredChecks.join(', ')}</p>`}
-    ${
-      active &&
-      included > 0 &&
-      html`<${Notice} tone="ok" role="status" title="Waiting work included">
-        <p>
-          The grant now includes ${plural(included, 'additional review')}.
-          ${checkPolicy(lane)}
-        </p>
-      <//>`
-    }
-    ${obstacle && html`<${Notice} tone=${obstacle.tone} title=${obstacle.title}><p>${obstacle.text}</p><//>`}
-    ${!locked && html`<${GrantActions} ...${{ lane, active, grant }} waiting=${waiting.length} />`}
+    <${Notice} tone="warn" class="merge-landing">
+      <${GrantState} ...${{ lane, active, menu }} />
+      <${GrantNotes} ...${{ lane, active, included, obstacle, onShow }} />
+    <//>
   </div>`;
 }
 
-/** @param {{lanes:any[],reload:()=>Promise<void>}} props - Visible queues
- * @returns {Markup} One confirmation for the listed decision references only */
-export function ApproveWaiting({ lanes, reload }) {
+/** @param {any[]} lanes - Visible queues
+ * @returns {{lane:any,entry:any}[]} Decisions the person may answer together */
+export function waitingDecisions(lanes) {
   // Answering requests together takes steering besides the right to land.
   const steered = lanes.filter(({ project, name }) =>
     may('steer', { id: project, name })
   );
-  const pending = steered.flatMap(lane =>
+  return steered.flatMap(lane =>
     /** @type {any[]} */ (lane.entries)
       .filter(
         e =>
@@ -212,6 +254,12 @@ export function ApproveWaiting({ lanes, reload }) {
       )
       .map(entry => ({ lane, entry }))
   );
+}
+
+/** @param {{lanes:any[],reload:()=>Promise<void>,menuItem?:boolean}} props - Visible queues, and whether this is a menu's entry
+ * @returns {Markup} One confirmation for the listed decision references only */
+export function ApproveWaiting({ lanes, reload, menuItem }) {
+  const pending = waitingDecisions(lanes);
   if (!pending.length) {
     return null;
   }
@@ -246,9 +294,12 @@ export function ApproveWaiting({ lanes, reload }) {
     );
     await reload();
   }
-  return html`<div class="row control-row">
-    <${ActionButton} onClick=${approve}
-      >Approve all waiting landings (${pending.length})<//
-    >
-  </div>`;
+  const label = `Approve all waiting landings (${pending.length})`;
+  return menuItem
+    ? html`<${ActionButton} class="small ghost" onClick=${approve}
+        ><${Icon} name="check" />${label}<//
+      >`
+    : html`<div class="row control-row">
+        <${ActionButton} onClick=${approve}>${label}<//>
+      </div>`;
 }

@@ -175,7 +175,7 @@ When selecting review follow-ups for one job, choose work from one known branch.
 Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
 
 `mergeQueue.queueReviewedWork` decides for a project whether approved work joins by itself.
-**Queue reviewed work** at the head of the queue sets it, and so do `vespiary merge-queue automatic`
+The **Queue reviewed work** button (a bolt) at the head of the queue sets it, and so do `vespiary merge-queue automatic`
 and `vespiary merge-queue manual`. If the project has more than one queue, for several target
 branches or because an earlier queue still keeps its entries, the switch counts for the queue of
 that branch only and wins over the setting there. If a project does not set it, work
@@ -897,7 +897,13 @@ alone grants nothing.
 When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
 changes need individual approval. The prompt returns when a window expires.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
-Use **Revoke**, beside **Approved by** at the top of the branch, or
+At the top of each branch, **Queue reviewed work** is the bolt button beside pause and settings,
+pressed while it is on, and the branch's rules are the line under its name. The approval has its
+own box. Its menu holds, as your rights allow, the button that starts the grant (**Renew for** on
+a standing approval that is on), **Include waiting work**, **Revoke**, and on the queue page
+**Approve all waiting landings** when one queue is shown. A warning about particular entries links
+to their tab.
+Use **Revoke** in that menu, or
 `vespiary merge-queue revoke demo --base main` to stop future landings immediately.
 A push already sent cannot be recalled. To prevent an old automatic grant from coming back
 when settings are restored, any project edit or write to the instance's merge queue or landing
