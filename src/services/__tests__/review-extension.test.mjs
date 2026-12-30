@@ -436,6 +436,7 @@ it('reviews a fix whose report has gaps, unless it disputes a blocker', async t 
   for (const [outcome, status] of [
     ['done', 'reviewing'],
     ['B1 disputed: the guard rejects it', 'needs owner'],
+    ['- B1 Disputed: the guard rejects it', 'needs owner'],
   ]) {
     await t.test(status, async () => {
       await using db = await createTestServices();

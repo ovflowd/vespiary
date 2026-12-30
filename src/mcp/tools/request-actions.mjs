@@ -81,6 +81,7 @@ export const requestEscalate = defineTool({
   title: 'Hand off a request to a human',
   description:
     'Hand an open request to a person who has to answer it in words. It stays a request and comes back to you with their reply. ' +
+    'The person who asked can read the reason. ' +
     'For a choice that changes something, use decision_request with work_ref. A private chat becomes an approval, since nobody else may read it.',
   access: 'orchestrator',
   input: z.strictObject({ id: requestId, reason: requestTextSchema.max(2000) }),

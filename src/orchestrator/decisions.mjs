@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 
+import { READ_ROLES } from '#api/constants.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
@@ -129,16 +130,37 @@ export const clarify = (context, intoChat) => ({
 const HIDDEN_QUESTION =
   'The orchestrator ended its turn with a question. It may repeat a private chat that not everyone here may read, so it is not copied here: on the server, `vespiary orchestrator attach` shows it.';
 
+/** A token with a role reads requests and nobody's private chat, also one that
+ * lists the person who made it. A person's own token has no role.
+ * @param {OrchestratorRuntime['services']} services - The tokens
+ * @param {number} now - Current time
+ * @returns {Promise<boolean>} Whether such a token may still be used */
+const readByNobody = async (services, now) => {
+  const tokens = await services.tokens.list();
+  return tokens.some(
+    ({ role, expiresAt }) =>
+      role !== 'orchestrator' &&
+      READ_ROLES.some(read => read === role) &&
+      (expiresAt === null || expiresAt > now)
+  );
+};
+
 /**
  * Everyone on the team reads the question, and the reply may repeat a private
  * chat.
  *
  * @param {OrchestratorRuntime['services']} services - The requests
  * @param {{id:string}[]} people - Who reads it
+ * @param {number} now - Current time
  * @returns {Promise<boolean>} Whether one of them may not read every private chat
  */
-const hidesFromOne = async (services, people) => {
-  const readers = people.length ? people.map(({ id }) => id) : [null];
+const hidesFromOne = async (services, people, now) => {
+  /** @type {(string | null)[]} */
+  const readers = people.map(({ id }) => id);
+  const open = await readByNobody(services, now);
+  if (open || !readers.length) {
+    readers.push(null);
+  }
   const [all, ...readable] = await Promise.all(
     [undefined, ...readers].map(dmReader =>
       services.requests.count({ dmReader })
@@ -223,7 +245,7 @@ export const detectDecision = async (runtime, { text, turn }) => {
     const waits = await alreadyAsked(runtime.services, by, now);
     if (!waits) {
       await runtime.kvSet('unfiledDecision', true);
-      const hidden = await hidesFromOne(runtime.services, people);
+      const hidden = await hidesFromOne(runtime.services, people, now);
       const asked = hidden
         ? 'The orchestrator has a question for an owner'
         : question;

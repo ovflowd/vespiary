@@ -261,3 +261,37 @@ it('copies no reply into the question while a member may not read the owner’s 
   assert.ok(filed);
   assert.doesNotMatch(JSON.stringify(filed), /salary/u);
 });
+
+it('copies no reply into the question while a token of no person reads it', async () => {
+  await using t = await createTestServices();
+  const runtime = speaker(t);
+  const owner = await t.services.people.create({
+    name: 'Olga',
+    roles: ['owner'],
+  });
+  await t.services.tokens.create({
+    label: 'wall screen',
+    role: 'observer',
+    // As the dashboard made them before 0.3.0: hers, but it reads as nobody.
+    ownerId: owner.id,
+  });
+  await t.services.requests.post({
+    title: 'Dashboard dm from Olga',
+    text: 'my salary',
+    source: 'chat',
+    channelId: 'web',
+    chatKind: 'dm',
+    chatId: owner.id,
+    personId: owner.id,
+    fromLabel: 'Olga via Dashboard',
+  });
+
+  await detectDecision(runtime, {
+    text: 'Olga wrote about salary. Should I raise it?',
+    turn: 'turn-1',
+  });
+
+  const [filed] = await asked(t);
+  assert.ok(filed);
+  assert.doesNotMatch(JSON.stringify(filed), /salary/u);
+});

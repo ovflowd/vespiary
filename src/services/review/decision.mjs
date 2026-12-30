@@ -82,7 +82,11 @@ export async function verifyFix(ctx) {
   const gap = reportGap(text, responses, prior);
   // The next review reads the code, so a gap needs no person while Vespiary
   // goes on by itself. A dispute has to be named: it needs another reviewer.
-  if (gap && (!selfExtends(ctx.policy) || /^\s*B\d+ disputed/m.test(text))) {
+  if (
+    gap &&
+    (!selfExtends(ctx.policy) ||
+      /^\s*(?:[-*]\s+)?B\d+\b\W*disputed/im.test(text))
+  ) {
     return escalate(ctx, gap);
   }
   prior.responses = responses;
