@@ -5,6 +5,9 @@ import { LINK_CODE_LENGTH, LINK_CODE_TTL_MS } from './constants.mjs';
 import { getValue, setValue } from './kv.mjs';
 
 /** @import { Person, Identities, Platform, ServiceDeps } from './types.d.ts' */
+/** @typedef {{id:string,channelId:string,chatId:string,lid?:string,phoneLid?:string}} PrivateSender */
+/** @typedef {(deps:ServiceDeps,platform:Platform,id:string)=>Promise<Person|null>} FindIdentity */
+/** @typedef {ServiceDeps & {findIdentity:FindIdentity}} PrivateChatDeps */
 
 /**
  * Forget private confirmations when an identity is removed, even if an
@@ -30,13 +33,15 @@ export const forgetRemoved = async (deps, person, next) => {
  * Keep link redemption and private chat confirmation in one transaction.
  * @param {(deps:ServiceDeps,id:string)=>Promise<Person>} get - Resolve a person
  * @param {(deps:ServiceDeps,id:string,platform:Platform,user:string)=>Promise<Person>} link - Claim an identity
+ * @param {FindIdentity} findIdentity - Resolve current identity ownership
  * @returns {{ createLinkCode: (deps: ServiceDeps, idOrName: string, options?: {
  * ttlMs?: number }) => Promise<{ code: string, expiresAt: number, personId:
  * string }>, redeemLinkCode: (deps: ServiceDeps, code: string, platform:
- * Platform, sender: string | { id: string, channelId: string, chatId: string, lid?: string })
- * => Promise<Person | null> }} The two halves of the linking flow.
+ * Platform, sender: string | PrivateSender)
+ * => Promise<Person | null>, verifiedDm: (deps:ServiceDeps, person:Person, platform:Platform,
+ * destination:{channelId:string,id:string|null}) => Promise<string|null> }} Linking and verification
  */
-export const linkCodes = (get, link) => {
+export const linkCodes = (get, link, findIdentity) => {
   /**
    * Issues a one-time code a person sends as `/link <code>` from a chat
    * platform to prove that identity is theirs.
@@ -70,7 +75,7 @@ export const linkCodes = (get, link) => {
    * @param {ServiceDeps} deps - The store, transactor and clock
    * @param {string} code - The code, in any case
    * @param {Platform} platform - The chat platform it was sent from
-   * @param {string|{id:string,channelId:string,chatId:string,lid?:string}} sender - Sender id or bot-confirmed private chat
+   * @param {string|PrivateSender} sender - Sender id or bot-confirmed private chat
    * @returns {Promise<Person | null>} The person, or null for an unknown or
    * expired code
    */
@@ -92,20 +97,33 @@ export const linkCodes = (get, link) => {
         typeof sender === 'string' ? sender : sender.id
       );
       if (typeof sender !== 'string') {
-        await confirmChat(deps, person, platform, sender);
+        await confirmChat({ ...deps, findIdentity }, person, platform, sender);
       }
       return person;
     });
 
-  return { createLinkCode, redeemLinkCode };
+  return {
+    createLinkCode,
+    redeemLinkCode,
+    /**
+     * Verify the private destination against the current identity owner.
+     * @param {ServiceDeps} deps - Current store
+     * @param {Person} person - Recipient
+     * @param {Platform} platform - External platform
+     * @param {{channelId:string,id:string|null}} destination - Bot and destination user
+     * @returns {Promise<string|null>} Verified account
+     */
+    verifiedDm: (deps, person, platform, destination) =>
+      verifiedDm({ ...deps, findIdentity }, person, platform, destination),
+  };
 };
 
 /** @param {string} id - Confirmed WhatsApp sender
  * @param {string} chatId - Private conversation
- * @param {string} [lid] - Account resolved by the WhatsApp directory
+ * @param {{lid?:string,phoneLid?:string}} evidence - Account from the private message or a fresh server lookup
  * @returns {string | null} The confirmed account address, when known
  */
-const whatsappDestination = (id, chatId, lid) => {
+const whatsappDestination = (id, chatId, { lid, phoneLid }) => {
   const chat = /^([1-9]\d*)(?::\d+)?@lid$/.exec(chatId);
   if (chat) {
     const account = `${chat[1]}@lid`;
@@ -114,33 +132,54 @@ const whatsappDestination = (id, chatId, lid) => {
       : null;
   }
 
-  // A phone can be reassigned. Store the directory's account as observed
-  // with this private message and use that account for subsequent sends.
+  // Old phone-addressed proofs used a cached directory answer in `lid`.
   const phone = /^([1-9]\d{0,14})(?::\d+)?@s\.whatsapp\.net$/.exec(chatId);
   return phone &&
-    typeof lid === 'string' &&
-    /^[1-9]\d*@lid$/.test(lid) &&
-    (id === phone[1] || id === lid)
-    ? lid
+    typeof phoneLid === 'string' &&
+    /^[1-9]\d*@lid$/.test(phoneLid) &&
+    (id === phone[1] || id === phoneLid)
+    ? phoneLid
     : null;
 };
 
 /**
+ * An account explicitly linked to another person cannot confirm a phone alias.
+ * @param {PrivateChatDeps} deps - Current store and identity lookup
+ * @param {Person} person - Recipient
+ * @param {string} id - Person's identity used by the private chat
+ * @param {{chatId:string,lid?:string,phoneLid?:string}} evidence - Private chat and account evidence
+ * @returns {Promise<string|null>} Verified account
+ */
+const privateAccount = async (deps, person, id, evidence) => {
+  const account = whatsappDestination(id, evidence.chatId, evidence);
+  if (!account || person.identities.whatsapp?.includes(account)) {
+    return account;
+  }
+  const owner = await deps.findIdentity(deps, 'whatsapp', account);
+  return !owner || owner.id === person.id ? account : null;
+};
+
+/**
  * Store proof for the sender and for a first-listed LID proved by this chat.
- * @param {ServiceDeps} deps - Current transaction
+ * @param {PrivateChatDeps} deps - Current transaction and identity lookup
  * @param {Person} person - Linked recipient
  * @param {Platform} platform - External platform
- * @param {{id:string,channelId:string,chatId:string,lid?:string}} sender - Observed private chat
+ * @param {PrivateSender} sender - Observed private chat
  */
 const confirmChat = async (
   deps,
   person,
   platform,
-  { id, channelId, chatId, lid }
+  { id, channelId, chatId, lid, phoneLid }
 ) => {
   const identities = new Set([id]);
+  let account = null;
   if (platform === 'whatsapp') {
-    const account = whatsappDestination(id, chatId, lid);
+    account = await privateAccount(deps, person, id, {
+      chatId,
+      lid,
+      phoneLid,
+    });
     if (account && person.identities.whatsapp?.[0] === account) {
       identities.add(account);
     }
@@ -149,20 +188,26 @@ const confirmChat = async (
     await setValue(deps, {
       namespace: 'private-chat',
       key: `${person.id}:${platform}:${identity}`,
-      value: { kind: 'dm', channelId, chatId, ...(lid && { lid }) },
+      value: {
+        kind: 'dm',
+        channelId,
+        chatId,
+        ...(account && { lid: account }),
+        ...(account && phoneLid && { phoneLid: account }),
+      },
     });
   }
 };
 
 /**
  * Check the bot's proof for the precise identity used by the DM adapter.
- * @param {ServiceDeps} deps - Store
+ * @param {PrivateChatDeps} deps - Current store and identity lookup
  * @param {Person} person - Recipient
  * @param {Platform} platform - External platform
  * @param {{channelId:string,id:string|null}} destination - Bot and destination user
  * @returns {Promise<string | null>} The confirmed private account.
  */
-export const verifiedDm = async (deps, person, platform, { channelId, id }) => {
+const verifiedDm = async (deps, person, platform, { channelId, id }) => {
   if (!id || !person.identities[platform]?.includes(id)) {
     return null;
   }
@@ -180,7 +225,7 @@ export const verifiedDm = async (deps, person, platform, { channelId, id }) => {
   }
   const { chatId } = proof;
   if (platform === 'whatsapp') {
-    return whatsappDestination(id, chatId, proof.lid);
+    return privateAccount(deps, person, id, { ...proof, chatId });
   }
   return matchesChat(platform, id, chatId) ? id : null;
 };

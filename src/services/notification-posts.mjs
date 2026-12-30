@@ -240,14 +240,16 @@ export const canReadAlert = async (services, event, person) => {
   return alertVisible({ person, projectIds: null }, kind, project);
 };
 
+const ALERT_WINDOW = 500;
+
 /**
  * @param {VespiaryEvent[]} events - Alert events, newest first
  * @param {number} now - Clock
  * @param {ReadonlySet<string>} [keep] - Notices retained for a digest
- * @returns {{event:VespiaryEvent,source:string,text:string,kind:string}[]} Alerts still eligible for visibility checks
+ * @returns {{event:VespiaryEvent,source:string,text:string,kind:string,recoveryOnly:boolean}[]} Alerts still eligible for visibility checks
  */
 const recentAlerts = (events, now, keep) =>
-  events.flatMap(event => {
+  events.flatMap((event, index) => {
     const source = String(event.data.kind ?? 'Alert');
     if (event.data.resolved || live.has(source)) {
       return [];
@@ -255,32 +257,63 @@ const recentAlerts = (events, now, keep) =>
     const text = String(event.data.text ?? '');
     const kind = classify(source, text, String(event.data.level));
     const age = kind === 'activity' ? 7 * day : day;
-    const retained =
-      event.at > now - age || keep?.has(itemKey('alert', String(event.id)));
-    return retained ? [{ event, source, text, kind }] : [];
+    const retained = keep?.has(itemKey('alert', String(event.id)));
+    const recoveryOnly = index >= ALERT_WINDOW && !retained;
+    return recoveryOnly || retained || event.at > now - age
+      ? [{ event, source, text, kind, recoveryOnly }]
+      : [];
   });
+
+/**
+ * Keep the recent inbox bounded while recovering queued occurrences by key.
+ * Include intervening recovery events so an old stale alert stays resolved.
+ * @param {Services['eventsLog']} log - Current event log
+ * @param {Record<string,number>} [pending] - Queued occurrences by time
+ * @returns {Promise<VespiaryEvent[]>} Recent and queued alerts in event order
+ */
+const alertEvents = async (log, pending) => {
+  const query = { types: ['alert'], limit: ALERT_WINDOW };
+  let page = await log.recent(query);
+  const events = [...page];
+  const since = Object.values(pending ?? {}).reduce(
+    (first, at) => Math.min(first, at),
+    Infinity
+  );
+  while (page.length === query.limit && Number.isFinite(since)) {
+    page = await log.recent({ ...query, before: page.at(-1)?.id, since });
+    for (const event of page) {
+      if (
+        event.data.kind === 'orchestrator.recovered' ||
+        Object.hasOwn(pending ?? {}, itemKey('alert', String(event.id)))
+      ) {
+        events.push(event);
+      }
+    }
+  }
+  return events;
+};
 
 /**
  * Newest first lets an explicit recovery close only earlier episodes.
  * @param {Services} s - Live sources
  * @param {number} now - Clock
  * @param {Item[]} rows - Scoped inbox
- * @param {{ recovered: ReturnType<typeof recoveries>, scope: Scope, keep?: ReadonlySet<string> }} options - Current visibility and resolution checks
+ * @param {{ recovered: ReturnType<typeof recoveries>, scope: Scope, keep?: ReadonlySet<string>, pending?: Record<string,number> }} options - Current visibility and retained occurrences
  */
 export const alertNotices = async (
   s,
   now,
   rows,
-  { recovered, scope, keep }
+  { recovered, scope, keep, pending }
 ) => {
-  const recent = await s.eventsLog.recent({ types: ['alert'], limit: 500 });
+  const recent = await alertEvents(s.eventsLog, pending);
   const alerts = recentAlerts(recent, now, keep);
   const projectOf = await alertProjects(
     s,
     alerts.map(alert => alert.event)
   );
   const restored = new Set();
-  for (const { event: e, source, text, kind } of alerts) {
+  for (const { event: e, source, text, kind, recoveryOnly } of alerts) {
     const project = projectOf(e);
     if (!alertVisible(scope, kind, project)) {
       continue;
@@ -288,6 +321,9 @@ export const alertNotices = async (
     const id = orchestratorOf(e);
     if (source === 'orchestrator.recovered') {
       restored.add(id);
+      if (recoveryOnly) {
+        continue;
+      }
     }
     if (source === 'orchestrator.stale') {
       if (restored.has(id)) {

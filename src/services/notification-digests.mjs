@@ -2,8 +2,8 @@ import { DIGEST_PENDING, DIGEST_SENT, inboxOf } from './notifications.mjs';
 
 /** @import {Person,ServiceDeps,Services} from './types.d.ts' */
 
-// Retain a finish time for Dashboard chat's scoped replay of completion lines.
-const DIGEST_COMPLETIONS = 'notification-sent-completions';
+// Keep the original namespace so existing completion lines still replay.
+const DIGEST_POSITIONS = 'notification-sent-completions';
 
 /**
  * @param {Services} services - Shared delivery state
@@ -22,7 +22,7 @@ export const savePending = async (services, id, queue) => {
  * Record successful delivery independently of the remaining batch's age.
  * @param {{services:Services,clock:ServiceDeps['clock']}} deps - Leader messaging
  * @param {string} id - Personal channel key
- * @param {{seen:Set<string>,queue:Record<string,number>,sent:{row:{key:string,at:number,activity?:string},keys:string[]}[],channel:string}} batch - Remaining and delivered notices
+ * @param {{seen:Set<string>,queue:Record<string,number>,sent:{row:{key:string,at:number},keys:string[]}[],channel:string}} batch - Remaining and delivered notices
  */
 export const recordBatch = async (
   { services, clock },
@@ -40,22 +40,20 @@ export const recordBatch = async (
     const keys = [...seen].slice(-1000);
     await services.kv.set(DIGEST_SENT, id, keys);
     if (channel === 'web') {
-      const completed = await services.kv.get(DIGEST_COMPLETIONS, id);
-      const positions = { ...completed };
+      const previous = await services.kv.get(DIGEST_POSITIONS, id);
+      const positions = { ...previous };
       for (const { row } of sent) {
-        if (row.activity === 'finished') {
-          positions[row.key] = row.at;
-        }
+        positions[row.key] = row.at;
       }
       const live = keys.filter(key => Object.hasOwn(positions, key));
       if (live.length) {
         await services.kv.set(
-          DIGEST_COMPLETIONS,
+          DIGEST_POSITIONS,
           id,
           Object.fromEntries(live.map(key => [key, positions[key]]))
         );
-      } else if (completed) {
-        await services.kv.delete(DIGEST_COMPLETIONS, id);
+      } else if (previous) {
+        await services.kv.delete(DIGEST_POSITIONS, id);
       }
     }
     await services.kv.set('notification-last-sent', id, clock.now());
@@ -72,15 +70,15 @@ export const recordBatch = async (
  */
 export const digestInbox = (kv, clock, services) => async person => {
   const id = `person:${person.id}:web`;
-  const [pending, sent, completions] = await Promise.all([
+  const [pending, sent, positions] = await Promise.all([
     kv.get(DIGEST_PENDING, id),
     kv.get(DIGEST_SENT, id),
-    kv.get(DIGEST_COMPLETIONS, id),
+    kv.get(DIGEST_POSITIONS, id),
   ]);
   const keep = new Set(sent);
   return inboxOf(services(), person, clock.now(), {
     limit: Infinity,
     keep,
-    pending: { ...completions, ...pending },
+    pending: { ...positions, ...pending },
   });
 };

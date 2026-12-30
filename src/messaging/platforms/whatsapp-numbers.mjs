@@ -22,8 +22,7 @@ import { askLids } from './whatsapp-lib.mjs';
  * Which LIDs WhatsApp's servers have for the phone numbers in People. They are
  * asked ahead, for all numbers at once: when the channel connects, when the
  * numbers change, and once a day, as a number can move to another account. So
- * nothing but its address is needed to know who sent a message, and no message
- * can make the bot ask.
+ * nothing but its address is needed to know who sent a message.
  */
 export class WhatsAppNumbers {
   #deps;
@@ -85,9 +84,9 @@ export class WhatsAppNumbers {
   }
 
   /**
-   * Resolve a private phone address through WhatsApp's directory answer.
+   * Retrieve the cached phone alias for inbound conflict detection.
    * @param {string} phone - Phone digits from the private chat
-   * @returns {string} The corresponding account, or an empty string
+   * @returns {string} The cached account, or an empty string
    */
   lidFor(phone) {
     for (const [lid, named] of this.#answer.byLid) {
@@ -96,6 +95,26 @@ export class WhatsAppNumbers {
       }
     }
     return '';
+  }
+
+  /**
+   * Retrieve fresh address evidence for a private link or group membership.
+   * @param {string[]} phones - Phone addresses from a link or the roster
+   * @returns {Promise<Map<string, string>>} Phone digits by currently known LID
+   */
+  async currentAccounts(phones) {
+    const { socket, timing, log } = this.#deps;
+    const connection = socket();
+    if (!connection) {
+      return new Map();
+    }
+    try {
+      const accounts = await askLids(connection, phones, timing.numberAskMs);
+      return connection === socket() ? accounts : new Map();
+    } catch (error) {
+      log.warn({ err: error }, 'could not verify current WhatsApp accounts');
+      return new Map();
+    }
   }
 
   /**

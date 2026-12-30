@@ -27,7 +27,8 @@ import {
  * and LID
  * @property {(jid: string | null | undefined) => Promise<string>} identify -
  * Says who an address belongs to
- * @property {(phone: string) => string} lidFor - Account from the WhatsApp directory
+ * @property {(phone: string) => string} lidFor - Cached alias for detecting
+ * conflicting sender identities
  * @property {() => boolean} isChecked - Whether WhatsApp was asked about the
  * numbers in People, so that an unknown LID is none of them
  * @property {(messageId: string) => boolean} isSent - Whether the bot sent a

@@ -31,7 +31,7 @@ import {
   may,
   permissionsSchema,
 } from './permissions.mjs';
-import { linkCodes, forgetRemoved, verifiedDm } from './private-chats.mjs';
+import { linkCodes, forgetRemoved } from './private-chats.mjs';
 import { revokeOwnedBy } from './tokens.mjs';
 import { removeAccessOf } from './web-credentials.mjs';
 
@@ -571,7 +571,7 @@ const authorize = async (deps, idOrName, action, scope = {}) => {
  * typeof create, update: typeof update, remove: typeof remove, link: typeof
  * link, unlink: typeof unlink, findByIdentity: typeof findByIdentity,
  * learnIdentityName: typeof learnIdentityName, withRoles: typeof withRoles,
- * authorize: typeof authorize, verifiedDm: typeof verifiedDm } &
+ * authorize: typeof authorize } &
  * ReturnType<typeof linkCodes>>} The bound people operations
  */
 export const createPeopleService = deps =>
@@ -587,6 +587,5 @@ export const createPeopleService = deps =>
     learnIdentityName,
     withRoles,
     authorize,
-    ...linkCodes(get, link),
-    verifiedDm,
+    ...linkCodes(get, link, findByIdentity),
   });

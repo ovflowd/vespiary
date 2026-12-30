@@ -562,8 +562,10 @@ number that a message brings along.
   and have them send `/link <code>` in the same chat. The LID is then one of their identities, next
   to the number. Private messages, approval requests too, still go to the first identity: if the
   number there is wrong, correct it or remove it. For personal notifications, confirm the first
-  identity in a private chat. A phone-addressed chat can confirm the account once WhatsApp has
-  reported its LID. A group-bound bot checks current group membership before sending privately.
+  identity in a private chat. When you send a link code from a phone-addressed chat, the bot asks
+  WhatsApp for the phone's current LID. If WhatsApp cannot verify it, personal delivery stays
+  unconfirmed. Phone-addressed links confirmed by older versions may need a new private link code.
+  A group-bound bot checks current group membership before sending privately.
 - **While WhatsApp hasn't answered**, messages from accounts are ignored and the owners get an alert
   that says so. Vespiary asks again after a minute, then less often, up to once an hour. Send the
   message again after that.

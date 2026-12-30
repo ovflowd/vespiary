@@ -307,6 +307,8 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
   /** @type {Map<string,Item[]>} */
   const unreadGroups = new Map();
   const { items, projectIds } = await inboxOf(services, person, now, {
+    // Apply the channel's batch limit after sorting by the saved deadlines.
+    limit: Infinity,
     pending: waiting,
     unreadGroups,
   });

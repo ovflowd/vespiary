@@ -341,12 +341,13 @@ it('keeps the interval across sweeps for reviews with no creation time', async t
  * @param {Awaited<ReturnType<typeof createHarness>>} h - Test instance
  * @param {string} personId - Inbox owner
  * @param {'read'|'dismiss'} action - How to clear the alert
+ * @param {string} [key] - Original occurrence when outside the recent window
  */
-const clearAlert = async ({ services, clock }, personId, action) => {
+const clearAlert = async ({ services, clock }, personId, action, key) => {
   const person = await services.people.get(personId, { idOnly: true });
   const { items } = await inboxOf(services, person, clock.now());
-  const row = items.find(item => item.kind === 'alert');
-  assert.ok(row);
+  const alertKey = key ?? items.find(item => item.kind === 'alert')?.key;
+  assert.ok(alertKey);
   await notifications(
     services,
     {
@@ -359,7 +360,7 @@ const clearAlert = async ({ services, clock }, personId, action) => {
     {
       cursor: 0,
       limit: 500,
-      change: { action, key: row.key },
+      change: { action, key: alertKey },
     }
   );
 };
@@ -411,6 +412,86 @@ for (const action of ['unread', 'read', 'dismiss', 'access revoked']) {
     assert.equal(messages.length, action === 'unread' ? 1 : 0);
     if (action === 'unread') {
       assert.match(messages[0].text, /Hook could not run/);
+    }
+  });
+}
+
+for (const state of [
+  'unread',
+  'read',
+  'dismiss',
+  'access revoked',
+  'recovered',
+]) {
+  it(`keeps queued alerts past 500 newer alerts according to current state: ${state}`, async t => {
+    const h = await createHarness({ messaging: { web: { enabled: true } } });
+    t.after(() => h.stop());
+    const { services, clock, hub } = h;
+    const person = await services.people.get('Alice');
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    await services.kv.set('notification-delivery', `person:${person.id}`, {
+      action: 'delivery',
+      channels: ['web'],
+      kinds: [],
+      start: 0,
+      end: 0,
+      byChannel: { web: { kinds: ['alert'], intervalMinutes: 15 } },
+    });
+    await services.eventsLog.append('alert', {
+      data: {
+        kind: state === 'recovered' ? 'orchestrator.stale' : 'hooks.failed',
+        level: 'error',
+        text: 'First queued alert',
+      },
+    });
+    const { items } = await inboxOf(services, person, clock.now());
+    const first = items.find(row => row.detail === 'First queued alert');
+    assert.ok(first);
+    await deliverInbox(deps);
+    const pending = await services.kv.get(
+      'notification-pending',
+      `person:${person.id}:web`
+    );
+    assert.equal(pending?.[first.key], first.at);
+    clock.advance(MINUTE_MS);
+    if (state === 'recovered') {
+      await services.eventsLog.append('alert', {
+        data: {
+          kind: 'orchestrator.recovered',
+          level: 'info',
+          text: 'Recovered',
+        },
+      });
+    }
+    await services.kv.transaction(async () => {
+      for (let i = 0; i < 500; i += 1) {
+        await hookError(services, `Newer hook alert ${i}`);
+      }
+    });
+    if (state === 'read' || state === 'dismiss') {
+      await clearAlert(h, person.id, state, first.key);
+    } else if (state === 'access revoked') {
+      await services.people.update('Bob', { roles: ['owner'] });
+      await services.people.update(person.id, { roles: ['observer'] });
+    }
+    clock.advance(14 * MINUTE_MS);
+    await deliverInbox(deps);
+    const messages = await services.webChat.list(person.id);
+    if (state === 'unread') {
+      const sent = await services.kv.get(
+        'notification-sent',
+        `person:${person.id}:web`
+      );
+      assert.ok(sent?.includes(first.key));
+      assert.equal(messages.length, 1);
+      assert.match(messages[0].text, /First queued alert/);
+    } else {
+      assert.deepEqual(messages, []);
     }
   });
 }

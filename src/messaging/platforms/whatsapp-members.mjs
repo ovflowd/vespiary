@@ -10,8 +10,8 @@ import { isLidJid, isPhoneJid, jidOf, lidOf, userOf } from './whatsapp-jid.mjs';
  * @property {() => WASocket | null} socket - The current socket
  * @property {string | null} group - The channel's group
  * @property {number} cacheMs - How long the participant list is reused
- * @property {Pick<WhatsAppNumbers, 'phoneOf'>} numbers - The numbers in People
- * by LID
+ * @property {Pick<WhatsAppNumbers, 'phoneOf' | 'currentAccounts'>} numbers -
+ * Cached sender names and current account evidence for private delivery
  */
 
 /**
@@ -57,7 +57,7 @@ const participantOf = participant => {
 
   return {
     id,
-    lid: participant.lid ?? (isLidJid(id) ? id : null),
+    lid: lidOf(id) || lidOf(participant.lid) || null,
     phone: userOf(
       participant.phoneNumber ??
         (isPhoneJid(participant.id) ? participant.id : '')
@@ -174,13 +174,30 @@ export class WhatsAppDirectory {
    */
   async isMember(id, fresh) {
     const { numbers } = this.#deps;
+    const revision = this.#revision;
     const list = await this.members(fresh);
+    if (revision !== this.#revision) {
+      return false;
+    }
+    if (list.some(({ lid, phone }) => lid === id || phone === id)) {
+      return true;
+    }
 
-    return list.some(
-      ({ lid, phone }) =>
-        lid === id ||
-        (phone || numbers.phoneOf(lid ?? '')) === id ||
-        (!lid && phone && phone === numbers.phoneOf(id))
+    if (isLidJid(id)) {
+      const phones = list.flatMap(({ lid, phone }) =>
+        !lid && phone ? [phone] : []
+      );
+      const accounts = await numbers.currentAccounts(phones);
+      return revision === this.#revision && accounts.has(id);
+    }
+    const lidOnly = list.filter(({ lid, phone }) => lid && !phone);
+    if (!lidOnly.length) {
+      return false;
+    }
+    const accounts = await numbers.currentAccounts([id]);
+    return (
+      revision === this.#revision &&
+      lidOnly.some(({ lid }) => lid && accounts.get(lid) === id)
     );
   }
 

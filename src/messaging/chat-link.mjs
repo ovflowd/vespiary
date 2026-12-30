@@ -25,6 +25,8 @@ import { platformLabel } from './model.mjs';
  */
 const redeem = async ({ services }, { runtime, message }, code) => {
   try {
+    const adapter = message.chatKind === 'dm' ? runtime.platform : null;
+    const phoneLid = await adapter?.resolveDmAccount?.(message.chatId);
     return await services.people.redeemLinkCode(
       code,
       /** @type {PersonPlatform} */ (runtime.config.platform),
@@ -34,6 +36,7 @@ const redeem = async ({ services }, { runtime, message }, code) => {
             channelId: runtime.id,
             chatId: message.chatId,
             lid: message.sender.lid,
+            phoneLid,
           }
         : message.sender.platformId
     );
@@ -115,7 +118,7 @@ export const linkAccount = async (deps, inbound, code) => {
     );
     if (!confirmed) {
       guidance =
-        ' Personal delivery still needs confirmation. Ask your Vespiary administrator to check your first WhatsApp identity in People, then send a new link code to this bot in private once WhatsApp has reported your account.';
+        ' Personal delivery still needs confirmation. Ask your Vespiary administrator to check your first WhatsApp identity in People, then send a new link code to this bot in private once WhatsApp can verify your account.';
     }
   }
   await replyTo(

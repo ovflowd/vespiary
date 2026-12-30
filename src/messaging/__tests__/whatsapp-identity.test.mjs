@@ -718,41 +718,138 @@ describe('who a WhatsApp message is from', () => {
   }
 });
 
-for (const [path, from] of /** @type {const} */ ([
-  ['test', ALICE_LID.replace('@', ':7@')],
-  ['digest', ALICE_LID.replace('@', ':7@')],
-  ['test', jid(PHONES.alice)],
-  ['digest', jid(PHONES.alice)],
-  ['unconfirmed', jid(PHONES.stranger)],
-])) {
-  it(`uses the confirmed WhatsApp LID after private linking: ${path} from ${from}`, async t => {
-    const { services, receive, whatsapp, reconnect, sent, clock, hub } =
-      await setup(t, {
-        group: GROUP,
-        ...(path === 'unconfirmed' && { members: [jid(PHONES.stranger)] }),
-      });
-    const { code, personId } = await services.people.createLinkCode(
-      path === 'unconfirmed' ? 'Carol' : 'Alice'
+/**
+ * Redeem a link while the cached and current answers may differ.
+ * @param {TestContext} t - Test using the local WhatsApp server
+ * @param {string} from - Private chat address
+ * @param {string} evidence - Initial account evidence for the case
+ * @returns {Promise<Awaited<ReturnType<typeof setup>> & {personId:string}>} Linked test fixture
+ */
+const redeemPrivateLink = async (t, from, evidence) => {
+  const fixture = await setup(t, {
+    group: GROUP,
+    ...((from === jid(PHONES.stranger) ||
+      evidence === 'missing current answer') && { members: [from] }),
+  });
+  const { services, receive, whatsapp } = fixture;
+  const { code, personId } = await services.people.createLinkCode(
+    from === jid(PHONES.stranger) ? 'Carol' : 'Alice'
+  );
+  if (
+    evidence === 'reassigned phone' ||
+    evidence === 'current account linked to Carol' ||
+    evidence === 'account linked to Carol after confirmation'
+  ) {
+    whatsapp.accounts[PHONES.alice] = LID;
+  } else if (evidence === 'missing current answer') {
+    delete whatsapp.accounts[PHONES.alice];
+  }
+  if (evidence === 'current account linked to Carol') {
+    await services.people.link('Carol', 'whatsapp', LID);
+  } else if (evidence === 'cached phone and LID belong to different people') {
+    await services.people.link('Carol', 'whatsapp', ALICE_LID);
+  }
+  if (evidence === 'legacy cached proof') {
+    await services.kv.set(
+      'private-chat',
+      `${personId}:whatsapp:${PHONES.alice}`,
+      {
+        kind: 'dm',
+        channelId: 'wa',
+        chatId: from,
+        lid: ALICE_LID,
+      }
     );
+  } else {
     await receive(`/link ${code}`, {
       from,
-      ...(path === 'unconfirmed' && { sender_lid: ALICE_LID }),
+      ...(from === jid(PHONES.stranger) && { sender_lid: ALICE_LID }),
     });
-    if (path === 'unconfirmed') {
-      assert.match(
-        sent.at(-1)?.content.text ?? '',
-        /Personal delivery still needs confirmation/
+  }
+  return { ...fixture, personId };
+};
+
+for (const [path, from, evidence] of /** @type {const} */ ([
+  ['test', ALICE_LID.replace('@', ':7@'), 'LID-addressed'],
+  ['digest', ALICE_LID.replace('@', ':7@'), 'LID-addressed'],
+  ['test', jid(PHONES.alice), 'same account'],
+  ['digest', jid(PHONES.alice), 'same account'],
+  ['test', jid(PHONES.alice), 'reassigned phone'],
+  ['digest', jid(PHONES.alice), 'reassigned phone'],
+  ['unconfirmed', jid(PHONES.alice), 'missing current answer'],
+  ['unconfirmed', jid(PHONES.alice), 'current account linked to Carol'],
+  [
+    'unconfirmed',
+    jid(PHONES.alice),
+    'account linked to Carol after confirmation',
+  ],
+  [
+    'unconfirmed',
+    jid(PHONES.alice),
+    'cached phone and LID belong to different people',
+  ],
+  ['unconfirmed', jid(PHONES.alice), 'legacy cached proof'],
+  ['unconfirmed', jid(PHONES.stranger), 'unanswered alternate address'],
+])) {
+  it(`uses current WhatsApp account evidence for private linking: ${path} from ${from}, ${evidence}`, async t => {
+    const {
+      services,
+      whatsapp,
+      reconnect,
+      sent,
+      clock,
+      hub,
+      alerts,
+      personId,
+    } = await redeemPrivateLink(t, from, evidence);
+    if (evidence === 'account linked to Carol after confirmation') {
+      await deliveryStatus(
+        services,
+        personId,
+        { channel: 'whatsapp', now: clock.now() },
+        hub
       );
-      assert.match(
-        sent.at(-1)?.content.text ?? '',
-        /send a new link code to this bot in private/
-      );
-      const status = await deliveryStatus(services, personId, undefined, hub);
-      assert.deepEqual(status.unconfirmedChats, ['whatsapp']);
-      return;
+      await services.people.link('Carol', 'whatsapp', LID);
+      sent.length = 0;
+      await hub.drainOutbox();
+      assert.deepEqual(sent, []);
     }
     const status = await deliveryStatus(services, personId, undefined, hub);
-    assert.ok(status.connected.includes('whatsapp'));
+    if (path === 'unconfirmed') {
+      if (evidence === 'cached phone and LID belong to different people') {
+        const reported = await alerts();
+        assert.deepEqual(reported, ['messaging.ambiguous_sender']);
+        assert.deepEqual(sent, []);
+      } else if (
+        evidence !== 'legacy cached proof' &&
+        evidence !== 'account linked to Carol after confirmation'
+      ) {
+        assert.match(
+          sent.at(-1)?.content.text ?? '',
+          /Personal delivery still needs confirmation.*send a new link code to this bot in private/
+        );
+      }
+      assert.deepEqual(status.unconfirmedChats, ['whatsapp']);
+      await assert.rejects(
+        deliveryStatus(
+          services,
+          personId,
+          { channel: 'whatsapp', now: clock.now() },
+          hub
+        ),
+        /Connect this channel/
+      );
+    } else {
+      assert.ok(status.connected.includes('whatsapp'));
+      if (evidence === 'reassigned phone') {
+        const proof = await services.kv.get(
+          'private-chat',
+          `${personId}:whatsapp:${PHONES.alice}`
+        );
+        assert.equal(proof?.lid, LID);
+        assert.equal(proof?.phoneLid, LID);
+      }
+    }
     whatsapp.accounts[PHONES.alice] = LID;
     await reconnect();
     sent.length = 0;
@@ -788,26 +885,36 @@ for (const [path, from] of /** @type {const} */ ([
     }
     assert.deepEqual(
       sent.map(message => message.jid),
-      [ALICE_LID]
+      path === 'unconfirmed'
+        ? []
+        : [evidence === 'reassigned phone' ? LID : ALICE_LID]
     );
   });
 }
 
-for (const [path, event] of /** @type {const} */ ([
-  ['test', 'no event'],
-  ['digest', 'no event'],
-  ['command reply', 'no event'],
-  ['deferred reply', 'no event'],
-  ['readiness', 'group-participants.update'],
-  ['readiness', 'groups.update'],
-  ['readiness', 'groups.upsert'],
+for (const [path, event, roster] of /** @type {const} */ ([
+  ['test', 'no event', 'removed'],
+  ['digest', 'no event', 'removed'],
+  ['command reply', 'no event', 'removed'],
+  ['deferred reply', 'no event', 'removed'],
+  ['readiness', 'group-participants.update', 'removed'],
+  ['readiness', 'groups.update', 'removed'],
+  ['readiness', 'groups.upsert', 'removed'],
+  ['test', 'no event', 'reassigned phone-only row'],
+  ['digest', 'group-participants.update', 'reassigned phone-only row'],
+  ['command reply', 'no event', 'reassigned phone-only row'],
+  ['deferred reply', 'no event', 'reassigned phone-only row'],
+  ['readiness', 'group-participants.update', 'reassigned phone-only row'],
+  ['test', 'group-participants.update', 'matching phone-only row'],
+  ['digest', 'group-participants.update', 'unresolved phone-only row'],
 ])) {
-  it(`requires current WhatsApp group membership: ${path}, ${event}`, async t => {
+  it(`requires current WhatsApp group membership: ${path}, ${event}, ${roster}`, async t => {
     const members = [ALICE_LID, CAROL_LID];
-    const { services, receive, socket, sent, clock, hub } = await setup(t, {
-      group: GROUP,
-      members,
-    });
+    const { services, receive, socket, sent, clock, hub, whatsapp } =
+      await setup(t, {
+        group: GROUP,
+        members,
+      });
     const { code, personId } = await services.people.createLinkCode('Alice');
     await receive(`/link ${code}`, { from: ALICE_LID });
     const before = await deliveryStatus(services, personId, undefined, hub);
@@ -826,6 +933,14 @@ for (const [path, event] of /** @type {const} */ ([
       );
     }
     members.shift();
+    if (roster !== 'removed') {
+      members.unshift(jid(PHONES.alice));
+      if (roster === 'reassigned phone-only row') {
+        whatsapp.accounts[PHONES.alice] = LID;
+      } else if (roster === 'unresolved phone-only row') {
+        delete whatsapp.accounts[PHONES.alice];
+      }
+    }
     if (event === 'group-participants.update') {
       socket().ev.emit(event, {
         id: GROUP,
@@ -878,7 +993,10 @@ for (const [path, event] of /** @type {const} */ ([
       const after = await deliveryStatus(services, personId, undefined, hub);
       assert.deepEqual(after.ineligible, ['whatsapp']);
     }
-    assert.deepEqual(sent, []);
+    assert.deepEqual(
+      sent.map(message => message.jid),
+      roster === 'matching phone-only row' ? [ALICE_LID] : []
+    );
   });
 }
 

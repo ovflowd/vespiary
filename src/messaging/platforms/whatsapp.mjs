@@ -5,7 +5,14 @@ import { WHATSAPP_INBOUND_REMEMBERED } from '../constants.mjs';
 import { runAfter, runDetached } from '../task-runners.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import { normalizeInbound } from './whatsapp-inbound.mjs';
-import { digits, isLidJid, jidOf, userOf } from './whatsapp-jid.mjs';
+import {
+  digits,
+  isLidJid,
+  isPhoneJid,
+  jidOf,
+  lidOf,
+  userOf,
+} from './whatsapp-jid.mjs';
 import {
   selfOf,
   watchGroupChanges,
@@ -243,6 +250,19 @@ class WhatsAppPlatform extends PlatformBase {
   }
 
   /**
+   * Resolve the phone that sent a private link using a current server answer.
+   * @param {string} chatId - The authenticated private address
+   * @returns {Promise<string | undefined>} The current LID, if available
+   */
+  async resolveDmAccount(chatId) {
+    const phone = userOf(chatId);
+    if (isPhoneJid(chatId) && PHONE_NUMBER.test(phone)) {
+      const accounts = await this.#numbers.currentAccounts([phone]);
+      return accounts.keys().next().value;
+    }
+  }
+
+  /**
    * Messages a member of the group privately.
    *
    * @param {DirectMessage} message - The message
@@ -252,15 +272,15 @@ class WhatsAppPlatform extends PlatformBase {
     const socket = this.#session.openSocket();
     const id = isLidJid(to) ? to : digits(to);
 
+    const jid = this.#directory.addressOf(id, chatId);
     const revision = this.#directory.revision;
-    const member = await this.canDm(id, true);
+    const member = await this.canDm(lidOf(jid) || id, true);
     if (!member) {
       throw forbidden(
         "private messages only go to members of the channel's group"
       );
     }
 
-    const jid = this.#directory.addressOf(id, chatId);
     const sent = await dispatch(() => {
       if (
         socket !== this.#session.openSocket() ||
@@ -366,9 +386,9 @@ class WhatsAppPlatform extends PlatformBase {
        */
       identify: async jid => this.#directory.identify(jid),
       /**
-       * Resolve the LID for an authenticated private phone address.
+       * Retrieve the cached phone alias for inbound conflict detection.
        * @param {string} phone - Phone digits from the message address
-       * @returns {string} Account from WhatsApp's directory answer
+       * @returns {string} Cached account from WhatsApp's directory answer
        */
       lidFor: phone => this.#numbers.lidFor(phone),
       /**
