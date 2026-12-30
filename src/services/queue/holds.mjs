@@ -19,7 +19,7 @@ import { possibleTarget } from './node-target.mjs';
 import { signingPath } from './signed-candidate.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
-/** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
+/** @import { NodeHold, NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
 /** @import { NodeInfo, QueueDeps, Account } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
@@ -42,7 +42,7 @@ export const reviewHold = async (deps, candidate, paused) => {
 
 /** @typedef {ImportedNodePolicy} NodePolicy */
 /** @typedef {{nodes:NodeInfo[],live:NodeInfo[]}} Fleet All heartbeats, and the executors among them that still report */
-/** @typedef {{reason:string,node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */
+/** @typedef {NodeHold & {node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */
 /** @typedef {{id:string,title:string,provider:string,node:{id:string,name:string},signedOut:boolean,bound:boolean,movable:boolean}} Waiting A job that waits for one node: whether its provider is signed out there, whether its work is saved only there, and whether another node could run it */
 
 /** Jobs named in one answer. The total still counts all of them. */
@@ -110,11 +110,11 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
       node,
     };
   }
-  const reason = await nodeHold(deps, row, ready, {
+  const hold = await nodeHold(deps, row, ready, {
     ...policy,
     only: node?.name,
   });
-  return reason ? { reason, node } : null;
+  return hold ? { ...hold, node } : null;
 };
 
 /**
@@ -270,6 +270,7 @@ export async function holds(deps, nodes, query = {}) {
     reasons[reason] = (reasons[reason] ?? 0) + 1;
     if (node && waiting.length < NAMED) {
       const item = await waitingFor(deps, row, { ...fleet, node }, policy);
+      item.signedOut &&= !hold.replacement;
       waiting.push(item);
     }
     const reset =
@@ -339,7 +340,7 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
     return { reason: 'memory pressure' };
   }
   const reason = await providerHold(deps, row, policy, ready);
-  return reason ? { reason } : node;
+  return reason && !node?.replacement ? { reason } : node;
 }
 
 /** Distinguish recent errors from account and usage-window resets.

@@ -548,7 +548,9 @@ worker. Up to `maxRepairAttempts` answers are judged, four by default, each by t
 of the list. The last attempt goes to the last model, so list the strongest one last. Once
 the list ends, its last model gets the remaining attempts. A model that could not run costs
 no attempt, and neither does an answer that let a rebase get to its next conflicting commit.
-A repair job waits in the job queue while its provider's slots are occupied.
+A repair job waits in the job queue while its provider's slots are occupied. If a
+temporary worker outage prevents dispatch and no other repair model can run, the
+merge queue waits and retries dispatch with the remaining attempts.
 If the whole result is refused, the next attempt starts again from the first conflict.
 If no model could run at all, the queue tries again shortly. The queue picks the first distinct review model
 from the same list, skipping unavailable workers. Include at least two independent

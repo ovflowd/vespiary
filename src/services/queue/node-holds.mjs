@@ -15,6 +15,8 @@ import { lacksModel, NO_PIN, targetHold } from './target-readiness.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
 
+/** @typedef {{reason:string,replacement?:true}} NodeHold */
+
 /**
  * @typedef {object} LeaseOffer
  * @property {Record<string,string>} unavailable - Providers the node cannot run
@@ -198,7 +200,7 @@ const unavailableReason = (
  * @param {Row} row - Queued job
  * @param {NodeInfo} node - Matching node
  * @param {NodePolicy} policy - Scheduling state
- * @returns {Promise<string|null>} Why this node leaves the job queued
+ * @returns {Promise<string|NodeHold|null>} Why this node leaves the job queued
  */
 const refusal = async (deps, row, node, policy) => {
   const { id: nodeId, role } = node;
@@ -225,7 +227,8 @@ const refusal = async (deps, row, node, policy) => {
     return `${getProvider(row.provider).label} has no free provider slot`;
   }
   const candidate = { ...row };
-  let primaryHold;
+  /** @type {string|NodeHold|null|undefined} */
+  let accountHold;
   const decision = await routeJob(deps, candidate, nodeId, {
     reported: offer.reportsAvailability === true,
     nodeId,
@@ -238,9 +241,10 @@ const refusal = async (deps, row, node, policy) => {
      * @returns {Promise<string|null>} Why this account must wait */
     hold: async target => {
       const reason = await targetHold(deps, request, target, { held });
-      if (target === candidate) {
-        primaryHold = reason;
-      }
+      // The lease also remembers the first eligible candidate that has a hold.
+      accountHold ??=
+        reason &&
+        (target === candidate ? reason : { reason, replacement: true });
       return reason;
     },
   });
@@ -249,7 +253,7 @@ const refusal = async (deps, row, node, policy) => {
       deps,
       candidate,
       { ...offer, unavailable: Object.fromEntries(reasons) },
-      { policy, hold: primaryHold }
+      { policy, hold: accountHold }
     );
   }
   return routedHold(deps, candidate, decision, { request, held });
@@ -287,8 +291,8 @@ async function lacksHooks(row, offer, role, hookedOn) {
 /** @param {QueueDeps} deps - Queue services
  * @param {Row} row - Effective job target
  * @param {LeaseOffer} offer - Provider exclusions on the node
- * @param {{policy:NodePolicy,hold:string|null|undefined}} options - Scheduling state and account refusal
- * @returns {Promise<string>} The reason the offer could not run the job
+ * @param {{policy:NodePolicy,hold:string|NodeHold|null|undefined}} options - Scheduling state and account refusal
+ * @returns {Promise<string|NodeHold>} The reason the offer could not run the job
  */
 async function refusalReason(deps, row, offer, { policy, hold }) {
   if (earlyFallback(row, policy.now)) {
@@ -310,7 +314,7 @@ async function refusalReason(deps, row, offer, { policy, hold }) {
  * @param {Row} row - Queued job
  * @param {NodeInfo[]} nodes - Live matching nodes
  * @param {NodePolicy} policy - Scheduling state
- * @returns {Promise<string|null>} Blocking reason
+ * @returns {Promise<NodeHold|null>} Blocking reason
  */
 export const nodeHold = async (deps, row, nodes, policy) => {
   // A retry waiting for its backoff is not held.
@@ -320,7 +324,8 @@ export const nodeHold = async (deps, row, nodes, policy) => {
   ) {
     return null;
   }
-  let reason = null;
+  /** @type {NodeHold|null} */
+  let hold = null;
   let exhausted = 0;
   const lacking = new Set();
   for (const node of nodes) {
@@ -329,23 +334,31 @@ export const nodeHold = async (deps, row, nodes, policy) => {
       return null;
     }
     // A missing model or agent user only counts when no node has another reason.
-    if (refused === noRefusalTarget) {
+    if (typeof refused !== 'string') {
+      hold = refused;
+    } else if (refused === noRefusalTarget) {
       exhausted++;
     } else if (refused === NO_HOOKS || refused === noModel(row.provider)) {
       lacking.add(refused);
-    } else {
-      reason = refused;
+    } else if (!hold?.replacement) {
+      hold = { reason: refused };
     }
   }
-  if (reason) {
-    return reason;
-  }
-  if (exhausted === nodes.length && exhausted > 0) {
-    return noRefusalTarget;
+  return hold ?? remainingHold(row, lacking, exhausted, nodes.length);
+};
+
+/** @param {Row} row - Queued job
+ * @param {Set<string>} lacking - Missing hook or model support
+ * @param {number} exhausted - Nodes with no independent target
+ * @param {number} total - Matching nodes
+ * @returns {NodeHold|null} The hold when no account or provider supplied one */
+function remainingHold(row, lacking, exhausted, total) {
+  if (exhausted === total && exhausted > 0) {
+    return { reason: noRefusalTarget };
   }
   if (lacking.size > 1) {
-    return noModelWithHooks(row.provider);
+    return { reason: noModelWithHooks(row.provider) };
   }
   const [only = null] = lacking;
-  return only;
-};
+  return only ? { reason: only } : null;
+}

@@ -25,7 +25,7 @@ import { reviewedAccount, unavailableExcept } from '#test/terms.mjs';
 import { createServices } from '../index.mjs';
 import { accountReasons } from '../queue/availability.mjs';
 
-/** @import { Job, Services } from '../types.d.ts' */
+/** @import { Job, NodeInfo, Services } from '../types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
 /** Reopens services against the same store to exercise persisted review state.
  * @param {Awaited<ReturnType<typeof createTestServices>>} t - Test services
@@ -1247,6 +1247,12 @@ for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
     'grok',
     false,
   ],
+  [
+    'standalone Grok terms pending with a signed-out primary account',
+    'ready',
+    'grok',
+    false,
+  ],
   ['Perplexity Sonar cannot review', 'ready', 'perplexity', false],
 ])) {
   it(`routes a refusal retry with the worker offer (${scenario})`, async () => {
@@ -1254,7 +1260,7 @@ for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
     const root = await setup(t, {
       reviewer: { provider: 'codex', model: 'gpt-5' },
     });
-    const { reviews, settings, queue, jobs, nodes } = t.services;
+    const { reviews, settings, queue, jobs, nodes, accounts } = t.services;
     await settings.update('swarm', { provider: 'codex', fallbacks: [] });
     if (initialOffer !== 'ready') {
       await settings.update('providers', { claude: { enabled: false } });
@@ -1289,35 +1295,55 @@ for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
       assert.equal(saved.autopilot?.status, 'needs owner');
       return;
     }
-    assert.equal(retry?.provider, 'claude');
+    assert.ok(retry);
+    assert.equal(retry.provider, 'claude');
+    const fleet = [worker];
     if (scenario.endsWith('legacy exclusions')) {
       await t.store.run(
         "UPDATE jobs SET metadata = json_remove(metadata, '$.refusalTargets') WHERE id = ?",
         [retry.id]
       );
     }
+    if (scenario.endsWith('primary account')) {
+      const account = await reviewedAccount(t.services, {
+        provider: 'claude',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await accounts.setError(account.id, 'Authentication failed');
+      const resolved = await accounts.resolve('claude');
+      assert.match(resolved.reason ?? '', /signed out/);
+      await queue.setNode(retry.id, worker.id, by);
+      const other = await nodes.register({
+        id: 'other',
+        name: 'other',
+        role: 'member',
+        version: '1',
+      });
+      fleet.push(other);
+    }
     const pending = scenario.includes('Grok terms pending');
     const nextOffer = {
       ...offer,
       // The refused Codex is also ready and must remain excluded.
-      unavailable: unavailableExcept('codex', provider),
+      unavailable: {
+        ...unavailableExcept('codex', provider),
+        ...(provider !== 'claude' && { claude: 'is signed out' }),
+      },
       pendingTerms: pending ? ['grok'] : [],
     };
     const { satelliteReady, held } = satelliteReadiness(nextOffer.pendingTerms);
     const recorded = await queue.lease({ ...nextOffer, capacity: 0 });
     assert.equal(recorded, null);
-    const hold = await queue.jobHold(retry.id, [worker]);
-    const summary = await queue.holds([worker]);
-    assert.equal(Boolean(hold), !ready);
-    assert.equal(summary.total, ready ? 0 : 1);
+    await assertWorkerOfferHolds(queue, retry.id, fleet, { ready, pending });
     const lease = await queue.lease({ ...nextOffer, satelliteReady });
-    if (ready) {
-      assert.equal(lease?.id, retry.id);
+    assert.equal(Boolean(lease), ready);
+    if (lease) {
+      assert.equal(lease.id, retry.id);
       assert.equal(lease.provider, provider);
       assert.equal(lease.mode, 'ro');
       assert.equal(lease.accountId, null);
-    } else {
-      assert.equal(lease, null);
     }
     if (pending) {
       assert.deepEqual([...held], ['grok']);
@@ -1333,6 +1359,28 @@ for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
       assert.equal(clear.total, 0);
     }
   });
+}
+
+/** @param {Services['queue']} queue - Queue
+ * @param {string} id - Refusal retry
+ * @param {NodeInfo[]} fleet - Live workers
+ * @param {{ready:boolean,pending:boolean}} offer - Expected availability */
+async function assertWorkerOfferHolds(queue, id, fleet, { ready, pending }) {
+  const hold = await queue.jobHold(id, fleet);
+  const summary = await queue.holds(fleet);
+  assert.equal(Boolean(hold), !ready);
+  assert.equal(summary.total, ready ? 0 : 1);
+  if (pending) {
+    const reason = 'Grok account terms need review on its node';
+    assert.equal(hold, reason);
+    assert.deepEqual(summary.reasons, { [reason]: 1 });
+    if (fleet.length > 1) {
+      assert.deepEqual(
+        summary.waiting?.map(item => [item.node.id, item.signedOut]),
+        [['sat', false]]
+      );
+    }
+  }
 }
 
 for (const state of ['signed out', 'signed out beside Automatic', 'cooldown']) {

@@ -135,9 +135,12 @@ function describe(e, { category, missing, together, now, lane }) {
  * @returns {string}
  * A short status that includes a repair stage or batch position when relevant.
  */
-function progress({ id, state, gate }, batch) {
+function progress({ id, state, gate, repair }, batch) {
   if (state === 'repairing') {
     return `${gate?.stage === 'reviewing' ? 'reviewing' : 'preparing'} a check repair`;
+  }
+  if (state === 'rebasing' && repair?.retryReason !== undefined) {
+    return repair.stage;
   }
   return batch.length > 1
     ? `${state} · batch ${batch.indexOf(id) + 1} of ${batch.length}`

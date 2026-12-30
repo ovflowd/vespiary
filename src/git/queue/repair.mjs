@@ -119,31 +119,17 @@ const replayFailure = ({ state, error, metadata }) =>
  */
 export async function inspectReplay(request, job) {
   const { ctx, e, policy } = request;
+  if (e.repair?.retryReason !== undefined) {
+    await retryRepair(request, e.repair.retryReason, {
+      feedback: e.repair.feedback,
+    });
+    return true;
+  }
   const m = job.metadata;
   /** @type {ReplayReport} */
   const report = m.replay;
   if (!report) {
-    const failure = replayFailure(job);
-    if (e.repair) {
-      await retryRepair(request, failure ?? 'Replay failed', {
-        feedback: failure ?? undefined,
-      });
-      return true;
-    }
-    if (m.replayChange && failure) {
-      e.repair = {
-        policy: '',
-        models: [],
-        stage: 'parked',
-        attempts: [],
-        report: { files: [], intent: '', hunks: [] },
-      };
-      throw conflict(failure);
-    }
-    if (m.replayChange && m.committed) {
-      throw conflict('Missing replay evidence');
-    }
-    return false;
+    return inspectMissingReplay(request, job);
   }
   validateReplay(request, job);
   if (!e.repair && report.equivalent === true && !report.files.length) {
@@ -171,6 +157,34 @@ export async function inspectReplay(request, job) {
     return true;
   }
   return reviewPatch(request, r, job);
+}
+
+/** @param {RepairRequest} request - Active integration
+ * @param {Job} job - Integration without a replay report
+ * @returns {Promise<boolean>} Whether a repair is continuing */
+async function inspectMissingReplay(request, job) {
+  const { e } = request;
+  const failure = replayFailure(job);
+  if (e.repair) {
+    await retryRepair(request, failure ?? 'Replay failed', {
+      feedback: failure ?? undefined,
+    });
+    return true;
+  }
+  if (job.metadata.replayChange && failure) {
+    e.repair = {
+      policy: '',
+      models: [],
+      stage: 'parked',
+      attempts: [],
+      report: { files: [], intent: '', hunks: [] },
+    };
+    throw conflict(failure);
+  }
+  if (job.metadata.replayChange && job.metadata.committed) {
+    throw conflict('Missing replay evidence');
+  }
+  return false;
 }
 
 /** @param {RepairRequest} request - Active integration

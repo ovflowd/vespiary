@@ -164,8 +164,13 @@ const FREE = new Set(['unavailable', 'accepted', 'discarded']);
  * list the strongest model last.
  * @param {Repair} repair - Current replay
  * @param {number} max - Attempts allowed
+ * @param {Set<string>} [offline] - Targets unavailable on this dispatch pass
  * @returns {string|undefined} Who repairs next, if anyone */
-export function nextTarget({ models, attempts, spent: carried = 0 }, max) {
+export function nextTarget(
+  { models, attempts, spent: carried = 0 },
+  max,
+  offline
+) {
   const spent = carried + attempts.filter(a => !FREE.has(a.status)).length;
   if (spent >= max) {
     return;
@@ -173,7 +178,7 @@ export function nextTarget({ models, attempts, spent: carried = 0 }, max) {
   const down = new Set(
     attempts.filter(a => a.status === 'unavailable').map(a => a.target)
   );
-  const open = models.filter(model => !down.has(model));
+  const open = models.filter(model => !down.has(model) && !offline?.has(model));
   return spent && spent === max - 1
     ? open.at(-1)
     : open[Math.min(spent, open.length - 1)];

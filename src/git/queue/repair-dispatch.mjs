@@ -12,6 +12,7 @@ import {
   reviewTarget,
   writers,
 } from './repair-policy.mjs';
+import { failureText } from './summary.mjs';
 
 /** @import { RepairRequest, Repair } from './types.d.ts' */
 
@@ -114,7 +115,7 @@ export async function retryRepair(
   reason,
   { feedback, rejected } = {}
 ) {
-  const { e, policy } = request;
+  const { e } = request;
   const r = e.repair;
   if (!r?.pending?.length) {
     throw conflict(reason);
@@ -134,11 +135,23 @@ export async function retryRepair(
     restart(r);
   }
   r.feedback = feedback?.slice(0, 1000);
+  delete r.retryReason;
+  await dispatchWriter(request, r, reason);
+}
+
+/** Try the configured ladder, keeping temporary exclusions local to this pass.
+ * @param {RepairRequest} request - Current entry
+ * @param {Repair} r - Attempt budget
+ * @param {string} reason - Last failure */
+async function dispatchWriter(request, r, reason) {
+  const { policy } = request;
+  const offline = new Set();
   /** @returns {string|undefined} Who repairs next */
   const next = () =>
     nextTarget(
       policy.requireLightweightReview ? { ...r, models: writers(r) } : r,
-      policy.maxRepairAttempts
+      policy.maxRepairAttempts,
+      offline
     );
   // Outages are left to the ladder. This is about a list that could never work.
   const configured = { ...r, attempts: [], unfit: [] };
@@ -150,16 +163,27 @@ export async function retryRepair(
     try {
       await dispatch(request, r, target, false);
       return;
-    } catch {
-      r.attempts.push({
-        target,
-        id: '',
-        status: 'unavailable',
-        tokens: 0,
-        duration: 0,
-      });
+    } catch (error) {
+      if (hasErrorCode(error, 'E_UNAVAILABLE')) {
+        offline.add(target);
+      } else if (hasErrorCode(error, 'E_INVALID')) {
+        r.attempts.push({
+          target,
+          id: '',
+          status: 'unavailable',
+          tokens: 0,
+          duration: 0,
+        });
+      } else {
+        throw error;
+      }
     }
     target = next();
+  }
+  if (offline.size) {
+    r.retryReason = failureText(reason);
+    r.stage = 'waiting for repair worker';
+    return;
   }
   // Nothing judged the work, so a later pass may still repair it.
   if (r.attempts.length && r.attempts.every(a => a.status === 'unavailable')) {

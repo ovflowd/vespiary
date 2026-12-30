@@ -227,8 +227,11 @@ queueSuite(
         };
         const refused = await queue.lease({ ...offer, unavailable });
         assert.equal(refused, null);
-        const reason = await queue.jobHold(job.id, [worker]);
-        assert.match(reason ?? '', /Codex/i);
+        const reason = 'Claude Code account terms need review on its node';
+        const hold = await queue.jobHold(job.id, [worker]);
+        assert.equal(hold, reason);
+        const held = await queue.holds([worker]);
+        assert.deepEqual(held.reasons, { [reason]: 1 });
         await queue.lease({
           ...offer,
           capacity: 0,
@@ -554,6 +557,41 @@ queueSuite(
         const leased = await queue.lease(offer);
         const target = leased && [leased.id, leased.provider];
         assert.deepEqual(target, runsEarly ? [job.id, 'grok'] : null);
+      });
+    }
+
+    for (const ready of [true, false]) {
+      it(`checks a local fallback before the first worker offer (Claude ${ready ? 'ready' : 'terms pending'})`, async () => {
+        const { accounts, queue, settings } = t.services;
+        const worker = await join('worker', 'member');
+        await settings.update('swarm', { fallbacks: ['claude'] });
+        const codex = await reviewedAccount(t.services, {
+          provider: 'codex',
+          label: 'Codex',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        const claude = /** @type {const} */ ({
+          provider: 'claude',
+          label: 'Claude',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        if (ready) {
+          await reviewedAccount(t.services, claude);
+        } else {
+          await accounts.create(claude);
+        }
+        const job = await enqueue('waiting', { provider: 'codex' });
+        await accounts.setCooldown(codex.id, {
+          until: t.clock.now() + 60_000,
+          error: 'usage limit',
+        });
+        const summary = await queue.holds([worker]);
+        assert.deepEqual(summary.reasons, ready ? {} : { 'usage limit': 1 });
+        const lease = await queue.lease({ nodeId: worker.id });
+        assert.equal(lease?.id, ready ? job.id : undefined);
+        assert.equal(lease?.provider, ready ? 'claude' : undefined);
       });
     }
 

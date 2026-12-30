@@ -10,6 +10,7 @@ import { digest } from '../policy.mjs';
 import { reviewTarget, vetted } from '../repair-policy.mjs';
 import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
+import { summary as mergeQueueSummary } from '../summary.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
@@ -82,6 +83,82 @@ for (const stage of ['first repair', 'retry after an invalid answer']) {
     const resumed = await queue.lease(offer);
     assert.equal(resumed?.id, repair.active);
     assert.equal(resumed.provider, 'ollama');
+  });
+}
+
+for (const stage of ['first repair', 'retry after an invalid answer']) {
+  it(`defers the ${stage} while the only Ollama worker is unavailable`, async () => {
+    await using t = await createTestServices();
+    const { queue, nodes, jobs } = t.services;
+    const { add, run, step, finish, moved, ctx, p } = await setup(t, {
+      requireLightweightReview: false,
+      checks: [['npm', 'test']],
+      repairModels: ['ollama:qwen:8b'],
+      maxRepairAttempts: 2,
+    });
+    const worker = await nodes.register({
+      id: 'node',
+      name: 'worker',
+      role: 'member',
+      version: '1',
+      platform: 'linux',
+    });
+    await nodes.heartbeat(worker.id, { stats: { arch: 'x64' } });
+    await add();
+    await run('branch', '-f', 'main', moved);
+    await step();
+    await finish('INTEGRATED', {
+      baseCommit: moved,
+      committed: false,
+      replay: {
+        files: ['a'],
+        intent: 'both',
+        hunks: [
+          { path: 'a', before: '', after: '', main: 'one', incoming: 'two' },
+        ],
+      },
+    });
+    const retry = stage === 'retry after an invalid answer';
+    const attempts = retry ? ['invalid'] : [];
+    if (retry) {
+      const first = await step();
+      assert.ok(first.repair?.active, first.reason);
+      await finish('not JSON', {});
+    }
+    const down = await queue.lease({
+      nodeId: worker.id,
+      unavailable: { ollama: 'is unavailable' },
+    });
+    assert.equal(down, null);
+    for (let pass = 0; pass < 2; pass++) {
+      const waiting = await step();
+      assert.equal(waiting.state, 'rebasing', waiting.reason);
+      assert.equal(waiting.repair?.stage, 'waiting for repair worker');
+      assert.equal(waiting.repair.active, undefined);
+      assert.deepEqual(
+        waiting.repair.attempts.map(a => a.status),
+        attempts
+      );
+    }
+    const lane = await readLane(ctx, p);
+    assert.equal(
+      mergeQueueSummary(lane, t.clock.now())[0].status,
+      'In progress · waiting for repair worker'
+    );
+    await queue.lease({ nodeId: worker.id, unavailable: {} });
+    const resumed = await step();
+    assert.ok(resumed.repair?.active, resumed.reason);
+    assert.deepEqual(
+      resumed.repair.attempts.map(a => a.status),
+      [...attempts, 'running']
+    );
+    const job = await jobs.get(resumed.repair.active);
+    assert.equal(job.provider, 'ollama');
+    if (retry) {
+      assert.match(job.prompt, /reply was not a JSON array/);
+    }
+    const leased = await queue.lease({ nodeId: worker.id, unavailable: {} });
+    assert.equal(leased?.id, job.id);
   });
 }
 

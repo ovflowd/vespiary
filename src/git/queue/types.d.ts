@@ -166,6 +166,8 @@ export type Repair = {
   reviewer?: string;
   first?: Hunk[];
   feedback?: string;
+  /** Failure to resume from while no repair worker can take the next attempt. */
+  retryReason?: string;
   spent?: number;
   /** Models that failed to review this result. */
   unfit?: string[];
