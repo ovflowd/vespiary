@@ -288,6 +288,7 @@ describe('Coder template for Azure VMs', async () => {
     'vespiary.socket',
     'vespiary-agent.socket',
     'vespiary-agent@.service',
+    'vespiary.slice',
     'vespiary-agents.slice',
     'vespiary-memory.socket',
     'vespiary-memory@.service',

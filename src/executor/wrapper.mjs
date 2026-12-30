@@ -26,6 +26,7 @@ import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
+import { giveWay } from './give-way.mjs';
 import { fixEnvironment, jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
 import { wrapperFailure } from './resource-events.mjs';
@@ -481,6 +482,7 @@ const startRun = async options => {
  */
 export const runExecWrapper = async options => {
   const startedAt = Date.now();
+  giveWay();
   const run = await startRun(options);
   const { files, mode } = run;
   const { ended, output } = await collectJobOutput(run, runChildren);

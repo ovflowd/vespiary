@@ -29,6 +29,16 @@ try {
   } else if (['gate', 'git-sign', 'sign'].includes(process.argv[2] ?? '')) {
     const { runAgentCommand } = await import('#cli/agent-commands.mjs');
     await runAgentCommand(process.argv, { exit });
+  } else if (
+    process.argv[2] === 'exec-wrapper' &&
+    process.argv[3] === '--socket' &&
+    process.argv.length === 4
+  ) {
+    // The agent launcher. The daemon waits for its answer, and loading all
+    // commands first takes several times as long as the answer does.
+    const { resolveHome } = await import('#core/paths.mjs');
+    const { serveAgentRequest } = await import('#executor/isolation.mjs');
+    process.exitCode = await serveAgentRequest({ home: resolveHome() });
   } else {
     const { run } = await import('#cli/index.mjs');
     await run(process.argv, { exit });

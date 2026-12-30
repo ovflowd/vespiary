@@ -6,8 +6,9 @@ import { dirname, join } from 'node:path';
 import { isNotFound } from '#core/file-entry.mjs';
 import { formatHost } from '#core/net.mjs';
 import { CLI_ENTRY, systemdQuote, unitText } from '#core/shell.mjs';
-import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';
+import { DEFAULT_AGENT_SOCKET, JOBS_CPU_WEIGHT } from '#executor/constants.mjs';
 import { NO_DEBUG_SIGNAL } from '#executor/debug-signal.mjs';
+import { JOBS_SLICE } from '#executor/give-way.mjs';
 import { unitLimits } from '#executor/limits.mjs';
 
 import { renderCapacityUnits } from './capacity-units.mjs';
@@ -317,6 +318,7 @@ const agentServiceLines = options => [
  */
 export const renderAgentUnits = options => ({
   ...renderCapacityUnits(options.user),
+  [JOBS_SLICE]: `[Unit]\nDescription=Vespiary jobs and runners, which give way to other programs\n\n[Slice]\nCPUWeight=${JOBS_CPU_WEIGHT}\n`,
   'vespiary-agents.slice': `[Unit]\nDescription=Vespiary job memory pool\n\n[Slice]\nMemoryMax=${options.poolMax ?? '75%'}\n\n[Install]\nWantedBy=multi-user.target\n`,
   [AGENT_SOCKET_UNIT]: agentSocketLines(options).join('\n'),
   [AGENT_SERVICE_UNIT]: agentServiceLines(options).join('\n'),
