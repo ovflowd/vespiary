@@ -217,11 +217,14 @@ describe('rootProblem', () => {
       join(homedir(), '.claude', 'projects'),
       join(homedir(), '.codex', 'sessions'),
     ]);
-    // Sessions there hold private chats, so no share reaches them.
+    // Sessions there hold private chats, so no share reaches them. These are
+    // this machine's paths, so its platform's rules compare them.
     assert.match(
       String(
         rootProblem(join(homedir(), '.claude'), {
           ...where,
+          home: homedir(),
+          platform: process.platform,
           protectedPaths: shared,
         })
       ),
