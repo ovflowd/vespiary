@@ -1,8 +1,8 @@
+import { requestedBranch } from '#git/branches/work-target.mjs';
 import { liveReviewTarget } from '#git/review-target.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
-import { workBases } from '../work-base.mjs';
 import { latestPinnedReview } from './dispatch.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -34,15 +34,12 @@ function conflictKey(project, work) {
   }
 }
 
-/** Resolve a named checkout first. An implicit HEAD request can still
- * confirm a recorded conflict from the live remote HEAD.
- * @param {Deps} deps - Job history
- * @param {Project} project - Saved repository
- * @param {Job} work - Published checkout
- * @returns {Promise<string|null|undefined>} Branch, remote HEAD, or unknown */
-async function conflictTarget(deps, project, work) {
-  const bases = await workBases(deps, project, [work.id]);
-  return bases.get(work.id) ?? (work.baseRef === null ? null : undefined);
+/** Publication checks the immediate checkout, which may be a stack branch.
+ * @param {Job['baseRef']} baseRef - Original checkout request
+ * @param {string|null} checkedOutBase - Exact host branch selected by checkout
+ * @returns {string|null|undefined} Branch, remote HEAD, or unknown */
+function conflictTarget(baseRef, checkedOutBase) {
+  return checkedOutBase || (baseRef === null ? null : requestedBranch(baseRef));
 }
 
 /** @param {Deps} deps - Services outside the transaction
@@ -65,7 +62,7 @@ export async function probeConflict(deps, row) {
   if (key) {
     const pinned = await latestPinnedReview(deps, work);
     if (!pinned) {
-      const branch = await conflictTarget(deps, project, work);
+      const branch = conflictTarget(work.baseRef, workRow.checked_out_base);
       if (branch === undefined) {
         return { key, conflicted: false };
       }
@@ -86,8 +83,14 @@ export async function recheckConflict({ deps, project, work }, probe) {
     return false;
   }
   if (probe?.key === key) {
-    const branch = await conflictTarget(deps, project, work);
-    if (branch === probe.branch) {
+    const row = await deps.store.get(
+      'SELECT checked_out_base FROM jobs WHERE project_id=? AND id=?',
+      [project.id, work.id]
+    );
+    if (
+      row &&
+      conflictTarget(work.baseRef, row.checked_out_base) === probe.branch
+    ) {
       return probe.conflicted;
     }
   }

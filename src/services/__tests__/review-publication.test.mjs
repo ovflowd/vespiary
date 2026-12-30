@@ -12,7 +12,16 @@ import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { uncommittedNotice } from '#executor/unpushed.mjs';
 import { createServices } from '#services/index.mjs';
-import { by, finding, finish, head, report, setup } from '#test/review.mjs';
+import { git } from '#test/executor.mjs';
+import {
+  by,
+  finding,
+  finish,
+  head,
+  publishedReviewSource,
+  report,
+  setup,
+} from '#test/review.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 it('leaves a finished fix without a commit to the owner', async () => {
@@ -375,3 +384,73 @@ it('allows store writes during the conflict probe and checks the work again', as
   const [review] = await queue.list({ state: 'queued' });
   assert.equal(review?.kind, 'review');
 });
+
+for (const [evidence, current] of /** @type {const} */ ([
+  ['recorded checkout', true],
+  ['qualified original ref', true],
+  ['recorded checkout', false],
+])) {
+  it(`probes the immediate stack base (evidence ${evidence}, conflict tip current ${current})`, async () => {
+    await using t = await createTestServices();
+    const { projects, reviews, queue } = t.services;
+    const {
+      repo,
+      source,
+      commit: targetCommit,
+    } = await publishedReviewSource(t);
+    const project = await projects.create({
+      name: 'stack',
+      sourceKind: 'git',
+      source,
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: { review: { enabled: false, autoFix: true } },
+    });
+    const input = { project: project.id, title: 'work', prompt: 'edit' };
+    const lower = await queue.enqueue(input, by);
+    const lowerBranch = `vespiary/${lower.id}`;
+    const baseCommit = git(repo, ['rev-parse', 'main']);
+    git(repo, ['branch', lowerBranch, baseCommit]);
+    await finish(t, 'done', {
+      commit: baseCommit,
+      checkedOutBase: 'main',
+      pushed: true,
+    });
+    await projects.update(project.id, {
+      providerOverrides: { review: { enabled: true, autoFix: true } },
+    });
+    const recorded = evidence === 'recorded checkout';
+    const upper = await queue.enqueue(
+      {
+        ...input,
+        baseRef: recorded ? lowerBranch : `refs/heads/${lowerBranch}`,
+      },
+      by
+    );
+    git(repo, ['branch', '-f', lowerBranch, targetCommit]);
+    await finish(t, 'done', {
+      commit: head,
+      baseCommit,
+      ...(recorded && { checkedOutBase: lowerBranch }),
+      pushed: true,
+      targetCommit,
+      targetConflicts: ['file'],
+    });
+    if (!current) {
+      git(repo, ['switch', '--quiet', lowerBranch]);
+      git(repo, [
+        'commit',
+        '--quiet',
+        '--allow-empty',
+        '-m',
+        'Advance stack base',
+      ]);
+    }
+
+    await reviews.tick();
+    const [child] = await queue.list({ state: 'queued' });
+    assert.equal(child?.parentId, upper.id);
+    assert.equal(child?.mode, current ? 'rw' : 'ro');
+    assert.match(child.title, current ? /^Refresh base for / : /^Review /);
+  });
+}

@@ -539,12 +539,14 @@ for (const state of ['waiting', 'unknown: verify']) {
   });
 }
 
-for (const [builtFor, hosted] of [
-  ['main', 'main'],
-  ['main', 'origin/main'],
-  ['origin/main', 'origin/main'],
-]) {
-  it(`defers the landing alert until target verification (built for ${builtFor}, host selects ${hosted})`, async () => {
+for (const [builtFor, hosted, rerun] of /** @type {const} */ ([
+  ['main', 'main', false],
+  ['main', 'origin/main', false],
+  ['origin/main', 'origin/main', false],
+  ['main', 'main', true],
+  ['main', 'origin/main', true],
+])) {
+  it(`defers the landing alert until target verification (built for ${builtFor}, host selects ${hosted}, rerun ${rerun})`, async () => {
     await using t = await createTestServices();
     const { ctx, p: original } = await enrollment(t, false);
     const repo = await repository(t.paths.home);
@@ -560,7 +562,7 @@ for (const [builtFor, hosted] of [
         review: { enabled: true, convergence: 'strict' },
       },
     });
-    const work = await queue.enqueue(
+    const first = await queue.enqueue(
       {
         project: p.id,
         title: 'work',
@@ -570,6 +572,11 @@ for (const [builtFor, hosted] of [
       { by: 'test' }
     );
     const finish = completeQueuedJob(queue, p.source);
+    let work = first;
+    if (rerun) {
+      await finish('Original run', {});
+      work = await queue.rerun(first.id, { by: 'test' });
+    }
     await finish('Done', {
       commit: repo.head,
       checkedOutBase: builtFor,
@@ -592,6 +599,12 @@ for (const [builtFor, hosted] of [
         ).length;
     const pending = await jobs.get(work.id);
     assert.equal(pending.autopilot?.status, 'approved');
+    assert.equal(pending.autopilot.root, work.id);
+    const row = await t.store.get(
+      'SELECT review_series_id FROM jobs WHERE id=?',
+      [work.id]
+    );
+    assert.equal(row?.review_series_id ?? work.id, first.id);
     assert.match(
       pending.autopilot?.reason ?? '',
       /Waiting for the host to verify/

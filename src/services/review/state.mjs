@@ -227,7 +227,7 @@ export async function finishEnrollment(deps, request, reason) {
   await tx.run(async () => {
     const row = await store.get(
       `SELECT id,project_id,title,review_data FROM jobs WHERE project_id=? AND review_status='approved'
-       AND id=(SELECT COALESCE(review_series_id,id) FROM jobs WHERE id=?)${forUpdate(store)}`,
+       AND id=(SELECT COALESCE(review_root,id) FROM jobs WHERE id=?)${forUpdate(store)}`,
       [request.project, request.id]
     );
     if (!row) {
