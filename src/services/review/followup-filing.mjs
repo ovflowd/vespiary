@@ -36,13 +36,31 @@ export async function tracked({ deps, root, project }, ids) {
     return new Map();
   }
   const rows = await deps.store.all(
-    `SELECT f.id,f.fingerprint FROM review_followups f WHERE f.project_id=? AND f.source_digest=?
+    `SELECT f.id,f.fingerprint,a.fingerprint AS alias_fingerprint FROM review_followups f
+     LEFT JOIN review_followup_aliases a ON a.followup_id=f.id
+       AND a.project_id=f.project_id AND a.source_digest=f.source_digest
+       AND a.fingerprint IN ${sqlList(ids)}
+       AND NOT EXISTS (SELECT 1 FROM review_followups exact WHERE exact.project_id=f.project_id
+         AND exact.source_digest=f.source_digest AND exact.fingerprint=a.fingerprint AND exact.duplicate=0)
+     WHERE f.project_id=? AND f.source_digest=?
      AND f.duplicate=0 AND f.private_context=0
      AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.export_started_at IS NULL
-     AND (f.landed=1 OR ',' || f.works || ',' LIKE ?) AND f.fingerprint IN ${sqlList(ids)}`,
-    [root.projectId, digest(project.source), `%,${root.id},%`, ...ids]
+     AND (f.landed=1 OR ',' || f.works || ',' LIKE ?)
+     AND (f.fingerprint IN ${sqlList(ids)} OR a.fingerprint IS NOT NULL)`,
+    [...ids, root.projectId, digest(project.source), `%,${root.id},%`, ...ids]
   );
-  return new Map(rows.map(row => [String(row.fingerprint), String(row.id)]));
+  const requested = new Set(ids);
+  const links = new Map();
+  for (const reports of Map.groupBy(rows, row => row.id).values()) {
+    const [{ id, fingerprint, alias_fingerprint: alias }] = reports;
+    if (requested.has(fingerprint)) {
+      links.set(String(fingerprint), String(id));
+    } else if (reports.length === 1 && alias) {
+      // When siblings name the same card, filing only trusts the exact match.
+      links.set(String(alias), String(id));
+    }
+  }
+  return links;
 }
 
 /** Findings a prompt lists, the work's own and the most severe first. */

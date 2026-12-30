@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { outcomesOf } from '#services/review/followup-outcomes.mjs';
 import { refOf } from '#services/review/followup-rules.mjs';
 import { validateFindings } from '#src/review/contract.mjs';
 import { reconcile } from '#src/review/reconcile.mjs';
@@ -760,55 +761,74 @@ it('uses a distinct pre-fix pin on a same-head retry', async t => {
 });
 
 it('keeps unresolved evidence through pinned retries', async t => {
-  for (const [symbol, fresh] of /** @type {const} */ ([
-    ['save', undefined],
-    ['movedSave', undefined],
-    ['save', { ...comparison, head: run(next, null) }],
+  for (const [symbol, retries] of /** @type {const} */ ([
+    ['save', ['absent']],
+    ['movedSave', ['absent']],
+    ['save', ['timeout', 'absent']],
+    ['save', ['wrong pin', 'timeout', 'absent']],
   ])) {
     await t.test(
-      `re-reported symbol=${symbol}, comparison=${fresh ? 'unknown head exit' : 'absent'}`,
+      `symbol=${symbol}, comparisons=${retries.join(' → ')}`,
       async () => {
         await using db = await createTestServices();
         const { approvals, jobs, queue, reviews } = db.services;
         const id = await verify(db, [uncertain], {
           review: { autoFix: false },
         });
+        for (const retry of retries) {
+          const fresh =
+            retry === 'absent'
+              ? undefined
+              : {
+                  ...comparison,
+                  head: retry === 'timeout' ? run(next, null) : run(base, 0),
+                };
+          await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
+          await reviews.tick();
+          const before = await jobs.get(id);
+          assert.ok(before.autopilot?.history?.length);
+          const previousReview = before.autopilot.history.at(-1)?.reviewId;
+          const review = await retryPinned(db, id);
+          const repeated = finding({
+            ...uncertain,
+            location: { ...uncertain.location, symbol },
+            origin: 'previous-unfixed',
+            comparison: fresh,
+          });
+          await finish(db, report(next, [repeated]), {
+            baseCommit: next,
+            model: 'first',
+          });
+          await reviews.tick();
+          const after = await jobs.get(id);
+          const latest = after.autopilot?.history?.at(-1);
+          assert.ok(latest?.findings);
+          const [recorded] = latest.findings;
+          assert.equal(recorded.rule, 'inconclusive');
+          assert.equal(recorded.linkedReview, previousReview);
+          assert.deepEqual(recorded.comparison, fresh);
+          assert.deepEqual(recorded.priorComparison, uncertain.comparison);
+          const [triage] = await queue.list({ state: 'queued' });
+          assert.ok(
+            triage.prompt.includes(
+              `"priorComparison":${JSON.stringify(uncertain.comparison)}`
+            )
+          );
+          assert.equal(latest.reviewId, review.id);
+        }
         await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
-        await reviews.tick();
-        const before = await jobs.get(id);
-        const previousReview = before.autopilot?.history?.at(-1)?.reviewId;
-        const review = await retryPinned(db, id);
-        const repeated = finding({
-          ...uncertain,
-          location: { ...uncertain.location, symbol },
-          origin: 'previous-unfixed',
-          comparison: fresh,
-        });
-        await finish(db, report(next, [repeated]), {
-          baseCommit: next,
-          model: 'first',
-        });
         await reviews.tick();
         const after = await jobs.get(id);
         const latest = after.autopilot?.history?.at(-1);
-        assert.equal(latest?.findings?.[0].rule, 'inconclusive');
-        assert.equal(latest?.findings?.[0].linkedReview, previousReview);
-        assert.deepEqual(latest?.findings?.[0].comparison, fresh);
+        assert.ok(latest);
+        const [request] = await approvals.list({ jobId: id, state: 'pending' });
+        assert.ok(request.detail.uncertain);
+        assert.equal(request.detail.reviewId, latest.reviewId);
+        assert.deepEqual(request.detail.uncertain, latest.findings);
         assert.deepEqual(
-          latest?.findings?.[0].priorComparison,
+          request.detail.uncertain[0].priorComparison,
           uncertain.comparison
         );
-        const [triage] = await queue.list({ state: 'queued' });
-        assert.ok(
-          triage.prompt.includes(
-            `"priorComparison":${JSON.stringify(uncertain.comparison)}`
-          )
-        );
-        await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
-        await reviews.tick();
-        const [request] = await approvals.list({ jobId: id, state: 'pending' });
-        assert.equal(request.detail.reviewId, review.id);
-        assert.deepEqual(request.detail.uncertain, latest?.findings);
         assert.deepEqual(request.detail.choices, [
           'another',
           'three',
@@ -925,17 +945,19 @@ it('checks independently confirmed draft-loss reachability before accepting tria
 });
 
 it('keeps reproduced release blockers through both triage protocols', async t => {
-  for (const [protocol, kind, severity] of /** @type {const} */ ([
+  for (const [protocol, kind, severity, retry] of /** @type {const} */ ([
     ['scoped', 'logic', 'high'],
     ['scoped', 'wrong-result', 'medium'],
     ['scoped', 'decision-violation', 'medium'],
     ['scoped', 'wrong-result', 'high'],
+    ['scoped', 'wrong-result', 'high', 'timeout'],
+    ['scoped', 'wrong-result', 'high', 'wrong pin'],
     ['boolean', 'wrong-result', 'medium'],
     ['boolean', 'decision-violation', 'medium'],
     ['boolean', 'wrong-result', 'high'],
   ])) {
     await t.test(
-      `protocol=${protocol}, class=${kind}, severity=${severity}`,
+      `protocol=${protocol}, class=${kind}, severity=${severity}, retry=${retry ?? 'none'}`,
       async () => {
         await using db = await createTestServices();
         const { reviews, jobs, queue, followups } = db.services;
@@ -947,8 +969,25 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
           comparison: scoped ? uncertain.comparison : undefined,
         });
         const id = await verify(db, [item], {
-          review: { autoShipWhenTriaged: true, softLimit: 2 },
+          review: { autoShipWhenTriaged: true, softLimit: 2, autoFix: !retry },
         });
+        if (retry) {
+          await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
+          await reviews.tick();
+          await retryPinned(db, id);
+          const repeated = {
+            ...item,
+            comparison: {
+              ...comparison,
+              head: retry === 'timeout' ? run(next, null) : run(base, 0),
+            },
+          };
+          await finish(db, report(next, [repeated]), {
+            baseCommit: next,
+            model: 'first',
+          });
+          await reviews.tick();
+        }
         const [triage] = await queue.list({ state: 'queued' });
         assert.equal(triage.createdBy, 'review-triage');
         await finish(
@@ -1042,8 +1081,81 @@ async function landRegistryFinding(db, item) {
   return earlier.projectId;
 }
 
+/** Seed an established alias with the requested registry visibility.
+ * @param {TestServices} db - Test store
+ * @param {string} canonical - Canonical finding fingerprint
+ * @param {string} alias - Alias fingerprint
+ * @param {string|undefined} excluded - Why the alias should not link */
+async function seedRegistryAlias(db, canonical, alias, excluded) {
+  await db.store.run(
+    `INSERT INTO review_followup_aliases (project_id,source_digest,fingerprint,followup_id)
+       SELECT project_id,COALESCE(?,source_digest),?,id FROM review_followups WHERE fingerprint=?`,
+    [excluded === 'old source' ? 'other-source' : null, alias, canonical]
+  );
+  if (excluded === 'private' || excluded === 'unlanded') {
+    await db.store.run(
+      'UPDATE review_followups SET private_context=?,landed=? WHERE fingerprint=?',
+      [
+        Number(excluded === 'private'),
+        Number(excluded !== 'unlanded'),
+        canonical,
+      ]
+    );
+  }
+}
+
+/** Check the canonical card before and after the reviewed work lands.
+ * @param {TestServices} db - Test store
+ * @param {Round} round - Final review
+ * @param {{id:string,canonical:string,finalHead:string,detail:string|null,excluded?:string}} expected - Landing and evidence to verify */
+async function assertRegistryLanding(
+  db,
+  round,
+  { id, canonical, finalHead, detail, excluded }
+) {
+  const { audit, followups } = db.services;
+  assert.ok(round.findings);
+  const [recorded] = round.findings;
+  assert.equal(recorded.rule, excluded ? 'not-reproduced' : 'already-fixed');
+  const before = await db.store.get(
+    'SELECT id, job_id, evidence, dismissed_at, review_outcomes FROM review_followups WHERE fingerprint=?',
+    [canonical]
+  );
+  assert.ok(before);
+  if (excluded) {
+    assert.equal(recorded.followupId, undefined);
+    assert.equal(before.dismissed_at, null);
+    assert.notEqual(outcomesOf(before)[id]?.status, 'fixed');
+    return;
+  }
+  assert.equal(recorded.followupId, before.id);
+  assert.equal(before.job_id, id);
+  assert.equal(before.evidence, detail);
+  assert.equal(before.dismissed_at, null);
+  assert.deepEqual(outcomesOf(before)[id], {
+    status: 'fixed',
+    detail,
+    workId: round.workId,
+    head: finalHead,
+  });
+  await audit.record({
+    actor: 'merge-queue',
+    via: 'merge-queue',
+    action: 'merge.landed',
+    target: round.workId,
+  });
+  db.clock.advance(120_000);
+  await followups.tick();
+  const closed = await db.store.get(
+    'SELECT dismissed_at, dismissal_reason FROM review_followups WHERE fingerprint=?',
+    [canonical]
+  );
+  assert.ok(closed?.dismissed_at);
+  assert.equal(closed.dismissal_reason, `Fixed by “work”. ${detail}`);
+}
+
 it('closes linked verified fixes on landing with privacy-aware evidence', async t => {
-  for (const [source, hidden, detail] of /** @type {const} */ ([
+  for (const [source, hidden, detail, excluded] of /** @type {const} */ ([
     [
       'focused reproduction',
       false,
@@ -1061,6 +1173,19 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
       'Focused reproduction passed on the reviewed head: ok',
     ],
     [
+      'landed registry alias',
+      false,
+      'Focused reproduction passed on the reviewed head: ok',
+    ],
+    [
+      'landed registry alias, independent opinion',
+      false,
+      'The pinned head returns the expected count.',
+    ],
+    ['landed registry alias, private card', false, null, 'private'],
+    ['landed registry alias, old source', false, null, 'old source'],
+    ['landed registry alias, unlanded card', false, null, 'unlanded'],
+    [
       'registry already assigned',
       false,
       'Focused reproduction passed on the reviewed head: latest pass',
@@ -1068,7 +1193,7 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
   ])) {
     await t.test(`source=${source}, private=${hidden}`, async () => {
       await using db = await createTestServices();
-      const { reviews, audit, followups, jobs, queue } = db.services;
+      const { reviews, jobs, queue } = db.services;
       const first = finding({
         ...wrong,
         comparison: undefined,
@@ -1084,20 +1209,28 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
       if (crossSeries) {
         projectId = await landRegistryFinding(db, first);
       }
-      const focused = source !== 'independent opinion';
-      const item = focused
-        ? {
-            ...wrong,
-            comparison: { ...comparison, head: run(next, 0) },
-          }
-        : uncertain;
+      const focused = !source.includes('independent opinion');
+      const alias = source.includes('alias');
+      const item = finding({
+        ...(focused
+          ? {
+              ...wrong,
+              comparison: { ...comparison, head: run(next, 0) },
+            }
+          : uncertain),
+        location: { ...wrong.location, symbol: alias ? 'save.items' : 'save' },
+      });
+      if (alias) {
+        await seedRegistryAlias(db, first.id, item.id, excluded);
+      }
       const blocker = finding({ class: 'upgrade-break' });
+      const prefix = crossSeries
+        ? `Follow-up ${refOf(first.id)} fixed: passing focused test\n\n`
+        : `Follow-up ${refOf(first.id)} open: still reproducible on the reviewed head\n\n`;
       const id = await verify(db, later ? [item, blocker] : [item], {
         projectId,
         setupFindings: crossSeries ? [] : [first],
-        prefix: crossSeries
-          ? `Follow-up ${refOf(first.id)} fixed: passing focused test\n\n`
-          : `Follow-up ${refOf(first.id)} open: still reproducible on the reviewed head\n\n`,
+        prefix: excluded ? '' : prefix,
       });
       let finalHead = next;
       if (later) {
@@ -1111,7 +1244,7 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
             [triage.id, 'private-reviewer', 1]
           );
         }
-        await finish(db, opinion('fixed'), {
+        await finish(db, opinion('fixed', item), {
           baseCommit: next,
           model: 'second',
         });
@@ -1121,34 +1254,19 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
       assert.ok(root.autopilot);
       assert.equal(root.autopilot.approvedSha, finalHead);
       const round = root.autopilot.history?.at(-1);
-      assert.ok(round);
-      assert.equal(round.findings?.[0].rule, 'already-fixed');
+      assert.ok(round?.findings);
+      const [recorded] = round.findings;
       assert.equal(
-        Boolean(round.findings?.[0].linkedReview),
-        source !== 'landed registry only'
+        Boolean(recorded.linkedReview),
+        !source.startsWith('landed registry')
       );
-      const before = await db.store.get(
-        'SELECT job_id, evidence, dismissed_at FROM review_followups WHERE fingerprint=?',
-        [first.id]
-      );
-      assert.ok(before);
-      assert.equal(before.job_id, id);
-      assert.equal(before.evidence, detail);
-      assert.equal(before.dismissed_at, null);
-      await audit.record({
-        actor: 'merge-queue',
-        via: 'merge-queue',
-        action: 'merge.landed',
-        target: round.workId,
+      await assertRegistryLanding(db, round, {
+        id,
+        canonical: first.id,
+        finalHead,
+        detail,
+        excluded,
       });
-      db.clock.advance(120_000);
-      await followups.tick();
-      const closed = await db.store.get(
-        'SELECT dismissed_at, dismissal_reason FROM review_followups WHERE fingerprint=?',
-        [first.id]
-      );
-      assert.ok(closed?.dismissed_at);
-      assert.equal(closed.dismissal_reason, `Fixed by “work”. ${detail}`);
     });
   }
 });

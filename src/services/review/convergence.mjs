@@ -1,6 +1,7 @@
 import { validateFindings } from '#src/review/contract.mjs';
 import { describe, needsTriage, sweepSites } from '#src/review/convergence.mjs';
 import {
+  comparisonEvidence,
   isSerious,
   previousComparisonHead,
   reconcile,
@@ -177,7 +178,7 @@ export function blocksTriageAcceptance(item, answer, round, history) {
   if (answer.reachable !== 'theoretical' && isSerious(confirmed)) {
     return true;
   }
-  const observation = (item.comparison ?? item.priorComparison)?.head;
+  const observation = comparisonEvidence(item, round.head)?.head;
   const reproduced = observation
     ? observation.sha === round.head && observation.exit === 1
     : Boolean(item.reproduction);

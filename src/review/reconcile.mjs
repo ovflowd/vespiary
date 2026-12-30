@@ -90,7 +90,8 @@ export function reconcile(item, history, { head, base, followupId }) {
   const links = linkedEvidence(
     previous.head === head ? prior[matched] : undefined,
     pending ? previous : known,
-    registry
+    registry,
+    head
   );
   const decision = verification(item, result);
   if (decision) {
@@ -108,13 +109,30 @@ export function reconcile(item, history, { head, base, followupId }) {
   return linkDecision(item, result, history.length >= 2, links);
 }
 
-/** Retain the last comparison from this pin as historical evidence.
+/** Prefer a completed observation of this head, retaining the latest attempt
+ * for diagnostics when neither observation can establish a result.
+ * @param {Pick<FindingDecision,'comparison'|'priorComparison'>} item - Current and historical observations
+ * @param {string} head - Trusted reviewed commit
+ * @returns {Finding['comparison']} Best comparison evidence on this head */
+export function comparisonEvidence({ comparison, priorComparison }, head) {
+  const attempts = [comparison, priorComparison];
+  return (
+    attempts.find(
+      attempt => attempt?.head.sha === head && attempt.head.exit !== null
+    ) ??
+    comparison ??
+    priorComparison
+  );
+}
+
+/** Retain the strongest comparison from this pin as historical evidence.
  * @param {FindingDecision|undefined} prior - Matched finding at the same head
  * @param {Round|undefined} linked - Review that first supplied the current link
  * @param {Pick<FindingDecision,'followupId'>} registry - Visible follow-up link
+ * @param {string} head - Trusted reviewed commit
  * @returns {Pick<FindingDecision,'priorComparison'|'linkedReview'|'followupId'>} Evidence links */
-function linkedEvidence(prior, linked, registry) {
-  const priorComparison = prior?.comparison ?? prior?.priorComparison;
+function linkedEvidence(prior, linked, registry, head) {
+  const priorComparison = prior && comparisonEvidence(prior, head);
   return {
     ...(priorComparison && { priorComparison }),
     ...(linked && { linkedReview: linked.reviewId }),
