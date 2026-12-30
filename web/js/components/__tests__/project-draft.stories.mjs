@@ -1,9 +1,10 @@
 import { useState } from 'preact/hooks';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import { z } from 'zod';
 
 import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
+import { api } from '../../lib/api.mjs';
 import { FOLDER_QUEUE } from '../../lib/folder-queue.mjs';
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
@@ -156,6 +157,46 @@ export default {
         onDone=${() => {}}
         onCancel=${() => {}}
     /><//>`,
+};
+
+/** @type {StoryObj<typeof EditProject>} */
+export const CleanupFilterKeepsDraft = {
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValueOnce({
+      remove: [],
+      keep: [
+        { name: 'jobs/alpha', reason: 'retention period' },
+        { name: 'jobs/beta', reason: 'retention period' },
+      ],
+    });
+    return () => {
+      post.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    const branch = await canvas.findByLabelText('Default branch');
+    await userEvent.clear(branch);
+    await userEvent.type(branch, 'trunk');
+    const save = canvas.getByRole('button', { name: /^Save$/ });
+    await expect(save).toBeEnabled();
+
+    const preview = await canvas.findByRole('button', {
+      name: 'Preview cleanup',
+    });
+    await userEvent.click(preview);
+    const modal = await canvas.findByRole('dialog', {
+      name: 'Preview cleanup',
+    });
+    const dialog = within(modal);
+    await userEvent.click(dialog.getByText('Kept (2)'));
+    const filter = dialog.getByRole('searchbox', { name: 'Filter branches' });
+    await userEvent.type(filter, 'alpha{Enter}');
+    await waitFor(() => expect(dialog.queryByText('jobs/beta')).toBeNull());
+    await expect(patch).not.toHaveBeenCalled();
+    await expect(dialog.getByText('jobs/alpha')).toBeVisible();
+    await expect(branch).toHaveValue('trunk');
+    await expect(save).toBeEnabled();
+  },
 };
 
 /** @type {StoryObj<typeof EditProject>} */
