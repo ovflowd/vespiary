@@ -18,11 +18,12 @@ jobs:
   # renders every story in headless Chromium, light and dark, at a phone and a desktop width, failing on an error or
   # an axe violation.
   shard:
-    name: Stories ${{ matrix.project }}
+    name: Stories ${{ matrix.project }} shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
         project: [light-small, light-large, dark-small, dark-large]
+        shard: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -60,12 +61,13 @@ jobs:
       - name: Install Chromium
         run: npx --no-install playwright install --only-shell chromium
       - name: Build Storybook
-        if: matrix.project == 'light-large'
+        if: matrix.project == 'light-large' && matrix.shard == 1
         run: node --run storybook:build
       - name: Test the stories
         env:
           PROJECT: ${{ matrix.project }}
-        run: node --run test:storybook -- --project "storybook-$PROJECT"
+          SHARD: ${{ matrix.shard }}
+        run: node --run test:storybook -- --project "storybook-$PROJECT" --shard "$SHARD/2"
 
   stories:
     name: Component stories and accessibility

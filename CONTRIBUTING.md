@@ -172,8 +172,9 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
-The full gate covers all four layouts. CI splits these into four jobs and runs four Node
-shards per version. Each Node version checks coverage after merging all four raw reports.
+The full gate covers all four layouts. CI splits these into eight jobs and runs six Node
+shards per version. Only Node 24 collects coverage, and checks it after merging its six raw
+reports.
 The aggregate checks keep their original names.
 Storybook defaults to two workers and a 4096 MiB
 Node heap. Override with `VESPIARY_STORYBOOK_WORKERS` and `VESPIARY_STORYBOOK_HEAP_MB`.
