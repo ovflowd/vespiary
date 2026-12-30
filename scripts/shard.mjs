@@ -36,7 +36,7 @@ if (import.meta.main) {
   const options = args.filter(arg => !patterns.includes(arg));
   const { status, error } = spawnSync(
     process.execPath,
-    ['--test', ...options, ...mine],
+    ['--test', ...options, ...(options.some(o => o.includes('--test-reporter')) ? [] : ['--test-reporter=spec', '--test-reporter-destination=stdout']), '--test-reporter=./scripts/timing-once.mjs', '--test-reporter-destination=stdout', ...mine],
     { stdio: 'inherit' }
   );
   if (error) {
