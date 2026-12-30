@@ -8,6 +8,7 @@ import { it } from 'node:test';
 import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createClient } from '#cli/client.mjs';
 import { exportSeed } from '#cli/settings-export.mjs';
+import { applySeed } from '#config/seed.mjs';
 import { jobWithCi, settingsFor, withCi } from '#services/ci.mjs';
 import { validSettings } from '#services/merge-policy.mjs';
 import { notifications } from '#services/notifications.mjs';
@@ -596,6 +597,50 @@ it('preserves legacy CI through replacement saves and settings export', async t 
       assert.deepEqual(
         cleared.projects.find(p => p.name === name)?.providerOverrides,
         {}
+      );
+    });
+  }
+});
+
+it('rejects malformed current CI settings during seed restore', async t => {
+  const project = {
+    name: 'invalid-ci',
+    sourceKind: /** @type {const} */ ('git'),
+    source: 'https://github.com/acme/demo.git',
+    providerOverrides: { ci: { observe: false, workflows: 'CI' } },
+  };
+  const seed = { settings: {}, projects: [project], people: [], accounts: [] };
+
+  for (const mode of ['bootstrap', 'import', 'import --force']) {
+    await t.test(mode, async () => {
+      await using daemon = await startTestDaemon({ modules: [] });
+      const { services } = daemon;
+      const { projects } = services;
+      const force = mode === 'import --force';
+      const providerOverrides = { ci: { observe: false, workflows: ['CI'] } };
+      if (force) {
+        await projects.create({ ...project, providerOverrides });
+      }
+
+      if (mode === 'bootstrap') {
+        await assert.rejects(applySeed({ services, seed }), {
+          code: 'E_INVALID',
+          message: /Invalid project policy/,
+        });
+      } else {
+        const flags = force ? ['--force'] : [];
+        const result = await cli(['config', 'import', '-', ...flags], {
+          env: { VESPIARY_SOCKET: daemon.socket },
+          stdin: JSON.stringify(seed),
+        });
+        assert.notEqual(result.code, 0);
+        assert.match(result.stderr, /Invalid project policy/);
+      }
+
+      const saved = await projects.find(project.name);
+      assert.deepEqual(
+        saved?.providerOverrides,
+        force ? providerOverrides : undefined
       );
     });
   }

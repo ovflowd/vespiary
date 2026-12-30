@@ -216,8 +216,11 @@ export async function enrollReview(deps, row, result, { now, parent }) {
  */
 const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
 
+const ciSettingKeys = ciSettings.keyof().options;
+
 /**
  * Separate an old provider value from the active policy during seed restore.
+ * A value with any current CI setting must pass project policy validation.
  * @param {unknown} input - Project input
  * @param {boolean} restoreLegacyCi - Whether this write restores a seed
  * @returns {{input: unknown, legacyCi?: unknown}} Active input and archived CI value
@@ -232,6 +235,9 @@ export function splitLegacyCi(input, restoreLegacyCi) {
     if (
       ci !== null &&
       isLegacyCi(ci) &&
+      !(
+        isPlainObject(ci) && ciSettingKeys.some(key => Object.hasOwn(ci, key))
+      ) &&
       providerOverrides.safeParse({ ci }).success
     ) {
       return {
