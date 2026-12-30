@@ -31,6 +31,7 @@ export const SERVICE_UNITS = Object.freeze([
   'vespiary-agent@.service',
   'vespiary-agent.socket',
   'vespiary-agents.slice',
+  'vespiary.slice',
   'vespiary-memory@.service',
   'vespiary-memory.socket',
 ]);

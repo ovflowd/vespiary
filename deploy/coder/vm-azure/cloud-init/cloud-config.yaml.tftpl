@@ -183,6 +183,13 @@ write_files:
       MaxConnections=256
       [Install]
       WantedBy=sockets.target
+  - path: /etc/systemd/system/vespiary.slice
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Vespiary jobs and runners, which give way to other programs
+      [Slice]
+      CPUWeight=10
   - path: /etc/systemd/system/vespiary-agents.slice
     permissions: "0644"
     content: |

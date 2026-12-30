@@ -9,13 +9,14 @@ import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import { SYSTEMD_PROBE_TIMEOUT_MS } from '../constants.mjs';
 import { installed, cpuReport } from '../controls.mjs';
+import { JOBS_SLICE, lowerUserSlice } from '../give-way.mjs';
 import { systemdAvailable, withUserRuntimeDir } from '../launcher.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
 
 export const POOL_SLICE = 'vespiary-agents.slice';
 const ROOT = '/sys/fs/cgroup';
-export const SYSTEM_POOL = join(ROOT, 'vespiary.slice', POOL_SLICE);
+export const SYSTEM_POOL = join(ROOT, JOBS_SLICE, POOL_SLICE);
 
 /**
  * Read a cgroup memory counter, preserving unavailable readings.
@@ -116,6 +117,7 @@ const configureUserPool = async (env, max) => {
   if (applied.code !== 0) {
     return null;
   }
+  await lowerUserSlice(options);
   const started = await runCommand(
     'systemctl',
     ['--user', 'start', POOL_SLICE],

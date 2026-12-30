@@ -58,6 +58,21 @@ in place. A stale template can therefore cap a job below the node setting. The c
 turn on `cpu` or `cpuset` for `vespiary-agents.slice`. If systemd has not, the job runs without that
 limit and its details show **Unverified**.
 
+## Jobs give way
+
+Jobs, their checks and the checks of the merge queue give way to the other programs on the machine: to
+those of a person who works there, and to the daemon. While others want the CPU, jobs get about a
+tenth of it. Otherwise they use all of it and lose nothing. Nothing needs to be set. Under systemd,
+`vespiary.slice` has `CPUWeight=10`, which includes [remote runners](runners.md) on the same
+machine. For the separate agent user, rerun the system service installer once to add it. Use
+`systemctl edit vespiary.slice` for another weight. Each job also lowers its own priority to nice 10,
+which counts in a container and for detached jobs. A `sched_ext` scheduler replaces the one of the
+kernel and may ignore both, as `scx_lavd` does. There, only CPUs that jobs may not use stay free for
+others, for example with `systemctl set-property vespiary.slice AllowedCPUs=2-31`. As it runs by
+default, `scx_lavd` also ignores CPU limits (`CPUQuota`), so a job can use every core.
+
+The time limit of a check is wall-clock time, so on a busy machine a check can run out of it.
+
 ## Jobs that do not fit
 
 A job whose estimate is larger than the free memory, or that needs more CPU cores than are left to

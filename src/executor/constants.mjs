@@ -33,6 +33,20 @@ export const READY_BACKOFF_MAX_TICKS = 30;
  */
 export const NO_PID_GRACE_MS = 60_000;
 
+/**
+ * The nice value of a job, about a tenth of the weight of a program at 0. It
+ * counts within a control group: against the daemon in a container, or for
+ * detached jobs. `JOBS_CPU_WEIGHT` is the same share between control groups.
+ */
+export const JOB_NICE = 10;
+
+/**
+ * The CPU weight of the slice above all jobs, where other programs have 100. It
+ * is not `idle`: the launcher starts in that slice too, and on a busy machine
+ * it would not answer in time.
+ */
+export const JOBS_CPU_WEIGHT = 10;
+
 /** How the pidfile of a just-started wrapper is waited for. */
 export const PID_WAIT = Object.freeze({ tries: 200, intervalMs: 50 });
 
