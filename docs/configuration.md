@@ -589,6 +589,9 @@ The fuller the disk, the sooner the janitor cleans up. With the defaults:
 The worktree hours, the normal log retention and the normal build cache come from settings. The
 compression times and the caps under pressure and at critical are fixed.
 
+Results of checks are kept for 90 days, and of those that count towards a step's history the last 24.
+Both numbers are fixed.
+
 It removes worktrees with `git worktree remove`, never with `--force`, so a worktree with
 uncommitted changes, or whose commit is on no branch, tag or remote, stays. With an agent user, so
 do the worktrees of a project whose repository [is not closed to agents](security.md#agent-user),

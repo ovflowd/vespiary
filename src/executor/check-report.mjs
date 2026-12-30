@@ -3,6 +3,7 @@ import { relative, resolve } from 'node:path';
 
 import { z } from 'zod';
 
+import { DAY_MS } from '#core/constants.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 import {
@@ -11,6 +12,8 @@ import {
   compactSchema,
   digest,
   failuresOf,
+  slowestTests,
+  slowSchema,
   testsSchema,
 } from './check-evidence.mjs';
 import { scanXml } from './report-xml.mjs';
@@ -40,6 +43,11 @@ export const checkRunsSchema = z
         reason: z.string().max(64),
         tests: testsSchema.max(10000).optional(),
         compact: compactSchema.optional(),
+        // Only for the history, so it never costs a job its report.
+        slow: z.preprocess(
+          slow => slowSchema.safeParse(slow).data,
+          slowSchema.optional()
+        ),
         oversize: z.boolean().optional(),
         state: z
           .enum(['blocked', 'flaky', 'passed', 'inherited', 'retry', 'target'])
@@ -70,7 +78,9 @@ export const evidenceOf = run => run?.compact ?? run?.tests;
  * @returns {CheckRun[]} The attempts without compact reports */
 export const withoutReports = runs =>
   runs.map(run =>
-    run.compact ? { ...run, compact: undefined, oversize: true } : run
+    run.compact
+      ? { ...run, compact: undefined, slow: undefined, oversize: true }
+      : run
   );
 
 /** Resolve by argv so changing the order or the job subset cannot move a reader.
@@ -99,8 +109,9 @@ const descendants = tests => ({
 
 /** @typedef {{tests:number,failures:number,skipped:number}} Counts */
 /** @typedef {{name:string,a:Record<string,string>,start:number,body:string,direct:Counts,failed?:boolean,skipped?:boolean,todo?:boolean}} Tag */
-/** @typedef {{cwd:string,tmp?:string,mask:(text:string)=>string,overLimit?:()=>void}} Place */
-/** @typedef {{tests:Tests,stack:Tag[],place:Place,reader:string}} Report */
+/** @typedef {{cwd:string,tmp?:string,mask:(text:string)=>string,overLimit?:()=>void,slow?:(tests:Slow)=>void}} Place */
+/** @import { Slow } from './check-evidence.mjs' */
+/** @typedef {{tests:Tests,times:(number|undefined)[],stack:Tag[],place:Place,reader:string}} Report */
 
 /** Reject incomplete evidence instead of guessing at the result.
  * @param {unknown} condition - Required invariant */
@@ -110,10 +121,24 @@ function requireReport(condition) {
   }
 }
 
+/** Some reporters write 1,234.5 for thousands. Any other comma can be a decimal
+ * one. A day is more than a job may take, so a longer time is no time.
+ * @param {string} [seconds] - Of a case
+ * @returns {number|undefined} Whole milliseconds */
+function millisecondsOf(seconds) {
+  const plain = /^\d{1,3}(?:,\d{3})+\.\d+$/.test(seconds ?? '')
+    ? seconds?.replaceAll(',', '')
+    : seconds;
+  const time = Math.round(Number(plain) * 1000);
+  return time >= 0 && time <= DAY_MS ? time : undefined;
+}
+
 /** Keep the full identity for comparison and only masked text for display.
  * @param {Report} report - Open suites
  * @param {Tag['a']} a - Case attributes */
-function addTest({ tests, stack, place: { cwd, mask, overLimit }, reader }, a) {
+function addTest(report, a) {
+  const { tests, times, stack, reader } = report;
+  const { cwd, mask, overLimit } = report.place;
   if (tests.length >= CASE_LIMIT) {
     overLimit?.();
     throw new Error('Too many test cases');
@@ -141,6 +166,7 @@ function addTest({ tests, stack, place: { cwd, mask, overLimit }, reader }, a) {
     name: scrubText(mask(names.join(' / ')), 300),
     status: 'passed',
   });
+  times.push(millisecondsOf(a.time));
 }
 
 /** Check the nesting before attributing a result to the last case.
@@ -273,8 +299,8 @@ export function readTests(xml, reader, code, place) {
     return;
   }
   /** @type {Report} */
-  const report = { tests: [], stack: [], place, reader };
-  const { tests, stack } = report;
+  const report = { tests: [], times: [], stack: [], place, reader };
+  const { tests, times, stack } = report;
   /** @type {Record<string,string>} */
   const totals = {};
   /** @param {string} text - Node summary line or diagnostic */
@@ -320,7 +346,11 @@ export function readTests(xml, reader, code, place) {
   ) {
     return;
   }
-  return testsSchema.safeParse(tests).data;
+  const read = testsSchema.safeParse(tests).data;
+  if (read) {
+    place.slow?.(slowestTests(read, times));
+  }
+  return read;
 }
 
 /** Quote project text as data for both the job result and the reviewer.

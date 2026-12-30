@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { withoutMarks } from '#core/text.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
+import { rowsOf, saveResults } from './check-history.mjs';
 import { compareAndSet, getValue } from './kv.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
-/** @import { Cause, Run, Snapshot, StepFailure, StepRecord } from '#git/ci/types.d.ts' */
+/** @import { Cause, Run, RunResult, Snapshot, StepFailure, StepRecord } from '#git/ci/types.d.ts' */
 /** @typedef {{config:string,branches:Record<string,string[]>}} Seen */
 /** @typedef {{closed:string[],failed:StepFailure[]}} Changes */
 
@@ -135,9 +136,10 @@ async function putStep({ store, clock }, { project, config }, failure, notice) {
  * @param {ServiceDeps} deps - Database
  * @param {{project:string,config:string}} scope - Project and what its records are about
  * @param {{stored:Seen|undefined,open:StepRecord[]}} before - What the pass started from
- * @param {{branches:Seen['branches'],changes:Changes}} pass - Runs seen on each watched branch, and what they changed */
-export async function saveSteps(deps, scope, before, { branches, changes }) {
+ * @param {{branches:Seen['branches'],changes:Changes,results?:RunResult[]}} pass - Runs seen on each watched branch, what they changed and how their jobs went */
+export async function saveSteps(deps, scope, before, pass) {
   const { store, tx } = deps;
+  const { branches, changes, results = [] } = pass;
   const { project, config } = scope;
   const { stored } = before;
   const { closed, failed } = changes;
@@ -182,6 +184,10 @@ export async function saveSteps(deps, scope, before, { branches, changes }) {
       const notice = noticeOf(failure, record, shared);
       await putStep(deps, scope, failure, notice);
     }
+    const rows = results.flatMap(({ step, ...result }) =>
+      rowsOf({ ...result, project, job: null, node: '', landed: true }, [step])
+    );
+    await saveResults(deps, rows);
     if (changed || gone.changes) {
       await tx.append(
         'ci.updated',

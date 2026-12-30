@@ -1,0 +1,1078 @@
+/** @import { CheckRun } from '#executor/check-report.mjs' */
+/** @import { Job, Project } from '../types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
+
+import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+
+import { pino } from 'pino';
+
+import { createSecrets } from '#core/secrets.mjs';
+import { compactTests } from '#executor/check-report.mjs';
+import { pruneTables } from '#janitor/tables.mjs';
+import { createServices } from '#services/index.mjs';
+import { overlap } from '#test/overlap.mjs';
+import {
+  createProject,
+  createTestServices,
+  TEST_KEY,
+} from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+const DAY = 86_400_000;
+const lint = ['npm', 'run', 'lint'];
+const unit = ['npm', 'test'];
+const queue = { by: 'merge-queue' };
+/** @param {string} letter
+ * @returns {string} */
+const commit = letter => letter.repeat(40);
+/** @param {string[]} argv
+ * @returns {string} */
+const idOf = argv => hash('sha256', JSON.stringify(argv));
+/** @param {number} n
+ * @returns {string} */
+const testId = n => hash('sha256', `test ${n}`);
+
+/** @param {number} count - Tests
+ * @param {(n:number)=>boolean} [fails] - Which of them fail
+ * @returns {CheckRun['compact']} */
+const report = (count, fails = () => false) =>
+  compactTests(
+    Array.from({ length: count }, (_, n) => ({
+      id: testId(n),
+      file: `test/part/${n}.test.mjs`,
+      name: `case ${n}`,
+      status: /** @type {'failed'|'passed'} */ (fails(n) ? 'failed' : 'passed'),
+      ...(fails(n) && { message: 'f'.repeat(64) }),
+    }))
+  );
+
+/** @param {number} index - Which check
+ * @param {Partial<CheckRun>} [extra] - What differs from a pass
+ * @returns {CheckRun} */
+const ran = (index, extra = {}) => {
+  const argv = [lint, unit][index] ?? ['unknown'];
+  return {
+    index,
+    command: JSON.stringify(argv),
+    commandId: idOf(argv),
+    durationMs: 1000,
+    code: 0,
+    reason: 'exit',
+    ...extra,
+  };
+};
+const red = ran(1, { code: 1, compact: report(3, n => n === 1) });
+
+for (const driver of DRIVERS) {
+  describe(`history of checks (${driver})`, () => {
+    /** @type {TestServices} */
+    let t;
+    /** @type {Project} */
+    let project;
+    /** @type {string[]} */
+    let lines;
+
+    beforeEach(async () => {
+      lines = [];
+      const log = pino({ level: 'warn' }, { write: line => lines.push(line) });
+      t = await createTestServices({ driver, log });
+      project = await createProject(t.services);
+      await t.services.projects.update(project.id, {
+        providerOverrides: { mergeQueue: { checks: [lint, unit] } },
+      });
+    });
+    afterEach(() => t.cleanup());
+
+    /** @param {string} [where]
+     * @returns {Promise<any[]>} What is clear */
+    const rows = (where = '1=1') =>
+      t.store.all(
+        `SELECT * FROM check_history WHERE ${where} AND result<>'unclear' ORDER BY item,run,test`
+      );
+    /** @returns {Promise<string[]>} What is not, as `name landed node` */
+    const unclear = async () => {
+      const found = await t.store.all(
+        "SELECT * FROM check_history WHERE result='unclear' ORDER BY name,at,run"
+      );
+      for (const row of found) {
+        assert.deepEqual(
+          [row.test, row.duration_ms, row.failures],
+          ['', null, null]
+        );
+      }
+      return found.map(row => `${row.name} ${row.landed} ${row.node}`);
+    };
+    /** @returns {Promise<Job & {leaseToken:string}>} */
+    const lease = async () => {
+      const job = await t.services.queue.lease({ nodeId: 'node' });
+      assert.ok(job);
+      return job;
+    };
+    /** An author's job that holds its lease.
+     * @returns {ReturnType<typeof lease>} */
+    const work = async () => {
+      await t.services.queue.enqueue(
+        { project: project.id, title: 'work', prompt: 'edit' },
+        { by: 'person:a' }
+      );
+      return lease();
+    };
+    /** A check job of the queue, finished on its commit.
+     * @param {string} sha - What the queue asked for
+     * @param {CheckRun[]} checkRuns - What the node says
+     * @param {{baseCommit?:string,metadata?:object}} [more] - What it says it tested
+     * @returns {Promise<Job>} */
+    const checked = async (sha, checkRuns, more = {}) => {
+      await t.services.queue.enqueue(
+        {
+          project: project.id,
+          title: 'Check',
+          prompt: 'checks',
+          mode: 'ro',
+          baseRef: sha,
+          metadata: { checks: [lint, unit], ...more.metadata },
+        },
+        queue
+      );
+      const job = await lease();
+      t.clock.advance(1000);
+      return t.services.queue.complete(job.id, job.leaseToken, {
+        metadata: { checkRuns, baseCommit: more.baseCommit ?? sha },
+      });
+    };
+    /** @param {string} sha @param {CheckRun[]} runs
+     * @returns {Promise<void>} */
+    const landed = async (sha, runs) => {
+      const job = await checked(sha, runs);
+      await t.services.checkHistory.countLanded(job, 'main', [sha]);
+    };
+
+    it('an unlanded job adds its failures, and no clean run, flake or slow test', async () => {
+      const { queue: jobs } = t.services;
+      const slow = [
+        { id: testId(1), file: 'a.js', name: 'slow', durationMs: 40_000 },
+      ];
+      const passed = await work();
+      await jobs.complete(passed.id, passed.leaseToken, {
+        metadata: {
+          checkRuns: [
+            ran(0),
+            ran(1, { code: 1, state: 'retry', compact: red.compact }),
+            ran(1, { state: 'flaky', compact: report(3), slow }),
+            ran(1, { state: 'target', code: 1, compact: red.compact }),
+          ],
+        },
+      });
+      const none = await rows();
+      assert.deepEqual(none, []);
+
+      const failed = await work();
+      await jobs.fail(failed.id, failed.leaseToken, {
+        error: 'blocked: gate failing',
+        retryable: false,
+        checkRuns: [ran(0), { ...red, slow }],
+      });
+      const [step, test, ...rest] = await rows();
+      assert.deepEqual(rest, []);
+      assert.deepEqual(
+        [step.item, step.test, step.kind, step.name, step.result],
+        [idOf(unit), '', 'local', 'npm test', 'failed']
+      );
+      assert.equal(Number(step.failures), 1);
+      assert.equal(step.job_id, failed.id);
+      assert.deepEqual(
+        [test.test, test.name, test.folder, test.result],
+        [testId(1), 'case 1', 'test/part', 'failed']
+      );
+      assert.ok([step, test].every(row => Number(row.landed) === 0));
+      const counted = await t.services.checkHistory.summary(project.id);
+      assert.deepEqual(counted, []);
+    });
+
+    it('counts a check of the queue once its commit landed, one time', async () => {
+      const job = await checked(commit('a'), [ran(0), red]);
+      const before = await t.services.checkHistory.summary(project.id);
+      assert.deepEqual(before, []);
+
+      const { countLanded } = t.services.checkHistory;
+      await countLanded(job, 'main', [commit('b')]);
+      const other = await rows('landed=1');
+      assert.deepEqual(other, [], 'another commit landed');
+
+      await countLanded(job, 'main', [commit('a')]);
+      const once = await rows();
+      assert.equal(once.length, 3, 'two steps and one test');
+      assert.ok(once.every(row => row.sha === commit('a')));
+      assert.ok(once.every(row => row.branch === 'main'));
+      assert.ok(once.every(row => Number(row.landed) === 1));
+      await countLanded(job, 'main', [commit('a')]);
+      const twice = await rows();
+      assert.deepEqual(twice, once);
+    });
+
+    it('takes the commit and the steps from its own job, not from the report', async () => {
+      const { countLanded } = t.services.checkHistory;
+      const elsewhere = await checked(commit('a'), [ran(0), red], {
+        baseCommit: commit('b'),
+      });
+      await countLanded(elsewhere, 'main', [commit('a'), commit('b')]);
+      const forged = await checked(commit('a'), [
+        ran(0, { commandId: idOf(['curl']) }),
+        ran(7),
+      ]);
+      await countLanded(forged, 'main', [commit('a')]);
+      const found = await rows();
+      assert.deepEqual(found, []);
+
+      const author = await work();
+      const done = await t.services.queue.complete(
+        author.id,
+        author.leaseToken,
+        {
+          metadata: {
+            baseCommit: commit('a'),
+            commit: commit('a'),
+            checks: [lint, unit],
+            checkRuns: [ran(0), ran(1, { state: 'target' })],
+          },
+        }
+      );
+      await countLanded(done, 'main', [commit('a')]);
+      for (const mode of /** @type {const} */ (['rw', 'ro'])) {
+        await t.services.queue.enqueue(
+          {
+            project: project.id,
+            title: 'Check',
+            prompt: 'checks',
+            mode,
+            baseRef: commit('a'),
+            metadata: { checks: [lint, unit] },
+          },
+          { by: 'person:a' }
+        );
+        const job = await lease();
+        const posing = await t.services.queue.complete(job.id, job.leaseToken, {
+          metadata: { baseCommit: commit('a'), checkRuns: [ran(0)] },
+        });
+        assert.deepEqual(posing.metadata.checks, [lint, unit]);
+        await countLanded(posing, 'main', [commit('a')]);
+      }
+      const own = await checked(commit('a'), [ran(0)]);
+      const proof = { ...own.metadata, ruleProof: { digest: 'x' } };
+      await countLanded({ ...own, metadata: proof }, 'main', [commit('a')]);
+      const still = await rows();
+      assert.deepEqual(still, [], 'neither the author nor a proof counts');
+
+      const unknown = await work();
+      await t.services.queue.fail(unknown.id, unknown.leaseToken, {
+        error: 'red',
+        retryable: false,
+        checkRuns: [ran(5, { code: 1 })],
+      });
+      const steps = await rows();
+      assert.deepEqual(steps, [], 'a step the project does not have');
+    });
+
+    it('writes nothing for a lost lease, and only to the project of the job', async () => {
+      const other = await createProject(t.services, 'other');
+      const job = await work();
+      await assert.rejects(
+        t.services.queue.fail(job.id, 'forged', {
+          error: 'red',
+          checkRuns: [red],
+        }),
+        { code: 'E_CONFLICT' }
+      );
+      const none = await rows();
+      assert.deepEqual(none, []);
+      const failure = {
+        error: 'red',
+        retryable: false,
+        checkRuns: [/** @type {any} */ ({ ...red, project: other.id })],
+      };
+      await t.services.queue.fail(job.id, job.leaseToken, failure);
+      await assert.rejects(
+        t.services.queue.fail(job.id, job.leaseToken, failure),
+        { code: 'E_CONFLICT' }
+      );
+      const found = await rows();
+      assert.equal(found.length, 2);
+      assert.ok(found.every(row => row.project_id === project.id));
+    });
+
+    it('takes the reports of a node of an older release', async () => {
+      /** @type {CheckRun} */
+      const old = {
+        index: 1,
+        command: JSON.stringify(unit),
+        durationMs: 700,
+        code: 1,
+        reason: 'exit',
+        tests: [
+          {
+            id: testId(1),
+            file: 'a.test.mjs',
+            name: 'one\u0000two',
+            status: 'failed',
+            message: 'f'.repeat(64),
+          },
+        ],
+      };
+      await landed(commit('a'), [old]);
+      const job = await work();
+      await t.services.queue.fail(job.id, job.leaseToken, {
+        error: 'red',
+        retryable: false,
+        checkRuns: [old],
+      });
+      const found = await rows("test=''");
+      assert.deepEqual(
+        found.map(row => [row.item, row.result, Number(row.landed)]).toSorted(),
+        [
+          [idOf(unit), 'failed', 0],
+          [idOf(unit), 'failed', 1],
+        ]
+      );
+      // One that keeps no measurements still settles its jobs.
+      const silent = await checked(commit('b'), []);
+      await t.services.checkHistory.countLanded(silent, 'main', [commit('b')]);
+      const same = await rows("test=''");
+      assert.equal(same.length, 2);
+    });
+
+    it('settles a job whose project has settings nobody can read', async () => {
+      const job = await work();
+      await t.store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+        JSON.stringify({ mergeQueue: { checks: 'nonsense' } }),
+        project.id,
+      ]);
+      const done = await t.services.queue.fail(job.id, job.leaseToken, {
+        error: 'red',
+        retryable: false,
+        checkRuns: [red],
+      });
+      assert.equal(done.state, 'failed');
+      const found = await rows();
+      assert.deepEqual(found, []);
+    });
+
+    it('keeps the target and the commit of an author apart from its failures', async () => {
+      await t.services.projects.update(project.id, {
+        providerOverrides: {
+          mergeQueue: { checks: [unit], jobChecks: [lint] },
+        },
+      });
+      await t.services.queue.enqueue(
+        {
+          project: project.id,
+          title: 'work',
+          prompt: 'edit',
+          baseRef: commit('a'),
+        },
+        { by: 'person:a' }
+      );
+      const job = await lease();
+      await t.services.queue.fail(job.id, job.leaseToken, {
+        error: 'red',
+        retryable: false,
+        checkRuns: [
+          { ...red, index: 0, state: 'target' },
+          ran(0, { code: 1, compact: undefined }),
+        ],
+      });
+      const found = await rows();
+      assert.deepEqual(
+        found.map(row => [row.item, row.sha, row.branch]),
+        [[idOf(lint), null, '']],
+        'a check that only jobs run, on no commit'
+      );
+    });
+
+    it('tells the failures before and after a retry apart', async () => {
+      const job = await work();
+      const failure = { error: 'red', retryable: false };
+      await t.services.queue.fail(job.id, job.leaseToken, {
+        ...failure,
+        checkRuns: [red],
+      });
+      await t.services.queue.retry(job.id, { by: 'person:a' });
+      const again = await lease();
+      assert.equal(again.id, job.id);
+      const other = report(3, n => n === 2);
+      await t.services.queue.fail(again.id, again.leaseToken, {
+        ...failure,
+        checkRuns: [ran(1, { code: 1, compact: other })],
+      });
+      const tests = await rows("test<>''");
+      assert.deepEqual(tests.map(row => row.name).toSorted(), [
+        'case 1',
+        'case 2',
+      ]);
+      assert.equal(new Set(tests.map(row => row.run)).size, 2);
+    });
+
+    it('counts no check that did not end by itself, and finds the failed ones', async () => {
+      const job = await checked(commit('a'), [ran(0), red]);
+      const { countLanded, waitingJobs } = t.services.checkHistory;
+      for (const state of /** @type {const} */ ([
+        'cancelled',
+        'failed',
+        'parked',
+        'running',
+      ])) {
+        await countLanded({ ...job, state }, 'main', [commit('a')]);
+      }
+      const none = await rows('landed=1');
+      assert.deepEqual(none, []);
+      const found = await waitingJobs(project.id, [commit('a'), commit('b')]);
+      assert.deepEqual(found, [job.id]);
+      const other = await waitingJobs(project.id, [commit('b')]);
+      assert.deepEqual(other, []);
+      const nothing = await waitingJobs(project.id, []);
+      assert.deepEqual(nothing, []);
+    });
+
+    it('believes a flake only of a failure that its node ran again', async () => {
+      const compact = report(3);
+      const bad = { code: 1, compact: red.compact };
+      // The retry passed, but nobody compared the two.
+      await landed(commit('a'), [ran(1, bad), ran(1, { compact })]);
+      // The first run had passed already.
+      await landed(commit('b'), [ran(1), ran(1, { state: 'flaky', compact })]);
+      const steps = await rows("test=''");
+      assert.deepEqual(
+        steps.map(row => row.result),
+        ['passed', 'passed']
+      );
+      const flakes = await rows("result='flaky'");
+      assert.deepEqual(flakes, []);
+    });
+
+    it('keeps at most 200 tests of one job', async () => {
+      const checks = Array.from({ length: 12 }, (_, n) => ['test', `${n}`]);
+      const compact = report(30, () => true);
+      const runs = checks.map((argv, index) => ({
+        ...ran(index, { code: 1, compact }),
+        commandId: idOf(argv),
+      }));
+      const job = await checked(commit('a'), runs, { metadata: { checks } });
+      await t.services.checkHistory.countLanded(job, 'main', [commit('a')]);
+      const steps = await rows("test=''");
+      assert.equal(steps.length, 12);
+      const tests = await rows("test<>''");
+      assert.equal(tests.length, 200);
+    });
+
+    it('sums up neither unlanded tests nor what is too old', async () => {
+      await landed(commit('a'), [red]);
+      await t.store.run(
+        `INSERT INTO check_history(project_id,item,run,test,kind,name,folder,node,sha,branch,landed,at,result)
+         SELECT project_id,item,run,?,kind,'unlanded',folder,node,sha,'',0,at,'failed' FROM check_history WHERE test='' AND result='failed'`,
+        [testId(77)]
+      );
+      const { summary } = t.services.checkHistory;
+      const [item] = await summary(project.id);
+      assert.deepEqual(
+        item.tests.map(test => test.name),
+        ['case 1']
+      );
+      t.clock.advance(91 * DAY);
+      const later = await summary(project.id);
+      assert.deepEqual(later, []);
+    });
+
+    it('writes many rows in few statements, and no key twice', async () => {
+      const results = Array.from({ length: 2500 }, (_, n) => ({
+        run: `${n % 1250}.1`,
+        sha: commit('a'),
+        branch: n < 1250 ? 'main' : 'next',
+        at: t.clock.now(),
+        step: {
+          item: 'step',
+          kind: /** @type {const} */ ('github'),
+          name: 'step',
+          result: /** @type {const} */ ('passed'),
+          durationMs: 5,
+          failures: null,
+          tests: [],
+        },
+      }));
+      const { ci } = t.services;
+      const scope = { project: project.id, config: 'x' };
+      const before = await ci.readSteps(scope);
+      const inserts = mock.method(t.store, 'run');
+      await ci.saveSteps(scope, before, {
+        branches: { main: ['1.1'] },
+        changes: { closed: [], failed: [] },
+        results,
+      });
+      const count = inserts.mock.calls.filter(call =>
+        call.arguments[0].includes('INTO check_history')
+      ).length;
+      inserts.mock.restore();
+      assert.equal(count, 2);
+      const found = await rows();
+      assert.equal(found.length, 1250);
+      assert.ok(found.every(row => row.branch === 'main'));
+    });
+
+    it('a step whose end says nothing is unclear, and no run', async () => {
+      const ends = [
+        [ran(1, { code: null, reason: 'timeout' })],
+        [ran(1, { code: 1, reason: 'cancelled' })],
+        [ran(1, { code: null, reason: 'SIGKILL' })],
+        [ran(1, { code: null, reason: 'spawn-error' })],
+        [ran(1, { code: 126 })],
+        [ran(1, { code: 137 })],
+        [ran(1, { code: 165 })],
+        [red, ran(1, { code: 137 })],
+        [red, ran(1), ran(1)],
+        // It says nothing at all about the step, or names another one.
+        [],
+        [ran(1, { commandId: idOf(['curl']) })],
+      ];
+      for (const [i, runs] of ends.entries()) {
+        await landed(i.toString(16).padStart(40, '0'), [ran(0), ...runs]);
+      }
+      const lost = await unclear();
+      assert.deepEqual(lost, Array(ends.length).fill('npm test 1 node'));
+      const items = await t.services.checkHistory.summary(project.id);
+      assert.deepEqual(
+        items
+          .map(item => [item.name, item.runs, item.failures, item.unclear])
+          .toSorted(),
+        [
+          ['npm run lint', ends.length, 0, 0],
+          ['npm test', 0, 0, ends.length],
+        ]
+      );
+      const none = await t.services.checkHistory.runsOf(project.id, idOf(unit));
+      assert.deepEqual(none, []);
+      // Other codes are the command's own.
+      await landed(commit('a'), [ran(0), ran(1, { code: 125 })]);
+      await landed(commit('b'), [ran(0), ran(1, { code: 255 })]);
+      const own = await rows("result='failed'");
+      assert.equal(own.length, 2);
+    });
+
+    it('a report that nobody can read, or about another commit, is unclear', async () => {
+      const { countLanded } = t.services.checkHistory;
+      const broken = await checked(
+        commit('a'),
+        /** @type {any} */ ('nonsense')
+      );
+      await countLanded(broken, 'main', [commit('a')]);
+      const both = await unclear();
+      assert.deepEqual(both, ['npm run lint 1 node', 'npm test 1 node']);
+      const said = lines.filter(line => line.includes(broken.id));
+      assert.equal(said.length, 1);
+      const elsewhere = await checked(commit('b'), [ran(0), ran(1)], {
+        baseCommit: commit('c'),
+      });
+      await countLanded(elsewhere, 'main', [commit('b'), commit('c')]);
+      const four = await unclear();
+      assert.equal(four.length, 4);
+      const old = await checked(commit('d'), /** @type {any} */ (undefined));
+      await countLanded(old, 'main', [commit('d')]);
+      const same = await unclear();
+      assert.equal(same.length, 4, 'an older node measures nothing');
+      const clear = await rows();
+      assert.deepEqual(clear, []);
+    });
+
+    /** Start a check job of the queue.
+     * @param {string} nodeId - Who takes it
+     * @returns {ReturnType<typeof lease>} */
+    const checking = async nodeId => {
+      const job = await t.services.queue.lease({ nodeId });
+      assert.ok(job);
+      await t.services.queue.markRunning(job.id, job.leaseToken);
+      return job;
+    };
+    const check = () =>
+      t.services.queue.enqueue(
+        {
+          project: project.id,
+          title: 'Check',
+          prompt: 'checks',
+          mode: 'ro',
+          baseRef: commit('a'),
+          maxAttempts: 2,
+          metadata: { checks: [lint, unit] },
+        },
+        queue
+      );
+
+    it('a pass on another node does not hide that the first ran out of memory', async () => {
+      await check();
+      const first = await checking('small');
+      t.clock.advance(1000);
+      await t.services.queue.fail(first.id, first.leaseToken, {
+        error: 'ran out of memory',
+        kind: 'memory',
+        memory: { peak: 1, oom: true },
+        retryable: true,
+        checkRuns: [ran(0), ran(1, { code: null, reason: 'SIGKILL' })],
+      });
+      const waits = await unclear();
+      assert.deepEqual(waits, ['npm test 0 small']);
+      t.clock.advance(3_600_000);
+      const second = await checking('big');
+      assert.equal(second.id, first.id);
+      const done = await t.services.queue.complete(
+        second.id,
+        second.leaseToken,
+        {
+          metadata: {
+            baseCommit: commit('a'),
+            checkRuns: [ran(0), ran(1)],
+            node: 'forged',
+            leaseNode: 'forged',
+          },
+        }
+      );
+      const { countLanded, countWaiting, runsOf, summary, waitingJobs } =
+        t.services.checkHistory;
+      const jobs = await waitingJobs(project.id, [commit('a')]);
+      assert.deepEqual(jobs, [done.id]);
+      await countLanded(done, 'main', [commit('a')]);
+      await countWaiting(project.id, 'main', [commit('b')]);
+      const still = await unclear();
+      assert.deepEqual(still, ['npm test 0 small'], 'another commit landed');
+      await countWaiting(project.id, 'main', [commit('a')]);
+      const counts = await unclear();
+      assert.deepEqual(counts, ['npm test 1 small']);
+      const runs = await runsOf(project.id, idOf(unit));
+      assert.deepEqual(
+        runs.map(run => [run.result, run.node, run.branch]),
+        [['passed', 'big', 'main']]
+      );
+      const items = await summary(project.id);
+      const step = items.find(item => item.item === idOf(unit));
+      assert.deepEqual([step?.runs, step?.unclear], [1, 1]);
+    });
+
+    it('keeps the node of each attempt of an author', async () => {
+      await t.services.queue.enqueue(
+        { project: project.id, title: 'work', prompt: 'edit', maxAttempts: 2 },
+        { by: 'person:a' }
+      );
+      for (const nodeId of ['one', 'two']) {
+        const job = await checking(nodeId);
+        await t.services.queue.fail(job.id, job.leaseToken, {
+          error: 'red',
+          retryable: true,
+          checkRuns: [red],
+        });
+        t.clock.advance(3_600_000);
+      }
+      const steps = await rows("test=''");
+      assert.deepEqual(steps.map(row => row.node).toSorted(), ['one', 'two']);
+      const none = await unclear();
+      assert.deepEqual(none, []);
+    });
+
+    it('blames only the steps that a broken off job began', async () => {
+      for (const [kind, checkRuns, expected] of /** @type {const} */ ([
+        ['timeout', [ran(0), ran(1, { code: null, reason: 'timeout' })], 1],
+        ['disk', [ran(0), ran(1, { code: 1 })], 1],
+        ['timeout', [ran(0, { code: null, reason: 'timeout' })], 1],
+        ['memory', undefined, 2],
+        ['process', undefined, 2],
+        [undefined, undefined, 2],
+        ['setup', undefined, 0],
+        ['git-credentials', undefined, 0],
+      ])) {
+        await t.store.run('DELETE FROM check_history');
+        await check();
+        const job = await checking('node');
+        await t.services.queue.fail(job.id, job.leaseToken, {
+          error: 'it ended',
+          kind,
+          retryable: false,
+          checkRuns: checkRuns && [...checkRuns],
+        });
+        const lost = await unclear();
+        assert.equal(lost.length, expected, kind);
+        const clear = await rows();
+        assert.deepEqual(clear, []);
+      }
+    });
+
+    it('blames no author for a full disk, and no step for a pass beside it', async () => {
+      const job = await work();
+      await t.services.queue.fail(job.id, job.leaseToken, {
+        error: 'no space left on device',
+        kind: 'disk',
+        retryable: false,
+        checkRuns: [red],
+      });
+      const none = await rows();
+      assert.deepEqual(none, []);
+      const nothing = await unclear();
+      assert.deepEqual(nothing, []);
+      // One command twice is one step, and its second run ended without a word.
+      const twice = await checked(
+        commit('a'),
+        [ran(1, { index: 0 }), ran(1, { code: 137 })],
+        { metadata: { checks: [unit, unit] } }
+      );
+      await t.services.checkHistory.countLanded(twice, 'main', [commit('a')]);
+      const lost = await unclear();
+      assert.deepEqual(lost, ['npm test 1 node']);
+      const passed = await rows();
+      assert.deepEqual(passed, []);
+    });
+
+    it('a node that went away leaves its checks unclear', async () => {
+      await check();
+      await check();
+      const running = await checking('gone');
+      const waiting = await t.services.queue.lease({ nodeId: 'gone' });
+      const own = await work();
+      await t.services.queue.markRunning(own.id, own.leaseToken);
+      t.clock.advance(3_600_000);
+      const reclaimed = await t.services.queue.reclaimExpired();
+      assert.deepEqual(
+        [...reclaimed.requeued, ...reclaimed.parked].toSorted(),
+        [running.id, waiting?.id, own.id].toSorted()
+      );
+      assert.deepEqual(Object.keys(reclaimed), ['requeued', 'parked']);
+      const lost = await unclear();
+      assert.deepEqual(lost, ['npm run lint 0 gone', 'npm test 0 gone']);
+      await assert.rejects(
+        t.services.queue.complete(running.id, running.leaseToken, {
+          metadata: { baseCommit: commit('a'), checkRuns: [ran(0), ran(1)] },
+        }),
+        { code: 'E_CONFLICT' }
+      );
+      const same = await unclear();
+      assert.deepEqual(same, lost);
+    });
+
+    it('unclear steps push out no run and do not pile up', async () => {
+      const at = t.clock.now();
+      /** @param {string} name - Of the runs
+       * @param {number} count - How many, one a minute
+       * @param {string} result - How they went
+       * @param {number} from - Minutes ago */
+      const add = async (name, count, result, from) => {
+        for (let n = 0; n < count; n++) {
+          await t.store.run(
+            `INSERT INTO check_history(project_id,item,run,test,kind,name,folder,node,sha,branch,landed,at,result)
+             VALUES(?,'step',?,'','local','step','','n',?,'main',1,?,?)`,
+            [
+              project.id,
+              `${name}-${n}`,
+              `${name}-${n}`,
+              at - (from + n) * 60_000,
+              result,
+            ]
+          );
+        }
+      };
+      const { prune, runsOf, summary } = t.services.checkHistory;
+      const state = async () => {
+        const [item] = await summary(project.id);
+        const runs = await runsOf(project.id, 'step');
+        return [item.runs, runs.length, item.unclear];
+      };
+      await add('new', 40, 'unclear', 0);
+      const only = await state();
+      assert.deepEqual(only, [0, 0, 24]);
+      await add('real', 30, 'passed', 100);
+      await add('between', 5, 'unclear', 110);
+      await add('old', 10, 'unclear', 200);
+      const before = await state();
+      assert.deepEqual(before, [24, 24, 24]);
+      await prune(at - 90 * DAY);
+      const after = await state();
+      assert.deepEqual(after, before);
+      const [{ n }] = await t.store.all(
+        'SELECT COUNT(*) AS n FROM check_history'
+      );
+      assert.equal(Number(n), 48);
+
+      await t.store.run("DELETE FROM check_history WHERE run LIKE 'new%'");
+      await add('between', 5, 'unclear', 110);
+      await add('old', 10, 'unclear', 200);
+      const around = await state();
+      assert.deepEqual(around, [24, 24, 5], 'older than all runs, it is over');
+    });
+
+    it('a broken report stores nothing, logs once and leaves the job alone', async () => {
+      for (const checkRuns of [
+        'nonsense',
+        [{ ...red, durationMs: -1 }],
+        [{ ...red, compact: { count: 1 } }],
+      ]) {
+        lines.length = 0;
+        const job = await work();
+        const done = await t.services.queue.complete(job.id, job.leaseToken, {
+          metadata: { checkRuns },
+        });
+        assert.equal(done.state, 'succeeded');
+        const said = lines.filter(line => line.includes(job.id));
+        assert.equal(said.length, 1);
+      }
+      const found = await rows();
+      assert.deepEqual(found, []);
+    });
+
+    it('keeps names short, on one line and without secrets', async () => {
+      const token = `ghp_${'a'.repeat(36)}`;
+      const compact = compactTests([
+        {
+          id: testId(1),
+          file: 'a.test.mjs',
+          name: `one\n\u202etwo\u0007 ${token} ${'x'.repeat(200)}`,
+          status: 'failed',
+          message: 'f'.repeat(64),
+        },
+      ]);
+      await landed(commit('a'), [ran(1, { code: 1, compact })]);
+      const [row] = await rows("test<>''");
+      assert.match(row.name, /^one two /);
+      assert.ok(!row.name.includes(token));
+      assert.ok(row.name.length <= 300);
+      assert.equal(row.folder, '');
+    });
+
+    it('writes 20 rows for 5,000 failures, and says how many there were', async () => {
+      const compact = report(5000, () => true);
+      await landed(commit('a'), [ran(1, { code: 1, compact })]);
+      await landed(commit('b'), [ran(1, { code: 1, compact })]);
+      const tests = await rows(`test<>'' AND sha='${commit('a')}'`);
+      assert.equal(tests.length, 20);
+      const again = await rows(`test<>'' AND sha='${commit('b')}'`);
+      assert.deepEqual(
+        tests.map(row => row.test),
+        again.map(row => row.test)
+      );
+      const steps = await rows("test=''");
+      assert.deepEqual(
+        steps.map(row => Number(row.failures)),
+        [5000, 5000]
+      );
+    });
+
+    it('two daemons that count the same check make one row and no error', async () => {
+      const job = await checked(commit('a'), [ran(0), red]);
+      const second = createServices({
+        store: t.store,
+        events: t.events,
+        log: pino({ level: 'silent' }),
+        clock: t.clock,
+        secrets: createSecrets(TEST_KEY),
+        paths: t.paths,
+        nodeId: 'second',
+      });
+      const outcome = await overlap(
+        t,
+        () => t.services.checkHistory.countLanded(job, 'main', [commit('a')]),
+        () => second.checkHistory.countLanded(job, 'main', [commit('a')])
+      );
+      assert.equal(outcome.status, 'fulfilled', outcome.reason);
+      const found = await rows();
+      assert.equal(found.length, 3);
+      assert.deepEqual(lines, []);
+    });
+
+    it('sums up the last 24 counted runs of each step', async () => {
+      const slow = [
+        { id: testId(9), file: 'b/c.js', name: 'slow', durationMs: 40_000 },
+      ];
+      for (let n = 0; n < 30; n++) {
+        const sha = n.toString(16).padStart(40, '0');
+        await landed(sha, [ran(0, { durationMs: n })]);
+      }
+      await landed(commit('a'), [red]);
+      await landed(commit('a'), [ran(1, { durationMs: 3000, slow })]);
+      await landed(commit('b'), [
+        ran(1, { code: 1, state: 'retry', compact: red.compact }),
+        ran(1, { state: 'flaky', compact: report(3), durationMs: 9000 }),
+      ]);
+      const items = await t.services.checkHistory.summary(project.id);
+      const byName = new Map(items.map(item => [item.name, item]));
+      const { tests: _, ...first } = byName.get('npm run lint') ?? {};
+      assert.deepEqual(first, {
+        item: idOf(lint),
+        kind: 'local',
+        name: 'npm run lint',
+        runs: 24,
+        failures: 0,
+        failedCommits: 0,
+        flakyCommits: 0,
+        medianMs: 17.5,
+        longestMs: 29,
+        // The three runs below say nothing about it.
+        unclear: 3,
+      });
+      const step = byName.get('npm test');
+      assert.deepEqual(
+        [step?.runs, step?.failures, step?.failedCommits, step?.flakyCommits],
+        [3, 1, 1, 2]
+      );
+      assert.equal(step?.longestMs, 3000);
+      assert.deepEqual(
+        step?.tests.map(test => [test.name, test.folder, test.flakyCommits]),
+        [
+          ['case 1', 'test/part', 2],
+          ['slow', 'b', 0],
+        ]
+      );
+      const runs = await t.services.checkHistory.runsOf(project.id, idOf(unit));
+      assert.deepEqual(
+        runs.map(run => [run.sha, run.result, run.tests.length]),
+        [
+          [commit('b'), 'flaky', 1],
+          [commit('a'), 'passed', 1],
+          [commit('a'), 'failed', 1],
+        ]
+      );
+    });
+
+    it('a project takes its results along', async () => {
+      await landed(commit('a'), [ran(0), red]);
+      await t.store.run('DELETE FROM jobs WHERE project_id=?', [project.id]);
+      const kept = await rows();
+      assert.equal(kept.length, 3);
+      await t.services.projects.remove(project.id);
+      const found = await rows();
+      assert.deepEqual(found, []);
+    });
+
+    it('keeps 24 landed runs and 90 days, a bounded part per pass, by index', async () => {
+      const now = t.clock.now();
+      // 60 steps with 800 runs each, one failed test in every run, and 4,000
+      // failures of unlanded work, over 100 days.
+      const numbers =
+        driver === 'postgres' ? 'generate_series(0,799) AS s(r)' : 's';
+      const recursive =
+        driver === 'postgres'
+          ? 'WITH i AS (SELECT generate_series(0,59) AS i)'
+          : `WITH RECURSIVE s(r) AS (SELECT 0 UNION ALL SELECT r+1 FROM s WHERE r<799),
+             i(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM i WHERE i<59)`;
+      for (const test of ['', testId(1)]) {
+        await t.store.run(
+          `INSERT INTO check_history(project_id,item,run,test,kind,name,folder,node,sha,branch,landed,at,duration_ms,result)
+           ${recursive} SELECT ?,'step-'||i,'run-'||r,?,'local','step','','n','sha-'||r,'main',1,${now}-CAST(r AS BIGINT)*${DAY / 8},5,'failed'
+           FROM i CROSS JOIN ${numbers}`,
+          [project.id, test]
+        );
+      }
+      await t.store.run(
+        `INSERT INTO check_history(project_id,item,run,test,kind,name,folder,node,branch,landed,at,duration_ms,result)
+         ${recursive} SELECT ?,'step-'||i,'job-'||r,'','local','step','','n','',0,${now}-CAST(r AS BIGINT)*${DAY / 8},5,'failed'
+         FROM i CROSS JOIN ${numbers} WHERE r%12=0`,
+        [project.id]
+      );
+      const [{ n: size }] = await t.store.all(
+        'SELECT COUNT(*) AS n FROM check_history'
+      );
+      assert.ok(Number(size) >= 100_000, String(size));
+
+      const { summary, prune } = t.services.checkHistory;
+      const items = await summary(project.id);
+      assert.equal(items.length, 60);
+      assert.ok(items.every(item => item.runs === 24));
+
+      const first = await prune(now - 90 * DAY);
+      assert.ok(first >= 10_000 && first < 12_000, String(first));
+      let passes = 1;
+      for (;;) {
+        const gone = await prune(now - 90 * DAY);
+        if (!gone) {
+          break;
+        }
+        passes++;
+      }
+      assert.ok(passes < 12, String(passes));
+      const [left] = await t.store.all(
+        `SELECT COUNT(*) AS n, MIN(at) AS oldest FROM check_history WHERE landed=1`
+      );
+      assert.equal(Number(left.n), 60 * 24 * 2);
+      const [own] = await t.store.all(
+        'SELECT COUNT(*) AS n, MIN(at) AS oldest FROM check_history WHERE landed=0'
+      );
+      // 67 failures of each step, of which 61 are not too old.
+      assert.equal(Number(own.n), 60 * 61);
+      assert.ok(Number(own.oldest) >= now - 90 * DAY);
+      const after = await summary(project.id);
+      assert.deepEqual(after, items);
+    });
+
+    if (driver === 'postgres') {
+      it('two red jobs of one project that end together both settle', async () => {
+        const first = await work();
+        const second = await work();
+        const jobs = [first, second];
+        const shadow = {
+          paths: ['a.mjs'],
+          rules: [],
+          guards: [],
+          catalogKnown: true,
+        };
+        const run = t.store.run.bind(t.store);
+        let written = 0;
+        // Neither goes on after its insert before the other wrote or waits.
+        mock.method(t.store, 'run', async (/** @type {any[]} */ ...args) => {
+          const [sql, params] = args;
+          const result = await run(sql, params);
+          if (sql.includes('INTO check_history')) {
+            written++;
+            await waitUntil(
+              async () => {
+                const held = await t.store.get(
+                  'SELECT 1 AS yes FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))'
+                );
+                return written === 2 || held !== undefined;
+              },
+              { what: 'the other settlement' }
+            );
+          }
+          return result;
+        });
+        const ended = await Promise.allSettled(
+          jobs.map(job =>
+            t.services.queue.fail(job.id, job.leaseToken, {
+              error: 'red',
+              retryable: false,
+              checkRuns: [red],
+              shadow,
+            })
+          )
+        );
+        mock.restoreAll();
+        assert.deepEqual(
+          ended.map(one => one.status),
+          ['fulfilled', 'fulfilled']
+        );
+        assert.equal(written, 2);
+      });
+    }
+
+    it('is cleaned up with the other shared tables', async () => {
+      await landed(commit('a'), [ran(0)]);
+      t.clock.advance(91 * DAY);
+      /** @type {any[]} */
+      const actions = [];
+      const pass = /** @type {any} */ ({
+        services: t.services,
+        now: t.clock.now(),
+        apply: true,
+        record: (/** @type {any} */ action) => actions.push(action),
+      });
+      const settings = await t.services.settings.get('janitor');
+      const pruned = await pruneTables(pass, settings);
+      assert.equal(pruned.checkHistory, 2);
+      const found = await rows();
+      assert.deepEqual(found, []);
+      const note = actions.find(action => action.what === 'checkHistory')?.note;
+      assert.match(note, /older than 90d/);
+    });
+  });
+}

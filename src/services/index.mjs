@@ -6,6 +6,7 @@ import { createApprovalsService } from './approvals.mjs';
 import { createAuditService } from './audit.mjs';
 import { createBackupService } from './backup.mjs';
 import { createBoardService } from './board.mjs';
+import { createCheckHistoryService } from './check-history.mjs';
 import { createCiService } from './ci.mjs';
 import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
@@ -134,7 +135,7 @@ export const createServices = options => {
     webChat: createWebChatService({ ...deps, people, inbox }),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
-    samples: createSamplesService(deps),
+    ...createMeasurements(deps),
     nodes: createNodesService(deps),
     tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
@@ -237,6 +238,14 @@ const createWorkflowServices = (deps, options, actions) => {
     }),
   };
 };
+
+/** What Vespiary measured, for charts and for what it learns.
+ * @param {ServiceDeps} deps - Shared service dependencies
+ * @returns {Pick<Services,'samples'|'checkHistory'>} The services */
+const createMeasurements = deps => ({
+  samples: createSamplesService(deps),
+  checkHistory: createCheckHistoryService(deps),
+});
 
 /** Expose store diagnostics without giving callers the store.
  * @param {Store} store - Database

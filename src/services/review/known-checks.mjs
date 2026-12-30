@@ -70,16 +70,17 @@ async function announceRest({ deps, root }, count) {
 /** In the job settlement transaction, deduplicate across work and check jobs.
  * @param {ServiceDeps & {projects:ProjectsService}} deps - Queue
  * @param {Row} row - Locked job
- * @param {unknown} evidence - Executor measurements */
+ * @param {unknown} evidence - Executor measurements
+ * @returns {Promise<CheckRun[]|undefined>} The measurements, if they are valid */
 export async function fileKnownChecks(deps, row, evidence) {
   const runs = checkRunsSchema.safeParse(evidence).data;
   if (!runs?.some(evidenceOf)) {
-    return;
+    return runs;
   }
   const root = toJob(row);
   const { targets, base } = targetChecks(root, runs);
   if (!targets?.length) {
-    return;
+    return runs;
   }
   const project = await deps.projects.get(root.projectId, {
     idOnly: true,
@@ -100,6 +101,7 @@ export async function fileKnownChecks(deps, row, evidence) {
     });
   }
   await announceRest(ctx, added - ANNOUNCED);
+  return runs;
 }
 
 /** Find the target run in the author's launch or the queue's check job.

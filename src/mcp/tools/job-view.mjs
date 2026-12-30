@@ -42,6 +42,18 @@ export const jobLine = (job, names) => {
 };
 
 /**
+ * Leaves out what is long and only Vespiary itself works with.
+ *
+ * @param {Job} job - The job, which is changed
+ */
+export const leaveOutInputs = ({ metadata }) => {
+  // Only the executor reads these, and a folder can have hundreds.
+  delete metadata.finalCommits?.others;
+  // The page of the job sums up what the check rules looked at.
+  delete metadata.checkShadow;
+};
+
+/**
  * Omit the full prompt and links from job listings to keep results compact.
  *
  * @param {Job} job - The job

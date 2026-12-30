@@ -161,7 +161,59 @@ function captureOutput({ run: { spec }, output }, reader) {
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ChildExit } from './types.d.ts' */
 /** @import { Tests } from './check-report.mjs' */
+/** @import { Slow } from './check-evidence.mjs' */
 /** @typedef {{record:CheckRun,exit:ChildExit,report:ReturnType<typeof checkOutput>,tail:string,cut:boolean}} Attempt */
+
+/** @param {CheckRun[]} runs - Attempts of the job
+ * @returns {boolean} Whether the wrapper's status has room for them */
+const fits = runs => Buffer.byteLength(JSON.stringify(runs)) <= 950000;
+
+/** Times give way to the reports that decide.
+ * @param {CheckRun[]} runs - Attempts of the job
+ * @returns {boolean} Whether they fit, maybe without the slow tests */
+function fitted(runs) {
+  if (fits(runs)) {
+    return true;
+  }
+  if (!runs.some(run => run.slow)) {
+    return false;
+  }
+  for (const run of runs) {
+    delete run.slow;
+  }
+  return fits(runs);
+}
+
+/** Keep what the report of a run says, or all of it is left out.
+ * @param {CheckRun[]} runs - Earlier attempts
+ * @param {CheckRun} record - This one
+ * @param {{xml:string,oversize:boolean}} output - Its report
+ * @param {{reader:'node'|'junit',place:Parameters<typeof readTests>[3]}} how - Format and context */
+function keepReport(runs, record, { xml, oversize }, { reader, place }) {
+  /** @type {Slow} */
+  let slow = [];
+  const tests = readTests(xml, reader, record.code, {
+    ...place,
+    /** A result count overflow uses the same fallback as a byte overflow. */
+    overLimit: () => {
+      record.oversize = true;
+    },
+    /** @param {Slow} found - Slowest tests */
+    slow: found => {
+      slow = found;
+    },
+  });
+  record.compact = tests && compactTests(tests);
+  if (record.compact && slow.length) {
+    record.slow = slow;
+  }
+  // Too big to keep is not the same as a report that nobody can read.
+  if (!fitted([...runs, record]) || oversize) {
+    delete record.compact;
+    delete record.slow;
+    record.oversize = true;
+  }
+}
 
 /** Measure every attempt, keeping legacy fingerprints independent of timings.
  * @param {Context} ctx - Launch and streams
@@ -209,24 +261,8 @@ async function execute(ctx, index, target) {
   const runs = (run.checkRuns ??= []);
   const { xml, tail, cut, oversize } = end();
   if (reader && record.reason === 'exit') {
-    const tests = readTests(xml, reader, exit.code, {
-      cwd: spec.cwd,
-      mask,
-      tmp: env.TMPDIR,
-      /** A result count overflow uses the same fallback as a byte overflow. */
-      overLimit: () => {
-        record.oversize = true;
-      },
-    });
-    record.compact = tests && compactTests(tests);
-    // Too big to keep is not the same as a report that nobody can read.
-    if (
-      oversize ||
-      Buffer.byteLength(JSON.stringify([...runs, record])) > 950000
-    ) {
-      delete record.compact;
-      record.oversize = true;
-    }
+    const place = { cwd: spec.cwd, mask, tmp: env.TMPDIR };
+    keepReport(runs, record, { xml, oversize }, { reader, place });
   }
   if (target) {
     record.state = 'target';
