@@ -2,13 +2,15 @@ import { z } from 'zod';
 
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
-import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
+import {
+  enrollmentTarget,
+  policyFor as queuePolicy,
+} from '#git/queue/policy.mjs';
 import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { listView, viewJobs } from '#services/list-view.mjs';
-import { outsideQueue } from '#services/work-base.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
@@ -227,7 +229,8 @@ const getJob = async (ctx, request) => {
       const bases = await ctx.services.jobs.workBases(project, [job.id]);
       const base = bases.get(job.id);
       const policy = await queuePolicy(ctx, project);
-      queueTarget = { base, reason: outsideQueue(base, policy.bases) };
+      const { reason } = enrollmentTarget(policy, base);
+      queueTarget = { base, reason };
     }
   }
   const resultSummary = await ctx.services.jobs.reportPreview(job);

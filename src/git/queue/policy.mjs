@@ -5,6 +5,7 @@ import { hash } from 'node:crypto';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
+import { outsideQueue } from '#services/work-base.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
 import { qualifiedBranchName, queueAddress } from '../branches/work-target.mjs';
@@ -15,7 +16,7 @@ import { leftBehind } from './legacy-lanes.mjs';
 import { standingTerms } from './standing-terms.mjs';
 
 /** @import {z} from 'zod' */
-/** @typedef {z.output<typeof landPolicy> & {bases:string[],pendingBase?:string}} EffectivePolicy */
+/** @typedef {z.output<typeof landPolicy> & {bases:string[],retainedBase?:string,pendingBase?:string,missingDefault?:boolean}} EffectivePolicy */
 /** @import { QueueSettingsContext } from './types.d.ts' */
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
 /** @import { Project, Services } from '#services/types.d.ts' */
@@ -37,38 +38,25 @@ export const laneKey = (p, base) =>
 export const defaultBranchKey = p =>
   digest(JSON.stringify([p.id, p.source, p.defaultBranch]));
 
-/** @param {QueueSettingsContext} ctx - Queue storage
+/** Find stored lanes without adopting them or changing their address.
+ * @param {QueueSettingsContext} ctx - Queue storage
  * @param {Project} p - Git project
+ * @param {string} base - Exact lane address
  * @param {z.output<typeof landPolicy>} policy - Queue settings
- * @returns {Promise<string[]>} Its implicit lane, if configured */
-async function implicitBases(ctx, p, policy) {
-  const { defaultBranch } = p;
-  if (!defaultBranch) {
-    return [];
+ * @returns {Promise<boolean>} Whether this repository has the lane */
+async function hasLane(ctx, p, base, policy) {
+  const { kv } = ctx.services;
+  const stored = await kv.get(QUEUE_NAMESPACE, laneKey(p, base));
+  if (stored) {
+    return true;
   }
-  const branch = qualifiedBranchName(defaultBranch);
-  if (branch !== defaultBranch) {
-    // Keep an existing lane addressable under its original branch and terms.
-    const stored = await ctx.services.kv.get(
-      QUEUE_NAMESPACE,
-      laneKey(p, defaultBranch)
-    );
-    if (stored) {
-      return [defaultBranch];
-    }
-    const formerKey = digest(
-      JSON.stringify(pinnedTerms(p, defaultBranch, policy))
-    );
-    const former = await ctx.services.kv.get(QUEUE_NAMESPACE, formerKey);
-    if (former) {
-      return [defaultBranch];
-    }
-    const older = await leftBehind(ctx, p, { base: defaultBranch, formerKey });
-    if (older.some(lane => lane.base === defaultBranch)) {
-      return [defaultBranch];
-    }
+  const formerKey = digest(JSON.stringify(pinnedTerms(p, base, policy)));
+  const former = await kv.get(QUEUE_NAMESPACE, formerKey);
+  if (former) {
+    return true;
   }
-  return [branch];
+  const older = await leftBehind(ctx, p, { base, formerKey });
+  return older.some(lane => lane.base === base);
 }
 
 /** Resolve sparse project overrides while preserving automatic enrollment for legacy land policies.
@@ -89,24 +77,64 @@ export async function policyFor(ctx, p) {
     return { ...policy, bases: [...new Set(policy.baseBranches)] };
   }
   const { defaultBranch } = p;
-  if (defaultBranch?.startsWith('origin/')) {
+  if (!defaultBranch) {
+    return { ...policy, bases: [] };
+  }
+  if (defaultBranch.startsWith('origin/')) {
     const fallback = defaultBranch.slice('origin/'.length);
     const hosted = await ctx.services.kv.get(
       'merge.default-branch',
       defaultBranchKey(p)
     );
-    if (fallback && hosted === fallback) {
-      return { ...policy, bases: [fallback] };
-    }
+    const base = hosted === fallback ? fallback : defaultBranch;
+    const other = base === fallback ? defaultBranch : fallback;
+    const retained = await hasLane(ctx, p, other, policy);
     return {
       ...policy,
-      bases: [defaultBranch],
+      bases: [base],
+      retainedBase: retained ? other : undefined,
       pendingBase: hosted === undefined ? fallback : undefined,
+      missingDefault: hosted === null,
     };
   }
-  const bases = await implicitBases(ctx, p, policy);
-  return { ...policy, bases };
+  const branch = qualifiedBranchName(defaultBranch);
+  if (branch !== defaultBranch) {
+    const stored = await hasLane(ctx, p, defaultBranch, policy);
+    if (stored) {
+      return { ...policy, bases: [defaultBranch] };
+    }
+  }
+  return { ...policy, bases: [branch] };
 }
+
+/** @param {EffectivePolicy} policy - Queue settings
+ * @returns {string[]} Addresses for controls and worker passes */
+export const laneBases = ({ bases, retainedBase }) =>
+  retainedBase ? [...bases, retainedBase] : bases;
+
+export const VERIFYING_TARGET =
+  'Waiting for the host to verify the default branch';
+
+/** Resolve automatic enrollment from the checkout and host observation.
+ * @param {EffectivePolicy} policy - Queue settings
+ * @param {string|undefined} branch - Proven checkout branch
+ * @returns {{address?:string,reason?:string,pending?:boolean}} Enrollment target or explanation */
+export function enrollmentTarget(policy, branch) {
+  if (
+    policy.enabled &&
+    policy.pendingBase &&
+    branch &&
+    [policy.pendingBase, ...policy.bases].includes(branch)
+  ) {
+    return { reason: VERIFYING_TARGET, pending: true };
+  }
+  const bases = policy.missingDefault ? [] : policy.bases;
+  return {
+    address: queueAddress(bases, branch),
+    reason: outsideQueue(branch, bases),
+  };
+}
+
 /** Whether approved work joins the queue by itself. Autopilot asks for that
  * unless its project says no, other reviews only where it is turned on.
  * @param {Project} p - Git project
@@ -157,11 +185,12 @@ function pinnedTerms(p, base, policy) {
  */
 export async function laneFor(ctx, p, target) {
   const policy = await policyFor(ctx, p);
+  const addresses = laneBases(policy);
   const base =
     target === undefined
       ? policy.bases[0]
-      : (policy.bases.find(address => address === target) ??
-        queueAddress(policy.bases, qualifiedBranchName(target)));
+      : (addresses.find(address => address === target) ??
+        queueAddress(addresses, qualifiedBranchName(target)));
   // No setting of the queue can change this, so it comes before those.
   if (p.sourceKind === 'path') {
     throw conflict(FOLDER_QUEUE);

@@ -20,6 +20,7 @@ import { dismiss } from './gate-workers.mjs';
 import {
   digest,
   joinsByItself,
+  laneBases,
   laneFor,
   laneKey,
   policyFor,
@@ -108,9 +109,9 @@ export async function readWorkLane(ctx, p, id, target) {
   if (target !== undefined) {
     return readLane(ctx, p, target);
   }
-  const { bases } = await policyFor(ctx, p);
+  const policy = await policyFor(ctx, p);
   const matches = [];
-  for (const base of bases) {
+  for (const base of laneBases(policy)) {
     /** @type {Lane|undefined} */
     const lane = await ctx.services.kv.get(QUEUE_NAMESPACE, laneKey(p, base));
     if (

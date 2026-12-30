@@ -1,3 +1,4 @@
+import { qualifiedBranchName } from '#git/branches/work-target.mjs';
 import { liveReviewTarget } from '#git/review-target.mjs';
 import { fromJson } from '#store/columns.mjs';
 
@@ -53,7 +54,9 @@ export async function probeConflict(deps, row) {
   if (key) {
     const pinned = await latestPinnedReview(deps, work);
     if (!pinned) {
-      const tip = await liveReviewTarget(deps, project, work.baseRef);
+      const branch =
+        work.baseRef === null ? null : qualifiedBranchName(work.baseRef);
+      const tip = await liveReviewTarget(deps, project, branch);
       return { key, conflicted: tip === work.metadata.targetCommit };
     }
   }

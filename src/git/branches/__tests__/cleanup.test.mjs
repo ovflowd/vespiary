@@ -842,7 +842,7 @@ it('deletes no backport whose commits landed for another job', async () => {
       base: target,
       entries: [{ ...entry, id: job.id, state: 'landed', candidate }],
     });
-  await land('main', landed, squashed);
+  await land('refs/heads/main', landed, squashed);
   await f.publish(tip);
   await f.publish(base, release);
   await f.settle();
@@ -862,10 +862,10 @@ it('deletes no backport whose commits landed for another job', async () => {
 
   // Its own landing counts, but not one on another branch.
   f.branches.splice(0, 2);
-  await land('main', backport, squashed);
+  await land('refs/heads/main', backport, squashed);
   const elsewhere = await f.scan();
   assert.equal(reasons(elsewhere).get(backport.name), 'not on the target');
-  await land(release, backport, tip);
+  await land(`refs/remotes/origin/${release}`, backport, tip);
   await f.publish(tip, release);
   const both = await f.scan();
   assert.equal(reasons(both).get(backport.name), '+ landed');

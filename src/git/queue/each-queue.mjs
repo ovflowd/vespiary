@@ -1,6 +1,6 @@
 import { advertisedQueueBranch } from '../review-target.mjs';
 import { closeInactiveCheckIncidents } from './alerts.mjs';
-import { defaultBranchKey, laneKey, policyFor } from './policy.mjs';
+import { defaultBranchKey, laneBases, laneKey, policyFor } from './policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -21,14 +21,14 @@ export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
     }
     active.set(p.id, undefined);
     try {
-      const policy = await policyFor(ctx, p);
-      let bases = policy.enabled ? policy.bases : [];
+      let policy = await policyFor(ctx, p);
       if (refreshDefaults && policy.enabled && !policy.baseBranches.length) {
-        const branch = await refreshDefault(ctx, p);
-        if (branch) {
-          bases = [branch];
+        const changed = await refreshDefault(ctx, p);
+        if (changed) {
+          policy = await policyFor(ctx, p);
         }
       }
+      const bases = policy.enabled ? laneBases(policy) : [];
       active.set(p.id, new Map(bases.map(base => [base, laneKey(p, base)])));
       for (const base of bases) {
         if (signal?.aborted) {
@@ -46,7 +46,7 @@ export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
 /** Share the host's default-branch observation with queue settings readers.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @returns {Promise<string|undefined>} Address to use when the host answered */
+ * @returns {Promise<boolean|undefined>} Whether the observation changed */
 async function refreshDefault({ services, paths, clock }, p) {
   const { defaultBranch } = p;
   if (!defaultBranch?.startsWith('origin/')) {
@@ -65,6 +65,6 @@ async function refreshDefault({ services, paths, clock }, p) {
   const prior = await kv.get('merge.default-branch', key);
   if (prior !== branch) {
     await kv.set('merge.default-branch', key, branch);
+    return true;
   }
-  return branch ?? defaultBranch;
 }

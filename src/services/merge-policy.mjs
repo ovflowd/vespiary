@@ -9,7 +9,10 @@ import {
 } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
-import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
+import {
+  enrollmentTarget,
+  policyFor as queuePolicy,
+} from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
@@ -21,7 +24,7 @@ import { getValue, keys, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
 import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
-import { workBases, outsideQueue } from './work-base.mjs';
+import { workBases } from './work-base.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -133,8 +136,10 @@ export async function pinReview(store, data) {
  * @param {Project} project - Repository
  * @param {{id:string,head:unknown,review:string,autopilot?:boolean}} work - Approval
  * @param {{now:number|null,automatic:boolean}} request - Review finish and eligibility
- * @returns {Promise<string|undefined>} Why no landing is expected */
+ * @returns {Promise<{reason?:string,pending?:boolean}>} Whether enrollment must wait or cannot proceed */
 async function submitReview(deps, project, work, { now, automatic }) {
+  /** @type {ReturnType<typeof enrollmentTarget>} */
+  let target = {};
   if (project.sourceKind === 'git') {
     const services = {
       settings: deps.settings,
@@ -143,13 +148,9 @@ async function submitReview(deps, project, work, { now, automatic }) {
     };
     const queue = await queuePolicy({ services }, project);
     const bases = await workBases(deps, project, [work.id]);
-    const base = bases.get(work.id);
-    const reason =
-      base && base === queue.pendingBase && automatic
-        ? undefined
-        : outsideQueue(base, queue.bases);
-    if (reason) {
-      return reason;
+    target = enrollmentTarget(queue, bases.get(work.id));
+    if (target.reason && !target.pending) {
+      return target;
     }
   }
   if (automatic) {
@@ -159,12 +160,16 @@ async function submitReview(deps, project, work, { now, automatic }) {
       value: { project: project.id, ...work },
     });
   }
+  if (target.pending && !automatic) {
+    return { reason: 'Automatic enrollment is off for this review.' };
+  }
+  return target;
 }
 
 /** @param {Context} ctx - Locked series
  * @param {Job} job - Review that approved the work or whose findings the owner accepted
  * @param {string} [owner] - Verified owner decision
- * @returns {Promise<string|undefined>} Why no landing is expected */
+ * @returns {ReturnType<typeof submitReview>} Whether enrollment must wait or cannot proceed */
 export async function requestEnrollment(
   { project, work, policy, deps },
   job,

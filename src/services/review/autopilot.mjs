@@ -35,18 +35,20 @@ import {
   waiting,
   withdrawOwnerRequest,
   freshAfterLoop,
+  finishEnrollment,
 } from './state.mjs';
 import { probeConflict, recheckConflict } from './target-conflicts.mjs';
 import { finishTriage } from './triage.mjs';
 import { sha } from './verdict.mjs';
 
+/** @import { Enrollment } from '#git/queue/types.d.ts' */
 /** @import { TargetDeps } from '#git/review-target.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Inspect } from './loop-upkeep.mjs' */
 /** @import {ServiceDeps,KvService,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & TargetDeps & {kv:KvService,accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,ownerDecisionNeedsReview?:boolean,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,landedHead?:string,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,pendingTargetReview?:string,ownerDecision?:string,ownerDecisionNeedsReview?:boolean,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,landedHead?:string,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series,targetConflicted?:boolean,refused?:Job}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string,ownerAcceptanceConfirmed?:boolean}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
@@ -343,10 +345,12 @@ async function cancelChild(deps, root, data) {
  * => ReturnType<typeof manualCutoff>, observe: (project: string, branch:
  * string, head: string | null) => Promise<void>, stop: (id: string) =>
  * ReturnType<typeof control>, control: (id: string, action: 'pause' | 'resume'
- * | 'cancel' | 'dismiss') => ReturnType<typeof control> }} The review autopilot
+ * | 'cancel' | 'dismiss') => ReturnType<typeof control>,
+ * finishEnrollment: (request: Enrollment, reason?: string) => Promise<void> }} The review autopilot
  * operations.
  */
 export const createReviewService = deps => ({
+  finishEnrollment: finishEnrollment.bind(null, deps),
   /**
    * Resume any outstanding rounds.
    * @returns {ReturnType<typeof tick>} Settles when every series has been

@@ -128,6 +128,11 @@ earlier release already stored a queue under the qualified spelling, that existi
 keeps its address and its entries after upgrade, including when the checks have changed.
 For a default written as `origin/main`, the worker checks the host and prefers the literal
 branch `origin/main`. When the host advertises only `main`, the implicit queue serves `main`.
+If the selected branch changes, new automatic enrollment uses the new selection. Entries on
+the previous branch keep their queue and can still be managed and reconciled there. Moving
+work to the other branch requires choosing and confirming that target.
+While the first host check is pending, approval shows that Vespiary is verifying the target.
+The landing alert follows successful enrollment.
 Each served branch has its own automatic enrollment switch. If the branch is
 unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
 There is no landing alert and no need to port the work.

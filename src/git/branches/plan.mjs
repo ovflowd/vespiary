@@ -16,7 +16,12 @@ import { group } from '../queue/summary.mjs';
 import { fetchTips, jobName, targetTip } from './archive.mjs';
 import { FETCH_HEADS } from './constants.mjs';
 import { onTarget } from './on-target.mjs';
-import { branchName, jobBranch, targetStep } from './work-target.mjs';
+import {
+  branchName,
+  jobBranch,
+  qualifiedBranchName,
+  targetStep,
+} from './work-target.mjs';
 
 export { onTarget };
 
@@ -324,11 +329,15 @@ const targetOf = (job, jobs, base) => {
  * @param {Snapshot} state - Dependencies
  * @returns {Promise<(row:Finished)=>Promise<Proof|undefined>>} Whether the target has the work of a branch */
 const prover = async ({ options, url }, finished, state) => {
+  const landings = state.landings.map(landing => ({
+    ...landing,
+    base: qualifiedBranchName(landing.base),
+  }));
   /** @type {Map<string,string|undefined>} */
   const tips = new Map();
   for (const target of [
     ...finished.map(row => row.target),
-    ...state.landings.map(row => row.base),
+    ...landings.map(row => row.base),
   ]) {
     if (!tips.has(target)) {
       const tip = await targetTip(options, url, target);
@@ -353,7 +362,7 @@ const prover = async ({ options, url }, finished, state) => {
   for (let i = 0; i < heads.length; i += FETCH_HEADS) {
     await fetchTips(options, url, heads.slice(i, i + FETCH_HEADS));
   }
-  const proofs = await recorded(options, tips, state);
+  const proofs = await recorded(options, tips, { ...state, landings });
 
   return async ({ branch, job, target }) => {
     const { sha } = branch.commit;

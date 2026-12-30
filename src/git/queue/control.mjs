@@ -8,7 +8,6 @@ import { publishableBranch } from '#services/job-branch.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
-import { queueAddress } from '../branches/work-target.mjs';
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
 import { settleBatches } from './batch.mjs';
@@ -23,7 +22,7 @@ import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
-import { policyFor } from './policy.mjs';
+import { enrollmentTarget, policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { grantStanding } from './standing-grant.mjs';
@@ -181,7 +180,7 @@ async function fix(ctx, lane, job, { actor, project }) {
  * @param {Project} p - Repository
  * @param {string} id - Latest work
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
- * @returns {Promise<Lane|undefined>} No lane for unrelated automatic work */
+ * @returns {Promise<Lane>} Queue for the validated command */
 async function commandLane(ctx, p, id, input) {
   if (input.action !== 'add') {
     return projectActions.has(input.action)
@@ -191,17 +190,19 @@ async function commandLane(ctx, p, id, input) {
   const bases = await ctx.services.jobs.workBases(p, [id]);
   const builtFor = bases.get(id);
   const policy = await policyFor(ctx, p);
-  const served = builtFor && queueAddress(policy.bases, builtFor);
+  const target = enrollmentTarget(policy, builtFor);
   if (input.enrollment) {
-    if (policy.enabled && builtFor && builtFor === policy.pendingBase) {
-      throw conflict('Waiting for the host to verify the default branch');
+    if (!target.address) {
+      if (!policy.enabled || p.sourceKind !== 'git' || !p.pushBranches) {
+        throw conflict(
+          'Enable the Git merge queue and branch pushes and choose a configured base'
+        );
+      }
+      throw conflict(target.reason ?? 'Choose a configured base');
     }
-    if (!served) {
-      return;
-    }
-    return readLane(ctx, p, served, input.enrollment);
+    return readLane(ctx, p, target.address, input.enrollment);
   }
-  const lane = await readLane(ctx, p, input.base ?? (served || undefined));
+  const lane = await readLane(ctx, p, input.base ?? target.address);
   const warning = branchWarning(builtFor, lane.base);
   if (warning && !(input.base && input.confirmBase)) {
     throw conflict(
@@ -224,9 +225,6 @@ export async function control(ctx, input, actor, owner) {
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
   const old = await commandLane(ctx, p, id, input);
-  if (!old) {
-    return;
-  }
   authorize(old, input, id, owner);
   if (action === 'revoke') {
     return revoke(ctx, p, old, { input, actor });
@@ -274,7 +272,7 @@ export async function control(ctx, input, actor, owner) {
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Queue project
  * @param {{old:Lane,lane:Lane}} change - Before and after
- * @param {QueueControl & {alone:boolean,id:string}} command - Authorized edit */
+ * @param {Omit<QueueControl,'input'> & {input:z.infer<typeof controls> & {enrollment?:Enrollment},alone:boolean,id:string}} command - Authorized edit */
 async function persistControl(
   ctx,
   p,
@@ -285,6 +283,9 @@ async function persistControl(
   const { audit } = ctx.services;
   await ctx.services.kv.transaction(async () => {
     await recordLand(ctx, lane, input, { actor, alone });
+    if (input.enrollment?.autopilot) {
+      await ctx.services.reviews.finishEnrollment(input.enrollment);
+    }
     await saveControl(ctx, p, { old, lane, action });
     await audit.record({
       actor,

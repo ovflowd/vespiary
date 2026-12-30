@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { REFUSED } from '#services/refusals.mjs';
+import { finish as finishReview } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
 import { eachQueue } from '../each-queue.mjs';
 import { discover } from '../enrollment.mjs';
 import { prune } from '../hygiene.mjs';
-import { policyFor } from '../policy.mjs';
+import { lanes } from '../merge.mjs';
+import { digest, policyFor } from '../policy.mjs';
 import { tick } from '../processor.mjs';
-import { readLane, saveLane } from '../state.mjs';
+import { readLane, readWorkLane, saveLane } from '../state.mjs';
 import { enrollment } from './merge-helpers.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob } from './queue-fixture.mjs';
@@ -457,37 +460,168 @@ it('resolves job-scoped controls to the matching lane and rejects ambiguity', as
   assert.equal(removed.entries[0]?.state, 'removed');
 });
 
-it('enrolls work on the hosted fallback and prefers a literal default branch', async () => {
-  await using t = await createTestServices();
-  const { ctx, p: original } = await enrollment(t, false);
-  const repo = await repository(t.paths.home);
-  const { jobs, projects, queue } = t.services;
-  const p = await projects.update(original.id, {
-    source: repo.source,
-    defaultBranch: 'origin/main',
+for (const state of ['waiting', 'unknown: verify']) {
+  it(`keeps an existing fallback lane when the literal branch appears (${state})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p: original } = await enrollment(t, false);
+    const repo = await repository(t.paths.home);
+    const { projects, queue } = t.services;
+    const p = await projects.update(original.id, {
+      source: repo.source,
+      defaultBranch: 'origin/main',
+    });
+    const actor = { by: 'test' };
+    const input = { project: p.id, title: 'work', prompt: 'edit' };
+    const work = await queue.enqueue(input, actor);
+    const finish = completeQueuedJob(queue, p.source);
+    await finish('Done', {
+      commit: repo.head,
+      checkedOutBase: 'main',
+      mergeBranch: `vespiary/${work.id}`,
+      pushed: true,
+    });
+    await queue.enqueue({ ...input, kind: 'review', parentId: work.id }, actor);
+    await finish('APPROVED', { baseCommit: repo.head });
+    await eachQueue(ctx, async () => {}, undefined, true);
+    await discover(ctx);
+    const lane = await readLane(ctx, p);
+    assert.equal(lane.base, 'main');
+    assert.equal(lane.entries[0]?.id, work.id);
+    await saveLane(ctx, lane, {
+      ...lane,
+      entries: [{ ...lane.entries[0], state }],
+    });
+
+    await repo.run('branch', 'origin/main', 'main');
+    /** @type {string[]} */
+    const visited = [];
+    await eachQueue(
+      ctx,
+      async (_ctx, _p, base) => {
+        visited.push(base);
+      },
+      undefined,
+      true
+    );
+    const after = await policyFor(ctx, p);
+    assert.deepEqual(after.bases, ['origin/main']);
+    assert.deepEqual(visited, ['origin/main', 'main']);
+    const listed = await lanes(ctx);
+    assert.equal(
+      listed.find(item => item.base === 'main')?.entries[0]?.state,
+      state
+    );
+    const explicit = await readWorkLane(ctx, p, work.id, 'main');
+    const inferred = await readWorkLane(ctx, p, work.id);
+    assert.equal(explicit.entries[0]?.state, state);
+    assert.equal(inferred.key, explicit.key);
+    assert.equal(explicit.key, lane.key);
+    if (state === 'unknown: verify') {
+      await assert.rejects(
+        control(
+          ctx,
+          { action: 'resume', id: p.id, base: 'main' },
+          'owner',
+          true
+        ),
+        /needs reconciliation/
+      );
+    } else {
+      await control(
+        ctx,
+        { action: 'priority', id: work.id, base: 'main', priority: 7 },
+        'owner',
+        true
+      );
+      const changed = await readLane(ctx, p, 'main');
+      assert.equal(changed.entries[0]?.priority, 7);
+    }
   });
-  const actor = { by: 'test' };
-  const input = { project: p.id, title: 'work', prompt: 'edit' };
-  const work = await queue.enqueue(input, actor);
-  const finish = completeQueuedJob(queue, p.source);
-  await finish('Done', {
-    commit: repo.head,
-    checkedOutBase: 'main',
-    mergeBranch: `vespiary/${work.id}`,
-    pushed: true,
+}
+
+for (const [builtFor, hosted] of [
+  ['main', 'main'],
+  ['main', 'origin/main'],
+  ['origin/main', 'origin/main'],
+]) {
+  it(`defers the landing alert until target verification (built for ${builtFor}, host selects ${hosted})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p: original } = await enrollment(t, false);
+    const repo = await repository(t.paths.home);
+    const { jobs, kv, projects, queue, reviews } = t.services;
+    if (hosted === 'origin/main') {
+      await repo.run('branch', hosted, 'main');
+    }
+    const p = await projects.update(original.id, {
+      source: repo.source,
+      defaultBranch: 'origin/main',
+      providerOverrides: {
+        mergeQueue: { enabled: true },
+        review: { enabled: true, convergence: 'strict' },
+      },
+    });
+    const work = await queue.enqueue(
+      {
+        project: p.id,
+        title: 'work',
+        prompt: 'edit',
+        baseRef: builtFor,
+      },
+      { by: 'test' }
+    );
+    const finish = completeQueuedJob(queue, p.source);
+    await finish('Done', {
+      commit: repo.head,
+      checkedOutBase: builtFor,
+      mergeBranch: `vespiary/${work.id}`,
+      pushed: true,
+    });
+    await reviews.tick();
+    const review = await finishReview(t, `VERDICT: APPROVED ${repo.head}`, {
+      mergeSource: digest(p.source),
+      baseCommit: repo.head,
+    });
+    await reviews.tick();
+
+    const alertCount = () =>
+      t
+        .eventsOf('alert')
+        .filter(
+          event =>
+            event.data.workId === work.id && event.data.text === 'Ready to land'
+        ).length;
+    const pending = await jobs.get(work.id);
+    assert.equal(pending.autopilot?.status, 'approved');
+    assert.match(
+      pending.autopilot?.reason ?? '',
+      /Waiting for the host to verify/
+    );
+    await discover(ctx);
+    const requests = await kv.keys('merge.reviews');
+    assert.equal(requests.length, 1);
+    assert.equal(alertCount(), 0);
+
+    await eachQueue(ctx, async () => {}, undefined, true);
+    await discover(ctx);
+    await discover(ctx);
+    const resolved = await jobs.get(work.id);
+    const lane = await readLane(ctx, p);
+    const refused = await kv.get(REFUSED, review.id);
+    assert.equal(resolved.autopilot?.status, 'approved');
+    assert.equal(lane.base, hosted);
+    if (builtFor === hosted) {
+      assert.equal(resolved.autopilot?.reason, undefined);
+      assert.equal(lane.entries[0]?.id, work.id);
+      assert.equal(alertCount(), 1);
+      assert.equal(refused, undefined);
+    } else {
+      assert.match(
+        resolved.autopilot?.reason ?? '',
+        /Built for main.*does not serve this branch/
+      );
+      assert.equal(refused, resolved.autopilot?.reason);
+      assert.deepEqual(lane.entries, []);
+      assert.equal(alertCount(), 0);
+    }
   });
-  await queue.enqueue({ ...input, kind: 'review', parentId: work.id }, actor);
-  await finish('APPROVED', { baseCommit: repo.head });
-  const before = await jobs.workBases(p, [work.id]);
-  assert.equal(before.get(work.id), 'main');
-  const refresh = () => eachQueue(ctx, async () => {}, undefined, true);
-  await refresh();
-  await discover(ctx);
-  const lane = await readLane(ctx, p);
-  assert.equal(lane.base, 'main');
-  assert.equal(lane.entries[0]?.id, work.id);
-  await repo.run('branch', 'origin/main', 'main');
-  await refresh();
-  const after = await policyFor(ctx, p);
-  assert.deepEqual(after.bases, ['origin/main']);
-});
+}

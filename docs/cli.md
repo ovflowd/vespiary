@@ -55,7 +55,7 @@ each waiting entry and why work is blocked. It also shows which entries land tog
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
 To queue work for a different branch after reading the warning, repeat
 `vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
-A job command uses the single queue containing its active entry when you omit `--base`.
+A command that acts on an existing entry uses its active queue when you omit `--base`.
 If the job is active on several branches, specify `--base`.
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
