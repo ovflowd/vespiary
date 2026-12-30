@@ -2,7 +2,8 @@
 
 Follow GitHub checks and Actions workflows for pushed jobs, the default branch and every branch the
 [merge queue](merge-queue.md) lands on. If the default branch fails, you can queue a fix for review.
-Observation never holds a merge or starts a job on its own.
+Observation never holds a merge. It starts jobs on its own only where an owner turned on
+[repairs](#let-vespiary-repair-it).
 
 ## Connect a project
 
@@ -50,7 +51,7 @@ Vespiary keeps one record for each red step, which is one job of one workflow on
 reads the last 100 runs of every watched branch and opens a record for any run that failed, also
 while newer commits are still running. Only a later pass of the same step closes it. A run that
 skipped, cancelled or no longer has the step does not. So a job you renamed or removed while it was
-red stays open: dismiss its notice.
+red stays open: choose **Leave it**. That also ends repairs and messages for a step until it passes.
 
 Only runs of the repository itself count, started by a push, a schedule or by hand
 (`workflow_dispatch`), and only for a commit that is still on the branch. Runs of forks and pull
@@ -79,12 +80,75 @@ a read-write job on the default branch. It is offered for the newest commit of t
 and not for a payment or a lost runner. If the branch moved, refresh first. The job follows
 the usual review process. Vespiary records the action as `ci.fix` in the audit log.
 
-The daemon requests the first failing job's log only when you create a fix. It discards logs
-over 256 KiB and scrubs credentials before selecting up to 4,000 characters for the failed step.
+The daemon requests the first failing job's log only when you create a fix. It reads up to the end of
+the failed step, keeps the last 4 MiB of that and scrubs credentials from the up to 4,000 characters
+it selects: the lines around the first error that GitHub marks, and the end of the step.
 It includes up to 12,000 characters of scrubbed changes since the last observed green commit.
 Missing logs, unavailable comparisons and missing green history are marked in the prompt.
 Treat this text as untrusted. Redaction cannot recognize every secret. Anyone who can read
 the job can read the prompt. No GitHub credential or signed download link goes to the job.
+
+## Let Vespiary repair it
+
+An owner can turn on **Repair CI without being asked** in **Projects → Edit**, confirmed with a
+passkey. It is off by default, also after an upgrade. Vespiary then works on every red step for which
+GitHub gives no cause, and you hear nothing until a person is needed.
+
+1. A read-only job on a small model looks for the cause. It gets the red commit, up to 4,000
+   characters of the log of each step (eight steps at most) and up to 12,000 characters of changes
+   since the workflow last passed. It uses the first of `mergeQueue.repairModels`, or of the models
+   Vespiary picks for conflicts. Its answer is one of four words per step. Anything else asks a person,
+   and so does "code" without a log, unless the job saw the step fail itself.
+2. What happens next depends on the answer:
+
+| Answer    | What Vespiary does                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `code`    | One repair job for all such steps of the branch. It gets their names and the commit, never the log, and has to see them fail   |
+| `flaky`   | Waits for the next run of the step. A pass closes it, another failure means `code`. After six hours without a run it tells you |
+| `machine` | Tells you once. No code is changed. If the step fails again more than a day later, it looks once more, and only once           |
+| `account` | The same                                                                                                                       |
+
+The repair is reviewed like other work. **A person approves each repair before it lands**, whatever
+standing approval the project has. That also goes for its fix rounds and reruns, for one that you start
+again yourself, and for what the merge queue repairs in it. If the steps fail again in a newer run that
+has the landed repair, or the repair changed nothing, a second one starts with the report of the first.
+Two repairs of one branch never work at the same time.
+
+Vespiary stops and sends one message when it reaches a limit:
+
+- two repair jobs, or eight jobs in all for one repair, with the job that looked for the cause, reviews
+  and fix rounds. A repair starts only if there is room for its review. A step that is red again within
+  a day belongs to the same repair, and a step that turns red meanwhile joins it;
+- three jobs a day that look for a cause, or 16 jobs a day for all repairs of the project;
+- three repairs of a step in seven days. Numbers in its name do not make it another step.
+
+These numbers count what Vespiary and its agents start. Agent jobs of the merge queue for a repair
+count too but are not refused, and a job that you start yourself is no part of the repair. After such a
+message Vespiary leaves the step alone until it passes, also when the day is over. Cancelling or
+deleting a repair job ends the repair too.
+
+Waiting has an end as well. If no job could start within six hours, because no node takes it or GitHub
+refuses to answer, Vespiary tells you once and takes the job back. It is no try then. The time of a
+usage limit does not count, and your yes may take as long as you like. A red step without any progress for a day is reported like one without repairs, whatever the
+repair is doing.
+
+When the last step of a repair passed, Vespiary cancels its queued cause and repair jobs. Finished
+work goes on to its review and to you, as one pass can be luck. When you choose **Leave it**, turn
+repairs off or stop observing CI, it cancels the reviews and rounds too. Work that waits in the merge
+queue stays there for you to decide.
+
+**Pause all reviews** and a [merge queue](merge-queue.md) of the branch that somebody paused stop new
+jobs and hold those in the queue. While paused, red steps are reported as without repairs. A queue
+that stopped itself, as it can over a red branch, does not stop the repair.
+
+Repairs also wait while a member of the cluster that can lead runs another release. An older one
+does not know that a person has to approve a finished repair, and would land it under a standing
+approval. It counts however long it is gone, as it can come back. The red step and the switch name it:
+update it, or remove it with `vespiary nodes rm`.
+
+Logs and names of steps are untrusted text. They reach a job only as marked data. The job that
+reads a log cannot change files and gets none of Vespiary's tools, so it cannot start jobs, send
+messages or suggest memories. An agent's own words never go into a message.
 
 ## Known problems
 
@@ -104,13 +168,16 @@ vespiary projects ci demo
 vespiary projects ci demo --refresh
 vespiary projects ci demo --job j_example
 vespiary projects ci demo --fix "$FAILED_SHA"
+vespiary projects ci demo --leave "$STEP_ID"
 vespiary followups ls --for checks
 ```
 
-Use the full failing SHA from the project result. To change the settings, include the
+Use the full failing SHA from the project result, and the ids under `red` for `--leave`. To change the settings, include the
 `ci` object in `providerOverrides` with `vespiary projects set`. This replaces the whole
 override map, so keep any existing entries.
 
 ```json
 { "ci": { "observe": true, "workflows": ["Build", "Test"], "notify": true } }
 ```
+
+Repairs are a key of their own beside it, for owners only: `{ "ciRepair": { "enabled": true } }`.

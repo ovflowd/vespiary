@@ -219,8 +219,13 @@ it('pauses on a failing base without blaming a member', async () => {
   assert.equal(alert.kind, 'merge.paused');
   assert.match(String(alert.text), /Base checks failed\. Fix the cause, then/);
   assert.deepEqual(others, []);
+  assert.equal(lane.stoppedItself, true);
   repo.hooks.check = async () => 'ok';
   const { ctx, p } = repo;
+  // From here on it is somebody's own pause, which also stops CI repairs.
+  await control(ctx, { action: 'pause', id: p.id }, 'operator', true);
+  const asked = await readLane(ctx, p);
+  assert.deepEqual([asked.paused, asked.stoppedItself], [true, undefined]);
   await control(ctx, { action: 'resume', id: p.id }, 'operator', true);
   assert.equal(alerts()[1].resolves, 'merge.paused');
   await settle(repo);

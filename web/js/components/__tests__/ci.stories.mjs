@@ -9,6 +9,8 @@ import {
   ProjectCi,
   CiSettings,
   CiActions,
+  LeaveSteps,
+  RedBranchNotice,
   KnownChecks,
   KnownProblems as ProblemsBadge,
   RefreshCi,
@@ -49,6 +51,8 @@ export default {
     ProjectCi,
     CiSettings,
     CiActions,
+    LeaveSteps,
+    RedBranchNotice,
     BranchCi,
     CheckRuns,
     KnownChecks,
@@ -86,6 +90,23 @@ export const NothingToFix = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
     await expect(canvas.queryByText('Create fix job')).toBeNull();
+  },
+};
+/** @type {StoryObj} */
+export const LeaveIt = {
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValue({ left: true });
+    return () => post.mockRestore();
+  },
+  render: () =>
+    html`<${CiActions}
+      target=${{ project: 'p_1', name: 'demo', url: current.url, steps: ['s_1'] }}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Leave it' }));
+    await expect(api.post).toHaveBeenCalledWith('/projects/p_1/ci/leave', {
+      steps: ['s_1'],
+    });
   },
 };
 export const Settings = {

@@ -1,4 +1,4 @@
-/** @import { Entry as EntryType } from './types.d.ts' */
+/** @import { Entry as EntryType, Lane } from './types.d.ts' */
 
 import { conflict } from '#core/errors.mjs';
 
@@ -14,6 +14,15 @@ import { addApproval, unapprove } from './entry-approvals.mjs';
  */
 export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);
+}
+
+/** A pause somebody asked for stays theirs.
+ * @param {Lane} lane - Queue that must not go on by itself */
+export function stopItself(lane) {
+  if (!lane.paused) {
+    lane.paused = true;
+    lane.stoppedItself = true;
+  }
 }
 
 /** @param {Entry} entry - Queue entry
@@ -196,6 +205,7 @@ export function waitingEntry(entry) {
     netRange: entry.netRange,
     reworked: entry.reworked,
     mergeFix: entry.mergeFix,
+    ciRepairWork: entry.ciRepairWork,
     solo: entry.solo,
     gate: entry.gate,
     account: entry.account,

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { withoutMarks } from '#core/text.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
 import { compareAndSet, getValue } from './kv.mjs';
@@ -22,17 +23,14 @@ const SENTENCES = {
 };
 /** @param {StepRecord} record - Red step
  * @returns {string} Fixed words, never those of a log or an annotation */
-const sentenceOf = ({ cause }) => SENTENCES[cause];
+const sentenceOf = ({ cause, reason }) => reason ?? SENTENCES[cause];
 
 /** The names come from the repository. Without these signs none can pass for a
  * link or a format of Vespiary in a chat.
  * @param {{workflow:string,job:string}} step - Red step
  * @returns {string} Its name */
 const stepName = ({ workflow, job }) =>
-  [workflow, job]
-    .map(name => name.replaceAll(/[*`[\]]/g, ''))
-    .filter(Boolean)
-    .join(' / ');
+  [workflow, job].map(withoutMarks).filter(Boolean).join(' / ');
 
 /** @param {Record<string,any>} row - Stored record
  * @returns {StepRecord & {project:string,config:string}} The record */
@@ -52,6 +50,7 @@ const recordOf = row => ({
   attempt: Number(row.attempt),
   jobId: row.job_id === null ? null : Number(row.job_id),
   openedAt: Number(row.opened_at),
+  left: row.left_at !== null,
 });
 
 /** @param {Pick<ServiceDeps,'store'>} deps - Database
@@ -221,14 +220,17 @@ function unexplained({ branch, current }, steps) {
 /** One entry per message, and what the page shows without a record.
  * @param {StepRecord[]} steps - Open records of one project
  * @param {Snapshot|undefined} main - Its default branch, if that was read
- * @returns {{branch?:string,sha:string,url?:string,at:number,detail:string,fixable:boolean,since?:string,notice?:string,reason?:string}[]}
+ * @returns {{branch?:string,sha:string,url?:string,at:number,detail:string,fixable:boolean,since?:string,notice?:string,reason?:string,working?:boolean,steps?:string[]}[]}
  * What is red. A fix job works on the newest commit of the default branch only */
 export function incidentsOf(steps, main) {
   const failing = main?.current?.state === 'failing' ? main.current : undefined;
-  const groups = Map.groupBy(steps, s => s.notice);
+  const groups = Map.groupBy(
+    steps.filter(s => !s.left),
+    s => s.notice
+  );
   const incidents = [...groups.values()].map(group => {
     const [first] = group;
-    const { branch, sha, url, openedAt, notice, cause } = first;
+    const { branch, sha, url, openedAt, notice, cause, working } = first;
     const count = group.length > 1 ? `${group.length} steps, first ` : '';
     return {
       branch,
@@ -238,7 +240,10 @@ export function incidentsOf(steps, main) {
       notice,
       detail: count + stepName(first),
       reason: sentenceOf(first),
+      working,
+      steps: group.map(({ id }) => id),
       fixable:
+        !working &&
         branch === main?.branch &&
         sha === failing?.sha &&
         cause !== 'billing' &&

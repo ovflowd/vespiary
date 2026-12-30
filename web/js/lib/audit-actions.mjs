@@ -68,6 +68,7 @@ export const AUDIT_ACTIONS = new Map([
   ['janitor.run', 'Ran cleanup'],
   ['job.enqueue', 'Queued a job'],
   ['ci.fix', 'Queued a CI fix'],
+  ['ci.leave', 'Left a red CI step alone'],
   ['job.spawn', 'Queued a related job'],
   ['job.stack', 'Updated the stack of a job'],
   ['job.cancel', 'Cancelled a job'],

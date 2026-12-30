@@ -15,6 +15,7 @@ import { landingTip, landingUnits } from './batch.mjs';
 import { judge } from './check-jobs.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
+import { stopItself } from './edit-entry.mjs';
 import { discover } from './enrollment.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { sweep } from './equivalence.mjs';
@@ -198,7 +199,7 @@ const park = ({ lane, entry }, policy, error) => {
     unknown ||
     (policy.pauseOnRedBase && entry.baseline?.some(v => v !== 'ok'))
   ) {
-    lane.paused = true;
+    stopItself(lane);
   }
   if (unknown) {
     doubt(lane, entry, reason);

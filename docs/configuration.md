@@ -439,7 +439,8 @@ This setting has no effect on a `path` project or a file remote.
 See [Git policy](git.md) for project overrides and current limitations.
 
 The project override `providerOverrides.ci` accepts `observe` and `notify` (both default on) and
-`workflows` (an empty list means all). See [Observe GitHub CI](ci-observe.md).
+`workflows` (an empty list means all). `providerOverrides.ciRepair` with `enabled` (default off, owners
+only) lets Vespiary repair red steps by itself. See [Observe GitHub CI](ci-observe.md).
 
 - `gitPolicy.delivery` defaults to branch only. `gitPolicy.rules` run in order before
   `gitPolicy.fallback`. Configure `gitPolicy.pullRequest.base`, `gitPolicy.pullRequest.draft`,

@@ -376,6 +376,9 @@ export async function github(ctx, project) {
     },
     client,
     recent,
+    /** @param {number} id - Run
+     * @returns {Promise<Failure[]>} Its failed jobs */
+    failures: id => failures(client, id),
     log: client.log,
     diff: client.diff,
   };

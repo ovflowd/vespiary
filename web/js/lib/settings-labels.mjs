@@ -220,6 +220,7 @@ const LABELS = /** @type {Record<string, string>} */ ({
   providers: 'Agents',
   allowRules: 'Allowed commands',
   mergeQueue: 'Merge queue',
+  ciRepair: 'CI repair',
   landing: 'Landing approvals',
   fallbackRows: 'Fallbacks',
   queueReviewedWork: 'Add reviewed work automatically',

@@ -15,6 +15,7 @@ import {
   CI_INITIAL_POLLS_MS,
 } from './constants.mjs';
 import { github, Unread } from './github.mjs';
+import { repairAll } from './repair.mjs';
 import { watchSteps } from './steps.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -401,6 +402,7 @@ export function startObserver(ctx) {
       await poll(ctx, now >= next, next === 0);
       if (now >= next) {
         next = now + MINUTE_MS;
+        await repairAll(ctx);
       }
     },
     err => ctx.log.warn({ err }, 'CI observation interrupted')

@@ -388,6 +388,7 @@ const NOT_SENSITIVE = {
     'POST /api/v1/requests/:id/reopen',
     'PUT /api/v1/board',
     'POST /api/v1/approvals',
+    'POST /api/v1/projects/:id/ci/leave',
     'POST /api/v1/projects/:id/ci/refresh',
     'POST /api/v1/projects/:id/pull',
     'POST /api/v1/janitor/run',

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { idParams } from '#api/validation.mjs';
-import { fixBody, refreshBody } from '#git/ci/routes.mjs';
+import { fixBody, leaveBody, refreshBody } from '#git/ci/routes.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import {
   createSchema as remoteCreate,
@@ -41,6 +41,19 @@ const PROJECTS = [
     person: 'may `steer` in the project',
     params: idParams,
     body: refreshBody,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/ci/leave`,
+    id: 'leaveCISteps',
+    tag: 'Projects',
+    summary: 'Stop repairs and messages for red CI steps',
+    description:
+      'They stay quiet until they pass. Also the way out for a step whose job was renamed or removed.',
+    roles: ADMIN,
+    person: 'may `steer` in the project',
+    params: idParams,
+    body: leaveBody,
   },
   {
     method: 'POST',

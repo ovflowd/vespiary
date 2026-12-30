@@ -418,6 +418,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `PATCH /projects/:id`                | admin                   | Change a project                                         |
 | `DELETE /projects/:id`               | admin                   | Remove a project by ID                                   |
 | `POST /projects/:id/ci/refresh`      | admin                   | Refresh default branch CI or a published job commit      |
+| `POST /projects/:id/ci/leave`        | admin                   | Stop repairs and messages for red CI steps               |
 | `POST /projects/:id/ci/fix`          | orchestrator, may queue | Queue a reviewed fix for a failing default branch commit |
 | `GET /projects/:id/snapshot`         | read                    | Read a file project's last snapshot                      |
 | `POST /projects/:id/pull`            | admin                   | Pull a file project now                                  |

@@ -99,8 +99,12 @@ const getProject = async (ctx, request) => {
   const project = await visibleProject(ctx.services, authOf(request), id);
   const mains = await ctx.services.ci.mains(project.id);
   const install = await installCommand(ctx, project);
+  const shown = withCi(project, mains);
+  const red = await ctx.services.ci.red([project.id]);
+  const repairsWait = await ctx.services.ci.repairsWait();
   return {
-    ...withCi(project, mains),
+    ...shown,
+    ...('ci' in shown && { ci: { ...shown.ci, red, repairsWait } }),
     commitRoot:
       project.sourceKind === 'git' ? commitRoot(project.source) : null,
     installCommand: install,

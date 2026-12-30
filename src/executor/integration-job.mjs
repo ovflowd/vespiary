@@ -23,6 +23,12 @@ export const isCheckRun = ({ createdBy, mode, metadata }) =>
 export const isProofRun = job =>
   isCheckRun(job) && Boolean(job.metadata.ruleProof);
 
+/** @param {Pick<Job,'createdBy'|'mode'>} job - Any job
+ * @returns {boolean} Whether it looks for the cause of a red CI step. It reads a
+ * log that anybody may have written, so it answers and does nothing else */
+export const isCauseJob = ({ createdBy, mode }) =>
+  createdBy === 'ci-repair' && mode === 'ro';
+
 /** The executor makes these commits alone, so no agent can ask for a signature.
  * @param {Pick<Job,'createdBy'|'metadata'>} job - Any job
  * @returns {boolean} Whether its commit may only land with the project's signature */

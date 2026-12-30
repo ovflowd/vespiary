@@ -300,7 +300,8 @@ const otherSources = async (s, scope, now, rows) => {
 async function ciNotices(s, projectIds, rows) {
   const incidents = await s.ci.red(projectIds, true);
   for (const incident of incidents) {
-    const { project, name, branch, since, at, url, detail, reason } = incident;
+    const { project, name, branch, since, at, url, detail, reason, steps } =
+      incident;
     const from = since ? ` since ${since.slice(0, 12)}` : '';
     const notice = item('ci', incident.notice ?? project + since, [
       `CI red on ${branch}${from}: ${detail}`,
@@ -311,7 +312,7 @@ async function ciNotices(s, projectIds, rows) {
     ]);
     notice.projectId = project;
     const sha = incident.fixable ? incident.sha : undefined;
-    notice.ci = { project, name, sha, url };
+    notice.ci = { project, name, sha, url, steps };
     if (reason && url) {
       // Vespiary built this address itself, so chat may link it.
       notice.change = [url];

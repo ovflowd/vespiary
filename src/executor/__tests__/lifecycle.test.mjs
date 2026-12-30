@@ -174,6 +174,43 @@ describe('executor lifecycle', () => {
     );
   });
 
+  for (const [by, tools] of /** @type {const} */ ([
+    ['person:ada', true],
+    ['ci-repair', false],
+  ])) {
+    it(`a read-only job of ${by} has a gate and ${tools ? '' : 'no '}tools`, async t => {
+      const h = await createExecutorHarness();
+      const source = await createSourceRepo();
+      h.track(source);
+      const executor = h.executor();
+      cleanupExecutors(t, h, executor);
+      const project = await h.services.projects.create({
+        name: 'demo',
+        sourceKind: 'git',
+        source: `file://${source}`,
+      });
+      const { id } = await h.services.queue.enqueue(
+        {
+          project: project.id,
+          title: 'Look',
+          prompt: 'Why?',
+          mode: 'ro',
+          provider: 'claude',
+        },
+        { by }
+      );
+      await executor.start();
+      const done = await waitForState(h.services, id, ['succeeded', 'failed']);
+      assert.equal(done.state, 'succeeded', done.error ?? '');
+      const output = await readFile(h.paths.job(id).output, 'utf8');
+      const { argv, env } = JSON.parse(output.split('\n')[0]);
+      assert.equal(env.includes('VESPIARY_TOKEN'), tools);
+      assert.equal(argv.includes('--mcp-config'), tools);
+      // Without tools the gate is all that needs a file of settings.
+      assert.ok(argv.includes('--settings'));
+    });
+  }
+
   it("reports the model that did the work, not the CLI's helper", async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();

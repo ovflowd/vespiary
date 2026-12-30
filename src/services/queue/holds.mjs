@@ -3,6 +3,7 @@ import { fromJson } from '#store/columns.mjs';
 import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { limitedNow } from '../account-limits.mjs';
+import { repairHold } from '../ci-repair-limits.mjs';
 import {
   ACCOUNT_COOLDOWN_MS,
   NODE_LOSSES,
@@ -30,14 +31,16 @@ const USAGE_LIMIT = 'usage limit';
  * @param {Row} candidate - Eligible job
  * @param {boolean} paused - Whether all series are paused
  * @returns {Promise<'review series is paused' | 'review autopilot is paused' |
- * null>} Why the review must wait, or null.
+ * Awaited<ReturnType<typeof repairHold>>>} Why the job must wait, or null.
  */
 export const reviewHold = async (deps, candidate, paused) => {
   const root = await childRoot(deps, candidate);
   if (root?.review_status === 'paused') {
     return 'review series is paused';
   }
-  return root && paused ? 'review autopilot is paused' : null;
+  return root && paused
+    ? 'review autopilot is paused'
+    : repairHold(deps, candidate);
 };
 
 /**
@@ -293,7 +296,7 @@ const queuedRows = async (deps, query) => {
     jobSearch(query.q),
   ]);
   return deps.store.all(
-    `SELECT id, title, project_id, kind, mode, parent_id, review_root, labels,
+    `SELECT id, title, project_id, kind, mode, created_by, parent_id, review_root, labels,
       node_affinity, provider, model, effort, node_targets, account_id, metadata, available_at
       FROM jobs ${where}`,
     params

@@ -11,6 +11,7 @@ import { ChipsField } from './chips-field.mjs';
 import { countWords } from './count-label.mjs';
 import { CheckField } from './fields/check-field.mjs';
 import { Entry } from './key-values.mjs';
+import { Notice } from './notice.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
@@ -21,7 +22,8 @@ import { Time } from './ui/time.mjs';
 /** @import { DraftForm } from './draft-status.mjs' */
 
 /** @typedef {{state:string,url?:string,failures?:string[]}} Chip */
-/** @typedef {{project:string,name:string,sha?:string,url?:string}} Target */
+/** @typedef {{project:string,name:string,sha?:string,url?:string,steps?:string[]}} Target */
+/** @typedef {Target & {branch:string,detail:string,reason?:string}} RedBranch */
 /** @typedef {{observe:boolean,workflows:string[],notify:boolean}} Settings */
 /** @type {Record<string,Tone>} */
 const tones = {
@@ -141,8 +143,48 @@ export function CiActions({ target }) {
     navigate(jobPath(job.id));
   }
   return html`${target.url && html`<a href=${target.url} target="_blank" rel="noopener noreferrer">Open run</a>`}
-  ${sha && !deniedReason('queue', { id: target.project, name: target.name }) && html`<${ActionButton} class="small" onClick=${create}>Create fix job<//>`}`;
+    ${sha && !deniedReason('queue', { id: target.project, name: target.name }) && html`<${ActionButton} class="small" onClick=${create}>Create fix job<//>`}
+    <${LeaveSteps} target=${target} />`;
 }
+
+/** Ends repairs and messages for red steps, also those that can never pass.
+ * @param {{target:Target}} props - Red steps
+ * @returns {Markup} The button, or no content for who may not */
+export function LeaveSteps({ target }) {
+  const { project, steps } = target;
+  /** Only after an explicit click. */
+  async function leave() {
+    await api.post(`/projects/${encodeURIComponent(project)}/ci/leave`, {
+      steps,
+    });
+    toast('Vespiary leaves it alone until it passes.', 'ok');
+  }
+  return mayLeave(target)
+    ? html`<${ActionButton} class="small" onClick=${leave}>Leave it<//>`
+    : null;
+}
+
+/** @param {Target} target - Red steps
+ * @returns {boolean} Whether there is something this person may leave alone */
+const mayLeave = ({ project, name, steps }) =>
+  Boolean(steps?.length) && may('steer', { id: project, name });
+
+/** What is red on a branch, and what Vespiary does about it.
+ * @param {{red:RedBranch}} props - Red steps of one branch
+ * @returns {Markup} The notice */
+export const RedBranchNotice = ({ red }) => {
+  const { project, name, branch, detail, reason } = red;
+  const page = `/projects?ci=${encodeURIComponent(project)}`;
+  const text = [detail, reason].filter(Boolean).join(' · ');
+  return html`<${Notice}
+    tone="danger"
+    role="status"
+    title=${`CI red on ${branch}`}
+  >
+    <p><a href=${href(page)}>${name}</a> · ${text}</p>
+    ${mayLeave(red) && html`<div class="row control-row" data-size="small"><${LeaveSteps} target=${red} /></div>`}
+  <//>`;
+};
 
 /**
  * @param {{project:string,jobId?:string}} props - Project or published job

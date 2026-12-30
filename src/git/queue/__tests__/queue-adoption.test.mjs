@@ -284,3 +284,35 @@ it('does not bring back a grant that the update ended when a setting is put back
   assert.equal(lane.grant, undefined);
   assert.equal(lane.paused, true);
 });
+
+/** @type {[string,boolean[],true|undefined][]} */
+const pauses = [
+  ['of the queue itself', [true], true],
+  ['of the queue itself and of somebody', [true, false], undefined],
+  ['of somebody and of the queue itself', [false, true], undefined],
+];
+for (const [whose, marks, expected] of pauses) {
+  it(`keeps a pause ${whose}`, async () => {
+    await using t = await createTestServices();
+    const ctx = contextOf(t);
+    const p = await projectWith(t, standing);
+    const { key, formerKey } = await laneFor(ctx, p, 'main');
+    // The queue in use now, and the one in use before the update.
+    const keys = [key, formerKey];
+    for (const [i, own] of marks.entries()) {
+      const at = keys.at(i - marks.length) ?? key;
+      await t.services.kv.set(ns, at, {
+        project: p.id,
+        name: p.name,
+        base: 'main',
+        key: at,
+        entries: [],
+        paused: true,
+        ...(own && { stoppedItself: true }),
+      });
+    }
+    await adoptQueues(ctx, p, 'main');
+    const lane = await readLane(ctx, p);
+    assert.deepEqual([lane.paused, lane.stoppedItself], [true, expected]);
+  });
+}

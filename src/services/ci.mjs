@@ -6,9 +6,13 @@ import { parseRemote } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
+import { otherRelease } from './ci-repair-limits.mjs';
+import { leaveSteps, unfinished, withRepairs } from './ci-repair-steps.mjs';
+import { repairPass } from './ci-repair.mjs';
 import { incidentsOf, openSteps, readSteps, saveSteps } from './ci-steps.mjs';
 
 /** @import {Project,Job,ServiceDeps,Services} from './types.d.ts' */
+/** @typedef {Parameters<typeof repairPass>[0]} CiDeps */
 /** @import {Watch,Snapshot,Result} from '#git/ci/types.d.ts' */
 /** @typedef {ReturnType<typeof incidentsOf>[number] & {project:string,name:string}} Incident */
 
@@ -60,6 +64,10 @@ export const fingerprint = p =>
  * @returns {string} A key that changes with the repository or the selection */
 export const stepConfig = p =>
   JSON.stringify([p.source, settingsFor(p)?.workflows]);
+
+/** @param {Source} p - Project
+ * @returns {string|undefined} What its records are about, while CI is observed */
+const repairConfig = p => (settingsFor(p)?.observe ? stepConfig(p) : undefined);
 
 /** An empty target tracks the moving default branch. Jobs pin the published SHA.
  * @param {Pick<ServiceDeps,'store'>} deps - Transaction
@@ -265,7 +273,7 @@ async function observed({ store }, ids) {
 }
 
 /** Scope before loading any incident details.
- * @param {ServiceDeps} deps - Database
+ * @param {CiDeps} deps - Services
  * @param {string[]|null} ids - Readable projects
  * @param {boolean} notify - Only projects that notify
  * @returns {Promise<Incident[]>} What is red on the branches work lands on */
@@ -279,7 +287,8 @@ async function red(deps, ids, notify) {
     `SELECT id,name,source,source_kind,default_branch,provider_overrides FROM projects WHERE ${where}`,
     params
   );
-  return rows.flatMap(row => {
+  const incidents = [];
+  for (const row of rows) {
     const p = {
       sourceKind: row.source_kind,
       source: row.source,
@@ -288,16 +297,18 @@ async function red(deps, ids, notify) {
     };
     const settings = settingsFor(p);
     if (!settings?.observe || (notify && !settings.notify)) {
-      return [];
+      continue;
     }
     const config = stepConfig(p);
     const own = projects.get(row.id)?.filter(s => s.config === config) ?? [];
-    return incidentsOf(own, snapshots.get(row.id)).map(incident => ({
-      ...incident,
-      project: row.id,
-      name: row.name,
-    }));
-  });
+    const shown = await withRepairs(deps, row.id, own);
+    for (const incident of incidentsOf(shown, snapshots.get(row.id))) {
+      if (!notify || !incident.working) {
+        incidents.push({ ...incident, project: row.id, name: row.name });
+      }
+    }
+  }
+  return incidents;
 }
 
 /** Default branches whose CI passes, and since when that is known: every run
@@ -322,13 +333,16 @@ export async function passing(deps, ids) {
 }
 
 /**
- * @param {ServiceDeps} deps - Store
- * @returns {{ schedule: (id: string, sha?: string) => Promise<void>, landed:
+ * @param {CiDeps} deps - Services
+ * @returns {{ repair: (project: string, facts: Parameters<typeof repairPass>[2])
+ * => ReturnType<typeof repairPass>, unfinished: () => Promise<Set<string>>, leave: (project: string, steps: string[])
+ * => Promise<void>, schedule: (id: string, sha?: string) => Promise<void>, landed:
  * (id: string, branch: string) => Promise<void>, decorate: (jobs: Job[]) =>
  * ReturnType<typeof decorate>, save: (watch: Watch, next: Snapshot, due: number
  * | null, result?: Result) => ReturnType<typeof save>, due: () =>
  * Promise<Watch[]>, mains: (id?: string) => Promise<Map<string, Snapshot>>,
  * red: (ids: string[] | null, notify?: boolean) => ReturnType<typeof red>,
+ * repairsWait: () => ReturnType<typeof otherRelease>,
  * readSteps: (scope: { project: string, config: string }) =>
  * ReturnType<typeof readSteps>, saveSteps: (scope: { project: string, config:
  * string }, ...pass: StepPass) => Promise<void>,
@@ -338,6 +352,17 @@ export async function passing(deps, ids) {
 export function createCiService(deps) {
   const { store, clock } = deps;
   return {
+    /** @param {string} project - Project id
+     * @param {Parameters<typeof repairPass>[2]} facts - What GitHub said so far
+     * @returns {ReturnType<typeof repairPass>} What to ask GitHub next */
+    repair: (project, facts) =>
+      repairPass(deps, { project, configOf: repairConfig }, facts),
+    /** @returns {Promise<Set<string>>} Projects with a repair to end */
+    unfinished: () => unfinished(deps),
+    /** @param {string} project - Project id
+     * @param {string[]} steps - Records of red steps
+     * @returns {Promise<void>} Settles once nobody hears of them any more */
+    leave: (project, steps) => leaveSteps(deps, project, steps),
     /** @param {string} id - Project
      * @param {string} [sha] - Published job commit
      * @returns {Promise<void>} Settles once the commit is queued for
@@ -408,6 +433,8 @@ export function createCiService(deps) {
      * @returns {ReturnType<typeof red>} The incidents in scope.
      */
     red: (ids, notify = false) => red(deps, ids, notify),
+    /** @returns {ReturnType<typeof otherRelease>} Why no repair starts in this cluster */
+    repairsWait: () => otherRelease(deps),
     /** @param {{project:string,config:string}} scope - What the records are about
      * @returns {ReturnType<typeof readSteps>} What a pass starts from */
     readSteps: ({ project, config }) => readSteps(deps, project, config),

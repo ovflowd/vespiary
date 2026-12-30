@@ -13804,6 +13804,70 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/ci/leave": {
+      "post": {
+        "operationId": "leaveCISteps",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Stop repairs and messages for red CI steps",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nThey stay quiet until they pass. Also the way out for a step whose job was renamed or removed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "steps": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  }
+                },
+                "required": [
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/projects/{id}/ci/fix": {
       "post": {
         "operationId": "fixCI",

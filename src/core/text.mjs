@@ -84,3 +84,7 @@ export const parseJsonOrNull = text => {
     return null;
   }
 };
+
+/** @param {string} text - Name from outside
+ * @returns {string} The name without signs that make a link or a format in a chat */
+export const withoutMarks = text => text.replaceAll(/[*`[\]]/g, '');

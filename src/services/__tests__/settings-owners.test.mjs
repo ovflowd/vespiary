@@ -254,6 +254,7 @@ describe('fields of a project for owners', () => {
           land: { checks: [] },
           protectedBranches: ['next'],
           review: { enabled: false },
+          ciRepair: { enabled: true },
           brandNew: 'x',
         },
       }),
@@ -263,6 +264,7 @@ describe('fields of a project for owners', () => {
         'providerOverrides.land.checks',
         'providerOverrides.protectedBranches',
         'providerOverrides.review.enabled',
+        'providerOverrides.ciRepair.enabled',
         'providerOverrides.brandNew',
       ]
     );
@@ -464,6 +466,7 @@ describe('what somebody who is no owner may set', () => {
     'providerOverrides.land',
     'providerOverrides.mergeQueue',
     'providerOverrides.checkSelection',
+    'providerOverrides.ciRepair',
     ...[
       'convergence',
       'autoShipWhenTriaged',

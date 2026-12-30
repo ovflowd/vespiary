@@ -129,7 +129,8 @@ async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
   const named = { id: job.id, author: job.createdBy, requester: actor };
   const people = await contributors(ctx, lane, named, behind?.tokenId);
   const mergeFix = await fixLineage(ctx.services.jobs.get, job, review);
-  const added = { ...input, requester: actor, people, mergeFix };
+  const ciRepairWork = Boolean(job.metadata.ciRepairWork) || undefined;
+  const added = { ...input, requester: actor, people, mergeFix, ciRepairWork };
   addReviewed(entries, job, review, added);
   await rejectDuplicate(ctx, p, lane, job);
 }
@@ -204,6 +205,7 @@ const configure = async (ctx, p, lane, { input, actor, passkey }) => {
     }
   } else {
     lane.paused = action === 'pause';
+    delete lane.stoppedItself;
     if (!lane.paused) {
       delete lane.pauseReason;
     }

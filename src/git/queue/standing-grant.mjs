@@ -26,6 +26,7 @@ import {
   observeChecks,
   warnUnseen,
 } from './check-reports.mjs';
+import { stopItself } from './edit-entry.mjs';
 import { forgetApprovals, givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { includesReview, restsOnGrant, reviewKey } from './grant-cover.mjs';
 import {
@@ -293,7 +294,7 @@ async function baseReady(read, lane, base) {
       error instanceof Error &&
       error.message.startsWith('Required CI failed')
     ) {
-      lane.paused = true;
+      stopItself(lane);
       throw conflict(`Base ${error.message}`);
     }
     throw error;

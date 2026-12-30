@@ -124,6 +124,8 @@ export type Entry = {
   plain?: string;
   /** Set on work of a fix job that the queue started for a failed entry. */
   mergeFix?: 'independent' | 'unconfirmed';
+  /** Work of a CI repair, which nobody asked for. A person approves each. */
+  ciRepairWork?: boolean;
   /** Failed conflict repair attempts of earlier builds of this entry. */
   repairSpent?: number;
   range?: { bases: string[]; base?: string };
@@ -165,6 +167,8 @@ export type Lane = {
   terms: string;
   paused: boolean;
   pauseReason?: string;
+  /** The queue paused, as over a red branch, and nobody asked for it. */
+  stoppedItself?: boolean;
   automatic?: boolean;
   entries: Entry[];
   grant?: {

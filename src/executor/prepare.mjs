@@ -30,7 +30,11 @@ import { recordStart } from './final-commits.mjs';
 import { agentGit } from './git-access/identity.mjs';
 import { agentSigning } from './git-access/signing.mjs';
 import { gpuGrant, wantsGpu } from './gpu.mjs';
-import { isIntegration, isSignedCandidate } from './integration-job.mjs';
+import {
+  isCauseJob,
+  isIntegration,
+  isSignedCandidate,
+} from './integration-job.mjs';
 import { resetAttempt } from './job-files.mjs';
 import {
   setupSpec,
@@ -335,11 +339,11 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     required,
   });
   const { scratch, reviewExport } = folders;
-  let endpoint = null;
-  if (!hunkJob(job)) {
-    endpoint = await agentAccess(runtime, item, all.swarm.jobTimeoutMin);
-  }
-  const gate = await gateCommand(runtime, endpoint, job.provider);
+  const { jobTimeoutMin } = all.swarm;
+  const endpoint = await agentAccess(runtime, item, jobTimeoutMin);
+  // Its gate still denies, and nobody can say yes to the rest.
+  const access = endpoint ?? isCauseJob(job);
+  const gate = await gateCommand(runtime, access, job.provider);
 
   const files = runtime.paths.job(job.id);
   const permissions = await invocationPermissions(job, resolved, all);

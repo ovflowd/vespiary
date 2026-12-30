@@ -10,7 +10,7 @@ import {
   truncate,
 } from './batch.mjs';
 import { judge, startChecks } from './check-jobs.mjs';
-import { resetCheckWait } from './edit-entry.mjs';
+import { resetCheckWait, stopItself } from './edit-entry.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
@@ -92,7 +92,7 @@ export function failBatch({ lane, entry: e }, policy, error) {
     (policy.pauseOnRedBase && e.baseline?.some(v => v !== 'ok'))
   ) {
     // No entry fails here, so the queue itself has to say why it stopped.
-    lane.paused = true;
+    stopItself(lane);
     lane.pauseReason = reason;
     releaseAll(lane, e);
     return;
@@ -342,7 +342,7 @@ async function decide(ctx, p, { lane, entry: e }, policy) {
  * @param {Entry} entry - Leader or single entry
  * @param {string} reason - What was observed */
 export function doubt(lane, entry, reason) {
-  lane.paused = true;
+  stopItself(lane);
   for (const item of landingUnits(lane, entry)) {
     item.state = 'unknown: verify';
     item.reason = reason;

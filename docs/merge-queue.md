@@ -622,6 +622,8 @@ that nothing approved is missing and no test was weakened. `requireLightweightRe
 not waive this review. An approved repair replaces the original entry and goes through the
 queue like any reviewed work. If the target did not move, the reviewed commit itself lands.
 Set `autoLandAfterRepair` to false to require a decision for each repair.
+A [repair of red CI](ci-observe.md#let-vespiary-repair-it) that Vespiary started by itself always needs
+one, whatever this setting and a standing approval say.
 
 The repair keeps the author, requester and age of the original approval, so a standing grant
 or `staleDays` covers it only if it covers the original too. Work that continues a repair

@@ -141,7 +141,7 @@ async function leftBehind(ctx, p, { base, formerKey }) {
  * win over.
  * @type {Record<string,Partial<Lane>|undefined>} */
 const OVERRULED = {
-  resume: { paused: false, pauseReason: undefined },
+  resume: { paused: false, pauseReason: undefined, stoppedItself: undefined },
   revoke: { grant: undefined },
   automatic: { automatic: undefined },
   manual: { automatic: undefined },
@@ -221,12 +221,17 @@ export async function adoptQueues(ctx, p, target) {
   // work count only if the terms are still the ones it was stored under.
   const used = lanes.filter(lane => [key, formerKey].includes(lane.key));
   const flags = used.length ? used : [first];
+  const paused = flags.filter(lane => lane.paused);
   /** @type {Lane} */
   const next = {
     ...first,
     base,
     key,
-    paused: flags.some(lane => lane.paused),
+    paused: paused.length > 0,
+    // Somebody's own pause among them stays theirs.
+    stoppedItself:
+      (paused.length > 0 && paused.every(lane => lane.stoppedItself)) ||
+      undefined,
     pauseReason: flags.find(lane => lane.pauseReason)?.pauseReason,
     automatic: flags.find(lane => lane.automatic !== undefined)?.automatic,
     grant: flags.find(lane => lane.grant)?.grant,

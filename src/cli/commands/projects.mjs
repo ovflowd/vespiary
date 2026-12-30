@@ -400,16 +400,25 @@ function registerCi(io, projects) {
   const ci = projects
     .command('ci')
     .argument('<name>', 'project name')
-    .description('show CI, refresh or queue a fix')
+    .description('show CI, refresh, queue a fix or leave red steps')
     .option('--refresh', 'refresh CI')
     .option('--job <id>', 'refresh a published job')
-    .option('--fix <sha>', 'queue a fix for this failing commit');
+    .option('--fix <sha>', 'queue a fix for this failing commit')
+    .option(
+      '--leave <id...>',
+      'stop repairs and messages for these red steps until they pass'
+    );
   bind(io, clientOptions(ci), async (ctx, name) => {
     const client = await ctx.client();
     const path = `/projects/${enc(name)}`;
-    const { refresh, fix, job } = ctx.opts;
-    if (fix && (refresh || job)) {
-      throw invalid('Choose --fix or --refresh');
+    const { refresh, fix, job, leave } = ctx.opts;
+    if ([refresh || job, fix, leave].filter(Boolean).length > 1) {
+      throw invalid('Choose one of --fix, --refresh and --leave');
+    }
+    if (leave) {
+      const left = await client.post(`${path}/ci/leave`, { steps: leave });
+      ctx.out.result(left);
+      return;
     }
     if (fix || refresh || job) {
       const response = await client.post(

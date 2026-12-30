@@ -564,6 +564,7 @@ const layoutItems = destinations.map(([kind, path, , title], index) => {
         name: longProject.name,
         sha: 'abc123',
         url: 'https://example.org/runs/1',
+        steps: ['s_1'],
       },
     }),
     ...(kind === 'activity' && { history: [{ ...item, key: 'earlier' }] }),

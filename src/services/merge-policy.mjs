@@ -15,6 +15,7 @@ import { checkSelection } from '#executor/check-selection.mjs';
 import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { ciRepairSchema } from './ci-repair-limits.mjs';
 import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
@@ -343,6 +344,7 @@ export const projectSettings = z.looseObject({
   cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
+  ciRepair: ciRepairSchema.nullish(),
   spawn: spawnPolicy.partial().optional(),
   stall: z.strictObject({ timeoutMin: stallTimeoutMin }).nullish(),
   review: reviewPolicy.optional(),

@@ -28,7 +28,7 @@ const lasting = error =>
  * @param {() => Promise<T>} read - Request
  * @param {T} fallback - What a lasting refusal means
  * @returns {Promise<T>} Its answer */
-async function readOr(read, fallback) {
+export async function readOr(read, fallback) {
   try {
     const answer = await read();
     return answer;

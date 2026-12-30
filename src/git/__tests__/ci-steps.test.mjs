@@ -6,30 +6,16 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { stepConfig } from '#services/ci.mjs';
-import { notifications } from '#services/notifications.mjs';
-import {
-  BILLING,
-  fakeActions,
-  LOST_RUNNER,
-  unpaid,
-} from '#test/fake-actions.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { CI_SECRET, ciLab, green, sha } from '#test/ci-lab.mjs';
+import { BILLING, LOST_RUNNER, unpaid } from '#test/fake-actions.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { poll } from '../ci/observer.mjs';
-import { hostDeps } from '../host-deps.mjs';
 
 const POLL_MS = 300000;
-const secret = 'test-account-credential';
-/** @param {number} n - Commit number
- * @returns {string} */
-const sha = n => n.toString(16).padStart(40, '0');
 /** @param {string} name @param {string[]} [notes]
  * @returns {FakeJob} */
 const red = (name, notes) => ({ name, conclusion: 'failure', notes });
-/** @param {string} name
- * @returns {FakeJob} */
-const green = name => ({ name });
 
 for (const driver of DRIVERS) {
   describe(`red steps (${driver})`, () => {
@@ -37,71 +23,33 @@ for (const driver of DRIVERS) {
     let t;
     /** @type {Services} */
     let s;
-    /** @type {ReturnType<typeof fakeActions>['state']} */
+    /** @type {Awaited<ReturnType<typeof ciLab>>['state']} */
     let state;
     /** @type {Parameters<typeof poll>[0]} */
     let ctx;
     /** @type {string} */
     let project;
+    /** @type {Awaited<ReturnType<typeof ciLab>>['push']} */
+    let push;
+    /** @type {Awaited<ReturnType<typeof ciLab>>['inbox']} */
+    let told;
 
     beforeEach(async () => {
-      t = await createTestServices({ driver });
+      const lab = await ciLab(driver);
+      ({ t, state, ctx, project, push, inbox: told } = lab);
       s = t.services;
-      await s.git.createAccount({
-        label: 'ci',
-        host: 'github.com',
-        hostType: 'github',
-        method: 'token',
-        secret,
-        isDefault: true,
-      });
-      const p = await s.projects.create({
-        name: 'demo',
-        sourceKind: 'git',
-        source: 'https://github.com/acme/demo.git',
-        defaultBranch: 'main',
-      });
-      project = p.id;
-      const github = fakeActions();
-      state = github.state;
-      ctx = { services: s, host: hostDeps(t, { fetch: github.fetch }) };
     });
     afterEach(() => t.cleanup());
 
-    /** Add a run, which is of the branch's new tip unless it names a commit.
-     * @param {number} id @param {FakeJob[]} jobs @param {Partial<FakeRun>} [run]
-     * @returns {FakeRun} */
-    const push = (id, jobs, run = {}) => {
-      const added = {
-        id,
-        name: 'Build',
-        sha: sha(id),
-        conclusion: jobs.some(job => job.conclusion === 'failure')
-          ? 'failure'
-          : 'success',
-        jobs,
-        ...run,
-      };
-      state.runs.push(added);
-      if (!run.sha && added.event === undefined) {
-        state.tips[run.branch ?? 'main'] = added.sha;
-      }
-      return added;
-    };
     /** The next regular read. */
     const look = async () => {
       t.clock.advance(POLL_MS);
       await poll(ctx, true);
     };
-    /** @returns {Promise<Awaited<ReturnType<typeof notifications>>['items']>} */
+    /** @returns {ReturnType<typeof told>} */
     const inbox = async () => {
-      const page = await notifications(
-        s,
-        { admin: false, owner: 'member', projectIds: [project] },
-        t.clock.now(),
-        { cursor: 0, limit: 100 }
-      );
-      return page.items.filter(row => row.kind === 'ci');
+      const items = await told();
+      return items.filter(row => row.kind === 'ci');
     };
     /** @returns {Promise<string[]>} */
     const steps = async () => {
@@ -593,7 +541,7 @@ for (const driver of DRIVERS) {
     });
 
     it('scrubs the names of workflows and jobs', async () => {
-      push(1, [red(`Linux ${secret}`)], { name: `Build ${secret}` });
+      push(1, [red(`Linux ${CI_SECRET}`)], { name: `Build ${CI_SECRET}` });
       await look();
       const rows = await t.store.all('SELECT * FROM ci_steps');
       assert.match(rows[0].workflow, /^Build/);

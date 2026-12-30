@@ -1,5 +1,6 @@
 import { inProjects, whereClause } from '#store/sql.mjs';
 
+import { CI_REPAIR } from './ci-repair-limits.mjs';
 import { WRITTEN_BY_OTHERS, readableChats } from './request-query.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 
@@ -75,6 +76,10 @@ export const jobNotices = async (
     inProjects('project_id', projectIds),
     finished ? ["state = 'succeeded'"] : ["state IN ('parked','failed')"],
     finished ? null : [NOT_MOVED_ON],
+    // What becomes of a red step is told with the step, in one message.
+    finished
+      ? ["(created_by <> ? OR mode = 'rw')", CI_REPAIR]
+      : ['created_by <> ?', CI_REPAIR],
     before && ['id < ?', before],
   ]);
   const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';

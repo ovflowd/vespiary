@@ -1,6 +1,6 @@
 /** @import { FetchLike } from '#git/types.d.ts' */
 
-/** @typedef {{name:string,conclusion?:string,ran?:boolean,notes?:string[],unread?:boolean}} FakeJob */
+/** @typedef {{name:string,conclusion?:string,ran?:boolean,notes?:string[],unread?:boolean,log?:string}} FakeJob */
 /** @typedef {{
  *   id:number, name:string, sha:string, branch?:string, status?:string,
  *   conclusion?:string, title?:string, event?:string, attempt?:number, from?:number|null,
@@ -128,9 +128,21 @@ export function fakeActions() {
       },
     ],
     [
+      'log',
+      /\/actions\/jobs\/(\d+)\/logs$/,
+      ([id]) => {
+        const run = state.runs.find(r => r.id === Math.floor(Number(id) / 100));
+        const log = run?.jobs?.[Number(id) % 100]?.log;
+        return new Response(log, { status: log === undefined ? 404 : 200 });
+      },
+    ],
+    [
       'compare',
       /\/compare\/[^/?]+\.\.\.(\w+)/,
-      ([sha]) => ({ status: state.gone.has(sha) ? 'diverged' : 'behind' }),
+      ([sha]) => ({
+        status: state.gone.has(sha) ? 'diverged' : 'behind',
+        files: [{ filename: 'src/a.mjs', patch: `+${sha}` }],
+      }),
     ],
   ];
   /** @type {FetchLike} */

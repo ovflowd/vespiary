@@ -112,6 +112,12 @@ export interface StepRecord extends StepFailure {
   /** Records with the same value are one message. */
   notice: string;
   openedAt: number;
+  /** A person chose "Leave it", so it stays quiet until it passes. */
+  left: boolean;
+  /** Vespiary looks into it, so nobody has to do anything. */
+  working?: boolean;
+  /** What a person reads in place of GitHub's cause. */
+  reason?: string;
 }
 /** What the records of red steps are made from. */
 export interface StepHost {
@@ -136,6 +142,7 @@ export interface CiHost {
     branch: string,
     workflows: string[]
   ): Promise<(Run & { sha: string })[]>;
+  failures(run: number): Promise<Failure[]>;
   log(failure: Failure): Promise<string>;
   diff(from: string, to: string): Promise<string>;
 }

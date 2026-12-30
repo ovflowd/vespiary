@@ -93,6 +93,8 @@ function needsPerson({ repair, candidate }, parts, policy) {
   const repaired =
     repair || parts.some(({ gate, mergeFix }) => gate?.of || mergeFix);
   return Boolean(
+    // Nobody asked for a CI repair, so no approval given before knows it.
+    parts.some(part => part.ciRepairWork) ||
     (repair && !vetted(repair, candidate)) ||
     parts.some(part => unconfirmed(part, policy)) ||
     (!policy.autoLandAfterRepair && repaired)

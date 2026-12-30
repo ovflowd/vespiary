@@ -91,6 +91,7 @@ import * as pushDevices from './092_push_devices.mjs';
 import * as firstFix from './093_first_fix.mjs';
 import * as approvalJobIndex from './094_approval_job_index.mjs';
 import * as ciSteps from './095_ci_steps.mjs';
+import * as ciRepairs from './097_ci_repairs.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -189,4 +190,5 @@ export const MIGRATIONS = [
   firstFix,
   approvalJobIndex,
   ciSteps,
+  ciRepairs,
 ];

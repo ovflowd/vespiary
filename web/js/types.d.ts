@@ -220,7 +220,7 @@ export interface WaitingJob {
 
 /** GET /status. */
 export interface Status {
-  redMain?: { project: string; name: string; branch: string; detail: string }[];
+  redMain?: import('./components/ci.mjs').RedBranch[];
   held?: {
     total: number;
     reasons: Record<string, number>;

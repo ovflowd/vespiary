@@ -11,6 +11,7 @@ import { parseInput } from '#core/validation.mjs';
 import { isCheckRun } from '#executor/integration-job.mjs';
 import { toJson } from '#store/columns.mjs';
 
+import { joinRepair } from '../ci-repair-limits.mjs';
 import { ISSUE_REQUESTS_NAMESPACE, JOB_PROMPT_MAX } from '../constants.mjs';
 import { prioritySchema } from '../input-schemas.mjs';
 import { linkInput } from '../issues/references.mjs';
@@ -121,6 +122,17 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
   });
 }
 
+/** What a job takes over from the work it belongs to.
+ * @param {QueueDeps} deps - The service's dependencies
+ * @param {string} project - Project id
+ * @param {Parameters<typeof keepLineage>[1] & Parameters<typeof joinRepair>[2]} data - The job
+ * @param {string} by - Who queued it
+ */
+const inherit = async (deps, project, data, by) => {
+  await keepLineage(deps, data);
+  await joinRepair(deps, project, data, by);
+};
+
 /**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
@@ -143,7 +155,7 @@ export const enqueue = async (deps, input, actor) => {
   const origin = { managed, rerunId, defaultBranch, by: actor.by };
   await tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
-    await keepLineage(deps, data);
+    await inherit(deps, project.id, data, actor.by);
     const at = { project, provider, mode, id: linked.loopRoot ?? id };
     const target = await jobTarget(deps, data, actor, at);
     await keepTarget(deps, project, data, origin);

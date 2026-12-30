@@ -106,6 +106,7 @@ export const WORK_ROUTES = {
   'GET /api/v1/merge-queue': 'steer|operate|manage',
   'POST /api/v1/merge-queue': 'steer|operate|manage',
   'POST /api/v1/projects/:id/ci/fix': 'queue@P',
+  'POST /api/v1/projects/:id/ci/leave': 'steer@P',
   'POST /api/v1/projects/:id/ci/refresh': 'steer@P',
   'POST /api/v1/projects/:id/pull': 'steer@P',
   'GET /api/v1/queue': 'read',

@@ -26,6 +26,30 @@ export const refreshBody = z.strictObject({
   jobId: z.string().min(1).max(100).optional(),
 });
 
+export const leaveBody = z.strictObject({
+  steps: z.array(z.string().min(1).max(100)).min(1).max(100),
+});
+
+/** A person takes over red steps, or closes those that can never pass.
+ * @type {Route['handler']} */
+const leave = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
+  const { services } = ctx;
+  const p = await visibleProject(services, auth, id);
+  assertMayIn(auth, 'steer', p);
+  const { steps } = validate(leaveBody, request.body, 'body');
+  await services.kv.transaction(async () => {
+    await services.ci.leave(p.id, steps);
+    await audit(services, request, {
+      action: 'ci.leave',
+      target: p.id,
+      data: { steps },
+    });
+  });
+  return { left: true };
+};
+
 /** @type {Route['handler']} */
 const refresh = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
@@ -165,6 +189,12 @@ export const ciRoutes = [
     url: '/projects/:id/ci/refresh',
     preHandler: requireAction('steer'),
     handler: refresh,
+  },
+  {
+    method: 'POST',
+    url: '/projects/:id/ci/leave',
+    preHandler: requireAction('steer'),
+    handler: leave,
   },
   {
     method: 'POST',

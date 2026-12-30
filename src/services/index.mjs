@@ -101,7 +101,7 @@ export const createServices = options => {
   /** @type {Services} */
   const result = {
     ...services,
-    ci: createCiService(deps),
+    ci: createCiService({ ...deps, settings, projects, queue }),
     jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
     requests: createRequestsService({ ...deps, ...requestServices, people }),

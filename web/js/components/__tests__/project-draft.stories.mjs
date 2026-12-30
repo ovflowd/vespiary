@@ -340,3 +340,36 @@ export const SaveCpuDefaults = {
     );
   },
 };
+
+/** The switch says what it does, and why nothing starts in this cluster.
+ *
+ * @type {StoryObj<typeof EditProject>}
+ */
+export const RepairCi = {
+  render: () =>
+    html`<${DraftProvider} scope="repair-ci-story">
+      <${EditProject}
+        project=${{
+          ...project,
+          providerOverrides: { ciRepair: { enabled: true } },
+          ci: {
+            settings: { observe: true, notify: true, workflows: [] },
+            repairsWait:
+              'CI repairs wait: build-2 runs Vespiary 0.2.0. Update it, or remove it if it is gone for good',
+          },
+        }}
+        icon="github"
+        git=${git}
+        onDone=${() => {}}
+        onCancel=${() => {}}
+      />
+    <//>`,
+  play: async ({ canvas }) => {
+    const box = await canvas.findByRole('checkbox', {
+      name: /Repair CI without being asked/,
+    });
+    await expect(box).toBeChecked();
+    await expect(canvas.getByText(/build-2 runs Vespiary/)).toBeVisible();
+    box.scrollIntoView({ block: 'center' });
+  },
+};
