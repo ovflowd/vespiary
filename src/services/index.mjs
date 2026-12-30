@@ -20,8 +20,8 @@ import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs/index.mjs';
 import { createMemoriesService } from './memories.mjs';
 import { createNodesService } from './nodes.mjs';
+import { digestInbox } from './notification-digests.mjs';
 import { createNotificationLock } from './notification-lock.mjs';
-import { DIGEST_PENDING, DIGEST_SENT, inboxOf } from './notifications.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
@@ -44,23 +44,6 @@ import { createWebChatService } from './web-chat.mjs';
 import { createWebSessionsService } from './web-sessions.mjs';
 
 /** @import { Store } from '#store/types.d.ts' */
-/**
- * Resolve only live, currently authorized sources for Dashboard chat digests.
- * @param {Services['kv']} kv - Shared delivery state
- * @param {ServiceDeps['clock']} clock - Current time
- * @param {() => Services} services - Initialized services
- * @returns {(person:Person) => ReturnType<typeof inboxOf>} A scoped digest reader
- */
-const digestInbox = (kv, clock, services) => async person => {
-  const id = `person:${person.id}:web`;
-  const [pending, sent] = await Promise.all([
-    kv.get(DIGEST_PENDING, id),
-    kv.get(DIGEST_SENT, id),
-  ]);
-  const keep = new Set([...Object.keys(pending ?? {}), ...(sent ?? [])]);
-  return inboxOf(services(), person, clock.now(), { limit: Infinity, keep });
-};
-
 /**
  * @import {
  *   ApprovalsDeps,

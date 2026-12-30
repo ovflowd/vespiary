@@ -220,6 +220,11 @@ const digestLines = async (deps, person, lines) => {
     const { items } = await deps.inbox(person);
     for (const row of items) {
       lines.set(row.key, digestLine(row));
+      if (row.activity === 'finished') {
+        for (const entry of row.history ?? []) {
+          lines.set(entry.key, digestLine({ ...row, ...entry }));
+        }
+      }
     }
   }
 };

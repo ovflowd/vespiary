@@ -2,7 +2,7 @@ import { DAY_MS } from '#core/constants.mjs';
 import { MAX_EVENT_LIST_LIMIT } from '#services/constants.mjs';
 
 import { isBareAnswer } from './intent.mjs';
-import { isLidJid } from './platforms/whatsapp-jid.mjs';
+import { isLidJid, isPhoneJid } from './platforms/whatsapp-jid.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { WhatsAppSender } from './platforms/whatsapp-inbound.mjs' */
@@ -75,7 +75,8 @@ const tellOwners = async ({ services, clock }, { id, config }, alert) => {
  * its sender, or null to drop it
  */
 export const settleSender = async (ctx, runtime, raw) => {
-  const event = /** @type {{ sender?: WhatsAppSender } | null} */ (raw);
+  const event =
+    /** @type {{ chatId?: string, sender?: WhatsAppSender } | null} */ (raw);
 
   if (!event?.sender?.lid && !event?.sender?.unchecked) {
     return raw;
@@ -104,7 +105,9 @@ export const settleSender = async (ctx, runtime, raw) => {
   return {
     ...event,
     sender:
-      byLid && !byNumber ? { ...sender, platformId: lid } : { ...sender, lid },
+      byLid && !byNumber && !isPhoneJid(event.chatId)
+        ? { ...sender, platformId: lid }
+        : { ...sender, lid },
   };
 };
 

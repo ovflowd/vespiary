@@ -107,14 +107,21 @@ export const linkCodes = (get, link) => {
  */
 const whatsappDestination = (id, chatId, lid) => {
   const chat = /^([1-9]\d*)(?::\d+)?@lid$/.exec(chatId);
-  if (!chat) {
-    return null;
+  if (chat) {
+    const account = `${chat[1]}@lid`;
+    return id === account || (lid === account && /^[1-9]\d{0,14}$/.test(id))
+      ? account
+      : null;
   }
-  // A phone number can be reassigned. Only an account observed in the
-  // private conversation can be used for future personal delivery.
-  const account = `${chat[1]}@lid`;
-  return id === account || (lid === account && /^[1-9]\d{0,14}$/.test(id))
-    ? account
+
+  // A phone can be reassigned. Store the directory's account as observed
+  // with this private message and use that account for subsequent sends.
+  const phone = /^([1-9]\d{0,14})(?::\d+)?@s\.whatsapp\.net$/.exec(chatId);
+  return phone &&
+    typeof lid === 'string' &&
+    /^[1-9]\d*@lid$/.test(lid) &&
+    (id === phone[1] || id === lid)
+    ? lid
     : null;
 };
 

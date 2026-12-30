@@ -59,7 +59,7 @@ const NOT_MOVED_ON = `NOT EXISTS (
  * Small rows for the bell, without prompts or results.
  * Completed work is ordered by finish time even for a long-running job.
  * @param {ServiceDeps} deps - Job store
- * @param {{projectIds:string[]|null,finished?:boolean,before?:string}} options - Scope and page
+ * @param {{projectIds:string[]|null,finished?:boolean,before?:string,finishedRange?:{from:number,through:number}}} options - Scope and page
  * @returns {Promise<{ id: string, projectId: string, title: string, state:
  * string, origin: any, error: string, gateFailureSummary: any, series: string,
  * failures: number, attempts: number, retries: number, held: boolean, at:
@@ -67,15 +67,22 @@ const NOT_MOVED_ON = `NOT EXISTS (
  */
 export const jobNotices = async (
   { store },
-  { projectIds, finished, before }
+  { projectIds, finished, before, finishedRange }
 ) => {
   const { where, params } = whereClause([
     inProjects('project_id', projectIds),
     finished ? ["state = 'succeeded'"] : ["state IN ('parked','failed')"],
     finished ? null : [NOT_MOVED_ON],
     before && ['id < ?', before],
+    finished &&
+      finishedRange && [
+        'finished_at BETWEEN ? AND ?',
+        finishedRange.from,
+        finishedRange.through,
+      ],
   ]);
   const order = finished ? 'finished_at DESC, id DESC' : 'id DESC';
+  const limit = finishedRange && finished ? '' : ' LIMIT ?';
   // Picks the page before it looks anything up for its jobs. A cross join
   // keeps the order of the tables: SQLite would rather walk every job of the
   // project, or every relation of a kind, to find one row.
@@ -84,8 +91,8 @@ export const jobNotices = async (
     ${finished ? '' : failureColumns(store)}
     (SELECT parent.title FROM job_relations r CROSS JOIN jobs parent
       WHERE r.job_id=page.id AND r.relation='parent' AND parent.id=r.related_id AND parent.project_id=page.project_id LIMIT 1) AS origin
-    FROM jobs page WHERE id IN (SELECT id FROM jobs ${where} ORDER BY ${order} LIMIT ?) ORDER BY ${order}`,
-    [...params, finished ? 50 : 1000]
+    FROM jobs page WHERE id IN (SELECT id FROM jobs ${where} ORDER BY ${order}${limit}) ORDER BY ${order}`,
+    limit ? [...params, finished ? 50 : 1000] : params
   );
   return rows.map(row => ({
     id: String(row.id),

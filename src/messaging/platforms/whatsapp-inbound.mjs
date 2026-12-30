@@ -27,6 +27,7 @@ import {
  * and LID
  * @property {(jid: string | null | undefined) => Promise<string>} identify -
  * Says who an address belongs to
+ * @property {(phone: string) => string} lidFor - Account from the WhatsApp directory
  * @property {() => boolean} isChecked - Whether WhatsApp was asked about the
  * numbers in People, so that an unknown LID is none of them
  * @property {(messageId: string) => boolean} isSent - Whether the bot sent a
@@ -37,8 +38,8 @@ import {
  */
 
 /**
- * A sender as the hub gets them. `lid` is the address they wrote from, when its
- * phone number is known. `unchecked` says that WhatsApp was not asked yet
+ * A sender as the hub gets them. `lid` is the WhatsApp account associated
+ * with the sender when their phone number is known. `unchecked` says that WhatsApp was not asked yet
  * whether an unknown LID belongs to somebody in People.
  *
  * @typedef {Sender & { lid?: string, unchecked?: true }} WhatsAppSender
@@ -263,8 +264,9 @@ const senderOf = async (msg, context, isDm) => {
     return null;
   }
 
-  const lid = lidOf(own);
-  const isNamed = platformId !== lid;
+  const address = lidOf(own);
+  const isNamed = platformId !== address;
+  const lid = address || (isDm ? context.lidFor(platformId) : '');
 
   return {
     platformId,

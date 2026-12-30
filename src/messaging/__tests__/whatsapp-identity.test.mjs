@@ -718,12 +718,41 @@ describe('who a WhatsApp message is from', () => {
   }
 });
 
-for (const path of ['test', 'digest']) {
-  it(`uses the confirmed WhatsApp LID after number reassignment: ${path}`, async t => {
+for (const [path, from] of /** @type {const} */ ([
+  ['test', ALICE_LID.replace('@', ':7@')],
+  ['digest', ALICE_LID.replace('@', ':7@')],
+  ['test', jid(PHONES.alice)],
+  ['digest', jid(PHONES.alice)],
+  ['unconfirmed', jid(PHONES.stranger)],
+])) {
+  it(`uses the confirmed WhatsApp LID after private linking: ${path} from ${from}`, async t => {
     const { services, receive, whatsapp, reconnect, sent, clock, hub } =
-      await setup(t, { group: GROUP });
-    const { code, personId } = await services.people.createLinkCode('Alice');
-    await receive(`/link ${code}`, { from: ALICE_LID.replace('@', ':7@') });
+      await setup(t, {
+        group: GROUP,
+        ...(path === 'unconfirmed' && { members: [jid(PHONES.stranger)] }),
+      });
+    const { code, personId } = await services.people.createLinkCode(
+      path === 'unconfirmed' ? 'Carol' : 'Alice'
+    );
+    await receive(`/link ${code}`, {
+      from,
+      ...(path === 'unconfirmed' && { sender_lid: ALICE_LID }),
+    });
+    if (path === 'unconfirmed') {
+      assert.match(
+        sent.at(-1)?.content.text ?? '',
+        /Personal delivery still needs confirmation/
+      );
+      assert.match(
+        sent.at(-1)?.content.text ?? '',
+        /send a new link code to this bot in private/
+      );
+      const status = await deliveryStatus(services, personId, undefined, hub);
+      assert.deepEqual(status.unconfirmedChats, ['whatsapp']);
+      return;
+    }
+    const status = await deliveryStatus(services, personId, undefined, hub);
+    assert.ok(status.connected.includes('whatsapp'));
     whatsapp.accounts[PHONES.alice] = LID;
     await reconnect();
     sent.length = 0;
@@ -761,6 +790,95 @@ for (const path of ['test', 'digest']) {
       sent.map(message => message.jid),
       [ALICE_LID]
     );
+  });
+}
+
+for (const [path, event] of /** @type {const} */ ([
+  ['test', 'no event'],
+  ['digest', 'no event'],
+  ['command reply', 'no event'],
+  ['deferred reply', 'no event'],
+  ['readiness', 'group-participants.update'],
+  ['readiness', 'groups.update'],
+  ['readiness', 'groups.upsert'],
+])) {
+  it(`requires current WhatsApp group membership: ${path}, ${event}`, async t => {
+    const members = [ALICE_LID, CAROL_LID];
+    const { services, receive, socket, sent, clock, hub } = await setup(t, {
+      group: GROUP,
+      members,
+    });
+    const { code, personId } = await services.people.createLinkCode('Alice');
+    await receive(`/link ${code}`, { from: ALICE_LID });
+    const before = await deliveryStatus(services, personId, undefined, hub);
+    assert.ok(before.connected.includes('whatsapp'));
+    if (path === 'deferred reply') {
+      await receive('Please send the update', { from: ALICE_LID });
+    }
+    sent.length = 0;
+
+    if (path === 'test') {
+      await deliveryStatus(
+        services,
+        personId,
+        { channel: 'whatsapp', now: clock.now() },
+        hub
+      );
+    }
+    members.shift();
+    if (event === 'group-participants.update') {
+      socket().ev.emit(event, {
+        id: GROUP,
+        author: BOT_LID,
+        participants: [{ id: ALICE_LID }],
+        action: 'remove',
+      });
+    } else if (event === 'groups.update') {
+      socket().ev.emit(event, [{ id: GROUP }]);
+    } else if (event === 'groups.upsert') {
+      const metadata = await socket().groupMetadata(GROUP);
+      socket().ev.emit(event, [metadata]);
+    }
+
+    if (path === 'test') {
+      await hub.drainOutbox();
+    } else if (path === 'command reply') {
+      await receive('/people', { from: ALICE_LID });
+    } else if (path === 'deferred reply') {
+      const [request] = await services.requests.listOpen();
+      assert.equal(request?.personId, personId);
+      await services.requests.reply(request.id, 'Private update', {
+        by: 'orchestrator',
+      });
+      await hub.sweepReplies();
+      const undelivered = await services.requests.undeliveredReplies();
+      assert.deepEqual(undelivered, []);
+    } else if (path === 'digest') {
+      await services.kv.set('notification-delivery', `person:${personId}`, {
+        action: 'delivery',
+        channels: ['whatsapp'],
+        kinds: ['alert'],
+        start: 0,
+        end: 0,
+      });
+      await services.eventsLog.append('alert', {
+        data: {
+          kind: 'hooks.failed',
+          level: 'error',
+          text: 'Hook could not run',
+        },
+      });
+      await deliverInbox({
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      });
+    } else {
+      const after = await deliveryStatus(services, personId, undefined, hub);
+      assert.deepEqual(after.ineligible, ['whatsapp']);
+    }
+    assert.deepEqual(sent, []);
   });
 }
 

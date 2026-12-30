@@ -111,7 +111,7 @@ export const inboxRecipient = owner =>
  * @param {Services} services - Current data
  * @param {Person} person - Current recipient
  * @param {number} now - Clock
- * @param {{limit?:number,keep?:ReadonlySet<string>,unreadGroups?:Map<string,Item[]>}} [options] - Window, retained digest keys and optional unread occurrences
+ * @param {{limit?:number,keep?:ReadonlySet<string>,pending?:Record<string,number>,unreadGroups?:Map<string,Item[]>}} [options] - Window, retained digest keys and optional unread occurrences
  * @returns {Promise<Awaited<ReturnType<typeof notifications>> & {
  * projectIds: string[] | null
  * }>} Scoped inbox
@@ -120,7 +120,7 @@ export const inboxOf = async (
   services,
   person,
   now,
-  { limit = 500, keep, unreadGroups } = {}
+  { limit = 500, keep, pending, unreadGroups } = {}
 ) => {
   const projectIds = await readableProjects(services.projects, person);
   const inbox = await notifications(
@@ -134,7 +134,7 @@ export const inboxOf = async (
       admin: can(person, 'settings.edit'),
     },
     now,
-    { cursor: 0, limit, groupAdvisories: false, keep, unreadGroups }
+    { cursor: 0, limit, groupAdvisories: false, keep, pending, unreadGroups }
   );
   return { ...inbox, projectIds };
 };
@@ -184,7 +184,7 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean,keep?:ReadonlySet<string>,unreadGroups?:Map<string,Item[]>}} page - Window and optional personal action or delivery data
+ * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean,keep?:ReadonlySet<string>,pending?:Record<string,number>,unreadGroups?:Map<string,Item[]>}} page - Window and optional personal action or delivery data
  * @returns {Promise<{ delivery: z.infer<typeof deliverySchema> | undefined,
  * deliveryRevision: string, reviews: any[], activityUnread: boolean, muted:
  * string[], unread: number, latestAt: number | undefined, count: number,
@@ -260,15 +260,18 @@ export const notifications = async (s, scope, now, page) => {
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {{keep?:ReadonlySet<string>,change?:z.infer<typeof inboxChange>}} page - Query or mutation
+ * @param {{keep?:ReadonlySet<string>,pending?:Record<string,number>,change?:z.infer<typeof inboxChange>}} page - Query or mutation
  * @returns {Promise<{rows:Item[],state:Map<string,number|undefined>,muted:Set<string>,previous:any,keep:ReadonlySet<string>|undefined}>} Read and retention state
  */
 const inboxState = async (s, scope, now, page) => {
-  let { keep } = page;
-  if (!keep && page.change && page.change.action !== 'delivery') {
-    keep = await pendingKeys(s, scope.owner);
+  let { keep, pending } = page;
+  if (!keep && !pending && page.change && page.change.action !== 'delivery') {
+    pending = await pendingNotices(s, scope.owner);
   }
-  const rows = await derive(s, scope, now, keep);
+  if (pending) {
+    keep = new Set([...(keep ?? []), ...Object.keys(pending)]);
+  }
+  const rows = await derive(s, scope, now, { keep, pending });
   const previous = await s.kv.get(namespace, scope.owner);
   const state = new Map(
     rows
@@ -287,15 +290,15 @@ const inboxState = async (s, scope, now, page) => {
  * out of the visible inbox.
  * @param {Services} services - Current data
  * @param {string} owner - Inbox key
- * @returns {Promise<Set<string>>} Queued notice keys
+ * @returns {Promise<Record<string,number>>} Queued notice timestamps
  */
-const pendingKeys = async (services, owner) => {
+const pendingNotices = async (services, owner) => {
   const batches = await Promise.all(
     deliveryPlatforms.map(channel =>
       services.kv.get(DIGEST_PENDING, `${owner}:${channel}`)
     )
   );
-  return new Set(batches.flatMap(batch => Object.keys(batch ?? {})));
+  return Object.assign({}, ...batches);
 };
 
 /**

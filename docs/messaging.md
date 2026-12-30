@@ -320,7 +320,8 @@ regardless of these rules. [Personal inbox subscriptions](dashboard.md#notificat
 what you get privately on each connected platform and how often. These extra summaries
 never go to a group. A category set to `never` is left out. Intervals and daily delivery hold
 entries back, and nothing goes out in the instance's quiet hours. Without a saved rule, notices
-follow the channel's summary interval. The `attention` preset also holds warnings for a
+follow the channel's summary interval. When a batch fills up, older due entries go first.
+The `attention` preset also holds warnings for a
 60-minute digest, except terms notices. A new subscription starts with approvals and requests.
 The hourly rate limit applies separately to progress and ordinary messages. A digest uses
 one slot from each limit it covers. Approvals and alerts are exempt.
@@ -560,7 +561,9 @@ number that a message brings along.
   there, or WhatsApp doesn't tell whose it is. Create a [link code](#people-and-identities) for them
   and have them send `/link <code>` in the same chat. The LID is then one of their identities, next
   to the number. Private messages, approval requests too, still go to the first identity: if the
-  number there is wrong, correct it or remove it.
+  number there is wrong, correct it or remove it. For personal notifications, confirm the first
+  identity in a private chat. A phone-addressed chat can confirm the account once WhatsApp has
+  reported its LID. A group-bound bot checks current group membership before sending privately.
 - **While WhatsApp hasn't answered**, messages from accounts are ignored and the owners get an alert
   that says so. Vespiary asks again after a minute, then less often, up to once an hour. Send the
   message again after that.

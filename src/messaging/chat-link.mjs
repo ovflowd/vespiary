@@ -3,6 +3,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { recordInbound } from './chat-audit.mjs';
 import { replyTo } from './chat-replies.mjs';
 import { LINK_ATTEMPTS_PER_HOUR } from './constants.mjs';
+import { verifiedDestination } from './direct-message.mjs';
 import { platformLabel } from './model.mjs';
 
 /**
@@ -105,10 +106,22 @@ export const linkAccount = async (deps, inbound, code) => {
     data: { channelId: runtime.id, platformId },
   });
   runtime.stats.links += 1;
+  let guidance = '';
+  if (runtime.config.platform === 'whatsapp' && message.chatKind === 'dm') {
+    const confirmed = await verifiedDestination(
+      services,
+      person,
+      runtime.config
+    );
+    if (!confirmed) {
+      guidance =
+        ' Personal delivery still needs confirmation. Ask your Vespiary administrator to check your first WhatsApp identity in People, then send a new link code to this bot in private once WhatsApp has reported your account.';
+    }
+  }
   await replyTo(
     deps,
     { ...inbound, person },
-    `Linked: this ${platformLabel(runtime.config.platform)} account is ${person.name} now.`
+    `Linked: this ${platformLabel(runtime.config.platform)} account is ${person.name} now.${guidance}`
   );
   await recordInbound(deps, inbound, { handledAs: 'link', person });
 };

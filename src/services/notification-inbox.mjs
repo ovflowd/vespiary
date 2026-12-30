@@ -17,6 +17,7 @@ import { retained } from './notification-groups.mjs';
 import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
 import {
   item,
+  itemKey,
   fleet,
   accountNotices,
   approvalsInDmNotice,
@@ -68,10 +69,10 @@ const requestRows = (s, { personId, recipientId, person }) =>
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
- * @param {ReadonlySet<string>} [keep] - Notices retained for a digest
+ * @param {{keep?:ReadonlySet<string>,pending?:Record<string,number>}} retention - Notices retained for a digest
  * @returns {Promise<Item[]>} Current inbox
  */
-export const derive = async (s, scope, now, keep) => {
+export const derive = async (s, scope, now, { keep, pending }) => {
   const { projectIds } = scope;
   const limit = 1000;
   const [approvals, requests, jobs, finished] = await Promise.all([
@@ -80,7 +81,7 @@ export const derive = async (s, scope, now, keep) => {
     ),
     allows(scope, 'request') || !scope.person ? requestRows(s, scope) : [],
     collect(before => s.jobs.notices({ projectIds, before })),
-    s.jobs.notices({ projectIds, finished: true }),
+    completionNotices(s, projectIds, pending),
   ]);
   const rows = await approvalItems(s, scope, approvals, now);
   const known = await s.projects.list();
@@ -120,6 +121,49 @@ export const derive = async (s, scope, now, keep) => {
 };
 
 /**
+ * Retain queued completions outside the inbox's recent window. Apply the
+ * same project scope to both queries and match the original occurrence key.
+ * @param {Services} s - Live sources
+ * @param {Scope['projectIds']} projectIds - Current project scope
+ * @param {Record<string,number>} [pending] - Queued occurrences
+ * @returns {ReturnType<Services['jobs']['notices']>} Recent and pending completions
+ */
+const completionNotices = async (s, projectIds, pending) => {
+  const recent = await s.jobs.notices({ projectIds, finished: true });
+  const first = Object.values(pending ?? {}).reduce(
+    (earliest, at) => Math.min(earliest, at),
+    Infinity
+  );
+  const oldest = recent.at(-1);
+  if (!pending || !oldest || recent.length < 50 || first > oldest.at) {
+    return recent;
+  }
+  const ids = new Set(recent.map(job => job.id));
+  const candidates = await s.jobs.notices({
+    projectIds,
+    finished: true,
+    finishedRange: { from: first, through: oldest.at },
+  });
+  return [
+    ...recent,
+    ...candidates.filter(
+      job =>
+        !ids.has(job.id) &&
+        Object.hasOwn(pending, itemKey('job', jobOccurrence(job)))
+    ),
+  ];
+};
+
+/**
+ * The number of failures drops as old events are pruned. A retry starts
+ * attempts over, so include the retries in the occurrence instead.
+ * @param {Awaited<ReturnType<Services['jobs']['notices']>>[number]} job - Scoped job
+ * @returns {string} Stable occurrence identifier
+ */
+const jobOccurrence = job =>
+  job.id + job.state + job.attempts + (job.retries ? `r${job.retries}` : '');
+
+/**
  * @param {Awaited<ReturnType<Services['jobs']['notices']>>[number]} job - Scoped job
  * @returns {Item} Job notification
  */
@@ -131,15 +175,10 @@ const jobItem = job => {
     (failed && (gateFailureSummary(job) ?? job.error)) ||
     job.state
   ).replaceAll(/\b[0-9a-f]{40}\b/g, sha => sha.slice(0, 7));
-  // The number of failures stays out of the key: it drops as old events are
-  // pruned, and a dismissed notice would come back. A retry starts the attempts
-  // over, so its failures need the number of retries.
-  const occurrence =
-    job.id + job.state + job.attempts + (job.retries ? `r${job.retries}` : '');
   return {
     ...item(
       done ? 'activity' : 'job',
-      occurrence,
+      jobOccurrence(job),
       [
         job.title,
         job.origin ? `${reason} · Sub-job of ${job.origin}` : reason,

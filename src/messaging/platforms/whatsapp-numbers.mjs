@@ -85,6 +85,20 @@ export class WhatsAppNumbers {
   }
 
   /**
+   * Resolve a private phone address through WhatsApp's directory answer.
+   * @param {string} phone - Phone digits from the private chat
+   * @returns {string} The corresponding account, or an empty string
+   */
+  lidFor(phone) {
+    for (const [lid, named] of this.#answer.byLid) {
+      if (named.phone === phone && this.#isKept(named.at)) {
+        return lid;
+      }
+    }
+    return '';
+  }
+
+  /**
    * Whether WhatsApp answered for every number in People, so that a LID without
    * a number is nobody's there.
    *

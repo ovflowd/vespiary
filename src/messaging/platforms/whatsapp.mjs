@@ -6,7 +6,11 @@ import { runAfter, runDetached } from '../task-runners.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import { normalizeInbound } from './whatsapp-inbound.mjs';
 import { digits, isLidJid, jidOf, userOf } from './whatsapp-jid.mjs';
-import { selfOf, WhatsAppDirectory } from './whatsapp-members.mjs';
+import {
+  selfOf,
+  watchGroupChanges,
+  WhatsAppDirectory,
+} from './whatsapp-members.mjs';
 import { WhatsAppNumbers } from './whatsapp-numbers.mjs';
 import { WhatsAppSession } from './whatsapp-session.mjs';
 
@@ -230,11 +234,12 @@ class WhatsAppPlatform extends PlatformBase {
   /**
    * Check the same group membership for readiness and private submission.
    * @param {string} id - The account or phone to reach
+   * @param {boolean} [fresh] - Whether this is a submission check
    * @returns {Promise<boolean>} Whether this bot may reach the recipient
    */
-  async canDm(id) {
+  async canDm(id, fresh) {
     this.#session.openSocket();
-    return !this.#channel.group || this.#directory.isMember(id);
+    return !this.#channel.group || this.#directory.isMember(id, fresh);
   }
 
   /**
@@ -247,7 +252,8 @@ class WhatsAppPlatform extends PlatformBase {
     const socket = this.#session.openSocket();
     const id = isLidJid(to) ? to : digits(to);
 
-    const member = await this.canDm(id);
+    const revision = this.#directory.revision;
+    const member = await this.canDm(id, true);
     if (!member) {
       throw forbidden(
         "private messages only go to members of the channel's group"
@@ -255,7 +261,17 @@ class WhatsAppPlatform extends PlatformBase {
     }
 
     const jid = this.#directory.addressOf(id, chatId);
-    const sent = await dispatch(() => socket.sendMessage(jid, { text }));
+    const sent = await dispatch(() => {
+      if (
+        socket !== this.#session.openSocket() ||
+        revision !== this.#directory.revision
+      ) {
+        throw forbidden(
+          'WhatsApp group membership changed before private delivery'
+        );
+      }
+      return socket.sendMessage(jid, { text });
+    });
 
     return this.#sent(sent);
   }
@@ -317,9 +333,7 @@ class WhatsAppPlatform extends PlatformBase {
    */
   async listMembers() {
     this.#session.openSocket();
-    this.#directory.reset();
-
-    const list = await this.#directory.members();
+    const list = await this.#directory.members(true);
 
     return list
       .filter(participant => participant.phone)
@@ -352,6 +366,12 @@ class WhatsAppPlatform extends PlatformBase {
        */
       identify: async jid => this.#directory.identify(jid),
       /**
+       * Resolve the LID for an authenticated private phone address.
+       * @param {string} phone - Phone digits from the message address
+       * @returns {string} Account from WhatsApp's directory answer
+       */
+      lidFor: phone => this.#numbers.lidFor(phone),
+      /**
        * Whether a LID that belongs to nobody in People was checked.
        *
        * @returns {boolean} True once WhatsApp answered
@@ -382,11 +402,19 @@ class WhatsAppPlatform extends PlatformBase {
    * @returns {void}
    */
   #onStatus({ status }) {
-    if (status !== 'connected') {
+    this.#directory.reset();
+    const socket = this.#session.socket;
+    if (status !== 'connected' || !socket) {
       return;
     }
 
-    this.#directory.reset();
+    if (this.#channel.group) {
+      watchGroupChanges(socket, id => {
+        if (socket === this.#session.socket && id === this.#channel.group) {
+          this.#directory.reset();
+        }
+      });
+    }
     runDetached(
       () => this.#numbers.check({ connected: true }),
       error =>

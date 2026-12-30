@@ -8,6 +8,7 @@ import {
   inboxOf,
   notifications,
 } from '#services/notifications.mjs';
+import { createProject } from '#test/services.mjs';
 
 import {
   deliverInbox,
@@ -504,8 +505,13 @@ for (const change of [
   });
 }
 
-for (const limit of ['Dashboard chat count', 'Discord text']) {
-  it(`puts due notices before digest fillers: ${limit}`, async t => {
+for (const [limit, quietHours] of /** @type {const} */ ([
+  ['Dashboard chat count', 'off'],
+  ['Discord text', 'off'],
+  ['Dashboard chat count', '00:00–00:30'],
+  ['Discord text', '00:00–00:30'],
+])) {
+  it(`puts the oldest due notices first: ${limit}, quiet hours ${quietHours}`, async t => {
     const web = limit === 'Dashboard chat count';
     const channel = web ? 'web' : 'discord';
     const h = await createHarness({
@@ -516,7 +522,13 @@ for (const limit of ['Dashboard chat count', 'Discord text']) {
       }),
       messaging: {
         web: { enabled: web },
-        notifications: { defaults: { errors: web ? 'immediate' : '15m' } },
+        notifications: {
+          defaults: { errors: web ? 'immediate' : '15m' },
+          ...(quietHours !== 'off' && {
+            quietStart: '00:00',
+            quietEnd: '00:30',
+          }),
+        },
       },
     });
     t.after(() => h.stop());
@@ -549,7 +561,7 @@ for (const limit of ['Dashboard chat count', 'Discord text']) {
       await hookError(services, `New error ${i} ${'x '.repeat(95)}`);
     }
     await deliverInbox(deps);
-    clock.advance(MINUTE_MS);
+    clock.advance((quietHours === 'off' ? 1 : 16) * MINUTE_MS);
     await deliverInbox(deps);
     /** @type {{text:string}[]} */
     let messages;
@@ -567,6 +579,107 @@ for (const limit of ['Dashboard chat count', 'Discord text']) {
       assert.equal(count, 9);
     } else {
       assert.ok(count > 0 && count < 9);
+    }
+  });
+}
+
+for (const change of [
+  'still unread',
+  'still unread on the same day',
+  'read',
+  'dismiss',
+  'project access revoked',
+]) {
+  it(`keeps daily completion deadlines past 50 newer jobs: ${change}`, async t => {
+    const h = await createHarness({ messaging: { web: { enabled: true } } });
+    t.after(() => h.stop());
+    const { services, clock, hub } = h;
+    const person = await services.people.get('Bob');
+    const older = await createProject(services, 'older');
+    const newer = await createProject(services, 'newer');
+    await services.people.update(person.id, {
+      permissions: {
+        actions: ['ask', 'request'],
+        projects: [older.id, newer.id],
+      },
+    });
+    const recipient = await services.people.get(person.id, { idOnly: true });
+    const owner = `person:${person.id}`;
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    await services.kv.set('notification-delivery', owner, {
+      action: 'delivery',
+      channels: ['web'],
+      kinds: [],
+      start: 0,
+      end: 0,
+      byChannel: { web: { kinds: ['activity'], intervalMinutes: 1440 } },
+    });
+    /**
+     * Finish a job through the queue.
+     * @param {string} project - Project id
+     * @param {string} title - Completion title
+     */
+    const complete = async (project, title) => {
+      await services.queue.enqueue(
+        { project, title, prompt: 'work' },
+        { by: 'test' }
+      );
+      const lease = await services.queue.lease({ nodeId: 'n' });
+      assert.ok(lease?.leaseToken);
+      await services.queue.complete(lease.id, lease.leaseToken);
+    };
+
+    const midnight = new Date(clock.now());
+    midnight.setHours(24, 0, 0, 0);
+    const sameDay = change === 'still unread on the same day';
+    const offset = sameDay ? 60 : -20;
+    clock.advance(midnight.getTime() - clock.now() + offset * MINUTE_MS);
+    await complete(older.id, 'First completed job');
+    await deliverInbox(deps);
+    const { items } = await inboxOf(services, recipient, clock.now());
+    const first = items.find(row => row.title === 'First completed job');
+    assert.ok(first);
+    clock.advance(60 * MINUTE_MS);
+    for (let i = 0; i < 50; i += 1) {
+      await complete(newer.id, `New completion ${i}`);
+    }
+    await deliverInbox(deps);
+
+    if (change === 'project access revoked') {
+      await services.people.update(person.id, {
+        permissions: { actions: ['ask', 'request'], projects: [newer.id] },
+      });
+    } else if (change === 'read' || change === 'dismiss') {
+      await notifications(
+        services,
+        {
+          person: recipient,
+          projectIds: [older.id, newer.id],
+          owner,
+          admin: false,
+        },
+        clock.now(),
+        {
+          cursor: 0,
+          limit: 500,
+          change: { action: change, key: first.key },
+        }
+      );
+    }
+    const early = await services.webChat.list(person.id);
+    assert.deepEqual(early, []);
+    clock.advance(1380 * MINUTE_MS);
+    await deliverInbox(deps);
+    const messages = await services.webChat.list(person.id);
+    const delivered = change.startsWith('still unread');
+    assert.equal(messages.length, delivered ? 1 : 0);
+    if (delivered) {
+      assert.match(messages[0].text, /First completed job/);
     }
   });
 }

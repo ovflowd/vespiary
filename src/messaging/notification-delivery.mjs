@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { MINUTE_MS, NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { DECISION_KIND } from '#services/constants.mjs';
 import { DECISION_OVERDUE } from '#services/decision-input.mjs';
+import { recordBatch, savePending } from '#services/notification-digests.mjs';
 import {
   DIGEST_PENDING,
   DIGEST_SENT,
@@ -120,7 +121,8 @@ const scheduled = (deps, channel, groups, interval) => {
     .toSorted(
       (a, b) =>
         Number(b.personal) - Number(a.personal) ||
-        Number(b.ready) - Number(a.ready)
+        Number(b.ready) - Number(a.ready) ||
+        (a.personal ? a.group.at - b.group.at : 0)
     )
     .map(item => item.group);
 };
@@ -271,15 +273,19 @@ const pendingGroups = (
     }
     const keys = [];
     let at = now;
+    let headline = row;
     for (const occurrence of unreadGroups.get(row.key) ?? []) {
       if (!seen.has(occurrence.key) && eligible(occurrence)) {
         const time = waiting?.[occurrence.key] ?? Math.min(now, occurrence.at);
         queue[occurrence.key] = time;
         keys.push(occurrence.key);
+        if (row.activity === 'finished' && time < at) {
+          headline = { ...row, ...occurrence };
+        }
         at = Math.min(at, time);
       }
     }
-    return keys.length ? [{ row, keys, at }] : [];
+    return keys.length ? [{ row: headline, keys, at }] : [];
   });
   return { groups, queue };
 };
@@ -298,11 +304,10 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
     services.kv.get(DIGEST_PENDING, id),
     services.kv.get('notification-last-sent', id),
   ]);
-  const keep = new Set(Object.keys(waiting ?? {}));
   /** @type {Map<string,Item[]>} */
   const unreadGroups = new Map();
   const { items, projectIds } = await inboxOf(services, person, now, {
-    keep,
+    pending: waiting,
     unreadGroups,
   });
   const eligible = deliveryFilter(prefs);
@@ -341,42 +346,13 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
     unsent
   );
   if (sent.length) {
-    await recordBatch(deps, id, { seen, queue, sent });
+    await recordBatch(deps, id, {
+      seen,
+      queue,
+      sent,
+      channel: prepared.channel,
+    });
   }
-};
-
-/**
- * @param {HubDeps['services']} services - Shared delivery state
- * @param {string} id - Personal channel key
- * @param {Record<string,number>} queue - First eligible time by notice
- */
-const savePending = async (services, id, queue) => {
-  if (Object.keys(queue).length) {
-    await services.kv.set(DIGEST_PENDING, id, queue);
-  } else {
-    await services.kv.delete(DIGEST_PENDING, id);
-  }
-};
-
-/**
- * Record successful delivery independently of the remaining batch's age.
- * @param {HubDeps} deps - Leader messaging
- * @param {string} id - Personal channel key
- * @param {{seen:Set<string>,queue:Record<string,number>,sent:DigestGroup[]}} batch - Remaining and delivered notices
- */
-const recordBatch = async ({ services, clock }, id, { seen, queue, sent }) => {
-  for (const { row, keys } of sent) {
-    for (const key of keys) {
-      seen.add(key);
-      delete queue[key];
-    }
-    seen.add(row.key);
-  }
-  await services.kv.transaction(async () => {
-    await services.kv.set(DIGEST_SENT, id, [...seen].slice(-1000));
-    await services.kv.set('notification-last-sent', id, clock.now());
-    await savePending(services, id, queue);
-  });
 };
 
 /** Formats a subscribed digest item for a chat platform.

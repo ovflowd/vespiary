@@ -15,6 +15,27 @@ import { isLidJid, isPhoneJid, jidOf, lidOf, userOf } from './whatsapp-jid.mjs';
  */
 
 /**
+ * Invalidate membership when the server reports a change to the group.
+ * @param {WASocket} socket - Current connection
+ * @param {(id:string)=>void} changed - Callback for a changed group
+ */
+export const watchGroupChanges = (socket, changed) => {
+  socket.ev.on('group-participants.update', ({ id }) => changed(id));
+  socket.ev.on('groups.update', groups => {
+    for (const { id } of groups) {
+      if (id) {
+        changed(id);
+      }
+    }
+  });
+  socket.ev.on('groups.upsert', groups => {
+    for (const { id } of groups) {
+      changed(id);
+    }
+  });
+};
+
+/**
  * The bot's own phone number and LID.
  *
  * @param {WASocket | null} socket - The socket
@@ -52,6 +73,7 @@ const participantOf = participant => {
  */
 export class WhatsAppDirectory {
   #deps;
+  #revision = 0;
   /** @type {{ at: number, list: Participant[] }} */
   #members = { at: 0, list: [] };
 
@@ -71,29 +93,44 @@ export class WhatsAppDirectory {
    */
   reset() {
     this.#members = { at: 0, list: [] };
+    this.#revision += 1;
+  }
+
+  /**
+   * Identify the current generation of membership evidence.
+   * @returns {number} Revision that changes when membership is invalidated
+   */
+  get revision() {
+    return this.#revision;
   }
 
   /**
    * The group's participants without the bot, cached for a while.
    *
+   * @param {boolean} [fresh] - Whether to bypass the cached list
    * @returns {Promise<Participant[]>} The participants
    */
-  async members() {
+  async members(fresh = false) {
     const { group, cacheMs } = this.#deps;
     const socket = this.#deps.socket();
 
     if (!socket || !group) {
-      return this.#members.list;
+      return [];
     }
 
     if (
+      !fresh &&
       Date.now() - this.#members.at < cacheMs &&
       this.#members.list.length > 0
     ) {
       return this.#members.list;
     }
 
+    const revision = this.#revision;
     const metadata = await socket.groupMetadata(group);
+    if (revision !== this.#revision || socket !== this.#deps.socket()) {
+      return [];
+    }
     const self = selfOf(socket);
 
     this.#members = {
@@ -132,11 +169,12 @@ export class WhatsAppDirectory {
    * Whether an identity is a member of the group.
    *
    * @param {string} id - Phone digits or a LID
+   * @param {boolean} [fresh] - Whether current membership is required
    * @returns {Promise<boolean>} True for a member
    */
-  async isMember(id) {
+  async isMember(id, fresh) {
     const { numbers } = this.#deps;
-    const list = await this.members();
+    const list = await this.members(fresh);
 
     return list.some(
       ({ lid, phone }) =>
