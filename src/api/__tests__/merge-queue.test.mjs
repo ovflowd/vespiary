@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { it, mock } from 'node:test';
 
-import { controls } from '#git/queue/control.mjs';
+import { controls, inspectFailed } from '#git/queue/control.mjs';
 
 mock.module('#git/queue/control.mjs', {
-  namedExports: { controls, control: async () => {} },
+  namedExports: { controls, inspectFailed, control: async () => {} },
 });
 let releaseAddress = 'release';
 mock.module('#git/queue/merge.mjs', {

@@ -20,7 +20,11 @@ import {
 } from './edit-entry.mjs';
 import { addReviewed, forgetRemoval } from './enrollment-commands.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
-import { changeFailed, coversFailed } from './failed-entries.mjs';
+import {
+  changeFailed,
+  coversFailed,
+  previewFailed,
+} from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
@@ -78,6 +82,8 @@ export const controls = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   includeWaiting: z.boolean().optional(),
+  previewFailed: z.literal(true).optional(),
+  failedIds: z.array(z.string().min(1).max(100)).optional(),
   reviewKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   hours: z.number().int().min(1).max(168).optional(),
   expected: z
@@ -265,6 +271,25 @@ export async function control(ctx, input, actor, owner) {
   await persistControl(ctx, p, { old, lane }, { input, actor, alone, id });
 }
 
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {z.infer<typeof controls>} input - Failed-entry command to preview
+ * @param {boolean} owner - Owner session or local socket
+ * @returns {ReturnType<typeof previewFailed>} Entries eligible for the command
+ */
+export async function inspectFailed(ctx, input, owner) {
+  if (!coversFailed(input.action)) {
+    throw conflict(
+      'A failed-entry preview applies only to bulk retry or removal'
+    );
+  }
+  const project = await ctx.services.projects.get(input.id);
+  const lane = await readLane(ctx, project, input.base);
+  authorize(lane, input, input.id, owner);
+  assertIdle(lane.entries);
+  return previewFailed(ctx, project, lane, input.action === 'retry-failed');
+}
+
 /** Keep the change and its audit record together.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Queue project
@@ -330,6 +355,11 @@ async function recordLand(ctx, lane, input, { actor, alone }) {
  * @param {boolean} owner - Privileged caller */
 function authorize(old, input, id, owner) {
   const { action } = input;
+  if (input.failedIds && !coversFailed(action)) {
+    throw conflict(
+      'Confirmed failed entries apply only to bulk retry or removal'
+    );
+  }
   if (
     action !== 'reconcile' &&
     action !== 'inspect' &&

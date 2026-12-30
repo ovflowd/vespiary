@@ -335,7 +335,9 @@ export const PartlyFailedRetry = {
       await userEvent.click(
         canvas.getByRole('button', { name: 'Retry failed sub-jobs' })
       );
-      const confirm = await body.findByRole('button', { name: 'Retry jobs' });
+      const confirm = await body.findByRole('button', {
+        name: /^Retry .*sub-jobs$/,
+      });
       await userEvent.click(confirm);
       await canvas.findByText('No matching jobs');
       await expect(post).toHaveBeenCalledTimes(2);
@@ -346,7 +348,7 @@ export const PartlyFailedRetry = {
   },
 };
 
-/** Cancelling has two different buttons, and Enter keeps the jobs. */
+/** Cancelling has two different buttons, and Escape keeps the jobs. */
 export const CancelQueuedChild = {
   render: () =>
     html`<${ChildActions}
@@ -367,18 +369,20 @@ export const CancelQueuedChild = {
           canvas.getByRole('button', { name: 'Cancel queued sub-jobs' })
         );
         const dialog = await canvas.findByRole('alertdialog', {
-          name: 'Cancel 1 sub-job?',
+          name: 'Cancel sub-job?',
         });
         return within(dialog);
       };
       const first = await open();
       await expect(
-        first.getByRole('button', { name: 'Keep jobs' })
+        first.getByRole('heading', { name: 'Cancel sub-job?' })
       ).toHaveFocus();
-      await userEvent.keyboard('{Enter}');
+      await userEvent.keyboard('{Escape}');
       await expect(post).not.toHaveBeenCalled();
       const again = await open();
-      await userEvent.click(again.getByRole('button', { name: 'Cancel jobs' }));
+      await userEvent.click(
+        again.getByRole('button', { name: 'Cancel sub-job' })
+      );
       await expect(post).toHaveBeenCalledWith('/jobs/j_part0/cancel', {});
     } finally {
       post.mockRestore();

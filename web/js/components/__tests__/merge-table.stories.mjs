@@ -260,7 +260,7 @@ export const OwnWork = tab(
   }
 );
 
-/** One request and one confirmation cover the whole group.
+/** Confirm the server preview and send its exact IDs back.
  * @param {string} name - Button
  * @param {string} title - Dialog title
  * @param {string} confirm - Confirming button
@@ -270,7 +270,10 @@ const bulk = (name, title, confirm, action) => ({
   parameters: { entries: [...waiting, ...failed], query: '&state=failed' },
   render: (_, { parameters }) => page([lane(parameters.entries)]),
   play: async ({ canvas, canvasElement }) => {
-    const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
+    const entries = action === 'retry-failed' ? failed.slice(0, 3) : failed;
+    const post = spyOn(api, 'post')
+      .mockResolvedValueOnce({ entries })
+      .mockResolvedValueOnce({ ok: true });
     try {
       await userEvent.click(canvas.getByRole('button', { name }));
       const screen = within(canvasElement.ownerDocument.body);
@@ -278,14 +281,25 @@ const bulk = (name, title, confirm, action) => ({
         action === 'remove-failed' ? 'alertdialog' : 'dialog',
         { name: title }
       );
-      await expect(post).not.toHaveBeenCalled();
+      const target = { action, id: 'project', base: 'main' };
+      await expect(post).toHaveBeenCalledExactlyOnceWith('/merge-queue', {
+        ...target,
+        previewFailed: true,
+      });
+      for (const row of entries) {
+        await expect(within(dialog).getByText(row.title)).toBeVisible();
+      }
+      if (action === 'retry-failed') {
+        await expect(within(dialog).queryByText(failed[3].title)).toBeNull();
+      }
       await userEvent.click(
         within(dialog).getByRole('button', { name: confirm })
       );
-      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
-      const [path, body] = post.mock.calls[0];
-      await expect(path).toBe('/merge-queue');
-      await expect(body).toMatchObject({ action, id: 'project', base: 'main' });
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+      await expect(post).toHaveBeenNthCalledWith(2, '/merge-queue', {
+        ...target,
+        failedIds: entries.map(e => e.id),
+      });
     } finally {
       post.mockRestore();
     }
@@ -294,13 +308,13 @@ const bulk = (name, title, confirm, action) => ({
 export const RemoveAllFailed = bulk(
   'Remove all failed',
   'Remove 4 failed entries?',
-  'Remove all failed',
+  'Remove 4 failed entries',
   'remove-failed'
 );
 export const RetryAllFailed = bulk(
   'Retry all',
-  'Retry 4 failed entries?',
-  'Retry all',
+  'Retry 3 failed entries?',
+  'Retry 3 failed entries',
   'retry-failed'
 );
 
@@ -1138,7 +1152,7 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
       ).toBeVisible();
     }
     await userEvent.click(
-      confirmation.getByRole('button', { name: 'Confirm with passkey' })
+      confirmation.getByRole('button', { name: 'Save landing grant' })
     );
     const notice = await canvas.findByText('Waiting work included');
     await expect(notice.parentElement).toHaveTextContent(policy);

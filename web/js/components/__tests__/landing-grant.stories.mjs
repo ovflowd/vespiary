@@ -105,7 +105,7 @@ export const IncludeWaitingWork = {
     await expect(choice).toBeChecked();
     await userEvent.click(choice);
     await expect(choice).not.toBeChecked();
-    dialog.getByRole('region').scrollTop = 0;
+    dialog.getByRole('region', { name: 'Landing grant details' }).scrollTop = 0;
   },
 };
 
@@ -167,7 +167,7 @@ export const GrantsOnlyCheckedReviews = {
       await IncludeWaitingWork.play?.(context);
       const dialog = within(context.canvas.getByRole('alertdialog'));
       await userEvent.click(
-        dialog.getByRole('button', { name: 'Confirm with passkey' })
+        dialog.getByRole('button', { name: 'Save landing grant' })
       );
       await waitFor(() =>
         expect(post).toHaveBeenLastCalledWith('/merge-queue', {
