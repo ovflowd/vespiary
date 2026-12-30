@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, fireEvent, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { setQuery } from '../../lib/router.mjs';
 import { ProjectsPage } from '../../pages/projects.mjs';
 import { WritesPanel } from '../../pages/projects/writes-panel.mjs';
 import { policySettings } from './policy-settings.mjs';
@@ -299,5 +300,113 @@ export const WriteBacks = {
     await expect(job).toHaveAttribute('href', `#/jobs/${JOB}`);
     await expect(canvas.queryByText(JOB)).toBeNull();
     await expectTableFits(canvasElement);
+  },
+};
+
+/** @type {StoryObj<typeof ProjectsPage>} */
+export const ShadowRules = {
+  beforeEach: () => {
+    const real = globalThis.fetch;
+    const project = {
+      id: 'demo',
+      name: 'Demo',
+      sourceKind: 'git',
+      source: 'https://example.test/a/b',
+      labels: [],
+      createdAt: 1,
+      providerOverrides: { checkSelection: { checks: [] } },
+    };
+    globalThis.fetch = async input => {
+      const path = String(input);
+      if (path.endsWith('/check-rules')) {
+        return Response.json({
+          canDecide: true,
+          rules: [
+            {
+              kind: 'docs',
+              digest: 'a',
+              status: 'draft',
+              why: 'Only documentation readers need these pages.',
+              by: 'person:Ana',
+              match: ['docs/**/*.md'],
+              selects: ['unit'],
+              required: { probes: 0 },
+              missing: { probes: 0, jobs: 2, failures: 1 },
+              probes: 0,
+              count: 38,
+              omitted: 1,
+              misses: [{ check: 'upgrade', job: 'example' }],
+            },
+            {
+              kind: 'services',
+              digest: 'b',
+              status: 'draft',
+              why: 'The tests import what they read.',
+              by: 'person:Ana',
+              match: ['src/services/**/*.mjs'],
+              except: ['src/services/types.d.ts'],
+              selects: ['unit'],
+              narrow: { adapter: 'node-es-modules' },
+              guards: ['one-directory'],
+              required: { probes: 26 },
+              missing: { probes: 17, jobs: 24, failures: 4 },
+              probes: 9,
+              count: 210,
+              omitted: 1,
+              omittedTests: 300,
+              misses: [],
+              unclear: 5,
+              lastProof: { job: 'proof', state: 'paused', caught: 9 },
+            },
+            {
+              kind: 'pages',
+              digest: 'c',
+              status: 'draft',
+              why: 'Only the link test reads these.',
+              by: 'person:Ana',
+              match: ['guide/**/*.md'],
+              selects: ['unit'],
+              required: { probes: 0 },
+              missing: { probes: 0, jobs: 24, failures: 3 },
+              probes: 0,
+              count: 12,
+              omitted: 0,
+              misses: [],
+            },
+          ],
+        });
+      }
+      return Response.json(
+        path.endsWith('/projects') ? { projects: [project] } : {}
+      );
+    };
+    return () => {
+      globalThis.fetch = real;
+      setQuery({ checks: null });
+    };
+  },
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', {
+      name: 'Check rules for Demo',
+    });
+    await expect(link).toHaveAttribute('href', '#/projects?checks=demo');
+    // Following it would load another page in place of the story.
+    setQuery({ checks: 'demo' });
+    const miss = await canvas.findByText('Missed a failure in upgrade');
+    await expect(miss).toBeVisible();
+    const trust = canvas.getAllByRole('button', { name: 'Trust' });
+    for (const item of trust) {
+      await expect(item).toBeDisabled();
+    }
+    const [missed, services, pages] = canvas.getAllByRole('button', {
+      name: 'Probe',
+    });
+    await expect(missed).toBeDisabled();
+    await expect(services).toBeEnabled();
+    await expect(pages).toBeDisabled();
+    await expect(
+      canvas.getByText(/9 of 26 probes done.*goes on from there/)
+    ).toBeVisible();
+    await expect(canvas.getByText('17 more probes')).toBeVisible();
   },
 };

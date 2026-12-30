@@ -31,7 +31,8 @@ import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { usePending } from './approvals/use-pending.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
-import { JobChanges, showsChanges } from './job/changes.mjs';
+import { JobChanges, sectionsOf } from './job/changes.mjs';
+import { CheckShadow } from './job/check-shadow.mjs';
 import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
@@ -205,6 +206,7 @@ const Overview = ({ job, reload, tab, setTab }) => {
   return html`<div class="relations-layout">
     <div class="stack">
       <${JobError} job=${job} />
+      <${CheckShadow} shadow=${job.metadata?.checkShadow} />
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
@@ -444,14 +446,3 @@ export const JobCatalog = ({ catalog }) =>
  */
 const selectSection = value =>
   setQuery({ section: value === 'overview' ? null : value });
-
-/** @param {any} job - Job with its related jobs
- * @returns {{id:string,label:string}[]} The sections its page has */
-const sectionsOf = job => [
-  { id: 'overview', label: 'Overview' },
-  ...(showsChanges(job) ? [{ id: 'changes', label: 'Changes' }] : []),
-  {
-    id: 'related',
-    label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
-  },
-];

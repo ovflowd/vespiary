@@ -397,6 +397,7 @@ export interface LaunchSpecInput {
   >;
   invocation: Invocation;
   gate?: LaunchSpec['gate'];
+  proof?: LaunchSpec['proof'];
   prePush: NonNullable<LaunchSpec['prePush']>;
   workspace: Workspace;
   setup: LaunchSpec['setup'];

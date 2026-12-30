@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { applySeed } from '#config/seed.mjs';
+import { TOKEN_ROLES } from '#services/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { ageSessions } from '#test/sessions.mjs';
@@ -273,3 +274,61 @@ describe('who may loosen the landing approval rule', () => {
     assert.equal(stale.body.error.code, 'E_CONFIRM', stale.body.error.message);
   });
 });
+
+it('refuses the proof of a check rule to every kind of token', async () => {
+  for (const role of TOKEN_ROLES) {
+    const { token: secret } = await d.services.tokens.create({
+      label: `rules ${role}`,
+      role,
+    });
+    const answer = await send(
+      { authorization: `Bearer ${secret}` },
+      'POST',
+      `/api/v1/projects/${project}/check-rules`,
+      { action: 'probe', digest: 'b'.repeat(64) }
+    );
+    assert.equal(answer.status, 403, role);
+  }
+});
+
+for (const caller of [
+  'admin bearer token',
+  'project Admin passkey',
+  'read-only passkey',
+]) {
+  it(`reports and enforces check-rule decision eligibility for ${caller}`, async () => {
+    const allowed = caller === 'project Admin passkey';
+    let headers = token;
+    if (caller !== 'admin bearer token') {
+      const { id } = await d.services.people.create({
+        name: caller,
+        ...(allowed
+          ? { groups: [{ group: 'admin', projects: [project] }] }
+          : { roles: ['observer'] }),
+      });
+      const { cookie } = await testSession(d.services, {
+        credentialId: caller,
+        personId: id,
+        userLabel: caller,
+      });
+      headers = { cookie, origin: ORIGIN };
+    }
+    const url = `/api/v1/projects/${project}/check-rules`;
+    const view = await send(headers, 'GET', url);
+    assert.equal(view.status, 200);
+    assert.equal(view.body.canDecide, allowed);
+    for (const action of ['trust', 'retire', 'probe']) {
+      const body = { action, digest: 'b'.repeat(64) };
+      const decided = await send(headers, 'POST', url, body);
+      assert.equal(decided.status, allowed ? 409 : 403);
+    }
+    if (allowed) {
+      await ageSessions(d, 11 * 60000);
+      for (const action of ['retire', 'probe']) {
+        const body = { action, digest: 'b'.repeat(64) };
+        const stale = await send(headers, 'POST', url, body);
+        assert.equal(stale.body.error.code, 'E_CONFIRM');
+      }
+    }
+  });
+}

@@ -37,6 +37,41 @@ it('follows imports to Node tests and transitive story consumers', () => {
   assert.ok(selected['test:storybook'].length > 2);
 });
 
+/** @type {Map<string,string>} */
+const committed = new Map(
+  globSync(
+    '{package.json,{src,web,deploy,docs,scripts,bin,.github,.storybook}/**/*.mjs}'
+  ).map(file => [file, readFileSync(file, 'utf8')])
+);
+
+it('selects from the sources of a commit as from the working tree', () => {
+  const path = 'src/executor/prompt.mjs';
+  const pinned = affected([path], committed)?.test;
+  assert.ok(pinned);
+  assert.ok(pinned.length < affectedTests / 2, `${pinned.length}`);
+  for (const test of affected([path])?.test ?? []) {
+    assert.ok(pinned.includes(test), test);
+  }
+});
+
+for (const [path, reader] of [
+  ['src/cli/index.mjs', 'src/__tests__/daemon.test.mjs'],
+  ['src/git/queue/control.mjs', 'web/js/lib/__tests__/queue-titles.test.mjs'],
+  ['src/api/routes/approvals.mjs', 'src/access/__tests__/access.test.mjs'],
+  ['src/cli/sign-in-qr.mjs', 'src/__tests__/own-programs.test.mjs'],
+  ['src/cli/commands/init.mjs', 'deploy/__tests__/coder.test.mjs'],
+  ['web/js/pages/usage.mjs', 'web/js/__tests__/static.test.mjs'],
+  ['src/messaging/voice.mjs', 'src/executor/git-jail/__tests__/life.test.mjs'],
+  ['src/messaging/voice.mjs', 'deploy/__tests__/cloud-metadata.test.mjs'],
+]) {
+  it(`keeps ${reader}, which reads or starts ${path} by its path`, () => {
+    const selected = affected([path], committed);
+    assert.ok(selected);
+    assert.ok(selected.test.includes(reader));
+    assert.ok(selected.test.length < affectedTests);
+  });
+}
+
 it('includes the tests that scan the changed tree', () => {
   const story = 'web/js/components/__tests__/disclosure.stories.mjs';
   assert.deepEqual(affected([story])?.test.toSorted(), [

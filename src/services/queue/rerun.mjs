@@ -9,7 +9,7 @@ import {
 import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { manualReviewStatuses } from '../review/state.mjs';
-import { rerunSource } from './continuation.mjs';
+import { assertRepeatable, rerunSource } from './continuation.mjs';
 import { releaseHold } from './control.mjs';
 import { retryWork, rerunLinks, enqueue } from './enqueue.mjs';
 import { rerunNode } from './job-node.mjs';
@@ -99,6 +99,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     );
   }
 
+  assertRepeatable(job);
   if (job.createdBy === 'review-triage') {
     throw conflict(
       `The review loop starts triage itself, so job ${id} cannot run again`

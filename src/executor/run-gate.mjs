@@ -128,10 +128,11 @@ const describeFailed = (run, command, outcome, { tail, cut }) => {
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector
+ * @param {number} gateRound - Candidate check round
  * @returns {Promise<{ error: string; feedback: string; summary: string; judgment?:boolean; stop?:boolean } | null>}
  * The first failed check's evidence, or null when all checks pass.
  */
-const checkGate = async (run, supervisor, io) => {
+const checkGate = async (run, supervisor, io, gateRound) => {
   const gate = run.spec.gate;
   if (!gate) {
     return null;
@@ -142,7 +143,7 @@ const checkGate = async (run, supervisor, io) => {
     run.spec.timeoutMs
   );
   try {
-    const ctx = { run, supervisor, output: io.output };
+    const ctx = { run, supervisor, output: io.output, gateRound };
     const decisions = [];
     for (const [index, argv] of gate.commands.entries()) {
       const attempt = await checkCommand(ctx, index);
@@ -241,8 +242,8 @@ export async function finishGate(run, supervisor, io, runAgent) {
     return first;
   }
   let { exit } = first;
-  while (canCheck(exit, io, supervisor)) {
-    const check = await checkGate(run, supervisor, io);
+  for (let round = 1; canCheck(exit, io, supervisor); round++) {
+    const check = await checkGate(run, supervisor, io, round);
     let failure = check;
     if (!failure) {
       failure = await checkHooks(run, supervisor, io);

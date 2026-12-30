@@ -409,6 +409,8 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 
 | Route                                | Who                     | What                                                     |
 | ------------------------------------ | ----------------------- | -------------------------------------------------------- |
+| `GET /projects/:id/check-rules`      | read                    | List check rules, missing proof and misses               |
+| `POST /projects/:id/check-rules`     | passkey session         | Prove, trust or retire a check rule                      |
 | `GET /projects`                      | read                    | List projects                                            |
 | `GET /projects/:id`                  | read                    | Read a project                                           |
 | `POST /projects`                     | admin                   | Add a project                                            |

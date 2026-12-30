@@ -147,3 +147,14 @@ export const JobChanges = ({ job }) => {
     }
   </div>`;
 };
+
+/** @param {any} job - Job with its related jobs
+ * @returns {{id:string,label:string}[]} The sections its page has */
+export const sectionsOf = job => [
+  { id: 'overview', label: 'Overview' },
+  ...(showsChanges(job) ? [{ id: 'changes', label: 'Changes' }] : []),
+  {
+    id: 'related',
+    label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
+  },
+];

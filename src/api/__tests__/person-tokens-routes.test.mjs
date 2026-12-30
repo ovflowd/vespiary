@@ -444,6 +444,22 @@ const asksPasskey = key => {
 };
 
 /**
+ * Check session eligibility separately while comparing the entire token response.
+ * @param {string} name - The person
+ * @param {string} key - The route
+ * @param {Answer} answer - The session response
+ * @returns {Answer} Expected response for the person's token
+ */
+function expectedForToken(name, key, answer) {
+  if (key !== 'GET /api/v1/projects/:id/check-rules' || answer.status !== 200) {
+    return answer;
+  }
+  const body = /** @type {{rules:unknown[],canDecide:boolean}} */ (answer.body);
+  assert.equal(body.canDecide, name === 'owner');
+  return { ...answer, body: { ...body, canDecide: false } };
+}
+
+/**
  * What a route answers a session and a token of the same person, where they
  * differ.
  *
@@ -459,7 +475,8 @@ const compare = async (name, key, place) => {
   const mine = await things(project, key);
   const theirs = await things(project, key);
   const cookie = await session();
-  const wanted = await call(key, place, cookie, mine);
+  const answer = await call(key, place, cookie, mine);
+  const wanted = expectedForToken(name, key, answer);
   const got = await call(key, place, token, theirs);
 
   if (isDeepStrictEqual(got, wanted)) {
@@ -492,7 +509,7 @@ const firstDifference = (wanted, got, path = '') => {
     }
   }
 
-  return `${path} is ${JSON.stringify(wanted)?.slice(0, 80)} for the session, ${JSON.stringify(got)?.slice(0, 80)} for the token`;
+  return `${path} expected ${JSON.stringify(wanted)?.slice(0, 80)}, got ${JSON.stringify(got)?.slice(0, 80)} for the token`;
 };
 
 describe('a token with everything its person may do', () => {

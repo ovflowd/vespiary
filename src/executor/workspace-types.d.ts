@@ -190,6 +190,16 @@ export interface WorkspaceManagerDeps {
 }
 
 export interface WorkspaceManager {
+  shadow?(
+    workspace: Workspace,
+    job: import('./types.d.ts').TrackedJob['state']['job'],
+    settings: { checks: import('./check-selection.mjs').Checks; head?: string }
+  ): Promise<import('./check-selection.mjs').Shadow>;
+  proof?(
+    workspace: Workspace,
+    checks: import('./check-selection.mjs').Checks,
+    wanted: import('./rule-proof.mjs').Wanted
+  ): ReturnType<typeof import('./rule-proof.mjs').planProof>;
   saveUnfinished(
     workspace: Workspace,
     job: Job,

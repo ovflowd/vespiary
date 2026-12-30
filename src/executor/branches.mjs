@@ -133,6 +133,44 @@ const baseCandidates = ({ baseRef, remote, start }) => {
   return [tracked, baseRef];
 };
 
+const localHeads = 'refs/heads/';
+
+/** Find the first revision the checkout can resolve.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {string} repoDir - Source repository
+ * @param {BaseOptions} options - Requested base
+ * @returns {Promise<{candidate:string,commit:string}|null>} Candidate and tip */
+async function findBase(context, repoDir, options) {
+  for (const candidate of baseCandidates(options)) {
+    const commit = await resolveCommit(context, repoDir, candidate);
+    if (commit) {
+      return { candidate, commit };
+    }
+  }
+  return null;
+}
+
+/** Verify the revision used by checkout names a local branch.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {string} repoDir - Source repository
+ * @param {string|null} baseRef - Job's checkout base
+ * @returns {Promise<{branch:string,commit:string}|null>} Verified branch and tip */
+export async function resolveLocalBranch(context, repoDir, baseRef) {
+  const found = await findBase(context, repoDir, { baseRef, remote: false });
+  if (!found) {
+    return null;
+  }
+  const { candidate, commit } = found;
+  const named = await context.probe(
+    ['rev-parse', '--verify', '--quiet', '--symbolic-full-name', candidate],
+    context.at(repoDir)
+  );
+  const ref = named?.trim();
+  return ref?.startsWith(localHeads)
+    ? { branch: ref.slice(localHeads.length), commit }
+    : null;
+}
+
 /**
  * The commit a job starts from.
  *
@@ -145,17 +183,16 @@ const baseCandidates = ({ baseRef, remote, start }) => {
  */
 export const resolveBase = async (context, repoDir, options) => {
   const { baseRef, remote } = options;
-  for (const candidate of baseCandidates(options)) {
-    const commit = await resolveCommit(context, repoDir, candidate);
-    if (commit) {
-      const checkedOutBase =
-        remote &&
-        candidate.startsWith(TRACKING) &&
-        candidate !== `${TRACKING}HEAD`
-          ? qualifiedBranchName(candidate)
-          : undefined;
-      return { baseCommit: commit, checkedOutBase };
-    }
+  const found = await findBase(context, repoDir, options);
+  if (found) {
+    const { candidate, commit } = found;
+    const checkedOutBase =
+      remote &&
+      candidate.startsWith(TRACKING) &&
+      candidate !== `${TRACKING}HEAD`
+        ? qualifiedBranchName(candidate)
+        : undefined;
+    return { baseCommit: commit, checkedOutBase };
   }
 
   const hint =

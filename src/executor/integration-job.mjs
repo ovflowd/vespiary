@@ -17,6 +17,12 @@ export function isIntegration(job) {
 export const isCheckRun = ({ createdBy, mode, metadata }) =>
   createdBy === 'merge-queue' && mode === 'ro' && Boolean(metadata?.checks);
 
+/** @param {Pick<Job,'createdBy'|'mode'|'metadata'>} job - Any job
+ * @returns {boolean} Whether it proves a check rule, which says nothing about
+ * a change */
+export const isProofRun = job =>
+  isCheckRun(job) && Boolean(job.metadata.ruleProof);
+
 /** The executor makes these commits alone, so no agent can ask for a signature.
  * @param {Pick<Job,'createdBy'|'metadata'>} job - Any job
  * @returns {boolean} Whether its commit may only land with the project's signature */

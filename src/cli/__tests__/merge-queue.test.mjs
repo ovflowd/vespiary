@@ -267,6 +267,58 @@ it('leaves out how long a job runs in its first minute', () => {
   assert.equal(line, 'In progress job-0  [Checks running · job-9]');
 });
 
+it('reads shadow rules and submits a confirmed retirement with a session', async () => {
+  const digest = 'a'.repeat(64);
+  /** @type {object[]} */
+  const bodies = [];
+  await using http = createServer(async (request, response) => {
+    assert.equal(request.url, '/api/v1/projects/demo/check-rules');
+    if (request.method === 'POST') {
+      assert.match(request.headers.cookie ?? '', /fake-session/);
+      const parts = [];
+      for await (const part of request) {
+        parts.push(part);
+      }
+      bodies.push(JSON.parse(Buffer.concat(parts).toString()));
+    }
+    response.writeHead(200, { 'content-type': 'application/json' });
+    const rule = {
+      kind: 'docs',
+      status: 'draft',
+      digest,
+      match: ['docs/**'],
+      selects: ['lint'],
+      required: { probes: 26 },
+      missing: { probes: 17, jobs: 3, failures: 0 },
+      probes: 9,
+      misses: [],
+      lastProof: { job: 'j', state: 'paused', caught: 9 },
+    };
+    response.end(JSON.stringify({ rules: [rule] }));
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  const address = http.address();
+  assert.ok(address && typeof address === 'object');
+  const args = ['merge-queue', 'rules', 'demo'];
+  const url = ['--url', `http://127.0.0.1:${address.port}`];
+  const result = await cli([...args, ...url, '--token', 'fake-token']);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`docs · draft · ${digest}`));
+  assert.match(result.stdout, /9 of 26 probes done.*goes on from there/);
+  for (const action of ['retire', 'probe']) {
+    const done = await cli(
+      [...args, action, digest, '--session', '-', ...url],
+      { stdin: 'fake-session' }
+    );
+    assert.equal(done.code, 0, done.stderr);
+    assert.deepEqual(bodies.shift(), { action, digest });
+  }
+  const refused = await cli([...args, 'probe', digest, ...url]);
+  assert.notEqual(refused.code, 0);
+  assert.deepEqual(bodies, []);
+});
+
 it('sends an owner session only to the selected dashboard for grants and waiting decisions', async () => {
   const scope = 'a'.repeat(64);
   const review = 'b'.repeat(64);

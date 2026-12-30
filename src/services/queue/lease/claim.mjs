@@ -1,4 +1,7 @@
-import { LEASE_CANDIDATES } from '../../constants.mjs';
+import { isProofRun } from '#executor/integration-job.mjs';
+
+import { ACTIVE_STATES_SQL, LEASE_CANDIDATES } from '../../constants.mjs';
+import { toJob } from '../../job-model.mjs';
 import { list as listNodes } from '../../nodes.mjs';
 import { fallbackPolicy } from '../availability.mjs';
 import { claimFitting } from '../claim-fitting.mjs';
@@ -17,14 +20,41 @@ import { findCandidates } from './candidates.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof leaseTurns>>} Turns */
 
+/** The proof of a check rule can run for hours. So a node runs one at a time,
+ * and with more than one slot it keeps one free for other work.
+ * @param {QueueDeps} deps - Store
+ * @param {Pick<LeaseRequest,'nodeId'|'capacity'|'ruleProof'>} request - Node
+ * @returns {Promise<boolean>} Whether it may take one now */
+const mayProve = async ({ store }, { nodeId, capacity, ruleProof }) => {
+  if (!ruleProof) {
+    return false;
+  }
+  const active = await store.all(
+    `SELECT * FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}`,
+    [nodeId]
+  );
+  const slots = capacity ?? 1;
+  return (
+    !active.some(row => isProofRun(toJob(row))) &&
+    (slots <= 1 || active.length + 1 < slots)
+  );
+};
+
 /**
  * Lock a review before checking the series decision that governs its claim.
  * @param {QueueDeps} deps - Transaction and settings
  * @param {Row} candidate - Eligible job
- * @param {{nodeId:string,paused:boolean}} scheduling - Node that asks for work, and whether the review scheduler is paused
+ * @param {{request:LeaseRequest,paused:boolean}} scheduling - Node that asks for work, and whether the review scheduler is paused
  * @returns {Promise<boolean>} Whether the job may be claimed now.
  */
-const canClaim = async (deps, candidate, { nodeId, paused }) => {
+const canClaim = async (deps, candidate, { request, paused }) => {
+  const { nodeId } = request;
+  if (isProofRun(toJob(candidate))) {
+    const free = await mayProve(deps, request);
+    if (!free) {
+      return false;
+    }
+  }
   const avoids = await avoidsNode(deps, candidate, nodeId);
   if (avoids) {
     return false;
@@ -108,7 +138,7 @@ export const claimFirst = async (deps, request, filter) => {
   const policy = await fallbackPolicy(deps, request);
   const { review } = await deps.settings.get('swarm');
   const routing = policy && { ...policy, skip, now };
-  const scheduling = { nodeId: request.nodeId, paused: review.paused };
+  const scheduling = { request, paused: review.paused };
 
   for (let offset = 0; ; offset += LEASE_CANDIDATES) {
     const candidates = await findCandidates(deps, request, {

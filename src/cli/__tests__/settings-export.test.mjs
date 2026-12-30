@@ -3,8 +3,12 @@ import { it } from 'node:test';
 
 import { applySeed } from '#config/seed.mjs';
 import { may } from '#services/permissions.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { createApiServices } from '../api-services.mjs';
+import { createClient } from '../client.mjs';
 import { exportSeed, parseSeedDocument } from '../settings-export.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
@@ -18,7 +22,10 @@ import { exportSeed, parseSeedDocument } from '../settings-export.mjs';
  */
 const clientOf = services =>
   /** @type {any} */ ({
-    get: async (/** @type {string} */ path) => {
+    get: async (
+      /** @type {string} */ path,
+      /** @type {{includeLegacyCi?:boolean}} */ query = {}
+    ) => {
       if (path === '/settings') {
         return { sections: {} };
       }
@@ -26,8 +33,11 @@ const clientOf = services =>
       const key = /** @type {'projects' | 'people' | 'accounts'} */ (
         path.slice(1)
       );
+      if (key === 'projects') {
+        const projects = await services.projects.list(query);
+        return { projects };
+      }
       const rows = await services[key].list();
-
       return { [key]: rows };
     },
   });
@@ -118,3 +128,82 @@ it('exports the projects a person is limited to by name, without deleted ones', 
   const zoe = await elsewhere.services.people.get('Zoe');
   assert.deepEqual(zoe.permissions?.projects, ['api', 'web']);
 });
+
+for (const scenario of [
+  'old bootstrap seed',
+  'old CLI seed',
+  'current export to fresh CLI import',
+  'current export to forced CLI import',
+]) {
+  it(`round-trips legacy check selection through ${scenario}`, async () => {
+    const original = {
+      name: 'legacy',
+      sourceKind: /** @type {const} */ ('git'),
+      source: 'https://example.test/legacy.git',
+    };
+    const providerOverrides = {
+      codex: 'project-model',
+      checkSelection: { enabled: false },
+    };
+    let document = {
+      settings: {},
+      projects: [{ ...original, providerOverrides }],
+      people: [],
+      accounts: [],
+    };
+    if (scenario.startsWith('current export')) {
+      await using source = await createTestServices();
+      const { id } = await source.services.projects.create(original);
+      await source.store.run(
+        'UPDATE projects SET provider_overrides=? WHERE id=?',
+        [JSON.stringify(providerOverrides), id]
+      );
+      const exported = await exportSeed(clientOf(source.services), {});
+      document = /** @type {typeof document} */ (exported);
+    }
+    const seed = parseSeedDocument(document);
+    const force = scenario.includes('forced');
+    if (scenario === 'old bootstrap seed') {
+      await using destination = await createTestServices();
+      await applySeed({ services: destination.services, seed });
+      const [restored] = await destination.services.projects.list({
+        includeLegacyCi: true,
+      });
+      assert.deepEqual(restored.providerOverrides, providerOverrides);
+      return;
+    }
+    await using destination = await startTestDaemon({
+      modules: routeModules(),
+    });
+    const client = createClient({ kind: 'socket', socket: destination.socket });
+    await assert.rejects(
+      client.post('/projects', { ...original, providerOverrides }),
+      /Invalid project policy/
+    );
+    if (force) {
+      const project = await client.post('/projects', original);
+      await assert.rejects(
+        client.patch(`/projects/${project.id}`, { providerOverrides }),
+        /Invalid project policy/
+      );
+    }
+    const result = await applySeed({
+      services: createApiServices(client),
+      seed,
+      force,
+    });
+    assert.deepEqual(result.projects, ['legacy']);
+    const {
+      projects: [restored],
+    } = await client.get('/projects', { includeLegacyCi: true });
+    assert.deepEqual(restored.providerOverrides, providerOverrides);
+    const editable = await client.get('/projects/legacy');
+    assert.deepEqual(editable.providerOverrides, { codex: 'project-model' });
+    const [audit] = await destination.services.audit.list({
+      action: force ? 'project.update' : 'project.create',
+      limit: 1,
+    });
+    assert.equal(audit.target, restored.id);
+    assert.deepEqual(audit.data.providerOverrides, { codex: 'project-model' });
+  });
+}

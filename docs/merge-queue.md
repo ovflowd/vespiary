@@ -76,6 +76,155 @@ vespiary merge-queue settings '{"jobChecks":null}'
 vespiary merge-queue settings --project demo '{"jobChecks":null}'
 ```
 
+### Preview check rules
+
+**Shadow runs leave the job and queue commands unchanged.** They record what a rule
+would have selected alongside what really ran. A project owner can add
+`checkSelection` to the project's `providerOverrides`. Preserve its other overrides.
+Name each command in the effective `mergeQueue.checks` once, with exactly the same arguments.
+
+```json
+{
+  "checkSelection": {
+    "checks": [
+      { "name": "lint", "command": ["npm", "run", "lint"] },
+      { "name": "unit", "command": ["npm", "test"], "subset": ["{files}"], "max": 600 }
+    ]
+  }
+}
+```
+
+A subset is an argument template with one `{files}` slot, added at the end of the command. Each path is one argument
+beginning with `./`. Without a template the command stays whole. The maximum is 4,096
+files unless you choose a smaller limit. For comparisons, configure
+[check readers](#compare-individual-tests) as usual. The effective reader is part of
+the rule's digest. A declaration on its own never changes how a check runs.
+For a project rooted in a Git subdirectory, use repository-relative paths in rules.
+The preview writes arguments relative to the project directory and falls back if a
+subset includes a path outside that directory.
+
+Commit a data file named `.vespiary/checks.yaml` on the target branch. For example,
+
+```yaml
+rules:
+  - kind: docs
+    match: ['docs/**/*.md']
+    selects: [lint, unit]
+    narrow: { files: ['docs/__tests__/*.test.mjs'] }
+    by: person:Ana
+    why: The documentation tests read the pages and check links.
+```
+
+The executor reads the last known target tip. It ignores the job's copy. Up to 64
+rules fit in 64 KiB. Match repository paths with `*`, `?` and `**`, and exclude
+paths with `except`. Matching rules add their checks and files together.
+Use `files: '{changed}'` to select the matching paths themselves and
+`widen: {'features/steps/**': all}` to keep that check whole on shared changes.
+The built-in `narrow: {adapter: node-es-modules}` follows imports and asset readers
+in Vespiary's layout. Its code ships with the daemon. It reads supported static
+package imports from the candidate's manifests, and paths written out in calls
+such as `new URL('./worker.mjs', import.meta.url)`, `import.meta.resolve` or `require`.
+Tests also depend on the modules they name in a string. Tests that compute what
+they load, or where to find files, always run. It uses the full list if it
+cannot verify a mapping, if a module other than a test computes what it loads, or
+if code imports one of the project's own packages by name.
+
+An unsaved or unavailable candidate, unmatched paths, unknown bases, unsafe paths,
+symlinks, submodules, changes to
+the rules, fixtures, harnesses, runner settings, manifests, locks and CI or check
+scripts all call for the full list. So do adapter failures, an empty subset,
+a list over its limit or a timeout after 30 seconds. Renames count as a deletion
+and an addition. The optional guards check paths against the target. `numbering`
+requires unique numeric prefixes after the last landed number, `no-edit-of-landed`
+flags any touched path already on the target and `one-directory` requires a single
+parent across matching changes. Guard failures are recorded in shadow mode.
+
+On **Projects → Check rules**, see the last observed rules, proposed omissions,
+misses and missing proof. Each digest covers the entire rule, including the
+informational `by` field, all effective check declarations and readers, the
+project's source and the adapter version. A project that moves to another
+repository or folder starts its proof again. Removing the target rules clears the current list.
+The evidence of a digest that no job lists any more is kept for 90 days, or longer if it is trusted.
+A new digest starts as a draft. The evidence scale starts at one, adds the
+rounded-up base-10 logarithm of one plus the largest matching target file count
+seen for that digest,
+the rounded-up base-2 logarithm of one plus the number of omitted commands
+and the largest evaluated number of omitted Node test files for that digest,
+and two per miss. Guards double this
+scale. Each unit requires two caught probes, four complete shadow jobs
+and one confirmed new failure. A caught probe counts as such a failure too.
+
+#### Prove a rule with probes
+
+**Probe** starts one proof job for a rule. A project Admin or Owner confirms it with a fresh
+passkey, on this page or with `vespiary merge-queue rules <project> probe <digest>`. The job
+works in a scratch checkout of the target tip, and nothing it changes is committed or pushed:
+
+1. It runs every check unchanged. Unless all of them pass, the job ends and earns nothing.
+2. It changes one line of one file that the rule matches, such as `===` to `!==`, and runs
+   every check once.
+3. It compares what failed with what this rule alone would have run for that file, restores the
+   file and goes on with the next line.
+4. At the end it runs every check unchanged once more, and one that fails a second time. If that
+   fails too, the target broke meanwhile and the whole job counts for nothing. A target that broke
+   and was right again by then can still have added a change that should not count.
+
+A change is caught if a test that the rule selects fails. If the rule shortens a check, only that
+check counts, and only after its shorter run has failed for a change and passed without it. Changes
+that no check notices do not count.
+
+**A miss ends the rule for good.** So a check in a part the rule leaves out has to fail twice, pass
+with the file restored and fail again with the change. Then the job ends, the owners are told, and
+the rule stays a draft without further proofs until you revise it. If the check fails with the file
+restored, the job counts for nothing.
+
+If a shortened check fails without saying which test did, as after a crash or without a
+[reader](#compare-individual-tests), Vespiary runs only the selected files. If they pass, the
+failure was in the part left out. If they fail, they also have to pass without the change.
+
+**What stays unclear does not count.** That includes a change that takes over three times as long
+as the unchanged run plus a minute. A test that hangs and that the rule wrongly leaves out looks
+just like this. So the page shows the sum over all jobs, and a rule needs at least as many caught
+changes as unclear ones.
+
+**Probes add up over several jobs.** A job ends at 90% of `swarm.jobTimeoutMin`, less the time for
+the last run, and hands in the changes it finished. Each line counts once, also after others were
+inserted above it. The next job goes on with lines nobody tried yet, but you have to start it. Once
+all were tried, those that no check noticed get another chance. A changed rule or check starts
+again at zero.
+
+**Cost.** A job takes a full run of all checks at the start and at the end, plus one for each change
+it tries. A rule for 200 files that leaves out 300 test files needs 26 caught probes. With checks
+that take 10 minutes, that is at least 5 hours in two jobs, and more if some changes go unnoticed.
+The job needs time for at least four full runs, or it finishes no change. With the default limit
+that is checks of about 54 minutes. Raise `swarm.jobTimeoutMin` for slower ones.
+
+Proof jobs start after all other work that waits. A node runs one at a time, and with more than one
+slot only while another one is free. **On a node that is always busy, a proof may never start.** On
+a node with a single slot, a running proof holds up the merge queue and other jobs there for up to
+90% of `swarm.jobTimeoutMin`, 3.6 hours by default. Cancel the job to free the slot. Its finished
+changes are then lost. Retry and resume do not work for a proof job. Start a new one instead.
+
+Vespiary can change `.js`, `.mjs` and `.cjs` files, except tests and stories. A kind without such
+files, for example documentation, cannot be probed. **Two more shadow jobs take the place of each
+probe it cannot have.** The same holds for a kind that mixes such files with others, once a job
+has found no more lines to change. A kind of only such files needs all its probes.
+
+Files that checks write and Git ignores stay between changes. If one check reads what another
+one wrote, a failure can be counted for the wrong change. A result is taken from the node that ran
+the job, as other check results are. Vespiary only checks that it fits the rule, and a person still
+decides whether to trust it. Update the primary before the nodes. A node of an older version does
+not get proof jobs.
+
+A miss means the same test failed twice on the change and did not fail on the
+target, in a command or test file the proposal omitted. The first miss on a
+digest raises an alert and returns it to draft. Revise the rule before trying
+again. Estimated savings count only the measured time of omitted whole commands.
+The job keeps its paths, proposal, guard results and final-round measurements.
+A rule earns proof when the union exercises its proposed omissions and all
+commands have conclusive results. Older workers without round markers cannot
+supply proof for repairable job gates.
+
 ### Sign candidates
 
 Signatures are required by default. The queue then signs its candidates with the key of the

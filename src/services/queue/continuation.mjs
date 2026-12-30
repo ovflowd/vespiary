@@ -1,4 +1,5 @@
 import { conflict, invalid } from '#core/errors.mjs';
+import { isProofRun } from '#executor/integration-job.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
@@ -363,6 +364,7 @@ export async function lockForResume(deps, id) {
     }
   }
   const row = await lockJob(deps, id);
+  assertRepeatable(toJob(row));
   assertRetryFix(root, row);
   if (row.kind === 'review') {
     const triage = row.created_by === 'review-triage';
@@ -372,6 +374,16 @@ export async function lockForResume(deps, id) {
     await resumeSeries(deps, root, id);
   }
   return row;
+}
+
+/** Only the action for check rules starts a proof, as it asks an admin.
+ * @param {Job} job - Job to run again */
+export function assertRepeatable(job) {
+  if (isProofRun(job)) {
+    throw conflict(
+      'The proof of a check rule cannot run again. Start a new one on Projects, under Check rules'
+    );
+  }
 }
 
 /** @param {Row|null|undefined} root - Locked work item

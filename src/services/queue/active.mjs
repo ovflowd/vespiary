@@ -7,6 +7,7 @@ import { boundResultText } from '#src/review/contract.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
+import { recordShadow } from '../check-shadow.mjs';
 import { published } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome, toJob } from '../job-model.mjs';
@@ -15,6 +16,7 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
 import { fileKnownChecks } from '../review/known-checks.mjs';
 import { sha } from '../review/verdict.mjs';
+import { recordProof } from '../rule-proof.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { applyFailure } from './failure.mjs';
 import { nodeNames } from './job-node.mjs';
@@ -244,7 +246,7 @@ export const complete = async (deps, id, token, result = {}) => {
     const { issueText, checkedOutBase, ...rest } = result.metadata ?? {};
     const input = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, round, ...push } = completionOutcome(row, input);
-    await fileKnownChecks(deps, row, metadata.checkRuns);
+    await recordChecks(deps, row, result, metadata);
 
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
@@ -319,7 +321,14 @@ export const fail = async (deps, id, token, failure) => {
       await storeFailureKind(deps, row, kind, retry);
     }
     await fileKnownChecks(deps, row, failure.checkRuns);
+    const checkShadow = await recordShadow(
+      deps,
+      row,
+      failure.shadow,
+      failure.checkRuns
+    );
     await applyFailure(deps, row, {
+      checkShadow,
       error: failure.error,
       checkRuns: failure.checkRuns,
       gateFailureSummary: failure.gateFailureSummary,
@@ -411,4 +420,19 @@ async function drainIssues(deps, id) {
   } catch {
     deps.log.warn({ jobId: id }, 'Will retry pending issue outcome');
   }
+}
+
+/** @param {QueueDeps} deps - Primary
+ * @param {Row} row - Locked job
+ * @param {JobResult} result - Executor outcome
+ * @param {Row} metadata - Stored job evidence */
+async function recordChecks(deps, row, result, metadata) {
+  await fileKnownChecks(deps, row, metadata.checkRuns);
+  metadata.proofResult = await recordProof(deps, row, metadata.proofResult);
+  metadata.checkShadow = await recordShadow(
+    deps,
+    row,
+    result.shadow,
+    metadata.checkRuns
+  );
 }

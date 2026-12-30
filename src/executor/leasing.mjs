@@ -233,6 +233,7 @@ export const fill = async runtime => {
       unavailable,
       ...satellite,
       noGitHooks: !runtime.isolated,
+      ruleProof: true,
       providerLimits: limits,
       cpu: pool.offered,
       memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },

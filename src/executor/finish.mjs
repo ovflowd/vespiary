@@ -8,6 +8,7 @@ import { mainModel } from '#providers/usage.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
+import { collectShadow } from './check-snapshot.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
 import { fail, keepStopped, wasSignedOut } from './finish-failure.mjs';
 import {
@@ -19,13 +20,13 @@ import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
 import { reportForged, beginFinishing, waitForEnd } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
 import { recordUsage } from './job-usage.mjs';
-import { named } from './landing-rule.mjs';
 import { resumeWork } from './launch.mjs';
 import { stopLeft } from './leftovers.mjs';
 import { checkTarget } from './moved-target.mjs';
 import { bestEffort } from './runtime.mjs';
 import {
   alert,
+  warnConflicts,
   deliverBranch,
   PendingPush,
   saveBranch,
@@ -174,6 +175,7 @@ const recordMetadata = (item, status, metadata) => {
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.checkRuns = status.checkRuns;
+  metadata.proofResult = status.proofResult;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
   metadata.gatePassed = status.gatePassed ?? false;
@@ -256,6 +258,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
   if (!failure) {
     failure = await saveBranch(runtime, item, metadata, target.unasked);
   }
+  const shadow = await collectShadow(runtime, item, metadata.commit);
   if (failure) {
     await holdUnsaved(runtime, item, failure);
     await releaseGit(runtime, item);
@@ -264,20 +267,14 @@ const succeed = async (runtime, item, { status, metadata }) => {
         ...usage,
         retryable: false,
         ...failure,
+        shadow,
+        checkRuns: status.checkRuns,
         exitCode: 0,
         memory: completedMemory(item, status),
       })
     );
   }
-  const conflicts = target.moved?.targetConflicts;
-  if (conflicts) {
-    await alert(
-      runtime,
-      item.id,
-      `The work is finished, but its branch conflicts with the target in ${named(conflicts)}.`,
-      'branch.conflict'
-    );
-  }
+  await warnConflicts(runtime, item, target.moved?.targetConflicts);
   metadata.gateCommit =
     metadata.gatePassed === true ? metadata.commit : undefined;
   await deliverBranch(runtime, item, metadata);
@@ -290,6 +287,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
       exitCode: 0,
       resultSummary: result.trim().slice(0, RESULT_SUMMARY_CHARS) || null,
       resultText: result,
+      shadow,
       metadata,
       memory: completedMemory(item, status),
     })

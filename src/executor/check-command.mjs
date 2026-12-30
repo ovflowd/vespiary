@@ -12,7 +12,7 @@ import { checkoutProbe } from './workspace-context.mjs';
 
 /** @import {WrapperRun,Supervisor,AgentIo} from './types.d.ts' */
 /** @import {CheckRun} from './check-report.mjs' */
-/** @typedef {{run:WrapperRun,supervisor:Supervisor,output:AgentIo['output']}} Context */
+/** @typedef {{run:WrapperRun,supervisor:Supervisor,output:AgentIo['output'],gateRound?:number}} Context */
 
 /** Read a path query under the wrapper's supervisor.
  * @param {Context} ctx - Same identity and environment as the checks
@@ -169,14 +169,12 @@ function captureOutput({ run: { spec }, output }, reader) {
  * @param {boolean} target - Before the agent, or a target check job
  * @returns {Promise<Attempt>} Result and diagnostics
  */
-async function execute({ run, supervisor, output }, index, target) {
+async function execute(ctx, index, target) {
+  const { run, supervisor, output, gateRound } = ctx;
   const { spec } = run;
   const { argv, reader, env } = commandInputs(run, index);
   const [command, ...args] = argv;
-  const { capture, report, end } = captureOutput(
-    { run, supervisor, output },
-    Boolean(reader)
-  );
+  const { capture, report, end } = captureOutput(ctx, Boolean(reader));
   output.write(
     `${(spec.gate ? '[vespiary] gate ' : '') + JSON.stringify(argv)}\n`
   );
@@ -199,6 +197,8 @@ async function execute({ run, supervisor, output }, index, target) {
   /** @type {CheckRun} */
   const record = {
     index,
+    gateRound,
+    reader: reader ?? null,
     base: spec.checkBase,
     commandId: hash('sha256', JSON.stringify(argv)),
     command: mask(JSON.stringify(argv)).slice(0, 250),

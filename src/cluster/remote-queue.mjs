@@ -11,6 +11,8 @@ import {
   ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
   CHECK_RUNS_FEATURE,
+  RULE_PROOF_FEATURE,
+  SHADOW_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
@@ -49,6 +51,9 @@ import { createPrimaryClient } from './primary.mjs';
 const fitted = body => {
   if (Buffer.byteLength(JSON.stringify(body)) <= BODY_LIMIT) {
     return body;
+  }
+  if (body.shadow) {
+    return fitted({ ...body, shadow: undefined });
   }
   const { checkRuns, metadata } =
     /** @type {{ checkRuns?: CheckRun[], metadata?: { checkRuns?: CheckRun[] } }} */ (
@@ -140,14 +145,10 @@ const leaseCalls = (primary, serves) => ({
       return null;
     }
 
-    return primary.request(
-      'POST',
-      '/cluster/waits',
-      leaseBody(id, leaseToken),
-      {
-        timeoutMs: LEASE_HEARTBEAT_TIMEOUT_MS,
-      }
-    );
+    const body = leaseBody(id, leaseToken);
+    return primary.request('POST', '/cluster/waits', body, {
+      timeoutMs: LEASE_HEARTBEAT_TIMEOUT_MS,
+    });
   },
 
   /**
@@ -189,6 +190,7 @@ const leaseCalls = (primary, serves) => ({
       '/cluster/complete',
       leaseBody(id, leaseToken, {
         ...result,
+        shadow: serves(SHADOW_FEATURE) ? result.shadow : undefined,
         memory: serves(MEMORY_POOL_FEATURE) ? result.memory : undefined,
         ...(serves(USAGE_SETTLEMENT_FEATURE) && { attempt }),
       })
@@ -209,6 +211,7 @@ const leaseCalls = (primary, serves) => ({
       '/cluster/fail',
       leaseBody(id, leaseToken, {
         ...failure,
+        shadow: serves(SHADOW_FEATURE) ? failure.shadow : undefined,
         checkRuns: serves(CHECK_RUNS_FEATURE) ? failure.checkRuns : undefined,
         gateFailureSummary: serves(GATE_FAILURE_SUMMARY_FEATURE)
           ? failure.gateFailureSummary
@@ -351,6 +354,13 @@ const leaseRequests = (baseUrl, call, seen, { memorySupported, fail }) => {
     seen.features?.includes(ROLLOUT_FEATURE) ? LEASE_PROTOCOL : undefined;
 
   /**
+   * @param {LeaseRequest} request - The node's offer
+   * @returns {boolean | undefined} Its proof support, if the primary takes it
+   */
+  const proves = request =>
+    seen.features?.includes(RULE_PROOF_FEATURE) ? request.ruleProof : undefined;
+
+  /**
    * @param {LeaseRequest} request - Satellite readiness before the first join
    * @returns {Promise<{ providerLimits: Record<string, number> | undefined; pendingTerms?: undefined; } | { pendingTerms: string[]; providerLimits: Record<string, number> | undefined; }>}
    * The availability fields this peer can receive.
@@ -401,6 +411,7 @@ const leaseRequests = (baseUrl, call, seen, { memorySupported, fail }) => {
         projects: request.projects,
         unavailable: request.unavailable,
         signedOut: request.signedOut,
+        ruleProof: proves(request),
       };
       const result = await call('POST', '/cluster/lease', body, queueFeatures);
 

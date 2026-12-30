@@ -4,6 +4,7 @@ import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 import { agoInWords } from '#core/time.mjs';
+import { describe, missText, needsOf, proofOf } from '#web/lib/check-rules.mjs';
 
 import { enc, intArg } from '../arguments.mjs';
 import { LOOPBACK_URL_HOSTS } from '../constants.mjs';
@@ -27,6 +28,7 @@ export const registerMerge = (io, program) => {
       'manage reviewed work (approve or grant with a passkey on the dashboard)'
     );
   registerPolicy(io, merge);
+  registerRules(io, merge);
   registerReconcile(io, merge);
   registerGrant(io, merge);
   for (const action of MERGE_ACTIONS) {
@@ -338,5 +340,62 @@ export function compact(lanes) {
       `${lane.name} → ${lane.base}${paused}${automatic} · ${live.length} active · ${lane.entries.length - live.length} retired`,
       ...lines,
     ];
+  });
+}
+
+/** @param {any} rule - A check rule
+ * @returns {string[]} What it does, what it needs and how far its proof is */
+const ruleLines = rule => [
+  `${rule.kind} · ${rule.status} · ${rule.digest}`,
+  ...[
+    ...describe(rule),
+    ...needsOf(rule).map(text => `Needs ${text}`),
+    ...rule.misses.map(
+      (/** @type {any} */ miss) => `${missText(miss)} (job ${miss.job})`
+    ),
+    proofOf(rule),
+  ]
+    .filter(Boolean)
+    .map(text => `  ${text}`),
+];
+
+/** @param {Io} io - Streams
+ * @param {Command} merge - Queue command */
+function registerRules(io, merge) {
+  const rules = merge
+    .command('rules')
+    .argument('<project>', 'project name or ID')
+    .argument('[action]', 'probe, trust or retire a check rule')
+    .argument('[digest]', 'digest of the reviewed rule')
+    .description(
+      'show check rules and proof, or probe, trust or retire a digest'
+    )
+    .option(
+      '--session <source>',
+      'fresh passkey session from -, @file or env:NAME'
+    );
+  bind(io, clientOptions(rules), async (ctx, project, action, digest) => {
+    const client = await ctx.client();
+    const path = `/projects/${enc(project)}/check-rules`;
+    if (
+      action &&
+      (!['probe', 'trust', 'retire'].includes(action) ||
+        !digest ||
+        !ctx.opts.session)
+    ) {
+      throw invalid('Use probe, trust or retire with a digest and --session');
+    }
+    let result;
+    if (action) {
+      const options = await passkeyOptions(ctx, client);
+      result = await client.post(path, { action, digest }, options);
+    } else {
+      result = await client.get(path);
+    }
+    ctx.out.result(result, data => {
+      for (const rule of data.rules) {
+        ruleLines(rule).forEach(line => ctx.out.line(line));
+      }
+    });
   });
 }

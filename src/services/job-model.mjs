@@ -268,6 +268,7 @@ export function completionOutcome(row, result) {
     'landedTip',
     'leftBehindTip',
     'checkRuns',
+    'proofResult',
     'mergeReport',
     'checkProblems',
     'gateChecks',

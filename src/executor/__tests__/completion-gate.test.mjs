@@ -61,6 +61,8 @@ const {
 } = await import('#test/executor.mjs');
 const { runExecWrapper } = await import('../wrapper.mjs');
 
+/** @import {CheckRun} from '../check-report.mjs' */
+
 for (const outcome of [
   'pass',
   'repair',
@@ -141,6 +143,10 @@ END
     const attempts = await readFile(join(cwd, 'attempts'), 'utf8');
     assert.equal(attempts, 'checked\n'.repeat(count(outcome)));
     assert.ok(status.checkRuns[0].durationMs >= 0);
+    assert.deepEqual(
+      status.checkRuns.map((/** @type {CheckRun} */ r) => r.gateRound),
+      Array.from({ length: count(outcome) }, (_, i) => i + 1)
+    );
     assert.equal(
       status.checkRuns[0].code,
       outcome === 'cancel' ? null : Number(outcome !== 'pass')

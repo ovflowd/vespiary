@@ -13,6 +13,7 @@ import {
   STATUS_ERROR_MAX,
 } from './constants.mjs';
 import { AGENT_GROUP } from './job-group.mjs';
+import { proofPlanSchema, proofResultSchema } from './rule-proof.mjs';
 
 /**
  * `launch.json`: what the exec wrapper runs, written by the daemon before it
@@ -32,6 +33,7 @@ export const launchSpecSchema = z.strictObject({
   allowInherited: z.boolean().optional(),
   queueIntegration: z.boolean().optional(),
   checks: z.array(z.array(z.string()).min(1)).optional(),
+  proof: proofPlanSchema.optional(),
   gate: z
     .strictObject({
       firstFix: z
@@ -128,6 +130,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  */
 export const jobStatusSchema = z.object({
   checkRuns: checkRunsSchema.optional(),
+  proofResult: proofResultSchema.optional(),
   gatePassed: z.boolean().optional(),
   rechecked: z.boolean().optional(),
   gateFailureSummary: z.string().max(1200).optional(),

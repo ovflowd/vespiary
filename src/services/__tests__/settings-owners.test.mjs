@@ -463,6 +463,7 @@ describe('what somebody who is no owner may set', () => {
     'providerOverrides.protectedBranches',
     'providerOverrides.land',
     'providerOverrides.mergeQueue',
+    'providerOverrides.checkSelection',
     ...[
       'convergence',
       'autoShipWhenTriaged',

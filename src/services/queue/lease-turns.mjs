@@ -16,17 +16,20 @@ const MERGE = 0;
 const CHECK = 1;
 const WORK = 2;
 const AFTER_WORK = 3;
+const LAST = 4;
 
 /**
  * Where a job stands before its priority. Only the merge queue itself queues
  * as `merge-queue`, so the metadata of anybody else's job counts for nothing.
  * A repair or fix that the queue starts takes turns with other work like a
- * check, so it does not wait behind every job of a higher priority.
+ * check, so it does not wait behind every job of a higher priority. The proof
+ * of a check rule can wait for all of them.
  *
  * @param {number} check - The place of a check
  * @returns {string} SQL for both databases
  */
 const place = check => `CASE WHEN jobs.created_by <> 'merge-queue' THEN ${WORK}
+  WHEN jobs.metadata ->> 'ruleProof' IS NOT NULL THEN ${LAST}
   WHEN COALESCE(jobs.metadata ->> 'deterministic', jobs.metadata ->> 'hunkOnly') IS NOT NULL THEN ${MERGE}
   WHEN COALESCE(jobs.metadata ->> 'checks', jobs.metadata ->> 'repairFrom', jobs.metadata ->> 'queueRepair') IS NOT NULL THEN ${check}
   ELSE ${WORK} END`;

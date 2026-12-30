@@ -9,6 +9,7 @@ import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
+import { launchProof } from './check-snapshot.mjs';
 import {
   LAUNCH_FILE,
   SETUP_ENV,
@@ -158,6 +159,24 @@ const reviewSpec = (item, { root, baseCommit, instructions = [] }) => ({
   instructions,
 });
 
+/** @param {ExecutorRuntime} runtime - Worker
+ * @param {Job} job - Leased job
+ * @returns {Pick<LaunchSpec,'checks'|'checksEnv'|'queueIntegration'>} What a job of the merge queue runs instead of an agent */
+const queueChecks = ({ baseEnv }, { createdBy, mode, metadata }) => {
+  if (createdBy !== 'merge-queue') {
+    return {};
+  }
+  if (mode === 'ro' || metadata.generateFrom) {
+    return {
+      checks: metadata.checks,
+      checksEnv: [...Object.keys(minimalEnv(baseEnv)), ...SETUP_ENV],
+    };
+  }
+  return mode === 'rw' && metadata.deterministic === true
+    ? { checks: [], queueIntegration: true }
+    : {};
+};
+
 /**
  * Writes `launch.json`, what the wrapper runs.
  *
@@ -172,29 +191,16 @@ export const writeLaunchSpec = async (runtime, item, input) => {
   const { invocation, workspace } = input;
   const review = parentReview(job) && workspace.isGit;
   const files = runtime.paths.job(job.id);
+  const proof = await launchProof(runtime, item, workspace);
   /** @type {LaunchSpec} */
   const spec = {
     version: 1,
-    ...(job.createdBy === 'merge-queue' &&
-    job.mode === 'rw' &&
-    job.metadata.deterministic === true &&
-    !job.metadata.generateFrom
-      ? { checks: [], queueIntegration: true }
-      : {}),
     gate: input.gate,
+    proof,
     ...input.comparison,
     pendingMerge: workspace.pendingMerge,
     workspaceRoot: workspace.isGit && !review ? workspace.root : undefined,
-    ...(job.createdBy === 'merge-queue' &&
-    (job.mode === 'ro' || job.metadata.generateFrom)
-      ? {
-          checks: job.metadata.checks,
-          checksEnv: [
-            ...Object.keys(minimalEnv(runtime.baseEnv)),
-            ...SETUP_ENV,
-          ],
-        }
-      : {}),
+    ...queueChecks(runtime, job),
     jobId: job.id,
     attempt,
     provider: job.provider,

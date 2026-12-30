@@ -11,6 +11,7 @@ import { projectCpuSchema } from '#config/sections/capacity.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
+import { checkSelection } from '#executor/check-selection.mjs';
 import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
@@ -212,12 +213,52 @@ export async function enrollReview(deps, row, result, { now, parent }) {
   );
 }
 
+// These keys could hold arbitrary data before they became project settings.
+const reservedOverrides = /** @type {const} */ ([
+  ['ci', ciSettings],
+  ['checkSelection', checkSelection],
+]);
+
 /**
- * Detect values saved before CI became a reserved override.
- * @param {unknown} ci - Stored override
- * @returns {boolean} Whether it is a legacy value
+ * Identify values saved before their keys became reserved.
+ * @param {Record<string, unknown>} overrides - Stored overrides
+ * @returns {('ci' | 'checkSelection')[]} Keys to hide but preserve
  */
-const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
+function legacyKeys(overrides) {
+  return reservedOverrides
+    .filter(
+      ([key, schema]) =>
+        overrides[key] !== undefined &&
+        !schema.safeParse(overrides[key]).success
+    )
+    .map(([key]) => key);
+}
+
+/**
+ * Pull out the dormant value a pre-selection project could store. The
+ * project schemas still validate the rest of the seed as an ordinary write.
+ * @param {unknown} input - Project seed
+ * @param {boolean} restore - Legacy restore is authorized
+ * @returns {{input:unknown,legacy?:Record<string,unknown>}} Strict project input and preserved data
+ */
+export function splitLegacyCheckSelection(input, restore) {
+  if (
+    restore &&
+    isPlainObject(input) &&
+    isPlainObject(input.providerOverrides)
+  ) {
+    const { checkSelection: value, ...overrides } = input.providerOverrides;
+    const legacy = { checkSelection: value };
+    if (
+      value !== undefined &&
+      !checkSelection.safeParse(value).success &&
+      providerOverrides.safeParse(legacy).success
+    ) {
+      return { input: { ...input, providerOverrides: overrides }, legacy };
+    }
+  }
+  return { input };
+}
 
 /** An older node refuses a policy with a key it does not know, so `null` takes
  * this one out instead of being stored.
@@ -236,31 +277,35 @@ function withoutUnset(overrides) {
 }
 
 /**
- * Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
+ * Keep omitted legacy overrides on replacement and clear CI on explicit null.
  * @param {Record<string, unknown> | undefined} replacement - Validated replacement
- * @param {unknown} [previousCi] - Original stored value
+ * @param {Record<string, unknown>} [previous] - Original stored overrides
  * @returns {string | undefined} The JSON to store
  */
-export function serializeOverrides(replacement, previousCi) {
+export function serializeOverrides(replacement, previous = {}) {
   if (replacement === undefined) {
     return undefined;
   }
   const next = withoutUnset(replacement);
-  const { ci, ...overrides } = next;
-  if (ci === undefined && isLegacyCi(previousCi)) {
-    return toJson({ ...overrides, ci: previousCi });
+  for (const key of legacyKeys(previous)) {
+    if (next[key] === undefined) {
+      next[key] = previous[key];
+    }
   }
-  return toJson(ci === null ? overrides : next);
+  if (replacement.ci === null) {
+    delete next.ci;
+  }
+  return toJson(next);
 }
 
 /**
  * Parses the sparse overrides saved on a project.
  *
  * @param {unknown} raw - Sparse project overrides
- * @param {boolean} includeLegacyCi - Keep the original value for an owner export or update
+ * @param {boolean} includeLegacy - Keep original values for an owner export or update
  * @returns {any} The parsed overrides
  */
-export function storedOverrides(raw, includeLegacyCi = false) {
+export function storedOverrides(raw, includeLegacy = false) {
   const parsed = fromJson(raw, null);
   if (!isPlainObject(parsed)) {
     return parsed;
@@ -273,8 +318,10 @@ export function storedOverrides(raw, includeLegacyCi = false) {
   ) {
     delete value.cpu;
   }
-  if (!includeLegacyCi && isLegacyCi(value.ci)) {
-    delete value.ci;
+  if (!includeLegacy) {
+    for (const key of legacyKeys(value)) {
+      delete value[key];
+    }
   }
   for (const key of ['mergeQueue', 'land']) {
     if (value[key]) {
@@ -292,6 +339,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 export const projectSettings = z.looseObject({
+  checkSelection: checkSelection.optional(),
   cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),

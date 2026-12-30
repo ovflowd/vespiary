@@ -22,6 +22,7 @@ import {
   UNSIGNED,
 } from './git-access/signing.mjs';
 import { isCheckRun, isIntegration } from './integration-job.mjs';
+import { named } from './landing-rule.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
 /** @import {GitGrant} from '#git/types.d.ts' */
@@ -453,5 +454,19 @@ export async function deliverBranch(runtime, item, metadata) {
           : 'Branch pushed. Git delivery failed. Check project policy, base and account permissions.'
       );
     }
+  }
+}
+
+/** @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Finished job
+ * @param {string[]} [conflicts] - Paths conflicting with the new target */
+export async function warnConflicts(runtime, item, conflicts) {
+  if (conflicts) {
+    await alert(
+      runtime,
+      item.id,
+      `The work is finished, but its branch conflicts with the target in ${named(conflicts)}.`,
+      'branch.conflict'
+    );
   }
 }

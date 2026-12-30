@@ -1,5 +1,6 @@
-import { listQuery } from '#api/routes/projects.mjs';
+import { listQuery, writeQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
+import { decision } from '#services/check-shadow.mjs';
 import {
   createSchema as projectCreate,
   updateSchema as projectUpdate,
@@ -14,12 +15,36 @@ import { ADMIN, READ } from '../roles.mjs';
 export const PROJECTS = [
   {
     method: 'GET',
+    path: `${V1}/projects/:id/check-rules`,
+    id: 'listCheckRules',
+    tag: 'Projects',
+    summary: 'List check rules, missing proof and misses',
+    roles: READ,
+    projects: 'scoped',
+    params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/projects/:id/check-rules`,
+    id: 'decideCheckRule',
+    tag: 'Projects',
+    summary: 'Prove, trust or retire a check rule',
+    description:
+      'Requires a fresh passkey session. `probe` queues a job that changes files of the rule in a scratch checkout and compares what fails with what the rule selects. `trust` needs complete proof.',
+    roles: ADMIN,
+    sessionOnly: true,
+    person: 'is an Admin or Owner for the project',
+    params: idParams,
+    body: decision,
+  },
+  {
+    method: 'GET',
     path: `${V1}/projects`,
     id: 'listProjects',
     tag: 'Projects',
     summary: 'List projects',
     description:
-      'Admins can include legacy CI values in provider overrides with `includeLegacyCi=true` when exporting settings.',
+      'Admins can include legacy CI and check selection values in provider overrides with `includeLegacyCi=true` when exporting settings.',
     query: listQuery,
     roles: READ,
     projects: 'scoped',
@@ -46,6 +71,7 @@ export const PROJECTS = [
       "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
     roles: ADMIN,
     person: 'may `manage` in every project, for a hosted Git URL',
+    query: writeQuery,
     body: projectCreate,
     status: 201,
   },
@@ -80,6 +106,7 @@ export const PROJECTS = [
           'The current project revision. A stale revision returns 409 and the current project.',
       },
     ],
+    query: writeQuery,
     body: projectUpdate,
   },
   {

@@ -8,28 +8,46 @@ import { digest } from './policy.mjs';
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { Entry } from './types.d.ts' */
 /** @import { Policy } from './retry.mjs' */
+/** @import { Wanted } from '#executor/rule-proof.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {{id?:string}} e - Work the checks belong to, if any
- * @param {{ref:string|undefined,checks:string[][],comparison?:object,setup?:string,maxAttempts?:number}} target - Commit, project checks, a setup command the project does not have yet, and how often a lost run starts
+ * @param {{id?:string,base?:string}} e - Work the checks belong to, if any
+ * @param {{ref:string|undefined,checks:string[][],comparison?:object,setup?:string,maxAttempts?:number,title?:string,priority?:number,ruleProof?:Wanted}} target - Commit, project checks, a setup command the project does not have yet, how often a lost run starts, and the check rule it proves instead
  * @returns {Promise<string>} New check job */
 export const enqueueCheck = async (
   ctx,
   p,
   e,
-  { ref, checks, setup, comparison, maxAttempts = 1 }
+  {
+    ref,
+    checks,
+    setup,
+    comparison,
+    maxAttempts = 1,
+    title = `Check ${ref ?? 'the default branch'}`,
+    priority,
+    ruleProof,
+  }
 ) => {
   const run = await ctx.services.queue.enqueue(
     {
       project: p.id,
       parentId: e.id,
       maxAttempts,
-      title: `Check ${ref ?? 'the default branch'}`,
+      title,
+      priority,
       mode: 'ro',
       baseRef: ref,
       prompt: 'Run project merge checks',
-      metadata: { checks, setup, comparison },
+      metadata: {
+        checks,
+        setup,
+        comparison,
+        ruleProof,
+        ...(Boolean(p.providerOverrides?.checkSelection) &&
+          ref !== e.base && { shadowBase: e.base }),
+      },
     },
     MERGE_QUEUE_ACTOR
   );
