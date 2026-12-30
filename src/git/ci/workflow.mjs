@@ -24,6 +24,7 @@ const workflow = z.object({
 });
 export const scanner =
   /secret|git[-_ ]?leaks|truffle[-_ ]?hog|git[-_ ]?guardian|ggshield|credential[-_ ]?scan|credscan|trivy|noseyparker|kingfisher|detect[-_ ]?leaks|leak[-_ ]?scan/i;
+const builtInToken = /\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}/gi;
 
 /** Check the workflow at the displaced SHA for branch-only triggers and jobs
  * that need protection even when they have yet to appear in the jobs list.
@@ -41,7 +42,8 @@ export function optionalWorkflow(raw, required) {
     return false;
   }
   const source = Buffer.from(encoded, 'base64').toString();
-  if (scanner.test(source)) {
+  // The automatic GitHub token is often passed to gh for routine reads.
+  if (scanner.test(source.replaceAll(builtInToken, ' '))) {
     return false;
   }
   // GitHub reports the short name for both branches and tags. A workflow at

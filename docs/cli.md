@@ -55,6 +55,8 @@ each waiting entry and why work is blocked. It also shows which entries land tog
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
 To queue work for a different branch after reading the warning, repeat
 `vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
+A command that acts on an existing entry uses its active queue when you omit `--base`.
+If the job is active on several branches, specify `--base`.
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
@@ -635,6 +637,9 @@ Git accounts say how Vespiary reaches a host, profiles say who commits and how c
 and each project picks one of each (or takes its host's defaults). They live on the primary, so
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
+
+Use `vespiary git hosts enable-ci-write <id>` to allow queued run cancellation with an
+existing [managed GitHub App](git-hosts.md#inspect-and-renew-a-connection).
 
 For jobs that replay or merge branches, see [Full Git clones](configuration.md#full-git-clones)
 for the `projects set` command.

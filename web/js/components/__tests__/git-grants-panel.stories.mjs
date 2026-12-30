@@ -35,6 +35,16 @@ const account = {
 };
 
 export const Granted = { args: { account, now } };
+/** @type {StoryObj<typeof GitGrantsPanel>} */
+export const AppCiWrite = {
+  args: { account, now, onEnableCiWrite: fn() },
+  play: async ({ canvas, args, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Allow CI write' })
+    );
+    await expect(args.onEnableCiWrite).toHaveBeenCalledOnce();
+  },
+};
 export const Missing = {
   args: {
     account: { ...account, connection: { inspection, needs: { ci: 'read' } } },

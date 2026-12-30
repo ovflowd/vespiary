@@ -2,7 +2,7 @@ import { idParams } from '#api/validation.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import { browserFinish, browserStart } from '#src/githosts/browser-oauth.mjs';
 import { hostInput } from '#src/githosts/connection.mjs';
-import { planBody, replaceBody } from '#src/githosts/routes.mjs';
+import { planBody, updatePermissionsBody } from '#src/githosts/routes.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN } from '../roles.mjs';
@@ -63,9 +63,9 @@ export const GIT_HOST_OPERATIONS = [
     path: `${V1}/git/accounts/:id/permissions`,
     id: 'replaceGitHostToken',
     tag: 'Git',
-    summary: 'Verify and replace a git host token',
+    summary: 'Replace a credential or enable App CI write',
     roles: ADMIN,
     params: idParams,
-    body: replaceBody,
+    body: updatePermissionsBody,
   },
 ];

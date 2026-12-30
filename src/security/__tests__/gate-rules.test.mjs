@@ -601,6 +601,7 @@ const ADMIN_COMMANDS = [
   'git accounts rm work',
   'git accounts set work --secret -',
   'git hosts connect github.com --secret -',
+  'git hosts enable-ci-write work',
   'git hosts oauth-finish',
   'git hosts replace work --secret -',
   'git map remove site',

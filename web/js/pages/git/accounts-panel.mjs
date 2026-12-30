@@ -74,6 +74,40 @@ const removeAndReload = async (account, reload) => {
 };
 
 /**
+ * Confirm cancellation access before saving the opt-in on the existing App.
+ * @param {any} account - Managed GitHub App connection
+ * @param {()=>Promise<void>} reload - Account listing
+ */
+const enableCiWrite = async (account, reload) => {
+  const ok = await confirmAction({
+    title: `Allow CI write for “${account.label}”?`,
+    body: 'Vespiary can cancel queued runs for replaced commits where this App has Actions write access. The existing App key stays in use.',
+    confirmLabel: 'Allow CI write',
+  });
+  if (ok) {
+    await api.patch(
+      `/git/accounts/${encodeURIComponent(account.id)}/permissions`,
+      { enableCiWrite: true }
+    );
+    toast('CI write enabled.', 'ok');
+    await reload();
+  }
+};
+
+/**
+ * Offer the opt-in only for an existing managed App that has yet to select it.
+ * @param {any} account - Git account
+ * @param {()=>Promise<void>} reload - Account listing
+ * @returns {(() => Promise<void>) | undefined} Available account action
+ */
+const ciWriteAction = (account, reload) =>
+  account.method === 'github-app' &&
+  account.connection?.auth === 'app' &&
+  account.connection.selection.ci !== 'write'
+    ? () => enableCiWrite(account, reload)
+    : undefined;
+
+/**
  * Git accounts: how Vespiary reaches each host.
  *
  * @param {{ data: any, loading: boolean, reload: () => Promise<void> }} props
@@ -82,8 +116,7 @@ const removeAndReload = async (account, reload) => {
  */
 export const AccountsPanel = ({ data, loading, reload }) => {
   const [dialog, setDialog] = useState(/** @type {string | null} */ (null));
-  /** @type {any[]} */
-  const accounts = data?.accounts ?? [];
+  const accounts = /** @type {any[]} */ (data?.accounts ?? []);
   const bulk = useListActions(accounts, accountCommands, reload);
   const reauthorize = location.value.query.get('reauthorize');
   const editing = accounts.find(
@@ -121,11 +154,9 @@ export const AccountsPanel = ({ data, loading, reload }) => {
               check=${bulk.check(account)}
               onTest=${testAccount}
               onRemove=${() => removeAndReload(account, reload)}
-              onVerify=${async () => {
-                await verifyGrants(account);
-                await reload();
-              }}
+              onVerify=${() => verifyAndReload(account, reload)}
               onEdit=${() => setDialog(account.id)}
+              onEnableCiWrite=${ciWriteAction(account, reload)}
             />`
         )}
       </div>
@@ -147,6 +178,16 @@ export const AccountsPanel = ({ data, loading, reload }) => {
  * @returns {Promise<unknown>} Refresh the verified access */
 const verifyGrants = account =>
   api.post(`/git/accounts/${encodeURIComponent(account.id)}/verify-grants`);
+
+/**
+ * Refresh the report on the account card after verifying its grants.
+ * @param {any} account - Git account
+ * @param {()=>Promise<void>} reload - Account listing
+ */
+const verifyAndReload = async (account, reload) => {
+  await verifyGrants(account);
+  await reload();
+};
 
 const accountCommands = [
   testCommand(runAccountTest),

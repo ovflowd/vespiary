@@ -81,6 +81,17 @@ const registerGrantChanges = (io, hosts) => {
     );
     ctx.out.result(report);
   });
+  const enableCiWrite = hosts
+    .command('enable-ci-write')
+    .argument('<id>', 'managed GitHub App connection ID')
+    .description('allow queued run cancellation with the current App key');
+  bind(io, clientOptions(enableCiWrite), async (ctx, id) => {
+    const client = await ctx.client();
+    const account = await client.patch(`/git/accounts/${enc(id)}/permissions`, {
+      enableCiWrite: true,
+    });
+    ctx.out.result(account);
+  });
   const replace = hosts
     .command('replace')
     .argument('<id>', 'connection ID')

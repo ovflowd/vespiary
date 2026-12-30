@@ -69,6 +69,12 @@ to the repository's installation. When the account lacks access, the leader logs
 for that account and repository and leaves runs alone. After granting access, update the account
 in Vespiary to resume cancellation on future branch changes.
 
+For an existing managed App, choose **Allow CI write** on its account card,
+or run `vespiary git hosts enable-ci-write <id>`. This saves the opt-in with
+the current key even when installations have different grants. Before
+cancelling any runs, Vespiary requests a token with Actions write, Contents
+read and Administration read for the target repository.
+
 ## Inspect and renew a connection
 
 The git account card shows the signed-in identity, current grants, counts from
@@ -98,6 +104,7 @@ vespiary git hosts discover gitlab https://gitlab.example.com
 vespiary git hosts permissions gitlab https://gitlab.example.com --auth pat --selection '{"code":"read","profile":"read"}'
 vespiary git hosts verify ga_example
 vespiary git hosts replace ga_example '{"code":"write","profile":"read"}'
+vespiary git hosts enable-ci-write ga_app
 ```
 
 `connect` takes the host kind, base URL and account label, followed by

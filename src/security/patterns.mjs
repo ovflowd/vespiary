@@ -176,7 +176,7 @@ const VESPIARY_ADMIN = [
   String.raw`backup(?=\s+[^\s|;&])`,
   'config (?:add|edit|import|remove|reset|set|unset)',
   'git accounts (?:add|login|remove|rm|set)',
-  'git hosts (?:connect|oauth-finish|replace)',
+  'git hosts (?:connect|enable-ci-write|oauth-finish|replace)',
   'git map (?:remove|rm|set)',
   'git profiles (?:add|remove|rm|set)',
   'init',

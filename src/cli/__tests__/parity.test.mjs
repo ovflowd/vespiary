@@ -12,6 +12,7 @@ import { createProvidersModule } from '#providers/index.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { createSourcesModule } from '#sources/index.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { socketRoot } from '#test/socket.mjs';
@@ -361,6 +362,35 @@ async function gitRoutes() {
   await run(['git', 'hosts', 'replace', 'ga_unknown', '{"code":"read"}'], {
     stdin: 'replacement-token\n',
   });
+  const app = await d.services.git.createAccount(
+    {
+      label: 'ci-app',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'github-app',
+      appId: '123',
+      secret: appKey(),
+    },
+    {
+      auth: 'app',
+      baseUrl: 'https://github.com',
+      selection: { ci: 'read' },
+      needs: {},
+      requestedAt: null,
+      inspection: {
+        login: 'ci-app',
+        verifiedAt: 0,
+        expiresAt: null,
+        organizations: null,
+        repositories: null,
+        scopes: null,
+        grants: [],
+      },
+    }
+  );
+  await run(['git', 'hosts', 'enable-ci-write', app.id], { check: true });
+  const updatedApp = await d.services.git.getAccount(app.id);
+  assert.equal(updatedApp.connection?.selection.ci, 'write');
   await run(
     [
       'git',

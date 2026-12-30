@@ -368,7 +368,7 @@ async function drain(ctx, signal) {
   }
   await deliver(ctx);
   // Reviewed work must find the entries it replaces.
-  await eachQueue(ctx, adoptQueues, signal);
+  await eachQueue(ctx, adoptQueues, signal, true);
   try {
     await closeForgotten(ctx);
   } catch (error) {

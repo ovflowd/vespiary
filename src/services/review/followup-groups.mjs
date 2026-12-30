@@ -66,6 +66,7 @@ function predicate(options, params) {
 // without symbols only have an exact line to identify the site.
 const groups = `ranked AS (
   SELECT id, project_id, source_digest, private_context, disposition, matches, urgency,
+    file_name || ':' || line_no AS site,
     COUNT(*) OVER (PARTITION BY project_id, category) AS recurrence,
     MIN(id) OVER (PARTITION BY project_id, source_digest, private_context,
       disposition, category, file_name, NULLIF(symbol_name,''),
@@ -82,13 +83,14 @@ const groups = `ranked AS (
 /**
  * Builds the SQL that pages the matching groups and counts the facets.
  *
- * @param {boolean} compact - Closed groups only need a representative and ids
+ * @param {boolean} compact - Closed groups need a representative and selection sites
  * @param {boolean} detail - Expand one scoped group
+ * @param {string} sites - SQL aggregation of sites by finding ID
  * @returns {string} The common table expressions
  */
-function page(compact, detail) {
+function page(compact, detail, sites) {
   const members = compact
-    ? "SELECT 'item', string_agg(id, ','), 0, MIN(id), group_id, 1, MIN(recurrence), MIN(place) FROM eligible JOIN page USING(group_id) GROUP BY group_id"
+    ? `SELECT 'item', ${sites}, 0, MIN(id), group_id, 1, MIN(recurrence), MIN(place) FROM eligible JOIN page USING(group_id) GROUP BY group_id`
     : "SELECT 'item', NULL, 0, id, group_id, matches, recurrence, place FROM eligible JOIN page USING(group_id)";
   return `page AS (
   SELECT group_id, place FROM matching ${detail ? 'WHERE group_id=?' : ''} ORDER BY place, group_id LIMIT ? OFFSET ?
@@ -102,9 +104,13 @@ function page(compact, detail) {
 )`;
 }
 
-// All matching needs only ids and one export eligibility check per source.
-const selection = `output(kind, label, amount, item_id, group_id, matches, recurrence, place) AS (
-  SELECT 'item', string_agg(id, ','), 0, MIN(id), MIN(group_id), 1, 0, 0
+/** All matching shares the export eligibility check across a source.
+ * @param {string} sites - SQL aggregation of sites by finding ID
+ * @returns {string} The compact match selection
+ */
+const selection =
+  sites => `output(kind, label, amount, item_id, group_id, matches, recurrence, place) AS (
+  SELECT 'item', ${sites}, 0, MIN(id), MIN(group_id), 1, 0, 0
   FROM eligible WHERE matches=1 GROUP BY project_id, source_digest, private_context
 )`;
 
@@ -121,6 +127,10 @@ const selection = `output(kind, label, amount, item_id, group_id, matches, recur
 export async function groupedRows(store, { where, params }, options) {
   const fields = projection(store, Boolean(options.search?.trim()), where);
   const match = predicate(options, params);
+  const sites =
+    store.driver === 'postgres'
+      ? 'CAST(json_object_agg(id, site) AS TEXT)'
+      : 'json_group_object(id, site)';
   params.push(options.status ?? 'Open');
   const all = options.grouped === 'selection';
   if (!all && options.groupId) {
@@ -132,7 +142,7 @@ export async function groupedRows(store, { where, params }, options) {
   const rows = await store.all(
     `WITH visible AS (${fields}),
     filtered AS (SELECT *, CASE WHEN ${match} THEN 1 ELSE 0 END AS matches FROM visible),
-    ${groups}, ${all ? selection : page(match === '1=1' && !options.groupId, Boolean(options.groupId))}
+    ${groups}, ${all ? selection(sites) : page(match === '1=1' && !options.groupId, Boolean(options.groupId), sites)}
     SELECT o.*, f.*, j.title AS work_title, fix.state AS fix_state, fix.review_status AS fix_review,
     CASE WHEN NOT EXISTS (SELECT 1 FROM job_personal_context c WHERE c.job_id=fix.id) THEN fix.title END AS fix_title, p.name AS project_name, p.source, p.source_kind
     FROM output o LEFT JOIN review_followups f ON f.id=o.item_id

@@ -42,30 +42,36 @@ import { RepairDetails } from './repair-details.mjs';
 export function workCell(props) {
   const { e, index, project, history } = props;
   return html`<th scope="row" class="merge-work">
-    <div class="merge-line">
+    <div class="merge-work-layout">
       ${index >= 0 && html`<${Grip} ...${props} />`}
-      <${IntegrationIcon}
-        kind=${project ? sourceIcon(project) : 'git'}
-        size="small"
-      />
-      <${JobTitle} job=${e} href=${href(jobPath(e.id))} />
+      <div class="merge-work-content">
+        <div class="merge-line">
+          <${IntegrationIcon}
+            kind=${project ? sourceIcon(project) : 'git'}
+            size="small"
+          />
+          <${JobTitle} job=${e} href=${href(jobPath(e.id))} />
+        </div>
+        <div class="merge-line merge-meta small muted">
+          ${
+            history
+              ? html`<span>Reviewed <${Time} at=${e.reviewedAt} /></span>`
+              : html`${e.position && html`<span>#${e.position}</span>`}
+                  <span>Age ${format.duration(Date.now() - e.reviewedAt)}</span>
+                  <span>Priority ${e.priority}</span>`
+          }
+          ${
+            e.parentId &&
+            html`<${Tooltip} content=${`Parent job ${e.parentId}`}
+              ><a href=${href(jobPath(e.parentId))}
+                ><${Badge} plain>Child<//></a
+              ><//
+            >`
+          }
+        </div>
+        ${e.repair && html`<${RepairDetails} repair=${e.repair} />`}
+      </div>
     </div>
-    <div class="merge-line merge-meta small muted">
-      ${
-        history
-          ? html`<span>Reviewed <${Time} at=${e.reviewedAt} /></span>`
-          : html`${e.position && html`<span>#${e.position}</span>`}
-              <span>Age ${format.duration(Date.now() - e.reviewedAt)}</span>
-              <span>Priority ${e.priority}</span>`
-      }
-      ${
-        e.parentId &&
-        html`<${Tooltip} content=${`Parent job ${e.parentId}`}
-          ><a href=${href(jobPath(e.parentId))}><${Badge} plain>Child<//></a><//
-        >`
-      }
-    </div>
-    ${e.repair && html`<${RepairDetails} repair=${e.repair} />`}
   </th>`;
 }
 

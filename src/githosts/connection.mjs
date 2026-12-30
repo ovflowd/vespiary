@@ -361,6 +361,39 @@ export const verifyConnection = async (deps, snapshot) => {
 };
 
 /**
+ * Record the administrator's CI write selection for the current App.
+ * The cancellation worker verifies the grant with a repository-scoped mint.
+ * @param {ConnectionDeps} deps - Services
+ * @param {GitAccountRecord} account - Account snapshot
+ * @returns {Promise<GitAccountRecord>} Updated account
+ */
+export const enableAppCiWrite = async ({ services }, account) => {
+  const { connection } = account;
+  if (
+    account.hostType !== 'github' ||
+    account.method !== 'github-app' ||
+    !account.appId ||
+    connection?.auth !== 'app'
+  ) {
+    throw invalid('Enabling CI write requires a managed GitHub App connection');
+  }
+  if (connection.selection.ci === 'write') {
+    return account;
+  }
+  return services.git.updateAccount(
+    account.id,
+    {},
+    {
+      state: {
+        ...connection,
+        selection: { ...connection.selection, ci: 'write' },
+      },
+      revision: account.connectionRevision ?? 0,
+    }
+  );
+};
+
+/**
  * Replace a personal access token or GitHub App key after checking the new grants.
  * @param {ConnectionDeps} deps - Services and host
  * @param {GitAccountRecord} account - Account snapshot

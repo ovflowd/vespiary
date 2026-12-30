@@ -3,6 +3,8 @@ import { it } from 'node:test';
 
 import { observeUpdate } from '#executor/publication-branch.mjs';
 import { permissions } from '#src/githosts/catalogue.mjs';
+import { enableAppCiWrite, replacePat } from '#src/githosts/connection.mjs';
+import { inspectApp } from '#src/githosts/github-app.mjs';
 import { appKey } from '#test/app-key.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -10,6 +12,7 @@ import { watchPush } from '../branches/ownership.mjs';
 import { cancelReplaced } from '../ci/cancel.mjs';
 import { connect, Limited } from '../ci/client.mjs';
 import { pending, replaced, repositoryKey } from '../ci/replaced.mjs';
+import { accountSecret } from '../credentials.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { hostDeps } from '../host-deps.mjs';
 
@@ -261,6 +264,40 @@ it('keeps the whole workflow on a protected job, scan, incomplete answer or race
 const firstJobs = '/actions/runs/1/jobs';
 const firstFile = `/contents/${run.path}`;
 const protection = '/branches/main/protection/required_status_checks';
+for (const [expression, scan, cancels] of /** @type {const} */ ([
+  ['github.token', '', true],
+  ['secrets.GITHUB_TOKEN', '', true],
+  ['secrets.GITHUB_TOKEN', '      - uses: gitleaks/gitleaks-action\n', false],
+  ['secrets.OTHER_TOKEN', '', false],
+])) {
+  const label = scan
+    ? `${expression} with gitleaks/gitleaks-action`
+    : expression;
+  it(`checks queued workflow cancellation with ${label}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep } = await setup(t);
+    const workflow = `${branchTrigger}
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh repo view
+        env:
+          GH_TOKEN: \${{ ${expression} }}
+${scan}`;
+    api.set(firstFile, {
+      encoding: 'base64',
+      content: Buffer.from(workflow).toString('base64'),
+    });
+    await sweep();
+    assert.ok(calls.includes(`GET ${firstFile}?ref=${sha}`));
+    assert.deepEqual(
+      calls.filter(call => call.startsWith('POST')),
+      cancels ? ['POST /actions/runs/1/cancel'] : []
+    );
+  });
+}
+
 for (const [label, path, reply, continues] of /** @type {const} */ ([
   ['run metadata missing', '/actions/runs', null, true],
   ['zero jobs', firstJobs, { total_count: 0, jobs: [] }, true],
@@ -325,6 +362,94 @@ const lookup = '/installation';
 const cancelRun = '/actions/runs/1/cancel';
 const grantRefusal =
   'The permissions requested are not granted to this installation';
+
+for (const [targetActions, otherActions] of /** @type {const} */ ([
+  ['write', 'read'],
+  ['read', 'write'],
+])) {
+  it(`enables App CI write with target Actions ${targetActions} and other Actions ${otherActions}`, async () => {
+    await using t = await createTestServices();
+    const privateKey = appKey();
+    const { ctx, api, calls, sweep, warnings } = await setup(t, privateKey);
+    const grants = {
+      contents: 'read',
+      checks: 'read',
+      statuses: 'read',
+      administration: 'read',
+    };
+    api.set('/app', { slug: 'example' });
+    api.set('/app/installations', [
+      { id: 7, permissions: { ...grants, actions: targetActions } },
+      { id: 8, permissions: { ...grants, actions: otherActions } },
+    ]);
+    const initial = await inspectApp(
+      ctx.host,
+      { kind: 'github', baseUrl: 'https://github.com' },
+      { appId: '123', privateKey, selected: { ci: 'read', code: 'read' } }
+    );
+    const account = await t.services.git.updateAccount(
+      'ci',
+      {},
+      {
+        state: initial,
+        revision: 0,
+      }
+    );
+    assert.deepEqual(initial.needs, {});
+    await assert.rejects(
+      replacePat(ctx, account, { ci: 'write' }, privateKey),
+      /replacement credential could not verify every requested permission/
+    );
+    const saved = await enableAppCiWrite(ctx, account);
+    assert.deepEqual(saved.connection, {
+      ...initial,
+      selection: { ci: 'write', code: 'read' },
+    });
+    assert.equal(saved.secretRef, account.secretRef);
+    const storedKey = await accountSecret(t.services, saved);
+    assert.ok(storedKey === privateKey);
+
+    api.set(lookup, {
+      id: 7,
+      permissions: { ...grants, actions: targetActions },
+    });
+    api.set(
+      mint,
+      targetActions === 'write'
+        ? Response.json({ token: 'fake-installation' }, { status: 201 })
+        : Response.json({ message: grantRefusal }, { status: 422 })
+    );
+    const fetch = ctx.host.fetch;
+    ctx.host.fetch = async (url, init) => {
+      const { pathname } = new URL(url);
+      if (pathname === mint) {
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+          repositories: ['demo'],
+          permissions: {
+            actions: 'write',
+            contents: 'read',
+            administration: 'read',
+          },
+        });
+      }
+      if (pathname.endsWith(cancelRun)) {
+        assert.equal(
+          new Headers(init?.headers).get('authorization'),
+          'Bearer fake-installation'
+        );
+      }
+      return fetch(url, init);
+    };
+    await sweep();
+    assert.deepEqual(
+      calls.filter(call => call.startsWith('POST')),
+      targetActions === 'write'
+        ? [`POST ${mint}`, `POST ${cancelRun}`]
+        : [`POST ${mint}`]
+    );
+    assert.equal(warnings.length, targetActions === 'write' ? 0 : 1);
+  });
+}
 for (const [
   label,
   path,
