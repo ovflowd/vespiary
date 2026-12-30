@@ -79,6 +79,8 @@ export type Entry = {
   series?: string;
   supersededBy?: string;
   history?: string[];
+  subjects?: Record<string, string>;
+  messageRetry?: boolean;
   direct?: boolean;
   stackedOn?: string;
   repair?: Repair;
@@ -206,6 +208,7 @@ export type Work = Range & {
   replays?: boolean;
   leader?: boolean;
   title?: string;
+  subjects?: Record<string, string>;
   unsigned?: boolean;
 };
 

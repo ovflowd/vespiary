@@ -7,6 +7,7 @@ import { branchWarning } from '#services/work-base.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { ownPart } from '../contributors.mjs';
+import { MessageCheckFailure } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
@@ -331,12 +332,12 @@ export async function needsReviewDecision(ctx, lane, entry) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned project
- * @param {{lane:Lane,candidate:string,items:Entry[],named:boolean,selected?:string[]}} target - Exact tip and checks
+ * @param {{lane:Lane,candidate:string,items:Entry[],named:boolean,selected?:string[],rebuild?:boolean}} target - Exact tip and checks
  * @returns {Promise<boolean>} Whether this push must wait */
 async function holdChecks(
   ctx,
   project,
-  { lane, candidate, items, named, selected }
+  { lane, candidate, items, named, selected, rebuild }
 ) {
   const now = ctx.clock.now();
   const waiting = !named
@@ -356,7 +357,7 @@ async function holdChecks(
       return false;
     }
   } catch (error) {
-    refused = named && !transient(error);
+    refused = refusesGrant(error, named, rebuild);
     // It can quote the name of a check, which the host chose.
     const why = onOneLine(failureText(error));
     reason = refused
@@ -378,10 +379,15 @@ async function holdChecks(
  * apply in addition, even to individually approved work.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {QueuePosition} work - Leader of a batch, or single entry
+ * @param {QueuePosition & {rebuild?:boolean}} work - Only a single entry still being prepared can start over
  * @param {Rules} policy - Queue requirements
  * @returns {Promise<boolean>} Whether it must not land now */
-export async function holdGranted(ctx, project, { lane, entry }, policy) {
+export async function holdGranted(
+  ctx,
+  project,
+  { lane, entry, rebuild },
+  policy
+) {
   const now = ctx.clock.now();
   const units = landingUnits(lane, entry);
   const granted = units.filter(
@@ -407,6 +413,7 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
     lane,
     candidate,
     items: granted.length ? granted : units,
+    rebuild,
     named: granted.length > 0,
     selected,
   });
@@ -440,4 +447,15 @@ export async function ciReady(ctx, project, lane, entry) {
     }
   }
   return ready(entry.candidate ?? '');
+}
+
+/** @param {unknown} error - Host failure
+ * @param {boolean} named - Standing approval needs protected checks
+ * @param {boolean} [rebuild] - A single candidate can still be rebuilt
+ * @returns {boolean} Whether a standing approval cannot cover this tip */
+function refusesGrant(error, named, rebuild) {
+  if (rebuild && error instanceof MessageCheckFailure) {
+    throw error;
+  }
+  return named && !transient(error);
 }

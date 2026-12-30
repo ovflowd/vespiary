@@ -324,6 +324,14 @@ member at fault runs alone, or every member does if the queue cannot tell.
 
 ## Repair failed checks
 
+When only commit message checks fail, the queue can rebuild a candidate once without
+a model, even with no agent repair attempts. It recognizes local commands and required
+GitHub checks named for commit messages, commit subjects, Conventional Commits or
+commitlint. It tries
+Conventional Commits for plain generated subjects and runs the project checks again.
+A second failure stops the entry. A check hidden inside a general test command
+follows the usual repair policy.
+
 Set `gateRepairAttempts` from 1 to 5 to let an agent repair work that fails the project
 checks. The default is 0, which parks the entry. Only new failures that the check jobs
 report start a repair. If `allowBaselineFailures` is false and the target fails one of the
@@ -446,9 +454,16 @@ entry. The queue cannot confirm that it landed.
 
 Before each push the leader repeats the comparison for the candidate, including one that only
 fast-forwards the target. Only files whose exact result had a lightweight review may differ. A
-rebase may contain only commits with the author, date and subject of a reviewed commit, in the
-same order, and without such a review each one must make the same change as its original. It may
+rebase must preserve the author, date and order of the reviewed commits. Without such
+a review each commit must make the same change as its original. It may
 leave out only commits that the target already contains or that change nothing there.
+
+A rebase or squash can correct a subject Vespiary wrote, using the job's signing
+settings. The job trailer must match a job in this project that recorded creating
+that exact commit. The leader plans each replacement before checks and verifies the
+exact subjects on a rebase. Other commits keep their subjects. A candidate that
+needs a correction cannot fast-forward directly to the original branch. Keeping both
+parents preserves the original history, including its messages.
 
 ### Resolve conflicts
 

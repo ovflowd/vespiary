@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep job labels out of commit subjects. The merge queue corrects generated subjects
+  on rebase and squash and retries message checks once without an agent. Update workers
+  first, then the leader so that workers can sign the corrected messages it plans.
+
 - Verify the live target before refreshing known conflicts and request a full review of
   fixes that only received an incremental review. Check repair answers before replay.
   Apply the conflict parking policy to unsupported conflicts and unreviewed parents.

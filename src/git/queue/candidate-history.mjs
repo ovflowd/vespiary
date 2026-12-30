@@ -4,7 +4,7 @@ import { git, readGit } from '#executor/git.mjs';
 import { mergeReviewed, named } from '#executor/landing-rule.mjs';
 import { mergeTree, record, sharedVersion } from '#executor/shared-version.mjs';
 
-import { storedMessage } from '../commit-payload.mjs';
+import { asBytes, storedMessage } from '../commit-payload.mjs';
 import { CANDIDATE_COMMIT_MAX_BYTES } from './constants.mjs';
 
 /** @import { Expected, Plan, Work } from './types.d.ts' */
@@ -14,8 +14,9 @@ import { CANDIDATE_COMMIT_MAX_BYTES } from './constants.mjs';
 
 /** @param {GitOptions} options - The queue's own repository
  * @param {string} commit - Reviewed commit
+ * @param {string} [subject] - Replacement for a generated subject
  * @returns {Promise<Pick<Expected,'author'|'message'>|undefined>} The bytes a copy of it keeps. Nothing for a commit Git would convert */
-const copied = async (options, commit) => {
+const copied = async (options, commit, subject) => {
   const raw = await readGit(['cat-file', 'commit', commit], {
     ...options,
     maxBytes: CANDIDATE_COMMIT_MAX_BYTES,
@@ -27,7 +28,13 @@ const copied = async (options, commit) => {
   if (end < 0 || !author || /^encoding /m.test(headers)) {
     return;
   }
-  return { author, message: storedMessage(text.slice(end + 2)) };
+  const message = text.slice(end + 2);
+  return {
+    author,
+    message: storedMessage(
+      subject ? message.replace(/^[^\n]*/, () => asBytes(subject)) : message
+    ),
+  };
 };
 
 /** How Git names a conflict of the reviewed change with its target. */
@@ -77,7 +84,7 @@ export async function checkReplayModes(options, range) {
 
 /** Every commit of the range on the target, one on the other.
  * @param {GitOptions} options - The queue's own repository
- * @param {Range} range - Target and reviewed range
+ * @param {Range & Pick<Work,"subjects">} range - Target and reviewed range
  * @param {typeof checkModes} [inspect] - Check stages for a replay
  * @returns {Promise<{commits?:Expected[],conflicts?:Set<string>}>} No commits if Git cannot say beforehand, and the files in which one of them conflicts */
 const rebased = async (options, range, inspect) => {
@@ -113,7 +120,7 @@ const rebased = async (options, range, inspect) => {
     }
     const current = await run(['rev-parse', `${below}^{tree}`]);
     if (merged.tree !== current.trim()) {
-      const source = await copied(options, commit);
+      const source = await copied(options, commit, range.subjects?.[commit]);
       if (!source) {
         return {};
       }
@@ -142,7 +149,11 @@ const single = async (options, work, tree) => {
   if (!keep && !replays) {
     return { commits: [{ tree, author: null }], first, title: title ?? '' };
   }
-  const source = await copied(options, head);
+  const source = await copied(
+    options,
+    head,
+    keep ? undefined : work.subjects?.[head]
+  );
 
   return source && { commits: [{ tree, ...source }], first };
 };
@@ -164,7 +175,7 @@ export async function planned(options, work) {
       return {};
     }
     if (method === 'rebase') {
-      const { commits, conflicts } = await rebased(options, range);
+      const { commits, conflicts } = await rebased(options, work);
       // The whole change applies, but one of its commits does not.
       return conflicts
         ? { refusal: `${CONFLICT}${named(conflicts)}` }

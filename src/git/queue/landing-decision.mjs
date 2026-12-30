@@ -437,7 +437,7 @@ export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
  * @returns {Promise<string|undefined>} Who authorizes a single entry once CI allows it */
 export async function readyApprover(ctx, p, work, policy) {
   const { lane, entry } = work;
-  const held = await holdGranted(ctx, p, work, policy);
+  const held = await holdGranted(ctx, p, { ...work, rebuild: true }, policy);
   if (policy.waitForRequiredCI) {
     try {
       const ready = await ciReady(ctx, p, lane, entry);

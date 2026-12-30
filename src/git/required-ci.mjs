@@ -188,14 +188,64 @@ export async function requiredContexts(get, base, sha, options = false) {
     page => page.statuses,
     status => status.context
   );
-  if (!passed(rule, { check_runs }, { statuses: legacy })) {
-    return false;
-  }
-  return selected.every(name => {
-    const reports = [
+  return checkResults(rule, selected, check_runs, legacy);
+}
+
+/** @param {z.infer<typeof requirements>} rule - Branch protection
+ * @param {string[]} selected - Additional checks
+ * @param {z.infer<typeof runs>['check_runs']} check_runs - Complete check runs
+ * @param {z.infer<typeof statuses>['statuses']} legacy - Commit statuses
+ * @returns {boolean} Whether all requirements are met */
+function checkResults(rule, selected, check_runs, legacy) {
+  const reports = selected.map(name => ({
+    name,
+    results: [
       ...check_runs.filter(run => run.name === name).map(run => run.conclusion),
       ...legacy.filter(item => item.context === name).map(item => item.state),
-    ];
-    return reports.length > 0 && reports.every(result => result === 'success');
-  });
+    ],
+  }));
+  const missing = reports.filter(
+    ({ results }) =>
+      !results.length || results.some(result => result !== 'success')
+  );
+  // Preserve every binding and the usual handling of mixed failures. Only
+  // an explicit message failure with the other checks green can be rebuilt.
+  const onlyMessages = missing.every(
+    ({ name, results }) =>
+      messageCheck.test(name) && results.some(result => result === 'failure')
+  );
+  try {
+    if (!passed(rule, { check_runs }, { statuses: legacy })) {
+      return false;
+    }
+  } catch (error) {
+    const other = rule.checks.filter(
+      check => !messageCheck.test(check.context)
+    );
+    if (
+      onlyMessages &&
+      other.length < rule.checks.length &&
+      passed({ checks: other }, { check_runs }, { statuses: legacy })
+    ) {
+      throw new MessageCheckFailure(
+        'E_CONFLICT',
+        /** @type {Error} */ (error).message
+      );
+    }
+    throw error;
+  }
+  if (missing.length && onlyMessages) {
+    throw new MessageCheckFailure(
+      'E_CONFLICT',
+      `Required CI failed: ${missing[0].name}`
+    );
+  }
+  return missing.length === 0;
 }
+
+/** Commands or host contexts that check commit subjects. */
+export const messageCheck =
+  /\b(?:commitlint|commit[-_: ](?:msg|messages?|subjects?)|conventional[-_: ]commits?)\b/i;
+
+/** The host reported a failure confined to commit messages. */
+export class MessageCheckFailure extends VespiaryError {}

@@ -240,7 +240,11 @@ and the primary only answers what the job waits for.
 ### Commit messages
 
 For uncommitted changes, write a subject of 1–100 characters and an optional body to
-`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the job title.
+`$VESPIARY_COMMIT_MESSAGE` in scratch. Missing or invalid messages fall back to the work title.
+A fix or base refresh inherits the previous work's subject. Queue labels such as
+`Fix` and `Integrate` stay out of fallback subjects. When the last ten non-merge
+commits (or all available in a shorter history) use Conventional Commits, Vespiary
+adds `fix:` to plain subjects.
 Vespiary appends `Vespiary-Job` and the project's `providerOverrides.commitTrailers`. For example,
 to set the overrides on a new project (include any existing overrides you want to keep), run
 

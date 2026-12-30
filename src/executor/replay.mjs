@@ -24,7 +24,7 @@ import { sharedVersion } from './shared-version.mjs';
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
-/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[]}} Session */
+/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[],subjects?:Record<string,string>}} Session */
 
 /** @param {Session} session - Failed three-way application */
 const conflicts = async ({ run, root, report, generated, answers }) => {
@@ -85,7 +85,7 @@ const applyRange = async (session, { base, head, shared, method }) => {
         const tree = await run(['write-tree']);
         await commitMerge(run, { base, head, tree });
       } else {
-        await run(['commit', '--allow-empty', '-C', linear ? commit : head]);
+        await copyCommit(run, linear ? commit : head, session.subjects, true);
         if (linear) {
           report.applied = [...(report.applied ?? []), commit];
         }
@@ -96,6 +96,33 @@ const applyRange = async (session, { base, head, shared, method }) => {
     throw conflict('Mismatched repair answers');
   }
 };
+
+/** Keep the original author and date when replacing just the subject. Both
+ * paths go through the same configured signer.
+ * @param {Run} run - Protected Git
+ * @param {string} commit - Reviewed commit
+ * @param {Record<string,string>|undefined} subjects - Generated subjects to repair
+ * @param {boolean} [empty] - Allow provisional empty commits */
+async function copyCommit(run, commit, subjects, empty = false) {
+  const args = ['commit', ...(empty ? ['--allow-empty'] : [])];
+  const subject = subjects?.[commit];
+  if (!subject) {
+    await run([...args, '-C', commit]);
+    return;
+  }
+  const raw = await run([
+    'log',
+    '--no-show-signature',
+    '-1',
+    '--format=%an <%ae>%x00%aI%x00%B',
+    commit,
+  ]);
+  const [author, date, message] = raw.split('\0');
+  await run(
+    [...args, '--author', author, '--date', date, '-F', '-'],
+    message.replace(/^[^\n]*/, () => subject)
+  );
+}
 
 /** `git merge` refuses a head the target already contains, even if the target
  * reverted it. Amending keeps both parents and applies the signing config.
@@ -179,6 +206,7 @@ export async function replay(context, input, options) {
     .default([])
     .parse(m.answers);
   const session = {
+    subjects: m.subjects,
     run,
     generated,
     answers,
@@ -191,12 +219,8 @@ export async function replay(context, input, options) {
     const shared = await sharedVersion(run, { base, head, fork });
     await protect(context, input, options, [base, head, `${shared}..${head}`]);
     await run(['reset', '--hard', base]);
-    await applyRange(session, {
-      base,
-      head,
-      shared,
-      method: policy.mergeMethod,
-    });
+    const range = { base, head, shared, method: policy.mergeMethod };
+    await applyRange(session, range);
     await describeTarget(run, report, { base, fork });
     if (report.hunks.some(h => h.resolution === undefined)) {
       return report;
@@ -247,7 +271,7 @@ export async function applyApproved(context, input, options) {
       await run(['cherry-pick', '--no-commit', commit]);
       const staged = await run(['diff', '--cached', '--raw']);
       if (staged) {
-        await run(['commit', '-C', commit]);
+        await copyCommit(run, commit, m.subjects);
       }
       await assertCommit(run, commit, 'HEAD', staged ? 'HEAD^' : 'HEAD');
     }
@@ -328,7 +352,7 @@ export async function repairCommit(context, input, options) {
     throw conflict('The repair undoes the approved change');
   }
   await run(['reset', '--soft', base]);
-  await run(['commit', '-C', head]);
+  await copyCommit(run, head, m.subjects);
 }
 
 /** @param {WorkspaceContext} context - Git runner

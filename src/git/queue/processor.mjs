@@ -29,6 +29,7 @@ import { landingMethod } from './reviewed-range.mjs';
 import { saveStopped } from './revocation.mjs';
 import { ciReady } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
+import { retryMessages, retryHostMessages } from './subjects.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
 import { restack, prepareFollowers, selectWork } from './train.mjs';
@@ -401,6 +402,9 @@ async function decide(ctx, p, work, { source, policy, waiting }) {
       if (failedGate(error) !== 'regression') {
         throw error;
       }
+      if (retryMessages(lane, e, policy.checks)) {
+        return;
+      }
       if (e.repair?.pending) {
         const reason = failureText(error);
         return retryRepair({ ctx, e, source, policy }, reason, {
@@ -418,7 +422,9 @@ async function decide(ctx, p, work, { source, policy, waiting }) {
     }
   }
   await verifyRepair(ctx, e);
-  const who = await readyApprover(ctx, p, work, policy);
+  const who = await readyApprover(ctx, p, work, policy).catch(error =>
+    retryHostMessages(work, error)
+  );
   if (who && nextEntry(lane, waiting) === e) {
     e.actor = who;
     e.state = 'landing';

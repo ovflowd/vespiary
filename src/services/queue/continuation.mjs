@@ -65,6 +65,10 @@ export const fixBase = ({ baseRef, metadata }) =>
 const recordFix = (data, original) => {
   data.parentId = original.id;
   data.metadata.fixOf = original.id;
+  const { subjectBody, workSubject } = original.metadata;
+  const message = typeof subjectBody === 'string' ? subjectBody : workSubject;
+  data.metadata.workSubject =
+    typeof message === 'string' ? message.split('\n', 1)[0] : original.title;
   data.metadata.fixBranch = original.branch;
   delete data.metadata.fixCommit;
   if (typeof original.metadata.commit === 'string') {
