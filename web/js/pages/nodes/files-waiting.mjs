@@ -47,7 +47,8 @@ export const QueuedDrops = ({ node }) => {
       api.get(`/nodes/${encodeURIComponent(node.id)}/files/queue`, {
         signal,
       }),
-    [node.id]
+    [node.id],
+    { events: ['changed.node', 'approval.*'], intervalMs: 60_000 }
   );
   /** @type {any[]} */
   const drops = queue.data?.drops ?? [];
@@ -83,16 +84,19 @@ export const QueuedDrops = ({ node }) => {
     <h3>Waiting for ${node.name} to wake up</h3>
     ${failed}
     <${DataTable}
+      class="table-wrap stacked-table"
       caption="Queued drops"
       columns=${['File', 'Root', 'Size', 'Expires', ACTIONS_COLUMN]}
     >
       ${drops.map(
         drop =>
           html`<tr key=${drop.id}>
-            <td>${drop.name}</td>
-            <td>${drop.root}</td>
-            <td class="nowrap">${bytes(drop.size)}</td>
-            <td class="nowrap"><${Time} at=${drop.expiresAt} /></td>
+            <td class="break-anywhere">${drop.name}</td>
+            <td data-label="Root" class="break-anywhere">${drop.root}</td>
+            <td data-label="Size" class="nowrap">${bytes(drop.size)}</td>
+            <td data-label="Expires" class="nowrap">
+              <${Time} at=${drop.expiresAt} />
+            </td>
             <${ActionsCell}>
               <${ActionButton} class="small" onClick=${() => cancel(drop)}
                 ><${Icon} name="stop" />Cancel<//
@@ -150,9 +154,9 @@ const confirmAccept = (node, hold) => {
  */
 const HoldRow = ({ hold, decide }) =>
   html`<tr>
-    <td class="small">${holdLabel(hold)}</td>
-    <td class="nowrap">${bytes(hold.size)}</td>
-    <td class="nowrap"><${Time} at=${hold.at} /></td>
+    <td class="small break-anywhere">${holdLabel(hold)}</td>
+    <td data-label="Size" class="nowrap">${bytes(hold.size)}</td>
+    <td data-label="Asked" class="nowrap"><${Time} at=${hold.at} /></td>
     <${ActionsCell}>
       ${
         hold.allowedUntil
@@ -182,7 +186,10 @@ const HoldRow = ({ hold, decide }) =>
  * waits
  */
 export const HeldFiles = ({ node }) => {
-  const held = useResource(signal => api.get('/files/held', { signal }), []);
+  const held = useResource(signal => api.get('/files/held', { signal }), [], {
+    events: ['changed.node', 'approval.*'],
+    intervalMs: 60_000,
+  });
   /** @type {any[]} */
   const holds = held.data?.holds ?? [];
   const failed = html`<${ErrorNotice}
@@ -231,6 +238,7 @@ export const HeldFiles = ({ node }) => {
       you.
     </p>
     <${DataTable}
+      class="table-wrap stacked-table"
       caption="Held drops and fetches"
       columns=${['What', 'Size', 'Asked', ACTIONS_COLUMN]}
     >

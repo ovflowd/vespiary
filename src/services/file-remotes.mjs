@@ -24,7 +24,7 @@ const remoteName = z
 
 // A DNS name, IPv4 or IPv6 literal. Never starting with '-', which ssh and
 // smbclient could read as an option.
-const host = z
+export const host = z
   .string()
   .min(1)
   .max(253)
@@ -33,7 +33,7 @@ const host = z
     'not a host name or address'
   );
 
-const user = z
+export const user = z
   .string()
   .min(1)
   .max(128)
@@ -364,12 +364,10 @@ const update = async (deps, idOrName, patch) => {
     // The stored credential must never reach a server it was not entered for.
     if (!credentials && movesServer(data, current)) {
       const needed =
-        current.kind === 'smb'
-          ? 'password again (API: password, CLI: --password -)'
-          : 'private key or password again (API: privateKey or password, CLI: --key @file or --password -)';
+        current.kind === 'smb' ? 'password' : 'private key or password';
 
       throw invalid(
-        `file remote ${current.name}: enter its ${needed} to use it with a new host or port`
+        `file remote ${current.name}: enter its ${needed} again to use it with a new host or port`
       );
     }
 
@@ -449,13 +447,11 @@ const getWithCredentials = async (deps, idOrName) => {
     throw notFound(`file remote ${idOrName} not found`);
   }
 
-  if (row.secret_ref && !row.secret_id) {
+  if (!row.secret_id) {
     throw notFound(`file remote ${row.name}: its credential is missing`);
   }
 
-  const text = row.secret_id
-    ? decrypt(deps, { ...row, id: row.secret_id }).toString('utf8')
-    : null;
+  const text = decrypt(deps, { ...row, id: row.secret_id }).toString('utf8');
 
   return { remote: toRemote(row), credentials: fromJson(text, {}) };
 };

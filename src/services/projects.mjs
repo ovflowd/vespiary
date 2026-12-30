@@ -14,6 +14,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
+import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
 import {
   projectOverrideFields,
   serializeOverrides,
@@ -21,29 +22,25 @@ import {
   validSettings,
   invalidSettings,
 } from './merge-policy.mjs';
-import { toProject } from './project-model.mjs';
-import { credentialProjects, gitSource } from './project-source.mjs';
+import { changedColumns, toProject } from './project-model.mjs';
+import { credentialProjects, gitRef, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import { validateProjectTargets } from './queue/model.mjs';
+import { changed as writeChanged } from './source-writes.mjs';
 
 /** @import { ProjectDeps as ImportedProjectDeps } from './push-default.mjs' */
-/** @import { SqlValue } from '#store/types.d.ts' */
-/** @import { Project, ProjectsService, ServiceDeps, SettingsService, BoundOperations } from './types.d.ts' */
+/** @import { ConfirmLoosening, Project, ProjectsService, ServiceDeps, SettingsService, BoundOperations } from './types.d.ts' */
 /** @typedef {ImportedProjectDeps & {settings: SettingsService}} ProjectDeps */
 
 export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
 // Project overrides and routing settings validate each other across tables.
 // Both writers must retry against a fresh snapshot on a serialization failure.
+/** @typedef {(project: Project, changes: z.output<typeof updateSchema>) => Promise<void> | void} ProjectCheck */
+
 const projectName = z
   .string()
   .regex(PROJECT_NAME, 'lower-case letters, digits, ., - and _ (max 63)');
-
-const gitRef = z
-  .string()
-  .min(1)
-  .max(200)
-  .regex(/^(?!-)(?!.*\.\.)[\w./-]+$/, 'not a valid git ref');
 
 const NO_BRANCH =
   'a file project has no default branch: its jobs start from the snapshot of its remote';
@@ -181,33 +178,6 @@ const remoteOf = async ({ store }, data) => {
 };
 
 /**
- * The columns an update writes, for the fields it sets.
- *
- * @param {z.output<typeof updateSchema>} data - The validated update
- * @param {Record<string, unknown> | null} previous - Original stored overrides
- * @returns {[string, SqlValue][]} Column and value pairs
- */
-const changedColumns = (data, previous) => {
-  /** @type {Record<string, SqlValue | undefined>} */
-  const columns = {
-    source: data.source,
-    default_branch: data.defaultBranch,
-    setup_command: data.setupCommand,
-    review_install:
-      data.reviewInstall === undefined ? undefined : toFlag(data.reviewInstall),
-    push_branches:
-      data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
-    labels: data.labels === undefined ? undefined : toJson(data.labels),
-    provider_overrides: serializeOverrides(data, previous),
-    sync: data.sync === undefined ? undefined : toJson(data.sync),
-  };
-
-  return /** @type {[string, SqlValue][]} */ (
-    Object.entries(columns).filter(([, value]) => value !== undefined)
-  );
-};
-
-/**
  * Lists every project, by name.
  *
  * @param {ServiceDeps} deps - The store
@@ -275,9 +245,10 @@ const get = async (deps, idOrName, options) => {
  *
  * @param {ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
+ * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - As of `update`
  * @returns {Promise<Project>} The project
  */
-const create = async (deps, input) => {
+const create = async (deps, input, { confirmLoosening } = {}) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
@@ -298,6 +269,7 @@ const create = async (deps, input) => {
     }
 
     await validateProjectTargets(deps.settings, {}, data.providerOverrides);
+    await assertProjectRules(deps, null, data, confirmLoosening);
     await store.run(
       `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
          provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -320,6 +292,7 @@ const create = async (deps, input) => {
     if (push.accountId) {
       await deps.git.setMapping(id, { accountId: push.accountId });
     }
+    await tx.changed('project');
   }, SERIALIZABLE);
 
   return get(deps, id);
@@ -331,11 +304,15 @@ const create = async (deps, input) => {
  * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
- * @param {number} [revision] - Expected revision for a conditional update
+ * @param {{ revision?: number, check?: ProjectCheck, confirmLoosening?: ConfirmLoosening }} [options] - The
+ * revision it was made from, for a conditional update, what must hold of the
+ * change, checked inside the write before anything is stored, and how to ask an
+ * owner before the landing approval rule gets looser
  * @returns {Promise<Project>} The updated project
  */
-const update = (deps, idOrName, patch, revision) =>
+const update = (deps, idOrName, patch, options = {}) =>
   deps.tx.run(async () => {
+    const { revision, check, confirmLoosening } = options;
     const data = parseInput(updateSchema, patch, 'project update');
     const current = await get(deps, idOrName, {
       lock: true,
@@ -353,6 +330,9 @@ const update = (deps, idOrName, patch, revision) =>
       current.providerOverrides,
       data.providerOverrides
     );
+    await check?.(current, data);
+    await assertProjectRules(deps, current, data, confirmLoosening);
+
     const changes = changedColumns(data, current.providerOverrides);
 
     if (changes.length > 0) {
@@ -360,6 +340,7 @@ const update = (deps, idOrName, patch, revision) =>
         `UPDATE projects SET ${changes.map(([column]) => `${column} = ?`).join(', ')}, revision = revision + 1 WHERE id = ?`,
         [...changes.map(([, value]) => value), current.id]
       );
+      await deps.tx.changed('project');
     }
 
     return get(deps, current.id, { idOnly: true });
@@ -422,11 +403,7 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
       "UPDATE source_writes SET state = 'denied', error = ?, updated_at = ? WHERE id = ? AND state = 'pending'",
       ['the project was removed; nothing was written', now, row.id]
     );
-    await tx.append(
-      'source.updated',
-      { kind: 'source-write', id: row.id },
-      { writeId: row.id, projectId, state: 'denied' }
-    );
+    await writeChanged({ tx }, { id: row.id, projectId, state: 'denied' });
 
     if (!row.approval_id) {
       continue;
@@ -459,11 +436,12 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
  * jobs keep their project id for history, and its pending writes back are
  * closed.
  *
- * @param {ServiceDeps} deps - The store and transactor
+ * @param {ProjectDeps} deps - Project services
  * @param {string} id - The project id
+ * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - As of `update`
  * @returns {Promise<Project>} The removed project
  */
-const remove = (deps, id) =>
+const remove = (deps, id, { confirmLoosening } = {}) =>
   deps.tx.run(async () => {
     const project = await get(deps, id, { idOnly: true });
     const active = await deps.store.get(
@@ -477,6 +455,7 @@ const remove = (deps, id) =>
       );
     }
 
+    await assertProjectRemoval(deps, project, confirmLoosening);
     await deps.store.run('DELETE FROM projects WHERE id = ?', [project.id]);
     // A mapping names the project by id; left behind, it would keep its git
     // account in use.
@@ -484,6 +463,7 @@ const remove = (deps, id) =>
       project.id,
     ]);
     await closeWrites(deps, project.id);
+    await deps.tx.changed('project');
 
     return project;
   });

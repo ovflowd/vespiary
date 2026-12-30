@@ -1,7 +1,11 @@
+import { TURN_ALERT_MS } from './constants.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
 /** @import { TurnResult } from './types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
+
+/** The alert about a turn that runs long. */
+const LONG_TURN = 'orchestrator.blocked';
 
 /**
  * Ends the alert about a child that would not stop once it is gone.
@@ -38,6 +42,11 @@ export class HeadlessTermination {
 
   /** @type {string | null} */
   error = null;
+
+  /** @type {number | null} When the turn started. */
+  startedAt = null;
+
+  #reportedLong = false;
 
   /** @param {boolean} running - Whether a turn is preparing or running */
   halt(running) {
@@ -88,13 +97,18 @@ export class HeadlessTermination {
   }
 
   /**
-   * Reports a command that outlived the turn. The CLI itself is gone, so the
-   * next session can start. After a turn that ended by itself the command may
-   * run on purpose, so only a stopped turn raises an alert.
+   * Ends the alert about a long turn, and reports a command that outlived this
+   * one. The CLI itself is gone, so the next session can start. After a turn
+   * that ended by itself the command may run on purpose, so only a stopped turn
+   * raises an alert.
    * @param {TurnResult} result - How the turn ended
    * @param {OrchestratorRuntime} runtime - Session owner
    */
   async ended({ leftover }, runtime) {
+    // An earlier daemon may have raised it.
+    await endAlerts(runtime, LONG_TURN, 'The turn ended').catch(err =>
+      runtime.log.warn({ err }, 'could not end the alert')
+    );
     if (!leftover) {
       return;
     }
@@ -111,5 +125,24 @@ export class HeadlessTermination {
     } catch (err) {
       runtime.log.error({ err }, 'headless leftover alert failed');
     }
+  }
+
+  /**
+   * A guard pass while the turn runs. One that runs long raises one alert:
+   * every wake and message waits for it, and it may be stuck.
+   * @param {OrchestratorRuntime} runtime - Session owner
+   */
+  async observe(runtime) {
+    runtime.lastObservation = { ...runtime.lastObservation, busy: true };
+    const ranMs = runtime.clock.now() - (this.startedAt ?? Infinity);
+    if (this.#reportedLong || ranMs < TURN_ALERT_MS) {
+      return;
+    }
+    await runtime.alert(
+      LONG_TURN,
+      'warn',
+      `Orchestrator ${runtime.id}: a turn has been running for ${TURN_ALERT_MS / 60_000} min and new messages wait. Restart it if it is stuck.`
+    );
+    this.#reportedLong = true;
   }
 }

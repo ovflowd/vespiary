@@ -77,6 +77,86 @@ for (const driver of DRIVERS) {
         labels,
       });
 
+    it('gives a live previous node a bounded head start after loss', async () => {
+      await enqueue({ mode: 'rw' });
+      await lose('n1');
+      t.clock.advance(BACKOFF_MS);
+      await register('n1');
+      const early = await t.services.queue.lease({ nodeId: 'n2' });
+      assert.equal(early, null);
+      t.clock.advance(60_000);
+      await register('n1');
+      const moved = await start('n2');
+      assert.equal(moved.metadata.unfinished.node, 'n1');
+      assert.match(moved.metadata.unfinished.reason, /connection/i);
+    });
+
+    it('allows a full lease period after startup for overdue jobs to reconnect', async () => {
+      const { queue } = t.services;
+      await enqueue();
+      const { id } = await start('n1');
+      await t.store.run('UPDATE jobs SET lease_expires_at = ? WHERE id = ?', [
+        t.clock.now() - 1,
+        id,
+      ]);
+      t.clock.advance(LEASE_MS - 1);
+      const early = await queue.reclaimExpired();
+      assert.deepEqual(early.requeued, []);
+      t.clock.advance(1);
+      const due = await queue.reclaimExpired();
+      assert.deepEqual(due.requeued, [id]);
+    });
+
+    it('renews a delayed lease replay for the full duration it promises', async () => {
+      const { queue } = t.services;
+      await enqueue();
+      const request = { nodeId: 'n1', requestId: 'lost-answer' };
+      const first = await queue.lease(request);
+      assert.ok(first);
+      t.clock.advance(LEASE_MS - 1);
+      const replay = await queue.lease(request);
+      assert.equal(replay?.leaseToken, first.leaseToken);
+      assert.equal(replay.leaseTtlMs, LEASE_MS);
+      t.clock.advance(LEASE_MS - 1);
+      const early = await queue.reclaimExpired();
+      assert.deepEqual(early.requeued, []);
+    });
+
+    for (const interval of [10_000, 40_000]) {
+      it(`reclaims a lease when replies keep getting lost every ${interval} ms`, async () => {
+        const { queue } = t.services;
+        const { id } = await enqueue();
+        const request = { nodeId: 'n1', requestId: 'lost-answer' };
+        const first = await queue.lease(request);
+        assert.ok(first);
+        let expiry = t.clock.now() + LEASE_MS;
+        for (
+          let elapsed = interval;
+          elapsed <= 2 * LEASE_MS;
+          elapsed += interval
+        ) {
+          t.clock.advance(interval);
+          const replay = await queue.lease(request);
+          if (elapsed < LEASE_MS) {
+            assert.equal(replay?.leaseToken, first.leaseToken);
+            expiry = t.clock.now() + LEASE_MS;
+            assert.equal(replay.leaseExpiresAt, expiry);
+          } else {
+            assert.equal(replay, null);
+          }
+          const result = await queue.reclaimExpired();
+          if (t.clock.now() > expiry) {
+            assert.deepEqual(result.requeued, [id]);
+            const job = await t.services.jobs.get(id);
+            assert.equal(job.attempts, 0);
+            return;
+          }
+          assert.deepEqual(result.requeued, []);
+        }
+        assert.fail('lost replies kept the lease alive');
+      });
+    }
+
     it('keeps the only attempt, and ends a job that brings its nodes down', async () => {
       await enqueue();
       for (const node of ['n1', 'n2', 'n3']) {

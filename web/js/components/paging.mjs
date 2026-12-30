@@ -361,9 +361,10 @@ const refreshRange = async (read, signal, previous) => {
  * @param {string} key - Applied filters
  * @param {PageReader} read - Fetch one page
  * @param {string[]} events - Live changes
+ * @param {number} [intervalMs] - How often to check for changes without an event
  * @returns {{ data: { key: string; items: any[]; next: string | null; total?: number; waiting?: number; budget: PageBudget } | undefined; items: any[]; paging: { count: number; busy: boolean; failed: boolean; reload: boolean; message: string; next: string | null; load: (manual?: boolean) => Promise<void>; paused: boolean; empty: number; paged: boolean }; pages: { items: any[]; key: string; snapshot: { key: string; items: any[]; next: string | null; total?: number; waiting?: number; budget: PageBudget } | undefined; next: string | null; read: PageReader; total: number | undefined }; error: Error | null; loading: boolean; reload: () => Promise<void>; replace: (value: { key: string; items: any[]; next: string | null; total?: number; waiting?: number; budget: PageBudget }) => void }} The resource, base, items and paging.
  */
-export const useCursorList = (key, read, events) => {
+export const useCursorList = (key, read, events, intervalMs) => {
   const previous = useRef(/** @type {any[]} */ ([]));
   const [extra, setExtra] = useState(
     /** @type {{base:unknown,items:any[],next:string|null}|null} */ (null)
@@ -377,7 +378,7 @@ export const useCursorList = (key, read, events) => {
       return { ...page, key };
     },
     [key],
-    { events }
+    { events, intervalMs }
   );
   const base = resource.data?.key === key ? resource.data : undefined;
   const current = extra && extra.base === base && base ? extra : base;

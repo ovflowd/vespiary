@@ -281,7 +281,12 @@ for (const [kind, newline] of [
 for (const kind of ['binary', 'delete']) {
   it(`requires explicit resolution of marker-free conflicts (${kind})`, async t => {
     const { source, manager, deps } = await setup(t);
-    const task = job('j_explicit', { title: 'resolve', metadata: {} });
+    const task = job('j_explicit', {
+      kind: 'agent',
+      leaseNode: 'a',
+      title: 'resolve',
+      metadata: {},
+    });
     const repo = project(source);
     const { root } = await manager.prepare(task, repo);
     if (kind === 'binary') {
@@ -294,7 +299,17 @@ for (const kind of ['binary', 'delete']) {
       kind === 'binary' ? 'main\0' : 'main'
     );
     git(source, ['commit', '-am', 'main']);
-    const workspace = await manager.prepare(task, repo);
+    const pending = await manager.prepare(task, repo);
+    const stages = git(root, ['ls-files', '-u']);
+    assert.ok(stages);
+    await manager.saveUnfinished(pending, task, repo);
+    assert.equal(git(root, ['ls-files', '-u']), stages);
+    const unfinished = { node: 'a', id: task.id, reason: 'cancelled' };
+    const workspace = await manager.prepare(
+      { ...task, metadata: { unfinished } },
+      repo
+    );
+    assert.equal(git(root, ['ls-files', '-u']), stages);
     const scratch = deps.paths.job(task.id).scratch;
     await mkdir(scratch, { recursive: true });
     const wrong = join(
@@ -562,5 +577,32 @@ for (const append of [true, false]) {
       assert.equal(updated.pendingMerge, updated.baseCommit);
       assert.match(text, /<<<<<<<[\s\S]*Job[\s\S]*Main/);
     }
+  });
+}
+
+for (const removed of [false, true]) {
+  it(`tells whether a test-only fix kept every test (removed ${removed})`, async t => {
+    const { source, manager } = await setup(t);
+    const repo = project(source);
+    await writeFile(join(source, 'save.test.mjs'), 'case\n');
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'test']);
+    const fixCommit = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['branch', 'topic']);
+    const task = job('j_kept', {
+      title: 'repair',
+      metadata: { fixBranch: 'topic', fixCommit },
+    });
+    const workspace = await manager.prepare(task, repo);
+    const test = join(workspace.root, 'save.test.mjs');
+    await (removed ? rm(test) : writeFile(test, 'repair\n'));
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(result.error, null);
+    assert.equal(result.testsOnlyFix, true);
+    assert.equal(result.testsKept, !removed);
   });
 }

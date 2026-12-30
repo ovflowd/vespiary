@@ -13,18 +13,21 @@ import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { Loaded } from '../components/ui/loaded.mjs';
 import { SectionHeader } from '../components/ui/section-header.mjs';
 import { useWindowsByAccount } from '../components/usage-windows.mjs';
-import { api } from '../lib/api.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { useListActions, testCommand } from '../lib/list-actions.mjs';
 import { canSignIn } from '../lib/login.mjs';
+import { useAccounts } from '../lib/resources.mjs';
 import { useRecords } from '../lib/use-pagination.mjs';
-import { useResource } from '../lib/use-resource.mjs';
-import { AccountSettings, ReplaceSecret } from './accounts/account-dialogs.mjs';
+import {
+  AccountSettings,
+  enableAccount,
+  ReplaceSecretDialog,
+} from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
 import { SignIn } from './accounts/sign-in/dialog.mjs';
 
-/** @import { Markup, Resource } from '../types.d.ts' */
+/** @import { Markup } from '../types.d.ts' */
 
 export const ACCOUNT_COLUMNS = [
   'Account',
@@ -89,13 +92,11 @@ const AccountDialogs = ({
     >
       ${adding ? html`<${AccountForm} onDone=${added} onCancel=${close} />` : null}
     <//>
-    <${Modal}
-      open=${Boolean(replacing)}
-      title=${`Replace the credential of ${replacing?.label ?? ''}`}
+    <${ReplaceSecretDialog}
+      account=${replacing}
       onClose=${close}
-    >
-      ${replacing ? html`<${ReplaceSecret} account=${replacing} onDone=${changed} onCancel=${close} />` : null}
-    <//>
+      onDone=${changed}
+    />
     <${Modal}
       open=${Boolean(editing)}
       title=${`Account settings for ${editing?.label ?? ''}`}
@@ -114,15 +115,22 @@ const AccountDialogs = ({
 };
 
 /**
- * Every account, kept fresh: limits reset and shares move while the page is
- * open.
- *
- * @returns {Resource<any>} The accounts
+ * @param {any[]} list - Entries of GET /accounts
+ * @returns {any[]} The same, one provider's after the other's
  */
-const useAccounts = () =>
-  useResource(signal => api.get('/accounts', { signal }), [], {
-    intervalMs: 30_000,
-  });
+const byProvider = list =>
+  PROVIDERS.flatMap(provider =>
+    list.filter(account => account.provider === provider.id)
+  );
+
+/**
+ * @param {any[]} rows - Every account
+ * @param {() => Promise<void>} reload - Loads them again
+ * @param {any[]} page - The ones shown
+ * @returns {ReturnType<typeof useListActions>} Controls for the selected ones
+ */
+const useAccountActions = (rows, reload, page) =>
+  useListActions(rows, commands, reload, { page });
 
 /**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
@@ -137,12 +145,10 @@ export const AccountsPanel = ({ reviews } = {}) => {
   const [dialog, setDialog] = useState(
     /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any, editing?: any }} */ ({})
   );
-  /** @type {any[]} */
-  const list = accounts.data?.accounts ?? [];
-  const sorted = byProvider(list);
+  const sorted = byProvider(accounts.data?.accounts ?? []);
   const { items, anchor, footer } = useRecords(sorted, '', accounts.loading);
 
-  const bulk = useListActions(sorted, commands, accounts.reload, items);
+  const bulk = useAccountActions(sorted, accounts.reload, items);
   return html`<div class="stack">
     <${SectionHeader}
       description="Credentials the agents run with. When a provider has several, automatic runs are divided by weight and by the usage each has left. Work moves off an account that is close to its limit, and waits for the reset when none has room."
@@ -170,6 +176,7 @@ export const AccountsPanel = ({ reviews } = {}) => {
         ${items.map(
           account =>
             html`<${AccountRow}
+              key=${account.id}
               ...${{ active: bulk.active, check: bulk.check(account) }}
               account=${account}
               onReview=${reviews?.has(account.id) ? reviews.get(account.id) : null}
@@ -206,8 +213,7 @@ function enabledAction(enabled) {
     eligible: row => Boolean(row.enabled) !== enabled,
     /** @param {any} row - Account
      * @returns {Promise<unknown>} Update the selected account */
-    apply: row =>
-      api.patch(`/accounts/${encodeURIComponent(row.id)}`, { enabled }),
+    apply: row => enableAccount(row.id, enabled),
   };
 }
 
@@ -216,10 +222,3 @@ const commands = [
   enabledAction(true),
   enabledAction(false),
 ];
-
-/** @param {any[]} list - All accounts
- * @returns {any[]} Provider order */
-const byProvider = list =>
-  PROVIDERS.flatMap(provider =>
-    list.filter(account => account.provider === provider.id)
-  );

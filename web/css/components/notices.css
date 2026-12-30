@@ -36,6 +36,13 @@
 .empty .row {
   justify-content: center;
 }
+.empty > .snippet {
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.75rem auto;
+  text-align: start;
+}
 /* A card stretched to its row that only says it is empty: centre the message
    in it, as beside a taller card. */
 .card:not(:has(> header)):has(> .empty) {

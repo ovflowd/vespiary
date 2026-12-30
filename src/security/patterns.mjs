@@ -195,6 +195,8 @@ const VESPIARY_ADMIN = [
   'projects (?:add|import|remove|rm|set)',
   String.raw`projects policy\b[^|;&]*\s--(?:confirm|set)`,
   'projects sources (?:add|pin|remove|rm|update)',
+  // Spends an account's tokens.
+  'providers conform',
   'queue clear',
   'runners (?:add|login|pair|remove|rm|set)',
   'secrets',

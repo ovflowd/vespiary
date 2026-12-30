@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { openStore } from '#store/index.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
+import { FAKE_PRIVATE_KEY } from '#test/remote.mjs';
 
 it('rejects a stale picker snapshot after another client saves a protected branch and model', async () => {
   await using d = await startTestDaemon();
@@ -119,4 +121,67 @@ it('refuses a project default that would break every provider’s fallback', asy
     );
     assert.equal(job.provider, provider);
   }
+});
+
+it('says where the commits of a project are on its Git host', async () => {
+  await using d = await startTestDaemon();
+  /**
+   * Creates a project and reads where its commits are.
+   *
+   * @param {any} input - The project
+   * @returns {Promise<string | null>} The start of a commit's address
+   */
+  const rootOf = async input => {
+    const project = await d.services.projects.create(input);
+    const response = await d.adminFetch(`/api/v1/projects/${project.id}`);
+    const { commitRoot } = await expectJson(response, 200);
+
+    return commitRoot;
+  };
+
+  const hosted = await rootOf({
+    name: 'hosted',
+    sourceKind: 'git',
+    source: 'git@github.com:acme/web.git',
+  });
+  assert.equal(hosted, 'https://github.com/acme/web/commit/');
+  const local = await rootOf({
+    name: 'local',
+    sourceKind: 'path',
+    source: d.home,
+  });
+  assert.equal(local, null);
+  await d.services.fileRemotes.create({
+    name: 'files',
+    kind: 'sftp',
+    host: 'files.example',
+    user: 'deploy',
+    privateKey: FAKE_PRIVATE_KEY,
+  });
+  const files = await rootOf({
+    name: 'files',
+    sourceKind: 'sftp',
+    remote: 'files',
+    source: 'share:docs/site',
+  });
+  assert.equal(files, null);
+});
+
+it('reads a project whose stored source has a broken escape', async () => {
+  await using d = await startTestDaemon();
+  const project = await d.services.projects.create({
+    name: 'old',
+    sourceKind: 'git',
+    source: 'https://git.example.org/a/b.git',
+  });
+  // Version 0.2.0 accepted it.
+  const store = openStore({ driver: 'sqlite', path: d.daemon.ctx.paths.db });
+  await store.run('UPDATE projects SET source = ? WHERE id = ?', [
+    'https://git.example.org/100%/b.git',
+    project.id,
+  ]);
+  await store.close();
+  const response = await d.adminFetch(`/api/v1/projects/${project.id}`);
+  const { commitRoot } = await expectJson(response, 200);
+  assert.equal(commitRoot, null);
 });

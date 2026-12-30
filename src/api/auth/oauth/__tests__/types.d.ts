@@ -5,4 +5,6 @@ export interface OAuthTestConsent {
   decision?: string;
   /** Requested grant role, defaulting to operator. */
   role?: string;
+  fields?: Record<string, string>;
+  legacy?: boolean;
 }

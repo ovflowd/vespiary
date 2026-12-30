@@ -5,7 +5,7 @@ import { api } from '../lib/api.mjs';
 import { ACTIVE_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { InMenu } from '../lib/menu.mjs';
-import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { deniedReason, isAdmin, may, QUEUE_RUNNERS } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { RepeatAccount } from './account-status.mjs';
@@ -72,7 +72,7 @@ const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
  * @returns {boolean} Whether to offer a one-time push
  */
 const canPush = job =>
-  isAdmin() &&
+  may('steer', { id: job.projectId }) &&
   job.state === 'succeeded' &&
   job.mode === 'rw' &&
   job.branch &&
@@ -179,17 +179,17 @@ const Park = ({ job, reload, labelled, denied }) =>
 
 /** The default rerun action with the option to pin its base commit, which are
  * two entries in a menu.
- * @param {{label: string, labelled: JobActionsProps['labelled'], run: (sameCommit: boolean) => Promise<void>}} props
+ * @param {{label: string, labelled: JobActionsProps['labelled'], fresh:boolean, run: (sameCommit: boolean,fresh?:boolean) => Promise<void>}} props
  * - Accessible name, whether to show the text and what reruns the job
  * @returns {Markup} Markup for “Run again”, or no content when hidden.
  */
-const RerunChoice = ({ label, labelled, run }) => {
-  const sameCommit = html`<${RowAction}
+const RerunChoice = ({ label, labelled, run, fresh }) => {
+  const option = html`<${RowAction}
     labelled
-    label="Run again on the same commit"
-    title="Run again on the same commit"
+    label=${fresh ? 'Start fresh' : 'Run again on the same commit'}
+    title=${fresh ? 'Start fresh' : 'Run again on the same commit'}
     icon="rerun"
-    onClick=${() => run(true)}
+    onClick=${() => run(!fresh, fresh)}
   />`;
   if (useContext(InMenu)) {
     return html`<${RowAction}
@@ -197,16 +197,16 @@ const RerunChoice = ({ label, labelled, run }) => {
         title="Run again"
         icon="rerun"
         onClick=${() => run(false)}
-      />${sameCommit}`;
+      />${option}`;
   }
   return html`<${SplitButton}
     small
     iconOnly=${!labelled}
     label=${label}
-    menuLabel="Base options"
+    menuLabel=${fresh ? 'Run options' : 'Base options'}
     title="Run again"
     onClick=${() => run(false)}
-    menu=${sameCommit}
+    menu=${option}
     ><${Icon} name="rerun" />${labelled ? 'Run again' : null}<//
   >`;
 };
@@ -258,6 +258,14 @@ const againDenied = (job, project) => {
     : null;
 };
 
+/** @param {JobActionsProps['job']} job - Job being repeated
+ * @returns {boolean} Whether a previous attempt could leave edits */
+const canStartFresh = job =>
+  job.mode === 'rw' &&
+  job.state !== 'succeeded' &&
+  job.kind !== 'review' &&
+  job.createdBy !== 'merge-queue';
+
 /** Render the same control in tables, notices and job details. A job that
  * waits or runs has none: there is nothing to run again yet.
  * @param {JobActionsProps} props - Job and refresh callbacks
@@ -269,8 +277,9 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
   }
   const held = isHeld(job);
   const denied = againDenied(job, project);
-  /** @param {boolean} sameCommit - Pin the original base */
-  const run = async sameCommit => {
+  /** @param {boolean} sameCommit - Pin the original base
+   * @param {boolean} [startFresh] - Ignore earlier edits */
+  const run = async (sameCommit, startFresh = false) => {
     /** @type {{accountId?:string|null,accountFailover?:boolean}} */
     const choice = {};
     const ask = isAdmin() && job.provider;
@@ -286,7 +295,11 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
     }
     const { mode, job: next } = await api.post(
       `/jobs/${encodeURIComponent(job.id)}/run-again`,
-      { ...choice, ...(sameCommit && { sameCommit }) }
+      {
+        ...choice,
+        ...(startFresh && { startFresh }),
+        ...(sameCommit && { sameCommit }),
+      }
     );
     toast(rerunMessage(mode, next), 'ok');
     if (mode === 'new' && onRerun) {
@@ -302,8 +315,10 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
     /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(job.metadata?.baseCommit) &&
     job.metadata.baseCommit !== job.baseRef;
   const label = `Run again: ${job.title}`;
-  if (menu) {
+  const fresh = !denied && canStartFresh(job);
+  if (menu || fresh) {
     return html`<${RerunChoice}
+      fresh=${fresh}
       label=${label}
       labelled=${labelled}
       run=${run}
@@ -368,7 +383,7 @@ const endJob = ({
     }
   };
   if (FINISHED.has(job.state)) {
-    return isAdmin()
+    return may('manage', { id: job.projectId })
       ? html`<${RowAction}
           labelled=${labelled}
           danger
@@ -398,8 +413,8 @@ const endJob = ({
 
 /**
  * Queue controls for one job; which ones show depends on its state. Those
- * the signed-in person may not take say why; deleting, an owner's, shows to
- * owners only. With words the rare ones sit in a menu; in a list all of them
+ * the signed-in person may not take say why; deleting shows only to who
+ * manages the job's project. With words the rare ones sit in a menu; in a list all of them
  * move into one where the page is narrow.
  *
  * @param {JobActionsProps} props - The job, what to do after a change, and
@@ -415,7 +430,10 @@ export const JobActions = ({
   project,
   labelled,
 }) => {
-  const denied = deniedReason('queue', { id: job.projectId, name: project });
+  const denied = deniedReason(QUEUE_RUNNERS, {
+    id: job.projectId,
+    name: project,
+  });
   /** @type {RefObject<(() => void) | null>} */
   const priority = createRef();
   const queued = job.state === 'queued';

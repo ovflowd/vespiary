@@ -37,9 +37,10 @@ and a VM that only hosts runners are the same thing with different capabilities.
 ## Joining
 
 `vespiary nodes add <name> [--capabilities agents,files]` on the primary, or Add node on the
-Nodes page, creates a `node` token and prints the one command to run on the machine, once. As
-built, the token is not bound up front: the first node that joins with it binds it, as any node
-token does, since the joining machine picks its own node id. The node agent
+Nodes page, prints the one command to run on the machine, once. As built, the command carries a
+join code: `init --join` swaps it for the node's own `node` token, and the code ends when the node
+first joins, or after 24 hours. The token is not bound up front: the first node that joins with it
+binds it, as any node token does, since the joining machine picks its own node id. The node agent
 is the same package on all three platforms. On Windows it runs only the `files` capability, and
 on macOS `files` and `agents` for local-model jobs only (built later, for MLX). `runners` stays
 Linux-only because the runner supervisor relies on systemd and POSIX users, and other providers'
@@ -47,13 +48,14 @@ jobs stay on Linux, where the executor has the agent user and systemd units.
 
 ## The tunnel
 
-Each satellite opens one outbound WebSocket to `/api/v1/cluster/tunnel` using its node token.
+Each satellite opens one outbound WebSocket to `/api/v1/cluster/tunnel` using its node token,
+the one `init --join` got for the join code and stored.
 It needs no incoming port. The [tunnel guide](../cluster.md#the-tunnel) lists the calls in
 each direction and the [timing settings](../cluster.md#tunnel-settings).
 
 - The first join uses HTTPS. The primary accepts a tunnel only from a joined node.
-  Satellite API calls fall back to HTTPS when the tunnel is down. Workers still reach
-  MCP through `instance.publicUrl`.
+  Satellite API calls fall back to HTTPS when the tunnel is down. Workers reach MCP on
+  the primary directly, at the address the node joined with.
 - `src/cluster/tunnel/protocol.mjs` defines JSON frames. After `hello` and `welcome`, the
   satellite sends `request` and the primary sends `call`. Both answer with `response`.
   The primary runs satellite requests through its API with `inject` for the same

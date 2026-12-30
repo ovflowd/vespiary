@@ -1,12 +1,12 @@
-import { api } from '../../lib/api.mjs';
 import {
   CHAT_KINDS,
   PERSON_ACTIONS,
   PERSON_ROLES,
-  ROLE_ACTIONS,
 } from '../../lib/constants.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { useProjects } from '../../lib/resources.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
@@ -18,13 +18,16 @@ import { TextField } from '../fields/text-field.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { FormFooter } from './form-footer.mjs';
 import { IdentitiesField } from './identities-field.mjs';
+import { beyondRoles, initialDraft, save } from './person-access.mjs';
+import { projectNamer, Roles } from './person-roles.mjs';
 
 /** @import { Submission } from '../../types.d.ts' */
+/** @import { ChatLimits, Draft, OwnList } from './person-access.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   owner:
-    'Full control from chat and the dashboard. Their messages reach the orchestrator right away. Taking this role away ends the API tokens they made.',
+    'Full control from chat and the dashboard. Their messages reach the orchestrator right away. Taking this role away ends their tokens from before 0.2.0 and those that can do everything an owner can, but not the others.',
   approver:
     'Can approve or deny risky actions and steer the queue from chat and the dashboard.',
   member: 'Can read the dashboard, ask questions and request work.',
@@ -42,16 +45,8 @@ const ACTION_HINTS = /** @type {Record<string, string>} */ ({
 
 const CHAT_LABELS = /** @type {Record<string, string>} */ ({
   dm: 'Direct messages',
-  group: 'Groups',
+  group: 'Group chats',
 });
-
-/**
- * @typedef {object} Permissions
- * @property {string[]} actions - What they may do
- * @property {string[] | null} projects - Projects, or null for all
- * @property {string[]} chats - dm, group
- * @property {string[] | null} channels - Channel ids, or null for all
- */
 
 /**
  * Toggles a value in a list.
@@ -65,87 +60,106 @@ const toggled = (list, value, on) =>
   on ? [...new Set([...list, value])] : list.filter(item => item !== value);
 
 /**
- * Starting permissions for a person who gets their own: what their roles
- * give, everywhere.
- *
- * @param {string[]} roles - Their roles
- * @returns {Permissions} The permissions
+ * Permissions available to individuals and custom groups.
+ * @param {{actions:string[], onChange:(actions:string[])=>void}} props - Selected actions and change handler
+ * @returns {Markup[]} The checkboxes
  */
-const fromRoles = roles => ({
-  actions: PERSON_ACTIONS.filter(action =>
-    roles.some(role => ROLE_ACTIONS[role]?.includes(action))
-  ),
-  projects: null,
-  chats: [...CHAT_KINDS],
-  channels: null,
-});
+export const PermissionChecks = ({ actions, onChange }) =>
+  PERSON_ACTIONS.map(
+    action =>
+      html`<${CheckField}
+        label=${sentenceCase(action)}
+        checked=${actions.includes(action)}
+        onChange=${(/** @type {boolean} */ on) => onChange(toggled(actions, action, on))}
+        hint=${ACTION_HINTS[action]}
+      />`
+  );
 
 /**
- * What a person may do from chat: their roles' defaults, or permissions of
- * their own with project, chat and channel scopes.
+ * A person's own list of actions, which takes the place of roles.
  *
  * @param
- * {{ roles: string[], permissions: Permissions | null, form?: ReturnType<typeof useDraftForm>, onChange: (permissions: Permissions | null) => void }}
- * props - Roles, own permissions (null for the roles') and the change handler
+ * {{ person?: any, own: OwnList | null, form?: ReturnType<typeof useDraftForm>, onChange: (own: OwnList | null) => void, projectName: (project: string) => string }}
+ * props - The person as loaded, their own list (null without one), the change
+ * handler and how a project shows
  * @returns {Markup} The fieldset
  */
-const PermissionsField = ({ roles, permissions, onChange, form }) => {
-  const owner = roles.includes('owner');
+const PermissionsField = ({ person, own, onChange, form, projectName }) => {
   /**
-   * Changes one key of the permissions.
+   * Changes one key of the list.
    *
-   * @param {Partial<Permissions>} change - The change
+   * @param {Partial<OwnList>} change - The change
    * @returns {void}
    */
   const patch = change =>
-    onChange({ .../** @type {Permissions} */ (permissions), ...change });
+    onChange({ .../** @type {OwnList} */ (own), ...change });
 
   return html`<${Fieldset} legend="Permissions">
     <${CheckField}
       label="Set permissions for this person"
-      checked=${Boolean(permissions)}
-      onChange=${(/** @type {boolean} */ on) => onChange(on ? fromRoles(roles) : null)}
-      hint=${owner ? 'Owners can always do everything, in every project and chat.' : 'When off, their roles apply in every project and chat.'}
+      checked=${Boolean(own)}
+      onChange=${(/** @type {boolean} */ on) =>
+        onChange(
+          on
+            ? {
+                // What their roles give them now, for a start.
+                actions: [
+                  ...(person?.permissions?.actions ?? ['ask', 'request']),
+                ],
+                projects: person?.permissions?.projects ?? null,
+              }
+            : null
+        )}
+      hint="Instead of roles: the actions and projects ticked here."
     />
     ${
-      permissions && !owner
-        ? html`${PERSON_ACTIONS.map(
-              action =>
-                html`<${CheckField}
-                  label=${sentenceCase(action)}
-                  checked=${permissions.actions.includes(action)}
-                  onChange=${(/** @type {boolean} */ on) => patch({ actions: toggled(permissions.actions, action, on) })}
-                  hint=${ACTION_HINTS[action]}
-                />`
-            )}
-            ${CHAT_KINDS.map(
-              kind =>
-                html`<${CheckField}
-                  label=${CHAT_LABELS[kind]}
-                  checked=${permissions.chats.includes(kind)}
-                  onChange=${(/** @type {boolean} */ on) => patch({ chats: toggled(permissions.chats, kind, on) })}
-                />`
-            )}
-            <${ChipsField}
-              label="Only these projects"
-              draftEntry=${form ? { form, path: 'permissions.projects' } : null}
-              values=${permissions.projects ?? []}
-              onChange=${(/** @type {string[]} */ values) => patch({ projects: values.length ? values : null })}
-              placeholder="project name"
-              hint="Leave empty for every project."
+      own
+        ? html`<${PermissionChecks}
+              actions=${own.actions}
+              onChange=${(/** @type {string[]} */ actions) => patch({ actions })}
             />
             <${ChipsField}
-              label="Only these channels"
-              draftEntry=${form ? { form, path: 'permissions.channels' } : null}
-              values=${permissions.channels ?? []}
-              onChange=${(/** @type {string[]} */ values) => patch({ channels: values.length ? values : null })}
-              placeholder="channel id"
-              hint="Leave empty for every messaging channel."
+              label="Only these projects"
+              draftEntry=${form ? { form, path: 'own.projects' } : null}
+              values=${own.projects ?? []}
+              onChange=${(/** @type {string[]} */ values) => patch({ projects: values.length ? values : null })}
+              display=${projectName}
+              name=${projectName}
+              placeholder="project name"
+              hint="Leave empty for every project."
             />`
         : null
     }
   <//>`;
 };
+
+/**
+ * The chats a person is heard in, whatever their roles.
+ *
+ * @param
+ * {{ limits: ChatLimits, form?: ReturnType<typeof useDraftForm>, onChange: (limits: ChatLimits) => void }}
+ * props - The limits and the change handler
+ * @returns {Markup} The fieldset
+ */
+const ChatsField = ({ limits, onChange, form }) =>
+  html`<${Fieldset} legend="Chats">
+    ${CHAT_KINDS.map(
+      kind =>
+        html`<${CheckField}
+          label=${CHAT_LABELS[kind]}
+          checked=${limits.chats.includes(kind)}
+          onChange=${(/** @type {boolean} */ on) => onChange({ ...limits, chats: toggled(limits.chats, kind, on) })}
+        />`
+    )}
+    <${ChipsField}
+      label="Only these channels"
+      draftEntry=${form ? { form, path: 'limits.channels' } : null}
+      values=${limits.channels ?? []}
+      onChange=${(/** @type {string[]} */ values) => onChange({ ...limits, channels: values.length ? values : null })}
+      placeholder="channel id"
+      hint="Leave empty for every messaging channel."
+    />
+  <//>`;
 
 /**
  * A checkbox per role.
@@ -207,72 +221,59 @@ const AboutFields = ({ draft, set, error, form }) =>
     />`;
 
 /**
- * @typedef {object} Draft
- * @property {string} name - Name
- * @property {string[]} roles - Roles
- * @property {string[]} aliases - Other names
- * @property {string} description - What the orchestrator reads about them
- * @property {Permissions | null} permissions - Own permissions, or null
- * @property {Record<string, string[]>} identities - Chat ids by platform
- */
-
-/**
- * The form's starting values: the person's, or a new member's.
+ * The roles of a person and, for an owner, a list of their own and the chats
+ * they are heard in.
  *
- * @param {any} person - The person to edit, if any
- * @returns {Draft} The draft
+ * @param
+ * {{ person?: any, draft: Draft, set: (key: keyof Draft) => (value: any) => void, edits: ReturnType<typeof useDraftForm> }}
+ * props - The person as loaded, the draft and its field setters
+ * @returns {Markup} The fieldsets
  */
-const initialDraft = person => ({
-  name: person?.name ?? '',
-  roles: person?.roles ?? ['member'],
-  aliases: person?.aliases ?? [],
-  description: person?.description ?? '',
-  permissions: person?.permissions ? structuredClone(person.permissions) : null,
-  identities: structuredClone(person?.identities ?? {}),
-});
+const AccessFields = ({ person, draft, set, edits }) => {
+  const loaded = useProjects();
+  /** @type {any[]} */
+  const projects = loaded.data?.projects ?? [];
+  const projectName = projectNamer(person, projects);
+  // Nothing limits an owner of the server.
+  const unlimited = draft.groups.some(
+    item => item.group === 'owner' && item.projects === null
+  );
 
-/**
- * The body of an edit: permissions only when they changed, since sending
- * untouched ones would re-check their projects on every save, and the server
- * keeps the stored ones when the key is left out.
- *
- * @param {any} person - The person as loaded
- * @param {Draft} body - The edited draft
- * @returns {Partial<Draft>} What to send
- */
-const changesOf = (person, body) => {
-  const { permissions, ...rest } = body;
-  const unchanged =
-    JSON.stringify(permissions) === JSON.stringify(person.permissions ?? null);
-
-  return unchanged ? rest : body;
+  return html`${
+    !draft.own &&
+    html`<${Roles}
+      person=${person}
+      projects=${projects}
+      value=${draft.groups}
+      onChange=${set('groups')}
+      projectName=${projectName}
+    />`
+  }
+  ${
+    isAdmin() &&
+    !unlimited &&
+    html`${
+        !beyondRoles(person) &&
+        html`<${PermissionsField}
+          form=${edits}
+          person=${person}
+          own=${draft.own}
+          onChange=${set('own')}
+          projectName=${projectName}
+        />`
+      }
+      <${ChatsField}
+        form=${edits}
+        limits=${draft.limits}
+        onChange=${set('limits')}
+      />`
+  }`;
 };
 
 /**
- * Saves the draft: POST /people for a new person, PATCH /people/:id for an
- * edit.
- *
- * @param {any} person - The person as loaded, if editing
- * @param {Draft} draft - The form's values
- * @returns {Promise<any>} The saved person
- */
-const save = (person, draft) => {
-  const body = {
-    ...draft,
-    name: draft.name.trim(),
-    description: draft.description.trim(),
-  };
-
-  return person
-    ? api.patch(
-        `/people/${encodeURIComponent(person.id)}`,
-        changesOf(person, body)
-      )
-    : api.post('/people', body);
-};
-
-/**
- * Creates a person or edits one. POST /people, PATCH /people/:id.
+ * Creates a person or edits one. POST /people, PATCH /people/:id and
+ * PUT /people/:id/groups. Who is no owner names a newcomer and picks roles,
+ * and changes only the roles of somebody already there.
  *
  * @param
  * {{ person?: any, platforms?: string[] | null, chatSetup?: string, onDone: (person: any) => void, onCancel?: () => void }}
@@ -292,40 +293,42 @@ export const PersonForm = ({
   const draft = /** @type {Draft} */ (edits.values);
   const { set } = edits;
   const form = usePersonSubmit(edits, person, onDone);
+  const owner = isAdmin();
 
   return html`<form class="form person-form" onSubmit=${form.onSubmit}>
-    <${TextField}
-      label="Name"
-      value=${draft.name}
-      onInput=${set('name')}
-      required=${true}
-      error=${form.errors.name}
-    />
-    <${AboutFields}
-      form=${edits}
+    ${
+      (owner || !person) &&
+      html`<${TextField}
+          label="Name"
+          value=${draft.name}
+          onInput=${set('name')}
+          required=${true}
+          error=${form.errors.name}
+        />
+        <${AboutFields}
+          form=${edits}
+          draft=${draft}
+          set=${set}
+          error=${form.errors.description}
+        />`
+    }
+    <${AccessFields}
+      person=${person}
       draft=${draft}
       set=${set}
-      error=${form.errors.description}
+      edits=${edits}
     />
-    <${RolesField}
-      roles=${draft.roles}
-      onChange=${set('roles')}
-      error=${form.errors.roles}
-    />
-    <${PermissionsField}
-      form=${edits}
-      roles=${draft.roles}
-      permissions=${draft.permissions}
-      onChange=${set('permissions')}
-    />
-    <${IdentitiesField}
-      draftForm=${edits}
-      identities=${draft.identities}
-      saved=${person?.identities ?? {}}
-      configured=${platforms ?? null}
-      chatSetup=${chatSetup}
-      onChange=${set('identities')}
-    />
+    ${
+      owner &&
+      html`<${IdentitiesField}
+        draftForm=${edits}
+        identities=${draft.identities}
+        saved=${person?.identities ?? {}}
+        configured=${platforms ?? null}
+        chatSetup=${chatSetup}
+        onChange=${set('identities')}
+      />`
+    }
     <${DraftStatus} form=${edits} />
     <${FormFooter}
       busy=${form.busy}

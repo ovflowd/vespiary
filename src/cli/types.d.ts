@@ -53,7 +53,7 @@ export interface Output {
   line(text?: string): void;
   /** With `--json` prints `data`; otherwise runs the human renderer (or prints `data` as YAML). */
   result<T>(data: T, human?: (data: T) => void): void;
-  yaml(value: unknown): void;
+  yaml(value: unknown, shown?: (text: string) => string): void;
   success(text: string): void;
   info(text: string): void;
   warn(text: string): void;

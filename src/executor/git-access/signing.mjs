@@ -1,12 +1,16 @@
 import { join } from 'node:path';
 
+import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { GIT_SIGN_PROGRAM } from '#git/constants.mjs';
 import { writeGitSignProgram } from '#git/sign-client.mjs';
+import { requestSignature } from '#security/signer.mjs';
+import { leavesDrafts } from '#services/job-model.mjs';
 
 import { signingConfig } from '../commit-signing.mjs';
 import { chmodNoFollow } from '../files.mjs';
 import { isSignedCandidate } from '../integration-job.mjs';
-import { signerKey, keyBlob } from './signer-key.mjs';
+import { keepTrying } from '../settle.mjs';
+import { keyBlob, signerKey } from '../sshsig.mjs';
 
 /** @import { GitGrant } from '#git/types.d.ts' */
 /** @import { ExecutorRuntime, GitConfigPair, SigningSettings, TrackedJob } from '../types.d.ts' */
@@ -134,4 +138,98 @@ export const grantSigningConfig = async (runtime, grant, legacy) => {
   const config = await heldKeyConfig(runtime, signing);
 
   return config;
+};
+
+/** Drafts stay unsigned, also when the user's own Git config signs. */
+export const UNSIGNED = /** @type {GitConfigPair[]} */ ([
+  ['commit.gpgsign', 'false'],
+  ['tag.gpgsign', 'false'],
+]);
+
+/**
+ * Whether Vespiary signs the commits of a job: its profile when the grant names
+ * one, else the node's `executor.signing`.
+ *
+ * @param {GitGrant} grant - The job's grant
+ * @param {SigningSettings} legacy - `executor.signing`
+ * @returns {boolean} False when the profile or the settings do not sign
+ */
+export const vespiarySigns = ({ identity, signing }, legacy) => {
+  if (!identity) {
+    return legacy.enabled && legacy.publicKey !== null;
+  }
+  return Boolean(
+    signing && (signing.kind !== 'signer' || signing.publicKey !== null)
+  );
+};
+
+/**
+ * The signing config of a read-write job's agent. Where Vespiary writes the
+ * final commits, the agent's own are drafts and it gets nothing to sign with.
+ * Elsewhere they are signed like the one the executor makes at the end.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - The job's grant
+ * @param {SigningSettings} legacy - `executor.signing`
+ * @returns {Promise<GitConfigPair[] | null>} The config, or null
+ */
+export const agentSigning = async (runtime, item, grant, legacy) => {
+  if (item.state.job.mode !== 'rw') {
+    return null;
+  }
+  if (leavesDrafts(item.state.job)) {
+    return vespiarySigns(grant, legacy) ? UNSIGNED : null;
+  }
+
+  const config = await grantSigningConfig(runtime, grant, legacy);
+
+  return config;
+};
+
+/**
+ * Signs the final commits from this process, with the same key as
+ * `grantSigningConfig`.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {GitGrant} grant - The job's grant
+ * @param {SigningSettings} legacy - `executor.signing`
+ * @returns {Promise<((data: Buffer) => Promise<string>) | null>} Makes a
+ * signature, or null for unsigned commits
+ */
+export const commitSigner = async (runtime, item, grant, legacy) => {
+  if (!vespiarySigns(grant, legacy)) {
+    return null;
+  }
+  const { signing } = grant;
+  const kind = signing?.kind === 'signer' ? undefined : signing?.kind;
+  const socket = signing?.socket ?? legacy.socket;
+  if (signing && !kind) {
+    await checkSignerKey(runtime, socket, signing.publicKey);
+  }
+  return async data => {
+    let signature = '';
+    /**
+     * Needs the signer, or for a key Vespiary holds the store: it reads the key
+     * and writes the audit log.
+     */
+    const sign = async () => {
+      if (!kind) {
+        const answer = await requestSignature(socket, data);
+        signature = answer.toString('utf8');
+        return;
+      }
+      try {
+        signature = await runtime.git.sign(item, kind, data);
+      } catch (error) {
+        // The program that signs is missing. No later try finds it.
+        throw hasErrorCode(error, 'E_UNAVAILABLE')
+          ? conflict(/** @type {Error} */ (error).message, undefined, error)
+          : error;
+      }
+    };
+    await keepTrying(runtime, item, sign, { what: 'sign the final commits' });
+    return signature;
+  };
 };

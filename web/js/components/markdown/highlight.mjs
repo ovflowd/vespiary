@@ -31,6 +31,32 @@ const drawable = (tokens, levels) =>
     .join('');
 
 /**
+ * The Diff grammar takes every `---` and `+++` line for a file header, also a
+ * changed `--i;` or `++i;`. In a hunk, only the two together are one.
+ * @param {any[]} tokens - Tokens of a diff
+ * @returns {any[]} Tokens with those lines as removed and added
+ */
+const changedLines = tokens => {
+  let hunk = false;
+  return tokens.map((token, index) => {
+    const line = typeof token === 'string' ? token : token.children.join('');
+    hunk ||= /^@@ /mu.test(line);
+    if (
+      !hunk ||
+      token.scope !== 'comment' ||
+      !/^(?:-{3}|\+{3})/u.test(line) ||
+      (line.startsWith('--- ') &&
+        tokens[index + 2]?.children?.[0].startsWith('+++ ')) ||
+      (line.startsWith('+++ ') &&
+        tokens[index - 2]?.children?.[0].startsWith('--- '))
+    ) {
+      return token;
+    }
+    return { ...token, scope: line.startsWith('-') ? 'deletion' : 'addition' };
+  });
+};
+
+/**
  * Highlights code using self-hosted grammars. Tokens replace the plain text,
  * so they only count if they hold all of it: highlight.js returns what it has
  * so far when it fails, and crafted code nests deeper than a page can draw.
@@ -50,5 +76,8 @@ export const highlight = async (text, language) => {
     core.registerLanguage(language, definition.default);
   }
   const tokens = core.highlight(text, { language })._emitter.rootNode.children;
-  return drawable(tokens, MARKDOWN_LIMITS.maxNesting) === text ? tokens : null;
+  if (drawable(tokens, MARKDOWN_LIMITS.maxNesting) !== text) {
+    return null;
+  }
+  return language === 'diff' ? changedLines(tokens) : tokens;
 };

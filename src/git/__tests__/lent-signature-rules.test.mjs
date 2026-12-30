@@ -85,7 +85,6 @@ describe('a squash that another node builds', () => {
     const policy = { mergeMethod: 'squash', conflicts: false };
     const made = await leased(t, test, policy, true);
     const { payload, sign, lending, jobId, repo, lentRows } = made;
-    assert.equal(lending.commits[0].author, null);
     const project = await t.services.projects.get(repo.p.id);
     await t.services.projects.update(repo.p.id, {
       providerOverrides: {
@@ -103,8 +102,14 @@ describe('a squash that another node builds', () => {
       '--format=%an <%ae> %ad',
       'refs/heads/two'
     );
+    assert.equal(lending.commits[0].author, head);
     /** @type {[string, Parameters<typeof payload>[0], RegExp][]} */
     const refused = [
+      [
+        'profile author',
+        { author: 'Author <author@example.org> 1700000000 +0000', message },
+        /the author of/,
+      ],
       ['no project trailer', { message: start }, /the message of/],
       ['one more trailer', { message: `${message}\nCloses: #1` }, /message/],
       ['another trailer', { message: `${start}\nTool: x` }, /the message of/],

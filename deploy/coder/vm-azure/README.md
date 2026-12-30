@@ -18,6 +18,9 @@ The parameters set the providers and models, the owner, projects, the dashboard 
 accounts, chat channels, region, VM size, data disk size and agent CLIs. Credentials are ephemeral
 parameters: they apply only to the build you enter them in.
 
+With the address of a Vespiary you already run and a join code from `vespiary nodes add`, the workspace
+becomes a node of that one instead, and you can skip the next step.
+
 In the workspace's terminal, run `vespiary setup-code`. Then open the dashboard with the
 workspace's **Vespiary** button if you gave its URL as the dashboard URL parameter, or at
 `http://localhost:7700` after `coder port-forward <workspace> --tcp 7700:7700`.

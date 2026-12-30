@@ -91,6 +91,20 @@ const satellites = [
   },
   { id: 'n3', name: 'Laptop', state: 'down', version: '0.3.0' },
 ];
+/** The primary connects to it over SSH, and cannot at the moment. */
+const cutOff = {
+  id: 'n4',
+  name: 'Cloud',
+  state: 'down',
+  version: '0.4.0',
+  forward: {
+    target: 'ubuntu@203.0.113.7',
+    state: 'down',
+    since: now - 720000,
+    error:
+      'The machine does not answer the primary (Connection timed out). Is it on, and can the primary open this address? If the address changed, add the machine again over SSH.',
+  },
+};
 const live = {
   id: 'a',
   nodeId: 'n1',
@@ -133,6 +147,7 @@ export const Errors = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Reconnecting')).toBeVisible();
     await expect(canvas.getByText('Down')).toBeVisible();
+    await expect(canvas.getByText('SSH connection down')).toBeVisible();
     const removed = await canvas.findByText('Retired worker');
     await expect(removed).toBeVisible();
     await expect(canvas.getByText('Left the cluster')).toBeVisible();
@@ -153,7 +168,7 @@ export const Errors = {
     view: {
       ...view,
       connected: 1,
-      satellites,
+      satellites: [...satellites, cutOff],
       history: {
         sessions: [
           {

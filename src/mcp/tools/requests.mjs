@@ -1,8 +1,14 @@
 import { z } from 'zod';
 
-import { principalOf } from '#access/principal.mjs';
-import { callerRef, isScopedRole } from '#api/auth/guard.mjs';
-import { readScope } from '#api/auth/scope/visibility.mjs';
+import { callerRef, isScopedRole, requestView } from '#api/auth/guard.mjs';
+import { isPerson } from '#api/auth/rights.mjs';
+import {
+  assertSeesDm,
+  dmReaderOf,
+  readScope,
+  requestPosterOf,
+  visibleRequest,
+} from '#api/auth/scope/visibility.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
 import { ago } from '#core/time.mjs';
@@ -39,12 +45,17 @@ import { senderLine, senderView } from './sender-view.mjs';
 /**
  * A request without the session and account ids it was filed under.
  *
+ * @param {ToolCall['auth']} auth - The caller
  * @param {HumanRequest} request - The request
  * @returns {Omit<HumanRequest, 'sessionId' | 'accountRef'>} The request for
  * display
  */
-const withoutCallerIds = request => {
-  const { sessionId: _sessionId, accountRef: _accountRef, ...rest } = request;
+const withoutCallerIds = (auth, request) => {
+  const {
+    sessionId: _sessionId,
+    accountRef: _accountRef,
+    ...rest
+  } = requestView(auth, request);
 
   return rest;
 };
@@ -98,6 +109,19 @@ const requestHolders = async call => {
   );
 };
 
+/**
+ * Whose requests a caller lists: a limited caller's own, and nobody else's
+ * private chats unless it reads them.
+ *
+ * @param {ToolCall['auth']} auth - The caller
+ * @returns {{ personId: string | undefined, dmReader: string | null | undefined }}
+ * The filters
+ */
+const readsOf = auth => ({
+  personId: requestPosterOf(auth),
+  dmReader: dmReaderOf(auth),
+});
+
 const listRequestsInput = z.strictObject({
   offset: z.number().int().min(0).max(2147483647).default(0),
   before: idCursor
@@ -141,6 +165,7 @@ export const requestTools = [
      */
     async run(args, call) {
       const status = args.open_only ? /** @type {const} */ ('open') : undefined;
+      const poster = requestPosterOf(call.auth);
       const query =
         isScopedRole(call.auth) || !(args.session_id || args.account_id)
           ? { accountRef: callerRef(call.auth), status, limit: args.limit }
@@ -151,7 +176,10 @@ export const requestTools = [
               limit: args.limit,
             };
       const scope = await readScope(call.services, call.auth);
-      const requests = await call.services.requests.mine(query, scope);
+      const requests = await call.services.requests.mine(
+        poster ? { personId: poster, status, limit: args.limit } : query,
+        scope
+      );
       const summaries = requests.map(requestSummary);
       const now = call.ctx.clock.now();
       const lines = summaries.map(item => {
@@ -185,8 +213,7 @@ export const requestTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      const scope = await readScope(call.services, call.auth);
-      const request = await call.services.requests.get(args.id, scope);
+      const request = await visibleRequest(call.services, call.auth, args.id);
       if (
         isScopedRole(call.auth) &&
         request.accountRef !== callerRef(call.auth)
@@ -198,7 +225,9 @@ export const requestTools = [
 
       const replies = request.replies ?? [];
       const seen = request.repliesSeen;
-      if (seen !== replies.length) {
+      const theirs =
+        isPerson(call.auth) && request.personId !== call.auth.personId;
+      if (!theirs && seen !== replies.length) {
         await call.services.requests.markRepliesSeen(
           request.id,
           replies.length
@@ -219,7 +248,7 @@ export const requestTools = [
       }
 
       return result(lines.join('\n'), {
-        request: withoutCallerIds(request),
+        request: withoutCallerIds(call.auth, request),
         newReplies: Math.max(0, replies.length - seen),
       });
     },
@@ -250,16 +279,18 @@ export const requestTools = [
     async run(args, call) {
       const self = orchestratorOfScope(call.auth.scope);
       const scope = await readScope(call.services, call.auth);
+      const reads = readsOf(call.auth);
       const { requests: service } = call.services;
       const { waiting_on: waitingOn, offset, before, limit } = args;
       let requests;
       let total;
       if (args.open_only) {
-        requests = await service.listOpen(waitingOn, scope);
+        requests = await service.listOpen(waitingOn, scope, reads);
       } else {
         const holder = args.all ? undefined : (self ?? undefined);
-        total = await service.count({ holder, waitingOn });
-        const query = { holder, waitingOn, offset, before, limit };
+        const filters = { ...reads, holder, waitingOn };
+        total = await service.count(filters);
+        const query = { ...filters, offset, before, limit };
         requests = await service.list(query, scope);
       }
 
@@ -288,6 +319,7 @@ export const requestTools = [
           : '';
         const handled = holder ? `, handled by ${holder}` : '';
 
+        // Whoever chose them must not write a line that looks like ours.
         return (
           `## ${request.id} [${request.status}, waiting on ${request.waitingOn}, p${request.priority}, ${request.kind}] ${quoteData(request.title)}\nfrom ${quoteData(request.fromLabel)} via ` +
           `${request.source}, ${ago(request.updatedAt, now)}, ${request.replies?.length ?? 0} replies${handled}${parent}${who}\n` +
@@ -298,7 +330,7 @@ export const requestTools = [
       return result(lines.join('\n\n') || 'No requests.', {
         total: total ?? visible.length,
         requests: shown.map(request => ({
-          ...request,
+          ...requestView(call.auth, request),
           sender: request.personId
             ? (senders.get(request.personId) ?? null)
             : null,
@@ -338,6 +370,7 @@ export const requestTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertSeesDm(call.services, call.auth, args.id);
       await assertRequestClaim(
         call.services,
         call.ctx.clock,
@@ -352,10 +385,7 @@ export const requestTools = [
         const approval = await call.services.requests.escalate(
           args.id,
           args.text,
-          {
-            ...call.actor,
-            principal: principalOf(call.auth),
-          }
+          call.actor
         );
         await audit(call, 'request.escalate', args.id, { ref: approval.ref });
         return result(`Waiting for approval ${approval.ref}.`, { approval });
@@ -382,6 +412,7 @@ export const requestTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertSeesDm(call.services, call.auth, args.id);
       await assertRequestClaim(
         call.services,
         call.ctx.clock,
@@ -395,7 +426,7 @@ export const requestTools = [
       await audit(call, 'request.close', args.id);
 
       return result(`Closed ${closed.id}.`, {
-        request: withoutCallerIds(closed),
+        request: withoutCallerIds(call.auth, closed),
       });
     },
   }),

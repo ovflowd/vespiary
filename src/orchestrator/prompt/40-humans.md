@@ -5,7 +5,8 @@
   details in each option's `consequence`, your recommendation, and a safe expiry default. Write a short title
   that says what the owner is deciding. Use `work_ref` to link
   a job or unanswered request. Park that item and keep working. Approvals deliver the selected option and note
-  back into your next wake.
+  back into your next wake. To connect or change a chat channel, use `propose_channel`: the owner checks the
+  form and enters any credential. To add checks to a project, use `propose_checks`.
 - **Pending approvals:** Vespiary sends the first decision notice. Never list, count or chase pending approvals
   in a chat message, board update or brief unless the owner asks. If new information changes what to choose,
   tell the owner only what is new.

@@ -8,7 +8,6 @@ import {
   CLI_LOGIN_TIMEOUT_MS,
   DEFAULT_SCOPES,
   DEVICE_DEFAULT_INTERVAL_SEC,
-  DEVICE_MAX_ACTIVE,
   DEVICE_RETAIN_MS,
 } from './constants.mjs';
 import {
@@ -17,8 +16,10 @@ import {
   verificationLink,
   storeToken,
 } from './device-accounts.mjs';
+import { claimStart } from './device-limit.mjs';
 import { endpoints, webBase } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
+import { servicesOf } from './personal.mjs';
 
 /** @import { Selection } from '#src/githosts/types.d.ts' */
 /** @import { Logger } from 'pino' */
@@ -40,13 +41,16 @@ import { expectOk, hostRequest } from './http.mjs';
  * @property {string | null} [clientId] - The OAuth or GitHub App client id
  * @property {string | null} [clientSecret] - Kept to refresh expiring tokens
  * @property {string | null} [scope] - The scopes to ask for
+ * @property {boolean} [emails] - Whether gh asks for the user's addresses too
  * @property {{baseUrl:string,selection:Selection}} [connection] - Managed permissions
  * @property {GitAccountRecord} [replacement] - Connection snapshot to replace
  * @property {boolean} [isDefault] - Make it the host's default
  */
 
 /**
- * @typedef {{key:string, actor:string,receipt?:Parameters<typeof recordTerms>[1]}} DeviceOwner
+ * @typedef {{key:string, actor:string, personId?:string, given?:number|null, receipt?:Parameters<typeof recordTerms>[1]}} DeviceOwner - With
+ * `personId`, the account becomes that person's instead of Vespiary's, unless
+ * somebody else gave them a passkey since `given`
  */
 
 /**
@@ -71,6 +75,7 @@ import { expectOk, hostRequest } from './http.mjs';
 /**
  * @typedef {object} Manager
  * @property {Map<string, DeviceSession>} sessions - Sessions by id
+ * @property {Set<DeviceOwner>} starting - Whose sign-in has no code yet
  * @property {Pick<Services, 'git' | 'audit' | 'secrets' | 'kv' | 'terms'>} services - Where
  * accounts and their secrets go
  * @property {HostDeps} host - fetch and the clock
@@ -165,6 +170,19 @@ const claimWrite = (manager, session) => {
 };
 
 /**
+ * What a sign-in may read and write: the accounts of the person it is for, or
+ * Vespiary's.
+ *
+ * @param {Manager} manager - The sessions and services
+ * @param {DeviceOwner} owner - Who started it
+ * @returns {Manager} The same with those accounts
+ */
+const accountsFor = (manager, { personId }) =>
+  personId
+    ? { ...manager, services: servicesOf(manager.services, personId) }
+    : manager;
+
+/**
  * Checks on a waiting gh or glab sign-in, and ends it once the CLI did.
  *
  * @param {Manager} manager - The sessions and services
@@ -173,8 +191,9 @@ const claimWrite = (manager, session) => {
  * @returns {Promise<void>}
  */
 const pollCli = async (manager, session, run) => {
-  const outcome = await checkCliLogin(manager, session.input, run, {
-    owner: session.owner,
+  const { owner, input } = session;
+  const outcome = await checkCliLogin(accountsFor(manager, owner), input, run, {
+    owner,
     /**
      * Check before contacting the host.
      * @returns {boolean} True only while the device session is still waiting.
@@ -344,23 +363,23 @@ const start = async (manager, owner, input) => {
     throw invalid('the device flow works with GitHub and GitLab hosts');
   }
 
-  const waiting = [...manager.sessions.values()].filter(
-    session => session.state === 'waiting'
-  );
-  if (waiting.length >= DEVICE_MAX_ACTIVE) {
-    throw conflict(
-      'too many device sign-ins are waiting; finish or cancel one'
-    );
-  }
-
   const begin = input.method === 'cli' ? startCli : startOauth;
-  const session = await begin(
-    manager,
-    typeof owner === 'string' ? { key: owner, actor: owner } : owner,
-    input
+  const starter =
+    typeof owner === 'string' ? { key: owner, actor: owner } : owner;
+  claimStart(manager, starter, earlier =>
+    finish(manager, earlier, {
+      state: 'cancelled',
+      detail: 'another sign-in was started',
+    })
   );
 
-  return session;
+  try {
+    const session = await begin(manager, starter, input);
+
+    return session;
+  } finally {
+    manager.starting.delete(starter);
+  }
 };
 
 /**
@@ -443,7 +462,11 @@ const startOauth = async (manager, owner, input) => {
  * @returns {Promise<DeviceSessionView>} The code to show
  */
 const startCli = async (manager, owner, input) => {
-  const shown = await openCliLogin(manager, input, manager.cliCodeWaitMs);
+  const shown = await openCliLogin(
+    accountsFor(manager, owner),
+    input,
+    manager.cliCodeWaitMs
+  );
   const now = manager.host.now();
   /** @type {DeviceSession} */
   const session = {
@@ -579,14 +602,14 @@ const stop = manager => {
  * glab runs the flow instead and the account reads its token from that
  * login. Sessions live in this process.
  *
- * @param {Omit<Manager, 'sessions'>} deps - Services, host access and the
+ * @param {Omit<Manager, 'sessions' | 'starting'>} deps - Services, host access and the
  * logger
  * @returns {{ start: (owner: string | DeviceOwner, input: DeviceStart) => Promise<DeviceSessionView>; pollNow: (id: string, owner: string) => Promise<DeviceSessionView>; link: (id: string, owner: string) => SignInLink; cancel: (id: string, owner: string) => DeviceSessionView; stop: () => void; }}
  * Session operations and cleanup bound to one device-flow manager.
  */
 export const createDeviceFlows = deps => {
   /** @type {Manager} */
-  const manager = { ...deps, sessions: new Map() };
+  const manager = { ...deps, sessions: new Map(), starting: new Set() };
 
   return {
     start: start.bind(null, manager),

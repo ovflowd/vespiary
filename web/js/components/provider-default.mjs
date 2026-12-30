@@ -6,7 +6,7 @@ import {
   savedDefault,
   saveProviderDefault,
 } from '../lib/provider-default.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { mayEverywhere } from '../lib/rights.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
@@ -69,7 +69,7 @@ const saveControl = ({ provider, known, value, effort, disabled, run }) => {
 
 /**
  * Saves the choice of a picker for every run of its provider that chooses
- * nothing, or takes a saved one back. Only admins may change settings.
+ * nothing, or takes a saved one back. Only owners and admins of every project may.
  *
  * @param {{provider:string,known?:Catalogue|null,editingDefault?:boolean,value:string,effort:string,disabled:boolean,run:Run}} props - The provider, its
  * defaults, what the picker has chosen and how it saves
@@ -78,7 +78,7 @@ const saveControl = ({ provider, known, value, effort, disabled, run }) => {
 export const ProviderDefault = props => {
   const { provider, known, value, effort, disabled, run } = props;
   const note = usePrefixedId('others');
-  if (!isAdmin() || !provider || !known) {
+  if (!mayEverywhere('manage') || !provider || !known) {
     return null;
   }
   const owned = clearable(provider, known);

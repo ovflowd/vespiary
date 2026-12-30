@@ -86,8 +86,9 @@ async function runnable(deps, nodes, offered) {
     );
 }
 
-/** A policy retry or a mere preference for a non-writer leaves availability to
- * lease routing and only checks a pin.
+/** A policy retry, a decline or a mere preference for a non-writer leaves
+ * availability to lease routing and only checks a pin. An independent review
+ * needs a provider that some runner supports, also after a decline.
  * @param {Pick<Context, 'deps'|'project'|'work'>} ctx - Child job routing
  * @param {string|null} node - Child job affinity
  * @param {{leased:boolean,offered:boolean}} options - Kind of selection
@@ -116,7 +117,7 @@ async function providerFit(ctx, node, { leased, offered }) {
  * @param {Context} ctx - Current work
  * @param {Round|undefined} prior - Original reviewer
  * @param {string|null} node - Child job affinity
- * @param {{offered?:boolean,choice?:{eligible:(model:string|undefined)=>boolean,first:string,preference:boolean}}} [options] - Skip providers that runners last reported unavailable, and queue fix constraints
+ * @param {{offered?:boolean,choice?:{eligible:(model:string|undefined)=>boolean,first:string,preference:boolean},declined:Set<string|undefined>}} options - Skip providers that runners last reported unavailable, queue fix constraints, and providers that declined this commit
  * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
  * z.infer<typeof level> | null, accountId?: string | null } | undefined>} A reviewer
  * independent of the prior one, if configured. */
@@ -124,10 +125,10 @@ export async function reviewer(
   ctx,
   prior,
   node,
-  { offered = false, choice } = {}
+  { offered = false, choice, declined }
 ) {
   const { deps, project, work, refused, policy } = ctx;
-  if (![prior, refused, choice].some(Boolean)) {
+  if (![prior, refused, choice, declined.size].some(Boolean)) {
     return;
   }
   const swarm = await deps.settings.get('swarm');
@@ -136,7 +137,9 @@ export async function reviewer(
   const candidates = reviewCandidateSpecs({ swarm, providers }, accounts);
   const specs = new Set([...(choice ? [choice.first] : []), ...candidates]);
   const fits = await providerFit({ deps, project, work }, node, {
-    leased: [refused, choice?.preference].some(Boolean),
+    leased: [refused, choice?.preference, !prior && declined.size].some(
+      Boolean
+    ),
     offered,
   });
   const rules = {
@@ -148,6 +151,7 @@ export async function reviewer(
     prior,
     excluded: refused && refusedTargets(refused),
     eligible: choice?.eligible,
+    declined,
   };
   for (const spec of specs) {
     const found = await usableTarget(deps, spec, rules);
@@ -158,11 +162,11 @@ export async function reviewer(
     }
   }
   if (prior && ![refused, choice].some(Boolean)) {
-    return sameModel(deps, providers, prior, fits);
+    return sameModel(deps, prior, rules);
   }
 }
 
-/** @typedef {{settings:Parameters<typeof fallbackTarget>[0],overrides:Parameters<typeof fallbackTarget>[1],accounts:{provider:string}[],node:string|null,fits:Awaited<ReturnType<typeof providerFit>>,prior:Round|undefined,excluded:ReturnType<typeof refusedTargets>|undefined,eligible:((model:string|undefined)=>boolean)|undefined}} Selection */
+/** @typedef {{settings:Parameters<typeof fallbackTarget>[0],overrides:Parameters<typeof fallbackTarget>[1],accounts:{provider:string}[],node:string|null,fits:Awaited<ReturnType<typeof providerFit>>,prior:Round|undefined,excluded:ReturnType<typeof refusedTargets>|undefined,eligible:((model:string|undefined)=>boolean)|undefined,declined:Set<string|undefined>}} Selection */
 
 /** @param {Context['deps']} deps - Services
  * @param {string} spec - Provider and optional model
@@ -172,6 +176,9 @@ async function usableTarget(deps, spec, rules) {
   const { settings, overrides, accounts, node, fits } = rules;
   const target = fallbackTarget(settings, overrides, spec, node);
   const provider = providerId.parse(target.provider);
+  if (rules.declined.has(provider)) {
+    return;
+  }
   if (accounts.some(account => account.provider === provider)) {
     const available = await deps.accounts.candidates(provider);
     if (!available.length) {
@@ -214,14 +221,17 @@ const reviewModel = (prior, excluded, providers, { provider, model }) =>
 
 /**
  * @param {Context['deps']} deps - Services
- * @param {Parameters<typeof roleProblem>[1]['providers']} providers - Provider settings
  * @param {Round} prior - Original reviewer
- * @param {Awaited<ReturnType<typeof providerFit>>} fits - Node constraints
+ * @param {Pick<Selection,'settings'|'fits'|'declined'>} rules - Provider settings, node constraints and providers that declined
  * @returns {ReturnType<typeof anotherAccount>} The same model on another account
  */
-async function sameModel(deps, providers, prior, fits) {
+async function sameModel(deps, prior, { settings, fits, declined }) {
   const previous = providerId.safeParse(prior.provider);
-  if (!previous.success || !providers[previous.data].enabled) {
+  if (
+    !previous.success ||
+    declined.has(previous.data) ||
+    !settings.providers[previous.data].enabled
+  ) {
     return;
   }
   const compatible = await fits(previous.data);

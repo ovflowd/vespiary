@@ -26,7 +26,7 @@ import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
-import { jobEnvironment } from './job-environment.mjs';
+import { fixEnvironment, jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { maskResultFile } from './result-file.mjs';
@@ -300,14 +300,6 @@ const runGated = async (run, supervisor, io) => {
   }
 };
 
-/** @param {ChildExit} exit - Provider result
- * @param {Supervisor} supervisor - Child lifecycle
- * @returns {boolean}
- * True only after a clean normal exit without a configuration error.
- */
-const canRunHooks = (exit, supervisor) =>
-  exit.code === 0 && !exit.configurationError && supervisor.reason === 'exit';
-
 /**
  * Opens the job's log.
  *
@@ -389,6 +381,10 @@ const runChildren = async (run, collector) => {
   if (setupError === null && supervisor.reason === 'exit') {
     if (spec.checks) {
       exit = await runChecks(run, supervisor, { output, collector });
+      if (exit.code === 0 && supervisor.reason === 'exit') {
+        const failure = await runGitHooks(spec, supervisor, stderr, run.env);
+        exit = { ...exit, code: failure ? 1 : 0 };
+      }
     } else {
       const io = { stdin, stderr, output, collector, leftovers: stack };
       ({ exit, setupError, gateFailureSummary } = await runGated(
@@ -400,12 +396,6 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
-  if (canRunHooks(exit, supervisor)) {
-    const hookFailure = await runGitHooks(spec, supervisor, stderr, run.env);
-    if (hookFailure) {
-      exit = { ...exit, code: 1 };
-    }
-  }
   return { exit, setupError, gateFailureSummary, reason: supervisor.reason };
 };
 
@@ -438,6 +428,7 @@ const startRun = async options => {
   const pidInfo = { pid: process.pid, startTime, attempt: spec.attempt };
   await writeJsonAtomic(files.pidfile, pidInfo, { mode });
   const env = jobEnvironment(options.env ?? process.env);
+  const fixEnv = fixEnvironment(env, spec);
   const hidden = await socketFolders(paths.run, env);
 
   return {
@@ -445,7 +436,8 @@ const startRun = async options => {
     files,
     mode,
     env,
-    mask: new KeyMask(environmentKeys(env)),
+    fixEnv,
+    mask: new KeyMask([...environmentKeys(env), ...environmentKeys(fixEnv)]),
     pidInfo,
     parseOutputLine,
     adapter,
@@ -491,6 +483,7 @@ export const runExecWrapper = async options => {
 
   const outcome = describeExit(run, ended, output);
   recordGate(run, ended, output, outcome);
+  outcome.checkRuns = run.checkRuns;
   if (run.mergeReport) {
     outcome.mergeReport = run.mergeReport;
     outcome.checkProblems = run.checkProblems;
@@ -512,7 +505,10 @@ export const runExecWrapper = async options => {
   } finally {
     const safe = run.mask.maskRecord(status);
     const signed = signStatus(safe, options.statusKey);
-    await writeJsonAtomic(files.status, signed, { mode });
+    // Indenting thousands of failure fields can exceed the status budget.
+    await writeFileAtomic(files.status, `${JSON.stringify(signed)}\n`, {
+      mode,
+    });
   }
   return ended.exit.code ?? 1;
 };

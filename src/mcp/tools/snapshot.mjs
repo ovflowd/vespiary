@@ -1,3 +1,9 @@
+import {
+  dmReaderOf,
+  readScope,
+  requestPosterOf,
+  withVisibleParents,
+} from '#api/auth/scope/visibility.mjs';
 import { clusterView } from '#cluster/health.mjs';
 import { startOfUtcDay } from '#core/clock.mjs';
 import { quoteData } from '#core/text.mjs';
@@ -19,7 +25,7 @@ import { clip, isoTime } from './result.mjs';
 /** @import { LeaderInfo, NodeHealth, NodeView } from '../../cluster/types.d.ts' */
 /** @import { ObservedWindow } from '../../providers/types.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
-/** @import { Job, UsageTotals } from '#services/types.d.ts' */
+/** @import { Job,JobState, UsageTotals } from '#services/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
 /** @typedef {Awaited<ReturnType<typeof liveSnapshot>>} Snapshot */
@@ -95,16 +101,32 @@ const latestProgress = async (services, active) => {
  * }>}
  * Store data and the observation time used to assemble the snapshot.
  */
-const readParts = async ({ services, ctx }) => {
+const readParts = async ({ services, ctx, auth }) => {
+  const projectIds = await readScope(services, auth);
+  /** @param {JobState[]} state - States to list
+   * @returns {Promise<Job[]>} Jobs visible in the snapshot */
+  const listed = async state => {
+    const jobs = await services.queue.list({ state, projectIds });
+    return projectIds ? withVisibleParents(services, auth, jobs) : jobs;
+  };
   const now = ctx.clock.now();
-  const counts = await services.jobs.counts();
-  const active = await services.queue.list({ state: [...ACTIVE_STATES] });
-  const queued = await services.queue.list({ state: 'queued' });
-  const parked = await services.queue.list({ state: 'parked' });
-  const approvals = await services.approvals.pending();
-  const openRequests = await services.requests.countOpen();
-  const unacked = await services.jobs.unacked({ limit: UNACKED_SHOWN });
-  const usageToday = await services.usage.totals({ since: startOfUtcDay(now) });
+  const counts = await services.jobs.counts({ projectIds });
+  const active = await listed([...ACTIVE_STATES]);
+  const queued = await listed(['queued']);
+  const parked = await listed(['parked']);
+  const approvals = await services.approvals.pending(projectIds);
+  const openRequests = await services.requests.countOpen({
+    personId: requestPosterOf(auth),
+    dmReader: dmReaderOf(auth),
+  });
+  const unacked = await services.jobs.unacked({
+    projectIds,
+    limit: UNACKED_SHOWN,
+  });
+  const usageToday = await services.usage.totals({
+    projectIds,
+    since: startOfUtcDay(now),
+  });
   const orchestrator = await services.eventsLog.orchestratorState();
   const windows = await services.usageWindows.ofOrchestrator(
     orchestrator?.data
@@ -121,7 +143,9 @@ const readParts = async ({ services, ctx }) => {
   return {
     now,
     doctor:
-      orchestrator?.data.mode === 'tmux' ? doctorSummary(guard?.doctor) : null,
+      !projectIds && orchestrator?.data.mode === 'tmux'
+        ? doctorSummary(guard?.doctor)
+        : null,
     counts,
     active,
     queued,
@@ -131,7 +155,7 @@ const readParts = async ({ services, ctx }) => {
     unacked,
     usageToday,
     orchestrator,
-    usageLimited: usageLimited ?? null,
+    usageLimited: projectIds ? null : (usageLimited ?? null),
     usageWindows: windows?.windows ?? [],
     cluster,
     board,

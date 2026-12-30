@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { accountState, needsSignIn } from '../../components/account-status.mjs';
 import { AgentIcon } from '../../components/agent-label.mjs';
@@ -20,6 +20,7 @@ import { providerLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { accountIcon, sourceIcon } from '../../lib/project-sources.mjs';
+import { useAccounts, useProjects } from '../../lib/resources.mjs';
 import { href } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { SignIn } from '../accounts/sign-in/dialog.mjs';
@@ -201,7 +202,7 @@ const AddedAccounts = ({ list, onSignIn, completed }) => {
  * @returns {Markup} The step
  */
 export const AccountsStep = ({ onChange }) => {
-  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const accounts = useAccounts();
   const [completed, setCompleted] = useState(/** @type {string[]} */ ([]));
   const [signingIn, setSigningIn] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
@@ -275,9 +276,15 @@ export const ProjectStep = ({ onChange }) => {
   const [adding, setAdding] = useDraftValue('adding', false);
   const clear = useClearDraft();
   const git = useResource(signal => api.get('/git/accounts', { signal }), []);
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   /** @type {any[]} */
   const list = projects.data?.projects ?? [];
+  // The first project's form stays open when one is added elsewhere.
+  useEffect(() => {
+    if (projects.data && !list.length) {
+      setAdding(true);
+    }
+  }, [projects.data]);
 
   return html`<div class="stack">
     <${ErrorNotice} error=${projects.error} retry=${projects.reload} />
@@ -334,8 +341,8 @@ export const LinkAdvice = ({ platforms }) =>
     ? html`There is no chat channel yet, so there is no chat account to link.
         <a href=${href('/setup/messaging')}>Add a chat channel</a> first, or
         link accounts later.`
-    : html`Then press <em>Link code</em> and send <code>/link CODE</code> from
-        the chat app to prove the chat account is yours.`;
+    : html`Then press <em>Link code</em> and send <code>/link CODE</code> in a
+        private message to the bot, to prove the chat account is yours.`;
 
 /**
  * Adds the people who talk to Vespiary.

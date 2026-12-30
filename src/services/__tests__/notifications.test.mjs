@@ -18,6 +18,7 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { feedOf } from '../notification-groups.mjs';
 import {
   deliverySchema,
+  inboxOf,
   notificationChange,
   notifications,
 } from '../notifications.mjs';
@@ -221,6 +222,16 @@ it('resolves tunnel, account and usage conditions without exposing errors', asyn
   const notice = data.items.find(row => row.kind === 'account');
   assert.equal(notice?.account?.lastErrorClass, 'other');
   assert.equal(notice?.account?.authKind, 'api_key');
+  // Whoever operates is told of machines, not of accounts.
+  const sre = await s.people.create({
+    name: 'Sam',
+    groups: [{ group: 'sre', projects: null }],
+  });
+  const operated = await inboxOf(s, sre, now);
+  assert.deepEqual(
+    operated.items.map(r => r.kind),
+    ['node']
+  );
   await s.accounts.setError(account.id, null);
   await s.eventsLog.append('node.tunnel', { subject, data: { state: 'up' } });
   const cleared = await notifications(s, all, now + 2000, page);
@@ -535,7 +546,7 @@ it('keeps each outstanding terms version actionable for all eligible owners unti
   assert.equal(cleared.count, 0);
 });
 
-it('lists a decision only for people who may choose an option', async () => {
+it('lists a decision only for people who may choose an option, and what is for owners only for them', async () => {
   await using t = await createTestServices();
   const { services: s, clock } = t;
   const owner = await s.people.create({ name: 'Olga', roles: ['owner'] });
@@ -557,11 +568,20 @@ it('lists a decision only for people who may choose an option', async () => {
     requestedBy: 'orchestrator',
     timeoutSec: 60,
   });
-  const gated = await s.approvals.create({
-    kind: 'gate.owner',
-    summary: 'Vespiary administration: vespiary people ls',
-    requestedBy: 'token:orchestrator',
-  });
+  const forOwners = [decision.ref];
+  for (const kind of [
+    'mcp-server',
+    'gate.owner',
+    'issue.write',
+    'approval',
+    'review-cap',
+  ]) {
+    const { ref } = await s.approvals.create(
+      { kind, summary: 'Only an owner answers it', requestedBy: 'j_1' },
+      { system: true }
+    );
+    forOwners.push(ref);
+  }
   /**
    * @param {typeof owner} person - The reader
    * @returns {Promise<(string | undefined)[]>}
@@ -581,16 +601,11 @@ it('lists a decision only for people who may choose an option', async () => {
     );
     return inbox.items
       .map(row => row.ref)
-      .filter(ref =>
-        [decision, command, gated].some(known => known.ref === ref)
-      )
+      .filter(ref => ref === command.ref || forOwners.includes(String(ref)))
       .toSorted();
   };
   const ownerRefs = await refsFor(owner);
-  assert.deepEqual(
-    ownerRefs,
-    [command.ref, decision.ref, gated.ref].toSorted()
-  );
+  assert.deepEqual(ownerRefs, [command.ref, ...forOwners].toSorted());
   const approverRefs = await refsFor(approver);
   assert.deepEqual(approverRefs, [command.ref]);
 });

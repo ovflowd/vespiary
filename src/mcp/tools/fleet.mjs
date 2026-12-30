@@ -6,6 +6,7 @@ import { resolveProject } from '#git/grant.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
+import { auditEntryWithoutChatIdentities } from '#services/chat-identities.mjs';
 import { publicView } from '#services/git.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
 import { securitySummary } from '#updates/advisories/view.mjs';
@@ -319,7 +320,7 @@ export const fleetTools = [
     title: 'Audit log',
     description:
       'The audit log, newest first: who did what, through which surface (mcp, token, web, socket) and from which MCP ' +
-      'client. Search actor, action or target, filter by actor, action or inclusive UTC dates (since, until), and pass next as before.',
+      'client. Search actor, action, target or token id, filter by actor, action or inclusive UTC dates (since, until), and pass next as before.',
     access: 'admin',
     input: auditListInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -331,7 +332,12 @@ export const fleetTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      const { entries, next } = await call.services.audit.page(args);
+      const page = await call.services.audit.page(args);
+      const { next } = page;
+      const entries =
+        call.auth.role === 'admin'
+          ? page.entries
+          : page.entries.map(auditEntryWithoutChatIdentities);
       const lines = entries.map(
         entry =>
           `- ${isoTime(entry.at)} ${entry.actor} via ${entry.via}: ${entry.action}${entry.target ? ` ${entry.target}` : ''}`

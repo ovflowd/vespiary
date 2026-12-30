@@ -132,7 +132,7 @@ export function ChildList({ job, reload }) {
     <${Progress} job=${job} />
     <${FilterBar}
       label="Sub-job filters"
-      summary=${html`<${ChildActions} rows=${rows} reload=${reload} />`}
+      summary=${html`<${ChildActions} rows=${rows} projectId=${job.projectId} reload=${reload} />`}
     >
       ${filter('type', type, setType)}${filter('state', state, setState)}
       <button type="button" onClick=${() => sort(!oldest)}>

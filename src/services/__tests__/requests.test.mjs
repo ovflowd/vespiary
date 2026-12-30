@@ -70,9 +70,8 @@ describe('requests service', () => {
       {
         channelId: replied?.data.channelId,
         chatKind: replied?.data.chatKind,
-        chatId: replied?.data.chatId,
       },
-      { channelId: 'wa', chatKind: 'dm', chatId: '+351' }
+      { channelId: 'wa', chatKind: 'dm' }
     );
     const undelivered = await t.services.requests.undeliveredReplies();
     assert.equal(undelivered.length, 1);

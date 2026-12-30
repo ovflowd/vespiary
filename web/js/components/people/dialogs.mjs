@@ -1,4 +1,5 @@
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { SecretOnce } from '../buttons/secret-once.mjs';
 import { Modal } from '../dialog.mjs';
 import { PersonForm } from '../forms/person-form.mjs';
@@ -110,7 +111,7 @@ const LinkCodeBody = ({ linkCode }) => {
   }
 
   return html`<p>
-      Ask ${linkCode.person.name} to send this message to the bot or the group
+      Ask ${linkCode.person.name} to send this in a private message to the bot
       from the chat account to link:
     </p>
     <${SecretOnce} value=${`/link ${linkCode.code}`} note="" />
@@ -153,7 +154,7 @@ export const PeopleDialogs = ({
     <//>
     <${Modal}
       open=${Boolean(editing)}
-      title=${`Edit ${editing?.name ?? ''}`}
+      title=${`${isAdmin() ? 'Edit' : 'Roles of'} ${editing?.name ?? ''}`}
       onClose=${close}
       wide=${true}
     >

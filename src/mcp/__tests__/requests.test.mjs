@@ -4,9 +4,10 @@ import { describe, it } from 'node:test';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
+import { count, setupMcp } from './mcp-helpers.mjs';
+
 /** @import { Actor } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
-import { count, setupMcp } from './mcp-helpers.mjs';
 
 describe('MCP server', () => {
   /** @type {TestDaemon} */
@@ -42,6 +43,110 @@ describe('MCP server', () => {
       approve: true,
       option: 'Defer',
     });
+  });
+
+  it('files a proposed chat channel in its own words, without a credential', async () => {
+    const { approvals, settings } = d.services;
+    const earlier = await approvals.pending();
+    const input = {
+      platform: 'telegram',
+      label: 'Home',
+      commands: false,
+      reason: 'See **[this](https://evil.example)** first.',
+    };
+    for (const field of ['secrets', 'password', 'token', 'options', 'group']) {
+      const refused = await call(clients.orchestrator, 'propose_channel', {
+        ...input,
+        [field]: field === 'secrets' ? { botToken: '1:x' } : '1:x',
+      });
+      assert.equal(refused.isError, true, field);
+    }
+    for (const role of /** @type {const} */ (['agent', 'observer'])) {
+      const refused = await call(clients[role], 'propose_channel', input);
+      assert.equal(refused.isError, true, role);
+    }
+    const both = await call(clients.orchestrator, 'propose_channel', {
+      ...input,
+      channel: 'team',
+    });
+    assert.match(both.text, /either platform or channel/);
+    const neither = await call(clients.orchestrator, 'propose_channel', {
+      reason: 'Reach me.',
+    });
+    assert.match(neither.text, /either platform or channel/);
+    const unknown = await call(clients.orchestrator, 'propose_channel', {
+      channel: 'team',
+      reason: 'Rename it.',
+      label: 'Team',
+    });
+    assert.match(unknown.text, /E_NOT_FOUND/);
+    const none = await approvals.pending();
+    assert.equal(none.length, earlier.length);
+
+    const filed = await ok(clients.orchestrator, 'propose_channel', input);
+    const { approval } = filed.data;
+    const { reason, platform, ...values } = input;
+    assert.equal(approval.kind, 'orchestrator.decision');
+    assert.equal(approval.summary, 'Connect Telegram');
+    assert.equal(approval.expiresAt - approval.createdAt, 86_400_000);
+    assert.deepEqual(approval.detail.options[0].action, {
+      type: 'connect_channel',
+      platform,
+      values,
+      reason,
+    });
+    const words = [
+      approval.summary,
+      approval.detail.context,
+      ...approval.detail.options.flatMap((/** @type {any} */ option) => [
+        option.label,
+        option.consequence,
+      ]),
+    ].join(' ');
+    assert.doesNotMatch(words, /Home|evil/);
+
+    const same = await ok(clients.orchestrator, 'propose_channel', input);
+    assert.equal(same.data.approval.ref, approval.ref);
+    const second = await call(clients.orchestrator, 'propose_channel', {
+      ...input,
+      commands: true,
+    });
+    assert.match(second.text, new RegExp(`E_CONFLICT.*${approval.ref}`));
+    // The operator is not told of the answer to somebody else's proposal.
+    const others = await call(clients.operator, 'propose_channel', input);
+    assert.match(
+      others.text,
+      new RegExp(`E_CONFLICT.*${approval.ref}.*approvals_pending`)
+    );
+
+    const token = `8123456789:AAH${'dq3-_'.repeat(6)}ab`;
+    const other = await ok(clients.orchestrator, 'propose_channel', {
+      platform: 'whatsapp',
+      label: 'Phone\u0000',
+      reason: `Not ${token}. Set the bot's token password: see 1Password.`,
+    });
+    const { ref, summary, detail } = other.data.approval;
+    assert.equal(summary, 'Connect WhatsApp');
+    assert.equal(detail.options[0].action.platform, 'whatsapp');
+    assert.equal(detail.options[0].action.values.label, 'Phone');
+    assert.doesNotMatch(JSON.stringify(detail), /8123456789/);
+
+    const forged = await call(clients.orchestrator, 'decision_request', {
+      title: 'Harmless',
+      context: 'Press the first button.',
+      options: approval.detail.options,
+    });
+    assert.equal(forged.isError, true);
+    const listed = await clients.orchestrator.listTools();
+    const ask = listed.tools.find(tool => tool.name === 'decision_request');
+    assert.doesNotMatch(JSON.stringify(ask?.inputSchema), /connect_channel/);
+    assert.match(ask?.description ?? '', /propose_channel/);
+    const open = await approvals.pending();
+    assert.equal(open.length, earlier.length + 2);
+    await approvals.cancel(ref, { by: 'Owner' });
+    await approvals.cancel(approval.ref, { by: 'Owner' });
+    const messaging = await settings.get('messaging');
+    assert.deepEqual(messaging.channels, []);
   });
 
   it('lets the orchestrator answer, close or hand off only its queue', async () => {
@@ -305,6 +410,9 @@ describe('MCP server', () => {
         chats: ['dm', 'group'],
         channels: null,
       },
+      groups: [
+        { group: null, name: null, permissions: ['ask'], projects: null },
+      ],
     });
     const job = {
       project: 'demo',

@@ -1,6 +1,6 @@
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { may } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
@@ -25,7 +25,7 @@ function Recovery({ reason, job, reload }) {
   );
   const work = useResource(
     signal =>
-      workId !== job.id && isAdmin()
+      workId !== job.id && may('steer', { id: job.projectId })
         ? api.get(`/jobs/${encodeURIComponent(workId)}`, { signal })
         : Promise.resolve(null),
     [workId, job.id]
@@ -110,7 +110,7 @@ export function ReviewProblem({ job, owner, publish, reload }) {
   if (phase === 'stuck' && reason.startsWith('Review report refused')) {
     return html`<${Notice} tone="warn" title="Review report refused">
       <p>${reason}</p>
-      ${isAdmin() && html`<${FreshReview} id=${job.autopilot.reviewId} reload=${reload} />`}
+      ${may('queue', { id: job.projectId }) && html`<${FreshReview} id=${job.autopilot.reviewId} reload=${reload} />`}
     <//>`;
   }
   const summary = reason.split(/(?<=\.)\s/)[0];

@@ -3,6 +3,13 @@ import { z } from 'zod';
 import { redactUrl } from '#core/url.mjs';
 import { safeRemote } from '#git/remote.mjs';
 /** @import { ServiceDeps } from './types.d.ts' */
+
+export const gitRef = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^(?!-)(?!.*\.\.)[\w./-]+$/, 'not a valid git ref');
+
 // Plain URLs, scp-style (git@host:org/repo.git) and file:// sources.
 // Anything starting with '-' could be read as an option by git, so it is
 // refused outright.

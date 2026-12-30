@@ -256,7 +256,7 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
         caption="Repositories"
         columns=${[bulk.active ? SELECT_COLUMN : null, 'Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}
       >
-        ${rows.map(row => html`<${ProjectRow} active=${bulk.active} check=${row.mapped && bulk.check({ id: row.projectId, name: row.project })} row=${row} data=${data} onEdit=${setEditing} />`)}
+        ${rows.map(row => html`<${ProjectRow} key=${row.projectId} active=${bulk.active} check=${row.mapped && bulk.check({ id: row.projectId, name: row.project })} row=${row} data=${data} onEdit=${setEditing} />`)}
       <//>
     <//>
     <${Modal}

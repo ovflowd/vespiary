@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { landingDecision, notePasskey } from '#git/queue/landing-decision.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
@@ -9,13 +9,97 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createMcpModule } from '../index.mjs';
 import { landingCase } from './landing-case.mjs';
+import { setupMcp } from './mcp-helpers.mjs';
+
 /** @import { Approval } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
-import { setupMcp } from './mcp-helpers.mjs';
 
 describe('MCP server', () => {
   /** @type {TestDaemon} */
   let d;
+
+  it('lets a job propose checks for its own project only, and nobody word the decision', async () => {
+    const { approvals, projects, queue, tokens: issued } = d.services;
+    const own = await projects.create({
+      name: 'proposing',
+      sourceKind: 'git',
+      source: 'https://example.test/owner/proposing.git',
+      defaultBranch: 'main',
+    });
+    const job = await queue.enqueue(
+      { project: own.id, title: 'work', prompt: 'p' },
+      { by: 'test' }
+    );
+    const scoped = await issued.create({
+      label: 'proposer',
+      role: 'agent',
+      scope: `job:${job.id}`,
+    });
+    const agent = await connect(d.url, scoped.token);
+    const input = {
+      commands: [['npm', 'test']],
+      setup: 'npm ci',
+      source: 'AGENTS.md:12',
+      quote: 'Run npm test before a commit.',
+    };
+    try {
+      const foreign = await call(agent, 'propose_checks', {
+        ...input,
+        project: 'demo',
+      });
+      assert.match(foreign.text, /E_FORBIDDEN/);
+      const unscoped = await call(clients.agent, 'propose_checks', input);
+      assert.match(unscoped.text, /E_FORBIDDEN/);
+      for (const role of /** @type {const} */ (['observer', 'operator'])) {
+        const refused = await call(clients[role], 'propose_checks', input);
+        assert.equal(refused.isError, true, role);
+      }
+      const unnamed = await call(clients.orchestrator, 'propose_checks', input);
+      assert.match(unnamed.text, /E_INVALID/);
+
+      const filed = await ok(agent, 'propose_checks', input);
+      const { approval } = filed.data;
+      assert.equal(approval.jobId, job.id);
+      assert.match(filed.text, new RegExp(approval.ref));
+      assert.equal(approval.detail.options[0].action.project, own.id);
+      const second = await call(clients.orchestrator, 'propose_checks', {
+        ...input,
+        project: 'proposing',
+      });
+      assert.match(second.text, new RegExp(`E_CONFLICT.*${approval.ref}`));
+
+      const forged = await call(clients.orchestrator, 'decision_request', {
+        title: 'Harmless',
+        context: 'Press the first button.',
+        options: approval.detail.options,
+      });
+      assert.equal(forged.isError, true);
+      await approvals.cancel(approval.ref, { by: 'Owner' });
+
+      // The owner can still accept what their own client proposed.
+      const owner = await d.services.people.create({
+        name: 'Proposing owner',
+        roles: ['owner'],
+      });
+      const mine = await ok(clients.admin, 'propose_checks', {
+        ...input,
+        project: 'proposing',
+      });
+      const accepted = await approvals.decide(mine.data.approval.ref, {
+        approve: true,
+        by: `person:${owner.id}`,
+        principal: owner.id,
+        via: 'web',
+        passkeyConfirmed: true,
+        roles: ['owner'],
+        option: 'Add checks',
+      });
+      assert.equal(accepted.state, 'approved');
+    } finally {
+      await agent.close();
+      await queue.cancel(job.id, { by: 'test' });
+    }
+  });
   const { clients } = setupMcp(daemon => {
     d = daemon;
   });
@@ -69,9 +153,18 @@ describe('MCP server', () => {
       name: 'Owner',
       roles: ['owner'],
     });
+    await isolated.services.webSessions.addCredential({
+      id: 'key-owner',
+      userLabel: 'Desk',
+      personId: owner.id,
+      publicKey: Buffer.from('key'),
+    });
+    const request = await approvals.get(approval.ref);
+    const by = `person:${owner.id}`;
+    await notePasskey(ctx, request, { by, passkey: 'key-owner' });
     await approvals.decide(approval.ref, {
       roles: ['owner'],
-      by: `person:${owner.id}`,
+      by,
       via: 'web',
       approve: true,
       option: 'Land',
@@ -167,6 +260,31 @@ describe('MCP server', () => {
       approval_ref: asAdmin.data.ref,
     });
     assert.equal(direct.data.cancelled, 1);
+  });
+
+  it('files a confirmation for the project it acts on, and marks what is for owners', async () => {
+    const { approvals, projects, queue } = d.services;
+    const { id } = await projects.get('demo');
+    const job = await queue.enqueue(
+      { project: id, title: 'confirmed', prompt: 'p' },
+      { by: 'test' }
+    );
+    const cancel = await ok(clients.admin, 'queue_cancel', { id: job.id });
+    const filed = await approvals.get(cancel.data.ref);
+    const project = await approvals.projectOf(filed);
+    assert.deepEqual(project, { id, name: 'demo' });
+    assert.equal(filed.detail.owner, undefined);
+
+    const defaults = await ok(clients.admin, 'merge_queue_settings', {
+      patch: { maxRetries: 4 },
+    });
+    const setting = await approvals.get(defaults.data.ref);
+    const none = await approvals.projectOf(setting);
+    assert.equal(none, null);
+    assert.equal(setting.detail.owner, true);
+    await approvals.cancel(filed.ref, { by: 'test' });
+    await approvals.cancel(setting.ref, { by: 'test' });
+    await queue.cancel(job.id, { by: 'test' });
   });
 
   it('confirms an MCP merge policy patch before changing the defaults', async () => {

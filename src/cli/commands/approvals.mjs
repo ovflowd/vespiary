@@ -1,4 +1,5 @@
 import { changeLines } from '#web/lib/landing-change.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
 import { choice, enc, intArg } from '../arguments.mjs';
 import { APPROVAL_STATES } from '../constants.mjs';
@@ -39,12 +40,14 @@ const APPROVAL_COLUMNS = [
   { key: 'summary', max: 70, format: 'said' },
 ];
 
-/** @param {{ref:string,landingDenied?:string}[]} rows - Listed approvals
+/** @param {{ref:string,landingDenied?:string,approveDenied?:string}[]} rows - Listed approvals
  * @returns {string[]} Why some of them cannot be approved from here */
-const landingLines = rows =>
-  rows.flatMap(({ ref, landingDenied }) =>
-    landingDenied ? [`${ref}: ${landingDenied}`] : []
-  );
+const deniedLines = rows =>
+  rows.flatMap(({ ref, landingDenied, approveDenied }) => {
+    const reason = landingDenied ?? approveDenied;
+
+    return reason ? [`${ref}: ${reason}`] : [];
+  });
 
 /** @param {Io} io - Streams and environment
  * @param {Command} approvals - Parent command */
@@ -110,7 +113,7 @@ export const registerApprovalCommands = (io, program) => {
       ctx.out.table(data.approvals, APPROVAL_COLUMNS, {
         empty: 'no approvals',
       });
-      landingLines(data.approvals).forEach(line => ctx.out.line(line));
+      deniedLines(data.approvals).forEach(line => ctx.out.line(line));
     });
   });
 
@@ -124,7 +127,8 @@ export const registerApprovalCommands = (io, program) => {
     const approval = await client.get(`/approvals/${enc(ref)}`);
 
     ctx.out.result(approval, data => {
-      ctx.out.yaml(data);
+      // A yes may follow, so nothing in it may be hidden.
+      ctx.out.yaml(data, visibleText);
 
       for (const line of changeLines(data)) {
         ctx.out.line(line);
@@ -150,7 +154,7 @@ function registerBulk(io, approvals) {
     .option('--note <text>', 'note for each decision option')
     .option(
       '--session <source>',
-      'for land, fresh owner passkey session from -, @file or env:NAME'
+      'for land, fresh passkey session from -, @file or env:NAME'
     )
     .description('apply one explicit decision to selected requests');
   bind(io, clientOptions(decide), async (ctx, action, ids) => {
@@ -201,7 +205,7 @@ function registerDecisions(io, approvals) {
       command
         .option(
           '--session <source>',
-          'for --land-as-is, fresh owner passkey session from -, @file or env:NAME'
+          'for --land-as-is, fresh passkey session from -, @file or env:NAME'
         )
         .option('--three-rounds', 'allow three more review rounds')
         .option('--class-sweep', 'authorize a review class sweep')

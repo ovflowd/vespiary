@@ -40,7 +40,7 @@ export function currentReplacement(lane, id) {
 /**
  * Reviews can enroll in a different order from job creation. Follow the
  * recorded links, visiting each id once even if a link closes a cycle.
- * @param {Lane} lane - Stored queue
+ * @param {Pick<Lane,'entries'>} lane - Stored queue
  * @param {Entry[]} roots - Entries whose history is needed
  * @param {boolean} [includeRepairs] - Also retain every repair's review chain
  * @returns {Map<string, Entry>} Roots followed by their predecessors
@@ -67,7 +67,7 @@ export function replacementHistory(lane, roots, includeRepairs = false) {
   return history;
 }
 
-/** @param {Lane} lane - Stored replacement links
+/** @param {Pick<Lane,'entries'>} lane - Stored replacement links
  * @param {Entry} entry - Latest approved work
  * @returns {Entry[]} Prior entries linked to this work, closest first.
  */

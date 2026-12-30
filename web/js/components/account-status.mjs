@@ -5,6 +5,7 @@ import { AUTH_KIND_LABELS, SECOND_MS } from '../lib/constants.mjs';
 import { dateTime, providerLabel, sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
+import { useAccounts } from '../lib/resources.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useTick } from '../lib/use-poll.mjs';
@@ -286,7 +287,7 @@ export const AccountStatus = ({ account }) => {
  * @returns {Markup} Markup for “Account”, or no content when hidden.
  */
 export function AccountChoice({ target, onChange, inherit }) {
-  const accounts = useResource(signal => api.get('/accounts', { signal }), []);
+  const accounts = useAccounts();
   const swarm = useResource(
     signal =>
       target.provider

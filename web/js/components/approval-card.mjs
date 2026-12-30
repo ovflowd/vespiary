@@ -11,17 +11,21 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { dateTime, sentenceCase } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../lib/landing-change.mjs';
-import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import {
+  ANSWER_LOOKS,
+  ReviewAnswers,
+  reviewAnswers,
+} from './approval-answers.mjs';
+import { Lock, reasonFor, refusals } from './approval-refusals.mjs';
 import { Evidence, ReviewDetails } from './approval-review.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
 import { Ago, CopyTime } from './exact-time.mjs';
-import { Icon } from './icons.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { LandingChange, QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
@@ -215,15 +219,6 @@ const Outcome = ({ approval: a }) =>
     <${Result} approval=${a} />
   </div>`;
 
-/** The colours of the answers of the request that is open. In a list every
- * answer is a plain button.
- * @type {Partial<Record<Decision, string>>} */
-const ANSWER_LOOKS = {
-  approve: 'primary',
-  deny: 'danger',
-  land: 'danger',
-};
-
 /**
  * @param {ApprovalCardProps & {effect:string,main:boolean}} props - Available decisions, and whether the request is open
  * @returns {Markup} Markup for the row.
@@ -232,43 +227,39 @@ const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
   const review = a.kind === 'approval';
   const choices = a.detail?.choices ?? ['another', 'land'];
   const disabled = a.kind === 'land';
+  const refused = refusals(a, denied);
   /** @param {Decision} decision - Command
    * @param {string} label - Button label
    * @param {string} help - Effect
-   * @param {string} [icon] - Compact review action
    * @returns {Markup} Markup for the action button.
    */
-  const action = (decision, label, help, icon) => {
-    return html`<${ActionButton}
-      class=${classes('small', icon && 'icon', decision === 'dismiss' && 'ghost', main && ANSWER_LOOKS[decision])}
-      denied=${icon && denied ? `${label} · ${denied}` : denied}
+  const action = (decision, label, help) =>
+    html`<${ActionButton}
+      class=${classes('small', decision === 'dismiss' && 'ghost', main && ANSWER_LOOKS[decision])}
+      denied=${reasonFor(decision, refused)}
       label=${review ? label : `${label} ${a.ref}`}
       opensDialog
-      title=${icon ? `${label} · ${help}` : help}
+      title=${help}
       onClick=${() => onDecide?.(decision)}
-      >${icon ? html`<${Icon} name=${icon} />` : label}<//
+      >${label}<//
     >`;
-  };
-  const dismiss = action(
-    'dismiss',
-    'Dismiss',
-    'Close it without answering. Nothing is approved',
-    // A review's row is full: a fifth labelled button takes a line of its own.
-    review ? 'close' : undefined
-  );
-  const lock =
-    denied &&
-    html`<${Badge} icon="lock" title=${denied}
-      >${denied === 'Only an owner can decide' ? denied : 'Permission required'}<//
-    >`;
+  const dismiss =
+    (a.may ? a.may.dismiss : true) &&
+    action(
+      'dismiss',
+      'Dismiss',
+      'Close it without answering. Nothing is approved'
+    );
+  const lock = html`<${Lock} ...${refused} />`;
   if (review) {
     return html`<div class="row approval-actions control-row" data-size="small">
       ${lock}
-      ${choices.includes('another') && action('approve', 'Another round', 'Queue one more review round for this commit')}
-      ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds', 'rerun')}
-      ${choices.includes('sweep') && action('sweep', 'Class sweep', 'Authorize a class sweep', 'layers')}
-      ${action('deny', 'Cancel loop', 'Stop the review loop without landing', 'circleStop')}
-      ${choices.includes('land') && action('land', 'Accept findings', 'Confirm with a passkey to file follow-ups and queue this commit for checks.')}
+      <${ReviewAnswers}
+        answers=${reviewAnswers(choices)}
+        main=${main}
+        refused=${refused}
+        onDecide=${onDecide}
+      />
       ${dismiss}
     </div>`;
   }
@@ -410,20 +401,12 @@ function Actions(props) {
       html`<${Outcome} approval=${a} />`
     );
   }
-  const ownerOnly =
-    [
-      'approval',
-      'review-cap',
-      'mcp-server',
-      'unsigned-skill',
-      'gate.owner',
-    ].includes(a.kind) && !isAdmin();
   return html`<${Decisions}
     approval=${a}
     main=${main}
     effect=${effect}
     onDecide=${onDecide}
-    denied=${ownerOnly ? 'Only an owner can decide' : denied}
+    denied=${denied}
   />`;
 }
 
@@ -434,10 +417,24 @@ function Actions(props) {
 function hasApprovalAction(approval) {
   const choices = approval.detail?.choices;
   return (
+    !approval.approveDenied &&
     approval.kind !== 'land' &&
     (approval.kind !== 'approval' || !choices || choices.length > 1)
   );
 }
+
+/** What saying no does, for the answers the viewer has.
+ * @param {{may?:{deny:boolean,dismiss:boolean}}} props - What the server lets them do, all without its word
+ * @returns {Markup} Markup for the explanation, if there is anything to say.
+ */
+const AnswerHelp = ({
+  may: { deny, dismiss } = { deny: true, dismiss: true },
+}) =>
+  (deny || dismiss) &&
+  html`<p class="muted small">
+    ${deny && 'Deny answers no and tells whoever asked. '}
+    ${dismiss && 'Dismiss closes it without an answer, and whatever waits on it takes that as no.'}
+  </p>`;
 
 /**
  * @param {ApprovalCardProps} props - Request, facts and commands
@@ -467,11 +464,12 @@ export const ApprovalCard = ({
     tone=${open ? effect.tone : undefined}
     expanded=${opened}
     onToggle=${toggle}
+    reason=${a.approveDenied}
     actions=${html`<${Actions} approval=${a} main=${opened} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} />`}
   >
     <${Asked} approval=${a} write=${facts.write} />
     ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}
-    ${open && !review && html`<p class="muted small">Deny answers no and tells whoever asked. Dismiss closes it without an answer, and whatever waits on it takes that as no.</p>`}
+    ${open && !review && html`<${AnswerHelp} may=${a.may} />`}
     ${a.detail?.withdrawn && html`<p class="small">${a.detail.withdrawn}</p>`}
     <${Facts} approval=${a} facts=${facts} />
     ${

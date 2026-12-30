@@ -6,12 +6,15 @@ import type {
   CHAT_KINDS,
   FAILURE_KINDS,
   JOB_STATES,
+  PERMISSIONS,
   PERSON_ACTIONS,
   PERSON_ROLES,
   QUEUE_MOVES,
-  TOKEN_ROLES,
 } from './constants.mjs';
+import type { Membership } from './group-models.d.ts';
 
+export type * from './group-models.d.ts';
+export type * from './token-models.d.ts';
 export type { UsageGroup, UsageQuery, UsageTotals } from './usage-models.d.ts';
 
 export type FailureKind = (typeof FAILURE_KINDS)[number];
@@ -81,6 +84,7 @@ export interface Job {
 
 export type LeasedJob = Job & {
   leaseToken: string;
+  leaseTtlMs?: number;
   memoryEstimate?: number;
   memoryCeiling?: number;
 };
@@ -145,6 +149,7 @@ export type PersonRole = (typeof PERSON_ROLES)[number];
 export type Identities = Partial<Record<Platform, string[]>>;
 
 export type PersonAction = (typeof PERSON_ACTIONS)[number];
+export type Permission = (typeof PERMISSIONS)[number];
 export type ChatKind = (typeof CHAT_KINDS)[number];
 
 /** A person's own permissions; `null` scopes mean everywhere. */
@@ -165,11 +170,21 @@ export interface PermissionScope {
 export interface Person {
   id: string;
   name: string;
+  /**
+   * As versions before groups read them. They say less than `groups` when
+   * roles cannot say it.
+   */
   roles: PersonRole[];
   aliases: string[];
   description: string;
-  /** The person's own permissions, or null for what their roles give. */
+  /**
+   * Their own actions, projects and chats as versions before groups read
+   * them, null for what the roles give. Only the chats count for somebody in
+   * groups.
+   */
   permissions: PersonPermissions | null;
+  /** What they may do, and where. None: nothing at all, not even reading. */
+  groups: Membership[];
   identities: Identities;
   /** The names behind identities, by `platform:id`. */
   identityNames: Record<string, IdentityName>;
@@ -273,24 +288,6 @@ export interface PickOptions {
   cooldownMs?: number;
 }
 
-export type TokenRole = (typeof TOKEN_ROLES)[number];
-
-export interface ApiToken {
-  /** Included when listing tokens scoped to an existing job. */
-  job?: Pick<Job, 'id' | 'title' | 'state'>;
-  /** Included when listing: the person's name, `cli`, or null when unknown. */
-  createdBy?: string | null;
-  id: string;
-  label: string;
-  role: TokenRole;
-  /** For example `job:<id>` for per-job agent tokens. */
-  scope: string | null;
-  createdAt: number;
-  lastUsedAt: number | null;
-  expiresAt: number | null;
-  revoked: boolean;
-}
-
 export interface SecretMeta {
   id: string;
   /** `secret:<id>`. */
@@ -345,6 +342,8 @@ export interface Sample {
 
 export interface AuditEntry {
   actorPersonId?: string;
+  /** The API token it was done with. */
+  tokenId?: string;
   id: string;
   at: number;
   actor: string;
@@ -411,13 +410,18 @@ export interface Actor {
   issueRequestId?: string;
   referenceScope?: readonly string[] | null;
   agentOnly?: boolean;
+  /** Who asks: a person, or the token that does. */
   principal?: string;
   personId?: string | null;
+  tokenId?: string;
+  /** The person a program asked for, who gets no private notes for it. */
+  askedFor?: string;
   by: string;
 }
 
 /** Whether a caller may queue again a job held for a remote runner's approval: its approval, or an admin. */
 export interface ReleaseOptions {
+  startFresh?: boolean;
   accountId?: string | null;
   accountFailover?: boolean;
   release?: boolean;

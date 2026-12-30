@@ -12,9 +12,11 @@ import {
   unauthenticated,
   VespiaryError,
 } from '#core/errors.mjs';
+import { removeCliLogins } from '#git/cli-login.mjs';
+import { SERVER } from '#services/git-personal.mjs';
 
 import { validate } from '../validation.mjs';
-import { toPasskey } from './passkeys.mjs';
+import { giverOf, recordPasskey, toPasskey } from './passkeys.mjs';
 import { resolveRelyingParty } from './relying-party.mjs';
 import {
   CEREMONY_TIMEOUT_MS,
@@ -23,10 +25,13 @@ import {
   PUBLIC_LIMIT,
   registerOptionsBody,
 } from './schemas.mjs';
+import { orNull } from './scope/stream-access.mjs';
 
 /** @import { RegistrationResponseJSON } from '@simplewebauthn/server' */
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { output } from 'zod' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
+/** @import { GitGone } from '#services/git-personal.mjs' */
 /** @import { RouteSpec } from '../types.d.ts' */
 /**
  * @import {
@@ -231,6 +236,31 @@ const registrationPurpose = async (ctx, request, body) => {
 };
 
 /**
+ * A signed-in owner adding a passkey. A setup code or an invite allows the
+ * other ways itself, and nobody has a session there to confirm in.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} The action
+ */
+const addsPasskey = async (ctx, request) => {
+  const body = validate(registerOptionsBody, request.body, 'body');
+
+  if (
+    body.setupCode !== undefined ||
+    body.invite !== undefined ||
+    request.auth?.role !== 'admin'
+  ) {
+    return null;
+  }
+
+  const id = await sessionPerson(ctx, request, body.person);
+  const person = await ctx.services.people.get(id);
+
+  return { line: 'waysIn', sentence: `Add a passkey for ${person.name}` };
+};
+
+/**
  * Starts a passkey registration ceremony.
  *
  * @param {AuthContext} ctx - The auth route context
@@ -324,6 +354,25 @@ const verifyAttestation = async (request, { body, ceremony }) => {
 };
 
 /**
+ * Whoever made a link holds it, and only an owner may hold one for somebody
+ * else. So it stops working once its maker is no owner any more.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {{ by: string | null, personId: string | null }} invite - Who made
+ * the link, and whom it is for
+ * @returns {Promise<boolean>} Whether it still works
+ */
+const byAnOwner = async ({ services }, { by, personId }) => {
+  if (!by || by === SERVER || by === personId) {
+    return true;
+  }
+
+  const maker = await orNull(services.people.get(by, { idOnly: true }));
+
+  return Boolean(maker?.roles.includes('owner'));
+};
+
+/**
  * Re-checks, at completion, what allowed the ceremony to start: the setup
  * code is still valid, the invite is consumed now, or the admin session is
  * still there.
@@ -331,7 +380,8 @@ const verifyAttestation = async (request, { body, ceremony }) => {
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The verify request
  * @param {Ceremony} ceremony - The completed ceremony
- * @returns {Promise<void>}
+ * @returns {Promise<string | null>} Who gives the passkey: a person, or the
+ * command on the server; null when nobody knows
  */
 const recheckPurpose = async (ctx, request, ceremony) => {
   const { webSessions } = ctx.services;
@@ -352,24 +402,29 @@ const recheckPurpose = async (ctx, request, ceremony) => {
       );
     }
 
-    return;
+    return null;
   }
 
   if (ceremony.purpose === 'invite') {
     const consumed = await webSessions.consumeInvite(secret);
+    const good = await (consumed
+      ? byAnOwner(ctx, consumed)
+      : Promise.resolve(false));
 
-    if (!consumed) {
+    if (!consumed || !good) {
       throw unauthenticated(
         'this invite link was used meanwhile or has expired'
       );
     }
 
-    return;
+    return consumed.by;
   }
 
   if (request.auth?.role !== 'admin') {
     throw unauthenticated('your session ended: sign in again to add a passkey');
   }
+
+  return giverOf(request.auth);
 };
 
 /**
@@ -378,13 +433,14 @@ const recheckPurpose = async (ctx, request, ceremony) => {
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {Ceremony} ceremony - The completed ceremony
- * @param {Parameters<AuthContext['services']['webSessions']['addPasskeyFor']>[0]['credential']} credential
- * - The verified passkey
+ * @param {Omit<Parameters<AuthContext['services']['webSessions']['addPasskeyFor']>[0], 'person'>} passkey
+ * - The verified passkey, and who gives it
  * @returns
- * {Promise<{ credential: WebAuthnCredential, person: Person, created: boolean }>}
- * The stored passkey, its person, and whether they were added
+ * {Promise<{ credential: WebAuthnCredential, person: Person, created: boolean, git?: GitGone }>}
+ * The stored passkey, its person, whether they were added, and what went of
+ * their Git accounts
  */
-const storePasskey = async (ctx, ceremony, credential) => {
+const storePasskey = async (ctx, ceremony, { credential, by }) => {
   const { webSessions } = ctx.services;
   const person = /** @type {PersonTarget} */ (ceremony.person);
 
@@ -403,56 +459,11 @@ const storePasskey = async (ctx, ceremony, credential) => {
   const added = await webSessions.addPasskeyFor({
     credential,
     person: /** @type {string} */ (person),
+    by,
   });
+  await removeCliLogins(ctx.paths.home, added.git.logins);
 
   return { ...added, created: false };
-};
-
-/**
- * Records the new passkey, and the owner it added, in the audit log.
- *
- * @param {AuthContext} ctx - The auth route context
- * @param {FastifyRequest} request - The verify request
- * @param
- * {{ credential: WebAuthnCredential, person: Person, created: boolean, purpose: Ceremony['purpose'] }}
- * added - The new passkey, its person, whether they were added, and why it was
- * registered
- * @returns {Promise<void>}
- */
-const recordPasskey = async (ctx, request, added) => {
-  const { credential, person } = added;
-  const actor =
-    request.auth?.role === 'admin'
-      ? request.auth.actor
-      : `passkey:${credential.userLabel}`;
-  const actorPersonId =
-    request.auth?.role === 'admin' ? request.auth.personId : person.id;
-  const via = request.auth?.via ?? 'web';
-
-  if (added.created) {
-    await ctx.services.audit.record({
-      actor,
-      actorPersonId,
-      via,
-      action: 'person.create',
-      target: person.id,
-      data: { name: person.name, roles: person.roles, purpose: added.purpose },
-    });
-  }
-
-  await ctx.services.audit.record({
-    actor,
-    actorPersonId,
-    via,
-    action: 'auth.passkey.add',
-    target: credential.id,
-    data: {
-      label: credential.userLabel,
-      purpose: added.purpose,
-      person: person.name,
-      personId: person.id,
-    },
-  });
 };
 
 /**
@@ -489,18 +500,21 @@ const registerVerify = async (ctx, request, reply) => {
     throw conflict('this passkey is already registered');
   }
 
-  await recheckPurpose(ctx, request, ceremony);
+  const by = await recheckPurpose(ctx, request, ceremony);
 
   const { transports } = body.response.response;
   const stored = await storePasskey(ctx, ceremony, {
-    id: credential.id,
-    userLabel: ceremony.label ?? 'passkey',
-    publicKey: credential.publicKey,
-    counter: credential.counter,
-    transports: Array.isArray(transports)
-      ? transports.filter(item => typeof item === 'string')
-      : (credential.transports ?? []),
-    aaguid: aaguid === EMPTY_AAGUID ? null : aaguid,
+    by,
+    credential: {
+      id: credential.id,
+      userLabel: ceremony.label ?? 'passkey',
+      publicKey: credential.publicKey,
+      counter: credential.counter,
+      transports: Array.isArray(transports)
+        ? transports.filter(item => typeof item === 'string')
+        : (credential.transports ?? []),
+      aaguid: aaguid === EMPTY_AAGUID ? null : aaguid,
+    },
   });
   const added = stored.credential;
 
@@ -524,6 +538,7 @@ export const REGISTER_ROUTES = [
     method: 'POST',
     url: '/auth/register/options',
     config: PUBLIC_LIMIT,
+    sensitive: { lines: ['waysIn'], action: addsPasskey },
     handler: registerOptions,
   },
   {

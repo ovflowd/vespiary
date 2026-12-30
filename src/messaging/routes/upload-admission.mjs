@@ -8,7 +8,8 @@ import { chatPerson, requireChatSession, webPlatform } from './web-session.mjs';
 /** @import { Person } from '#services/types.d.ts' */
 /** @import { MessagingRouteContext } from '../types.d.ts' */
 
-export const FILES_REFUSED = 'only owners and approvers can send files';
+export const FILES_REFUSED =
+  'only owners, approvers and people whose group may approve can send files';
 
 /** Uploads being read now, per person; the store counts only stored ones. */
 const inFlight = new Map();

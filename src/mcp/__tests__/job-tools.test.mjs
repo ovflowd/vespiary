@@ -5,8 +5,9 @@ import { describe, it } from 'node:test';
 
 import { call, connect, ok } from '#test/mcp-client.mjs';
 
-/** @import { TestDaemon } from '#test/types.d.ts' */
 import { setupMcp } from './mcp-helpers.mjs';
+
+/** @import { TestDaemon } from '#test/types.d.ts' */
 
 describe('MCP server', () => {
   /** @type {TestDaemon} */
@@ -193,6 +194,16 @@ describe('MCP server', () => {
       assert.match(own.text, /All good/);
       const elsewhere = await call(clients.agent, 'job_get', { id: job.id });
       assert.match(elsewhere.text, /E_FORBIDDEN/);
+      const commit = 'a'.repeat(40);
+      await d.services.queue.recordFinalCommit(job.id, leased.leaseToken, {
+        commit,
+        others: ['b'.repeat(40)],
+      });
+      const running = await ok(clients.orchestrator, 'job_get', { id: job.id });
+      assert.deepEqual(running.data.job.metadata.finalCommits, {
+        node: nodeId,
+        commit,
+      });
 
       await d.services.queue.complete(job.id, leased.leaseToken, {
         resultSummary: 'done',

@@ -537,18 +537,6 @@ export interface LoginStatus {
   checked: number;
 }
 
-export interface LoginOptions {
-  adapter: ProviderAdapter;
-  /** Detection with the CLI's default home */
-  detected: DetectResult;
-  /** Every account; only the provider's enabled ones count */
-  accounts: Account[];
-  /** VESPIARY_HOME, where login accounts keep their homes */
-  home: string;
-  /** Detects again with an account's credential variables added */
-  detectWith: (env: Record<string, string>) => Promise<DetectResult>;
-}
-
 export interface StatusOptions {
   /** Every account; only the provider's enabled ones count */
   accounts: Account[];

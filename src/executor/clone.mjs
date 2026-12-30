@@ -75,7 +75,15 @@ const maintain = async (context, at) => {
     return;
   }
 
-  const run = ['maintenance', 'run', '--auto', '--quiet'];
+  // It writes packs, so it keeps the multi-pack-index true to them.
+  const run = [
+    '-c',
+    'core.multiPackIndex=true',
+    'maintenance',
+    'run',
+    '--auto',
+    '--quiet',
+  ];
   if (context.isolated) {
     // Nothing waits for it, as without the jail.
     void maintainInJail(context, run, at);

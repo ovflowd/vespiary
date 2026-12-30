@@ -21,6 +21,7 @@ import { api } from '../../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../../lib/constants.mjs';
 import { DASH, sentenceCase } from '../../../lib/format.mjs';
 import { html } from '../../../lib/html.mjs';
+import { isAdmin } from '../../../lib/rights.mjs';
 import { usePoll } from '../../../lib/use-poll.mjs';
 import { DrainButton, UnitCell } from '../slots.mjs';
 
@@ -285,7 +286,7 @@ const RemoteCodexNote = ({ pool, node }) =>
 const InstanceActions = ({ pool, slot, run, open }) =>
   html`<${ActionsCell}>
     ${
-      pool.local
+      pool.local && isAdmin()
         ? html`<${ActionButton}
             class="small"
             onClick=${() => open({ pool, slot: slot.n, what: 'login' })}
@@ -295,6 +296,7 @@ const InstanceActions = ({ pool, slot, run, open }) =>
     }
     ${
       pool.local &&
+      isAdmin() &&
       slot.status?.state === 'running' &&
       pool.options?.launch !== 'foreground'
         ? html`<${ActionButton}

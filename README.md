@@ -85,7 +85,7 @@ Run `umask go-w` first, so Vespiary's hooks pass their permission checks. Set
 needs a signed-in GitHub CLI ([supply chain](docs/security.md#supply-chain)).
 
 ```sh
-version=0.1.3
+version=0.2.0
 verify_provenance=no
 tarball="vespiary-$version.tgz"
 release="https://github.com/ovflowd/vespiary/releases/download/v$version"

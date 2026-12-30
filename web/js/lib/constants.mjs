@@ -23,6 +23,18 @@ export const RELEASES_URL = 'https://github.com/ovflowd/vespiary/releases';
 export const PERSON_ROLES = ['owner', 'approver', 'member', 'observer'];
 export const PERSON_ACTIONS = ['ask', 'request', 'approve', 'queue'];
 export const CHAT_KINDS = ['dm', 'group'];
+/** What each built-in role is for, by its id. */
+export const GROUP_HINTS = /** @type {Record<string, string>} */ ({
+  owner: 'Everything, including choosing admins and deleting projects.',
+  admin: 'Runs a project: its queue, approvals, settings and members.',
+  developer: 'Requests work, steers it, and approves and lands it.',
+  write: 'Requests work, steers it and changes the queue. Approves nothing.',
+  sre: 'Runs machines, runners and queues. Approves and changes no code.',
+  triage: 'Asks questions and files requests.',
+  read: 'Looks, and asks questions.',
+  approver:
+    'From before these roles: requests, approves and runs the queue, server actions too.',
+});
 /** What each role may do when a person has no permissions of their own. */
 export const ROLE_ACTIONS = /** @type {Record<string, string[]>} */ ({
   owner: PERSON_ACTIONS,
@@ -30,14 +42,14 @@ export const ROLE_ACTIONS = /** @type {Record<string, string[]>} */ ({
   member: ['ask', 'request'],
   observer: ['ask'],
 });
-export const TOKEN_ROLES = [
-  'admin',
-  'orchestrator',
-  'agent',
-  'observer',
-  'node',
-  'runner',
-  'operator',
+/** What a person's token may be allowed; `owner` is everything one can do. */
+export const TOKEN_PERMISSIONS = [
+  ...PERSON_ACTIONS,
+  'steer',
+  'operate',
+  'manage',
+  'own',
+  'owner',
 ];
 export const AUTH_KINDS = ['api_key', 'oauth_token', 'cli_login'];
 export const USAGE_GROUPS = [
@@ -47,6 +59,7 @@ export const USAGE_GROUPS = [
   'effort',
   'job',
   'day',
+  'fix',
   'node',
   'role',
 ];
@@ -222,7 +235,7 @@ export const PLATFORMS = [
     steps: [
       'Create an app at api.slack.com/apps → From scratch, in your workspace.',
       'Enable Socket Mode (no public URL needed) and create an app-level token with connections:write. That is the xapp- token.',
-      'Under OAuth & Permissions add bot scopes chat:write, channels:history, groups:history, im:history, im:write, reactions:read, reactions:write, files:read and users:read. Under Event Subscriptions, subscribe to message.channels, message.groups, message.im and reaction_added.',
+      'Under OAuth & Permissions add bot scopes chat:write, channels:history, groups:history, im:history, im:write, reactions:read, reactions:write, files:read and users:read. Under Event Subscriptions, subscribe to message.channels, message.groups, message.im and reaction_added. Under App Home, turn on the Messages Tab and let users send messages from it.',
       'Install the app to the workspace, copy the Bot User OAuth token (xoxb-), invite the bot to your channel, then pick it below.',
     ],
   },
@@ -234,6 +247,7 @@ export const EVENT_TYPES = [
   'job.review',
   'job.leased',
   'job.started',
+  'job.limits',
   'job.progress',
   'job.succeeded',
   'job.failed',
@@ -270,6 +284,7 @@ export const EVENT_TYPES = [
   'ci.updated',
   'source.updated',
   'settings.changed',
+  'data.changed',
   'messaging.status',
   'messaging.inbound',
   'messaging.notify',
@@ -295,6 +310,7 @@ export const CLUSTER_EVENTS = ['node.*', 'leader.changed', 'job.*'];
 
 /** Live events after which GET /status is fetched again. */
 export const STATUS_EVENTS = [
+  'changed.account',
   'ci.updated',
   'job.*',
   'queue.*',
@@ -362,11 +378,23 @@ export const DEADLINE_HOURS_MS = 48 * 60 * 60 * 1000;
 /** Prefix of every path the dashboard calls. */
 export const API_BASE = '/api/v1';
 
-/** Pause before reopening the event stream after the browser gave up on it. */
+/** Pause before a lost socket or an ended stream is opened again. */
 export const LIVE_RETRY_MS = 5000;
 
 /** An event stream that first opens later than this missed something. */
 export const LIVE_LATE_MS = 1000;
+
+/** How long the page's socket may take to open. */
+export const LIVE_OPEN_TIMEOUT_MS = 5000;
+
+/**
+ * A socket silent for this long is dead. The daemon sends something every 15 s,
+ * but a poor link can hold it up.
+ */
+export const LIVE_SILENCE_MS = 120_000;
+
+/** How often a page looks for that silence. */
+export const LIVE_CHECK_MS = 15_000;
 
 /** Debounce of reloads triggered by live events. */
 export const LIVE_RELOAD_DEBOUNCE_MS = 300;

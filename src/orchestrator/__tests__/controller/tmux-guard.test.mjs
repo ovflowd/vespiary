@@ -23,7 +23,6 @@ import {
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { InteractiveSeed } from '#providers/types.d.ts' */
-
 /** @import { Harness } from './helpers.mjs' */
 
 describe('orchestrator controller (tmux mode)', () => {

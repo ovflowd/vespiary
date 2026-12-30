@@ -6,6 +6,11 @@ import { SkeletonCard } from '../../components/skeleton.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  useCatalog,
+  useModelLibrary,
+  useUpdates,
+} from '../../lib/resources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -102,14 +107,12 @@ export const Controls = ({ nodes, activity }) => {
 /** Share health data across the tabs and installed inventory.
  * @returns {{
  * list: ReturnType<typeof useIntegrations>;
- * reports: Resource<UpdateReport> & {replace: (value: UpdateReport) => void
- * }}} The catalog inventory and installation-report resources
+ * reports: ReturnType<typeof useUpdates>
+ * }} The catalog inventory and installation-report resources
  */
 export function useInventory() {
   const list = useIntegrations(null);
-  const reports = useResource(signal => api.get('/updates', { signal }), [], {
-    events: ['node.*'],
-  });
+  const reports = useUpdates();
   return { list, reports };
 }
 
@@ -122,11 +125,7 @@ export function Store({ marketplace, list, reports }) {
   const owner = isAdmin();
   const query = location.value.query;
 
-  const catalog = useResource(
-    signal =>
-      owner ? api.get('/mcp-servers', { signal }) : Promise.resolve({}),
-    [owner]
-  );
+  const catalog = useCatalog(owner);
   const { answer: models, nodes } = useModelInventory();
   const { families, kinds } = useOffers(marketplace);
   const data = catalog.data ?? {};
@@ -208,13 +207,7 @@ function available({ kinds, items, nodes, query, families, data, pins }) {
  * }>}} The model family and integration kind resources
  */
 function useOffers(marketplace) {
-  const families = useResource(
-    signal =>
-      marketplace
-        ? api.get('/models/catalogue', { signal })
-        : Promise.resolve({}),
-    [marketplace]
-  );
+  const families = useModelLibrary(Boolean(marketplace));
   const kinds = useResource(
     signal =>
       marketplace
@@ -245,7 +238,8 @@ function Inventory({
 
   const pools = useResource(
     signal => (owner ? api.get('/runners', { signal }) : Promise.resolve({})),
-    [owner]
+    [owner],
+    { events: ['runner.updated'] }
   );
   const updates = reports.data?.nodes ?? [];
   const known = inventoryNodes(nodes, updates);

@@ -23,7 +23,7 @@ async function loseWorker({ t, queue }) {
   const job = await queue.lease({ nodeId: 'n_1' });
   assert.ok(job);
   await queue.markRunning(job.id, job.leaseToken, { pid: 1 });
-  t.clock.advance(61_000);
+  t.clock.advance(301_000);
   await queue.reclaimExpired();
   return job;
 }

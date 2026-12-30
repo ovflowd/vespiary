@@ -19,7 +19,7 @@ import { enrollment } from './merge-helpers.mjs';
  * @returns {Promise<any[]>} The queues as owners read them */
 const shown = async ctx => {
   const list = /** @type {any} */ (MERGE_ROUTES[0]).handler;
-  return list(ctx);
+  return list(ctx, { auth: { role: 'admin' } });
 };
 
 /** Reviews one piece of work in any order. Its queue starts out manual.

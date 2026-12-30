@@ -19,6 +19,7 @@ import {
   removeProfile,
   updateProfile,
 } from './profile-routes.mjs';
+import { GIT_ACTIONS } from './sensitive-actions.mjs';
 
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { GitRouteContext } from './routes.mjs' */
@@ -54,5 +55,6 @@ export const manageRoutes = ({ admin, read, whole }) =>
     method,
     url,
     preHandler,
+    sensitive: GIT_ACTIONS[`${method} ${url}`],
     handler,
   }));

@@ -1,26 +1,31 @@
 import { saveControl } from './adoption.mjs';
 import { landingUnits } from './batch.mjs';
+import { restsOnGrant } from './grant-cover.mjs';
 import { ApprovalEnded, takeBack } from './landing-approval.mjs';
 import { readLane, saveLane } from './state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueControl,QueuePosition,Lane} from './types.d.ts' */
+/** @import {Behind} from './control.mjs' */
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} old - Queue with a possible push in flight
- * @param {QueueControl} command - Request to end authorization */
-export async function revoke(ctx, p, old, { input, actor }) {
+ * @param {QueueControl & {behind?:Behind}} command - Request to end authorization */
+export async function revoke(ctx, p, old, { input, actor, behind }) {
   const { audit } = ctx.services;
   const { id, action } = input;
   const lane = structuredClone(old);
   delete lane.grant;
+  for (const entry of lane.entries) {
+    delete entry.accepted;
+  }
   // Preserve a push in flight for the leader to verify. Otherwise, return
   // entries already selected for the next push to their decision state.
   if (!lane.entries.some(e => e.inFlight)) {
     for (const entry of lane.entries) {
-      if (entry.state === 'landing' && !entry.approved) {
+      if (entry.state === 'landing' && restsOnGrant(entry)) {
         takeBack(lane, entry);
       }
     }
@@ -33,6 +38,7 @@ export async function revoke(ctx, p, old, { input, actor }) {
     });
     await audit.record({
       actor,
+      ...behind,
       via: 'merge-queue',
       action: 'merge.revoke',
       target: id,
@@ -70,9 +76,15 @@ export async function saveStopped(ctx, p, { old, lane, entry }, error) {
 
 /** @param {QueuePosition} work - Selected entries
  * @param {Lane} latest - Fresh authorization record
- * @param {number} now - Leader time */
-export function checkRevocation({ lane, entry }, latest, now) {
-  if (!landingUnits(lane, entry).some(item => item.actor !== item.approved)) {
+ * @param {number} now - Leader time
+ * @param {boolean} [granted] - Whether any of them lands on the grant */
+export function checkRevocation(
+  { lane, entry },
+  latest,
+  now,
+  granted = landingUnits(lane, entry).some(restsOnGrant)
+) {
+  if (!granted) {
     return;
   }
   if (

@@ -21,7 +21,7 @@ import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { readPage } from '../lib/pagination.mjs';
 import { composerKey, requestDraft } from '../lib/request-drafts.mjs';
-import { isAdmin, isProjectLimited, rights } from '../lib/rights.mjs';
+import { isProjectLimited, mayEverywhere, rights } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { status as dashboardStatus } from '../lib/status.mjs';
@@ -209,7 +209,7 @@ export const RequestsPage = ({ id }) => {
       }
     >
       <${MessageButton} />
-      ${isAdmin() && waiting && html`<${Cleanup} reload=${list.reload} />`}
+      ${mayEverywhere('manage') && waiting && html`<${Cleanup} reload=${list.reload} />`}
     <//>
     <${RequestBacklog} count=${dashboardStatus.value?.requests.behind} />
     <${RequestToolbar} group=${group} counts=${list.data?.groups} />
@@ -230,7 +230,8 @@ export const RequestsPage = ({ id }) => {
  */
 const RequestToolbar = ({ group, counts }) => {
   const tabs = QUEUE_TABS.map(({ id: key, label }) => {
-    const name = key === 'human' && !isAdmin() ? 'Needs an owner' : label;
+    const name =
+      key === 'human' && !mayEverywhere('manage') ? 'Needs an owner' : label;
     return {
       id: key,
       label: WAITING.has(key)

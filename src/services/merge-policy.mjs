@@ -7,7 +7,9 @@ import {
   spawnPolicy,
   stallTimeoutMin,
 } from '#config/sections/agents.mjs';
+import { projectCpuSchema } from '#config/sections/capacity.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
+import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 import { acceptsEnrollment, enrollmentTarget } from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
@@ -103,7 +105,8 @@ export async function independentReview(deps, { id, head, review }) {
     !(
       latest.createdBy === 'review-autopilot' ||
       latest.createdBy === 'merge-queue' ||
-      /^person:[^:]+$/.test(latest.createdBy)
+      // A program of theirs could ask for the review of its own work.
+      (/^person:[^:]+$/.test(latest.createdBy) && !latest.metadata.tokenId)
     )
   ) {
     return false;
@@ -319,6 +322,13 @@ export function storedOverrides(raw, includeLegacyCi = false) {
     return parsed;
   }
   const value = storedProjectReview({ ...parsed });
+  // Before CPU limits, projects could store arbitrary data under this key.
+  if (
+    value.cpu !== undefined &&
+    !projectCpuSchema.safeParse(value.cpu).success
+  ) {
+    delete value.cpu;
+  }
   if (!includeLegacyCi && isLegacyCi(value.ci)) {
     delete value.ci;
   }
@@ -342,7 +352,8 @@ export const projectOverrideFields = {
   legacyCi: legacyCiSchema,
 };
 
-const projectSettings = z.looseObject({
+export const projectSettings = z.looseObject({
+  cpu: projectCpuSchema.optional(),
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
   spawn: spawnPolicy.partial().optional(),
@@ -354,6 +365,7 @@ const projectSettings = z.looseObject({
   jobBranchPatterns: jobBranchPatterns.optional(),
   land: landPolicy.optional(),
   mergeQueue: landPolicy.optional(),
+  rules: projectRules.optional(),
 });
 
 /**

@@ -2,12 +2,15 @@ import { z } from 'zod';
 
 import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
 import {
+  cpuOfferSchema,
   memoryOfferSchema,
   memoryOutcomeSchema,
 } from '#config/sections/capacity.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
+import { checkRunsSchema } from '#executor/check-report.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
+import { forwardTarget } from '#services/forwards.mjs';
 import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
 
@@ -31,9 +34,12 @@ export const joinBody = z.strictObject({
     .optional(),
 });
 
+export const swapBody = z.strictObject({});
+
 export const leaseBody = z.strictObject({
   protocol: z.number().int().positive().optional(),
   smoke: z.boolean().optional(),
+  cpu: cpuOfferSchema.optional(),
   memory: memoryOfferSchema.optional(),
   pendingTerms: z.array(z.string().min(1).max(150)).optional(),
   // The same id on a retry returns the lease the lost response carried
@@ -94,6 +100,7 @@ export const failBody = z.strictObject({
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),
+  checkRuns: checkRunsSchema.optional(),
   gateFailureSummary: z.string().max(1200).optional(),
   // A newer node may know more kinds. The text still says what happened.
   kind: z.preprocess(
@@ -126,6 +133,10 @@ export const samplesBody = z.strictObject({
 
 export const nodeBody = z.strictObject({
   stats: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const forwardBody = z.strictObject({
+  forward: forwardTarget.nullable(),
 });
 
 export const tunnelQuery = z.strictObject({

@@ -16,6 +16,60 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
+    it('counts first fixes once, including author fallback spend within project scope', async () => {
+      const { usage, queue } = t.services;
+      const project = await createProject(t.services);
+      const job = await queue.enqueue(
+        { project: project.id, title: 'fix', prompt: 'edit' },
+        { by: 'test' }
+      );
+      const target = 'claude:other';
+      for (const passed of [true, false, false]) {
+        await usage.record({
+          jobId: job.id,
+          role: 'swarm',
+          provider: 'codex',
+          snapshot: {
+            attempt: String(passed),
+            entries: [
+              { costUsd: 9 },
+              {
+                model: 'other',
+                costUsd: 1,
+                inputTokens: 10,
+                fix: {
+                  target,
+                  passed,
+                  ms: 23,
+                  provider: 'claude',
+                  accountId: null,
+                },
+              },
+              ...(passed
+                ? []
+                : [
+                    {
+                      model: 'author',
+                      costUsd: 2,
+                      inputTokens: 4,
+                      fix: { target, ms: 11 },
+                    },
+                  ]),
+            ],
+          },
+        });
+      }
+      const rows = await usage.summary({ by: 'fix', projectIds: [project.id] });
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].attempts, 2);
+      assert.equal(rows[0].passed, 1);
+      assert.equal(rows[0].durationMs, 57);
+      assert.equal(rows[0].inputTokens, 24);
+      assert.equal(rows[0].costUsd, 4);
+      const hidden = await usage.summary({ by: 'fix', projectIds: [] });
+      assert.deepEqual(hidden, []);
+    });
+
     for (const reassigned of [false, true]) {
       it(`locks legacy satellite usage through insertion (reassigned ${reassigned})`, async ctx => {
         const { store, services } = t;

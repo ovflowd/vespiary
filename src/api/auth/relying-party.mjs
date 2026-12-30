@@ -25,8 +25,8 @@ const hostOf = host => host.replace(/^\[(.*)\]$/, '$1');
 /**
  * Works out the WebAuthn relying party for a browser request:
  * `dashboard.origins` when configured, otherwise the request's own origin,
- * which `assertSameOrigin` only accepts from loopback (SSH tunnel, local
- * reverse proxy). The RP ID defaults to the origin's host name.
+ * which `assertSameOrigin` only accepts from loopback, and here only with the
+ * port the request arrived on. The RP ID defaults to the origin's host name.
  *
  * @param {FastifyRequest} request - The browser request
  * @param {{ rpId: string | null, origins: string[] }} dashboard - The
@@ -46,6 +46,16 @@ export const resolveRelyingParty = (request, dashboard) => {
   const origins = dashboard.origins.length > 0 ? dashboard.origins : [origin];
   const host = hostOf(url.hostname);
   const rpId = dashboard.rpId ?? host;
+  const originPort = url.port || (url.protocol === 'https:' ? '443' : '80');
+
+  if (
+    dashboard.origins.length === 0 &&
+    Number(originPort) !== request.socket.localPort
+  ) {
+    throw forbidden(
+      `to use passkeys at ${origin}, list it in dashboard.origins with every other address you use: with none set, only the dashboard's own port is accepted`
+    );
+  }
 
   if (isIP(host) !== 0 && dashboard.rpId === null) {
     const port = url.port ? `:${url.port}` : '';

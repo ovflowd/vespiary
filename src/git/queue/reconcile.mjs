@@ -7,6 +7,7 @@ import {
   sortEntries,
   waitingEntry,
 } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { inspectCandidate } from './inspect-landing.mjs';
 
 /** @import { QueueControl, Lane } from './types.d.ts' */
@@ -51,7 +52,9 @@ export async function resolveOutcome(ctx, p, old, { input, actor }) {
       item.observedBase = tip;
       delete item.reason;
     } else {
-      lane.entries[lane.entries.indexOf(item)] = waitingEntry(item);
+      const next = waitingEntry(item);
+      unapprove(next);
+      lane.entries[lane.entries.indexOf(item)] = next;
     }
   }
   sortEntries(lane.entries);

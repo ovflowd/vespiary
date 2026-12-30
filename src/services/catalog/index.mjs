@@ -178,6 +178,7 @@ async function persist(services, previous, next) {
   if (!saved) {
     throw conflict('Catalog changed during review');
   }
+  await services.eventsLog.changed('catalog');
 }
 
 /** @param {Services} services - Owner approval queue

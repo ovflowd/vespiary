@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'preact/hooks';
-import { expect, spyOn, userEvent, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { transcriptRows } from '../../lib/transcript.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
+import { HighlightedCode } from '../markdown/code.mjs';
 import { Transcript } from '../transcript.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -52,7 +53,7 @@ const Example = ({ output, code, live, script, stderr }) => {
 export default {
   title: 'Data/Transcript',
   component: Example,
-  subcomponents: { Transcript },
+  subcomponents: { Transcript, HighlightedCode },
   args: { output: 'All tests passed.', code: 0, live: false },
 };
 /** @type {StoryObj<typeof Example>} */
@@ -224,5 +225,149 @@ export const Claude = {
       rows=${transcriptRows('claude')(text, true)}
       status="Last 1000 lines"
     />`;
+  },
+};
+
+const DIFF = `diff --git a/example.sh b/example.sh
+--- a/example.sh
++++ b/example.sh
+@@ -1 +1 @@
+-echo old
++echo "<img src=x>"`;
+
+/** @type {StoryObj<typeof Example>} */
+export const HighlightedCommand = {
+  args: {
+    script: 'git diff -- "example.sh"',
+    output: `${DIFF}
+Warning: sample stderr`,
+    stderr: 'Warning: sample stderr',
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(
+      canvas.getByText(/^git diff/u, { selector: 'summary code' })
+    );
+    const script = canvasElement.querySelector('.snippet code');
+    const output = canvasElement.querySelector('.command-output pre');
+    await waitFor(() => {
+      expect(script?.querySelector('.hljs-string')).toHaveTextContent(
+        '"example.sh"'
+      );
+      expect(output?.querySelector('.hljs-addition')).toHaveTextContent(
+        '+echo "<img src=x>"'
+      );
+      expect(output?.querySelector('.hljs-deletion')).toHaveTextContent(
+        '-echo old'
+      );
+    });
+    const added = output?.querySelector('.hljs-addition');
+    const removed = output?.querySelector('.hljs-deletion');
+    if (added && removed && output) {
+      expect(getComputedStyle(added).color).not.toBe(
+        getComputedStyle(removed).color
+      );
+      expect(getComputedStyle(added).color).not.toBe(
+        getComputedStyle(output).color
+      );
+      expect(getComputedStyle(removed).color).not.toBe(
+        getComputedStyle(output).color
+      );
+    }
+    expect(output?.textContent).toBe(`${DIFF}
+Warning: sample stderr`);
+    expect(output?.querySelector('img')).toBeNull();
+    expect(output?.querySelector('.command-error')).toHaveTextContent(
+      'Warning: sample stderr'
+    );
+  },
+};
+
+const WARNING = 'warning: LF will be replaced by CRLF';
+
+/**
+ * Opens the command and checks that its diff has colors after the warning.
+ * @param {{ canvas: any, canvasElement: HTMLElement }} context - The story
+ */
+const expectDiffAfterWarning = async ({ canvas, canvasElement }) => {
+  await userEvent.click(
+    canvas.getByText('npm test', { selector: 'summary code' })
+  );
+  const output = canvasElement.querySelector('.command-output pre');
+  await waitFor(() =>
+    expect(output?.querySelector('.hljs-deletion')).toHaveTextContent(
+      '-echo old'
+    )
+  );
+  expect(output?.textContent).toBe(`${WARNING}\n${DIFF}`);
+};
+
+/** @type {StoryObj<typeof Example>} */
+export const DiffAfterWarning = {
+  args: { output: `${WARNING}\n${DIFF}`, stderr: WARNING },
+  play: expectDiffAfterWarning,
+};
+
+/** @type {StoryObj<typeof Example>} */
+export const DiffAfterMixedWarning = {
+  args: { output: `${WARNING}\n${DIFF}` },
+  play: expectDiffAfterWarning,
+};
+
+/** @type {StoryObj<typeof Example>} */
+export const LargeDiff = {
+  args: {
+    output: `${DIFF}
+${'+echo updated\n'.repeat(1100)}`,
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(
+      canvas.getByText('npm test', { selector: 'summary code' })
+    );
+    const preview = canvasElement.querySelector('.command-output pre');
+    await waitFor(() =>
+      expect(preview?.querySelector('.hljs-deletion')).toBeTruthy()
+    );
+    await userEvent.click(canvas.getByRole('button', { name: /Show all/u }));
+    expect(preview?.querySelector('.hljs-deletion')).toBeNull();
+    expect(preview?.textContent).toBe(LargeDiff.args?.output);
+  },
+};
+
+/** @type {StoryObj<typeof Example>} */
+export const DiffWithoutTranscript = {
+  render: () =>
+    html`<${LogPanel}
+      kind="output"
+      text=${DIFF}
+      status="Finished"
+      live=${false}
+    />`,
+  play: async ({ canvas }) => {
+    const output = canvas.getByRole('region', { name: 'Agent output' });
+    await waitFor(() =>
+      expect(output.querySelector('.hljs-addition')).toBeTruthy()
+    );
+    expect(output.textContent).toBe(DIFF);
+  },
+};
+
+const JOB = 'j_0123456789abcdefghijkl';
+
+/** @type {StoryObj<typeof Example>} */
+export const DiffWithLinks = {
+  render: () =>
+    html`<${LogPanel}
+      kind="output"
+      text=${`${DIFF}\n+echo "from ${JOB}"\n${'+echo https://example.com/build\n'.repeat(80)}`}
+      status="Finished"
+      live=${false}
+    />`,
+  play: async ({ canvas }) => {
+    const output = canvas.getByRole('region', { name: 'Agent output' });
+    await waitFor(() =>
+      expect(output.querySelector('.hljs-addition')).toBeTruthy()
+    );
+    await expect(within(output).getByRole('link', { name: JOB })).toBeVisible();
+    await expect(within(output).getAllByRole('link')).toHaveLength(64);
   },
 };

@@ -1,6 +1,7 @@
 import { getQueue, getUsage } from '#cluster/queue.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { createDetector, detectorOf } from '#providers/detector.mjs';
+import { LEASE_TTL_MS } from '#services/constants.mjs';
 import { createSourceTools } from '#sources/tools.mjs';
 
 import {
@@ -46,18 +47,26 @@ const resolveTimings = options => {
     monitorMs: options.monitorMs ?? EXECUTOR_DEFAULTS.monitorMs,
     cancelGraceMs: options.cancelGraceMs ?? EXECUTOR_DEFAULTS.cancelGraceMs,
     endGraceMs: options.endGraceMs ?? END_GRACE_MS,
-    leaseTtlMs: options.leaseTtlMs ?? EXECUTOR_DEFAULTS.leaseTtlMs,
     retryMs: options.retryMs ?? EXECUTOR_DEFAULTS.retryMs,
     accountCooldownMs:
       options.accountCooldownMs ?? EXECUTOR_DEFAULTS.accountCooldownMs,
   };
-  const fenceAfterMs = Math.max(
-    2 * timings.heartbeatMs,
-    timings.leaseTtlMs -
-      timings.cancelGraceMs -
-      KILL_SLACK_MS -
-      timings.monitorMs
-  );
+  // Older primaries only send an expiry on their own clock.
+  /** @param {number} [duration] - Lease duration from the last successful reply
+   * @returns {number} Time available before starting shutdown */
+  const fenceAfterMs = duration => {
+    const ttl =
+      options.leaseTtlMs ??
+      (typeof duration === 'number' &&
+      Number.isSafeInteger(duration) &&
+      duration <= LEASE_TTL_MS
+        ? duration
+        : EXECUTOR_DEFAULTS.leaseTtlMs);
+    return Math.max(
+      2 * timings.heartbeatMs,
+      ttl - timings.cancelGraceMs - KILL_SLACK_MS - timings.monitorMs
+    );
+  };
 
   return { ...timings, fenceAfterMs };
 };

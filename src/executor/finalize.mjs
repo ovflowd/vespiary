@@ -3,11 +3,13 @@
 import { conflict } from '#core/errors.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
+import { testPath } from '#src/review/convergence.mjs';
 
 import { hasChanges, stageLeftovers } from './base-freshness.mjs';
 import { leftoverMessage } from './commit-message.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
 import { errorKind } from './failure-kind.mjs';
+import { position, writeFinalCommits } from './final-commits.mjs';
 import { integrationBase } from './integration-job.mjs';
 import { named } from './landing-rule.mjs';
 import { UnresolvedMerge } from './merge-work.mjs';
@@ -74,18 +76,16 @@ const diffStat = async (context, options, base) => {
 const recordFix = async (context, input, options, result) => {
   const fix = input.workspace.integratedTree ?? input.job.metadata?.fixCommit;
   if (/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(String(fix))) {
-    const files = await context.run(
-      ['diff', '--name-only', '-z', '--no-renames', String(fix), 'HEAD', '--'],
+    const diff = ['diff', '--name-only', '-z', '--no-renames'];
+    const range = [String(fix), 'HEAD', '--'];
+    const files = await context.run([...diff, ...range], options);
+    const paths = files.split('\0').filter(Boolean);
+    result.testsOnlyFix = paths.length > 0 && paths.every(testPath);
+    const removed = await context.run(
+      [...diff, '--diff-filter=DT', ...range],
       options
     );
-    const paths = files.split('\0').filter(Boolean);
-    result.testsOnlyFix =
-      paths.length > 0 &&
-      paths.every(path =>
-        /(?:^|\/)(?:tests?|__tests__|__snapshots__|specs?)(?:\/|$)|\.(?:test|spec)\.[^/]+$|\.snap$/.test(
-          path
-        )
-      );
+    result.testsKept = result.testsOnlyFix && !removed;
   }
 };
 
@@ -97,31 +97,23 @@ const recordFix = async (context, input, options, result) => {
  * @param {FinalizeInput} input - The workspace, job, git user and signing
  * config
  * @param {GitOptions} options - git options for the worktree
+ * @param {string[]} [author] - Reviewed author and date for a squash
  * @returns {Promise<boolean>} Whether there was anything to commit
  */
-const commitLeftovers = async (context, input, options) => {
+const commitLeftovers = async (context, input, options, author = []) => {
   const staged = await stageLeftovers(context, input, options);
   if (!staged) {
     return false;
   }
   const message = await leftoverMessage(context, input, options);
 
-  await context.run(
-    [
-      ...identityArgs(input),
-      'commit',
-      '--quiet',
-      '--cleanup=verbatim',
-      '-F',
-      '-',
-    ],
-    {
-      ...options,
-      env: { ...options.env, ...input.commitEnv },
-      input: message,
-      timeoutMs: GIT_TIMEOUTS.commit,
-    }
-  );
+  const args = [...identityArgs(input), 'commit', '--quiet', ...author];
+  await context.run([...args, '--cleanup=verbatim', '-F', '-'], {
+    ...options,
+    env: { ...options.env, ...input.commitEnv },
+    input: message,
+    timeoutMs: GIT_TIMEOUTS.commit,
+  });
   return true;
 };
 
@@ -228,6 +220,7 @@ const publishCommit = (context, input, commit, options) => {
   }
   return publishRound(
     {
+      names: input.names,
       owner: input.owner,
       landings: input.landings,
       observe: input.observe,
@@ -371,6 +364,7 @@ const readMessages = async (context, options, base) => {
  * @param {FinalizeResult} result - Evidence */
 const saveIntegration = async (context, input, options, result) => {
   const { workspace } = input;
+  const before = await position(context, options);
   if (
     input.job.createdBy === 'merge-queue' &&
     input.job.metadata?.replayChange === true
@@ -386,8 +380,7 @@ const saveIntegration = async (context, input, options, result) => {
       result.committed = true;
     }
   }
-  const head = await context.run(['rev-parse', 'HEAD'], options);
-  result.commit = head.trim();
+  result.commit = await writeFinalCommits(context, input, options, before);
   const baseCommit = integrationBase(input.job) ?? workspace.baseCommit;
   if (result.replay) {
     result.committed = result.commit !== baseCommit;

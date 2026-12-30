@@ -38,6 +38,12 @@ its work publishes to `vespiary/<fix-job-id>-r1`. The orchestrator can see each 
 
 ## Delivery
 
+A node with the store checks [commit addresses](security.md#peoples-own-git-accounts) before it
+pushes a job branch, so that no job uses the name of a person who connected a Git account. A
+satellite does not. A refused commit stays saved, and the reason says how to go on. **Push** and
+automatic retries check it again, and so does a follow-up for earlier commits the host lacks.
+Merging a branch that is on the host keeps its authors.
+
 Before an automatic push or retry to a network remote, Vespiary needs a GitHub or GitLab
 account for the project and a successful protection lookup. Existing branches must be
 unprotected. For new branches it checks both GitHub rulesets and classic protection
@@ -118,12 +124,16 @@ an abbreviated hash or use its copy button to get the full value.
 
 For example, set `prePush` to
 `[{"command":["npm","test"],"cwd":".","timeoutSeconds":600,"failure":"block"}]`.
-The isolated wrapper runs commands in order after the agent exits successfully,
-before the executor commits remaining files and pushes. Output goes to job stderr.
-Hooks need a node with a separate [agent user](security.md#agent-user). Writing jobs that push a
-branch wait for one. A satellite reads the global Git policy from its own settings, so only hooks
-in a project's overrides keep its jobs off a satellite. A merge queue entry waits while a suitable
-node is busy, draining or offline. If no registered node has an agent user, it fails and says so.
+The isolated wrapper runs commands in order after the agent exits successfully and the
+[completion checks](review-convergence.md#completion-checks-and-moving-bases) pass, before
+the executor commits remaining files and pushes. Output goes to job stderr. The end of a
+failing command's output goes back to the agent, which gets two repair turns for checks and
+hooks together. If they still fail, the job fails and Vespiary commits and pushes nothing.
+Hooks need a node with a separate [agent user](security.md#agent-user). Writing jobs of a project
+with hooks wait for one, and the primary's hooks hold
+[on its satellites](cluster.md#rules-from-the-primary) too. A merge queue entry waits as well while
+such a node is busy, draining or offline. If no registered node has an agent user, it fails and says
+so. Remove a node that is gone for good.
 Use `warn` to continue on failure. Repository hook mode invokes Git's pre-push hook
 without a ref update stream. Manual retry pushes are blocked when hooks require a new isolated job.
 

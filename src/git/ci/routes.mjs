@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
-import { requireAdmin, requireAction } from '#api/auth/guard.mjs';
+import { requireAction } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
 import { visibleProject } from '#api/auth/scope/visibility.mjs';
+import { assertAsMcp } from '#api/routes/queue-links.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { invalid, conflict, unavailable } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
@@ -29,7 +30,9 @@ export const refreshBody = z.strictObject({
 const refresh = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { jobId } = validate(refreshBody, request.body ?? {}, 'body');
-  const p = await ctx.services.projects.get(id);
+  const auth = authOf(request);
+  const p = await visibleProject(ctx.services, auth, id);
+  assertMayIn(auth, 'steer', p);
   if (!settingsFor(p)?.observe) {
     throw invalid('Enable CI observation for this GitHub project first');
   }
@@ -112,6 +115,7 @@ const fix = async (ctx, request, reply) => {
   const { services } = ctx;
   const p = await visibleProject(services, auth, id);
   assertMayIn(auth, 'queue', p);
+  await assertAsMcp(ctx, auth, p.id);
   const { sha } = validate(fixBody, request.body, 'body');
   const { snapshot, current } = await currentFailure(services, p, sha);
   const prompt = await evidence(ctx, p, snapshot, current).catch(() => {
@@ -129,7 +133,7 @@ const fix = async (ctx, request, reply) => {
       throw conflict('Project changed. Refresh CI before creating a fix job.');
     }
     const actor = auth.personId
-      ? { by: `person:${auth.personId}` }
+      ? { by: `person:${auth.personId}`, tokenId: auth.tokenId }
       : actorOf(request);
     const { job, approvalRef } = await enqueueFor(
       services,
@@ -159,7 +163,7 @@ export const ciRoutes = [
   {
     method: 'POST',
     url: '/projects/:id/ci/refresh',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     handler: refresh,
   },
   {

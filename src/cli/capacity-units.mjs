@@ -9,9 +9,10 @@ export const MEMORY_SOCKET_UNIT = 'vespiary-memory.socket';
 export const MEMORY_SERVICE_UNIT = 'vespiary-memory@.service';
 
 /*
- * The daemon gets write access to five specific operations under the installed
+ * The daemon gets write access to specific operations under the installed
  * job slice. Run only builtins against fixed controller names. Never run the
  * application's Node binary or load files from the daemon's home as root.
+ * systemd creates the CPU files only where a unit needs their controller.
  */
 const controller = String.raw`
 set -eu
@@ -34,6 +35,22 @@ else
       [[ $first =~ $bytes && $second =~ $bytes && $second -le $first ]]
       printf '%s\n' "$first" > "$dir/memory.max"
       printf '%s\n' "$second" > "$dir/memory.high"
+      ;;
+    cpu)
+      [[ $first =~ ^[1-9][0-9]{0,5}$ && $second == - ]]
+      if [[ ! -e $dir/cpu.max ]]; then printf 'unavailable\n'; exit; fi
+      read -r quota period < "$dir/cpu.max"
+      target=$((first * 1000))
+      if [[ $quota == max || $((first * period)) -lt $((quota * 100)) ]]; then
+        printf '%s 100000\n' "$target" > "$dir/cpu.max"
+      fi
+      ;;
+    affinity)
+      [[ $first =~ ^[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*$ && $second == - ]]
+      if [[ ! -e $dir/cpuset.cpus ]]; then printf 'unavailable\n'; exit; fi
+      read -r previous < "$dir/cpuset.cpus"
+      [[ -z $previous ]]
+      printf '%s\n' "$first" > "$dir/cpuset.cpus"
       ;;
     high)
       [[ $first =~ $bytes && $second == - ]]

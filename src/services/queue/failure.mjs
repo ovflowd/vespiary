@@ -1,7 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
-import { MODEL_REJECTION } from '#providers/limits.mjs';
+import { boundReset, MODEL_REJECTION } from '#providers/limits.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { GATE_FAILURE_PREFIX } from '#web/lib/gate-failure.mjs';
 
@@ -14,16 +14,18 @@ import {
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { rejectModel, targetKey } from './fallbacks.mjs';
-import { schedulingMetadata } from './metadata.mjs';
+import { schedulingMetadata, unfinishedWork } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { jobSubject } from './rows.mjs';
 
+/** @import {CheckRun} from '#executor/check-report.mjs' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { FailureOutcome, JobFailure, QueueDeps } from '../types.d.ts' */
 
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
+ * @property {CheckRun[]} [checkRuns] - Command measurements
  * @property {string} [gateFailureSummary] - Plain-text summary of the check output
  * @property {boolean} [baseMoved] - The agent has to work on a newer target.
  * Older satellites send it whenever the target moved
@@ -143,7 +145,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
 
   const availableAt = failure.credentialWait
     ? now + CREDENTIAL_RETRY_MS
-    : (usageLimited?.availableAt ??
+    : (boundReset(usageLimited?.availableAt ?? null, now) ??
       (failure.baseRetry || failure.modelRejected || failure.memoryRetry
         ? now
         : now + backoffMs(attempts + connectionLosses)));
@@ -188,6 +190,7 @@ function retryMetadata(
   const metadata = schedulingMetadata(row);
   delete metadata.usageLimitUntil;
   if (baseRetry) {
+    delete metadata.unfinished;
     metadata.baseRequeues = (metadata.baseRequeues ?? 0) + 1;
     // Later jobs of this work must not take the node for a wish of a person.
     metadata.keptOnNode ??= row.node_affinity === null;
@@ -210,6 +213,18 @@ function retryMetadata(
     metadata.usageLimitRequeues = (metadata.usageLimitRequeues ?? 0) + 1;
   }
 
+  if (!baseRetry) {
+    const cause = usageLimited ? 'usage limit' : 'attempt failed';
+    Object.assign(
+      metadata,
+      unfinishedWork(
+        row,
+        availableAt,
+        false,
+        connectionLosses ? 'connection lost' : cause
+      )
+    );
+  }
   return metadata;
 }
 
@@ -319,12 +334,17 @@ const publishFailure = async (
     error.startsWith(GATE_FAILURE_PREFIX) && failure.gateFailureSummary
       ? scrubText(failure.gateFailureSummary, 1200, failure.guardToken)
       : null;
-  if (gateFailureSummary || fromJson(row.metadata, {}).gateFailureSummary) {
+  if (
+    failure.checkRuns ||
+    gateFailureSummary ||
+    fromJson(row.metadata, {}).gateFailureSummary
+  ) {
     const current = await deps.store.get(
       'SELECT metadata FROM jobs WHERE id = ?',
       [row.id]
     );
     const metadata = fromJson(current?.metadata, {});
+    metadata.checkRuns = failure.checkRuns;
     if (gateFailureSummary) {
       metadata.gateFailureSummary = gateFailureSummary;
     } else {

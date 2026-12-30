@@ -10,12 +10,12 @@ import { join } from 'node:path';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
-import { addOwner } from '#test/services.mjs';
+import { addOwner, addPasskey } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
 import { completeReport } from '../equivalence.mjs';
 import { lanes } from '../merge.mjs';
-import { digest } from '../policy.mjs';
+import { digest, policyFor } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
 import { grantScope } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
@@ -35,9 +35,14 @@ const actor = { by: 'test' };
  * @param {string} [owner] - Owner */
 export async function activateGrant({ ctx, p }, owner = 'person:operator') {
   const lane = await readLane(ctx, p);
+  const { approvalMode } = await policyFor(ctx, p);
+  let passkey;
+  if (approvalMode === 'automatic') {
+    passkey = await addPasskey(ctx.services, owner.replace('person:', ''));
+  }
   await control(
     ctx,
-    { action: 'grant', id: p.id, scope: grantScope(lane, false) },
+    { action: 'grant', id: p.id, scope: grantScope(lane, false), passkey },
     owner,
     true
   );
@@ -229,7 +234,8 @@ const createWorkers = (
       const result = await hooks.check(String(job.baseRef), job);
       metadata = {
         ...metadata,
-        mergeReport: result && [result],
+        checkRuns: hooks.checkRuns,
+        mergeReport: result && [result].flat(),
         checkProblems: [hooks.problem ?? ''],
       };
       error = result ? undefined : (hooks.crash ?? 'Setup failed');
@@ -255,14 +261,19 @@ const createWorkers = (
    * @param {(job:Job)=>boolean} [hold] - Workers that keep running */
   const serve = async (reply, hold) => {
     for (const nodeId of hooks.nodes ?? ['node']) {
-      let job = await queue.lease({ nodeId });
+      // A satellite's requests say that it takes no file projects, which
+      // is also how the queue knows that Vespiary writes no commits there.
+      const ask = hooks.satellites?.includes(nodeId)
+        ? { nodeId, noFileProjects: true }
+        : { nodeId };
+      let job = await queue.lease(ask);
       while (job) {
         if (hold?.(job)) {
           held.push(job);
         } else {
           await perform(job, reply);
         }
-        job = await queue.lease({ nodeId });
+        job = await queue.lease(ask);
       }
     }
   };
@@ -310,7 +321,7 @@ export async function lab(t, policy) {
         async () =>
         async (
           /** @type {string} */ sha,
-          /** @type {boolean|undefined} */ named
+          /** @type {boolean|'configured'|undefined} */ named
         ) =>
           hooks.required?.(sha, named) ?? true,
     })

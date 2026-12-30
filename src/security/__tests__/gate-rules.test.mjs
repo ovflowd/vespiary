@@ -669,6 +669,7 @@ const ADMIN_COMMANDS = [
   'projects sources remove nas',
   'projects sources rm nas',
   'projects sources update nas --password -',
+  'providers conform claude --yes',
   'queue clear',
   'runners add github --account work',
   'runners login codex-1',

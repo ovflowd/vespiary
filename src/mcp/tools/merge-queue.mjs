@@ -1,19 +1,35 @@
 import { z } from 'zod';
 
+import { shown } from '#access/sensitive.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
-import { consumePasskey, ownsQueue } from '#api/routes/merge-queue.mjs';
+import { isPerson } from '#api/auth/rights.mjs';
+import { visibleApproval } from '#api/auth/scope/visibility.mjs';
+import {
+  assertMayCommand,
+  operated,
+  assertLandingConfirmed,
+  ownsQueue,
+} from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
-import { controls, control } from '#git/queue/control.mjs';
+import { withoutPasskeys } from '#git/queue/approvals.mjs';
+import { controls, control, projectActions } from '#git/queue/control.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 import { applyRemoval, removalFor, snapshot } from '#git/queue/removal.mjs';
+import { protectedProjectFields } from '#services/settings-owners.mjs';
 
 import { audit } from './audit.mjs';
 import { confirmsDestructive, confirmThen, confirmInput } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
 import { result } from './result.mjs';
+import {
+  settingsProject,
+  confirmedProject,
+  confirmedSettings,
+} from './sensitive.mjs';
 
+/** @import { Removal } from '#git/queue/removal.mjs' */
 /** @import { Job } from '../../services/models.d.ts' */
 /** @import { ToolResult } from '../types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
@@ -30,6 +46,34 @@ const agentJob = async call => {
   }
 
   return call.services.jobs.get(own);
+};
+
+/**
+ * The person and the token behind a call, for the audit log and for whose work
+ * it is: what a token queues counts as the work of its person.
+ *
+ * @param {ToolCall} call - Authenticated caller
+ * @returns {{ actorPersonId?: string | null, tokenId?: string }} Both
+ */
+const behind = ({ auth }) => ({
+  actorPersonId: auth.personId,
+  tokenId: auth.tokenId,
+});
+
+/**
+ * @param {ToolCall} call - Authenticated caller
+ * @param {{ id: string, base?: string }} command - The entry to remove
+ * @param {string} [ref] - The approval the caller presents
+ * @returns {Promise<Removal | undefined>} The entry to remove as it is, or as
+ * it was approved; none for an approval that an older node filed
+ */
+const removalOf = async ({ ctx, services, auth }, { id, base }, ref) => {
+  if (!ref) {
+    return removalFor(ctx, id, base);
+  }
+  const prior = await visibleApproval(services, auth, ref);
+
+  return snapshot.optional().parse(prior.detail.removal);
 };
 
 const mergeQueueManageInput = z.strictObject({
@@ -74,6 +118,43 @@ const mergeQueueAddInput = controls
     action: z.enum(['add', 'up', 'down', 'priority', 'remove']).default('add'),
   });
 
+/**
+ * @param {ToolCall} call - The caller and the services
+ * @param {{ action: string, id: string }} command - A queue command
+ * @returns {Promise<string>} The id of the project it is about
+ */
+const projectOfCommand = async ({ services }, { action, id }) => {
+  let ref = id;
+  if (!projectActions.has(action)) {
+    const job = await services.jobs.get(id);
+    ref = job.projectId;
+  }
+  const project = await services.projects.get(ref);
+  return project.id;
+};
+
+/**
+ * @param {ToolCall} call - The caller and the services
+ * @param {string | undefined} project - The project, none for the defaults
+ * @param {object} patch - The merge queue settings to change
+ * @returns {Promise<{ projectId: string | null, owner: boolean }>} Who decides
+ * the change: defaults apply to every project, and are for owners
+ */
+const whoseChange = async ({ services }, project, patch) => {
+  if (!project) {
+    return { projectId: null, owner: true };
+  }
+  const found = await services.projects.get(project);
+  const overrides = /** @type {any} */ (found.providerOverrides);
+  const paths = protectedProjectFields(/** @type {any} */ (found), {
+    providerOverrides: {
+      ...overrides,
+      mergeQueue: { ...overrides.mergeQueue, ...patch },
+    },
+  });
+  return { projectId: found.id, owner: paths.length > 0 };
+};
+
 export const mergeTools = [
   defineTool({
     name: 'merge_queue_list',
@@ -88,7 +169,10 @@ export const mergeTools = [
      * @returns {Promise<ToolResult>} The queue view visible to the caller.
      */
     async run(args, call) {
-      let queues = await lanes(call.ctx);
+      const all = await lanes(call.ctx);
+      let queues = (isPerson(call.auth) ? operated(call.auth, all) : all).map(
+        withoutPasskeys
+      );
       if (call.auth.role === 'agent') {
         const job = await agentJob(call);
         queues = queues.filter(queue => queue.project === job.projectId);
@@ -115,13 +199,19 @@ export const mergeTools = [
         throw forbidden('Owner approval required');
       }
       const { wait_sec, approval_ref, ...command } = args;
+      const projectId = await projectOfCommand(call, command);
       return confirmThen(call, {
+        projectId,
         tool: 'merge_queue_manage',
         target: command.id,
         summary:
           command.action === 'reconcile'
             ? `Mark ${command.id} (${command.candidate}) as ${command.outcome} on ${command.base ?? 'the default base'}`
             : `${command.action} merge queue for ${command.id}`,
+        // Only a reconcile names the base and the candidate.
+        whole:
+          command.action === 'reconcile' ||
+          !(command.base || command.candidate || command.outcome),
         args: command,
         waitSec: wait_sec,
         ref: approval_ref,
@@ -131,11 +221,15 @@ export const mergeTools = [
          */
         async act() {
           if (command.action === 'reconcile') {
-            await consumePasskey(call.ctx, call.auth);
+            await assertLandingConfirmed(
+              call.ctx,
+              call.auth,
+              `Record the landing of ${shown(command.id)} as ${command.outcome ?? 'settled'}`
+            );
           }
           await control(
             call.ctx,
-            command,
+            { ...command, behind: behind(call) },
             command.action === 'reconcile'
               ? `person:${call.auth.personId}`
               : call.actor.by,
@@ -161,7 +255,9 @@ export const mergeTools = [
      * @returns {Promise<ToolResult>} The effective settings or the required confirmation.
      */
     async run(args, call) {
-      const { project, patch, approval_ref, wait_sec } = args;
+      const { patch, approval_ref, wait_sec } = args;
+      const target = await settingsProject(call, args.project, Boolean(patch));
+      const project = target?.id;
       /**
        * Apply only after a human confirms the exact patch.
        * @returns {Promise<ToolResult>} The settings after the approved patch.
@@ -174,13 +270,23 @@ export const mergeTools = [
           value = p.providerOverrides.mergeQueue ?? {};
           if (patch) {
             value = { ...value, ...patch };
-            await projects.update(p.id, {
-              providerOverrides: { ...p.providerOverrides, mergeQueue: value },
-            });
+            await projects.update(
+              p.id,
+              {
+                providerOverrides: {
+                  ...p.providerOverrides,
+                  mergeQueue: value,
+                },
+              },
+              { check: confirmedProject(call) }
+            );
           }
         } else {
           if (patch) {
-            await settings.update('mergeQueue', patch, call.actor);
+            await settings.update('mergeQueue', patch, {
+              ...call.actor,
+              check: confirmedSettings(call),
+            });
           }
           value = await settings.get('mergeQueue');
         }
@@ -194,10 +300,13 @@ export const mergeTools = [
       if (!patch) {
         return act();
       }
+      const change = await whoseChange(call, project, patch);
       return confirmThen(call, {
+        ...change,
         tool: 'merge_queue_settings',
         target: project ?? 'global',
         summary: `Change merge queue settings for ${project ?? 'all projects'} to ${JSON.stringify(patch)}`,
+        whole: true,
         args: { project: project ?? null, patch },
         waitSec: wait_sec,
         ref: approval_ref,
@@ -229,33 +338,38 @@ export const mergeTools = [
         }
       }
       const { wait_sec, approval_ref, ...command } = args;
+      if (isPerson(call.auth)) {
+        await assertMayCommand(call.ctx, call.auth, command);
+      }
       /**
        * Apply the confirmed command in the caller's project.
        * @returns {Promise<ToolResult>} The queue entry after applying the approved command.
        */
       const act = async () => {
-        await control(call.ctx, command, call.actor.by, false);
+        await control(
+          call.ctx,
+          { ...command, behind: behind(call) },
+          call.actor.by,
+          false
+        );
         return result('Merge queue updated');
       };
       if (command.action !== 'remove') {
         return act();
       }
+      const projectId = await projectOfCommand(call, command);
       // An agent cannot confirm its own removal with a client form.
       const caller = confirmsDestructive(call.auth)
         ? call
         : { ...call, elicit: undefined };
-      let removal;
-      if (approval_ref) {
-        const prior = await call.services.approvals.get(approval_ref);
-        removal = snapshot.optional().parse(prior.detail.removal);
-      } else {
-        removal = await removalFor(call.ctx, command.id, command.base);
-      }
+      const removal = await removalOf(call, command, approval_ref);
       return confirmThen(caller, {
+        projectId,
         tool: 'merge_queue_add',
         removal,
         target: command.id,
         summary: `Remove ${command.id} from the merge queue for ${removal?.base} at ${removal?.head}`,
+        whole: Boolean(removal),
         args: command,
         waitSec: wait_sec,
         ref: approval_ref,
@@ -264,10 +378,11 @@ export const mergeTools = [
           if (!removal) {
             return act();
           }
-          await applyRemoval(call.ctx, {
-            requestedBy: call.actor.by,
-            detail: { removal },
-          });
+          await applyRemoval(
+            call.ctx,
+            { requestedBy: call.actor.by, detail: { removal } },
+            behind(call)
+          );
           return result('Merge queue updated');
         },
       });

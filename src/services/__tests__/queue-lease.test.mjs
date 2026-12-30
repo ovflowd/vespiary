@@ -430,12 +430,12 @@ queueSuite(
         String(passing?.leaseToken),
         {
           resultSummary: 'done\u0000',
-          metadata: { note: 'a\u0000b' },
+          metadata: { subjectBody: 'a\u0000b' },
         }
       );
       assert.equal(done.state, 'succeeded');
       assert.equal(done.resultSummary?.replaceAll('\u0000', ''), 'done');
-      assert.equal(done.metadata.note, 'ab');
+      assert.equal(done.metadata.subjectBody, 'ab');
     });
 
     it('reclaims expired leases after a simulated node crash, without double ownership', async () => {

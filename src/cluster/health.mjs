@@ -1,9 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import { z } from 'zod';
+
+import { ownBuild } from '#core/build.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { viewedJobCapacity } from '#executor/capacity.mjs';
+import { olderMembers, resolveRules } from '#services/landing-rules.mjs';
 
 import {
   KV_NAMESPACE,
@@ -13,6 +17,7 @@ import {
   SANDBOX_REASON_MAX,
   STALE_AFTER_MS,
 } from './constants.mjs';
+import { forwardOf, forwardViews } from './forward-state.mjs';
 import { recentPool } from './pool-reading.mjs';
 
 /** @import { JobCapacity } from '#executor/types.d.ts' */
@@ -33,6 +38,9 @@ import { recentPool } from './pool-reading.mjs';
  * sleep.
  */
 const ALWAYS_ON = new Set(['agents', 'runners']);
+
+/** A build id as a satellite reports it in its heartbeat's stats. */
+const reportedBuild = z.string().regex(/^[0-9a-f]{12}$/);
 
 /**
  * Whether a node still heartbeats.
@@ -85,9 +93,26 @@ const jobCapacities = async (ctx, nodes) => {
 };
 
 /**
- * Every node with its health, the jobs it holds, the job limit it applies and
- * whether it holds the leader lease (by the lease row, so it reads the same
- * from any member).
+ * The build a node runs, and whether this node runs the same. An older
+ * satellite and a member sharing the store report none, and are not known to
+ * differ.
+ *
+ * @param {NodeInfo} node - The node row
+ * @param {string} selfId - This node
+ * @param {string | null} own - This node's build
+ * @returns {Pick<NodeView, 'build' | 'sameBuild'>} Both null when not known
+ */
+const nodeBuild = (node, selfId, own) => {
+  const reported = reportedBuild.safeParse(node.stats?.build);
+  const build = node.id === selfId ? own : (reported.data ?? null);
+
+  return { build, sameBuild: own && build ? build === own : null };
+};
+
+/**
+ * Every node with its health, the jobs it holds, the job limit it applies,
+ * its build and whether it holds the leader lease (by the lease row, so it
+ * reads the same from any member).
  *
  * @param {Pick<ModuleContext, 'services' | 'clock' | 'nodeId'>} ctx - The
  * services, clock and this node
@@ -101,6 +126,7 @@ export const clusterView = async (ctx, options = {}) => {
   const nodes = await ctx.services.nodes.list();
   const held = await ctx.services.nodes.held();
   const capacities = await jobCapacities(ctx, nodes);
+  const own = await ownBuild();
   const lease = await ctx.services.leases.get(options.leaseName ?? 'leader');
   const leader =
     lease && lease.expiresAt > now
@@ -120,6 +146,7 @@ export const clusterView = async (ctx, options = {}) => {
         leader: leader?.nodeId === node.id,
         running: held.get(node.id) ?? 0,
         jobCapacity: /** @type {JobCapacity} */ (capacities.get(node.id)),
+        ...nodeBuild(node, ctx.nodeId, own),
       };
     }),
   };
@@ -234,16 +261,21 @@ const checkNodes = async (ctx, staleAfterMs) => {
       .filter(node => !node.draining || knownIds.has(node.id))
       .map(node => node.id)
   );
+  const forwards = await forwardViews(ctx);
 
   for (const node of stale.filter(
     item => !item.draining && !knownIds.has(item.id)
   )) {
     const minutes = Math.round((now - node.lastSeenAt) / MINUTE_MS);
+    const { forward } = forwardOf(forwards, node.id);
+    const why = forward?.error
+      ? ` The SSH connection to it is down. ${forward.error}`
+      : '';
 
     await alertAbout(ctx, node, {
       level: 'warn',
       kind: 'node.stale',
-      text: `Node ${node.name} stopped heartbeating (last seen ${minutes} min ago); its jobs are requeued once their leases expire.`,
+      text: `Node ${node.name} stopped heartbeating (last seen ${minutes} min ago); its jobs are requeued once their leases expire.${why}`,
     });
   }
 
@@ -264,6 +296,63 @@ const checkNodes = async (ctx, staleAfterMs) => {
   }
   await checkSandboxes(ctx, nodes);
   await checkQueue(ctx, nodes);
+};
+
+/**
+ * A member on a release without the landing approval rule lands on one
+ * approval once it leads. It writes its own row, so nothing keeps it from
+ * joining or coming back: say so, once for each of its starts. Every member
+ * checks, because the older one may be leading.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<void>}
+ */
+const checkOlderMembers = async ctx => {
+  const { kv, nodes, settings, projects, eventsLog } = ctx.services;
+  const defaults = await settings.get('landing');
+  const known = await projects.list();
+  const several = [
+    defaults,
+    ...known.map(p => resolveRules(defaults, p.providerOverrides)),
+  ].some(({ minApprovals }) => minApprovals > 1);
+  const all = await nodes.list();
+  const behind = several ? olderMembers(all) : [];
+  const old = new Map(
+    behind.map(node => [`${node.id}:${node.startedAt}`, node])
+  );
+  const key = 'older-members';
+  const previous = await kv.get(KV_NAMESPACE, key);
+  const told = new Set(previous ?? []);
+  const next = [...old.keys()].toSorted();
+  if (next.join(',') === [...told].join(',')) {
+    return;
+  }
+  await kv.transaction(async () => {
+    const changed = await kv.compareAndSet(
+      KV_NAMESPACE,
+      key,
+      previous,
+      next.length ? next : undefined
+    );
+    if (!changed) {
+      return;
+    }
+    for (const [start, node] of old) {
+      if (told.has(start)) {
+        continue;
+      }
+      await eventsLog.append('alert', {
+        subject: { kind: 'node', id: node.id },
+        data: {
+          level: 'error',
+          kind: 'merge.older_member',
+          nodeId: node.id,
+          subjectTitle: node.name,
+          text: `${node.name} runs Vespiary ${node.version}, which lands on one approval. Update or remove it: while it leads, work that needs more lands on one`,
+        },
+      });
+    }
+  });
 };
 
 /**
@@ -299,6 +388,7 @@ export const createNodeMonitor = (ctx, options = {}) => {
     busy = true;
 
     try {
+      await checkOlderMembers(ctx);
       await checkNodes(ctx, staleAfterMs);
     } catch (error) {
       log.warn({ err: error }, 'node health check failed');

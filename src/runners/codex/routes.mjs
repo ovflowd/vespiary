@@ -5,6 +5,7 @@ import { requireAdmin } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { validate } from '#api/validation.mjs';
 
+import { POOL_ACTIONS } from '../pool-action.mjs';
 import {
   checkPairable,
   codexTarget,
@@ -111,12 +112,14 @@ export const CODEX_ROUTES = [
     method: 'POST',
     url: '/runners/:pool/pair',
     preHandler: requireAdmin(),
+    sensitive: POOL_ACTIONS.pair,
     handler: pair,
   },
   {
     method: 'POST',
     url: '/runners/:pool/login',
     preHandler: requireAdmin(),
+    sensitive: POOL_ACTIONS.login,
     handler: login,
   },
   {

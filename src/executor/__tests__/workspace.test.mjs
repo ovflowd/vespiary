@@ -1,5 +1,7 @@
+/** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -8,6 +10,7 @@ import { useFixtureUmask } from '#test/host.mjs';
 
 import { PermanentJobError } from '../errors.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
+import { keepStopped } from '../finish-failure.mjs';
 import { gitConfigEnv, gitEnv } from '../git.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 import { completion, job, project, setup } from './workspace-fixture.mjs';
@@ -262,6 +265,16 @@ describe('job workspaces', () => {
     await assert.rejects(
       manager.prepare(job('j_plain2'), project(folder)),
       PermanentJobError
+    );
+    // Their setup command would run in the owner's own folder.
+    const checks = {
+      mode: /** @type {const} */ ('ro'),
+      createdBy: 'merge-queue',
+      metadata: { checks: [['true']] },
+    };
+    await assert.rejects(
+      manager.prepare(job('j_plain3', checks), project(folder)),
+      { name: 'PermanentJobError', message: /not a git repository: checks/ }
     );
   });
 
@@ -613,3 +626,66 @@ describe('the end of a job in a project folder', () => {
     assert.doesNotMatch(refused.error ?? '', /not committed|retry the job/);
   });
 });
+
+for (const [stopping, reason] of Object.entries({
+  timeout: 'time limit',
+  cancelled: 'cancelled',
+  lost: 'connection lost',
+})) {
+  it(`keeps local edits after ${reason} outside the branch and checks`, async t => {
+    const { source, manager } = await setup(t);
+    const task = job('j_stopped', {
+      kind: 'agent',
+      leaseNode: 'n1',
+      metadata: {},
+    });
+    const repo = project(source);
+    const first = await manager.prepare(task, repo);
+    const refs = git(source, ['show-ref']);
+    await writeFile(join(first.root, 'README.md'), 'partial');
+    await writeFile(join(first.root, '.gitignore'), 'ignored\n');
+    await writeFile(join(first.root, 'ignored'), 'excluded');
+    await writeFile(join(first.root, 'new'), Buffer.from([0, 255]));
+    const runtime = /** @type {ExecutorRuntime} */ ({
+      workspaces: manager,
+    });
+    const item = /** @type {TrackedJob} */ ({
+      id: task.id,
+      stopping,
+      state: { workspace: first, job: { ...task, project: repo } },
+    });
+    await keepStopped(runtime, item, null);
+    assert.equal(git(source, ['show-ref']), refs);
+    const unfinished = { node: 'n1', id: task.id, reason };
+    const copy = { ...task, id: 'j_copy', metadata: { unfinished } };
+    const next = await manager.prepare(copy, repo);
+    assert.equal(next.recovered, true);
+    assert.equal(git(next.root, ['rev-parse', 'HEAD']), first.baseCommit);
+    assert.equal(next.created, true);
+    const read = await readFile(join(next.root, 'README.md'), 'utf8');
+    assert.equal(read, 'partial');
+    const binary = await readFile(join(next.root, 'new'));
+    assert.deepEqual(binary, Buffer.from([0, 255]));
+    await assert.rejects(readFile(join(next.root, 'ignored')), {
+      code: 'ENOENT',
+    });
+    const away = await manager.prepare(
+      { ...copy, id: 'j_elsewhere', leaseNode: 'n2' },
+      repo
+    );
+    assert.equal(away.recovered, false);
+    assert.equal(git(away.root, ['status', '--porcelain']), '');
+    const retained = await manager.prepare(
+      { ...task, metadata: { unfinished } },
+      repo
+    );
+    assert.equal(retained.recovered, true);
+    const ignored = await readFile(join(retained.root, 'ignored'), 'utf8');
+    assert.equal(ignored, 'excluded');
+    const fresh = await manager.prepare(
+      { ...task, metadata: { unfinished: { ...unfinished, fresh: true } } },
+      repo
+    );
+    assert.equal(git(fresh.root, ['status', '--porcelain']), '');
+  });
+}
