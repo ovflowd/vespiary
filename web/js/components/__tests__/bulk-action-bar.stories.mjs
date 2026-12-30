@@ -1,7 +1,7 @@
 import { expect, userEvent, within, fn } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { BulkActionBar, BulkDialog } from '../bulk-action-bar.mjs';
+import { BulkActionBar } from '../bulk-action-bar.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 const park = { label: 'Park', icon: 'pause', run: fn() };
@@ -11,7 +11,6 @@ const clear = fn();
 export default {
   title: 'Data/BulkActionBar',
   component: BulkActionBar,
-  subcomponents: { BulkDialog },
   args: {
     count: 1,
     total: 1714,
@@ -64,8 +63,10 @@ export const Keyboard = {
     await expect(canvas.queryByRole('menu')).toBeNull();
     await userEvent.keyboard('{Delete}');
     await expect(canvas.getByRole('dialog')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: /All 1,714/ }));
-    const submit = canvas.getByRole('button', { name: 'Delete 1,714' });
+    await userEvent.click(
+      canvas.getByRole('radio', { name: 'All matching filters 1,714' })
+    );
+    const submit = canvas.getByRole('button', { name: 'Delete 1,714 records' });
     await expect(submit).toBeDisabled();
     await userEvent.type(canvas.getByRole('textbox'), '1714');
     await expect(submit).toBeEnabled();
@@ -94,7 +95,7 @@ export const Preview = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
     await userEvent.click(canvas.getByRole('menuitem', { name: /Delete/ }));
-    const button = await canvas.findByRole('button', { name: 'Delete 1' });
+    const button = await canvas.findByRole('button', { name: 'Delete record' });
     await expect(canvas.queryByRole('textbox')).toBeNull();
     await userEvent.click(button);
     await expect(deleted).toHaveBeenCalledWith(false, 'reviewed');

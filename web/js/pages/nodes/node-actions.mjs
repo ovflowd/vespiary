@@ -156,6 +156,7 @@ export function drainAction(drain) {
   return {
     label: drain ? 'Drain' : 'Resume',
     icon: drain ? 'pause' : 'play',
+    noun: 'node',
     confirm: drain
       ? 'Selected nodes finish running jobs and take no new ones until you choose Resume.'
       : undefined,

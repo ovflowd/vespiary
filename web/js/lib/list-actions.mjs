@@ -1,4 +1,5 @@
 import { BulkActionBar } from '../components/bulk-action-bar.mjs';
+import { bulkQuantity } from '../components/bulk-confirmation.mjs';
 import { confirmAction } from '../components/dialog.mjs';
 import { useChecks, runBatch } from './bulk.mjs';
 import { html } from './html.mjs';
@@ -6,7 +7,7 @@ import { isAdmin } from './rights.mjs';
 import { toast } from './toast.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
-/** @typedef {{label:string,icon:string,eligible?:(row:any)=>boolean,confirm?:string,apply:(row:any)=>Promise<unknown>}} Command */
+/** @typedef {{label:string,icon:string,eligible?:(row:any)=>boolean,confirm?:string,confirmVerb?:string,noun?:string,apply:(row:any)=>Promise<unknown>}} Command */
 
 /** @param {any[]} rows - Local list in display order
  * @param {Command[]} commands - Owner operations that also exist on each row
@@ -40,8 +41,11 @@ export function useListActions(rows, commands, reload, page) {
         if (command.confirm) {
           const ok = await confirmAction({
             title: `${command.label} ${count} selected?`,
-            body: command.confirm,
-            confirmLabel: command.label,
+            bulk: {
+              description: command.confirm,
+              items: targets.map(row => ({ title: row.name ?? row.label })),
+            },
+            confirmLabel: `${command.confirmVerb ?? command.label} ${bulkQuantity(count, command.noun ?? 'item')}`,
           });
           if (!ok) {
             return;

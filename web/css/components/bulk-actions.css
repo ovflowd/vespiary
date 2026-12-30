@@ -86,23 +86,93 @@ button.bulk-all {
   border-top: 1px solid var(--border);
   padding-top: 0.25rem;
 }
+dialog.bulk-confirmation {
+  width: min(32rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+}
+.bulk-confirmation > form {
+  gap: 0.6rem;
+  padding: clamp(0.85rem, 4vw, 1.2rem);
+}
+.bulk-confirmation :is(.bulk-effect, .bulk-note) {
+  margin: 0;
+}
+.bulk-confirmation :is(.bulk-effect, .bulk-note) {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.bulk-confirmation .bulk-effect.error {
+  color: var(--danger);
+}
+.bulk-confirmation .actions {
+  margin: 0;
+  justify-content: flex-end;
+}
+.bulk-targets,
 .bulk-scope {
-  display: flex;
-  gap: 0.2rem;
-  background: var(--surface-2);
-  padding: 0.25rem;
+  min-width: 0;
+}
+.bulk-targets h3,
+.bulk-scope legend {
+  margin: 0 0 0.35rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.bulk-targets h3 span,
+.bulk-scope label span:last-child {
+  margin-inline-start: 0.35rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.bulk-targets ul {
+  position: relative;
+  max-height: min(17rem, 34dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
+  background: var(--surface-2);
 }
-.bulk-scope button {
-  flex: auto;
-  height: auto;
-  white-space: normal;
-  background: transparent;
-  border-color: transparent;
+.bulk-targets li {
+  padding: 0.55rem 0.7rem;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
-.bulk-scope [aria-pressed='true'] {
-  background: var(--accent-soft);
+.bulk-targets li + li {
+  border-top: 1px solid var(--border);
+}
+.bulk-targets li > div {
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.825rem;
+  white-space: pre-wrap;
+}
+.bulk-targets li p {
+  margin: 0;
+}
+.bulk-scope {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.bulk-scope label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  min-height: 2.45rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.bulk-scope label:has(:checked) {
   border-color: var(--accent);
+  background: var(--accent-soft);
 }
 @container (max-width: 32rem) {
   .bulk-trigger > button span,

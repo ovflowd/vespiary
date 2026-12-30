@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
@@ -196,21 +197,20 @@ export function ApproveWaiting({ lanes, reload }) {
   /** The server rechecks each decision independently. */
   async function approve() {
     const ok = await confirmAction({
-      title: `Approve all ${pending.length} waiting landings?`,
-      body: html`<div class="stack">
-        ${pending.map(
-          ({ lane, entry }) =>
-            html`<div>
-              <strong>${lane.name} → ${lane.base}</strong>
-              <p>${mergeEntryName(entry)}</p>
-              <${LandingChange}
-                change=${entry.change}
-                commits=${entry.commits}
-              />
-            </div>`
-        )}
-      </div>`,
-      confirmLabel: 'Confirm with passkey',
+      title: 'Approve waiting landings?',
+      bulk: {
+        description:
+          'With your passkey, approve the tested changes for landing on their target branches.',
+        items: pending.map(({ lane, entry }) => ({
+          title: mergeEntryName(entry),
+          detail: html`<span>${lane.name} → ${lane.base}</span>
+            <${LandingChange}
+              change=${entry.change}
+              commits=${entry.commits}
+            />`,
+        })),
+      },
+      confirmLabel: `Approve ${bulkQuantity(pending.length, 'landing')}`,
     });
     if (!ok) {
       return;
