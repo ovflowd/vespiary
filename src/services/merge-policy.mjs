@@ -261,6 +261,32 @@ export function splitLegacyCheckSelection(input, restore) {
   return { input };
 }
 
+/**
+ * @param {unknown} ci - Stored override
+ * @returns {boolean} Whether it is a legacy value
+ */
+export const isLegacyCi = ci =>
+  ci !== undefined && !ciSettings.safeParse(ci).success;
+
+const jsonValue = z.json();
+const legacyCiSchema = z
+  .unknown()
+  .refine(
+    ci => isLegacyCi(ci) && jsonValue.safeParse(ci).success,
+    'legacyCi must be an inactive legacy CI value'
+  )
+  .optional();
+
+export const singleCiOverride = z.refine(
+  (
+    /** @type {{providerOverrides?: Record<string, unknown>, legacyCi?: unknown}} */ {
+      legacyCi,
+      providerOverrides: active,
+    }
+  ) => legacyCi === undefined || active?.ci === undefined,
+  'Use either legacyCi or providerOverrides.ci on a project'
+);
+
 /** An older node refuses a policy with a key it does not know, so `null` takes
  * this one out instead of being stored.
  * @param {Record<string, unknown>} overrides - Validated overrides
@@ -278,22 +304,28 @@ function withoutUnset(overrides) {
 }
 
 /**
- * Keep omitted legacy overrides on replacement and clear CI on explicit null.
- * @param {Record<string, unknown> | undefined} replacement - Validated replacement
- * @param {Record<string, unknown>} [previous] - Original stored overrides
+ * Keep omitted legacy overrides on replacement, restore a legacy CI value and
+ * clear CI on an explicit null.
+ * @param {{providerOverrides?: Record<string, unknown>, legacyCi?: unknown}} data - Validated input
+ * @param {Record<string, unknown> | null} [previous] - Original stored overrides
  * @returns {string | undefined} The JSON to store
  */
-export function serializeOverrides(replacement, previous = {}) {
-  if (replacement === undefined) {
+export function serializeOverrides(
+  { providerOverrides: replacement, legacyCi },
+  previous
+) {
+  if (replacement === undefined && legacyCi === undefined) {
     return undefined;
   }
-  const next = withoutUnset(replacement);
-  for (const key of legacyKeys(previous)) {
+  const next = withoutUnset(replacement ?? previous ?? {});
+  for (const key of legacyKeys(previous ?? {})) {
     if (next[key] === undefined) {
-      next[key] = previous[key];
+      next[key] = previous?.[key];
     }
   }
-  if (replacement.ci === null) {
+  if (legacyCi !== undefined) {
+    next.ci = legacyCi;
+  } else if (next.ci === null) {
     delete next.ci;
   }
   return toJson(next);
@@ -339,6 +371,11 @@ export const overrideSchema = providerOverrides
     'Invalid project policy'
   )
   .optional();
+export const projectOverrideFields = {
+  providerOverrides: overrideSchema,
+  legacyCi: legacyCiSchema,
+};
+
 export const projectSettings = z.looseObject({
   checkSelection: checkSelection.optional(),
   cpu: projectCpuSchema.optional(),

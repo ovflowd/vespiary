@@ -4,12 +4,11 @@ import { scrubText } from '#core/scrub.mjs';
 import { safeRemote } from '#git/remote.mjs';
 import { fromFlag, fromJson, toFlag, toJson } from '#store/columns.mjs';
 
-import { storedOverrides, serializeOverrides } from './merge-policy.mjs';
+import { serializeOverrides, storedOverrides } from './merge-policy.mjs';
 
-/** @import {z} from 'zod' */
-/** @import {updateSchema} from './projects.mjs' */
-/** @typedef {z.output<typeof updateSchema>} ProjectUpdate */
+/** @import { z } from 'zod' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
+/** @import { updateSchema } from './projects.mjs' */
 /** @import { Project } from './types.d.ts' */
 
 /**
@@ -63,8 +62,8 @@ export const toProject = (row, includeLegacy = false) => {
 /**
  * The columns an update writes, for the fields it sets.
  *
- * @param {ProjectUpdate} data - The validated update
- * @param {Project['providerOverrides']} previous - Original stored overrides
+ * @param {z.output<typeof updateSchema>} data - The validated update
+ * @param {Record<string, unknown> | null} previous - Original stored overrides
  * @returns {[string, SqlValue][]} Column and value pairs
  */
 export const changedColumns = (data, previous) => {
@@ -78,7 +77,7 @@ export const changedColumns = (data, previous) => {
     push_branches:
       data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
     labels: data.labels === undefined ? undefined : toJson(data.labels),
-    provider_overrides: serializeOverrides(data.providerOverrides, previous),
+    provider_overrides: serializeOverrides(data, previous),
     sync: data.sync === undefined ? undefined : toJson(data.sync),
   };
 

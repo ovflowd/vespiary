@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { invalid, notFound } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
 import { safeRemote } from '#git/remote.mjs';
+/** @import { createSchema } from './projects.mjs' */
 /** @import { ServiceDeps } from './types.d.ts' */
 
 export const gitRef = z
@@ -65,4 +67,49 @@ export const credentialProjects = async ({ store }) => {
   return rows
     .filter(row => cleanSource(row.source) !== row.source)
     .map(row => row.name);
+};
+
+export const NO_BRANCH =
+  'a file project has no default branch: its jobs start from the snapshot of its remote';
+
+/**
+ * The id of the file remote a new file project names, checked to be of the
+ * project's kind. A file project never pushes branches: it has no git remote,
+ * and its writes go back through an approval.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {z.output<typeof createSchema>} data - The validated project
+ * @returns {Promise<string | null>} The remote id, or null for other kinds
+ */
+export const remoteOf = async ({ store }, data) => {
+  if (!('remote' in data)) {
+    return null;
+  }
+
+  const row = await store.get(
+    'SELECT id, kind FROM file_remotes WHERE id = ? OR name = ?',
+    [data.remote, data.remote]
+  );
+
+  if (!row) {
+    throw notFound(`file remote ${data.remote} not found`);
+  }
+
+  if (row.kind !== data.sourceKind) {
+    throw invalid(
+      `file remote ${data.remote} is ${row.kind}, not ${data.sourceKind}`
+    );
+  }
+
+  if (data.pushBranches) {
+    throw invalid(
+      'a file project does not push branches: its changes go back through an approval'
+    );
+  }
+
+  if (data.defaultBranch) {
+    throw invalid(NO_BRANCH);
+  }
+
+  return String(row.id);
 };

@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createClient } from '#cli/client.mjs';
 import { exportSeed } from '#cli/settings-export.mjs';
+import { applySeed } from '#config/seed.mjs';
 import { jobWithCi, settingsFor, withCi } from '#services/ci.mjs';
 import { validSettings } from '#services/merge-policy.mjs';
 import { notifications } from '#services/notifications.mjs';
@@ -575,7 +577,8 @@ it('preserves legacy CI through replacement saves and settings export', async t 
       const exported = await exportSeed(client, {});
       assert.ok(Array.isArray(exported.projects));
       const saved = exported.projects.find(p => p.name === name);
-      assert.deepEqual(saved?.providerOverrides.ci, legacy);
+      assert.deepEqual(saved?.providerOverrides, updated.providerOverrides);
+      assert.deepEqual(saved?.legacyCi, legacy);
 
       const viewer = await services.tokens.create({
         label: name,
@@ -590,15 +593,194 @@ it('preserves legacy CI through replacement saves and settings export', async t 
       assert.ok(Array.isArray(readExport.projects));
       const shown = readExport.projects.find(p => p.name === name);
       assert.deepEqual(shown?.providerOverrides, updated.providerOverrides);
+      assert.equal(shown?.legacyCi, undefined);
 
       await client.patch(path, { providerOverrides: { ci: null } });
       const cleared = await exportSeed(client, {});
       assert.ok(Array.isArray(cleared.projects));
-      assert.deepEqual(
-        cleared.projects.find(p => p.name === name)?.providerOverrides,
-        {}
-      );
+      const clearedProject = cleared.projects.find(p => p.name === name);
+      assert.deepEqual(clearedProject?.providerOverrides, {});
+      assert.equal(clearedProject?.legacyCi, undefined);
     });
+  }
+});
+
+it('rejects malformed current CI settings during seed restore', async t => {
+  for (const [invalid, ci] of Object.entries({
+    'workfows=[CI]': { workfows: ['CI'] },
+    'observe=false, workflows=CI': { observe: false, workflows: 'CI' },
+  })) {
+    for (const mode of ['bootstrap', 'import', 'import --force']) {
+      await t.test(`${mode}, ${invalid}`, async () => {
+        await using daemon = await startTestDaemon({ modules: [] });
+        const { services } = daemon;
+        const { projects } = services;
+        const project = {
+          name: 'invalid-ci',
+          sourceKind: /** @type {const} */ ('git'),
+          source: 'https://github.com/acme/demo.git',
+          providerOverrides: { ci },
+        };
+        const seed = {
+          settings: {},
+          projects: [project],
+          people: [],
+          accounts: [],
+        };
+        const force = mode === 'import --force';
+        const providerOverrides = { ci: { workflows: ['CI'] } };
+        if (force) {
+          await projects.create({ ...project, providerOverrides });
+        }
+
+        if (mode === 'bootstrap') {
+          await assert.rejects(applySeed({ services, seed }), {
+            code: 'E_INVALID',
+            message: /Invalid project policy/,
+          });
+        } else {
+          const flags = force ? ['--force'] : [];
+          const result = await cli(['config', 'import', '-', ...flags], {
+            env: { VESPIARY_SOCKET: daemon.socket },
+            stdin: JSON.stringify(seed),
+          });
+          assert.notEqual(result.code, 0);
+          assert.match(result.stderr, /Invalid project policy/);
+        }
+
+        const saved = await projects.find(project.name);
+        assert.deepEqual(
+          saved?.providerOverrides,
+          force ? providerOverrides : undefined
+        );
+      });
+    }
+  }
+});
+
+it('restores legacy CI without activating it', async t => {
+  await using daemon = await startTestDaemon({ modules: [] });
+  const { services } = daemon;
+  const { projects } = services;
+  await using resources = new AsyncDisposableStack();
+  const store = openStore({
+    driver: 'sqlite',
+    url: daemon.daemon.config.store.url,
+  });
+  resources.defer(() => store.close());
+  const client = createClient({ kind: 'socket', socket: daemon.socket });
+  const env = { VESPIARY_SOCKET: daemon.socket };
+  const input = {
+    name: 'legacy',
+    sourceKind: /** @type {const} */ ('git'),
+    source: 'https://github.com/acme/demo.git',
+  };
+  const { id } = await projects.create(input);
+  const legacy = { model: 'old-model', observe: false };
+  const providerOverrides = { codex: 'project-model' };
+  const oldOverrides = { ...providerOverrides, ci: legacy };
+  await store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+    JSON.stringify(oldOverrides),
+    id,
+  ]);
+  const exported = await cli(['config', 'export', '--json'], { env });
+  assert.equal(exported.code, 0, exported.stderr);
+  const seed = exported.json();
+  assert.deepEqual(seed.projects[0].legacyCi, legacy);
+  assert.deepEqual(seed.projects[0].providerOverrides, providerOverrides);
+  await projects.remove(id);
+
+  const oldEntry = { ...input, providerOverrides: oldOverrides };
+  await assert.rejects(
+    client.post('/projects', oldEntry),
+    /Invalid project policy/
+  );
+  const { ci: legacyCi, ...active } = oldEntry.providerOverrides;
+  const migrated = { ...oldEntry, providerOverrides: active, legacyCi };
+  await assert.rejects(
+    client.post('/projects', {
+      ...migrated,
+      providerOverrides: { ...active, ci: { workfows: ['CI'] } },
+    }),
+    /Invalid project policy/
+  );
+  await assert.rejects(
+    client.post('/projects', {
+      ...migrated,
+      providerOverrides: { ...active, ci: { observe: false } },
+    }),
+    /Use either legacyCi or providerOverrides.ci/
+  );
+  const viewer = await services.tokens.create({
+    label: 'seed-viewer',
+    role: 'observer',
+  });
+  const readClient = createClient({
+    kind: 'http',
+    url: daemon.url,
+    token: viewer.token,
+  });
+  await assert.rejects(readClient.post('/projects', migrated), {
+    code: 'E_FORBIDDEN',
+  });
+
+  await t.test(
+    'PATCH legacyCi only, model=old-model, observe=false',
+    async () => {
+      const current = await projects.create({
+        ...input,
+        providerOverrides: { ...providerOverrides, ci: { workflows: ['CI'] } },
+      });
+      const updated = await client.patch(`/projects/${current.id}`, {
+        legacyCi,
+      });
+      assert.deepEqual(updated.providerOverrides, providerOverrides);
+      const reexported = await exportSeed(client, {});
+      assert.deepEqual(reexported.projects, seed.projects);
+      await projects.remove(current.id);
+    }
+  );
+
+  for (const [format, document] of Object.entries({
+    'exported legacyCi': seed,
+    'older providerOverrides.ci moved to legacyCi': {
+      ...seed,
+      projects: [migrated],
+    },
+  })) {
+    for (const mode of ['bootstrap', 'import', 'import --force']) {
+      await t.test(`${mode}, ${format}`, async () => {
+        if (mode === 'import --force') {
+          await projects.create({
+            ...input,
+            providerOverrides: { ci: { observe: false } },
+          });
+        }
+
+        if (mode === 'bootstrap') {
+          const report = await applySeed({ services, seed: document });
+          assert.deepEqual(report.projects, ['legacy']);
+        } else {
+          const flags = mode === 'import --force' ? ['--force'] : [];
+          const restored = await cli(
+            ['config', 'import', '-', ...flags, '--json'],
+            {
+              env,
+              stdin: JSON.stringify(document),
+            }
+          );
+          assert.equal(restored.code, 0, restored.stderr);
+          assert.deepEqual(restored.json().projects, ['legacy']);
+        }
+
+        const live = await client.get('/projects/legacy');
+        assert.deepEqual(live.providerOverrides, providerOverrides);
+        assert.equal(live.ci.settings.observe, true);
+        const reexported = await exportSeed(client, {});
+        assert.deepEqual(reexported.projects, seed.projects);
+        await projects.remove(live.id);
+      });
+    }
   }
 });
 

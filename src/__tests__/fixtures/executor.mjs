@@ -442,6 +442,8 @@ export const waitForState = async (services, id, states, timeoutMs) => {
  * @returns {boolean} True while the process is alive (or a zombie)
  */
 export const isAlive = pid => {
+  // 0 is this process's own group, which always answers.
+  assert.ok(pid > 0, `no process id: ${pid}`);
   try {
     process.kill(pid, 0);
     return true;

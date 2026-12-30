@@ -457,6 +457,7 @@ describe('what somebody who is no owner may set', () => {
     'remote',
     'defaultBranch',
     'setupCommand',
+    'legacyCi',
     'providerOverrides.clone',
     'providerOverrides.cpu',
     'providerOverrides.stall',

@@ -17,14 +17,21 @@ import { operations } from './check-shadow.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
 import {
+  projectOverrideFields,
   serializeOverrides,
   splitLegacyCheckSelection,
-  overrideSchema,
+  singleCiOverride,
   validSettings,
   invalidSettings,
 } from './merge-policy.mjs';
 import { changedColumns, toProject } from './project-model.mjs';
-import { credentialProjects, gitRef, gitSource } from './project-source.mjs';
+import {
+  credentialProjects,
+  gitRef,
+  gitSource,
+  NO_BRANCH,
+  remoteOf,
+} from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import { validateProjectTargets } from './queue/model.mjs';
 import { probeCheck } from './rule-proof.mjs';
@@ -43,9 +50,6 @@ export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 const projectName = z
   .string()
   .regex(PROJECT_NAME, 'lower-case letters, digits, ., - and _ (max 63)');
-
-const NO_BRANCH =
-  'a file project has no default branch: its jobs start from the snapshot of its remote';
 
 // A file project's sync limits; unset fields take the defaults.
 const syncSchema = z.strictObject({
@@ -77,48 +81,54 @@ const fields = {
   reviewInstall: z.boolean().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
-  providerOverrides: overrideSchema,
+  ...projectOverrideFields,
 };
 
-export const createSchema = z.discriminatedUnion('sourceKind', [
-  z.strictObject({
-    name: projectName,
-    sourceKind: z.literal('git'),
-    source: gitSource,
-    autoPush: z.union([z.literal(true), z.string().min(1).max(100)]).optional(),
-    ...fields,
-  }),
-  z.strictObject({
-    name: projectName,
-    sourceKind: z.literal('path'),
-    source: z
-      .string()
-      .min(1)
-      .max(4000)
-      .refine(isAbsolute, 'path must be absolute'),
-    ...fields,
-  }),
-  ...FILE_REMOTE_KINDS.map(kind =>
+export const createSchema = z
+  .discriminatedUnion('sourceKind', [
     z.strictObject({
       name: projectName,
-      sourceKind: z.literal(kind),
-      remote: z.string().min(1).max(64),
-      source: remoteFolder,
-      sync: syncSchema.optional(),
+      sourceKind: z.literal('git'),
+      source: gitSource,
+      autoPush: z
+        .union([z.literal(true), z.string().min(1).max(100)])
+        .optional(),
       ...fields,
-    })
-  ),
-]);
+    }),
+    z.strictObject({
+      name: projectName,
+      sourceKind: z.literal('path'),
+      source: z
+        .string()
+        .min(1)
+        .max(4000)
+        .refine(isAbsolute, 'path must be absolute'),
+      ...fields,
+    }),
+    ...FILE_REMOTE_KINDS.map(kind =>
+      z.strictObject({
+        name: projectName,
+        sourceKind: z.literal(kind),
+        remote: z.string().min(1).max(64),
+        source: remoteFolder,
+        sync: syncSchema.optional(),
+        ...fields,
+      })
+    ),
+  ])
+  .check(singleCiOverride);
 
-export const updateSchema = z.strictObject({
-  expectedVersion: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
-  source: z.string().min(1).max(4000).optional(),
-  sync: syncSchema.optional(),
-  ...fields,
-});
+export const updateSchema = z
+  .strictObject({
+    expectedVersion: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    source: z.string().min(1).max(4000).optional(),
+    sync: syncSchema.optional(),
+    ...fields,
+  })
+  .check(singleCiOverride);
 
 /**
  * Whether a project's files come from a file remote.
@@ -130,48 +140,6 @@ export const isFileProject = project =>
   /** @type {readonly string[]} */ (FILE_REMOTE_KINDS).includes(
     project.sourceKind
   );
-
-/**
- * The id of the file remote a new file project names, checked to be of the
- * project's kind. A file project never pushes branches: it has no git remote,
- * and its writes go back through an approval.
- *
- * @param {ServiceDeps} deps - The store
- * @param {z.output<typeof createSchema>} data - The validated project
- * @returns {Promise<string | null>} The remote id, or null for other kinds
- */
-const remoteOf = async ({ store }, data) => {
-  if (!('remote' in data)) {
-    return null;
-  }
-
-  const row = await store.get(
-    'SELECT id, kind FROM file_remotes WHERE id = ? OR name = ?',
-    [data.remote, data.remote]
-  );
-
-  if (!row) {
-    throw notFound(`file remote ${data.remote} not found`);
-  }
-
-  if (row.kind !== data.sourceKind) {
-    throw invalid(
-      `file remote ${data.remote} is ${row.kind}, not ${data.sourceKind}`
-    );
-  }
-
-  if (data.pushBranches) {
-    throw invalid(
-      'a file project does not push branches: its changes go back through an approval'
-    );
-  }
-
-  if (data.defaultBranch) {
-    throw invalid(NO_BRANCH);
-  }
-
-  return String(row.id);
-};
 
 /**
  * Lists every project, by name.
@@ -254,10 +222,8 @@ const create = async (
   const data = parseInput(createSchema, seed.input, 'project');
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
-  let push = {
-    enabled: data.pushBranches ?? false,
-    accountId: /** @type {string|null} */ (null),
-  };
+  /** @type {{ enabled: boolean, accountId: string | null }} */
+  let push = { enabled: data.pushBranches ?? false, accountId: null };
   if (data.pushBranches === undefined && 'autoPush' in data && data.autoPush) {
     push = await pushDefault(deps, data.source, data.autoPush);
   }
@@ -286,7 +252,7 @@ const create = async (
         toFlag(data.reviewInstall ?? false),
         toFlag(push.enabled),
         toJson(data.labels ?? []),
-        serializeOverrides(data.providerOverrides, seed.legacy) ?? '{}',
+        serializeOverrides(data, seed.legacy) ?? '{}',
         remoteId,
         toJson('sync' in data ? (data.sync ?? {}) : {}),
         clock.now(),
