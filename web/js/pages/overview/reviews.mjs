@@ -1,3 +1,4 @@
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
@@ -44,26 +45,40 @@ const PREVIEWS = 5;
 
 /** @typedef {{id:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,refusedReviewId?:string,findings:number,round?:number}} ReviewLoop */
 /** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
-/** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
+/** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean,bulk?:boolean}} Selection */
 
 /**
  * @param {Selection} props - The loops the administrator is confirming
  * @returns {()=>Promise<void>} Confirm and dismiss these loops
  */
-function dismissal({ items, reload }) {
+function dismissal({ items, reload, bulk }) {
   const single = items.length === 1;
   const name = single ? workTitle(items[0].title) : '';
   const effect = single
     ? `This permanently stops the review of “${name}”, cancels its waiting jobs and withdraws its pending questions. Any review reports and findings stay in the job history.`
-    : 'This permanently stops the selected review loops, cancels their waiting jobs and withdraws pending questions. Any review reports and findings stay in the job history.';
+    : undefined;
   /** Leave active reviews and anything that started since the list loaded alone. */
   async function dismiss() {
     const confirmed = await confirmAction({
       title: single
         ? 'Dismiss this review loop?'
         : `Dismiss ${plural(items.length, 'review loop')}?`,
-      body: effect,
-      confirmLabel: 'Dismiss',
+      body: single && !bulk ? effect : undefined,
+      bulk:
+        single && !bulk
+          ? undefined
+          : {
+              description:
+                'These review loops stop permanently, cancelling waiting jobs and withdrawing pending questions.',
+              items: items.map(item => ({
+                title: workTitle(item.title),
+                detail: item.status,
+              })),
+            },
+      confirmLabel:
+        single && !bulk
+          ? 'Dismiss'
+          : `Dismiss ${bulkQuantity(items.length, 'review loop')}`,
       danger: true,
     });
     if (!confirmed) {
@@ -165,6 +180,7 @@ function Chains({ items, reload, all, paused }) {
   );
   const dismiss = dismissal({
     items: bulk.selected,
+    bulk: true,
     /** End selection and refresh the review list. */
     reload: async () => {
       bulk.clear();

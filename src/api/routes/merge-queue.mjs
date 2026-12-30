@@ -6,7 +6,7 @@ import {
   qualifiedBranchName,
   queueAddress,
 } from '#git/branches/work-target.mjs';
-import { control, controls } from '#git/queue/control.mjs';
+import { control, controls, inspectFailed } from '#git/queue/control.mjs';
 import { grantReviews } from '#git/queue/grant-reviews.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 import { grantScope } from '#git/queue/standing-grant.mjs';
@@ -120,12 +120,15 @@ export const MERGE_ROUTES = [
      * Changes the queue.
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Queue command
-     * @returns {Promise<NonNullable<Awaited<ReturnType<typeof control>>> | { ok: boolean }>}
+     * @returns {Promise<NonNullable<Awaited<ReturnType<typeof control>>> | Awaited<ReturnType<typeof inspectFailed>> | { ok: boolean }>}
      * Inspection details when available, otherwise an acknowledgement.
      */
     handler: async (ctx, request) => {
       const auth = authOf(request);
       const input = validate(controls, request.body, 'body');
+      if (input.previewFailed) {
+        return inspectFailed(ctx, input, ownsQueue(auth));
+      }
       if (['approve', 'grant', 'reconcile'].includes(input.action)) {
         await consumePasskey(ctx, auth);
       }

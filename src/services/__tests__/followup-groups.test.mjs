@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-it('pages stable review sites without crossing classes, sources, projects, privacy or dispositions', async () => {
+it('pages stable review sites without crossing classes, sources, projects, privacy or dispositions', async t => {
   await using db = await createTestServices();
   const { projects, followups } = db.services;
   const project = await projects.create({
@@ -53,7 +53,7 @@ it('pages stable review sites without crossing classes, sources, projects, priva
   await add('a');
   await add('b', { line: 15, severity: 'high', text: 'Retry 10%_!' });
   await add('c', { category: 'docs' });
-  await add('d', { file: 'other.js' });
+  await add('d', { file: 'other, "quoted".js' });
   await add('e', { symbol: 'edit' });
   await add('f', { source: 'changed' });
   await add('g', { private: 1 });
@@ -64,7 +64,7 @@ it('pages stable review sites without crossing classes, sources, projects, priva
   await add('l', { symbol: '' });
   const first = await followups.groups(scope, { limit: 1 });
   assert.equal(first.total, 9);
-  assert.deepEqual(first.items[0].selection.toSorted(), ['a', 'b']);
+  assert.deepEqual(first.items[0].selection?.toSorted(), ['a', 'b']);
   const expanded = await followups.groups(scope, { limit: 1, groupId: 'a' });
   assert.deepEqual(
     expanded.items.map(i => i.id),
@@ -103,6 +103,29 @@ it('pages stable review sites without crossing classes, sources, projects, priva
     'k',
     'l',
   ]);
+  for (const [mode, items, expected] of /** @type {const} */ ([
+    ['page', first.items, { a: 'app.js:10', b: 'app.js:15' }],
+    [
+      'selection',
+      restricted.items.filter(i => i.id === 'a'),
+      {
+        a: 'app.js:10',
+        b: 'app.js:15',
+        d: 'other, "quoted".js:10',
+        e: 'app.js:10',
+        j: 'app.js:10',
+        k: 'app.js:11',
+        l: 'app.js:10',
+      },
+    ],
+  ])) {
+    await t.test(`returns each finding's site for grouped=${mode}`, () => {
+      assert.deepEqual(
+        items.map(i => i.selectionSites),
+        [expected]
+      );
+    });
+  }
 });
 
 it('limits a 5000-finding registry to the requested groups', async t => {
