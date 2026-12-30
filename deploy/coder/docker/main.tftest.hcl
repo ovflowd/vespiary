@@ -112,7 +112,7 @@ run "joins" {
       vespiary init --config "$seed" --non-interactive "$@" '--account' 'codex=env:VESPIARY_INIT_OPENAI'
       rm -f "$seed"
       mkdir -p /var/lib/vespiary/logs
-      nohup env ${join(" ", [for name in keys(local.credentials) : "-u ${name}"])} sh -c 'while :; do vespiary daemon; sleep 5; done' >>/var/lib/vespiary/logs/daemon.log 2>&1 &
+      nohup env -u CODER_AGENT_TOKEN -u GIT_ASKPASS -u GIT_SSH_COMMAND ${join(" ", [for name in keys(local.credentials) : "-u ${name}"])} sh -c 'while :; do vespiary daemon; sleep 5; done' >>/var/lib/vespiary/logs/daemon.log 2>&1 &
       echo "Vespiary is starting."
     EOT
     error_message = "The startup script does not join the primary as it should."
