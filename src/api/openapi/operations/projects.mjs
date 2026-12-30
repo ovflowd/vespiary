@@ -10,6 +10,9 @@ import { ADMIN, READ } from '../roles.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
+const restoreCi =
+  'To restore an inactive legacy CI value for re-export, send `legacyCi` and omit `providerOverrides.ci`.';
+
 /** @type {Operation[]} */
 export const PROJECTS = [
   {
@@ -42,8 +45,7 @@ export const PROJECTS = [
     id: 'createProject',
     tag: 'Projects',
     summary: 'Add a project',
-    description:
-      "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
+    description: `For a Git URL, set \`autoPush\` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit \`pushBranches\` takes precedence. On a standalone node, a \`path\` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a \`warning\` naming any other projects whose folders overlap. A file project names its \`remote\` and a folder under the remote's root as \`source\`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with \`autoPush: true\` at most and nothing that runs a command or weakens a check. ${restoreCi}`,
     roles: ADMIN,
     person: 'may `manage` in every project, for a hosted Git URL',
     body: projectCreate,
@@ -67,8 +69,7 @@ export const PROJECTS = [
     id: 'updateProject',
     tag: 'Projects',
     summary: 'Change a project',
-    description:
-      "Pass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`. Also a dashboard person who manages the project, who may set only what runs no command and weakens no protection; `labels` and review accounts only if they manage every project.",
+    description: `Pass the project's \`version\` as \`expectedVersion\` to reject a stale edit with 409. A file project's \`sync\` is replaced whole, and it has no \`defaultBranch\`. Also a dashboard person who manages the project, who may set only what runs no command and weakens no protection; \`labels\` and review accounts only if they manage every project. ${restoreCi}`,
     roles: ADMIN,
     person:
       "may `manage` in the project, for the fields that are not an owner's",

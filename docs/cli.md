@@ -171,7 +171,8 @@ a daemon ([security.md](security.md#commands-run-as-root)).
 The rest are groups of subcommands:
 
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
-  `remove`, `reset`, `edit`, `export`, `import`, `schema`
+  `remove`, `reset`, `edit`, `export`, `import`, `schema`. For restoring older exports with
+  legacy project CI values, see [seed configuration](configuration.md#seed).
 - `orchestrator`, the default orchestrator `main`: `status`, `doctor`, `start`, `stop`, `restart`, `nudge`,
   `messages`, `drop`, `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
