@@ -3,6 +3,7 @@ import { errorKind } from '#executor/failure-kind.mjs';
 import { sortingText } from '#executor/git-said.mjs';
 
 import { canAskAgain } from '../http.mjs';
+import { RequiredCIFailed } from '../required-ci.mjs';
 import { waitingEntry } from './edit-entry.mjs';
 import {
   awaitsNode,
@@ -125,6 +126,9 @@ function retryLogin(lane, e, reason, now) {
  * @param {unknown} error - Failure
  * @returns {boolean} Whether the same step can work later */
 export const transient = error => {
+  if (error instanceof RequiredCIFailed) {
+    return false;
+  }
   // An address the settings block reads like a host that is away.
   if (hasErrorCode(error, 'E_UNAVAILABLE')) {
     return canAskAgain(error);
@@ -181,7 +185,7 @@ export const unchanged = (e, policy) =>
  */
 export function retryTransient(lane, e, error, now) {
   const reason = failureText(error);
-  if (login.test(reason)) {
+  if (!(error instanceof RequiredCIFailed) && login.test(reason)) {
     return retryLogin(lane, e, reason, now);
   }
   if (!transient(error)) {

@@ -3,10 +3,10 @@ import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutMark, cutText } from '#core/text.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
-import { isDecision } from '#services/decision-input.mjs';
+import { DECISION_OVERDUE, isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { senderById } from '#web/lib/actors.mjs';
-import { changeOf } from '#web/lib/landing-change.mjs';
+import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
 import {
   APPROVAL_DETAIL_SHOWN,
@@ -19,7 +19,7 @@ import {
 import { mayReceiveApproval } from './notification-audience.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
-import { openPage, stamp, todo } from './style.mjs';
+import { openPage, plainText, stamp, todo } from './style.mjs';
 
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -191,19 +191,38 @@ const announcement = (approval, options) => {
   return (approvableInChat(approval) ? parts : parts.toReversed()).join('\n\n');
 };
 
-/** Says that a decision waits, never what it is about. The change of a landing
- * is on the Approvals page.
+/** Formats the title separately so masking cannot consume the rest of the notice.
+ * @param {string} summary - The original decision title
+ * @returns {string} A safe title for chat
+ */
+export const decisionTitle = summary => {
+  const title = plainText(
+    summary.replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ').replaceAll('`', 'ˋ'),
+    ''
+  ).trim();
+  const shown = title ? detailValue(title) : 'Untitled decision';
+  return scrubText(summary, Infinity) === summary &&
+    scrubText(shown, Infinity) === shown
+    ? shown
+    : 'Title withheld';
+};
+
+/** Names the choice and links to the decision. A quoted landing's wording
+ * stays on the Approvals page, where it is attributed to the orchestrator.
  * @param {Approval} approval - Decision
  * @param {string|null} publicUrl - Dashboard URL
  * @param {boolean} overdue - Escalating reminder
- * @returns {string} Public-safe text with a dashboard link when available.
+ * @returns {string} Private text with a dashboard link when available.
  */
-const decisionNotice = (approval, publicUrl, overdue) => {
-  const what = overdue ? 'Decision overdue' : 'Decision requested';
+export const decisionNotice = (approval, publicUrl, overdue) => {
+  const what = overdue ? DECISION_OVERDUE : 'Decision requested';
   const path = `/approvals/${encodeURIComponent(approval.ref)}`;
+  const title = isQuoted(approval)
+    ? 'Whether to land the reviewed changes'
+    : decisionTitle(approval.summary);
   return [
-    `${what}: approval \`${approval.ref}\`.`,
-    todo(`${openPage(publicUrl, path, 'Approvals')} and choose an option.`),
+    `${what}: ${title} (\`${approval.ref}\`)`,
+    todo(openPage(publicUrl, path, 'Approvals')),
     ...changeNotice(changeOf(approval)),
   ].join('\n');
 };

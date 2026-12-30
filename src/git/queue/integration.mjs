@@ -34,6 +34,7 @@ import {
   includesCommit,
   landingMethod,
 } from './reviewed-range.mjs';
+import { sourceMessage, subjectsFor } from './subjects.mjs';
 import { unconfirmed } from './summary.mjs';
 import { assertJudged } from './unjudged.mjs';
 
@@ -70,6 +71,8 @@ export async function integrate(ctx, p, work, source) {
   e.repairs = await heldRepairs(ctx, options, lane, { entry: e, source });
   // A fast-forward lands every commit above the target, so the reviewed diff
   // must start at or below it.
+  const messages = await subjectsFor(ctx, options, source, e);
+  e.subjects = messages.subjects;
   let direct = await coversRange(options, e, base);
   if (direct && policy.requireSignature) {
     const publicKey = await signer(ctx, grant);
@@ -103,7 +106,7 @@ export async function integrate(ctx, p, work, source) {
       ...range,
       replays: Boolean(policy.conflicts),
       leader: Boolean(e.leader),
-      title: source.metadata.subjectBody ?? source.title,
+      ...messages,
     },
     target: lane.base,
   });
@@ -111,7 +114,7 @@ export async function integrate(ctx, p, work, source) {
   if (overlap && policy.conflicts && !place.plan) {
     await checkReplayModes(options, range);
   }
-  await enqueueIntegration(ctx, work, policy, { source, place });
+  await enqueueIntegration(ctx, work, policy, { source, place, messages });
 }
 
 /** @param {GitOptions} options - Private repo
@@ -163,9 +166,13 @@ async function passes(assertion) {
  * @returns {Promise<boolean>}
  * True only when the reviewed base is proven to be covered.
  */
-async function coversRange(options, { head, reviewedBase, reworked }, base) {
+async function coversRange(
+  options,
+  { head, reviewedBase, reworked, subjects },
+  base
+) {
   // The history of a fix can hold a rejected commit.
-  if (!reviewedBase || reworked) {
+  if (!reviewedBase || reworked || Object.keys(subjects ?? {}).length) {
     return false;
   }
   const descends = await includesCommit(options, head, base);
@@ -198,7 +205,7 @@ const stillRuns = async (ctx, key) => {
 /** @param {ModuleContext} ctx - Leader
  * @param {QueueWork} work - Active entry
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - History policy
- * @param {{source:Job,answers?:string[],place?:Place}} input - Reviewed job, optional resolutions and where a clean candidate may be built */
+ * @param {{source:Job,answers?:string[],place?:Place,messages?:Awaited<ReturnType<typeof subjectsFor>>}} input - Reviewed job, optional resolutions and where a clean candidate may be built */
 async function enqueueIntegration(ctx, work, policy, input) {
   const { source, answers } = input;
   const { entry: e, lane } = work;
@@ -213,6 +220,11 @@ async function enqueueIntegration(ctx, work, policy, input) {
   // A candidate whose content nobody can know beforehand, such as one with a
   // repaired conflict, gets its signature only on this node.
   const { plan, nodeAffinity } = await placeEntry(ctx, policy, work, input);
+  /** @type {Job|undefined} */
+  let previous;
+  if (!input.messages && e.integration) {
+    previous = await ctx.services.jobs.get(e.integration);
+  }
   const queued = { entry: e.id, target: lane.base, train: key };
   const integration = await kv.transaction(async () => {
     const job = await enqueueCandidate();
@@ -249,7 +261,11 @@ async function enqueueIntegration(ctx, work, policy, input) {
           mergeMethod,
           mergeHead: e.head,
           reviewedBase: e.reviewedBase,
-          mergeMessage: source.metadata.subjectBody ?? source.title,
+          mergeMessage:
+            input.messages?.title ??
+            previous?.metadata.mergeMessage ??
+            sourceMessage(source),
+          subjects: e.subjects,
         },
       },
       MERGE_QUEUE_ACTOR

@@ -1,4 +1,5 @@
 import { scrubText } from '#core/scrub.mjs';
+import { isDecision } from '#services/decision-input.mjs';
 import { listensTo } from '#services/permissions.mjs';
 
 import { flushDigests } from './chat-digest.mjs';
@@ -165,11 +166,13 @@ const dmPerson = async (
       continue;
     }
     const target = `dm:${person.id}`;
+    const { approval } = current;
     const action = await schedule(deps, batch, {
       runtime,
       alternatives: routes.slice(index + 1),
       person: latest,
       message: current.message,
+      decision: approval && isDecision(approval) ? approval : undefined,
       target,
       result,
       done,

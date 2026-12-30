@@ -569,7 +569,9 @@ describe('notifications', () => {
   });
 
   it('sends addressed and system notifications to their eligible people only', async () => {
-    h = await createHarness();
+    h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+    });
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });
     await notify(h, { kind: 'alert', text: 'disk almost full' });
     assert.deepEqual(
@@ -672,7 +674,12 @@ describe('notifications', () => {
   });
 
   it('retries private delivery once the route recovers', async () => {
-    h = await createHarness({ messaging: { web: { enabled: false } } });
+    h = await createHarness({
+      messaging: {
+        notifications: { defaults: { errors: 'immediate' } },
+        web: { enabled: false },
+      },
+    });
     h.platform().memory.failSends(1);
     await notify(h, { kind: 'alert', text: 'first' });
     assert.equal(dms(h).length, 0);

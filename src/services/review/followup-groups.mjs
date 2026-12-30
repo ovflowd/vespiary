@@ -133,10 +133,12 @@ export async function groupedRows(store, { where, params }, options) {
     `WITH visible AS (${fields}),
     filtered AS (SELECT *, CASE WHEN ${match} THEN 1 ELSE 0 END AS matches FROM visible),
     ${groups}, ${all ? selection : page(match === '1=1' && !options.groupId, Boolean(options.groupId))}
-    SELECT o.*, f.*, j.title AS work_title, p.name AS project_name, p.source, p.source_kind
+    SELECT o.*, f.*, j.title AS work_title, fix.state AS fix_state, fix.review_status AS fix_review,
+    CASE WHEN NOT EXISTS (SELECT 1 FROM job_personal_context c WHERE c.job_id=fix.id) THEN fix.title END AS fix_title, p.name AS project_name, p.source, p.source_kind
     FROM output o LEFT JOIN review_followups f ON f.id=o.item_id
     LEFT JOIN projects p ON p.id=f.project_id
     LEFT JOIN jobs j ON j.id=f.work_id AND j.project_id=f.project_id
+    LEFT JOIN jobs fix ON fix.id=f.job_id AND fix.project_id=f.project_id
     ORDER BY o.place, o.group_id, o.matches DESC, f.id`,
     params
   );

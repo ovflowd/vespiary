@@ -6,18 +6,18 @@ import { carried, classify, releaseExclusion } from './convergence.mjs';
 
 const uncertain = { blocks: true, rule: 'inconclusive' };
 
-const serious = new Set([
-  'access-control',
-  'data-loss',
-  'draft-loss',
-  'upgrade-break',
-  'failing-check',
-]);
+/** @param {Round[]} history - Review attempts in order
+ * @param {unknown} head - Current revision
+ * @returns {string|undefined} Most recent distinct structured review pin */
+export const previousComparisonHead = (history, head) =>
+  history.findLast(
+    round => round.findings && round.reviewedSha && round.head !== head
+  )?.head;
 
 /** Compare observations only at the revisions selected by the series.
  * @param {Finding} item - Current report
  * @param {string} head - Reviewed commit
- * @param {string} previous - Previous reviewed commit
+ * @param {string|undefined} previous - Previous distinct reviewed commit
  * @param {string|undefined} base - Original target
  * @returns {string|undefined} Outcome of the comparison, if attempted */
 function compare({ comparison }, head, previous, base) {
@@ -31,7 +31,12 @@ function compare({ comparison }, head, previous, base) {
   if (now.exit === 0) {
     return 'not-reproduced';
   }
-  if (!target || target.sha !== base || target.exit === null) {
+  if (
+    !target ||
+    target.sha === now.sha ||
+    target.sha !== base ||
+    target.exit === null
+  ) {
     return 'inconclusive';
   }
   if (target.exit === 1) {
@@ -41,14 +46,19 @@ function compare({ comparison }, head, previous, base) {
 }
 
 /** @param {NonNullable<Finding['comparison']>} comparison - Head fails, base passes
- * @param {string} previous - Earlier pin
+ * @param {string|undefined} previous - Earlier pin
  * @returns {string} Whether the last fix introduced this failure */
 function comparePrevious({ head: now, previous: before }, previous) {
-  if (!before || before.sha !== previous || before.exit === null) {
+  if (
+    !before ||
+    before.sha === now.sha ||
+    before.sha !== previous ||
+    before.exit === null
+  ) {
     return 'inconclusive';
   }
   if (before.exit === 0) {
-    return now.sha === previous ? 'inconclusive' : 'fix-regression';
+    return 'fix-regression';
   }
   return now.output === before.output ? 'branch-defect' : 'inconclusive';
 }
@@ -65,21 +75,29 @@ export function reconcile(item, history, { head, base, followupId }) {
   if (!previous) {
     return { ...classify(item, true, []), ...registry };
   }
-  const prior = previous.findings?.filter(entry => entry.blocks) ?? [];
+  const prior = (previous.findings ?? []).filter(entry => entry.blocks);
   const known = history.findLast(round =>
     round.findings?.some(entry => entry.id === item.id)
   );
-  const result = compare(item, head, previous.head, base);
+  const index = prior.findIndex(entry => entry.id === item.id);
+  const matched =
+    index === -1 ? prior.findIndex(entry => carried(item, [entry])) : index;
+  const pending =
+    previous.head === head && prior[matched]?.rule === 'inconclusive';
+  const result =
+    compare(item, head, previousComparisonHead(history, head), base) ??
+    (pending ? 'inconclusive' : undefined);
   const links = {
-    ...(known && { linkedReview: known.reviewId }),
+    ...(pending
+      ? { linkedReview: previous.reviewId }
+      : known && { linkedReview: known.reviewId }),
     ...registry,
   };
   const decision = verification(item, result);
   if (decision) {
     return { ...item, ...links, ...decision };
   }
-  if (carried(item, prior)) {
-    const index = prior.findIndex(entry => entry.id === item.id);
+  if (matched !== -1) {
     const fixed = previous.responses?.[index]?.status === 'fixed';
     return {
       ...item,
@@ -88,19 +106,29 @@ export function reconcile(item, history, { head, base, followupId }) {
       ...carriedDecision(result, fixed),
     };
   }
+  return linkDecision(item, result, history.length >= 2, links);
+}
+
+/** @param {Finding} item - Newly reported defect
+ * @param {string|undefined} result - Comparison outcome
+ * @param {boolean} late - At least two completed structured reviews
+ * @param {Pick<FindingDecision,'linkedReview'|'followupId'>} links - Historical and registry links
+ * @returns {FindingDecision} Finding with the applicable release decision */
+function linkDecision(item, result, late, links) {
+  const { linkedReview, followupId } = links;
   if (result === 'not-reproduced') {
     return {
       ...item,
       ...links,
       blocks: false,
-      rule: known ? 'already-fixed' : result,
+      rule: linkedReview ? 'already-fixed' : result,
     };
   }
   const decisionForNew = newFinding(
     item,
     result,
-    history.length >= 2,
-    Boolean(known ?? followupId)
+    late,
+    Boolean(linkedReview ?? followupId)
   );
   return {
     ...item,
@@ -151,13 +179,22 @@ function carriedDecision(result, fixed) {
   return { blocks: true, rule: 'previous-unfixed' };
 }
 
-/** @param {Finding} item - Current finding
- * @returns {boolean} Whether the defect category is always a release blocker */
-function isSerious(item) {
+const serious = new Set([
+  'access-control',
+  'data-loss',
+  'draft-loss',
+  'upgrade-break',
+  'failing-check',
+]);
+
+/** @param {Pick<Finding,'class'|'reachable'>} item - Defect and established reachability
+ * @returns {boolean} Whether release policy requires this defect to block */
+export function isSerious(item) {
   return (
-    serious.has(item.class) ||
-    (item.class === 'crash-wedge' &&
-      item.reachable === 'ordinary single-user flow')
+    item.reachable !== 'multi-actor race' &&
+    (serious.has(item.class) ||
+      (item.class === 'crash-wedge' &&
+        item.reachable === 'ordinary single-user flow'))
   );
 }
 

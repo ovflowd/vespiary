@@ -1,93 +1,32 @@
-import { conflict } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 import { digest } from '#git/queue/policy.mjs';
+import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 
+import { personId } from '../approval-query.mjs';
 import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
-import { assertOwnerEnrollment, requestEnrollment } from '../merge-policy.mjs';
+import { requestEnrollment } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
 import { missingFixBase, partialFixReview } from './children.mjs';
-import { canShipAfterTriage } from './convergence.mjs';
-import {
-  latestPinnedReview,
-  queueFix,
-  queueReview,
-  queueTriage,
-} from './dispatch.mjs';
+import { queueFix, queueReview, queueTriage } from './dispatch.mjs';
 import { fileRemaining } from './followup-filing.mjs';
+import {
+  available,
+  ownerRequest,
+  checkQueue,
+  assertSource,
+} from './owner-choices.mjs';
 import { policyFor } from './policy.mjs';
-import { summary } from './prompts.mjs';
-import { decisionDetails } from './rounds.mjs';
 import { endedByOwner, resetFailures, save } from './state.mjs';
-import { sha } from './verdict.mjs';
 
+/** @import {SourceObservation} from './owner-choices.mjs' */
 /** @import {Context,Series} from './autopilot.mjs' */
-/** @import {Round} from './prompts.mjs' */
-/** @import {Approval,ApprovalDecision,ApprovalsDeps,Job,ServiceDeps} from '../types.d.ts' */
+/** @import {Approval,ApprovalDecision,ApprovalsDeps,Job} from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
-
-/**
- * Match owner actions to the evidence for the current work.
- * @param {Pick<Context,'work'|'data'|'policy'> & {deps:ServiceDeps}} ctx - Locked work
- * @returns {Promise<{ land?: Job, another?: 'review' | 'fix', sweep?: boolean
- * }>} The choices open to the owner
- */
-async function available(ctx) {
-  const { work, data, policy } = ctx;
-  const head = work.metadata.commit;
-  if (!policy.enabled || !sha.safeParse(head).success) {
-    return {};
-  }
-  const previous = data.history.at(-1);
-  const { policy: mode, blockers, findings } = previous ?? {};
-  const pinned = await reviewForDecision(ctx, previous);
-  const eligible = mode !== 'converge' || canShipAfterTriage(previous);
-  /** @type {'review'|'fix'|undefined} */
-  let another = 'review';
-  if (blockers?.length) {
-    const retry =
-      pinned && findings?.some(item => item.rule === 'inconclusive');
-    another = retry ? 'review' : undefined;
-    if (policy.autoFix) {
-      another = 'fix';
-    }
-  }
-  return {
-    land: eligible ? pinned : undefined,
-    another,
-    sweep: another === 'fix' && Boolean(findings?.length),
-  };
-}
-
-/**
- * Finds the review that may still approve the current commit.
- *
- * @param {{deps:ServiceDeps,work:Job,data:Series}} ctx - Current work
- * @param {Round|undefined} previous - Last review considered by the series
- * @returns {Promise<Job | undefined>} The review, or undefined
- */
-export async function reviewForDecision(ctx, previous) {
-  const { work, data } = ctx;
-  const head = work.metadata.commit;
-  if (previous?.workId !== work.id || previous.reviewedSha !== head) {
-    return;
-  }
-  const latest = await latestPinnedReview(ctx.deps, work);
-  if (
-    latest?.state === 'succeeded' &&
-    latest.id === data.reviewId &&
-    latest.id === previous.reviewId &&
-    (previous.findings || latest.metadata.reviewedSha === head) &&
-    latest.metadata.baseCommit === head &&
-    (!work.metadata.mergeSource ||
-      work.metadata.mergeSource === latest.metadata.mergeSource)
-  ) {
-    return latest;
-  }
-}
 
 /**
  * Lock the series and verify that this is still its pending request.
@@ -117,11 +56,24 @@ async function lockOwnerRound(deps, approval) {
   return { root, data };
 }
 
+/** @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether a person confirmed with a passkey */
+const confirmed = decision =>
+  decision.via === 'web' &&
+  decision.passkeyConfirmed === true &&
+  Boolean(personId(decision.principal));
+
+/** @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether this decision requires a remote observation */
+export const needsSourceProbe = decision =>
+  decision.approve && decision.reviewChoice === 'land' && confirmed(decision);
+
 /** Recheck the live series before storing a positive owner decision.
  * @param {ApprovalsDeps} deps - Approval services
  * @param {Approval} approval - Pending request
- * @param {ApprovalDecision} decision - Authenticated choice */
-export async function assertOwnerChoice(deps, approval, decision) {
+ * @param {ApprovalDecision} decision - Authenticated choice
+ * @param {SourceObservation} [source] - Remote observation */
+export async function assertOwnerChoice(deps, approval, decision, source) {
   if (approval.kind !== 'approval') {
     return;
   }
@@ -157,11 +109,14 @@ export async function assertOwnerChoice(deps, approval, decision) {
     throw conflict('Review decision is unavailable for this head');
   }
   if (choice === 'land' && actions.land) {
-    await assertOwnerEnrollment(
-      { deps, project, work, data, policy },
-      actions.land.id,
-      approval.id
-    );
+    const ctx = { deps, root: toJob(root), project, work };
+    await checkQueue(ctx, actions.land);
+    if (!confirmed(decision)) {
+      throw forbidden(
+        'Confirm Accept findings in the dashboard with a fresh owner passkey.'
+      );
+    }
+    assertSource(ctx, source);
   }
 }
 
@@ -198,63 +153,6 @@ export async function escalate(ctx, reason) {
   if (rule) {
     await applyStandingApproval(ctx, approval, rule, actions.another);
   }
-}
-
-/**
- * Creates the approval that asks the owner what the loop does next.
- *
- * @param {Context} ctx - Locked work
- * @param {string} reason - Escalation trigger
- * @param {Awaited<ReturnType<typeof available>>} actions - Eligible choices
- * @param {string} [ruleId] - Matching authorization
- * @returns {Promise<Approval>} The pending approval
- */
-function ownerRequest({ deps, data, work, root }, reason, actions, ruleId) {
-  const history = summary(data.history);
-  const head = work.metadata.commit;
-  const choices = [
-    ...(actions.land ? ['land'] : []),
-    ...(actions.another ? ['another', 'three'] : []),
-    ...(actions.sweep ? ['sweep'] : []),
-    'cancel',
-  ];
-  const options = choices.map(
-    choice =>
-      ({
-        land: 'accept findings and file follow-ups (recommended)',
-        sweep: 'class sweep',
-        another: 'one more round',
-        three: 'three more rounds',
-        cancel: 'cancel',
-      })[choice]
-  );
-  const details = decisionDetails(data, Boolean(actions.another));
-  return deps.approvals.create(
-    {
-      kind: 'approval',
-      requestedBy: 'review-autopilot',
-      jobId: root.id,
-      timeoutSec: 86400,
-      summary: `${reason} Blockers: ${details.trend.slice(-20).join(' → ') || 'unknown'}. ${details.recommendation} Review ${work.branch} at ${head}. Choices: ${options.join(', ')}.`,
-      detail: {
-        ...details,
-        ...(ruleId && { standingRuleId: ruleId }),
-        history,
-        workId: work.id,
-        head,
-        reviewId: data.reviewId,
-        options,
-        choices,
-        minors: data.history.flatMap(r => r.minors),
-        report: data.history.at(-1)?.report,
-        triage: data.history.at(-1)?.triage,
-        uncertain: data.history
-          .at(-1)
-          ?.findings?.filter(item => item.rule === 'inconclusive'),
-      },
-    },
-    { system: true, silent: Boolean(ruleId) }
-  );
 }
 
 /** @param {Context} ctx - Locked work
@@ -296,7 +194,7 @@ async function applyStandingApproval(ctx, approval, rule, action) {
 
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Latest reviewer
- * @param {string} [owner] - Explicit SHA-bound owner decision
+ * @param {Approval} [owner] - Explicit SHA-bound owner decision
  * @returns {Promise<void>} */
 export async function approve(ctx, job, owner) {
   const { data, work } = ctx;
@@ -311,23 +209,29 @@ export async function approve(ctx, job, owner) {
   }
   await fileRemaining(ctx);
   data.approvedSha = head;
+  const accepted = Boolean(owner && passkeyAcceptance(owner, ctx.root.id));
   if (owner) {
-    data.ownerDecision = owner;
+    data.ownerDecision = owner.id;
+    data.ownerDecisionNeedsReview = !accepted;
     data.followUps = [...new Set(data.history.flatMap(round => round.minors))];
   }
-  const approved = data.history.at(-1)?.verdict === 'APPROVED';
-  const outside = await requestEnrollment(ctx, job, owner);
-  if (outside) {
-    data.reason = outside;
-    await save(ctx, 'approved');
-    return;
+  const approved = owner
+    ? accepted
+    : data.history.at(-1)?.verdict === 'APPROVED';
+  if (approved) {
+    const outside = await requestEnrollment(ctx, job, owner?.id);
+    if (outside) {
+      data.reason = outside;
+      await save(ctx, 'approved');
+      return;
+    }
   }
   const reason = data.triagedBy
     ? 'Automatically approved after independent release triage. '
     : '';
   const status = approved
     ? 'Ready to land'
-    : 'Merge queue requires a fresh approved review';
+    : `${owner ? 'Findings accepted.' : 'Automatic triage alone cannot queue this commit.'} Request a fresh review.`;
   await save(ctx, 'approved', `${reason}${status}`);
 }
 
@@ -360,10 +264,18 @@ export async function resolveOwner(ctx) {
   }
   const actions = await available(ctx);
   if (approval.detail.choice === 'land') {
+    // Older socket and dashboard answers still file their follow-ups.
+    if (!['socket', 'web'].includes(String(approval.decidedVia))) {
+      return save(
+        ctx,
+        'stopped',
+        'Owner passkey evidence missing. Request a fresh review.'
+      );
+    }
     if (!actions.land || actions.land.id !== approval.detail.reviewId) {
       return save(ctx, 'stopped', 'Owner decision superseded.');
     }
-    return approve(ctx, actions.land, approval.id);
+    return approve(ctx, actions.land, approval);
   }
   return continueAfterDecision(ctx, actions, approval);
 }
@@ -425,7 +337,9 @@ export async function requestReview(ctx, retry = false) {
   if (!handled) {
     await escalate(
       ctx,
-      'No independent reviewer is available to rule on the disputes.'
+      ctx.refused
+        ? 'No independent model is available after the provider declined the review.'
+        : 'No independent reviewer is available to rule on the disputes.'
     );
   }
 }

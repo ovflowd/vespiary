@@ -38,6 +38,29 @@ branches free to advance.
 If a reviewer finishes but its report fails validation, the failed attempt shows why.
 The loop can retry twice with backoff on the same commit, since the failed attempt did not
 produce a usable verdict. These attempts do not count toward the review round limit.
+[Review retries](review-convergence.md) include the refusal and the files to cover.
+After the last refusal, an administrator can choose **Request a fresh review** on
+the loop. The action is not offered once that review job has been deleted. The next cleanup stops showing a stuck
+loop as waiting once a later review approves its current commit or that commit
+enters the merge queue. The loop keeps the recorded attempts.
+
+If a provider declines the prompt or output under its policy, the loop uses one
+remaining retry for another configured model. It considers swarm fallbacks, providers
+with enabled accounts, the swarm default and preferred models. Switching accounts
+alone is insufficient. A tie-break or triage must also remain independent of the
+original reviewer. If no eligible alternative is available, the loop asks the owner.
+
+Codex reviews keep the CLI home and temporary files in separate directories inside
+the same private scratch space. A PATH alias warning alone does not stop a review.
+When the job reaches its time limit, the failure names `swarm.jobTimeoutMin`.
+A SIGTERM without that diagnosis does not establish a timeout.
+
+When the reviews of a loop still could not run, its card shows when that was and on which
+version. Once a minute the leader ends loops whose work landed or was replaced. For a loop
+that is left, a change of the Vespiary version, `setupCommand` or `reviewInstall` allows one
+more review of the same commit, once per loop. A failure from before an upgrade to this
+version gets that review too. A newer manual review takes precedence. A setup change made
+while the last attempt was running does not count; request a review yourself in that case.
 
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
@@ -139,7 +162,11 @@ node. It stops after two refused attempts, but keeps trying every five minutes w
 Git login is expired or the host is down. Retained worktrees stay intact. For unpushed
 work, use the fix job's recorded commit on its execution node. No job gets additional
 credentials. Automatic reviews prefer eligible subscription logins to metered API keys and
-retain usage-limit failover.
+retain usage-limit failover. A provider refusal retry considers the same configured
+reviewer choices when queued and when leased, and excludes the refused targets at
+both steps. Leasing respects node and account pins. It waits through a pinned
+account's cooldown and asks the owner when no eligible node can run the retry
+with the configured account policy.
 
 A dispute sends the previous report and evidence to a fresh read-only reviewer. The
 daemon prefers a different configured provider or model when available. That reviewer
@@ -189,11 +216,13 @@ automatically. Owners have 24 hours to choose.
   three rounds, even beyond the unattended ceiling.
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
   If the next step is a fix, automatic fixes must be enabled.
-- **Accept findings** and file follow-ups (`vespiary approvals approve REF --land-as-is`)
-  accepts the listed findings from the current completed review for this SHA and files the
-  MINOR list on the original work item. This does not land the work: the merge queue still
-  needs a fresh approved review, which **Request a fresh review** on the job page starts.
-  Merge checks, signature requirements and landing approvals still apply.
+- **Accept findings** asks you to confirm with a fresh owner passkey. It approves the listed
+  findings for this review and commit, files follow-ups and submits the work to the merge queue.
+  The reviewer’s verdict stays in the history. A new review or a different commit needs its own
+  approval. Checks, signatures and any separate landing decision still apply.
+  If the queue cannot take the work, the request explains why and leaves out this choice.
+  Resolve the problem and reopen the request to see the available choices.
+  See [CLI approval and recovery](cli.md#merge-queue).
 - **Cancel loop** (`vespiary approvals deny REF`) stops the series without an alert. Expiry also
   stops it and leaves one.
 

@@ -48,8 +48,9 @@ export const launchSpecSchema = z.strictObject({
     .strictObject({
       root: z.string().min(1),
       commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
-      comparisons: z.array(sha).max(2).optional(),
+      comparisons: z.array(sha.nullable()).max(2).optional(),
       account: z.boolean(),
+      resumeArgs: z.array(z.string()).optional(),
       // What the reviewer may follow. The export has none of the reviewed ones.
       instructions: z
         .array(

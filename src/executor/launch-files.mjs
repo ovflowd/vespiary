@@ -142,14 +142,23 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
 const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
 
 /** @param {Job} job - Pinned review
- * @returns {{comparisons?:string[]}} At most two extra historical exports */
+ * @returns {{comparisons?:(string|null)[]}} Previous and original base pins */
 function comparisonPins(job) {
   const previous = sha.safeParse(job.metadata.comparisonHead).data;
-  if (job.createdBy !== 'review-autopilot' || !previous) {
+  if (
+    job.createdBy !== 'review-autopilot' ||
+    (!previous && job.metadata.comparisonHead !== null)
+  ) {
     return {};
   }
   const base = sha.safeParse(job.metadata.reviewBase).data;
-  return { comparisons: [...new Set(base ? [previous, base] : [previous])] };
+  const head = job.metadata.reviewCommit;
+  return {
+    comparisons: [
+      previous && previous !== head ? previous : null,
+      base && base !== head ? base : null,
+    ],
+  };
 }
 
 /**
@@ -211,7 +220,13 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     cwd: review
       ? reviewCwd(workspace, attemptScratch(files.scratch, attempt))
       : workspace.cwd,
-    review: review ? reviewSpec(item, workspace) : undefined,
+    review: review
+      ? {
+          ...reviewSpec(item, workspace),
+          resumeArgs:
+            invocation.stdin === 'prompt' ? input.reviewResume : undefined,
+        }
+      : undefined,
     stdin: invocation.stdin,
     // The executor enforces the timeout while it runs; the wrapper's own limit
     // only matters while it is down.

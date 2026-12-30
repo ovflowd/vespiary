@@ -1,5 +1,6 @@
 import { transcriptOf } from '../composer.mjs';
 import { markTyped } from '../guard.mjs';
+import { heldMessages } from '../message-queue.mjs';
 import { paneSignature } from '../pane-capture.mjs';
 import { endAlerts } from '../start-backoff.mjs';
 import { turnWatch } from '../turn-watch.mjs';
@@ -80,7 +81,7 @@ const turnHeld = (view, result) =>
  * "sent" | "stop">}
  * A receipt reader scoped to one submission and leadership term.
  */
-const receiptCheck = (pane, input, wake) => {
+export const receiptCheck = (pane, input, wake) => {
   const { classify, runtime, leading, refused } = pane;
   const session = runtime.session;
   const replied = replyCheck(pane, wake);
@@ -158,6 +159,31 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
 };
 
 /**
+ * A held message nothing watches any more, or for too long, needs a person.
+ * @param {Reader['driver']} driver - Active session
+ */
+const reportHeld = async driver => {
+  const { runtime, unconfirmed, watched } = driver;
+  const held = await heldMessages(runtime);
+  const lost = held.filter(
+    key => !unconfirmed.has(key) && (key !== watched?.key || watched.overdue())
+  );
+  if (!lost.length) {
+    return;
+  }
+  for (const key of lost) {
+    unconfirmed.add(key);
+  }
+  driver.uncertain = true;
+  await runtime.raise({
+    type: 'alert',
+    kind: 'orchestrator.delivery_uncertain',
+    level: 'warn',
+    text: 'A message to the orchestrator may not have arrived and will not be typed again. Check the pane (vespiary orchestrator attach), then drop it (vespiary orchestrator messages).',
+  });
+};
+
+/**
  * Ends the alert about uncertain deliveries once what they carried no longer
  * waits.
  * @param {Reader['driver']} driver - Active session
@@ -165,6 +191,7 @@ const uncertainDelivery = async ({ runtime, driver, leading }, wake) => {
  */
 export const settleUncertain = async (driver, approvals) => {
   const { runtime, unconfirmed } = driver;
+  await reportHeld(driver);
   if (!driver.uncertain) {
     return;
   }

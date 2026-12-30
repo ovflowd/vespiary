@@ -306,7 +306,15 @@ export const HistoryQueue = {
   render: () =>
     html`<${JobsTable}
       active=${false}
-      list=${[{ ...job, state: 'succeeded', metadata: { model: 'gpt-5.5' } }]}
+      list=${[
+        {
+          ...job,
+          state: 'succeeded',
+          metadata: { model: 'gpt-5.5' },
+          merge: { id: job.id, target: 'main', state: 'failed' },
+          ci: { state: 'none' },
+        },
+      ]}
       projects=${[]}
       footer=${html`<${Pagination} page=${2} size=${50} total=${340} change=${() => {}} />`}
     />`,

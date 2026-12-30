@@ -1,7 +1,17 @@
+import { z } from 'zod';
+
+import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { forbidden } from '#core/errors.mjs';
-import { queueAddress } from '#git/branches/work-target.mjs';
+import {
+  qualifiedBranchName,
+  queueAddress,
+} from '#git/branches/work-target.mjs';
 import { control, controls } from '#git/queue/control.mjs';
+import { grantReviews } from '#git/queue/grant-reviews.mjs';
 import { lanes } from '#git/queue/merge.mjs';
+import { grantScope } from '#git/queue/standing-grant.mjs';
+import { laneWithPolicy } from '#git/queue/state.mjs';
+import { grantChecks } from '#git/required-reader.mjs';
 
 import { batchAudit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
@@ -32,6 +42,10 @@ import { landingView } from './landing-view.mjs';
  * @returns {boolean} True for a passkey session or the local socket.
  */
 export const ownsQueue = auth => auth.via !== 'token';
+export const mergeQueueQuery = z.object({
+  grantProject: z.string().min(1).max(100).optional(),
+  grantBase: baseBranch.optional(),
+});
 /** @type {RouteSpec[]} */
 export const MERGE_ROUTES = [
   {
@@ -42,11 +56,17 @@ export const MERGE_ROUTES = [
      * Lists queues.
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Who looks at them
-     * @returns {Promise<QueueView[]>}
+     * @returns {Promise<(QueueView & {grantPreview?: Awaited<ReturnType<typeof grantPreview>>})[]>}
      * Entries include check status and available owner decisions.
      */
     async handler(ctx, request) {
+      const query = validate(mergeQueueQuery, request?.query, 'query');
       const queues = await lanes(ctx);
+      const selected = queues.find(
+        queue =>
+          queue.project === query.grantProject && queue.base === query.grantBase
+      );
+      const preview = await previewOf(ctx, request, selected);
       const results = await ctx.services.ci.results(
         queues.flatMap(queue => queue.entries.map(entry => entry.head))
       );
@@ -72,6 +92,7 @@ export const MERGE_ROUTES = [
 
       return queues.map(queue => ({
         ...queue,
+        ...(queue === selected && { grantPreview: preview }),
         refused: refused.filter(
           r => queue.project === r.project && queue.base === r.base
         ),
@@ -119,6 +140,41 @@ export const MERGE_ROUTES = [
     },
   },
 ];
+/** @param {RouteContext} ctx - Daemon
+ * @param {FastifyRequest} request - Who wants the preview
+ * @param {QueueLane|undefined} selected - Target branch, if requested
+ * @returns {ReturnType<typeof grantPreview>} Preview of the selected target */
+const previewOf = async (ctx, request, selected) =>
+  selected && grantPreview(ctx, authOf(request), selected);
+
+/**
+ * @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - Owner viewing the grant
+ * @param {QueueLane} queue - Queue just displayed
+ * @returns {Promise<{reviews: Awaited<ReturnType<typeof grantReviews>>, github: Awaited<ReturnType<typeof grantChecks>>}|undefined>} Current coverage and branch status
+ */
+async function grantPreview(ctx, auth, queue) {
+  if (auth.via !== 'web' || !auth.credentialId || !auth.personId) {
+    throw forbidden('Use an owner passkey session to preview a landing grant');
+  }
+  const project = await ctx.services.projects.get(queue.project);
+  const { lane, policy } = await laneWithPolicy(ctx, project, queue.base);
+  if (
+    grantScope(lane, true) !== queue.waitingScope ||
+    policy.approvalMode === 'per-entry'
+  ) {
+    return;
+  }
+  const actor = `person:${auth.personId}`;
+  const [github, reviews] = await Promise.all([
+    grantChecks(ctx, project, {
+      base: qualifiedBranchName(lane.base),
+      selected: policy.requiredChecks,
+    }),
+    grantReviews(ctx, lane, actor, policy),
+  ]);
+  return { github, reviews };
+}
 /**
  * @param {ModuleContext} ctx - Daemon
  * @param {Awaited<ReturnType<typeof lanes>>} queues - Every queue

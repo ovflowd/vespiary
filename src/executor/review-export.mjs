@@ -51,7 +51,10 @@ export const exportReview = async ({ spec, files, env }) => {
   }
   await materialize(review.root, review.commit, scratch, env.PATH ?? '');
   await assertDirectory(root, spec.cwd);
-  for (const commit of review.comparisons ?? []) {
+  for (const commit of new Set(review.comparisons ?? [])) {
+    if (!commit || commit === review.commit) {
+      continue;
+    }
     // Publish only complete exports. Missing history need not fail the review.
     const temp = join(scratch, `comparison-${commit}`);
     const tree = join(temp, 'export');

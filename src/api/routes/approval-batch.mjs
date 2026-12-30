@@ -193,6 +193,20 @@ function assertMayBulk(auth, action) {
   }
 }
 
+/** @param {Auth} auth - Current owner session
+ * @param {Approval} pending - Selected review
+ * @param {string|undefined} choice - Review action
+ * @param {()=>Promise<void>} confirm - Consume the batch sign-in */
+async function confirmReview(auth, pending, choice, confirm) {
+  if (choice !== 'land') {
+    return;
+  }
+  if (!auth.authenticatedAt || auth.authenticatedAt <= pending.createdAt) {
+    throw forbidden('Sign in with an owner passkey after the review request.');
+  }
+  await confirm();
+}
+
 /** @type {RouteSpec['handler']} */
 export const bulkDecide = async (ctx, request) => {
   const auth = authOf(request);
@@ -237,6 +251,7 @@ export const bulkDecide = async (ctx, request) => {
     }
     const reviewChoice =
       input.action === 'review' ? input.reviewChoice : undefined;
+    await confirmReview(auth, pending, reviewChoice, confirmLanding);
     if (input.action === 'cancel') {
       if (pending.kind === 'approval' || pending.kind === 'land') {
         throw conflict('This request cannot be withdrawn in bulk');
@@ -245,6 +260,7 @@ export const bulkDecide = async (ctx, request) => {
     } else {
       await ctx.services.approvals.decide(pending.id, {
         reviewChoice,
+        passkeyConfirmed: confirmed,
         approve: input.action === 'review',
         by: auth.actor,
         principal: principalOf(auth),

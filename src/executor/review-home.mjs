@@ -42,6 +42,12 @@ export const freshHome = async ({ spec, env, files }) => {
     ]);
   }
   env.HOME = home;
+  // Codex needs its helper directory outside the temporary directory.
+  // Both the fresh home and a staged login stay inside this attempt.
+  if (spec.provider === 'codex') {
+    const temp = await mkdtemp(join(files.scratch, 'tmp-'));
+    Object.assign(env, { TMPDIR: temp, TMP: temp, TEMP: temp });
+  }
   // The sandbox hides the one it names.
   delete env.XDG_RUNTIME_DIR;
   // Git's settings can hide lines from a diff, and checks can write a file of
@@ -63,7 +69,7 @@ export const freshHome = async ({ spec, env, files }) => {
 /** The agent supplies only the test command. Keep the revision order from the
  * executor and use the same command runner as other jobs.
  * @param {string} home - Fresh review home
- * @param {string[]} pins - Validated revision IDs */
+ * @param {(string|null)[]} pins - Validated revision IDs */
 export async function installComparison(home, pins) {
   const url = new URL('./reproduce.mjs', import.meta.url);
   await writeFile(

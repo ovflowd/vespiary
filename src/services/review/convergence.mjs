@@ -1,6 +1,10 @@
 import { validateFindings } from '#src/review/contract.mjs';
 import { describe, needsTriage, sweepSites } from '#src/review/convergence.mjs';
-import { reconcile } from '#src/review/reconcile.mjs';
+import {
+  isSerious,
+  previousComparisonHead,
+  reconcile,
+} from '#src/review/reconcile.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { tracked } from './followup-filing.mjs';
@@ -9,6 +13,7 @@ import { structuredVerdict } from './reports.mjs';
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Round} from './prompts.mjs' */
 /** @import {Job} from '../types.d.ts' */
+/** @import {Finding} from '#src/review/contract.mjs' */
 
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Completed reviewer
@@ -39,13 +44,14 @@ export async function readRound(ctx, job, report) {
   }
   const valid = data.history.filter(item => item.reviewedSha);
   const history = valid.filter(item => item.findings);
-  const { findings, reason } = validateFindings(
+  const { findings, reason, ignoredReviewFiles } = validateFindings(
     report,
     head,
     job.metadata.reviewFiles,
     job.metadata.baseCommit
   );
   round.reviewFailure = reason;
+  round.ignoredReviewFiles = ignoredReviewFiles;
   round.reviewedSha = null;
   round.verdict = 'review failed';
   if (findings) {
@@ -158,6 +164,12 @@ export function independentReviewer(original, candidate) {
   );
 }
 
+/** @param {Finding['class']} kind - Reported defect category
+ * @param {Finding['reachable']} reachable - Independently confirmed reachability
+ * @returns {boolean} Whether a confirmed serious defect bars acceptance */
+export const blocksTriageAcceptance = (kind, reachable) =>
+  reachable !== 'theoretical' && isSerious({ class: kind, reachable });
+
 /**
  * Requires an independent triage that lets every blocker ship.
  *
@@ -182,6 +194,7 @@ export function canShipAfterTriage(round) {
     answers.some(
       answer =>
         answer.id === item.id &&
+        !blocksTriageAcceptance(item.class, answer.reachable) &&
         ('ship' in answer
           ? answer.ship &&
             answers.length === blockers.length &&
@@ -208,7 +221,11 @@ export function comparisonMetadata(ctx, kind, reviewed) {
     ctx.policy.convergence === 'converge' &&
     reviewed?.findings
   ) {
-    return { comparisonHead: reviewed.head };
+    return {
+      comparisonHead:
+        previousComparisonHead(ctx.data.history, ctx.work.metadata.commit) ??
+        null,
+    };
   }
   return {};
 }

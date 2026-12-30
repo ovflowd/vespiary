@@ -7,7 +7,7 @@ import { runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 /** @param {string} home - Scratch home of the review agent
- * @param {string[]} pins - Reviewed, previous and original base revisions */
+ * @param {(string|null)[]} pins - Reviewed, previous and original base revisions */
 export async function reproduce(home, [head, previous, base]) {
   const [command, ...args] = process.argv.slice(2);
   const scratch = realpathSync(join(home, '..'));
@@ -18,14 +18,15 @@ export async function reproduce(home, [head, previous, base]) {
   const attempt = claim(scratch);
   /** Keep the same argument vector across revisions. Leave interpretation of
    * diagnostics to the reviewer who chose the test.
-   * @param {string} sha - Full revision or unavailable
-   * @param {string} directory - Scratch export
+   * @param {string|null} sha - Full revision or unavailable
+   * @param {string|null} [directory] - Scratch export
    * @returns {Promise<{sha:string,exit:number|null}|null>} Observed exit status */
-  async function run(sha, directory) {
-    if (!/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(sha)) {
+  async function run(sha, directory = sha) {
+    if (!sha || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(sha)) {
       return null;
     }
-    const cwd = join(scratch, directory, folder);
+    const exported = directory ?? sha;
+    const cwd = join(scratch, exported, folder);
     try {
       if (realpathSync(cwd) !== cwd) {
         return null;
@@ -33,7 +34,7 @@ export async function reproduce(home, [head, previous, base]) {
     } catch {
       return null;
     }
-    const tmp = join(attempt, directory);
+    const tmp = join(attempt, exported);
     mkdirSync(tmp, { recursive: true, mode: 0o700 });
     process.stderr.write(`\nTesting ${sha}\n`);
     const result = await runCommand(command, args, {
@@ -49,8 +50,11 @@ export async function reproduce(home, [head, previous, base]) {
     return { sha, exit: result.code };
   }
   const current = await run(head, 'export');
-  const before = await run(previous, previous);
-  const original = await run(base, base);
+  const before = await run(previous === head ? null : previous);
+  let original = before;
+  if (base !== previous) {
+    original = await run(base === head ? null : base);
+  }
   process.stdout.write(
     JSON.stringify({
       command: [command, ...args].join(' '),

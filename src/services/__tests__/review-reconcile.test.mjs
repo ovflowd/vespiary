@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { digest } from '#git/queue/policy.mjs';
 import { refOf } from '#services/review/followup-rules.mjs';
 import { validateFindings } from '#src/review/contract.mjs';
 import { reconcile } from '#src/review/reconcile.mjs';
 import {
   block,
-  by,
   finding,
   finish,
   head,
@@ -21,6 +19,7 @@ import { createTestServices } from '#test/services.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Round} from '#services/review/prompts.mjs' */
+/** @import {Job} from '#services/types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
 
 const base = 'c'.repeat(40);
@@ -309,7 +308,7 @@ it('rejects excessive comparison runs', () => {
 
 /** @param {TestServices} t - Test database
  * @param {Finding[]} items - Verification findings
- * @param {{review?:Record<string,unknown>, prefix?:string, published?:boolean, setupFindings?:Finding[], afterStart?:()=>Promise<void>}} [options] - Round inputs
+ * @param {{review?:Record<string,unknown>, prefix?:string, setupFindings?:Finding[], afterStart?:()=>Promise<void>}} [options] - Round inputs
  * @returns {Promise<string>} Root id */
 async function verify(t, items, options = {}) {
   const { reviews, settings, queue, projects } = t.services;
@@ -319,38 +318,12 @@ async function verify(t, items, options = {}) {
     autoFix: true,
   };
   const checkout = { commit: head, baseCommit: base };
-  let root;
-  if (options.published) {
-    const project = await projects.create({
-      name: 'review',
-      sourceKind: 'git',
-      source: 'https://example.org/repo',
-      defaultBranch: 'main',
-      pushBranches: true,
-      providerOverrides: {
-        mergeQueue: { enabled: true },
-        review: reviewPolicy,
-      },
-    });
-    root = await queue.enqueue(
-      { project: project.id, title: 'work', prompt: 'edit' },
-      by
-    );
-    await finish(t, 'done', checkout);
-  } else {
-    root = await setup(t, reviewPolicy, 'topic', { checkout });
-  }
+  const root = await setup(t, reviewPolicy, 'topic', { checkout });
   await settings.update('swarm', { fallbacks: ['claude'] });
   await reviews.tick();
   await finish(t, report(head, [finding(), ...(options.setupFindings ?? [])]));
   await reviews.tick();
-  const project = await projects.get(root.projectId, { idOnly: true });
-  const mergeSource = options.published ? digest(project.source) : undefined;
-  await finish(t, 'B1 fixed: tests/save.test.mjs', {
-    commit: next,
-    pushed: options.published,
-    mergeSource,
-  });
+  await finish(t, 'B1 fixed: tests/save.test.mjs', { commit: next });
   await reviews.tick();
   const [review] = await queue.list();
   assert.match(review.prompt, /reproduce\.mjs/);
@@ -364,7 +337,6 @@ async function verify(t, items, options = {}) {
   await options.afterStart?.();
   await finish(t, (options.prefix ?? '') + report(next, items), {
     baseCommit: next,
-    mergeSource,
     model: 'first',
   });
   await reviews.tick();
@@ -376,8 +348,10 @@ const uncertain = finding({
   comparison: { ...comparison, previous: null },
 });
 /** @param {'fixed'|'base-existing'|'accepted-with-follow-up'|'upheld'} outcome - Opinion
+ * @param {Finding} [item] - Finding under review
+ * @param {Finding['reachable']} [reachable] - Independently confirmed reachability
  * @returns {string} Completed report */
-function opinion(outcome) {
+function opinion(outcome, item = uncertain, reachable) {
   return block('vespiary-triage', {
     version: 1,
     head: next,
@@ -385,18 +359,21 @@ function opinion(outcome) {
     inspected: { ...inspected, sha: next },
     answers: [
       {
-        id: uncertain.id,
+        id: item.id,
         outcome,
         severity: outcome === 'accepted-with-follow-up' ? 'low' : 'medium',
         reachable:
-          outcome === 'accepted-with-follow-up'
+          reachable ??
+          (outcome === 'accepted-with-follow-up'
             ? 'multi-actor race'
-            : uncertain.reachable,
+            : item.reachable),
         justification: {
           fixed: 'The pinned head returns the expected count.',
           'base-existing': 'The base returns the same wrong count.',
           'accepted-with-follow-up':
-            'Two open tabs are needed to see the stale count.',
+            reachable === 'ordinary single-user flow'
+              ? 'One user loses an unsent draft when switching pages.'
+              : 'Two open tabs are needed to see the stale value.',
           upheld: 'The pinned head returns the wrong count in one tab.',
         }[outcome],
       },
@@ -474,16 +451,14 @@ it('routes scoped opinion outcomes through release and filing policy', async t =
   for (const [
     outcome,
     autoShipWhenTriaged,
-    decision,
     status,
     verdict,
     rule,
     severity,
   ] of /** @type {const} */ ([
-    ['fixed', false, false, 'approved', 'APPROVED', 'already-fixed', undefined],
+    ['fixed', false, 'approved', 'APPROVED', 'already-fixed', undefined],
     [
       'base-existing',
-      false,
       false,
       'approved',
       'APPROVED',
@@ -493,7 +468,6 @@ it('routes scoped opinion outcomes through release and filing policy', async t =
     [
       'accepted-with-follow-up',
       false,
-      false,
       'needs owner',
       'CHANGES REQUESTED',
       'independent-follow-up',
@@ -501,17 +475,7 @@ it('routes scoped opinion outcomes through release and filing policy', async t =
     ],
     [
       'accepted-with-follow-up',
-      false,
       true,
-      'approved',
-      'CHANGES REQUESTED',
-      'independent-follow-up',
-      'low',
-    ],
-    [
-      'accepted-with-follow-up',
-      true,
-      false,
       'approved',
       'CHANGES REQUESTED',
       'independent-follow-up',
@@ -520,7 +484,6 @@ it('routes scoped opinion outcomes through release and filing policy', async t =
     [
       'upheld',
       false,
-      false,
       'fixing',
       'CHANGES REQUESTED',
       'independent-blocker',
@@ -528,44 +491,27 @@ it('routes scoped opinion outcomes through release and filing policy', async t =
     ],
   ])) {
     await t.test(
-      `${outcome}, autoShipWhenTriaged=${autoShipWhenTriaged}, ownerAccepts=${decision}`,
+      `${outcome}, autoShipWhenTriaged=${autoShipWhenTriaged}`,
       async () => {
         await using db = await createTestServices();
-        const { reviews, jobs, followups, approvals, kv, projects } =
-          db.services;
+        const { reviews, jobs, followups, approvals, kv } = db.services;
         const id = await verify(db, [uncertain], {
           review: { autoShipWhenTriaged },
-          published: decision,
-        });
-        const rootBefore = await jobs.get(id);
-        const project = await projects.get(rootBefore.projectId, {
-          idOnly: true,
         });
         await finish(db, opinion(outcome), {
           baseCommit: next,
-          mergeSource: decision ? digest(project.source) : undefined,
           model: 'second',
         });
         await reviews.tick();
-        if (decision || status === 'needs owner') {
+        if (status === 'needs owner') {
           const [request] = await approvals.list({ jobId: id });
           const { choices } = request.detail;
-          assert.ok(Array.isArray(choices) && choices.includes('land'));
+          assert.ok(Array.isArray(choices) && !choices.includes('land'));
           const before = await followups.list(
             { projects: null },
             { limit: 10 }
           );
           assert.equal(before.items.length, 0);
-          if (decision) {
-            await approvals.decide(request.id, {
-              by: 'owner',
-              roles: ['owner'],
-              via: 'test',
-              approve: true,
-              reviewChoice: 'land',
-            });
-            await reviews.tick();
-          }
         }
         const root = await jobs.get(id);
         assert.equal(root.autopilot?.status, status);
@@ -728,6 +674,303 @@ it('refreshes linked follow-ups through the deduplicating report path', async t 
       assert.equal(record.seenAt, previousRecord.seenAt + 1000);
       assert.equal(record.reviewId, round?.reviewId);
       assert.equal(round?.findings?.[0].followupId, record.id);
+    });
+  }
+});
+
+/** @param {TestServices} db - Series waiting on a pinned retry
+ * @param {string} id - Root job ID
+ * @returns {Promise<Job>} Pinned review */
+async function retryPinned(db, id) {
+  const { approvals, reviews, queue } = db.services;
+  const [request] = await approvals.list({ jobId: id, state: 'pending' });
+  assert.deepEqual(request.detail.choices, ['another', 'three', 'cancel']);
+  await approvals.decide(request.id, {
+    by: 'owner',
+    roles: ['owner'],
+    via: 'test',
+    approve: true,
+    reviewChoice: 'another',
+  });
+  await reviews.tick();
+  const [review] = await queue.list({ state: 'queued' });
+  assert.equal(review.mode, 'ro');
+  assert.equal(review.metadata.reviewCommit, next);
+  return review;
+}
+
+it('uses a distinct pre-fix pin on a same-head retry', async t => {
+  for (const [label, before, rule] of /** @type {const} */ ([
+    ['current pin fails', run(next, 1), 'inconclusive'],
+    ['distinct pre-fix pin passes', run(head, 0), 'fix-regression'],
+    ['distinct pre-fix pin fails', run(head, 1), 'late-finding'],
+  ])) {
+    await t.test(label, async () => {
+      await using db = await createTestServices();
+      const { jobs, queue, reviews } = db.services;
+      const id = await verify(db, [uncertain], { review: { autoFix: false } });
+      await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
+      await reviews.tick();
+      const review = await retryPinned(db, id);
+      assert.equal(review.metadata.comparisonHead, head);
+      assert.ok(
+        review.prompt.includes(`previous distinct reviewed head ${head}`)
+      );
+      const late = finding({
+        ...wrong,
+        location: { ...wrong.location, symbol: 'total' },
+        comparison: { ...comparison, previous: before },
+      });
+      await finish(db, report(next, [late]), {
+        baseCommit: next,
+        model: 'first',
+      });
+      await reviews.tick();
+      const root = await jobs.get(id);
+      const latest = root.autopilot?.history?.at(-1);
+      const saved = await jobs.get(review.id);
+      assert.equal(latest?.findings?.[0].rule, rule);
+      assert.equal(saved.metadata.reviewBlocked, rule !== 'late-finding');
+      assert.equal(
+        root.autopilot?.approvedSha,
+        rule === 'late-finding' ? next : undefined
+      );
+      if (rule === 'inconclusive') {
+        const [triage] = await queue.list({ state: 'queued' });
+        assert.ok(
+          triage.prompt.includes(`previous distinct reviewed head (${head})`)
+        );
+      }
+    });
+  }
+});
+
+it('keeps unresolved evidence through pinned retries', async t => {
+  for (const symbol of ['save', 'movedSave']) {
+    await t.test(
+      `re-reported symbol=${symbol}, comparison absent`,
+      async () => {
+        await using db = await createTestServices();
+        const { approvals, jobs, reviews } = db.services;
+        const id = await verify(db, [uncertain], {
+          review: { autoFix: false },
+        });
+        await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
+        await reviews.tick();
+        const before = await jobs.get(id);
+        const previousReview = before.autopilot?.history?.at(-1)?.reviewId;
+        const review = await retryPinned(db, id);
+        const repeated = finding({
+          ...uncertain,
+          location: { ...uncertain.location, symbol },
+          origin: 'previous-unfixed',
+          comparison: undefined,
+        });
+        await finish(db, report(next, [repeated]), {
+          baseCommit: next,
+          model: 'first',
+        });
+        await reviews.tick();
+        const after = await jobs.get(id);
+        const latest = after.autopilot?.history?.at(-1);
+        assert.equal(latest?.findings?.[0].rule, 'inconclusive');
+        assert.equal(latest?.findings?.[0].linkedReview, previousReview);
+        await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
+        await reviews.tick();
+        const [request] = await approvals.list({ jobId: id, state: 'pending' });
+        assert.equal(request.detail.reviewId, review.id);
+        assert.deepEqual(request.detail.choices, [
+          'another',
+          'three',
+          'cancel',
+        ]);
+      }
+    );
+  }
+});
+
+/** @param {TestServices} db - Review store
+ * @param {Finding} item - Finding to triage
+ * @param {Finding['reachable']} reachable - Independent reachability
+ * @returns {Promise<string>} Root job ID */
+async function finishBooleanTriage(db, item, reachable) {
+  const { settings, reviews } = db.services;
+  const root = await setup(db, {
+    autoShipWhenTriaged: true,
+    convergence: 'converge',
+    maxRounds: 1,
+    softLimit: 1,
+  });
+  await settings.update('swarm', { fallbacks: ['claude'] });
+  await reviews.tick();
+  await finish(db, report(head, [{ ...item, comparison: undefined }]), {
+    baseCommit: head,
+    model: 'first',
+  });
+  await reviews.tick();
+  await finish(
+    db,
+    block('vespiary-triage', {
+      version: 1,
+      head,
+      status: 'complete',
+      inspected,
+      answers: [
+        {
+          id: item.id,
+          ship: true,
+          severity: 'low',
+          reachable,
+          justification:
+            reachable === 'multi-actor race'
+              ? 'Losing the draft takes simultaneous edits.'
+              : 'One user loses an unsent draft when switching pages.',
+        },
+      ],
+    }),
+    { baseCommit: head, model: 'second' }
+  );
+  return root.id;
+}
+
+it('checks independently confirmed draft-loss reachability before accepting triage', async t => {
+  for (const protocol of ['scoped', 'boolean']) {
+    for (const reachable of /** @type {const} */ ([
+      'ordinary single-user flow',
+      'multi-actor race',
+    ])) {
+      await t.test(`protocol=${protocol}, reachable=${reachable}`, async () => {
+        await using db = await createTestServices();
+        const { approvals, jobs, reviews, followups } = db.services;
+        const policy = { autoShipWhenTriaged: true };
+        const item = finding({ ...uncertain, class: 'draft-loss' });
+        const scoped = protocol === 'scoped';
+        let id;
+        if (scoped) {
+          id = await verify(db, [item], { review: policy });
+          await finish(
+            db,
+            opinion('accepted-with-follow-up', item, reachable),
+            {
+              baseCommit: next,
+              model: 'second',
+            }
+          );
+        } else {
+          id = await finishBooleanTriage(db, item, reachable);
+        }
+        await reviews.tick();
+        const root = await jobs.get(id);
+        assert.ok(root.autopilot);
+        const ordinary = reachable === 'ordinary single-user flow';
+        const pin = scoped ? next : head;
+        assert.equal(root.autopilot.approvedSha, ordinary ? undefined : pin);
+        if (scoped && ordinary) {
+          assert.equal(
+            root.autopilot.history?.at(-1)?.findings?.[0].rule,
+            'independent-blocker'
+          );
+        }
+        const { items } = await followups.list(
+          { projects: null },
+          { limit: 10 }
+        );
+        assert.equal(items.length, ordinary ? 0 : 1);
+        const pending = await approvals.list({
+          jobId: id,
+          state: 'pending',
+        });
+        if (!scoped && ordinary) {
+          assert.equal(pending.length, 1);
+        }
+        for (const request of pending) {
+          const { choices } = request.detail;
+          assert.ok(
+            !ordinary || (Array.isArray(choices) && !choices.includes('land'))
+          );
+        }
+      });
+    }
+  }
+});
+
+it('closes linked verified fixes on landing with privacy-aware evidence', async t => {
+  for (const [source, hidden, detail] of /** @type {const} */ ([
+    [
+      'focused reproduction',
+      false,
+      'Focused reproduction passed on the reviewed head: ok',
+    ],
+    [
+      'independent opinion',
+      false,
+      'The pinned head returns the expected count.',
+    ],
+    ['independent opinion', true, 'A later review says so.'],
+  ])) {
+    await t.test(`source=${source}, private=${hidden}`, async () => {
+      await using db = await createTestServices();
+      const { reviews, audit, followups, jobs, queue } = db.services;
+      const first = finding({
+        ...wrong,
+        comparison: undefined,
+        origin: 'out-of-scope',
+        severity: 'high',
+        blocking: false,
+      });
+      const focused = source === 'focused reproduction';
+      const item = focused
+        ? {
+            ...wrong,
+            comparison: { ...comparison, head: run(next, 0) },
+          }
+        : uncertain;
+      const id = await verify(db, [item], {
+        setupFindings: [first],
+        prefix: `Follow-up ${refOf(first.id)} open: still reproducible on the reviewed head\n\n`,
+      });
+      if (!focused) {
+        if (hidden) {
+          const [triage] = await queue.list({ state: 'queued' });
+          await db.store.run(
+            'INSERT INTO job_personal_context VALUES (?,?,?)',
+            [triage.id, 'private-reviewer', 1]
+          );
+        }
+        await finish(db, opinion('fixed'), {
+          baseCommit: next,
+          model: 'second',
+        });
+        await reviews.tick();
+      }
+      const root = await jobs.get(id);
+      assert.ok(root.autopilot);
+      assert.equal(root.autopilot.approvedSha, next);
+      const round = root.autopilot.history?.at(-1);
+      assert.ok(round);
+      assert.equal(round.findings?.[0].rule, 'already-fixed');
+      const before = await db.store.get(
+        'SELECT job_id, evidence, dismissed_at FROM review_followups WHERE fingerprint=?',
+        [first.id]
+      );
+      assert.ok(before);
+      assert.equal(before.job_id, id);
+      assert.equal(before.evidence, detail);
+      assert.equal(before.dismissed_at, null);
+      await audit.record({
+        actor: 'merge-queue',
+        via: 'merge-queue',
+        action: 'merge.landed',
+        target: round.workId,
+      });
+      db.clock.advance(120_000);
+      await followups.tick();
+      const closed = await db.store.get(
+        'SELECT dismissed_at, dismissal_reason FROM review_followups WHERE fingerprint=?',
+        [first.id]
+      );
+      assert.ok(closed?.dismissed_at);
+      assert.equal(closed.dismissal_reason, `Fixed by “work”. ${detail}`);
     });
   }
 });

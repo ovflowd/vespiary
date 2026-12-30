@@ -12,7 +12,12 @@ import {
   parseFallbacks,
   parseProviderSpec,
 } from '../values.mjs';
-import { nudgeSession, attach, showPane } from './orchestrator-session.mjs';
+import {
+  sessionMessages,
+  nudgeSession,
+  attach,
+  showPane,
+} from './orchestrator-session.mjs';
 import { printOrchestratorStatus } from './orchestrator.mjs';
 
 /** @import { Command } from 'commander' */
@@ -291,6 +296,27 @@ const registerControls = (io, orchestrators) => {
  * @returns {void}
  */
 const registerSession = (io, orchestrators) => {
+  bind(
+    io,
+    clientOptions(
+      orchestrators
+        .command('messages')
+        .argument('<id>', ID)
+        .description('list queued and unconfirmed messages')
+    ),
+    (ctx, id) => sessionMessages(ctx, baseOf(id))
+  );
+  bind(
+    io,
+    clientOptions(
+      orchestrators
+        .command('drop')
+        .argument('<id>', ID)
+        .argument('<message-id>', 'queued message ID from the messages command')
+        .description('drop one queued message')
+    ),
+    (ctx, id, key) => sessionMessages(ctx, baseOf(id), key)
+  );
   const nudge = orchestrators
     .command('nudge')
     .argument('<id>', ID)

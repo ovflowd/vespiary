@@ -217,7 +217,6 @@ export const watchSubmission = (state, recover, now, plan) => {
       since: now,
       attempted: false,
       alerted: false,
-      messageKey: state.outstanding?.messageKey,
     }),
   };
   state.submission = episode;
@@ -227,10 +226,7 @@ export const watchSubmission = (state, recover, now, plan) => {
   /** @type {GuardAction[]} */
   const actions = [];
   if (now - episode.since >= 60_000) {
-    if (!episode.attempted && episode.messageKey) {
-      actions.push({ type: 'queued', messageKey: episode.messageKey, recover });
-      episode.attempted = true;
-    } else if (!episode.attempted && plan) {
+    if (!episode.attempted && plan) {
       const batch = plan();
       if (batch?.type === 'nudge') {
         actions.push({ ...batch, recover });
@@ -508,7 +504,7 @@ const discardedInput = (state, observation, pending) =>
   observation.ready &&
   !observation.draft &&
   !observation.activity &&
-  (state.submission.messageKey || hasPendingWork(pending));
+  hasPendingWork(pending);
 
 /**
  * @param {GuardState} state - Guard snapshot

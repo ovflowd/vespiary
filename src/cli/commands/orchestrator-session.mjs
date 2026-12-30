@@ -193,6 +193,28 @@ export const nudgeSession = async (ctx, textArg, base, confirmation) => {
 };
 
 /**
+ * @param {CommandContext} ctx - CLI context
+ * @param {string} base - Session route
+ * @param {string} [messageId] - One message to drop, omitted to list
+ */
+export const sessionMessages = async (ctx, base, messageId) => {
+  const client = await ctx.client();
+  if (messageId !== undefined) {
+    const result = await client.post(`${base}/messages/drop`, { messageId });
+    ctx.out.result(result, () => ctx.out.success('Dropped queued message'));
+    return;
+  }
+  const result = await client.get(`${base}/messages`);
+  ctx.out.result(result, data =>
+    ctx.out.table(
+      data.messages,
+      [{ key: 'id' }, { key: 'kind' }, { key: 'characters' }, { key: 'state' }],
+      { empty: 'No queued messages' }
+    )
+  );
+};
+
+/**
  * Registers `orchestrator nudge`, `pane` and `attach`.
  *
  * @param {Io} io - The process streams and environment
@@ -200,6 +222,25 @@ export const nudgeSession = async (ctx, textArg, base, confirmation) => {
  * @returns {void}
  */
 export const registerSession = (io, orchestrator) => {
+  bind(
+    io,
+    clientOptions(
+      orchestrator
+        .command('messages')
+        .description('list queued and unconfirmed messages')
+    ),
+    ctx => sessionMessages(ctx, MAIN_BASE)
+  );
+  bind(
+    io,
+    clientOptions(
+      orchestrator
+        .command('drop')
+        .argument('<message-id>', 'queued message ID from the messages command')
+        .description('drop one queued message')
+    ),
+    (ctx, key) => sessionMessages(ctx, MAIN_BASE, key)
+  );
   const nudge = orchestrator
     .command('nudge')
     .argument(
