@@ -109,6 +109,7 @@ const unbuilt = new Set(['waiting', 'rebasing', 'repairing']);
  * @param {Entry} entry - Work that may not land as it stands */
 export const takeBack = (lane, entry) => {
   for (const item of landingUnits(lane, leaderOf(lane, entry))) {
+    delete item.accepted;
     // Checks that still run have to finish first.
     if (
       (item === entry && item.state !== 'checking') ||
@@ -156,6 +157,7 @@ export const endGrant = async (ctx, lane) => {
   }
   delete lane.grant;
   for (const entry of lane.entries) {
+    delete entry.accepted;
     if (!entry.approved && ['Waiting', 'Landing'].includes(group(entry))) {
       if (entry.state === 'landing') {
         if (!restsOnGrant(entry)) {
@@ -215,6 +217,12 @@ const dropLost = async (ctx, lane, entry) => {
  * @param {Entry} entry - Any work
  * @returns {Promise<boolean>} Whether it has a candidate whose approvals have to be counted again */
 const holdsApproval = async (ctx, lane, entry) => {
+  if (entry.accepted && entry.decisionRef) {
+    const { vetoes } = await turnedDownBy(ctx, lane, entry);
+    if (vetoes.length) {
+      delete entry.accepted;
+    }
+  }
   if (!approvalsOf(entry).length) {
     return false;
   }

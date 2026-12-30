@@ -665,6 +665,21 @@ runtime digest they cannot prove independence. If the queue cannot verify the
 models, select supported models that report usage and retry integration.
 Set an explicit order to control cost and disclosure.
 
+When the target moves after a person or grant allowed a repaired candidate to land,
+the queue can reuse the writer's exact answers on the same entry. The reviewed head,
+fork and repair settings must match. Every open hunk in a round must match its path,
+base, both sides and surrounding lines. If equal hunks got different answers, a model
+answers again. Git rerere stays off. The queue records
+`merge.recall` in the audit and spends no model attempt on those answers.
+
+The executor validates the answers again. The new candidate goes through checks,
+any required lightweight review independent of every writer, and a new landing
+decision or a valid grant. If a later round cannot be recalled, an answer lands in
+the wrong hunk, review fails or finds no slot in time, or checks regress, the queue rebuilds
+with the usual repair models and skips recall for the rest of that head. That includes
+the GitHub checks the landing waits for, unless they fail on the target too. If only a commit
+message check fails, a person has to look, because other answers cannot fix it.
+
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages, a diff summary, the messages of the target's commits to the
 conflicting files and, after a refused attempt, why it was refused. The executor accepts ordered replacements
@@ -809,8 +824,8 @@ about once more, by itself. Several requests can be open at once. Anything prepa
 waiting commit is dropped and built on the current target instead. When the queue lands a change,
 other tested work that did not step aside is built again without spending a retry.
 
-Work that an agent repaired does not step aside. What it wrote counts only on the target it was
-written for, so the entry holds up its branch until someone decides. Work that stepped aside does
+Work that an agent repaired does not step aside. Approval of the repair covers only the tested
+candidate, so the entry holds up its branch until someone decides. Work that stepped aside does
 not land past it either, also once it is approved.
 
 Once enough people approve it, it goes back in line at its original place. A landing already in

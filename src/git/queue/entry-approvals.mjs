@@ -76,6 +76,7 @@ export const addApproval = (entry, given) => {
  * @param {Entry} entry - Work they turned down
  * @param {string[]} people - Who */
 export const forgetApprovals = (entry, people) => {
+  delete entry.accepted;
   const held = approvalsOf(entry);
   const kept = held.filter(({ by }) => !people.includes(by));
   if (kept.length === held.length) {

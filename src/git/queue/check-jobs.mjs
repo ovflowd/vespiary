@@ -1,11 +1,11 @@
 import { readerFor, checkRunsSchema } from '#executor/check-report.mjs';
 
-import { MERGE_QUEUE_ACTOR } from './constants.mjs';
+import { MERGE_QUEUE_ACTOR, NO_SLOT } from './constants.mjs';
 import { compare } from './evidence.mjs';
 import { digest } from './policy.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { Project } from '#services/types.d.ts' */
+/** @import { Job, Project } from '#services/types.d.ts' */
 /** @import { Entry } from './types.d.ts' */
 /** @import { Policy } from './retry.mjs' */
 
@@ -108,5 +108,18 @@ export async function judge(ctx, p, e, policy) {
   const unknown = await compare(ctx, e, policy, digest(p.source));
   if (unknown) {
     await checkTarget(ctx, p, e, policy);
+  }
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Job} job - Waiting worker
+ * @param {boolean} review - Give the sole reviewer time for a busy slot */
+export async function expire(ctx, job, review) {
+  const wait = (review ? 15 : 3) * 60000;
+  if (job.state === 'queued' && ctx.clock.now() - job.createdAt > wait) {
+    await ctx.services.queue.cancel(job.id, {
+      ...MERGE_QUEUE_ACTOR,
+      reason: NO_SLOT,
+    });
   }
 }

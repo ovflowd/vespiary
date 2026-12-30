@@ -18,6 +18,9 @@ export async function revoke(ctx, p, old, { input, actor, behind }) {
   const { id, action } = input;
   const lane = structuredClone(old);
   delete lane.grant;
+  for (const entry of lane.entries) {
+    delete entry.accepted;
+  }
   // Preserve a push in flight for the leader to verify. Otherwise, return
   // entries already selected for the next push to their decision state.
   if (!lane.entries.some(e => e.inFlight)) {

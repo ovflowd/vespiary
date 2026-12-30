@@ -1,6 +1,8 @@
 // Work that waits for a person steps aside, so the rest of its branch lands.
 // It is neither built nor checked again until enough people approved it.
 
+import { conflict } from '#core/errors.mjs';
+
 import {
   MessageCheckFailure,
   NoRequiredChecks,
@@ -18,8 +20,9 @@ import { givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { remote } from './land.mjs';
 import { landingDecision, requestLanding } from './landing-decision.mjs';
 import { nextEntry } from './merge.mjs';
+import { accept, plain } from './recall.mjs';
 import { requeue } from './retry.mjs';
-import { ciReady, holdGranted } from './standing-grant.mjs';
+import { ciReady, holdGranted, refusedRecall } from './standing-grant.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -51,6 +54,9 @@ export function allowLanding(leader, units, actors) {
     ofThisVersion(item).every(approval => givenOn(item, approval))
   );
   for (const [index, item] of units.entries()) {
+    if (seen) {
+      accept(item);
+    }
     item.actor = actors[index];
     item.state = seen ? 'landing' : 'needs decision';
   }
@@ -86,6 +92,11 @@ async function holdAlone(ctx, p, work, policy) {
  * @param {Policy} policy - Queue policy */
 export async function settleAlone(ctx, p, work, policy) {
   const { lane, entry } = work;
+  const why = await refusedRecall(ctx, p, work, policy);
+  if (why) {
+    plain(entry, why);
+    return;
+  }
   const { held, failure } = await holdAlone(ctx, p, work, policy);
   const missing = held && entry.checksWait?.missingAt !== undefined;
   if (policy.waitForRequiredCI) {
@@ -116,6 +127,30 @@ export async function settleAlone(ctx, p, work, policy) {
   await requestLanding(ctx, { ...work, held }, policy);
   const who = await approver(ctx, lane, entry, policy);
   conclude(work, { who, held });
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueuePosition} work - Entry or batch about to land
+ * @param {{fresh:Entry,policy:Policy}} tested - What the push lands, and requirements
+ * @returns {Promise<boolean>} False if it is rebuilt without saved answers */
+export async function provenByCI(ctx, p, work, { fresh, policy }) {
+  if (!policy.waitForRequiredCI) {
+    return true;
+  }
+  const why = await refusedRecall(ctx, p, work, policy);
+  if (why) {
+    plain(work.entry, why);
+    return false;
+  }
+  const ready = await ciReady(ctx, p, {
+    lane: work.lane,
+    entry: fresh,
+  });
+  if (!ready) {
+    throw conflict('Required checks no longer pass');
+  }
+  return true;
 }
 
 /** @param {Selected} work - Entry that was just checked, and what it passed over

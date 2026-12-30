@@ -1,9 +1,14 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { onOneLine } from '#core/text.mjs';
 import { authorityRevision } from '#services/landing-revisions.mjs';
 import { digestRules } from '#services/landing-rules.mjs';
 
-import { NoRequiredChecks } from '../required-ci.mjs';
+import {
+  MessageCheckFailure,
+  NoRequiredChecks,
+  RequiredCIFailed,
+} from '../required-ci.mjs';
 import { checkReader } from '../required-reader.mjs';
 import { turnedOn } from './alerts.mjs';
 import {
@@ -32,10 +37,10 @@ import {
 import { ApprovalEnded, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { transient } from './retry.mjs';
+import { failureText } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {CheckReader} from '../required-reader.mjs' */
-/** @import {RequiredCIFailed} from '../required-ci.mjs' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Rules */
@@ -291,6 +296,57 @@ async function baseReady(read, lane, base) {
     }
     throw error;
   }
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned remote
+ * @param {string} base - Protected branch
+ * @param {{sha?:string,named:boolean,selected?:string[],protectedCI:boolean,advisory?:boolean}} asked - Commit and its checks
+ * @returns {Promise<unknown>} What the read threw, nothing if checks passed or still run */
+async function hostError(ctx, project, base, asked) {
+  const { sha = '', named, selected, ...options } = asked;
+  try {
+    const ready = await checkReader(ctx, project, base);
+    await ready(sha, named, selected, options);
+  } catch (error) {
+    return error;
+  }
+}
+
+/** Host checks that hold a landing can refuse saved answers as local ones do.
+ * If they fail on the target too, other answers would not help.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned remote
+ * @param {QueuePosition} work - Tested entry outside a batch
+ * @param {Rules} policy - Queue requirements
+ * @returns {Promise<string|undefined>} Why to rebuild it without saved answers */
+export async function refusedRecall(ctx, project, { lane, entry }, policy) {
+  if (!entry.repair?.cheap) {
+    return;
+  }
+  const units = [entry];
+  const granted = await restingOnGrant(ctx, { lane, units }, policy);
+  const { waitForRequiredCI: protectedCI, requiredChecks: selected } = policy;
+  const named = granted.length > 0;
+  if (!named && !protectedCI && !selected?.length) {
+    return;
+  }
+  const asked = { named, selected, protectedCI, sha: entry.candidate };
+  const advised = { ...asked, advisory: true };
+  const failed = await hostError(ctx, project, lane.base, advised);
+  if (!(failed instanceof RequiredCIFailed)) {
+    return;
+  }
+  // Other answers cannot fix a commit message. `retryHostMessages` settles it.
+  const verdict = await hostError(ctx, project, lane.base, asked);
+  if (verdict instanceof MessageCheckFailure) {
+    return;
+  }
+  const target = { ...advised, sha: entry.base };
+  const inherited = await hostError(ctx, project, lane.base, target);
+  return inherited instanceof RequiredCIFailed
+    ? undefined
+    : onOneLine(failureText(failed));
 }
 
 /** @param {ModuleContext} ctx - Leader
