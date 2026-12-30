@@ -19,8 +19,9 @@ const measure = (run, count) => {
 
 /**
  * Compare the best sample of each size after warming both. Other programs only
- * add to a sample, through shared caches. Keep the limit below the square of
- * the input ratio to catch repeated suffix scans.
+ * add to a sample, through shared caches, so a ratio over the limit is sampled
+ * longer before it fails. Keep the limit below the square of the input ratio to
+ * catch repeated suffix scans.
  *
  * @param {() => void} small - Baseline workload
  * @param {() => void} large - Same workload on the larger input
@@ -35,7 +36,7 @@ export const assertLinear = (small, large, label = 'scan', limit = 6) => {
     count *= 2;
   }
   let [baseline, cost] = [Infinity, Infinity];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 7 || (i < 40 && cost / baseline > limit); i++) {
     baseline = Math.min(baseline, measure(small, count));
     cost = Math.min(cost, measure(large, count));
   }
