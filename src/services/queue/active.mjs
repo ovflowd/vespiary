@@ -23,7 +23,13 @@ import { nodeNames } from './job-node.mjs';
 import { recordMemory } from './memory.mjs';
 import { references } from './relations.mjs';
 import { assertReviewActive } from './review-stop.mjs';
-import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
+import {
+  assertHolder,
+  jobSubject,
+  lockJob,
+  reload,
+  revokeJobTokens,
+} from './rows.mjs';
 
 /** @import { launchLimits } from '#executor/controls.mjs' */
 /** @import { output } from 'zod' */
@@ -280,6 +286,7 @@ export const complete = async (deps, id, token, result = {}) => {
 
     await stageFinish(deps, { ...toJob(row), metadata }, issueText);
     await closeObsolete(deps, id);
+    await revokeJobTokens(deps, id);
     const node = await deps.store.get('SELECT name FROM nodes WHERE id = ?', [
       row.lease_node,
     ]);

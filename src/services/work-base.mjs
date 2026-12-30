@@ -39,13 +39,17 @@ async function sourceOf(store, project, row, ref) {
   return rows.length === 1 ? rows[0].id : undefined;
 }
 
-/** @param {Row} row - Job with its checkout evidence
+/** A node reports its checkout, so it only tells apart what the requested base
+ * can mean: a branch named `origin/x`, or `x` of the remote.
+ * @param {Row} row - Job with its checkout evidence
  * @returns {string|undefined} Branch identified by the checkout */
 function checkoutBranch(row) {
-  if (row.state === 'succeeded' && row.checked_out_base) {
-    return row.checked_out_base;
+  const ref = row.base_ref ?? '';
+  const found = row.state === 'succeeded' ? row.checked_out_base : null;
+  if (found && [qualifiedBranchName(ref), branchName(ref)].includes(found)) {
+    return found;
   }
-  return requestedBranch(row.base_ref ?? '');
+  return requestedBranch(ref);
 }
 
 /** Reviews and queue repairs pin a temporary candidate. Other jobs must

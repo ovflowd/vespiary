@@ -10,6 +10,7 @@ import { routeJob } from '../fallbacks.mjs';
 import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
+import { leftToOthers } from '../own-review.mjs';
 import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { findCandidates } from './candidates.mjs';
@@ -61,6 +62,10 @@ const canClaim = async (deps, candidate, { request, paused }) => {
   }
   const local = await hasSource(deps, candidate, nodeId);
   if (!local) {
+    return false;
+  }
+  const left = await leftToOthers(deps, candidate, request);
+  if (left) {
     return false;
   }
   const held = await reviewHold(deps, candidate, paused);
@@ -130,11 +135,11 @@ async function canParkRoute(deps, row, reason) {
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{now:number,skip:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, time and whose turn it is
+ * @param {{now:number,skip:string[],never:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, providers skipped whatever the node says, time and whose turn it is
  * @returns {Promise<Row|undefined>} Claimed job
  */
 export const claimFirst = async (deps, request, filter) => {
-  const { now, skip } = filter;
+  const { now, skip, never } = filter;
   const policy = await fallbackPolicy(deps, request);
   const { review } = await deps.settings.get('swarm');
   const routing = policy && { ...policy, skip, now };
@@ -143,7 +148,7 @@ export const claimFirst = async (deps, request, filter) => {
   for (let offset = 0; ; offset += LEASE_CANDIDATES) {
     const candidates = await findCandidates(deps, request, {
       ...filter,
-      skip: skip.filter(id => !policy?.reasons.has(id)),
+      skip: skip.filter(id => never.includes(id) || !policy?.reasons.has(id)),
       routing: Boolean(policy),
       order: filter.turns.order,
       offset,

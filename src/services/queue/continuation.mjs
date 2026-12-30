@@ -10,6 +10,7 @@ import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
 import { holdsOnlyCopy } from './job-node.mjs';
+import { wasApproved } from './own-review.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 
@@ -119,7 +120,12 @@ const recordReview = async (deps, data, work) => {
     }
     data.parentId = work?.id ?? data.parentId;
     const commit = work?.metadata.commit;
-    data.metadata.reviewBase = await pinnedReviewBase(deps, work);
+    const base = await pinnedReviewBase(deps, work);
+    const reviewed = await wasApproved(deps, work, base);
+    data.metadata.reviewBase = base;
+    // A node reports where its checkout started. The reviewing node takes such
+    // a start only if the target or an approval already has the commit.
+    data.metadata.checkReviewBase = !reviewed;
     data.metadata.reviewCommit = typeof commit === 'string' ? commit : null;
     data.metadata.reviewBaseRef = work?.baseRef ?? null;
     data.baseRef = typeof commit === 'string' ? commit : null;

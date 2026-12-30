@@ -16,7 +16,7 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { rejectModel, targetKey } from './fallbacks.mjs';
 import { schedulingMetadata, unfinishedWork } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';
-import { jobSubject } from './rows.mjs';
+import { jobSubject, revokeJobTokens } from './rows.mjs';
 
 /** @import {CheckRun} from '#executor/check-report.mjs' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -425,6 +425,7 @@ export const applyFailure = async (deps, row, failure) => {
   if (result.changes === 0) {
     throw conflict(`job ${row.id} lease lost`);
   }
+  await revokeJobTokens(deps, row.id);
 
   if (outcome !== 'requeued') {
     await closeObsolete(deps, row.id);

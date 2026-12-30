@@ -212,8 +212,11 @@ describe('MCP server', () => {
           gitError: 'GH013: unverified signature\n  - commit abc',
         },
       });
-      const late = await call(worker, 'report_progress', { text: 'x' });
-      assert.match(late.text, /E_CONFLICT/);
+      // The token ended with the lease.
+      await assert.rejects(
+        call(worker, 'report_progress', { text: 'x' }),
+        /invalid or expired token/
+      );
       const unacked = await ok(clients.orchestrator, 'jobs_unacked');
       assert.match(unacked.text, new RegExp(`${job.id} \\[succeeded`));
       assert.match(

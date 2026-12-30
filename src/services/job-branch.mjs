@@ -74,6 +74,16 @@ export const allowsJobBranch = (branch, allowed) => {
   );
 };
 
+/** What a node may call the branch of a job: the one the job records, or a name
+ * that Vespiary makes for this job.
+ * @param {{id:string,branch?:string|null}} job - Job and its recorded branch
+ * @param {string} branch - What the node says
+ * @returns {boolean} Whether the name is the job's */
+export const namedForJob = ({ id, branch: recorded }, branch) =>
+  branch === recorded ||
+  branch === ownBranch(id) ||
+  publishableBranch(id, branch, null);
+
 /** Where a fix goes when the branch of its series cannot take it. The name does
  * not prove who pushed it, since **Queue fix** names branches after the job it
  * fixes. A remote with a branch named `vespiary` refuses it.

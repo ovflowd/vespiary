@@ -941,7 +941,7 @@ describe('git routes', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ format: 'ssh', data }),
     });
-    assert.equal(ended.status, 403, 'an ended job signs nothing');
+    assert.equal(ended.status, 401, "an ended job's token signs nothing");
 
     const doctor = await call('/git/doctor');
     assert.ok(
@@ -984,6 +984,42 @@ describe('git routes', () => {
     await assert.rejects(
       client.gitGrant('j_notmine', leased.leaseToken, 'job')
     );
+  });
+
+  it('grants a push to writable jobs only', async () => {
+    const node = await d.services.tokens.create({
+      label: 'reader',
+      role: 'node',
+    });
+    const client = createRemoteQueueClient({
+      primaryUrl: d.url,
+      token: node.token,
+    });
+    await client.join({
+      nodeId: 'n_gitreader',
+      name: 'reader',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    await d.services.queue.enqueue(
+      {
+        project: 'web',
+        title: 'read',
+        prompt: 'x',
+        provider: 'claude',
+        mode: 'ro',
+      },
+      { by: 'test' }
+    );
+    const leased = await client.lease({ capacity: 1 });
+    assert.ok(leased);
+    await client.gitGrant(leased.id, leased.leaseToken, 'job');
+    await assert.rejects(
+      client.gitGrant(leased.id, leased.leaseToken, 'push'),
+      /writable/
+    );
+    await d.services.queue.cancel(leased.id, { by: 'test' });
   });
 
   it('tells a satellite the shorter checks its job may run', async () => {

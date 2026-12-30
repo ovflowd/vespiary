@@ -25,6 +25,7 @@ const QUEUE_KEYS = [
   'baseRequeues',
   'blockers',
   'cancelled',
+  'checkReviewBase',
   'checks',
   'comparison',
   'cpu',
@@ -44,10 +45,12 @@ const QUEUE_KEYS = [
   'mergeMessage',
   'mergeMethod',
   'nodeChosen',
+  'ownWork',
   'parkReason',
   'providerCooldowns',
   'providerLocked',
   'queueRepair',
+  'ranOn',
   'refusalRetryOf',
   'refusalTargets',
   'repairFrom',
@@ -247,18 +250,72 @@ describe('what a completion from a node may change', () => {
     }
   });
 
+  it('leaves no token to a job cancelled while its token was made', async t => {
+    const { queue, tokens } = primary.services;
+    const queued = await queue.enqueue(
+      { project: 'demo', title: 'gone', prompt: 'x' },
+      { by: 'test' }
+    );
+    const create = tokens.create;
+    let made = '';
+    t.mock.method(
+      tokens,
+      'create',
+      /** @param {Parameters<typeof create>[0]} input - Token to make
+       * @returns {ReturnType<typeof create>} The token */
+      async input => {
+        // The cancel finds no token yet, so the lease has to end this one.
+        await queue.cancel(queued.id, { by: 'test' });
+        const agent = await create(input);
+        made = agent.token;
+        return agent;
+      }
+    );
+
+    await assert.rejects(call('/cluster/lease', {}), /lease lost/);
+
+    assert.ok(made);
+    const found = await tokens.verify(made);
+    assert.equal(found, null);
+  });
+
   it('keeps every result of a run, but none that only the primary makes', async () => {
     const job = await leased();
+    // A node names the branch of its job, or none.
+    const reported = { ...NODE_RESULTS, mergeBranch: `vespiary/${job.id}` };
 
-    await complete(job, { ...NODE_RESULTS, ...PRIMARY_RESULTS });
+    await complete(job, { ...reported, ...PRIMARY_RESULTS });
 
     const result = await stored(job.id);
-    for (const [key, value] of Object.entries(NODE_RESULTS)) {
+    for (const [key, value] of Object.entries(reported)) {
       assert.deepEqual(result[key], value, key);
     }
     for (const key of Object.keys(PRIMARY_RESULTS)) {
       assert.equal(result[key], undefined, key);
     }
+  });
+
+  it("records only the job's own branch names from a node", async () => {
+    const job = await leased();
+    const ref = { jobId: job.id, leaseToken: job.leaseToken };
+    const branchOf = async () => {
+      const { branch } = await primary.services.jobs.get(job.id);
+      return branch;
+    };
+
+    for (const branch of ['release/next', 'vespiary/j_elsewhere']) {
+      await call('/cluster/running', { ...ref, branch });
+      const other = await branchOf();
+      assert.equal(other, null);
+    }
+
+    await call('/cluster/running', { ...ref, branch: `vespiary-${job.id}` });
+    await complete(job, { pushed: true, mergeBranch: 'release/next' });
+
+    const own = await branchOf();
+    assert.equal(own, `vespiary-${job.id}`);
+    const result = await stored(job.id);
+    assert.equal(result.mergeBranch, undefined);
   });
 
   it('keeps what a run on the primary reports', async () => {

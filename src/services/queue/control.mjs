@@ -17,6 +17,7 @@ import {
   jobSubject,
   lockJob,
   reload,
+  revokeJobTokens,
   unparkedMetadata,
 } from './rows.mjs';
 
@@ -89,6 +90,7 @@ export const cancel = async (deps, id, actor) => {
       ]
     );
     await closeObsolete(deps, id);
+    await revokeJobTokens(deps, id);
     await tx.append('job.cancelled', jobSubject(row), {
       jobId: id,
       projectId: row.project_id,

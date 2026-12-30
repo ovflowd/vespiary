@@ -403,6 +403,30 @@ A satellite older than 0.2.0 gets the primary's checks and hooks too, but in pla
 fails a job with hooks if it has no agent user. It keeps its own gate rules and times. Its card says
 so: update it. With a primary older than 0.2.0, a satellite's own settings apply.
 
+### What a satellite can do
+
+A satellite acts only on what the primary gave it:
+
+- **Branches.** The primary records a branch the job was given, or a name Vespiary makes for that
+  job (`vespiary/<id>`, `vespiary-<id>`, `vespiary/<id>-r1`). It ignores any other name a node
+  reports. Which branch finished work is for follows from the base it was queued with.
+- **Reviews.** A satellite leaves a review of its own work, also of work that one continues, to
+  another node. It takes the review itself when no other node is there, or none took it within 5
+  minutes. Such a review counts for no
+  [standing or automatic approval](merge-queue.md#standing-approvals), so a person decides the
+  landing. With one satellite and no other node that runs jobs, that is every landing.
+- **Where a review starts.** At a commit that the target branch or an earlier approval has.
+  Otherwise it starts where the work left the target, or the default branch if the target is gone,
+  so everything new is read.
+- **Pushing.** Only a job that writes gets a push grant.
+- **Tokens.** The agent token of a job ends with its lease: when the job finishes, fails, is
+  cancelled or goes to another node.
+- **Providers.** A Mac takes [local-model jobs](providers.md) only, whatever it reports about its
+  accounts. A Claude or Codex job does not move to a local fallback because a Mac says so.
+
+After an update of the primary, update the satellites that review. An older one starts a review
+where the node that did the work said it started.
+
 ### Adding a machine over SSH
 
 One command makes a node of a Linux machine that you can open with `ssh`, or updates one that is a

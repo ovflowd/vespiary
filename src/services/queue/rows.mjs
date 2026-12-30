@@ -59,6 +59,25 @@ export const lockJob = async (deps, id) => {
 };
 
 /**
+ * Ends the agent tokens of a job in the transaction that ends its lease.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and event bus
+ * @param {string} id - The job id
+ * @returns {Promise<void>}
+ */
+export const revokeJobTokens = async ({ store, tx, events }, id) => {
+  const { changes } = await store.run(
+    'UPDATE api_tokens SET revoked = 1 WHERE scope = ? AND revoked = 0',
+    [`job:${id}`]
+  );
+  if (changes > 0) {
+    // Open connections check again, so only once the revocation is visible.
+    tx.onCommit(() => events.revoke(`scope:job:${id}`));
+    await tx.changed('token');
+  }
+};
+
+/**
  * Reads a job after a change.
  *
  * @param {ServiceDeps} deps - The store

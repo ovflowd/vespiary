@@ -1,9 +1,13 @@
+import { qualifiedBranchName } from '#git/branches/work-target.mjs';
+
+import { resolveBase } from './branches.mjs';
 import { openConflicts } from './conflict-hunks.mjs';
 import { STALE_BASE } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { named } from './landing-rule.mjs';
 import { comparisonTree } from './merge-lists.mjs';
 import { identity, loadMerge, objectId } from './merge-work.mjs';
+import { TRACKING } from './tracking-refs.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { reviewPaths } from './worktree.mjs';
 
@@ -59,6 +63,54 @@ const ownChanges = async (context, options, start, merged) => {
   return commit.trim();
 };
 
+/** Legacy reviews with no recoverable source have no known target.
+ * @param {Job} job - Pinned review or writable work
+ * @param {string} [branch] - Host branch selected by checkout
+ * @returns {string | null | undefined}
+ * Undefined for an unknown target, or null for the repository default.
+ */
+export const targetRef = (job, branch) => {
+  if (job.kind !== 'review') {
+    return branch ? `${TRACKING}${branch}` : job.baseRef;
+  }
+  const target = job.metadata?.reviewBaseRef;
+  return typeof target === 'string' || target === null ? target : undefined;
+};
+
+/** The target of a review whose start nobody vouched for. It is looked up by
+ * name alone, so that the reported start cannot stand in for it.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {Workspace} workspace - Detached review of a clone
+ * @param {string|null} baseRef - Target as the primary recorded it
+ * @returns {Promise<string>} Its tip, else where the work left the default branch
+ */
+export const namedTarget = async (context, workspace, baseRef) => {
+  const repoDir = String(workspace.repoDir);
+  const name = baseRef && qualifiedBranchName(baseRef);
+  try {
+    const found = await resolveBase(context, repoDir, {
+      baseRef: name,
+      remote: true,
+    });
+    return found.baseCommit;
+  } catch (error) {
+    if (!(error instanceof PermanentJobError)) {
+      throw error;
+    }
+  }
+  // The named branch is gone, so all since the work left the default branch is
+  // up for review.
+  const { baseCommit } = await resolveBase(context, repoDir, {
+    baseRef: null,
+    remote: true,
+  });
+  const shared = await context.probe(
+    ['merge-base', baseCommit, 'HEAD'],
+    worktreeOptions(context, workspace)
+  );
+  return shared?.trim() || baseCommit;
+};
+
 /** Check mergeability without changing the commit named by the verdict.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Detached review
@@ -93,7 +145,7 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
       `The work was checked on ${merged}. The target has moved to ${target} since. What changed there is not part of this work.`
     );
   }
-  const { reviewBase } = job.metadata;
+  const { reviewBase, checkReviewBase } = job.metadata;
   let start = merged;
   if (objectId.test(reviewBase)) {
     // After a force push, the host may have dropped this commit. Nobody can
@@ -106,6 +158,15 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
       // Keep the merge base only when the previous review cannot be loaded.
     }
 
+    // Nobody has vouched for a start the target lacks, so all from the merge
+    // base is up for review.
+    if (loaded && checkReviewBase) {
+      const known = await context.probe(
+        ['merge-base', '--is-ancestor', reviewBase, target],
+        options
+      );
+      loaded = known !== null;
+    }
     if (loaded) {
       start = await ownChanges(context, options, reviewBase, merged);
     }

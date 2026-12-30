@@ -102,6 +102,7 @@ export async function independentReview(deps, { id, head, review }) {
     latest.state !== 'succeeded' ||
     latest.metadata.verdict !== 'APPROVED' ||
     latest.metadata.reviewedSha !== head ||
+    latest.metadata.ownWork ||
     !(
       latest.createdBy === 'review-autopilot' ||
       latest.createdBy === 'merge-queue' ||

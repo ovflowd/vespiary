@@ -49,6 +49,9 @@ export async function reviewDecisionReason(ctx, lane, entry) {
       if (latest && latest.id !== part.review) {
         return { reason: 'A newer review superseded this approval.' };
       }
+      if (latest?.metadata.ownWork) {
+        return { reason: 'The node that wrote the work also reviewed it.' };
+      }
       return { reason: 'Review history requires individual approval.' };
     }
     for (const origin of origins(lane, part)) {

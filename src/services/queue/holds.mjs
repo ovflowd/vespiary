@@ -69,6 +69,17 @@ const liveNodes = (nodes, now) =>
     node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
   );
 
+/**
+ * @param {NodeInfo[]} nodes - Node heartbeats
+ * @param {Row} row - Queued job
+ * @param {{ nodeId: string, now: number }} at - Node to leave out, and the time
+ * @returns {boolean} Whether another node could take the job now
+ */
+export const hasOtherNode = (nodes, row, { nodeId, now }) =>
+  matching(liveNodes(nodes, now), row).some(
+    node => node.id !== nodeId && !node.draining && node.capacity !== 0
+  );
+
 /** @typedef {ImportedNodePolicy} NodePolicy */
 /** @typedef {{nodes:NodeInfo[],live:NodeInfo[]}} Fleet All heartbeats, and the executors among them that still report */
 /** @typedef {{reason:string,node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */

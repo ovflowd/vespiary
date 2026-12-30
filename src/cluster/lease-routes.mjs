@@ -3,6 +3,7 @@ import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
+import { namedForJob } from '#services/job-branch.mjs';
 
 import { assertLeasedBy, nodeOf } from './binding.mjs';
 import { LEASE_PROTOCOL, PRIMARY_FEATURES } from './constants.mjs';
@@ -96,6 +97,27 @@ const agentAccess = async (ctx, request, jobId) => {
     id: agent.id,
     access: { token: agent.token, mcpUrl: url, expiresAt: agent.expiresAt },
   };
+};
+
+/**
+ * The agent access of a job the satellite still holds. A cancel while the token
+ * was made found no token to end; the heartbeat waits for such a change to the
+ * job and fails after it.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The lease request
+ * @param {{ id: string, leaseToken: string }} job - The leased job
+ * @returns {ReturnType<typeof agentAccess>} The token id and the access
+ */
+const heldAccess = async (ctx, request, job) => {
+  const agent = await agentAccess(ctx, request, job.id);
+  try {
+    await ctx.services.queue.heartbeat(job.id, job.leaseToken);
+  } catch (error) {
+    await ctx.services.tokens.revoke(agent.id);
+    throw error;
+  }
+  return agent;
 };
 
 /**
@@ -311,7 +333,7 @@ const leaseJob = async (ctx, request) => {
   const { requestId } = body;
 
   const last = await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });
-  const agent = await agentAccess(ctx, request, job.id);
+  const agent = await heldAccess(ctx, request, job);
 
   if (last) {
     // Keep the original replay deadline without overwriting a newer lease.
@@ -391,6 +413,27 @@ const waits = async (ctx, request) => {
 };
 
 /**
+ * A satellite only uses the branches of its job: one the job was given, or a
+ * name Vespiary makes for it. Another name is left out, not refused, as the job
+ * itself can switch its checkout.
+ *
+ * @param {ModuleContext} ctx - Primary
+ * @param {string} jobId - Leased job
+ * @param {unknown} branch - What the satellite names
+ * @returns {Promise<string|undefined>} The name, if it is the job's
+ */
+const jobBranchName = async (ctx, jobId, branch) => {
+  if (typeof branch !== 'string') {
+    return;
+  }
+  const job = await ctx.services.jobs.get(jobId);
+  if (namedForJob(job, branch)) {
+    return branch;
+  }
+  ctx.log.warn({ jobId, branch }, 'ignoring a branch the job does not have');
+};
+
+/**
  * Marks a satellite's leased job as running.
  *
  * @param {ModuleContext} ctx - The module context
@@ -404,11 +447,16 @@ const markRunning = async (ctx, request) => {
     runningBody
   );
 
-  return ctx.services.queue.markRunning(jobId, leaseToken, info);
+  const branch = await jobBranchName(ctx, jobId, info.branch);
+
+  return ctx.services.queue.markRunning(jobId, leaseToken, {
+    ...info,
+    branch,
+  });
 };
 
 /**
- * Completes a satellite's job and revokes its agent token.
+ * Completes a satellite's job.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
@@ -427,18 +475,16 @@ const complete = async (ctx, request) => {
     sourceWriteError: _writeError,
     ...metadata
   } = result.metadata ?? {};
-  const job = await ctx.services.queue.complete(jobId, leaseToken, {
+  const mergeBranch = await jobBranchName(ctx, jobId, metadata.mergeBranch);
+
+  return ctx.services.queue.complete(jobId, leaseToken, {
     ...result,
-    metadata,
+    metadata: { ...metadata, mergeBranch },
   });
-
-  await ctx.services.tokens.revokeScope(`job:${jobId}`);
-
-  return job;
 };
 
 /**
- * Fails a satellite's job and revokes its agent token.
+ * Fails a satellite's job.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {FastifyRequest} request - The request
@@ -450,11 +496,7 @@ const fail = async (ctx, request) => {
     request,
     failBody
   );
-  const job = await ctx.services.queue.fail(jobId, leaseToken, failure);
-
-  await ctx.services.tokens.revokeScope(`job:${jobId}`);
-
-  return job;
+  return ctx.services.queue.fail(jobId, leaseToken, failure);
 };
 
 /**

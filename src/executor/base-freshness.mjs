@@ -18,9 +18,8 @@ import {
   stageWork,
   UnresolvedMerge,
 } from './merge-work.mjs';
-import { prepareReview } from './review-base.mjs';
+import { namedTarget, prepareReview, targetRef } from './review-base.mjs';
 import { hasChanges } from './stage-files.mjs';
-import { TRACKING } from './tracking-refs.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
@@ -30,20 +29,6 @@ export { hasChanges } from './stage-files.mjs';
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {MergeState} from './merge-work.mjs' */
 /** @typedef {Job & Pick<ExecJob,'checkedLater'|'rebaseQueue'>} CheckedJob */
-
-/** Legacy reviews with no recoverable source have no known target.
- * @param {Job} job - Pinned review or writable work
- * @param {string} [branch] - Host branch selected by checkout
- * @returns {string | null | undefined}
- * Undefined for an unknown target, or null for the repository default.
- */
-const targetRef = (job, branch) => {
-  if (job.kind !== 'review') {
-    return branch ? `${TRACKING}${branch}` : job.baseRef;
-  }
-  const target = job.metadata?.reviewBaseRef;
-  return typeof target === 'string' || target === null ? target : undefined;
-};
 
 /** Return the current target of work that has to follow it.
  * @param {WorkspaceContext} context - Trusted Git runner
@@ -63,6 +48,13 @@ const currentTarget = async (context, workspace, job) => {
   const baseRef = targetRef(job, workspace.checkedOutBase);
   if (baseRef === undefined) {
     return null;
+  }
+  if (
+    job.kind === 'review' &&
+    job.metadata.checkReviewBase &&
+    workspace.remote
+  ) {
+    return namedTarget(context, workspace, baseRef);
   }
   const recorded =
     job.kind === 'review' ? job.metadata?.reviewBase : workspace.baseCommit;
