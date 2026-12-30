@@ -372,7 +372,7 @@ port, and sends as the `x-vespiary-key` header. The cookie alone signs nothing i
 - **Both keys come from the master key,** so a restart, another member of the cluster and a passkey
   confirmation keep them. Signing in makes new ones.
 
-Another port of the same host name can still replace or delete your cookie, which signs you out.
+Another port of the same host name can still replace or delete your cookie, which signs you out. It can also keep you out until you delete the site's cookies, with a cookie it planted for a longer path or with so many cookies that every request is refused.
 
 A session lasts `dashboard.sessionTtlHours` from its last use, and at most 30 days from when its
 passkey was last used. Requests that change something must come from an origin in
