@@ -55,6 +55,31 @@ export async function targetTip(options, url, target) {
   return name === ref && /^[a-f0-9]{40}$/.test(tip) ? tip : undefined;
 }
 
+/** Read both spellings in one advertisement, preferring the literal branch.
+ * @param {GitOptions} options - Isolated Git environment
+ * @param {string} url - Remote
+ * @param {string} literal - Branch that could be tracking shorthand
+ * @returns {Promise<string|null>} Hosted branch, or null if neither is advertised */
+export async function advertisedBranch(options, url, literal) {
+  const fallback = literal.slice('origin/'.length);
+  const names = [literal, fallback];
+  const refs = names.map(name => `refs/heads/${name}`);
+  const output = await git(
+    [...flags, 'ls-remote', '--refs', '--', url, ...refs],
+    options
+  );
+  const advertised = new Set(
+    output
+      .trim()
+      .split('\n')
+      .flatMap(line => {
+        const [sha, ref] = line.split('\t');
+        return /^[a-f0-9]{40}$/.test(sha) ? [ref] : [];
+      })
+  );
+  return names.find((_, index) => advertised.has(refs[index])) ?? null;
+}
+
 /** @param {GitOptions} options - Local archive
  * @param {string} url - Remote
  * @param {string[]} refs - Pinned objects or refspecs */
