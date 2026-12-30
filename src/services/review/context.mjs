@@ -1,5 +1,6 @@
 import { forbidden } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
+import { qualifiedBranchName } from '#git/branches/work-target.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
@@ -136,6 +137,25 @@ export const reviewContext = async (deps, reviewId, id) => {
   );
 };
 
+/** What a job's branch holds can be anything a later round pushed, and nobody
+ * has approved it. So work on top of it is read from its own start.
+ * @param {ServiceDeps} deps - Store
+ * @param {string} project - Project id
+ * @param {unknown} ref - Target of the review
+ * @returns {Promise<boolean>} Whether jobs of the project write to that branch */
+const isJobBranch = async ({ store }, project, ref) => {
+  if (typeof ref !== 'string') {
+    return false;
+  }
+  const name = qualifiedBranchName(ref);
+  const found = await store.get(
+    `SELECT id FROM jobs WHERE project_id=? AND kind='agent' AND mode='rw' AND branch IN (?,?)
+    AND branch<>COALESCE((SELECT default_branch FROM projects WHERE id=?),'') LIMIT 1`,
+    [project, name, name.replace(/^origin\//, ''), project]
+  );
+  return Boolean(found);
+};
+
 /** Add the last report only to the leased copy so reruns never stack reports.
  * @param {ServiceDeps} deps - Store
  * @param {LeasedJob|null} job - Claimed work
@@ -159,6 +179,11 @@ export const withPreviousReview = async (deps, job) => {
   if (!Object.hasOwn(job.metadata, 'reviewBaseRef')) {
     job.metadata.reviewBaseRef = target.base_ref ?? null;
   }
+  job.metadata.reviewStacked = await isJobBranch(
+    deps,
+    job.projectId,
+    job.metadata.reviewBaseRef
+  );
   if (job.autopilot) {
     const { policy } = fromJson(target.review_data, {});
     job.autopilot.policy = policy;
