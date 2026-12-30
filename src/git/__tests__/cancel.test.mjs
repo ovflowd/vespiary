@@ -3,7 +3,11 @@ import { it } from 'node:test';
 
 import { observeUpdate } from '#executor/publication-branch.mjs';
 import { permissions } from '#src/githosts/catalogue.mjs';
-import { enableAppCiWrite, replacePat } from '#src/githosts/connection.mjs';
+import {
+  enableAppCiWrite,
+  replacePat,
+  verifyConnection,
+} from '#src/githosts/connection.mjs';
 import { inspectApp } from '#src/githosts/github-app.mjs';
 import { appKey } from '#test/app-key.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -15,6 +19,8 @@ import { pending, replaced, repositoryKey } from '../ci/replaced.mjs';
 import { accountSecret } from '../credentials.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { hostDeps } from '../host-deps.mjs';
+import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
+import { defaultBranchKey, laneKey } from '../queue/policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
@@ -125,7 +131,14 @@ async function setup(t, appSecret) {
 it('records only a confirmed update and cancels only its still queued push', async () => {
   await using t = await createTestServices();
   const { project, ctx, api, calls, warnings } = await setup(t);
-  const observe = watchPush(t.services, project.id, job, {
+  const owner = await t.services.queue.enqueue(
+    { project: project.id, title: 'Build', prompt: 'Build', mode: 'rw' },
+    { by: 'test' }
+  );
+  const jobBranch = `vespiary/${owner.id}`;
+  const publishedRun = { ...run, head_branch: jobBranch };
+  api.set('/actions/runs/1', publishedRun);
+  const observe = watchPush(t.services, project.id, owner.id, {
     pushProject: project,
     transport: null,
     identity: null,
@@ -133,12 +146,12 @@ it('records only a confirmed update and cancels only its still queued push', asy
     notes: [],
     tools: null,
   });
-  const ref = `refs/heads/${branch}`;
+  const ref = `refs/heads/${jobBranch}`;
   const target = /** @type {PublicationTarget} */ ({
     observe,
     ref,
     commit: next,
-    destination: { branch },
+    destination: { branch: jobBranch },
   });
   await observeUpdate(target, `=\tHEAD:${ref}`, sha);
   await replaced(t.services.kv, project, 'feature', sha);
@@ -161,14 +174,14 @@ it('records only a confirmed update and cancels only its still queued push', asy
   api.set('/actions/runs', {
     total_count: others.length + 1,
     workflow_runs: [
-      ...others.map((fields, i) => ({ ...run, ...fields, id: i + 2 })),
-      run,
+      ...others.map((fields, i) => ({ ...publishedRun, ...fields, id: i + 2 })),
+      publishedRun,
     ],
   });
   await cancelReplaced(ctx);
   assert.equal(
     calls[0],
-    `GET /actions/runs?branch=${encodeURIComponent(branch)}&head_sha=${sha}&status=queued&event=push&per_page=100&page=1`
+    `GET /actions/runs?branch=${encodeURIComponent(jobBranch)}&head_sha=${sha}&status=queued&event=push&per_page=100&page=1`
   );
   assert.deepEqual(
     calls.filter(s => s.startsWith('POST')),
@@ -178,6 +191,100 @@ it('records only a confirmed update and cancels only its still queued push', asy
   const remaining = await t.services.kv.keys(pending);
   assert.deepEqual(remaining, []);
 });
+
+for (const relation of /** @type {const} */ ([
+  'verified fix parent',
+  'recorded review root',
+  'unrelated round',
+  'forged rerun metadata',
+])) {
+  it(`requires publication lineage for ${relation} at enqueue and receipt recording`, async () => {
+    await using t = await createTestServices();
+    const { project } = await setup(t);
+    const { kv, queue } = t.services;
+    const input = {
+      project: project.id,
+      title: 'Build',
+      prompt: 'Build',
+      mode: /** @type {const} */ ('rw'),
+    };
+    const actor = { by: 'test' };
+    const owner = await queue.enqueue(input, actor);
+    const lease = await queue.lease({ nodeId: 'primary' });
+    assert.ok(lease);
+    const base = `vespiary/${owner.id}`;
+    const round = `${base}-r2`;
+    await queue.markRunning(owner.id, lease.leaseToken, { branch: base });
+
+    const related =
+      relation === 'verified fix parent' || relation === 'recorded review root';
+    const enqueue = () =>
+      queue.enqueue(
+        {
+          ...input,
+          branch: round,
+          ...(related && { parentId: owner.id }),
+          ...(relation === 'forged rerun metadata' && {
+            metadata: { rerunOf: owner.id },
+          }),
+        },
+        actor
+      );
+    let publisher;
+    if (related) {
+      publisher = await enqueue();
+      assert.equal(publisher.branch, round);
+      if (relation === 'recorded review root') {
+        // Model a managed continuation with only its saved series links left.
+        await t.store.run(
+          'UPDATE jobs SET review_root=?, review_series_id=NULL WHERE id=?',
+          [owner.id, publisher.id]
+        );
+        await t.store.run(
+          "DELETE FROM job_relations WHERE job_id=? AND relation='fixOf'",
+          [publisher.id]
+        );
+      }
+    } else {
+      await assert.rejects(
+        enqueue,
+        /reserved round branch outside this job’s lineage/
+      );
+      publisher = await queue.enqueue(
+        {
+          ...input,
+          ...(relation === 'forged rerun metadata' && {
+            metadata: { rerunOf: owner.id },
+          }),
+        },
+        actor
+      );
+    }
+    const observe = watchPush(t.services, project.id, publisher.id, {
+      pushProject: project,
+      transport: null,
+      identity: null,
+      signing: null,
+      notes: [],
+      tools: null,
+    });
+    const ref = `refs/heads/${round}`;
+    const target = /** @type {PublicationTarget} */ ({
+      observe,
+      ref,
+      commit: next,
+      destination: { branch: round },
+    });
+    await observeUpdate(target, ` \tHEAD:${ref}\tfast forward`, sha);
+    const keys = await kv.keys(pending);
+    assert.equal(keys.length, Number(related));
+    if (related) {
+      const row = await kv.get(pending, keys[0]);
+      assert.equal(row.branch, round);
+      assert.equal(row.sha, sha);
+    }
+  });
+}
 
 for (const [filters, cancels] of /** @type {const} */ ([
   ['branches only', true],
@@ -261,12 +368,68 @@ it('keeps the whole workflow on a protected job, scan, incomplete answer or race
   );
 });
 
+for (const [target, keeps] of /** @type {const} */ ([
+  ['retained next lane', true],
+  ['configured next lane', true],
+  ['inactive next branch', false],
+])) {
+  it(`checks protection on the ${target}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, project, sweep } = await setup(t);
+    const { kv, projects } = t.services;
+    const changed = await projects.update(project.id, {
+      defaultBranch: 'origin/next',
+      providerOverrides: {
+        mergeQueue: {
+          enabled: true,
+          baseBranches: target === 'configured next lane' ? ['next'] : [],
+        },
+      },
+    });
+    await kv.set(
+      'merge.default-branch',
+      defaultBranchKey(changed),
+      'origin/next'
+    );
+    if (target === 'retained next lane') {
+      await kv.set(QUEUE_NAMESPACE, laneKey(changed, 'next'), {
+        project: project.id,
+        base: 'next',
+        entries: [],
+      });
+    }
+    api.set('/branches/next/protection/required_status_checks', {
+      checks: [{ context: 'unit', app_id: null }],
+    });
+    api.set('/rules/branches/next', []);
+    api.set('/branches/origin%2Fnext/protection/required_status_checks', {
+      checks: [],
+    });
+    api.set('/rules/branches/origin%2Fnext', []);
+    await sweep();
+    assert.equal(
+      calls.includes('GET /branches/next/protection/required_status_checks'),
+      keeps
+    );
+    assert.equal(calls.includes('POST /actions/runs/1/cancel'), !keeps);
+  });
+}
+
 const firstJobs = '/actions/runs/1/jobs';
 const firstFile = `/contents/${run.path}`;
 const protection = '/branches/main/protection/required_status_checks';
 for (const [expression, scan, cancels] of /** @type {const} */ ([
   ['github.token', '', true],
   ['secrets.GITHUB_TOKEN', '', true],
+  ["secrets['GITHUB_TOKEN']", '', true],
+  ["secrets[ 'GITHUB_TOKEN' ]", '', true],
+  [
+    "secrets['GITHUB_TOKEN']",
+    '      - uses: gitleaks/gitleaks-action\n',
+    false,
+  ],
+  ["secrets['OTHER_TOKEN']", '', false],
+  ['secrets[env.TOKEN_NAME]', '', false],
   ['secrets.GITHUB_TOKEN', '      - uses: gitleaks/gitleaks-action\n', false],
   ['secrets.OTHER_TOKEN', '', false],
 ])) {
@@ -367,7 +530,7 @@ for (const [targetActions, otherActions] of /** @type {const} */ ([
   ['write', 'read'],
   ['read', 'write'],
 ])) {
-  it(`enables App CI write with target Actions ${targetActions} and other Actions ${otherActions}`, async () => {
+  it(`toggles App CI write with target Actions ${targetActions} and other Actions ${otherActions}`, async () => {
     await using t = await createTestServices();
     const privateKey = appKey();
     const { ctx, api, calls, sweep, warnings } = await setup(t, privateKey);
@@ -448,6 +611,32 @@ for (const [targetActions, otherActions] of /** @type {const} */ ([
         : [`POST ${mint}`]
     );
     assert.equal(warnings.length, targetActions === 'write' ? 0 : 1);
+    const verified = await verifyConnection(ctx, saved);
+    assert.equal(verified.connection?.needs.ci, 'write');
+    const disabled = await enableAppCiWrite(ctx, verified, false);
+    assert.equal(disabled.connection?.selection.ci, 'read');
+    assert.equal(disabled.connection?.needs.ci, undefined);
+    assert.equal(disabled.secretRef, account.secretRef);
+    const disabledKey = await accountSecret(t.services, disabled);
+    assert.ok(disabledKey === privateKey);
+    calls.length = 0;
+    await sweep();
+    assert.deepEqual(calls, []);
+
+    const replacementKey = appKey();
+    await assert.rejects(
+      replacePat(ctx, disabled, { ci: 'read', code: 'write' }, replacementKey),
+      /replacement credential could not verify every requested permission/
+    );
+    const rotated = await replacePat(
+      ctx,
+      disabled,
+      { ci: 'read' },
+      replacementKey
+    );
+    assert.equal(rotated.connection?.selection.ci, 'read');
+    const rotatedKey = await accountSecret(t.services, rotated);
+    assert.ok(rotatedKey === replacementKey);
   });
 }
 for (const [

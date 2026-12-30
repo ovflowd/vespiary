@@ -6,6 +6,7 @@ import { GITHUB_API } from '../constants.mjs';
 import { hostRequest } from '../http.mjs';
 import { effectivePolicy } from '../policy.mjs';
 import { parseRemote } from '../remote.mjs';
+import { branchJob } from './work-target.mjs';
 
 /** @import { GitGrant } from '../types.d.ts' */
 /** @import { Services, Project } from '#services/types.d.ts' */
@@ -171,7 +172,15 @@ export const watchPush = (
   const remote = { id: projectId, source };
   return async (branch, sha, since, verify) => {
     if (typeof since === 'object' && sha && since.previous !== sha) {
-      await replaced(services.kv, remote, branch, since.previous);
+      const owner = branchJob(branch);
+      if (owner) {
+        const lineage = await services.jobs
+          .publicationLineage(projectId, [jobId])
+          .catch(() => undefined);
+        if (lineage?.includes(owner)) {
+          await replaced(services.kv, remote, branch, since.previous);
+        }
+      }
     }
     if (typeof since !== 'number' || !sha) {
       const project = await services.projects.get(projectId);

@@ -31,18 +31,35 @@ const inspection = {
 };
 const account = {
   expiresAt: now + 86400000,
-  connection: { inspection, needs: {} },
+  connection: { inspection, needs: {}, selection: { ci: 'read' } },
 };
 
 export const Granted = { args: { account, now } };
 /** @type {StoryObj<typeof GitGrantsPanel>} */
 export const AppCiWrite = {
-  args: { account, now, onEnableCiWrite: fn() },
+  args: { account, now, onToggleCiWrite: fn() },
   play: async ({ canvas, args, userEvent }) => {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Allow CI write' })
     );
-    await expect(args.onEnableCiWrite).toHaveBeenCalledOnce();
+    await expect(args.onToggleCiWrite).toHaveBeenCalledOnce();
+  },
+};
+/** @type {StoryObj<typeof GitGrantsPanel>} */
+export const AppCiWriteEnabled = {
+  args: {
+    account: {
+      ...account,
+      connection: { ...account.connection, selection: { ci: 'write' } },
+    },
+    now,
+    onToggleCiWrite: fn(),
+  },
+  play: async ({ canvas, args, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Disable CI write' })
+    );
+    await expect(args.onToggleCiWrite).toHaveBeenCalledOnce();
   },
 };
 export const Missing = {

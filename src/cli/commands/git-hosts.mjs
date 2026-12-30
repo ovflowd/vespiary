@@ -63,6 +63,40 @@ const registerDiscovery = (io, hosts) => {
   );
 };
 
+/** Bind the current-key CI cancellation settings.
+ * @param {Command} hosts - Git host commands
+ * @param {Io} io - CLI input and output
+ */
+function ciWriteActions(hosts, io) {
+  for (const [command, enabled, description] of /** @type {const} */ ([
+    [
+      'enable-ci-write',
+      true,
+      'allow queued run cancellation with the current App key',
+    ],
+    [
+      'disable-ci-write',
+      false,
+      'turn off queued run cancellation with the current App key',
+    ],
+  ])) {
+    const ciWrite = hosts
+      .command(command)
+      .argument('<id>', 'managed GitHub App connection ID')
+      .description(description);
+    bind(io, clientOptions(ciWrite), async (ctx, id) => {
+      const client = await ctx.client();
+      const account = await client.patch(
+        `/git/accounts/${enc(id)}/permissions`,
+        {
+          enableCiWrite: enabled,
+        }
+      );
+      ctx.out.result(account);
+    });
+  }
+}
+
 /**
  * Verify the stored grants or replace a credential.
  * @param {Io} io - CLI streams
@@ -81,17 +115,7 @@ const registerGrantChanges = (io, hosts) => {
     );
     ctx.out.result(report);
   });
-  const enableCiWrite = hosts
-    .command('enable-ci-write')
-    .argument('<id>', 'managed GitHub App connection ID')
-    .description('allow queued run cancellation with the current App key');
-  bind(io, clientOptions(enableCiWrite), async (ctx, id) => {
-    const client = await ctx.client();
-    const account = await client.patch(`/git/accounts/${enc(id)}/permissions`, {
-      enableCiWrite: true,
-    });
-    ctx.out.result(account);
-  });
+  ciWriteActions(hosts, io);
   const replace = hosts
     .command('replace')
     .argument('<id>', 'connection ID')

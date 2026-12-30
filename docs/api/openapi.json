@@ -20039,7 +20039,7 @@
         "tags": [
           "Git"
         ],
-        "summary": "Replace a credential or enable App CI write",
+        "summary": "Replace a credential or change App CI write",
         "description": "Roles: `admin`.",
         "parameters": [
           {
@@ -20104,8 +20104,7 @@
                     "type": "object",
                     "properties": {
                       "enableCiWrite": {
-                        "type": "boolean",
-                        "const": true
+                        "type": "boolean"
                       }
                     },
                     "required": [

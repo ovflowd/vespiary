@@ -221,7 +221,7 @@ for (const replacement of ['work', 'review']) {
     if (replacement === 'work') {
       const commit = 'b'.repeat(40);
       await queue.enqueue(
-        { ...input, branch: `vespiary/${work.id}-r1` },
+        { ...input, parentId: work.id, branch: `vespiary/${work.id}-r1` },
         actor
       );
       await finish('Done', { commit, pushed: true });

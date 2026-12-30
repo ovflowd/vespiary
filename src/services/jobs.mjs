@@ -16,6 +16,7 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { workRoot } from './decisions.mjs';
+import { publicationLineage } from './job-branch.mjs';
 import { failureKind, toJob, visibleError } from './job-model.mjs';
 import { hasPull, recordPullState, recordPush } from './job-push.mjs';
 import {
@@ -87,31 +88,6 @@ async function branchHistory({ store }, project) {
     jobs: rows.map(row => ({ ...toJob(row), series: String(row.series) })),
     sources: links.map(row => String(row.related_id)),
   };
-}
-
-/** The job, the root of its series and the work it continues, as recorded when
- * each was queued. What a node reports later changes none of it. The series
- * stays known after a job in between is deleted.
- * @param {ServiceDeps} deps - Job store
- * @param {string} id - Job
- * @returns {Promise<string[]>} Ids, the job's first
- */
-async function continuedWork({ store }, id) {
-  const job = await store.get('SELECT review_series_id FROM jobs WHERE id=?', [
-    id,
-  ]);
-  const ids = new Set([id, String(job?.review_series_id ?? id)]);
-  // A set also visits what is added while going through it.
-  for (const next of ids) {
-    const rows = await store.all(
-      "SELECT related_id FROM job_relations WHERE job_id=? AND relation IN ('fixOf','rerunOf','retryOf')",
-      [next]
-    );
-    for (const row of rows) {
-      ids.add(String(row.related_id));
-    }
-  }
-  return [...ids];
 }
 
 /** Batch the display fields for queue polls, tolerating deleted jobs.
@@ -430,7 +406,7 @@ const removeOne = async (deps, id, actor) => {
  * @returns {BoundOperations<{ workBases: typeof workBases, get: typeof get, tree: typeof tree, setStack:
  * typeof setStack, mergeLabels: typeof mergeLabels, refusals: typeof
  * refusals, projectsOf: typeof projectsOf, branchHistory: typeof
- * branchHistory, continuedWork: typeof continuedWork, workRoot: typeof workRoot,
+ * branchHistory, publicationLineage: typeof publicationLineage, workRoot: typeof workRoot,
  * reviewContext: typeof reviewContext, independentReview: typeof independentReview,
  * latestReview: typeof latestReview, latestRound: typeof
  * latestRound, list: typeof list, notices: typeof notices, count: typeof count,
@@ -454,7 +430,7 @@ export const createJobsService = (deps, { projects }) =>
       refusals,
       projectsOf,
       branchHistory,
-      continuedWork,
+      publicationLineage,
       workRoot,
       reviewContext,
       independentReview,

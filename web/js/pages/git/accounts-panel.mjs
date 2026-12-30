@@ -74,37 +74,39 @@ const removeAndReload = async (account, reload) => {
 };
 
 /**
- * Confirm cancellation access before saving the opt-in on the existing App.
+ * Confirm a change to cancellation access for the existing App.
  * @param {any} account - Managed GitHub App connection
  * @param {()=>Promise<void>} reload - Account listing
  */
-const enableCiWrite = async (account, reload) => {
+const toggleCiWrite = async (account, reload) => {
+  const enabled = account.connection.selection.ci !== 'write';
+  const label = enabled ? 'Allow CI write' : 'Disable CI write';
   const ok = await confirmAction({
-    title: `Allow CI write for “${account.label}”?`,
-    body: 'Vespiary can cancel queued runs for replaced commits where this App has Actions write access. The existing App key stays in use.',
-    confirmLabel: 'Allow CI write',
+    title: `${label} for “${account.label}”?`,
+    body: enabled
+      ? 'Vespiary can cancel queued runs for replaced commits where this App has Actions write access.'
+      : 'Vespiary will stop cancelling queued runs with this App. The existing App key stays in use.',
+    confirmLabel: label,
   });
   if (ok) {
     await api.patch(
       `/git/accounts/${encodeURIComponent(account.id)}/permissions`,
-      { enableCiWrite: true }
+      { enableCiWrite: enabled }
     );
-    toast('CI write enabled.', 'ok');
+    toast(enabled ? 'CI write enabled.' : 'CI write disabled.', 'ok');
     await reload();
   }
 };
 
 /**
- * Offer the opt-in only for an existing managed App that has yet to select it.
+ * Offer the cancellation setting for managed GitHub Apps.
  * @param {any} account - Git account
  * @param {()=>Promise<void>} reload - Account listing
  * @returns {(() => Promise<void>) | undefined} Available account action
  */
 const ciWriteAction = (account, reload) =>
-  account.method === 'github-app' &&
-  account.connection?.auth === 'app' &&
-  account.connection.selection.ci !== 'write'
-    ? () => enableCiWrite(account, reload)
+  account.method === 'github-app' && account.connection?.auth === 'app'
+    ? () => toggleCiWrite(account, reload)
     : undefined;
 
 /**
@@ -156,7 +158,7 @@ export const AccountsPanel = ({ data, loading, reload }) => {
               onRemove=${() => removeAndReload(account, reload)}
               onVerify=${() => verifyAndReload(account, reload)}
               onEdit=${() => setDialog(account.id)}
-              onEnableCiWrite=${ciWriteAction(account, reload)}
+              onToggleCiWrite=${ciWriteAction(account, reload)}
             />`
         )}
       </div>

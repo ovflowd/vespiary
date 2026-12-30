@@ -37,7 +37,7 @@ const replaceBody = z.strictObject({
 });
 export const updatePermissionsBody = z.union([
   replaceBody,
-  z.strictObject({ enableCiWrite: z.literal(true) }),
+  z.strictObject({ enableCiWrite: z.boolean() }),
 ]);
 
 /**
@@ -174,7 +174,7 @@ export const gitHostRoutes = admin => [
     url: '/git/accounts/:id/permissions',
     preHandler: admin,
     /**
-     * Verify a replacement credential or enable CI write for the existing App.
+     * Verify a replacement credential or change CI write for the existing App.
      * @param {GitRouteContext} ctx - Integration services
      * @param {FastifyRequest} request - Account identifier and replacement
      * @returns {Promise<ReturnType<typeof accountView>>}
@@ -187,7 +187,7 @@ export const gitHostRoutes = admin => [
       connectionTarget(account);
       let updated;
       if ('enableCiWrite' in body) {
-        updated = await enableAppCiWrite(ctx, account);
+        updated = await enableAppCiWrite(ctx, account, body.enableCiWrite);
       } else {
         updated = await replacePat(ctx, account, body.selection, body);
       }
@@ -197,7 +197,7 @@ export const gitHostRoutes = admin => [
         data: {
           capabilities: updated.connection?.selection,
           ...('enableCiWrite' in body
-            ? { enableCiWrite: true }
+            ? { enableCiWrite: body.enableCiWrite }
             : { confirmWrites: body.confirmWrites }),
         },
       });

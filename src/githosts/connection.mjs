@@ -361,13 +361,18 @@ export const verifyConnection = async (deps, snapshot) => {
 };
 
 /**
- * Record the administrator's CI write selection for the current App.
+ * Update the administrator's CI write selection for the current App.
  * The cancellation worker verifies the grant with a repository-scoped mint.
  * @param {ConnectionDeps} deps - Services
  * @param {GitAccountRecord} account - Account snapshot
+ * @param {boolean} [enabled] - Whether to allow cancellation
  * @returns {Promise<GitAccountRecord>} Updated account
  */
-export const enableAppCiWrite = async ({ services }, account) => {
+export const enableAppCiWrite = async (
+  { services },
+  account,
+  enabled = true
+) => {
   const { connection } = account;
   if (
     account.hostType !== 'github' ||
@@ -375,10 +380,14 @@ export const enableAppCiWrite = async ({ services }, account) => {
     !account.appId ||
     connection?.auth !== 'app'
   ) {
-    throw invalid('Enabling CI write requires a managed GitHub App connection');
+    throw invalid('Changing CI write requires a managed GitHub App connection');
   }
-  if (connection.selection.ci === 'write') {
+  if ((connection.selection.ci === 'write') === enabled) {
     return account;
+  }
+  const needs = { ...connection.needs };
+  if (!enabled && needs.ci === 'write') {
+    delete needs.ci;
   }
   return services.git.updateAccount(
     account.id,
@@ -386,7 +395,9 @@ export const enableAppCiWrite = async ({ services }, account) => {
     {
       state: {
         ...connection,
-        selection: { ...connection.selection, ci: 'write' },
+        selection: { ...connection.selection, ci: enabled ? 'write' : 'read' },
+        needs,
+        requestedAt: Object.keys(needs).length ? connection.requestedAt : null,
       },
       revision: account.connectionRevision ?? 0,
     }

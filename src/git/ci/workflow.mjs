@@ -24,7 +24,8 @@ const workflow = z.object({
 });
 export const scanner =
   /secret|git[-_ ]?leaks|truffle[-_ ]?hog|git[-_ ]?guardian|ggshield|credential[-_ ]?scan|credscan|trivy|noseyparker|kingfisher|detect[-_ ]?leaks|leak[-_ ]?scan/i;
-const builtInToken = /\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}/gi;
+const builtInToken =
+  /\$\{\{\s*secrets(?:\.GITHUB_TOKEN|\[\s*'GITHUB_TOKEN'\s*\])\s*\}\}/gi;
 
 /** Check the workflow at the displaced SHA for branch-only triggers and jobs
  * that need protection even when they have yet to appear in the jobs list.

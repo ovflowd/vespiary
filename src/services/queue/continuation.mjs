@@ -277,7 +277,7 @@ async function keepLocal(deps, data, work) {
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
  * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
- * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, loopRoot: string | null }>}
+ * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, publicationSources: string[], loopRoot: string | null }>}
  * Jobs this one continues, its review series and, for a fix of a review loop,
  * the work whose loop it is.
  */
@@ -316,7 +316,10 @@ export const linkWork = async (
   }
   const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
   const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
-  return { sources, reviewSeries, loopRoot, kept };
+  const publicationSources = [work?.id, rerunId].filter(
+    id => typeof id === 'string'
+  );
+  return { sources, reviewSeries, publicationSources, loopRoot, kept };
 };
 
 /** Preserve the restriction even if retention removes the parent first.

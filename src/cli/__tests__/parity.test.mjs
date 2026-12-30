@@ -388,9 +388,15 @@ async function gitRoutes() {
       },
     }
   );
-  await run(['git', 'hosts', 'enable-ci-write', app.id], { check: true });
-  const updatedApp = await d.services.git.getAccount(app.id);
-  assert.equal(updatedApp.connection?.selection.ci, 'write');
+  for (const [command, selected] of [
+    ['enable-ci-write', 'write'],
+    ['disable-ci-write', 'read'],
+  ]) {
+    await run(['git', 'hosts', command, app.id], { check: true });
+    const updated = await d.services.git.getAccount(app.id);
+    assert.equal(updated.connection?.selection.ci, selected);
+    assert.equal(updated.secretRef, app.secretRef);
+  }
   await run(
     [
       'git',

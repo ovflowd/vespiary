@@ -85,7 +85,7 @@ const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
  * it is its host's default, its last test and expiry, and its buttons.
  *
  * @param
- * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, check?:Markup,onEdit?:()=>void,onEnableCiWrite?:()=>Promise<void> }}
+ * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, check?:Markup,onEdit?:()=>void,onToggleCiWrite?:()=>Promise<void> }}
  * props - The account, and its test and remove actions
  * @returns {Markup} The card
  */
@@ -96,7 +96,7 @@ export const AccountCard = ({
   onRemove,
   onVerify,
   onEdit,
-  onEnableCiWrite,
+  onToggleCiWrite,
 }) => {
   const login = accountLogin(account);
 
@@ -125,7 +125,7 @@ export const AccountCard = ({
       >
       ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>Default for ${account.host}<//>` : null}
     </div>
-    ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} onEnableCiWrite=${onEnableCiWrite} />` : null}
+    ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} onToggleCiWrite=${onToggleCiWrite} />` : null}
     <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
     <${AccountActions}

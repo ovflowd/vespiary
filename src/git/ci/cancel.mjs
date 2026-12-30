@@ -6,7 +6,7 @@ import { resolveProject } from '../grant.mjs';
 import { canAskAgain, HostHttpError } from '../http.mjs';
 import { InstallationGrantDenied } from '../minting.mjs';
 import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
-import { policyFor } from '../queue/policy.mjs';
+import { laneBases, policyFor } from '../queue/policy.mjs';
 import { group } from '../queue/summary.mjs';
 import {
   IncompleteResults,
@@ -111,7 +111,7 @@ async function protectedNames(ctx, project, get) {
   const base = z.object({ default_branch: name }).parse(info).default_branch;
   for (const branch of new Set([
     base,
-    ...policy.bases.map(qualifiedBranchName),
+    ...laneBases(policy).map(qualifiedBranchName),
   ])) {
     try {
       const rule = await requiredChecks(

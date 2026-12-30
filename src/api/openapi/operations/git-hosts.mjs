@@ -63,7 +63,7 @@ export const GIT_HOST_OPERATIONS = [
     path: `${V1}/git/accounts/:id/permissions`,
     id: 'replaceGitHostToken',
     tag: 'Git',
-    summary: 'Replace a credential or enable App CI write',
+    summary: 'Replace a credential or change App CI write',
     roles: ADMIN,
     params: idParams,
     body: updatePermissionsBody,
