@@ -138,3 +138,13 @@ export function canShipAfterTriage(round) {
     evidence.answers.every(item => item.ship)
   );
 }
+
+/** @param {Context['data']} data - Series awaiting reviewer evidence
+ * @returns {'tie-break' | 'reviewing'} A disputed blocker makes the next review
+ * a tie-break. */
+export function reviewStage(data) {
+  const tie = data.history
+    ?.findLast(r => r.reviewedSha)
+    ?.responses?.some(item => item.status === 'disputed');
+  return tie ? 'tie-break' : 'reviewing';
+}

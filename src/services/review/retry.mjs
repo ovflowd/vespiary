@@ -1,6 +1,6 @@
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
-import { reviewStage } from './dispatch.mjs';
+import { reviewStage } from './convergence.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
 import { retireParked, save } from './state.mjs';
 

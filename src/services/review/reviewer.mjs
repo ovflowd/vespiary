@@ -1,6 +1,6 @@
 import { effort as level } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
-import { roleProblem } from '#providers/roles.mjs';
+import { isVespiaryError } from '#core/errors.mjs';
 
 import { inRotation } from '../account-selection.mjs';
 import { automaticSpecs } from '../queue/automatic.mjs';
@@ -8,7 +8,7 @@ import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { independentReviewer } from './convergence.mjs';
 
-/** @import { Settings } from '#config/types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Round } from './prompts.mjs' */
 /** @import { z } from 'zod' */
 /** @import { Context } from './autopilot.mjs' */
@@ -33,7 +33,7 @@ export async function reviewer({ deps, project, root, work }, prior) {
     node_affinity: node,
     labels: [...new Set([...project.labels, ...work.labels])],
     kind: 'review',
-    mode: 'ro',
+    mode: /** @type {const} */ ('ro'),
   };
   /** @type {Awaited<ReturnType<typeof reviewer>>} */
   let waiting;
@@ -46,55 +46,74 @@ export async function reviewer({ deps, project, root, work }, prior) {
     );
     const provider = providerId.parse(target.provider);
     const { model, effort, problem } = target;
-    if (
-      !problem &&
-      independentReviewer(prior, { provider, model, accountId: null }) &&
-      !roleProblem(provider, {
-        providers,
-        model,
-        role: 'review',
-        jobMode: 'ro',
-      })
-    ) {
-      const pinned =
-        provider === (swarm.review.provider ?? swarm.provider)
-          ? swarm.review.account
-          : null;
-      const ready = await deps.queue.canRun({
+    if (problem || !independentReviewer(prior, { provider, model })) {
+      continue;
+    }
+    const pinned =
+      provider === (swarm.review.provider ?? swarm.provider)
+        ? swarm.review.account
+        : null;
+    const ready = await reviewerReadiness(
+      deps,
+      project,
+      {
         ...job,
         provider,
-        model,
         account_id: pinned,
         accountFailover: swarm.review.accountFailover,
-      });
-      const choice = { provider, model, effort: level.parse(effort) };
-      if (ready) {
-        return choice;
-      }
+      },
+      { model, effort: level.parse(effort) }
+    );
+    const choice = { provider, model, effort: level.parse(effort) };
+    if (ready) {
+      return choice;
+    }
+    if (ready === false) {
       waiting ??= choice;
     }
   }
-  const account = await anotherAccount(deps, prior, job, providers);
+  const account = await anotherAccount(deps, prior, job, project);
   return account?.ready ? account.target : (waiting ?? account?.target);
 }
 
 /** @param {Context['deps']} deps - Services
+ * @param {Context['project']} project - Review project
+ * @param {Row & {mode:'ro',labels:string[]}} row - Job restrictions
+ * @param {Pick<Parameters<Context['deps']['queue']['resolveIndependentTarget']>[2],'model'|'effort'>} choice - Review model
+ * @returns {Promise<boolean|undefined>} Readiness, or undefined for an invalid target
+ */
+async function reviewerReadiness(deps, project, row, choice) {
+  try {
+    const target = await deps.queue.resolveIndependentTarget(project, row, {
+      ...choice,
+      nodeAffinity: row.node_affinity,
+      labels: row.labels,
+      job: { kind: 'review', mode: row.mode },
+    });
+    return deps.queue.canRun({
+      ...row,
+      model: target.model,
+      node_targets: target.targets,
+    });
+  } catch (error) {
+    if (!isVespiaryError(error) || error.code !== 'E_INVALID') {
+      throw error;
+    }
+  }
+}
+
+/** @param {Context['deps']} deps - Services
  * @param {Round} prior - Original reviewer
- * @param {Record<string,unknown>} job - Node and role restrictions
- * @param {Settings['providers']} providers - Configured provider roles
+ * @param {Row & {mode:'ro',labels:string[]}} job - Node and role restrictions
+ * @param {Context['project']} project - Review project
  * @returns {Promise<{target:{provider:ReturnType<typeof providerId.parse>,model:string|null,
  * accountId:string},ready:boolean}|undefined>} Another configured account and its readiness. */
-async function anotherAccount(deps, prior, job, providers) {
+async function anotherAccount(deps, prior, job, project) {
   if (!prior.provider || !prior.accountId) {
     return;
   }
   const provider = providerId.parse(prior.provider);
   const model = prior.model ?? null;
-  if (
-    roleProblem(provider, { providers, model, role: 'review', jobMode: 'ro' })
-  ) {
-    return;
-  }
   const readyAccounts = await deps.accounts.candidates(provider);
   const accounts = await deps.accounts.list({ provider, enabled: true });
   const readyIds = new Set(readyAccounts.map(account => account.id));
@@ -115,15 +134,18 @@ async function anotherAccount(deps, prior, job, providers) {
     if (!independentReviewer(prior, target)) {
       continue;
     }
-    const ready = await deps.queue.canRun({
-      ...job,
-      ...target,
-      account_id: account.id,
-    });
+    const ready = await reviewerReadiness(
+      deps,
+      project,
+      { ...job, provider, account_id: account.id },
+      { model }
+    );
     if (ready) {
       return { target, ready };
     }
-    waiting ??= { target, ready };
+    if (ready === false) {
+      waiting ??= { target, ready };
+    }
   }
   return waiting;
 }

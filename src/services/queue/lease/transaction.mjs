@@ -1,8 +1,8 @@
 import { notFound } from '#core/errors.mjs';
 import { toJson } from '#store/columns.mjs';
-import { forUpdate, sqlList } from '#store/sql.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
-import { ACTIVE_STATES_SQL, LEASE_REQUESTS } from '../../constants.mjs';
+import { LEASE_REQUESTS } from '../../constants.mjs';
 import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
 import { lockNodeLeases, platformSkips } from '../../nodes.mjs';
@@ -18,7 +18,7 @@ import { jobSubject } from '../rows.mjs';
 import { claimSignedCandidate } from '../signed-candidate.mjs';
 import { gpuFull } from './candidates.mjs';
 import { claimFirst } from './claim.mjs';
-import { roomFor } from './room.mjs';
+import { fullProviders, roomFor } from './room.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { LeasedJob, LeaseRequest, QueueDeps } from '../../types.d.ts' */
@@ -62,33 +62,6 @@ const nodeRow = ({ store }, nodeId) =>
     'SELECT draining, capabilities, platform, role FROM nodes WHERE id = ?',
     [nodeId]
   );
-
-/**
- * The providers this node already runs as many jobs of as its limit allows.
- *
- * @param {QueueDeps} deps - The store
- * @param {LeaseRequest} request - The lease request
- * @returns {Promise<string[]>} The providers to skip
- */
-const fullProviders = async ({ store }, { nodeId, providerLimits }) => {
-  const limited = Object.entries(providerLimits ?? {});
-  if (limited.length === 0) {
-    return [];
-  }
-
-  const rows = await store.all(
-    `SELECT provider, COUNT(*) AS n FROM jobs
-     WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}
-       AND provider IN ${sqlList(limited.map(([provider]) => provider))}
-     GROUP BY provider`,
-    [nodeId, ...limited.map(([provider]) => provider)]
-  );
-  const active = new Map(rows.map(row => [row.provider, Number(row.n)]));
-
-  return limited
-    .filter(([provider, limit]) => (active.get(provider) ?? 0) >= limit)
-    .map(([provider]) => provider);
-};
 
 /**
  * Claims the first job a node with room can take.

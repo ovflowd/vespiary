@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import {
   digestLine,
   inboxOf,
   notifications,
 } from '#services/notifications.mjs';
 
+import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { formatMessage } from '../format.mjs';
 import { enqueueNotification } from '../outbox.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
@@ -186,7 +188,7 @@ it('delivers decisions through the bell and private messages, with a private rem
       { limit: 100, cursor: 0 }
     );
     assert.ok(page.items.some(item => item.ref === approval.ref));
-    h.clock.advance(3600_000);
+    h.clock.advance(4 * HOUR_MS);
     await h.services.approvals.expireDue();
     await h.settle();
     assert.ok(
@@ -209,6 +211,68 @@ it('delivers decisions through the bell and private messages, with a private rem
   }
 });
 
+for (const queue of ['current outbox', 'legacy outbox']) {
+  it(`keeps decisions private with group approvals enabled (${queue}, reminder at 120 minutes, expiry at 180 minutes)`, async t => {
+    const h = await createHarness({
+      messaging: { notifications: { reminderMinutes: 120 } },
+      channels: [
+        {
+          id: 'wa',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: ['approvals'],
+        },
+      ],
+    });
+    t.after(() => h.stop());
+    const { approvals, kv } = h.services;
+    const approval = await approvals.createDecision(
+      {
+        title: 'Private release choice',
+        context: 'Decide before the release window closes.',
+        options: [
+          { label: 'Release', consequence: 'Proceed.' },
+          { label: 'Defer', consequence: 'Wait.' },
+        ],
+        expires_in: 180 * 60,
+      },
+      { by: 'token:orchestrator' }
+    );
+    await h.settle();
+    assert.match(announced(h, approval.ref)[0], /Decision requested/);
+
+    h.clock.advance(HOUR_MS);
+    await approvals.expireDue();
+    await h.settle();
+    assert.equal(announced(h, approval.ref).length, 1);
+    const keys = await kv.keys(OUTBOX_NAMESPACE);
+    assert.equal(keys.length, 1);
+    const [key] = keys;
+    const entry = await kv.get(OUTBOX_NAMESPACE, key);
+    assert.equal(entry.message.approvalId, approval.id);
+    assert.equal(entry.schedule.reminder, true);
+    if (queue === 'legacy outbox') {
+      await kv.set(
+        OUTBOX_NAMESPACE,
+        key,
+        { ...entry, groupText: `Review approval \`${approval.ref}\`.` },
+        { encrypt: true }
+      );
+    }
+
+    h.clock.advance(HOUR_MS);
+    await approvals.expireDue();
+    await h.settle();
+    const messages = announced(h, approval.ref);
+    assert.equal(messages.length, 2);
+    assert.match(messages[1], /Decision overdue/);
+    assert.deepEqual(
+      h.sent().map(({ type }) => type),
+      ['dm', 'dm']
+    );
+  });
+}
+
 it('sends each approver one message per decision reminder', async () => {
   const h = await createHarness();
   try {
@@ -220,7 +284,6 @@ it('sends each approver one message per decision reminder', async () => {
           { label: 'Release', consequence: 'Return the go-ahead.' },
           { label: 'Defer', consequence: 'Wait.' },
         ],
-        expires_in: 7200,
       },
       { by: 'token:orchestrator' }
     );
@@ -234,8 +297,15 @@ it('sends each approver one message per decision reminder', async () => {
             message.to === PHONES.alice &&
             message.text.includes('Decision overdue')
         );
+    h.clock.advance(HOUR_MS);
+    await h.services.approvals.expireDue();
+    await h.settle();
     assert.equal(overdue().length, 0);
-    h.clock.advance(3600_000);
+    h.clock.advance(4 * HOUR_MS);
+    await h.services.approvals.expireDue();
+    await h.settle();
+    assert.equal(overdue().length, 1);
+    h.clock.advance(4 * HOUR_MS);
     await h.services.approvals.expireDue();
     await h.settle();
     assert.equal(overdue().length, 1);
@@ -243,6 +313,60 @@ it('sends each approver one message per decision reminder', async () => {
     await h.stop();
   }
 });
+
+for (const [expires, withdrawAt, delivered] of /** @type {const} */ ([
+  [270, null, 1],
+  [180, null, 0],
+  [270, 180, 0],
+])) {
+  it(`rechecks the one-hour reminder at minute 240 (expires at ${expires}, withdrawal ${withdrawAt ?? 'none'})`, async t => {
+    const h = await createHarness();
+    t.after(() => h.stop());
+    const { approvals } = h.services;
+    const approval = await approvals.createDecision(
+      {
+        title: 'Release choice',
+        context: 'Decide before the release window closes.',
+        options: [
+          { label: 'Release', consequence: 'Proceed.' },
+          { label: 'Defer', consequence: 'Wait.' },
+        ],
+        expires_in: expires * 60,
+      },
+      { by: 'token:orchestrator' }
+    );
+    await h.settle();
+    assert.equal(announced(h, approval.ref).length, 1);
+    const overdue = () =>
+      announced(h, approval.ref).filter(text =>
+        text.includes('Decision overdue')
+      );
+    h.clock.advance(HOUR_MS);
+    await approvals.expireDue();
+    await h.settle();
+    assert.equal(overdue().length, 0);
+    const queued = await h.services.kv.keys(OUTBOX_NAMESPACE);
+    assert.equal(queued.length, 1);
+    const reminder = await h.services.kv.get(OUTBOX_NAMESPACE, queued[0]);
+    assert.equal(reminder.schedule.reminder, true);
+    assert.equal(reminder.message.approvalId, approval.id);
+    let previous = 60;
+    for (const minute of [180, 239, 240, 269, 270]) {
+      h.clock.advance((minute - previous) * MINUTE_MS);
+      if (minute === withdrawAt) {
+        await approvals.cancel(approval.id, { by: 'token:orchestrator' });
+      }
+      await approvals.expireDue();
+      await h.settle();
+      assert.equal(overdue().length, minute < 240 ? 0 : delivered);
+      previous = minute;
+    }
+    const remaining = await h.services.kv.get(OUTBOX_NAMESPACE, queued[0]);
+    assert.equal(remaining, undefined);
+    const final = await approvals.get(approval.id);
+    assert.equal(final.state, withdrawAt === null ? 'expired' : 'cancelled');
+  });
+}
 
 /** @type {[string, LandingChange | null, string][]} */
 const announcements = [
@@ -293,7 +417,7 @@ for (const [platform, id] of /** @type {const} */ ([
         const others = h.sent().length;
         assert.equal(others, 1);
         const { ref } = await fileLanding(h, change);
-        h.clock.advance(3600_000);
+        h.clock.advance(4 * HOUR_MS);
         await h.services.approvals.expireDue();
         await h.settle();
         const texts = h

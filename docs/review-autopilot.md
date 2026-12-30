@@ -150,7 +150,9 @@ providers, the queue can only check the information it has.
 When a worker asks for a waiting automatic job whose provider it cannot run, the
 queue considers configured fallbacks, accounts, the swarm default and preferred
 models. Triage and tie-breaks still require a different provider, model or account
-from the original review. If the independent targets are temporarily unavailable, the
+from the original review. This includes tie-breaks queued before an upgrade. An eligible
+satellite can offer an independent reviewer even if that provider is disabled on the primary.
+If the independent targets are temporarily unavailable, the
 review queues and resumes when a worker can run it. Account pins stay in place.
 Conflict repairs and their lightweight reviews use their own ordered list of models
 and independence checks.
@@ -181,7 +183,9 @@ the current round and whether the daemon extended it.
 Approval applies only to the reviewed SHA. The daemon dismisses it when it observes a
 branch change or a new review. The [merge queue](merge-queue.md#queue-and-review)
 rechecks the source tip before landing. Automatic enrollment requires pushed work,
-an enabled queue and no explicit manual enrollment setting on the project or lane. Otherwise the owner
+an enabled queue for the branch the work was built for and no explicit manual enrollment setting
+on the project or lane. Work for an unknown or unserved branch stays reviewed without an alert.
+For a served branch with manual enrollment, the owner
 gets a **ready to land** notification and can use the recorded commit.
 A fresh manual review can approve the current pushed commit after a loop stops or
 waits for manual fixes. When the loop has ended, **Run again** on a cancelled or failed

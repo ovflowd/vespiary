@@ -20,6 +20,7 @@ import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { leasedBy } from './queue/rows.mjs';
+import { resolveIndependentTarget } from './queue/selection.mjs';
 import { waits } from './queue/waits.mjs';
 import { cancelReviews } from './review/cancel-reviews.mjs';
 
@@ -55,7 +56,7 @@ const defaultBackoffMs = attempt =>
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
  * @returns {BoundOperations<{ setModel: typeof setModel, setNode: typeof
  * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page,
- * canRun: typeof canRun, holds: typeof holds, jobHold: typeof jobHold, lease: typeof lease, heartbeat:
+ * canRun: typeof canRun, resolveIndependentTarget: typeof resolveIndependentTarget, holds: typeof holds, jobHold: typeof jobHold, lease: typeof lease, heartbeat:
  * typeof heartbeat, waits: typeof waits, markRunning: typeof markRunning,
  * complete: typeof complete, fail: typeof fail, reclaimExpired: typeof
  * reclaimExpired, memoryHistoryStatus: typeof memoryHistoryStatus,
@@ -81,6 +82,7 @@ export const createQueueService = (deps, services, options = {}) =>
       list,
       page,
       canRun,
+      resolveIndependentTarget,
       holds,
       jobHold,
       lease,

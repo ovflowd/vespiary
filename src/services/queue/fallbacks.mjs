@@ -12,7 +12,6 @@ import { targetHold } from './target-readiness.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { NodePolicy } from './node-holds.mjs' */
 /** @import { QueueDeps,LeaseRequest,NodeInfo,Project } from '../types.d.ts' */
 
 /** Encodes a target exactly as stored in attemptedTargets.
@@ -158,16 +157,16 @@ const roleAllows = (providers, row, { provider, model }, reported) => {
 /** @param {QueueDeps} deps - Queue services
  * @param {Row} row - Job
  * @param {Pick<Settings,'providers'|'swarm'>} config - Settings
- * @param {{fallbacks:string[],reported?:boolean,retryModel:boolean,project:Project,nodeId?:string}} options - Routing constraints
+ * @param {{fallbacks:string[],reported?:boolean,retryModel:boolean,project:Project,nodeId?:string,independent:boolean}} options - Routing constraints
  * @returns {Promise<string[]>} Targets to consider */
 async function replacementOrder(
   deps,
   row,
   config,
-  { fallbacks, reported, retryModel, project, nodeId }
+  { fallbacks, reported, retryModel, project, nodeId, independent }
 ) {
   let order = fallbacks;
-  if (reported && automatic(row, project, config.swarm)) {
+  if (reported && automatic(row, project, config.swarm, independent)) {
     order = await automaticSpecs(deps, config, nodeId);
   }
   if (!retryModel) {
@@ -214,6 +213,7 @@ const replacement = async (deps, row, options) => {
     ...options,
     retryModel,
     project,
+    independent: Boolean(independent),
   });
   for (const spec of choices) {
     const target = fallbackTarget(
@@ -230,7 +230,7 @@ const replacement = async (deps, row, options) => {
       skipped.push(problem);
       continue;
     }
-    if (!independent(target) || rejected(target, metadata)) {
+    if (independent?.(target) === false || rejected(target, metadata)) {
       continue;
     }
     const blocked = reasons.has(provider) || skip.includes(provider);
@@ -269,6 +269,15 @@ const reasonsFor = (row, { reasons, skip }) => {
     : relevant;
 };
 
+/** Whether retry backoff permits an early move to another provider.
+ * @param {Row} row - Queued job
+ * @param {number} now - Routing time
+ * @returns {boolean} Whether this is a usage-limit requeue awaiting reset
+ */
+export const earlyFallback = (row, now) =>
+  Number(row.available_at) > now &&
+  schedulingMetadata(row).usageLimitUntil === Number(row.available_at);
+
 /**
  * @param {Row} candidate - Queued job
  * @param {Row} metadata - Validated scheduling history
@@ -278,7 +287,7 @@ const reasonsFor = (row, { reasons, skip }) => {
  */
 function primaryReason(candidate, metadata, reasons, now) {
   if (Number(candidate.available_at) > now) {
-    if (metadata.usageLimitUntil !== Number(candidate.available_at)) {
+    if (!earlyFallback(candidate, now)) {
       return null;
     }
     return /weekly/i.test(candidate.error ?? '')
@@ -462,21 +471,22 @@ export const rejectModel = async (deps, row) => {
 /**
  * @param {QueueDeps} deps - Scheduling services
  * @param {Row} row - Waiting job
- * @param {NodePolicy & {reasons:Map<string,string>}} policy - Primary account availability
+ * @param {{now:number}} policy - Snapshot time
  * @param {NodeInfo} [worker] - Candidate node, when registered
  * @returns {Promise<boolean>} Whether a configured fallback is available
  */
 export async function localFallback(deps, row, policy, worker) {
-  if (
-    worker?.role === 'satellite' ||
-    !policy.fallbacks.length ||
-    row.account_id
-  ) {
+  if (worker?.role === 'satellite' || row.account_id) {
     return false;
   }
   const nodeId = worker?.id ?? row.node_affinity ?? '';
+  const options = await fallbackPolicy(deps, { nodeId });
+  if (!options) {
+    return false;
+  }
   const decision = await routeJob(deps, { ...row }, nodeId, {
-    ...policy,
+    ...options,
+    now: policy.now,
     nodeId,
     skip: platformSkips(worker),
     /** @param {Row} target - Candidate target

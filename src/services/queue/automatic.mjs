@@ -5,7 +5,7 @@ import { fromJson } from '#store/columns.mjs';
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue } from '../kv.mjs';
 import { list, runsProviderJobs } from '../nodes.mjs';
-import { independentReviewer } from '../review/convergence.mjs';
+import { independentReviewer, reviewStage } from '../review/convergence.mjs';
 import { KEEPER } from '../review/followup-rules.mjs';
 import { reviewPolicy } from '../review/policy.mjs';
 import { liveNodes } from './lease/room.mjs';
@@ -84,22 +84,22 @@ export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
 /** Recover independence from the series, including jobs queued before upgrade.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Waiting job
- * @returns {Promise<(target:{provider:string,model:string|null})=>boolean>} Filter for replacements */
+ * @returns {Promise<((target:{provider:string,model:string|null})=>boolean)|undefined>} Filter when independence is required */
 export async function independentTarget({ store }, row) {
   const triage = row.created_by === 'review-triage';
   if (
     !triage &&
     (row.created_by !== 'review-autopilot' || row.kind !== 'review')
   ) {
-    return () => true;
+    return;
   }
   const root = await store.get('SELECT review_data FROM jobs WHERE id=?', [
     row.review_root ?? row.parent_id,
   ]);
   const data = /** @type {Series} */ (fromJson(root?.review_data, {}) ?? {});
   const prior = data.history?.findLast(round => round.reviewedSha);
-  if (!triage && !prior?.responses?.some(item => item.status === 'disputed')) {
-    return () => true;
+  if (!triage && reviewStage(data) !== 'tie-break') {
+    return;
   }
   return target => Boolean(prior && independentReviewer(prior, target));
 }
@@ -109,8 +109,9 @@ export async function independentTarget({ store }, row) {
  * @param {Row} row - Job
  * @param {Project} project - Current project
  * @param {Settings['swarm']} swarm - Current defaults
+ * @param {boolean} independent - The review series requires an independent target
  * @returns {boolean} Whether the scheduler may look beyond normal fallbacks */
-export function automatic(row, project, swarm) {
+export function automatic(row, project, swarm, independent) {
   const meta = schedulingMetadata(row);
   if (providerPinned(row, meta)) {
     return false;
@@ -119,6 +120,7 @@ export function automatic(row, project, swarm) {
     return row.automatic_provider === 1;
   }
   if (
+    independent ||
     row.created_by === 'review-triage' ||
     (row.created_by === KEEPER && meta.followups)
   ) {

@@ -348,14 +348,29 @@ export const validateProjectTargets = async (settings, current, overrides) => {
  * @param {QueueDeps} deps - Queue services
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string} provider - Provider id
- * @param {Parameters<typeof candidateTarget>[3] & {labels:string[],job:{kind:string,mode:'rw'|'ro'}}} input - Job fields
+ * @param {Parameters<typeof candidateTarget>[3] & {labels:string[],job:{kind:string,mode:'rw'|'ro'},workerReady?:(target:ReturnType<typeof candidateTarget>)=>Promise<boolean>}} input - Job fields and optional check for a locally disabled provider
  * @returns {Promise<ReturnType<typeof candidateTarget>>} The checked target
  */
 export const resolveTarget = async (deps, overrides, provider, input) => {
+  const { workerReady } = input;
   if (input.nodeAffinity) {
     await validatePin(deps, input.nodeAffinity, provider, input.labels);
   }
   const config = await routing(deps.settings);
+  const key = /** @type {keyof Settings['providers']} */ (provider);
+  const local = config.providers[key];
+  if (!local.enabled && workerReady) {
+    const remote = {
+      ...config,
+      providers: { ...config.providers, [key]: { ...local, enabled: true } },
+    };
+    const target = checkedTarget(remote, overrides, provider, input);
+    validateFallbacks(config, overrides, input.nodeAffinity);
+    const ready = await workerReady(target);
+    if (ready) {
+      return target;
+    }
+  }
   const target = checkedTarget(config, overrides, provider, input);
   validateFallbacks(config, overrides, input.nodeAffinity);
   return target;

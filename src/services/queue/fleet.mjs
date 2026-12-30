@@ -33,20 +33,12 @@ export const matching = (nodes, row, fallbacks = false) => {
 /** Check the exact target without letting a fallback stand in for it.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Proposed target and job constraints
+ * @param {boolean} [remoteOnly] - Require a satellite that reported the provider available
  * @returns {Promise<boolean>} Whether a worker can take it, or the fleet is still unknown */
-export async function canRun(deps, row) {
+export async function canRun(deps, row, remoteOnly = false) {
   const nodes = await list(deps);
   if (!nodes.length) {
-    const accounts = await deps.accounts.list();
-    if (
-      row.kind === 'review' &&
-      accounts.some(account => account.provider === row.provider) &&
-      !row.account_id
-    ) {
-      const free = await deps.accounts.candidates(row.provider);
-      return free.length > 0;
-    }
-    return true;
+    return remoteOnly ? false : readyWithoutWorkers(deps, row);
   }
   const now = deps.clock.now();
   const { maxConcurrentJobs } = await deps.settings.get('swarm');
@@ -72,6 +64,12 @@ export async function canRun(deps, row) {
     metadata: { providerLocked: true, accountFailover: row.accountFailover },
   };
   for (const node of ready) {
+    if (remoteOnly) {
+      const offered = await offersProvider(policy.offerOf, node, row.provider);
+      if (!offered) {
+        continue;
+      }
+    }
     const hold = await nodeHold(deps, candidate, [node], policy);
     if (hold) {
       continue;
@@ -85,4 +83,36 @@ export async function canRun(deps, row) {
     }
   }
   return false;
+}
+
+/** @param {ReturnType<typeof offerReader>} offerOf - Read a live worker’s offer
+ * @param {NodeInfo} node - Eligible worker
+ * @param {string} provider - Provider enabled on the worker
+ * @returns {Promise<boolean>} Whether a satellite explicitly offers this provider
+ */
+async function offersProvider(offerOf, node, provider) {
+  if (node.role !== 'satellite') {
+    return false;
+  }
+  const offer = await offerOf(node.id);
+  return Boolean(
+    offer?.remote && offer.reportsAvailability && !offer.unavailable[provider]
+  );
+}
+
+/** @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Proposed target
+ * @returns {Promise<boolean>} Whether local account state permits a review before workers register
+ */
+async function readyWithoutWorkers(deps, row) {
+  const accounts = await deps.accounts.list();
+  if (
+    row.kind === 'review' &&
+    accounts.some(account => account.provider === row.provider) &&
+    !row.account_id
+  ) {
+    const free = await deps.accounts.candidates(row.provider);
+    return free.length > 0;
+  }
+  return true;
 }

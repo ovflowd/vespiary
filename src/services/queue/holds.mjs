@@ -9,12 +9,12 @@ import {
 import { jobSearch } from '../job-search.mjs';
 import { list, runsAgents } from '../nodes.mjs';
 import { childRoot } from '../review/children.mjs';
-import { localFallback } from './fallbacks.mjs';
+import { earlyFallback, localFallback } from './fallbacks.mjs';
 import { matching } from './fleet.mjs';
 import { boundToNode } from './job-node.mjs';
 import { liveNodes, online } from './lease/room.mjs';
 import { schedulingMetadata } from './metadata.mjs';
-import { hookReader, nodeHold, noWorker, offerReader } from './node-holds.mjs';
+import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { possibleTarget } from './node-target.mjs';
 import { signingPath } from './signed-candidate.mjs';
 
@@ -49,39 +49,33 @@ export const reviewHold = async (deps, candidate, paused) => {
 const NAMED = 5;
 
 /**
- * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Waiting job
  * @param {Fleet} fleet - Worker heartbeats
- * @param {NodePolicy} policy - Scheduling state
- * @returns {Promise<Hold|null>} Why no node matches the job
+ * @param {number} now - Snapshot time
+ * @returns {Hold|null} Which worker requirement is unmet
  */
-const noMatchingNode = async (deps, row, { nodes, live }, policy) => {
+const noMatchingNode = (row, { nodes, live }, now) => {
   const node = nodes.find(item => item.id === row.node_affinity);
   if (node && !live.includes(node)) {
     const state =
-      runsAgents(node) && !online(node, policy.now)
-        ? 'is offline'
-        : 'runs no jobs';
+      runsAgents(node) && !online(node, now) ? 'is offline' : 'runs no jobs';
     return { reason: `${node.name} ${state}`, node };
   }
-  if (row.node_affinity || !nodes.length) {
+  if ((!node && row.node_affinity) || !nodes.length) {
     return null;
   }
-  const available = matching(
-    nodes.filter(item => online(item, policy.now) && !live.includes(item)),
-    row,
-    true
-  ).filter(item => !item.draining);
-  if (!available.length) {
-    return { reason: noWorker(row) };
+  const eligible = matching(nodes.filter(runsAgents), row, true);
+  if (!eligible.length) {
+    return { reason: 'no matching node meets the job’s worker requirements' };
   }
-  const blocked = await nodeHold(deps, row, available, {
-    ...policy,
-    requireRunnable: true,
-  });
-  return {
-    reason: blocked ? noWorker(row) : 'no matching node has job capacity',
-  };
+  const connected = eligible.filter(worker => online(worker, now));
+  if (!connected.length) {
+    return { reason: 'all matching nodes are offline' };
+  }
+  if (connected.every(worker => worker.draining)) {
+    return { reason: 'node draining' };
+  }
+  return { reason: 'no matching node has job capacity' };
 };
 
 /**
@@ -93,12 +87,15 @@ const noMatchingNode = async (deps, row, { nodes, live }, policy) => {
  * @returns {Promise<Hold|null>} Why it waits
  */
 const waitsForNode = async (deps, row, { nodes, live }, policy) => {
-  if (Number(row.available_at) > policy.now) {
+  if (
+    Number(row.available_at) > policy.now &&
+    !earlyFallback(row, policy.now)
+  ) {
     return null;
   }
   const targets = matching(live, row, true);
   if (!targets.length) {
-    return noMatchingNode(deps, row, { nodes, live }, policy);
+    return noMatchingNode(row, { nodes, live }, policy.now);
   }
   const node = live.length > 1 && targets.length === 1 ? targets[0] : undefined;
   const ready = targets.filter(item => !item.draining);
@@ -422,16 +419,18 @@ async function providerHold(deps, row, policy, ready) {
     const possible = await localFallback(deps, row, policy);
     return possible ? null : reason;
   }
+  const eligibleNow =
+    Number(row.available_at) <= policy.now || earlyFallback(row, policy.now);
   for (const worker of ready) {
     const offer = await policy.offerOf(worker.id);
-    if (offer && Number(row.available_at) <= policy.now) {
-      const refusal = await nodeHold(deps, row, [worker], policy);
-      if (!refusal) {
-        return null;
-      }
-    } else {
+    if (!offer) {
       const possible = await localFallback(deps, row, policy, worker);
       if (possible) {
+        return null;
+      }
+    } else if (eligibleNow) {
+      const refusal = await nodeHold(deps, row, [worker], policy);
+      if (!refusal) {
         return null;
       }
     }

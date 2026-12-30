@@ -434,10 +434,128 @@ queueSuite(
         project.id,
       ]);
       const hold = await queue.jobHold(job.id, [worker]);
-      assert.match(hold ?? '', /No matching node.*Codex/);
+      assert.equal(
+        hold,
+        'no matching node meets the job’s worker requirements'
+      );
       const held = await queue.holds([worker]);
       assert.equal(held.total, 1);
     });
+
+    for (const [scenario, reason] of [
+      ['offline', 'all matching nodes are offline'],
+      ['missing label', 'no matching node meets the job’s worker requirements'],
+    ]) {
+      it(`reports worker requirements before provider holds (${scenario})`, async () => {
+        const { queue, nodes } = t.services;
+        const worker = await join('worker', 'member');
+        const job = await enqueue('waiting', {
+          labels: scenario === 'missing label' ? ['special'] : [],
+        });
+        if (scenario === 'offline') {
+          t.clock.advance(3_600_000);
+        }
+        const snapshot = await nodes.list();
+        const hold = await queue.jobHold(job.id, snapshot);
+        assert.equal(hold, reason);
+        const summary = await queue.holds(snapshot);
+        assert.deepEqual(summary.reasons, {
+          [reason]: 1,
+        });
+
+        await nodes.heartbeat(worker.id);
+        const offer = { nodeId: worker.id, unavailable: {} };
+        const before = await queue.lease(offer);
+        if (scenario === 'offline') {
+          assert.equal(before?.id, job.id);
+        } else {
+          assert.equal(before, null);
+          const labeled = await nodes.register({
+            id: 'labeled',
+            role: 'member',
+            name: 'labeled',
+            version: '1',
+            labels: ['special'],
+          });
+          const leased = await queue.lease({
+            ...offer,
+            nodeId: labeled.id,
+            labels: ['special'],
+          });
+          assert.equal(leased?.id, job.id);
+        }
+      });
+    }
+
+    for (const [route, grokState, runsEarly] of [
+      ['automatic', 'available', true],
+      ['automatic', 'unavailable', false],
+      ['configured', 'available', true],
+      ['configured', 'unavailable', false],
+      ['pinned', 'available', false],
+      ['automatic', 'at capacity', false],
+    ]) {
+      it(`agrees with leasing during a usage-limit requeue (${route}, Grok ${grokState})`, async () => {
+        const { queue, settings } = t.services;
+        await settings.update('swarm', {
+          fallbacks: route === 'configured' ? ['grok'] : [],
+        });
+        const worker = await join('worker', 'member');
+        await reviewedAccount(t.services, {
+          provider: 'grok',
+          label: 'Grok',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        const codex = await reviewedAccount(t.services, {
+          provider: 'codex',
+          label: 'Codex',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        const job = await queue.enqueue(
+          {
+            project: project.id,
+            title: 'Review',
+            prompt: 'inspect',
+            kind: 'review',
+            ...(route === 'configured' && { provider: 'codex' }),
+            ...(route === 'pinned' && { accountId: codex.id }),
+          },
+          { by: 'review-autopilot' }
+        );
+        const full = grokState === 'at capacity';
+        const offer = {
+          nodeId: worker.id,
+          ...(full && { providerLimits: { grok: 1 } }),
+          unavailable:
+            grokState !== 'unavailable'
+              ? unavailableExcept('codex', 'grok')
+              : unavailableExcept('codex'),
+        };
+        if (full) {
+          const busy = await enqueue('busy', { provider: 'grok', priority: 1 });
+          const leased = await queue.lease(offer);
+          assert.equal(leased?.id, busy.id);
+        }
+        const initial = await queue.lease(offer);
+        assert.equal(initial?.id, job.id);
+        assert.equal(initial.provider, 'codex');
+        const until = t.clock.now() + 3_600_000;
+        await queue.fail(job.id, initial.leaseToken, {
+          error: 'usage limit',
+          usageLimited: { availableAt: until },
+        });
+        const held = await queue.holds([worker]);
+        assert.equal(held.total, runsEarly ? 0 : 1);
+        assert.equal(held.until, runsEarly ? undefined : until);
+        const hold = await queue.jobHold(job.id, [worker]);
+        assert.equal(hold, runsEarly ? null : 'usage limit');
+        const leased = await queue.lease(offer);
+        const target = leased && [leased.id, leased.provider];
+        assert.deepEqual(target, runsEarly ? [job.id, 'grok'] : null);
+      });
+    }
 
     it('counts drains and provider cooldowns only for matching queued jobs', async () => {
       const { queue, nodes, accounts } = t.services;

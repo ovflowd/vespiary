@@ -70,9 +70,10 @@ const shipAnswer = item => ({
 /** @param {TestServices} t - Review store
  * @param {Record<string, unknown>} [options] - Project review options
  * @param {boolean} [fallback] - Configure an independent target
+ * @param {()=>Promise<void>} [beforeDispatch] - Set worker availability before the independent review
  * @returns {Promise<{ root: Job, original:
  * Job, item: Finding }>} */
-async function startTriage(t, options = {}, fallback = true) {
+async function startTriage(t, options = {}, fallback = true, beforeDispatch) {
   const root = await setup(t, {
     convergence: 'converge',
     softLimit: 1,
@@ -89,6 +90,7 @@ async function startTriage(t, options = {}, fallback = true) {
     baseCommit: head,
     model: 'original',
   });
+  await beforeDispatch?.();
   await reviews.tick();
   return { root, original, item };
 }
@@ -96,9 +98,10 @@ async function startTriage(t, options = {}, fallback = true) {
 /** @param {TestServices} db - Review store
  * @param {boolean} fallback - Configure an independent target
  * @param {Record<string, unknown>} [options] - Project review options
+ * @param {()=>Promise<void>} [beforeDispatch] - Set worker availability before the independent review
  * @returns {Promise<{ root: Job, original:
  * Job }>} */
-async function startTieBreak(db, fallback, options) {
+async function startTieBreak(db, fallback, options, beforeDispatch) {
   const root = await setup(db, options);
   const { reviews, settings } = db.services;
   if (fallback) {
@@ -113,6 +116,7 @@ async function startTieBreak(db, fallback, options) {
   await finish(db, 'B1 disputed: the guard rejects the missing input', {
     commit: head,
   });
+  await beforeDispatch?.();
   await reviews.tick();
   return { root, original };
 }

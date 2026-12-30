@@ -356,12 +356,18 @@ for (const waiting of [false, true]) {
   });
 }
 
-for (const configured of ['swarm', 'project']) {
-  it(`moves a tie-break after Claude signs out (Codex reviewer configured in ${configured})`, async () => {
+for (const [configured, row] of [
+  ['swarm', 'fresh'],
+  ['project', 'fresh'],
+  ['swarm', 'legacy'],
+  ['project', 'legacy'],
+  ['swarm', 'legacy pinned'],
+]) {
+  it(`routes a tie-break after Claude signs out (${configured}, ${row})`, async () => {
     await using t = await createTestServices();
     const { queue, nodes, settings } = t.services;
     await settings.update('swarm', { fallbacks: [] });
-    await reviewedAccount(t.services, {
+    const claude = await reviewedAccount(t.services, {
       provider: 'claude',
       label: 'Claude',
       authKind: 'api_key',
@@ -375,6 +381,12 @@ for (const configured of ['swarm', 'project']) {
     });
     const [child] = await queue.list({ state: 'queued' });
     assert.equal(child.provider, 'claude');
+    if (row !== 'fresh') {
+      await t.store.run(
+        'UPDATE jobs SET automatic_provider=NULL, account_id=? WHERE id=?',
+        [row === 'legacy pinned' ? claude.id : null, child.id]
+      );
+    }
     await reviewedAccount(t.services, {
       provider: 'grok',
       label: 'Grok',
@@ -395,10 +407,66 @@ for (const configured of ['swarm', 'project']) {
       },
     };
     const leased = await queue.lease(offer);
+    if (row === 'legacy pinned') {
+      assert.equal(leased, null);
+      const resumed = await queue.lease({
+        ...offer,
+        unavailable: unavailableExcept('claude', 'grok'),
+      });
+      assert.equal(resumed?.id, child.id);
+      assert.equal(resumed.provider, 'claude');
+      assert.equal(resumed.accountId, claude.id);
+      return;
+    }
     assert.equal(leased?.id, child.id);
     assert.equal(leased.provider, 'grok');
     assert.equal(leased.autopilot?.root, root.id);
   });
+}
+
+for (const stage of ['triage', 'tie-break']) {
+  for (const availability of ['ready', 'signed out', 'terms pending']) {
+    it(`validates a locally disabled Claude reviewer (${stage}, satellite ${availability})`, async () => {
+      await using t = await createTestServices();
+      const { queue, nodes, settings, jobs } = t.services;
+      await settings.update('swarm', { fallbacks: [] });
+      await settings.update('providers', { claude: { enabled: false } });
+      const offer = {
+        nodeId: 'sat',
+        noFileProjects: true,
+        unavailable: {
+          ...unavailableExcept('claude'),
+          ...(availability === 'signed out' && { claude: 'is signed out' }),
+        },
+        pendingTerms: availability === 'terms pending' ? ['claude'] : [],
+      };
+      const beforeDispatch = async () => {
+        await nodes.register({
+          id: offer.nodeId,
+          name: 'satellite',
+          role: 'satellite',
+          version: '1',
+        });
+        const leased = await queue.lease(offer);
+        assert.equal(leased, null);
+      };
+      const start =
+        stage === 'triage'
+          ? startTriage(t, {}, false, beforeDispatch)
+          : startTieBreak(t, false, {}, beforeDispatch);
+      const { root } = await start;
+      const [child] = await queue.list({ state: 'queued' });
+      if (availability !== 'ready') {
+        assert.equal(child, undefined);
+        const saved = await jobs.get(root.id);
+        assert.equal(saved.autopilot?.status, 'needs owner');
+        return;
+      }
+      assert.equal(child?.provider, 'claude');
+      const lease = await queue.lease(offer);
+      assert.equal(lease?.id, child.id);
+    });
+  }
 }
 
 it('recovers waiting triage using a satellite login without a fallback list', async () => {

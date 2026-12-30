@@ -1,5 +1,6 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 import { jobTotal, viewedJobCapacity } from '#executor/capacity.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 import { ACTIVE_STATES_SQL } from '../../constants.mjs';
 import { runsAgents } from '../../nodes.mjs';
@@ -66,3 +67,30 @@ export const liveNodes = (nodes, now, settings) =>
         })
       ) !== 0
   );
+
+/**
+ * The providers this node already runs as many jobs of as its limit allows.
+ *
+ * @param {QueueDeps} deps - The store
+ * @param {LeaseRequest} request - The lease request
+ * @returns {Promise<string[]>} The providers to skip
+ */
+export const fullProviders = async ({ store }, { nodeId, providerLimits }) => {
+  const limited = Object.entries(providerLimits ?? {});
+  if (limited.length === 0) {
+    return [];
+  }
+
+  const rows = await store.all(
+    `SELECT provider, COUNT(*) AS n FROM jobs
+     WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}
+       AND provider IN ${sqlList(limited.map(([provider]) => provider))}
+     GROUP BY provider`,
+    [nodeId, ...limited.map(([provider]) => provider)]
+  );
+  const active = new Map(rows.map(row => [row.provider, Number(row.n)]));
+
+  return limited
+    .filter(([provider, limit]) => (active.get(provider) ?? 0) >= limit)
+    .map(([provider]) => provider);
+};

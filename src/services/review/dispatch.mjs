@@ -11,12 +11,14 @@ import { triagePrompt } from '#src/review/triage.mjs';
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
-import { setValue } from '../kv.mjs';
+import { getValue } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { independentReview } from '../queue/selection.mjs';
+import { workBases } from '../work-base.mjs';
 import { matchesReview, partialFixReview } from './children.mjs';
+import { reviewStage } from './convergence.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
 import { reviewer } from './reviewer.mjs';
@@ -73,11 +75,12 @@ async function childSpec(ctx, kind) {
     const jobs = {
       get: getJob.bind(null, deps),
       hasPull: hasPull.bind(null, deps),
+      workBases: workBases.bind(null, deps),
     };
     const shorter = await jobChecksFor(
-      { settings: deps.settings, jobs },
+      { settings: deps.settings, kv: { get: getValue.bind(null, deps) }, jobs },
       project,
-      { branch: work.branch, baseRef: fixBase(work) ?? null, metadata: {} }
+      { ...work, baseRef: fixBase(work) ?? null }
     );
     return {
       prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
@@ -186,16 +189,6 @@ export async function latestPinnedReview(deps, work) {
   if (job && matchesReview(job, work)) {
     return job;
   }
-}
-
-/** @param {Context['data']} data - Series awaiting reviewer evidence
- * @returns {'tie-break' | 'reviewing'} A disputed blocker makes the next review
- * a tie-break. */
-export function reviewStage(data) {
-  const tie = data.history
-    .findLast(r => r.reviewedSha)
-    ?.responses?.some(item => item.status === 'disputed');
-  return tie ? 'tie-break' : 'reviewing';
 }
 
 /** @param {Context} ctx - Work to review
@@ -322,20 +315,4 @@ export async function queueTriage(ctx) {
   }
   // An unavailable target is distinct from a dispatch failure recorded as stuck.
   return child !== null;
-}
-
-/** @param {Context} ctx - Locked series
- * @param {Job} job - Review that approved the current head */
-export async function enrollApproved({ deps, work }, job) {
-  await setValue(deps, {
-    namespace: 'merge.reviews',
-    key: `${job.finishedAt}-${job.id}`,
-    value: {
-      project: work.projectId,
-      id: work.id,
-      head: work.metadata.commit,
-      review: job.id,
-      autopilot: true,
-    },
-  });
 }

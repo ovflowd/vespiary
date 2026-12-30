@@ -5,8 +5,14 @@ import { getProvider } from '#providers/registry.mjs';
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { platformSkips } from '../nodes.mjs';
-import { lacksModel, offeredReasons, routeJob } from './fallbacks.mjs';
+import {
+  earlyFallback,
+  lacksModel,
+  offeredReasons,
+  routeJob,
+} from './fallbacks.mjs';
 import { hookProjects } from './git-hooks.mjs';
+import { fullProviders } from './lease/room.mjs';
 import { NO_PIN, targetHold } from './target-readiness.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -16,6 +22,7 @@ import { NO_PIN, targetHold } from './target-readiness.mjs';
  * @typedef {object} LeaseOffer
  * @property {Record<string,string>} unavailable - Providers the node cannot run
  * @property {boolean} [reportsAvailability] - Whether the worker sent provider exclusions
+ * @property {LeaseRequest['providerLimits']} [providerLimits] - Concurrent jobs allowed per provider
  * @property {boolean} remote - A satellite, which picks from its own accounts
  * @property {string[]} [pendingTerms] - Its account targets, if it sends them
  * @property {boolean} [noGitHooks] - It has no agent user to run Git hooks
@@ -53,7 +60,12 @@ const noModelWithHooks = provider =>
 export const recordOffer = async (deps, request) => {
   const { nodeId, signedOut, pendingTerms, noFileProjects, noGitHooks } =
     request;
-  if (!request.unavailable && !signedOut && !noFileProjects) {
+  if (
+    !request.unavailable &&
+    !signedOut &&
+    !noFileProjects &&
+    !request.providerLimits
+  ) {
     return;
   }
   /** @type {LeaseOffer} */
@@ -62,6 +74,7 @@ export const recordOffer = async (deps, request) => {
     reportsAvailability: Boolean(request.unavailable),
     remote: Boolean(noFileProjects),
     pendingTerms,
+    providerLimits: request.providerLimits,
     noGitHooks,
   };
   const previous = await getValue(deps, LEASE_OFFERS, nodeId);
@@ -77,21 +90,26 @@ export const recordOffer = async (deps, request) => {
 /**
  * Share node offers across all jobs in a queue snapshot.
  * @param {QueueDeps} deps - Queue store
- * @returns {(nodeId: string) => Promise<LeaseOffer | undefined>} A cached
+ * @returns {(nodeId: string) => Promise<(LeaseOffer & {full:string[]}) | undefined>} A cached
  * reader of node offers.
  */
 export const offerReader = deps => {
-  /** @type {Map<string, LeaseOffer | undefined>} */
+  /** @type {Map<string, (LeaseOffer & {full:string[]}) | undefined>} */
   const cache = new Map();
   /**
    * @param {string} nodeId - Node
-   * @returns {Promise<LeaseOffer | undefined>} The node's last offer, if it
+   * @returns {Promise<(LeaseOffer & {full:string[]}) | undefined>} The node's last offer, if it
    * sent one.
    */
   return async nodeId => {
     if (!cache.has(nodeId)) {
+      /** @type {LeaseOffer|undefined} */
       const offer = await getValue(deps, LEASE_OFFERS, nodeId);
-      cache.set(nodeId, offer);
+      const full = await fullProviders(deps, {
+        nodeId,
+        providerLimits: offer?.providerLimits,
+      });
+      cache.set(nodeId, offer && { ...offer, full });
     }
     return cache.get(nodeId);
   };
@@ -170,7 +188,6 @@ const unavailableReason = (
  * @property {ReturnType<typeof hookReader>} hookedOn - Projects with Git hooks
  * @property {Account[]} accounts - This installation's accounts
  * @property {string[]} fallbacks - Provider order
- * @property {boolean} [requireRunnable] - Count only runnable targets when checking capacity
  * @property {number} now - Snapshot time
  * @property {string} [only] - Name of the node a job has to wait for although
  * there are others
@@ -193,6 +210,7 @@ const refusal = async (deps, row, node, policy) => {
   if (!offered && !unsupported) {
     return null;
   }
+  /** @type {LeaseOffer} */
   const offer = offered ?? { unavailable: {}, remote: role === 'satellite' };
   if (offer.noGitHooks && row.mode === 'rw') {
     const hooked = await hookedOn(role);
@@ -206,14 +224,17 @@ const refusal = async (deps, row, node, policy) => {
   for (const provider of skip) {
     reasons.set(provider, 'is unavailable');
   }
+  if (offered?.full.includes(row.provider) && !reasons.has(row.provider)) {
+    return `${getProvider(row.provider).label} has no free provider slot`;
+  }
   const candidate = { ...row };
   let primaryHold;
   const decision = await routeJob(deps, candidate, nodeId, {
-    reported: Boolean(offered),
+    reported: offer.reportsAvailability === true,
     nodeId,
     fallbacks,
     reasons,
-    skip,
+    skip: [...skip, ...(offered?.full ?? [])],
     now,
     /** @param {Row} target - Candidate target
      * @returns {Promise<string|null>} Why this account must wait */
@@ -226,24 +247,35 @@ const refusal = async (deps, row, node, policy) => {
     },
   });
   if (decision === null) {
-    if (primaryHold) {
-      return primaryHold;
-    }
-    const waits = await lacksModel(deps, candidate);
-    return waits
-      ? noModel(row.provider)
-      : (unavailableReason(
-          row,
-          { ...offer, unavailable: Object.fromEntries(reasons) },
-          policy
-        ) ??
-          `${getProvider(row.provider).label} has no eligible target on its node`);
+    return refusalReason(
+      deps,
+      candidate,
+      { ...offer, unavailable: Object.fromEntries(reasons) },
+      { policy, hold: primaryHold }
+    );
   }
-  if (decision) {
-    return policy.requireRunnable && 'park' in decision ? noWorker(row) : null;
-  }
-  return targetHold(deps, request, row, { held });
+  return decision ? null : targetHold(deps, request, row, { held });
 };
+
+/** @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Effective job target
+ * @param {LeaseOffer} offer - Provider exclusions on the node
+ * @param {{policy:NodePolicy,hold:string|null|undefined}} options - Scheduling state and account refusal
+ * @returns {Promise<string>} The reason the offer could not run the job
+ */
+async function refusalReason(deps, row, offer, { policy, hold }) {
+  if (earlyFallback(row, policy.now)) {
+    return 'usage limit';
+  }
+  if (hold) {
+    return hold;
+  }
+  const waits = await lacksModel(deps, row);
+  return waits
+    ? noModel(row.provider)
+    : (unavailableReason(row, offer, policy) ??
+        `${getProvider(row.provider).label} has no eligible target on its node`);
+}
 
 /**
  * Only report a refusal when every node that could run the job made one.
@@ -255,7 +287,10 @@ const refusal = async (deps, row, node, policy) => {
  */
 export const nodeHold = async (deps, row, nodes, policy) => {
   // A retry waiting for its backoff is not held.
-  if (Number(row.available_at) > policy.now) {
+  if (
+    Number(row.available_at) > policy.now &&
+    !earlyFallback(row, policy.now)
+  ) {
     return null;
   }
   let reason = null;

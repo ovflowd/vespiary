@@ -74,10 +74,10 @@ export const enqueueSchema = z.strictObject({
   metadata: z.record(z.string(), z.unknown()).default({}),
 });
 
-const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref,
+const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref, enqueue_default,
          branch, labels, node_affinity, priority, rank, state, attempts, max_attempts, created_by, created_at,
          updated_at, metadata, requester_id, review_series_id, issue_links, automatic_provider)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** Resolve the provider after the continuation has selected its node.
  * @param {QueueDeps} deps - Services
@@ -149,7 +149,6 @@ export const enqueue = async (deps, input, actor) => {
     });
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
-
     await deps.store.run(INSERT_JOB, [
       id,
       project.id,
@@ -164,6 +163,7 @@ export const enqueue = async (deps, input, actor) => {
       data.accountId ?? null,
       mode,
       data.baseRef ?? project.defaultBranch,
+      project.defaultBranch ?? '',
       data.branch ?? null,
       toJson(data.labels),
       data.nodeAffinity ?? null,
@@ -179,7 +179,6 @@ export const enqueue = async (deps, input, actor) => {
       links,
       Number(target.automatic),
     ]);
-    await recordIssueRequest(deps, id, actor);
     await lineage(deps, data, { id, project, actor, managed }, linked.sources);
     await deps.tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
@@ -295,10 +294,9 @@ async function prepare(deps, data) {
   }
 
   data.labels = jobLabels(data, project.labels);
-  const mode = data.mode ?? (data.kind === 'review' ? 'ro' : swarm.defaultMode);
-  data.mode = mode;
+  data.mode ??= data.kind === 'review' ? 'ro' : swarm.defaultMode;
 
-  return { project, swarm, provider, mode };
+  return { project, swarm, provider, mode: data.mode };
 }
 
 /** @param {QueueDeps} deps - Transaction
@@ -306,6 +304,7 @@ async function prepare(deps, data) {
  * @param {{id:string,project:Project,actor:Actor,managed:boolean}} created - Job
  * @param {Set<unknown>} sources - Personal context sources */
 async function lineage(deps, data, { id, project, actor, managed }, sources) {
+  await recordIssueRequest(deps, id, actor);
   await recordRelations(deps, data, id, {
     project: project.id,
     actor: actor.by,

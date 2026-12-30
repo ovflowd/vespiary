@@ -17,6 +17,7 @@ import {
   checkLandingChoice,
   fileDecision,
   landingDecision,
+  waitingForPerson,
 } from '../landing-decision.mjs';
 import { lanes } from '../merge.mjs';
 import { comparison, projectPage, repositoryPage } from '../policy.mjs';
@@ -573,3 +574,33 @@ it('asks again for a landing that waits since before it had a link', async () =>
   await landingDecision(ctx, lane, entry);
   assert.equal(entry.decisionRef, decisionRef);
 });
+
+for (const target of ['release/basic', 'release/stable']) {
+  it(`retains a pending branch warning across queue passes (${target})`, async () => {
+    await using t = await createTestServices();
+    const {
+      ctx,
+      lane,
+      entries: [entry],
+    } = await queueOf(t, 'git@github.com:acme/web.git');
+    lane.base = target;
+    await landingDecision(ctx, lane, entry);
+    const initial = entry.decisionRef;
+    assert.ok(initial);
+    const approval = await t.services.approvals.get(initial);
+    if (target === 'release/basic') {
+      assert.match(JSON.stringify(approval.detail.context), /\[redacted\]/);
+    }
+    for (let i = 0; i < 2; i++) {
+      await landingDecision(ctx, lane, entry);
+      assert.equal(entry.decisionRef, initial);
+      const waiting = await waitingForPerson(ctx, lane, entry);
+      assert.equal(waiting, true);
+    }
+    await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [entry.id]);
+    const stale = await waitingForPerson(ctx, lane, entry);
+    assert.equal(stale, false);
+    await landingDecision(ctx, lane, entry);
+    assert.notEqual(entry.decisionRef, initial);
+  });
+}

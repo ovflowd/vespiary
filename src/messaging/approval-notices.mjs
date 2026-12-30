@@ -248,7 +248,8 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
   }
 
   const instance = await services.settings.get('instance');
-  const text = isDecision(approval)
+  const decision = isDecision(approval);
+  const text = decision
     ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
     : announcement(approval, {
         timezone: instance.timezone,

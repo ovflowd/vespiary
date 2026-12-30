@@ -57,6 +57,28 @@ function allowsAutomatic(data, actor, { swarm, choose, project, independent }) {
   );
 }
 
+/** Resolve an independent reviewer against its eligible satellite when the
+ * primary has the provider disabled. Model and role validation still apply.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Project} project - Review project
+ * @param {Row} row - Job constraints and provider
+ * @param {Parameters<typeof resolveTarget>[3]} input - Model and node preferences
+ * @returns {ReturnType<typeof resolveTarget>} Validated target
+ */
+export const resolveIndependentTarget = (deps, project, row, input) =>
+  resolveTarget(deps, project.providerOverrides, row.provider, {
+    ...input,
+    /** @param {Awaited<ReturnType<typeof resolveTarget>>} target - Validated target
+     * @returns {Promise<boolean>} Whether an eligible satellite can use it
+     */
+    workerReady: target =>
+      canRun(
+        deps,
+        { ...row, model: target.model, node_targets: target.targets },
+        true
+      ),
+  });
+
 /** Choose a worker after applying the job's source and node restrictions.
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
@@ -79,23 +101,25 @@ export async function selectProvider(
     project,
     independent,
   });
-  const target = await resolveTarget(
-    deps,
-    project.providerOverrides,
+  const row = {
     provider,
-    input
-  );
+    project_id: project.id,
+    kind: data.kind,
+    mode,
+    labels: data.labels,
+    node_affinity: data.nodeAffinity,
+    account_id: data.accountId,
+    accountFailover: data.accountFailover,
+  };
+  const managedIndependent =
+    data.kind === 'review' &&
+    (actor.by === 'review-triage' ||
+      (actor.by === 'review-autopilot' && independent));
+  const resolve = managedIndependent
+    ? resolveIndependentTarget(deps, project, row, input)
+    : resolveTarget(deps, project.providerOverrides, provider, input);
+  const target = await resolve;
   if ((choose && (automatic || swarm.fallbacks.length)) || repair) {
-    const row = {
-      provider,
-      project_id: project.id,
-      kind: data.kind,
-      mode,
-      labels: data.labels,
-      node_affinity: data.nodeAffinity,
-      account_id: data.accountId,
-      accountFailover: data.accountFailover,
-    };
     const ready = await canRun(deps, {
       ...row,
       model: target.model,

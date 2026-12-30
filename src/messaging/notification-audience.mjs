@@ -84,6 +84,7 @@ const accessOf = async (deps, input) => {
         ...input,
         approvalId: approval.id,
         projectId,
+        // Entries queued by older leaders can still carry a group summary.
         groupText: privateDecision(approval) ? undefined : input.groupText,
       },
       event: { permission: 'notifications.receive:approval', resource },
