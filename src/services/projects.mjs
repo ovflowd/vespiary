@@ -412,7 +412,8 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
  */
 const remove = (deps, id, { confirmLoosening } = {}) =>
   deps.tx.run(async () => {
-    const project = await get(deps, id, { idOnly: true });
+    // Row FOR UPDATE: what queues a job takes it too, so the count stays true.
+    const project = await get(deps, id, { idOnly: true, lock: true });
     const active = await deps.store.get(
       "SELECT COUNT(*) AS n FROM jobs WHERE project_id = ? AND state IN ('queued', 'leased', 'running')",
       [project.id]

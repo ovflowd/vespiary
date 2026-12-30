@@ -14,6 +14,7 @@ import {
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
 import { createFairMutex } from './mutex.mjs';
+import { markTransaction } from './open-transactions.mjs';
 import { routeQueries } from './query-router.mjs';
 import {
   checkSqliteCopy,
@@ -262,7 +263,9 @@ export const openSqliteStore = ({ path }) => {
         db.exec('BEGIN IMMEDIATE');
 
         try {
-          const result = await context.run(direct, () => fn(direct));
+          const result = await markTransaction(() =>
+            context.run(direct, () => fn(direct))
+          );
 
           db.exec('COMMIT');
 

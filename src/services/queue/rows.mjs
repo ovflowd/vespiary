@@ -59,6 +59,28 @@ export const lockJob = async (deps, id) => {
 };
 
 /**
+ * Keeps a job's project from being removed until the transaction ends, and
+ * refuses when it is gone. Safe beside `projects.remove`, which locks the row
+ * FOR UPDATE before it counts the jobs. FOR UPDATE here too and at once:
+ * `prepareSpawn` takes the same lock, which a shared one could not be raised
+ * to. Locked after the job rows, so queueing and resuming use one order.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The project id
+ * @returns {Promise<void>}
+ */
+export const lockProject = async ({ store }, id) => {
+  const row = await store.get(
+    `SELECT id FROM projects WHERE id = ?${forUpdate(store)}`,
+    [id]
+  );
+
+  if (!row) {
+    throw notFound(`project ${id} not found`);
+  }
+};
+
+/**
  * Ends the agent tokens of a job in the transaction that ends its lease.
  *
  * @param {ServiceDeps} deps - The store, transactor and event bus

@@ -275,6 +275,31 @@ const nodeAbilities = node => ({
 });
 
 /**
+ * The project of a leased job. A job without one is ended: a satellite cannot
+ * run it, and keeps its request id until a lease succeeds. Whatever queues a
+ * job and `projects.remove` lock the project row, so only older jobs lack one.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Job | null} job - What was leased
+ * @returns {Promise<Project | null>} Its project, or null without a job to run
+ */
+const leasedProject = async (ctx, job) => {
+  if (!job) {
+    return null;
+  }
+  const { projects, queue } = ctx.services;
+  const project = await projects.find(job.projectId, { idOnly: true });
+  if (!project) {
+    await queue.cancel(job.id, {
+      by: 'vespiary',
+      reason: 'its project was removed',
+    });
+  }
+
+  return project;
+};
+
+/**
  * Leases the next job for a satellite, with its project and agent access.
  *
  * @param {ModuleContext} ctx - The module context
@@ -324,11 +349,11 @@ const leaseJob = async (ctx, request) => {
   });
 
   const reviews = held.size ? { heldTerms: [...held] } : {};
-  if (!job) {
+  const project = await leasedProject(ctx, job);
+  if (!job || !project) {
     return { job: null, ...reviews, ...wait };
   }
 
-  const project = await services.projects.get(job.projectId);
   const { requestId } = body;
 
   const last = await revokeLostToken(ctx, { nodeId, requestId, jobId: job.id });

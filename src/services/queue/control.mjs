@@ -16,6 +16,7 @@ import {
   endRank,
   jobSubject,
   lockJob,
+  lockProject,
   reload,
   revokeJobTokens,
   unparkedMetadata,
@@ -202,6 +203,7 @@ export const resume = async (deps, id, actor, options = {}) => {
     }
 
     await assertReviewActive(deps, row.kind, row.id);
+    await lockProject(deps, row.project_id);
     const metadata = releaseHold(row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
     Object.assign(
@@ -249,6 +251,7 @@ export const retry = async (deps, id, actor, options = {}) => {
     }
 
     await assertReviewActive(deps, row.kind, row.id);
+    await lockProject(deps, row.project_id);
     const metadata = releaseHold(row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
     Object.assign(

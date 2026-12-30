@@ -33,7 +33,7 @@ import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
-import { endRank, jobSubject, reload } from './rows.mjs';
+import { endRank, jobSubject, lockProject, reload } from './rows.mjs';
 
 /** @import { refusedTargets } from './refusal-targets.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -141,9 +141,12 @@ const inherit = async (deps, project, data, by) => {
  * @param {QueueDeps} deps - The service's dependencies
  * @param {EnqueueInput} input - The job
  * @param {Actor} actor - Who queued it
+ * @param {(id: string) => Promise<void>} [within] - More to write before the
+ * job can be seen. Callers that need this use it instead of a transaction of
+ * their own, which would be open while the Git host is asked about links
  * @returns {Promise<Job>} The queued job
  */
-export const enqueue = async (deps, input, actor) => {
+export const enqueue = async (deps, input, actor, within) => {
   const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
   const { project, swarm, provider, mode } = await prepare(deps, data);
@@ -194,16 +197,29 @@ export const enqueue = async (deps, input, actor) => {
     ]);
     await recordIssueRequest(deps, id, actor);
     await lineage(deps, data, { id, project, actor, origin }, linked.sources);
-    await tx.append('job.queued', jobSubject({ id }), {
-      jobId: id,
-      projectId: project.id,
-      title: data.title,
-      priority: data.priority,
-      by: actor.by,
-    });
+    // Row FOR UPDATE on the project, after the job rows that a review locks in
+    // `lineage`: resume and retry take them in that order too.
+    await lockProject(deps, project.id);
+    await announce(tx, { id, project, data, by: actor.by });
+    await within?.(id);
   });
 
   return reload(deps, id);
+};
+
+/**
+ * Records that a job was queued.
+ * @param {QueueDeps['tx']} tx - The open transaction
+ * @param {{id:string,project:Project,data:z.output<typeof enqueueSchema>,by:string}} job - What was queued, and by whom
+ */
+const announce = async (tx, { id, project, data, by }) => {
+  await tx.append('job.queued', jobSubject({ id }), {
+    jobId: id,
+    projectId: project.id,
+    title: data.title,
+    priority: data.priority,
+    by,
+  });
 };
 
 /**

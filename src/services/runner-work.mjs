@@ -136,6 +136,55 @@ export const exposure = async (
 };
 
 /**
+ * Parks a job that was just queued and files the approval that releases it.
+ *
+ * @param {RunnersDeps} deps - The store, queue and approvals
+ * @param {string} id - The job, inside the transaction that queued it
+ * @param {Actor} actor - Who queued it
+ * @param {{ requestIds: string[], timeoutSec: number, spawn?:string }} hold - As
+ * `holdJob` takes it
+ * @returns {Promise<{ job: Job, approvalRef: string }>} The parked job and
+ * its approval
+ */
+const parkForApproval = async (deps, id, actor, hold) => {
+  const queued = await deps.queue.park(id, actor);
+
+  const approval = await deps.approvals.create(
+    {
+      kind: RUNNER_JOB_KIND,
+      summary: hold.spawn
+        ? `Allow ${hold.spawn} to spawn ${queued.id} "${queued.title}" (${queued.mode}, ${queued.provider}, ${queued.projectId}, from ${queued.baseRef ?? 'the default branch'})? Review the queued prompt before approving.`
+        : `Run job ${queued.id} "${queued.title}" (project ${queued.projectId}, ${queued.provider}, ${queued.mode}). ` +
+          `Queued by ${actorName(actor.by)} while a remote runner session had a request open, so it may act on that ` +
+          "session's words.",
+      detail: { jobId: queued.id, requestIds: hold.requestIds },
+      requestedBy: actor.by,
+      requesterId: actor.principal,
+      jobId: queued.id,
+      timeoutSec: hold.timeoutSec,
+    },
+    { system: true }
+  );
+  const row = await deps.store.get('SELECT metadata FROM jobs WHERE id = ?', [
+    queued.id,
+  ]);
+  const metadata = {
+    ...fromJson(row?.metadata, {}),
+    parkReason: 'approval',
+    runnerHold: { approvalId: approval.id, requestIds: hold.requestIds },
+  };
+
+  await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+    toJson(metadata),
+    queued.id,
+  ]);
+
+  const job = await reload(deps, queued.id);
+
+  return { job, approvalRef: approval.ref };
+};
+
+/**
  * Queues a job parked behind a system approval, in one transaction so no
  * node can lease it in between.
  *
@@ -147,46 +196,15 @@ export const exposure = async (
  * @returns {Promise<{ job: Job, approvalRef: string }>} The parked job and
  * its approval
  */
-export const holdJob = (deps, input, actor, hold) =>
-  deps.tx.run(async () => {
-    const queued = await deps.queue.enqueue(input, actor);
-
-    await deps.queue.park(queued.id, actor);
-
-    const approval = await deps.approvals.create(
-      {
-        kind: RUNNER_JOB_KIND,
-        summary: hold.spawn
-          ? `Allow ${hold.spawn} to spawn ${queued.id} "${queued.title}" (${queued.mode}, ${queued.provider}, ${queued.projectId}, from ${queued.baseRef ?? 'the default branch'})? Review the queued prompt before approving.`
-          : `Run job ${queued.id} "${queued.title}" (project ${queued.projectId}, ${queued.provider}, ${queued.mode}). ` +
-            `Queued by ${actorName(actor.by)} while a remote runner session had a request open, so it may act on that ` +
-            "session's words.",
-        detail: { jobId: queued.id, requestIds: hold.requestIds },
-        requestedBy: actor.by,
-        requesterId: actor.principal,
-        jobId: queued.id,
-        timeoutSec: hold.timeoutSec,
-      },
-      { system: true }
-    );
-    const row = await deps.store.get('SELECT metadata FROM jobs WHERE id = ?', [
-      queued.id,
-    ]);
-    const metadata = {
-      ...fromJson(row?.metadata, {}),
-      parkReason: 'approval',
-      runnerHold: { approvalId: approval.id, requestIds: hold.requestIds },
-    };
-
-    await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
-      toJson(metadata),
-      queued.id,
-    ]);
-
-    const job = await reload(deps, queued.id);
-
-    return { job, approvalRef: approval.ref };
+export const holdJob = async (deps, input, actor, hold) => {
+  /** @type {{ job: Job, approvalRef: string } | undefined} */
+  let held;
+  await deps.queue.enqueue(input, actor, async id => {
+    held = await parkForApproval(deps, id, actor, hold);
   });
+
+  return /** @type {{ job: Job, approvalRef: string }} */ (held);
+};
 
 /**
  * Releases or cancels parked jobs whose runner approval was decided: queued
@@ -197,7 +215,9 @@ export const holdJob = (deps, input, actor, hold) =>
  */
 export const settleHeldJobs = async deps => {
   const rows = await deps.store.all(
-    "SELECT id, metadata FROM jobs WHERE state = 'parked'"
+    `SELECT id, metadata,
+       (SELECT COUNT(*) FROM projects p WHERE p.id = jobs.project_id) AS projects
+     FROM jobs WHERE state = 'parked'`
   );
   /** @type {{ released: string[], cancelled: string[] }} */
   const outcome = { released: [], cancelled: [] };
@@ -222,7 +242,11 @@ export const settleHeldJobs = async deps => {
       continue;
     }
 
-    if (approval.state === 'approved') {
+    // A parked job does not keep its project. Releasing it would be refused
+    // and leave the jobs after it unsettled.
+    const gone = Number(row.projects) === 0;
+
+    if (approval.state === 'approved' && !gone) {
       await deps.queue.resume(
         id,
         { by: approval.decidedBy ?? 'approval' },
@@ -232,7 +256,9 @@ export const settleHeldJobs = async deps => {
     } else if (approval.state !== 'pending') {
       await deps.queue.cancel(id, {
         by: approval.decidedBy ?? 'approval',
-        reason: `runner approval ${approval.ref} ${approval.state}`,
+        reason: gone
+          ? 'its project was removed'
+          : `runner approval ${approval.ref} ${approval.state}`,
       });
       outcome.cancelled.push(id);
     }

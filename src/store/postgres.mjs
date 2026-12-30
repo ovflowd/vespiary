@@ -16,6 +16,7 @@ import {
   PG_UNIQUE_VIOLATION,
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
+import { markTransaction } from './open-transactions.mjs';
 import { toPostgresPlaceholders } from './placeholders.mjs';
 import { routeQueries } from './query-router.mjs';
 
@@ -214,7 +215,7 @@ const runTransaction = async ({ pool, context }, fn, options) => {
         options.serializable ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN'
       );
 
-      const result = await context.run(db, () => fn(db));
+      const result = await markTransaction(() => context.run(db, () => fn(db)));
 
       await client.query('COMMIT');
       client.release();
