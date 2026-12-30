@@ -3,11 +3,10 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { methods, checks, page } from './landing-everyday-lab.mjs';
 import { lab } from './queue-lab.mjs';
-/** @import {Lab} from './queue-lab.mjs' */
 
-const methods = /** @type {const} */ (['squash', 'rebase', 'keep']);
-const checks = [['npm', 'test']];
+/** @import { Lab } from './queue-lab.mjs' */
 
 /** Everyday histories. Each publishes its target and returns the files that
  * must be there after landing. Some need another review, because the target no
@@ -112,11 +111,6 @@ const everyday = {
   },
 };
 
-/** @param {Record<number,string>} edits - Replaced lines
- * @returns {string} Thirty lines */
-const page = edits =>
-  Array.from({ length: 30 }, (_, i) => `${edits[i] ?? `line ${i}`}\n`).join('');
-
 for (const mergeMethod of methods) {
   for (const conflicts of [true, false]) {
     for (const [name, history] of Object.entries(everyday)) {
@@ -149,39 +143,6 @@ for (const mergeMethod of methods) {
           assert.equal(landed, text.trim(), path);
         }
       });
-    }
-
-    for (const target of ['unmoved', 'moved']) {
-      for (const from of ['start', 'first part']) {
-        it(`lands a second part of landed work without asking (${mergeMethod}, conflicts ${conflicts}, ${target} target, reviewed from the ${from})`, async () => {
-          await using t = await createTestServices();
-          const repo = await lab(t, { mergeMethod, conflicts, checks });
-          const { commit, work, publish, submit, review, drain, run } = repo;
-          const start = await commit('start', { file: page({}) });
-          await publish('HEAD');
-          if (target === 'moved') {
-            await commit('other', { other: 'other\n' });
-            await publish('HEAD');
-          }
-          await work('switch', '-qC', 'topic', start);
-          await commit('first', { file: page({ 5: 'first' }) });
-          const first = await submit(start);
-          await review(first);
-          const before = await drain(first.id);
-          assert.equal(before.entry.state, 'landed', before.entry.reason);
-          await work('switch', '-qf', 'topic');
-          await commit('second', { file: page({ 5: 'first', 15: 'second' }) });
-          // Keeping both parents needs a start the target contains.
-          const landed = from === 'start' ? start : first.head;
-          const second = await submit(landed);
-          await review(second);
-          const { entry, reviews } = await drain(second.id);
-          assert.equal(entry.state, 'landed', entry.reason);
-          assert.equal(reviews, 0);
-          const file = await run('show', 'main:file');
-          assert.equal(`${file}\n`, page({ 5: 'first', 15: 'second' }));
-        });
-      }
     }
   }
 }

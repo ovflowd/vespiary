@@ -40,6 +40,8 @@ export interface QueueHooks {
   signing?: string[][] | ((job: LeasedJob) => string[][] | undefined);
   problem?: string;
   publish?: (job: Job) => string | undefined;
+  /** Collects the branches of submitted work, to be pushed all at once. */
+  unpushed?: string[];
   verdict: (job: Job) => Promise<string | undefined>;
 }
 
