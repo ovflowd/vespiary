@@ -182,6 +182,7 @@ const setProject = async (ctx, name, keyArg, raw) => {
     const current = await client.get(`/projects/${enc(name)}`);
 
     body = {
+      expectedVersion: current.version,
       sync: syncWith(current.sync ?? {}, key.slice(SYNC_PREFIX.length), raw),
     };
   }
@@ -326,6 +327,8 @@ const registerPolicy = (io, projects) => {
       let saved;
       if (project) {
         saved = await client.patch(`/projects/${enc(name)}`, {
+          // All overrides are sent back, so only for the version read.
+          expectedVersion: project.version,
           providerOverrides: { ...project.providerOverrides, gitPolicy: value },
         });
       } else {

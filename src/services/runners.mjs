@@ -283,16 +283,19 @@ const addPool = async (deps, input) => {
  */
 const updatePool = async (deps, idOrName, patch) => {
   const data = parseInput(updatePoolSchema, patch, 'runner pool');
-  const pool = await getPool(deps, idOrName);
-  const options =
-    data.options === undefined
-      ? pool.options
-      : kindOptions(pool.kind, { ...pool.options, ...data.options });
-  const instances = data.instances ?? pool.instances;
 
-  runnerKind(pool.kind).checkChange?.(pool, options);
+  const id = await deps.tx.run(async () => {
+    // FOR UPDATE: what the patch leaves out is written back as read here.
+    const row = await poolRow(deps, idOrName, forUpdate(deps.store));
+    const pool = toPool(row);
+    const options =
+      data.options === undefined
+        ? pool.options
+        : kindOptions(pool.kind, { ...pool.options, ...data.options });
+    const instances = data.instances ?? pool.instances;
 
-  await deps.tx.run(async () => {
+    runnerKind(pool.kind).checkChange?.(pool, options);
+
     await deps.store.run(
       `UPDATE runner_pools SET instances = ?, label = ?, mcp_enabled = ?, options = ?, updated_at = ?
        WHERE id = ?`,
@@ -307,9 +310,11 @@ const updatePool = async (deps, idOrName, patch) => {
     );
     await ensureSlots(deps, pool.id, instances);
     await changed(deps, pool.id, { change: 'updated' });
+
+    return pool.id;
   });
 
-  return getPool(deps, pool.id);
+  return getPool(deps, id);
 };
 
 /**

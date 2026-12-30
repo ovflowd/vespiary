@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { overlap } from '#test/overlap.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -288,6 +289,45 @@ for (const driver of DRIVERS) {
       t.clock.advance(1000);
       const pruned = await t.services.runners.pruneMessages(t.clock.now());
       assert.equal(pruned, 2);
+    });
+
+    it('keeps MCP access of a pool off beside another edit', async () => {
+      const { runners, kv } = t.services;
+      const pool = await runners.addPool({
+        node: 'n1',
+        kind: 'claude',
+        instances: 1,
+      });
+      const outcome = await overlap(
+        t,
+        () => runners.updatePool(pool.id, { mcp: false }),
+        () =>
+          kv.transaction(() => runners.updatePool(pool.id, { label: 'office' }))
+      );
+      assert.equal(outcome.status, 'fulfilled');
+      const after = await runners.getPool(pool.id);
+      assert.equal(after.mcpEnabled, false);
+      assert.equal(after.label, 'office');
+    });
+
+    it('keeps public repositories of a pool off beside another edit', async () => {
+      const { runners, kv } = t.services;
+      const pool = await runners.addPool({
+        node: 'n1',
+        kind: 'github',
+        instances: 1,
+        options: { scope: 'repo:acme/app', allowPublic: true },
+      });
+      const outcome = await overlap(
+        t,
+        () => runners.updatePool(pool.id, { options: { allowPublic: false } }),
+        () =>
+          kv.transaction(() => runners.updatePool(pool.id, { instances: 2 }))
+      );
+      assert.equal(outcome.status, 'fulfilled');
+      const after = await runners.getPool(pool.id);
+      assert.equal(after.options.allowPublic, false);
+      assert.equal(after.instances, 2);
     });
 
     it('accepts runner tokens after the migration', async () => {

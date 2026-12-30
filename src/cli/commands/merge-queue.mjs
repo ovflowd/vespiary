@@ -133,6 +133,8 @@ function registerPolicy(io, merge) {
       if (patch) {
         value = { ...value, ...patch };
         await client.patch(url, {
+          // All overrides are sent back, so only for the version read.
+          expectedVersion: project.version,
           providerOverrides: { ...overrides, mergeQueue: value },
         });
       }

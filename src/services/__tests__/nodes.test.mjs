@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { overlap } from '#test/overlap.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -58,6 +59,47 @@ for (const driver of DRIVERS) {
       await assert.rejects(t.services.nodes.heartbeat('n_missing'), {
         code: 'E_NOT_FOUND',
       });
+    });
+
+    it('keeps both changes of capabilities made at once', async () => {
+      const { nodes } = t.services;
+      await nodes.register({
+        id: 'n1',
+        name: 'box',
+        role: 'standalone',
+        version: '1',
+        platform: 'linux',
+        capabilities: ['agents'],
+      });
+      const outcome = await overlap(
+        t,
+        () => nodes.setCapabilities('n1', { disable: ['agents'] }, { by: 'a' }),
+        () => nodes.setCapabilities('n1', { enable: ['runners'] }, { by: 'b' })
+      );
+      assert.equal(outcome.status, 'fulfilled');
+      const after = await nodes.get('n1');
+      assert.deepEqual(after.capabilities, ['runners']);
+    });
+
+    it('records the last of two drain changes made at once', async () => {
+      const { nodes } = t.services;
+      await nodes.register({
+        id: 'n1',
+        name: 'box',
+        role: 'standalone',
+        version: '1',
+      });
+      await overlap(
+        t,
+        () => nodes.setDraining('n1', true, { by: 'a' }),
+        () => nodes.setDraining('n1', false, { by: 'b' })
+      );
+      const after = await nodes.get('n1');
+      assert.equal(after.draining, false);
+      assert.deepEqual(
+        t.eventsOf('node.draining').map(event => event.data.draining),
+        [true, false]
+      );
     });
 
     /**

@@ -199,7 +199,7 @@ async function withdrawRejection(ctx, lane, id, actor) {
       'Only work waiting for a decision can have its rejection withdrawn'
     );
   }
-  const { vetoes } = await turnedDownBy(ctx, lane, entry);
+  const { vetoes, latest } = await turnedDownBy(ctx, lane, entry);
   const others = vetoes.filter(by => by !== actor);
   if (others.length) {
     const { denied } = await landingRight(ctx, lane, entry, actor);
@@ -217,7 +217,9 @@ async function withdrawRejection(ctx, lane, id, actor) {
   if (vetoes.includes(String(lane.grant?.actor))) {
     delete lane.grant;
   }
-  entry.lifted = { ...entry.lifted, '*': ctx.clock.now() };
+  // Safe beside an answer given now: only those read above are lifted, each up
+  // to its own time, so a newer one holds.
+  entry.lifted = { ...entry.lifted, ...latest };
   delete entry.decisionRef;
   if (entry.reason === TURNED_DOWN) {
     delete entry.reason;

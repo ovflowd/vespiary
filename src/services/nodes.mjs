@@ -16,6 +16,7 @@ import {
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromFlag, fromJson, num, toFlag, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { ACTIVE_STATES_SQL } from './constants.mjs';
 import { assertTokenLive, revokeNodeTokens } from './tokens.mjs';
@@ -172,10 +173,12 @@ const toNode = row => ({
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The node id
+ * @param {{ lock?: boolean }} [options] - Lock the row inside a transaction
  * @returns {Promise<NodeInfo>} The node
  */
-const get = async ({ store }, id) => {
-  const row = await store.get('SELECT * FROM nodes WHERE id = ?', [id]);
+const get = async ({ store }, id, options = {}) => {
+  const lock = options.lock ? forUpdate(store) : '';
+  const row = await store.get(`SELECT * FROM nodes WHERE id = ?${lock}`, [id]);
 
   if (!row) {
     throw notFound(`node ${id} not found`);
@@ -365,7 +368,8 @@ const heartbeat = async ({ store, clock }, id, update = {}) => {
  */
 const setDraining = async (deps, id, draining, actor) => {
   await deps.tx.run(async () => {
-    const node = await get(deps, id);
+    // FOR UPDATE: whether this changes anything is told from this read.
+    const node = await get(deps, id, { lock: true });
 
     await deps.store.run('UPDATE nodes SET draining = ? WHERE id = ?', [
       toFlag(draining),
@@ -408,7 +412,8 @@ const setCapabilities = async (deps, id, change, actor) => {
   }
 
   await deps.tx.run(async () => {
-    const node = await get(deps, id);
+    // FOR UPDATE: the whole list is written back, built on this one.
+    const node = await get(deps, id, { lock: true });
     const supported = supportedCapabilities(node.platform);
     const unsupported = enable.filter(
       capability => !supported.includes(capability)

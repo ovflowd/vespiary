@@ -313,11 +313,12 @@ const roundsOf = (lane, entry) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Judged} lane - Queue of the request
  * @param {Entry} entry - Its work
- * @returns {Promise<{all:string[],vetoes:string[]}>} Everyone, who each stop a
- * standing approval, and the people who said no, who stop every approval */
+ * @returns {Promise<{all:string[],vetoes:string[],latest:Record<string,number>}>}
+ * Everyone, who each stop a standing approval, the people who said no, who stop
+ * every approval, and when each of everyone last answered so */
 export const turnedDownBy = async (ctx, lane, entry) => {
-  /** @type {Set<string>} */
-  const all = new Set();
+  /** @type {Map<string,number>} */
+  const latest = new Map();
   /** @type {Set<string>} */
   const vetoes = new Set();
   const { parts, liftedAt } = roundsOf(lane, entry);
@@ -334,14 +335,18 @@ export const turnedDownBy = async (ctx, lane, entry) => {
         decisionDetail(request).landing?.base === lane.base &&
         Number(decidedAt) > liftedAt(part, by)
       ) {
-        all.add(by);
+        latest.set(by, Math.max(latest.get(by) ?? 0, Number(decidedAt)));
         if (no && by.startsWith('person:')) {
           vetoes.add(by);
         }
       }
     }
   }
-  return { all: [...all], vetoes: [...vetoes] };
+  return {
+    all: [...latest.keys()],
+    vetoes: [...vetoes],
+    latest: Object.fromEntries(latest),
+  };
 };
 
 /** A standing approval ends with the rule it was given under, the right of its

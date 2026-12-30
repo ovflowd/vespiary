@@ -67,6 +67,8 @@ describe('MCP confirmations through elicitation', () => {
   let answer = { action: 'accept', content: { confirm: true } };
   /** @type {string[]} */
   const asked = [];
+  /** @type {(() => Promise<void>) | undefined} */
+  let meanwhile;
   /** @type {Client[]} */
   const clients = [];
 
@@ -79,8 +81,9 @@ describe('MCP confirmations through elicitation', () => {
   const person = async role => {
     const client = await connect(d.url, tokens[role], {
       name: 'Test Desktop',
-      elicit: message => {
+      elicit: async message => {
         asked.push(message);
+        await meanwhile?.();
 
         return answer;
       },
@@ -122,6 +125,59 @@ describe('MCP confirmations through elicitation', () => {
       await client.close();
     }
     await d.stop();
+  });
+
+  it('keeps a project setting changed while the person is asked', async () => {
+    const admin = await person('admin');
+    answer = { action: 'accept', content: { confirm: true } };
+    meanwhile = async () => {
+      const { providerOverrides } = await d.services.projects.get('demo');
+      await d.services.projects.update('demo', {
+        providerOverrides: {
+          ...providerOverrides,
+          mergeQueue: { queueReviewedWork: false },
+        },
+      });
+    };
+    await ok(admin, 'git_policy', {
+      project: 'demo',
+      set: { retentionDays: 27 },
+    });
+    meanwhile = undefined;
+    const changed = await d.services.projects.get('demo');
+    const overrides = /** @type {any} */ (changed.providerOverrides);
+    assert.equal(overrides.gitPolicy?.retentionDays, 27);
+    assert.equal(overrides.mergeQueue?.queueReviewedWork, false);
+  });
+
+  it('does not send back merge queue overrides that changed meanwhile', async () => {
+    const admin = await person('admin');
+    answer = { action: 'accept', content: { confirm: true } };
+    const { projects } = d.services;
+    const { update } = projects;
+    let waiting = true;
+    projects.update = async (id, patch, options) => {
+      if (waiting) {
+        waiting = false;
+        await update(id, {
+          providerOverrides: { gitPolicy: { retentionDays: 9 } },
+        });
+      }
+      return update(id, patch, options);
+    };
+    try {
+      const refused = await call(admin, 'merge_queue_settings', {
+        project: 'demo',
+        patch: { maxRetries: 4 },
+      });
+      assert.equal(refused.isError, true);
+    } finally {
+      projects.update = update;
+    }
+    const changed = await projects.get('demo');
+    const overrides = /** @type {any} */ (changed.providerOverrides);
+    assert.equal(overrides.gitPolicy?.retentionDays, 9);
+    assert.equal(overrides.mergeQueue?.maxRetries, undefined);
   });
 
   it('asks the person before cancelling, and audits the answer with the client', async () => {

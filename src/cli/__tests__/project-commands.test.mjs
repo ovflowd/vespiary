@@ -293,3 +293,53 @@ describe('projects, people and accounts', () => {
     await ok(['accounts', 'rm', login.id, '--yes']);
   });
 });
+
+/** Run a command while another change of the overrides lands between its read
+ * and its write.
+ * @param {string[]} args - The command
+ * @param {string} name - Its project
+ * @returns {Promise<object>} The overrides afterwards */
+const beside = async (args, name) => {
+  const { projects } = d.services;
+  const { update } = projects;
+  let waiting = true;
+  projects.update = async (id, patch, options) => {
+    if (waiting) {
+      waiting = false;
+      await update(id, {
+        providerOverrides: { gitPolicy: { retentionDays: 9 } },
+      });
+    }
+    const project = await update(id, patch, options);
+    return project;
+  };
+  try {
+    const refused = await fails(args);
+    assert.match(refused, /Project changed/);
+  } finally {
+    projects.update = update;
+  }
+  const after = await projects.get(name);
+  return after.providerOverrides;
+};
+
+describe('project overrides sent back whole', () => {
+  it('keeps a change made beside one of the Git policy or the merge queue', async () => {
+    await ok(['projects', 'add', 'beside', '--git', 'git@github.com:o/b.git']);
+    const set = '{"retentionDays":5}';
+    const policy = ['projects', 'policy', '--set', set, 'beside'];
+    const first = await beside(policy, 'beside');
+    assert.deepEqual(first, { gitPolicy: { retentionDays: 9 } });
+    await ok(['projects', 'set', 'beside', 'providerOverrides', '{}']);
+    const queue = ['merge-queue', 'settings', '{"maxRetries":4}'];
+    const second = await beside([...queue, '--project', 'beside'], 'beside');
+    assert.deepEqual(second, { gitPolicy: { retentionDays: 9 } });
+  });
+
+  it('keeps a change made beside one of a sync option', async () => {
+    await using folder = await tempDirectory('sync-');
+    await ok(['projects', 'add', 'filed', '--path', folder.path]);
+
+    await beside(['projects', 'set', 'filed', 'sync.exclude', 'a'], 'filed');
+  });
+});

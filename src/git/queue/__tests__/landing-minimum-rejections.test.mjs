@@ -67,6 +67,25 @@ const sameSeries = async repo => {
   await saveLane(repo.ctx, lane, next);
 };
 
+/** Keep an entry parked right after the answers about it were first read, so
+ * the answer arrives while a command about the queue still runs.
+ * @param {TestServices} t - Services
+ * @param {Awaited<ReturnType<typeof tested>>} repo - Its work
+ * @param {string} name - Entry */
+const parkOnceRead = (t, repo, name) => {
+  const { approvals } = repo.ctx.services;
+  const { list } = approvals;
+  let waiting = true;
+  approvals.list = async query => {
+    const page = await list(query);
+    if (waiting && query?.jobId === repo.ids[name]) {
+      waiting = false;
+      await park(t, repo, BEA, name);
+    }
+    return page;
+  };
+};
+
 /** A request as a job may file one, with whatever detail it likes.
  * @param {TestServices} t - Services
  * @param {string} jobId - Its job
@@ -442,6 +461,37 @@ for (const driver of DRIVERS) {
         await t.services.approvals.cancel(later.id, { by: 'merge-queue' });
       }
       await assert.rejects(repo.approve(ADA), {
+        message: 'bea turned this down. Withdraw that before you approve.',
+      });
+    });
+
+    it('keeps a rejection that arrives while another is withdrawn', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await tested(t, { rules: { minApprovals: 1 } });
+      parkOnceRead(t, repo, 'one');
+      await withdrawOn(repo, 'one');
+      await assert.rejects(repo.approve(ADA), {
+        message: 'bea turned this down. Withdraw that before you approve.',
+      });
+      await repo.passes();
+      await repo.held();
+      await withdrawOn(repo, 'one');
+      await repo.approve(ADA);
+      await repo.passes();
+      const done = await repo.entry();
+      assert.equal(done.state, 'landed', done.reason);
+    });
+
+    it('withdraws an earlier rejection and keeps a newer one of the same person', async () => {
+      await using t = await createTestServices({ driver });
+      const rules = { minApprovals: 1 };
+      const repo = await tested(t, { rules, names: ['one', 'two'] });
+      await repo.passes();
+      await sameSeries(repo);
+      await park(t, repo, BEA);
+      parkOnceRead(t, repo, 'two');
+      await withdrawOn(repo, 'two');
+      await assert.rejects(repo.approve(ADA, 'two'), {
         message: 'bea turned this down. Withdraw that before you approve.',
       });
     });

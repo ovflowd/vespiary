@@ -232,12 +232,20 @@ export const createNodeFiles = ctx => ({
    */
   async setPolicy(ref, patch) {
     const node = await nodeByRef(ctx, ref);
-    const current = await policyOf(ctx, node.id);
-    const next = { ...current, ...patch };
+    const { kv } = ctx.services;
 
-    await ctx.services.kv.set(FILES_POLICY_NS, node.id, next);
+    return kv.transaction(async () => {
+      // The row is made first, so that the first change has one to lock too.
+      await kv.compareAndSet(FILES_POLICY_NS, node.id, undefined, {});
 
-    return next;
+      // FOR UPDATE: what the patch leaves out is written back as read here.
+      const stored = await kv.get(FILES_POLICY_NS, node.id, { lock: true });
+      const next = { ...DEFAULT_FILES_POLICY, ...stored, ...patch };
+
+      await kv.set(FILES_POLICY_NS, node.id, next);
+
+      return next;
+    });
   },
 
   /**
