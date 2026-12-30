@@ -44,7 +44,8 @@ export async function available(ctx) {
   }
   const previous = data.history.at(-1);
   const eligible =
-    previous?.policy !== 'converge' || canShipAfterTriage(previous);
+    previous?.policy !== 'converge' ||
+    canShipAfterTriage(previous, data.history);
   const pinned = await reviewForDecision(ctx, previous);
   const land = eligible ? pinned : undefined;
   const another = nextRound(policy, previous, pinned);

@@ -12,7 +12,6 @@ import {
   followupOutcomes,
   KEEPER,
   KNOWN_CHECK,
-  openCondition,
   refOf,
   REOPENED,
   severities,
@@ -31,16 +30,17 @@ import { reportersOf, withReporter } from './followup-work.mjs';
 /** Only link public records on the same source, visible on this branch.
  * @param {Context} ctx - Locked work
  * @param {string[]} ids - Validated fingerprints
- * @returns {Promise<Map<string,string>>} Open follow-ups by fingerprint */
+ * @returns {Promise<Map<string,string>>} Visible follow-ups by fingerprint */
 export async function tracked({ deps, root, project }, ids) {
   if (!ids.length) {
     return new Map();
   }
   const rows = await deps.store.all(
     `SELECT f.id,f.fingerprint FROM review_followups f WHERE f.project_id=? AND f.source_digest=?
-     AND f.duplicate=0 AND f.private_context=0 AND ${openCondition}
-     AND (f.landed=1 OR f.works LIKE ?) AND f.fingerprint IN ${sqlList(ids)}`,
-    [root.projectId, digest(project.source), `%${root.id}%`, ...ids]
+     AND f.duplicate=0 AND f.private_context=0
+     AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.export_started_at IS NULL
+     AND (f.landed=1 OR ',' || f.works || ',' LIKE ?) AND f.fingerprint IN ${sqlList(ids)}`,
+    [root.projectId, digest(project.source), `%,${root.id},%`, ...ids]
   );
   return new Map(rows.map(row => [String(row.fingerprint), String(row.id)]));
 }

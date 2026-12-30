@@ -4,6 +4,7 @@ import {
   isSerious,
   previousComparisonHead,
   reconcile,
+  reproducedReleaseRule,
 } from '#src/review/reconcile.mjs';
 import { toJson } from '#store/columns.mjs';
 
@@ -13,6 +14,7 @@ import { structuredVerdict } from './reports.mjs';
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Round} from './prompts.mjs' */
 /** @import {Job} from '../types.d.ts' */
+/** @import {FindingDecision} from '#src/review/convergence.mjs' */
 /** @import {Finding} from '#src/review/contract.mjs' */
 
 /** @param {Context} ctx - Locked work
@@ -164,20 +166,35 @@ export function independentReviewer(original, candidate) {
   );
 }
 
-/** @param {Finding['class']} kind - Reported defect category
- * @param {Finding['reachable']} reachable - Independently confirmed reachability
- * @returns {boolean} Whether a confirmed serious defect bars acceptance */
-export const blocksTriageAcceptance = (kind, reachable) =>
-  reachable !== 'theoretical' && isSerious({ class: kind, reachable });
+/** Apply the same confirmed-defect rules to both triage protocols.
+ * @param {FindingDecision} item - Report and pinned comparison evidence
+ * @param {Pick<Finding,'severity'|'reachable'>} answer - Independent assessment
+ * @param {Round} round - Review being triaged
+ * @param {Round[]} history - Series history including this review
+ * @returns {boolean} Whether the defect bars acceptance */
+export function blocksTriageAcceptance(item, answer, round, history) {
+  const confirmed = { class: item.class, ...answer };
+  if (answer.reachable !== 'theoretical' && isSerious(confirmed)) {
+    return true;
+  }
+  const observation = (item.comparison ?? item.priorComparison)?.head;
+  const reproduced = observation
+    ? observation.sha === round.head && observation.exit === 1
+    : Boolean(item.reproduction);
+  const second =
+    history.filter(entry => entry.reviewedSha && entry.findings).length === 2;
+  return reproduced && Boolean(reproducedReleaseRule(confirmed, second));
+}
 
 /**
  * Requires an independent triage that lets every blocker ship.
  *
  * @param {Round|undefined} round - Recorded review and triage
+ * @param {Round[]} history - Series history including this review
  * @returns {boolean | undefined} Whether the change may ship, undefined without
  * triage
  */
-export function canShipAfterTriage(round) {
+export function canShipAfterTriage(round, history) {
   const evidence = round?.triage;
   const answers = evidence?.answers;
   const blockers = round?.findings?.filter(item => item.blocks) ?? [];
@@ -194,7 +211,7 @@ export function canShipAfterTriage(round) {
     answers.some(
       answer =>
         answer.id === item.id &&
-        !blocksTriageAcceptance(item.class, answer.reachable) &&
+        !blocksTriageAcceptance(item, answer, round, history) &&
         ('ship' in answer
           ? answer.ship &&
             answers.length === blockers.length &&

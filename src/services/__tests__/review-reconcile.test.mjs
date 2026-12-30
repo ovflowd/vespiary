@@ -308,7 +308,7 @@ it('rejects excessive comparison runs', () => {
 
 /** @param {TestServices} t - Test database
  * @param {Finding[]} items - Verification findings
- * @param {{review?:Record<string,unknown>, prefix?:string, setupFindings?:Finding[], afterStart?:()=>Promise<void>}} [options] - Round inputs
+ * @param {{review?:Record<string,unknown>, prefix?:string, setupFindings?:Finding[], projectId?:string, afterStart?:()=>Promise<void>}} [options] - Round inputs
  * @returns {Promise<string>} Root id */
 async function verify(t, items, options = {}) {
   const { reviews, settings, queue, projects } = t.services;
@@ -318,7 +318,21 @@ async function verify(t, items, options = {}) {
     autoFix: true,
   };
   const checkout = { commit: head, baseCommit: base };
-  const root = await setup(t, reviewPolicy, 'topic', { checkout });
+  let root;
+  if (options.projectId) {
+    root = await queue.enqueue(
+      {
+        project: options.projectId,
+        title: 'work',
+        prompt: 'edit',
+        branch: 'topic',
+      },
+      { by: 'tester' }
+    );
+    await finish(t, 'done', checkout);
+  } else {
+    root = await setup(t, reviewPolicy, 'topic', { checkout });
+  }
   await settings.update('swarm', { fallbacks: ['claude'] });
   await reviews.tick();
   await finish(t, report(head, [finding(), ...(options.setupFindings ?? [])]));
@@ -746,12 +760,16 @@ it('uses a distinct pre-fix pin on a same-head retry', async t => {
 });
 
 it('keeps unresolved evidence through pinned retries', async t => {
-  for (const symbol of ['save', 'movedSave']) {
+  for (const [symbol, fresh] of /** @type {const} */ ([
+    ['save', undefined],
+    ['movedSave', undefined],
+    ['save', { ...comparison, head: run(next, null) }],
+  ])) {
     await t.test(
-      `re-reported symbol=${symbol}, comparison absent`,
+      `re-reported symbol=${symbol}, comparison=${fresh ? 'unknown head exit' : 'absent'}`,
       async () => {
         await using db = await createTestServices();
-        const { approvals, jobs, reviews } = db.services;
+        const { approvals, jobs, queue, reviews } = db.services;
         const id = await verify(db, [uncertain], {
           review: { autoFix: false },
         });
@@ -764,7 +782,7 @@ it('keeps unresolved evidence through pinned retries', async t => {
           ...uncertain,
           location: { ...uncertain.location, symbol },
           origin: 'previous-unfixed',
-          comparison: undefined,
+          comparison: fresh,
         });
         await finish(db, report(next, [repeated]), {
           baseCommit: next,
@@ -775,10 +793,22 @@ it('keeps unresolved evidence through pinned retries', async t => {
         const latest = after.autopilot?.history?.at(-1);
         assert.equal(latest?.findings?.[0].rule, 'inconclusive');
         assert.equal(latest?.findings?.[0].linkedReview, previousReview);
+        assert.deepEqual(latest?.findings?.[0].comparison, fresh);
+        assert.deepEqual(
+          latest?.findings?.[0].priorComparison,
+          uncertain.comparison
+        );
+        const [triage] = await queue.list({ state: 'queued' });
+        assert.ok(
+          triage.prompt.includes(
+            `"priorComparison":${JSON.stringify(uncertain.comparison)}`
+          )
+        );
         await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
         await reviews.tick();
         const [request] = await approvals.list({ jobId: id, state: 'pending' });
         assert.equal(request.detail.reviewId, review.id);
+        assert.deepEqual(request.detail.uncertain, latest?.findings);
         assert.deepEqual(request.detail.choices, [
           'another',
           'three',
@@ -894,6 +924,124 @@ it('checks independently confirmed draft-loss reachability before accepting tria
   }
 });
 
+it('keeps reproduced release blockers through both triage protocols', async t => {
+  for (const [protocol, kind, severity] of /** @type {const} */ ([
+    ['scoped', 'logic', 'high'],
+    ['scoped', 'wrong-result', 'medium'],
+    ['scoped', 'decision-violation', 'medium'],
+    ['scoped', 'wrong-result', 'high'],
+    ['boolean', 'wrong-result', 'medium'],
+    ['boolean', 'decision-violation', 'medium'],
+    ['boolean', 'wrong-result', 'high'],
+  ])) {
+    await t.test(
+      `protocol=${protocol}, class=${kind}, severity=${severity}`,
+      async () => {
+        await using db = await createTestServices();
+        const { reviews, jobs, queue, followups } = db.services;
+        const scoped = protocol === 'scoped';
+        const item = finding({
+          ...uncertain,
+          class: kind,
+          origin: 'pre-existing-in-branch',
+          comparison: scoped ? uncertain.comparison : undefined,
+        });
+        const id = await verify(db, [item], {
+          review: { autoShipWhenTriaged: true, softLimit: 2 },
+        });
+        const [triage] = await queue.list({ state: 'queued' });
+        assert.equal(triage.createdBy, 'review-triage');
+        await finish(
+          db,
+          block('vespiary-triage', {
+            version: 1,
+            head: next,
+            status: 'complete',
+            inspected: { ...inspected, sha: next },
+            answers: [
+              {
+                id: item.id,
+                ...(scoped
+                  ? { outcome: 'accepted-with-follow-up' }
+                  : { ship: true }),
+                severity,
+                reachable: 'ordinary single-user flow',
+                justification: 'Saving two items returns one in a single tab.',
+              },
+            ],
+          }),
+          { baseCommit: next, model: 'second' }
+        );
+        await reviews.tick();
+        const root = await jobs.get(id);
+        assert.equal(root.autopilot?.approvedSha, undefined);
+        const round = root.autopilot?.history?.at(-1);
+        assert.equal(round?.findings?.[0].blocks, true);
+        if (scoped) {
+          assert.equal(round?.findings?.[0].rule, 'independent-blocker');
+        }
+        const { items } = await followups.list(
+          { projects: null },
+          { limit: 10 }
+        );
+        assert.equal(items.length, 0);
+      }
+    );
+  }
+});
+
+/** Verify the same follow-up again on the final pin after another blocker was fixed.
+ * @param {TestServices} db - A series with a verified but unlanded fix
+ * @param {string} id - Review series
+ * @param {string} fingerprint - Follow-up finding id
+ * @param {Finding} item - Finding reported again
+ * @returns {Promise<string>} The new verified head */
+async function verifyAssignedFix(db, id, fingerprint, item) {
+  const { reviews } = db.services;
+  const assigned = await db.store.get(
+    'SELECT job_id, evidence FROM review_followups WHERE fingerprint=?',
+    [fingerprint]
+  );
+  assert.equal(assigned?.job_id, id);
+  assert.match(String(assigned?.evidence), /: ok$/);
+  const finalHead = 'd'.repeat(40);
+  await finish(db, 'B1 fixed: tests/upgrade.test.mjs', { commit: finalHead });
+  await reviews.tick();
+  const repeated = {
+    ...item,
+    comparison: {
+      ...comparison,
+      head: { ...run(finalHead, 0), output: 'latest pass' },
+    },
+  };
+  await finish(db, report(finalHead, [repeated]), { baseCommit: finalHead });
+  await reviews.tick();
+  return finalHead;
+}
+
+/** File a finding in a separate series on the same project.
+ * @param {TestServices} db - Test store
+ * @param {Finding} item - Base-existing finding to file
+ * @returns {Promise<string>} Project with a visible registry card */
+async function landRegistryFinding(db, item) {
+  const { audit, reviews } = db.services;
+  const earlier = await setup(
+    db,
+    { convergence: 'converge', autoFix: true },
+    'earlier'
+  );
+  await reviews.tick();
+  await finish(db, report(head, [item]));
+  await reviews.tick();
+  await audit.record({
+    actor: 'merge-queue',
+    via: 'merge-queue',
+    action: 'merge.landed',
+    target: earlier.id,
+  });
+  return earlier.projectId;
+}
+
 it('closes linked verified fixes on landing with privacy-aware evidence', async t => {
   for (const [source, hidden, detail] of /** @type {const} */ ([
     [
@@ -907,6 +1055,16 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
       'The pinned head returns the expected count.',
     ],
     ['independent opinion', true, 'A later review says so.'],
+    [
+      'landed registry only',
+      false,
+      'Focused reproduction passed on the reviewed head: ok',
+    ],
+    [
+      'registry already assigned',
+      false,
+      'Focused reproduction passed on the reviewed head: latest pass',
+    ],
   ])) {
     await t.test(`source=${source}, private=${hidden}`, async () => {
       await using db = await createTestServices();
@@ -918,17 +1076,33 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
         severity: 'high',
         blocking: false,
       });
-      const focused = source === 'focused reproduction';
+      const crossSeries =
+        source.startsWith('landed registry') ||
+        source === 'registry already assigned';
+      const later = source === 'registry already assigned';
+      let projectId;
+      if (crossSeries) {
+        projectId = await landRegistryFinding(db, first);
+      }
+      const focused = source !== 'independent opinion';
       const item = focused
         ? {
             ...wrong,
             comparison: { ...comparison, head: run(next, 0) },
           }
         : uncertain;
-      const id = await verify(db, [item], {
-        setupFindings: [first],
-        prefix: `Follow-up ${refOf(first.id)} open: still reproducible on the reviewed head\n\n`,
+      const blocker = finding({ class: 'upgrade-break' });
+      const id = await verify(db, later ? [item, blocker] : [item], {
+        projectId,
+        setupFindings: crossSeries ? [] : [first],
+        prefix: crossSeries
+          ? `Follow-up ${refOf(first.id)} fixed: passing focused test\n\n`
+          : `Follow-up ${refOf(first.id)} open: still reproducible on the reviewed head\n\n`,
       });
+      let finalHead = next;
+      if (later) {
+        finalHead = await verifyAssignedFix(db, id, first.id, item);
+      }
       if (!focused) {
         if (hidden) {
           const [triage] = await queue.list({ state: 'queued' });
@@ -945,10 +1119,14 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
       }
       const root = await jobs.get(id);
       assert.ok(root.autopilot);
-      assert.equal(root.autopilot.approvedSha, next);
+      assert.equal(root.autopilot.approvedSha, finalHead);
       const round = root.autopilot.history?.at(-1);
       assert.ok(round);
       assert.equal(round.findings?.[0].rule, 'already-fixed');
+      assert.equal(
+        Boolean(round.findings?.[0].linkedReview),
+        source !== 'landed registry only'
+      );
       const before = await db.store.get(
         'SELECT job_id, evidence, dismissed_at FROM review_followups WHERE fingerprint=?',
         [first.id]

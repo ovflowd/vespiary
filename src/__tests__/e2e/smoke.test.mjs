@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -17,7 +16,6 @@ import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
-/** @import { AddressInfo } from 'node:net' */
 
 /*
  * The installed product end to end, as separate processes: `vespiary init`, `vespiary daemon`, and the CLI over the
@@ -48,19 +46,6 @@ let env;
 /** @type {ChildProcess | null} */
 let daemon = null;
 let daemonLog = '';
-
-/**
- * Finds a TCP port nothing listens on, by letting the kernel pick one and
- * releasing it.
- *
- * @returns {Promise<number>} The port
- */
-const freePort = async () => {
-  await using server = createServer().listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = /** @type {AddressInfo} */ (server.address());
-  return address.port;
-};
 
 /**
  * Runs the CLI with `--json` against the test home and parses its output; fails
@@ -116,6 +101,7 @@ const waitForDaemon = async (predicate, what, timeoutMs = 30_000) => {
  * @returns {Promise<ChildProcess>} The daemon process
  */
 const startDaemon = async () => {
+  daemonLog = '';
   const child = spawn(
     process.execPath,
     ['--import', import.meta.resolve('#test/hook-preload.mjs'), BIN, 'daemon'],
@@ -132,6 +118,18 @@ const startDaemon = async () => {
     daemonLog += String(chunk);
   });
   daemon = child;
+  await waitForDaemon(async () => {
+    // The daemon owns its kernel-assigned port from the moment it binds.
+    const line = daemonLog
+      .split('\n')
+      .slice(0, -1)
+      .find(entry => entry.includes('"msg":"listening"'));
+    if (!line) {
+      return false;
+    }
+    url = JSON.parse(line).url;
+    return true;
+  }, 'the standalone daemon to log its TCP address');
   await waitForDaemon(async () => {
     const response = await fetch(`${url}/readyz`);
     if (!response.ok) {
@@ -222,8 +220,6 @@ describe(
 
       const linesFile = join(dir, 'agent-lines.jsonl');
       await writeFile(linesFile, `${claudeStream('Done: all good.')}\n`);
-      const port = await freePort();
-      url = `http://127.0.0.1:${port}`;
       // Nothing from the developer's environment: no VESPIARY_* variables, no
       // git or agent configuration.
       env = {
@@ -241,8 +237,8 @@ describe(
       await writeFile(
         initFile,
         JSON.stringify({
-          listen: { host: '127.0.0.1', port },
-          logLevel: 'warn',
+          listen: { host: '127.0.0.1', port: 0 },
+          logLevel: 'info',
           seed: {
             settings: {
               orchestrator: { enabled: false },

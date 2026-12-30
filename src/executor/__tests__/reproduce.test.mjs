@@ -93,3 +93,58 @@ it('preserves revision roles when comparison pins coincide or are missing', asyn
     });
   }
 });
+
+it(
+  'records unknown when a focused test reaches the sandbox deadline',
+  { concurrency: true },
+  async t => {
+    const head = 'a'.repeat(40);
+    const previous = 'b'.repeat(40);
+    const base = 'c'.repeat(40);
+    await Promise.all(
+      /** @type {const} */ ([
+        ['head', 'export', 'exit zero on SIGTERM'],
+        ['previous', previous, 'finish late after SIGTERM'],
+        ['base', base, 'exit zero on SIGTERM'],
+      ]).map(([role, slow, behavior]) =>
+        t.test(`revision=${role}, behavior=${behavior}`, async () => {
+          const scratch = await mkdtemp(join(tmpdir(), 'compare-'));
+          t.after(() => rm(scratch, { recursive: true, force: true }));
+          const home = join(scratch, 'home');
+          await mkdir(home);
+          await installComparison(home, [head, previous, base]);
+          for (const dir of ['export', previous, base]) {
+            const folder = join(scratch, dir);
+            await mkdir(folder);
+            const onTerm =
+              behavior === 'exit zero on SIGTERM' ? 'process.exit(0)' : '';
+            await writeFile(
+              join(folder, 'check.mjs'),
+              dir === slow
+                ? `process.on('SIGTERM', () => { ${onTerm} }); setTimeout(() => process.exit(0), 35000);`
+                : 'process.exit(0);'
+            );
+          }
+          const result = await runCommand(
+            process.execPath,
+            [join(home, 'reproduce.mjs'), process.execPath, 'check.mjs'],
+            {
+              cwd: join(scratch, 'export'),
+              env: minimalEnv(process.env),
+              timeoutMs: 45000,
+            }
+          );
+          assert.equal(result.code, 0, result.stderr);
+          assert.match(result.stderr, /Timed out after 30000 ms/);
+          const observations = JSON.parse(result.stdout);
+          for (const [name, sha] of Object.entries({ head, previous, base })) {
+            assert.deepEqual(observations[name], {
+              sha,
+              exit: name === role ? null : 0,
+            });
+          }
+        })
+      )
+    );
+  }
+);

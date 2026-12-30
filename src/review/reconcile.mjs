@@ -87,12 +87,11 @@ export function reconcile(item, history, { head, base, followupId }) {
   const result =
     compare(item, head, previousComparisonHead(history, head), base) ??
     (pending ? 'inconclusive' : undefined);
-  const links = {
-    ...(pending
-      ? { linkedReview: previous.reviewId }
-      : known && { linkedReview: known.reviewId }),
-    ...registry,
-  };
+  const links = linkedEvidence(
+    previous.head === head ? prior[matched] : undefined,
+    pending ? previous : known,
+    registry
+  );
   const decision = verification(item, result);
   if (decision) {
     return { ...item, ...links, ...decision };
@@ -109,6 +108,20 @@ export function reconcile(item, history, { head, base, followupId }) {
   return linkDecision(item, result, history.length >= 2, links);
 }
 
+/** Retain the last comparison from this pin as historical evidence.
+ * @param {FindingDecision|undefined} prior - Matched finding at the same head
+ * @param {Round|undefined} linked - Review that first supplied the current link
+ * @param {Pick<FindingDecision,'followupId'>} registry - Visible follow-up link
+ * @returns {Pick<FindingDecision,'priorComparison'|'linkedReview'|'followupId'>} Evidence links */
+function linkedEvidence(prior, linked, registry) {
+  const priorComparison = prior?.comparison ?? prior?.priorComparison;
+  return {
+    ...(priorComparison && { priorComparison }),
+    ...(linked && { linkedReview: linked.reviewId }),
+    ...registry,
+  };
+}
+
 /** @param {Finding} item - Newly reported defect
  * @param {string|undefined} result - Comparison outcome
  * @param {boolean} late - At least two completed structured reviews
@@ -121,7 +134,7 @@ function linkDecision(item, result, late, links) {
       ...item,
       ...links,
       blocks: false,
-      rule: linkedReview ? 'already-fixed' : result,
+      rule: linkedReview || followupId ? 'already-fixed' : result,
     };
   }
   const decisionForNew = newFinding(
@@ -207,14 +220,14 @@ function newFinding(item, result, late, linked) {
   if (linked && !result && item.blocking) {
     return uncertain;
   }
-  const ordinary = item.reachable === 'ordinary single-user flow';
-  const high = ordinary && ['critical', 'high'].includes(item.severity);
+  const high = highImpact(item);
   if (isSerious(item)) {
     return { blocks: true, rule: 'serious-defect' };
   }
   if (result === 'branch-defect') {
-    if (high) {
-      return { blocks: true, rule: 'reproduced-high-impact' };
+    const rule = reproducedReleaseRule(item, !late);
+    if (rule) {
+      return { blocks: true, rule };
     }
     return late ? { blocks: false, rule: 'late-finding' } : secondRound(item);
   }
@@ -223,6 +236,31 @@ function newFinding(item, result, late, linked) {
   }
   const second = secondRound(item);
   return late && (item.blocking || high || second.blocks) ? uncertain : second;
+}
+
+/** @param {Pick<Finding,'severity'|'reachable'>} item - Confirmed impact
+ * @returns {boolean} Whether a defect has high impact in normal use */
+const highImpact = item =>
+  item.reachable === 'ordinary single-user flow' &&
+  ['critical', 'high'].includes(item.severity);
+
+/** Apply the reproduced-defect rules when the evidence confirms a failure.
+ * @param {Pick<Finding,'class'|'severity'|'reachable'>} item - Confirmed defect
+ * @param {boolean} second - Second completed structured review
+ * @returns {string|undefined} Release rule for this confirmed defect */
+export function reproducedReleaseRule(item, second) {
+  if (['theoretical', 'multi-actor race'].includes(item.reachable)) {
+    return;
+  }
+  if (highImpact(item)) {
+    return 'reproduced-high-impact';
+  }
+  if (
+    second &&
+    (item.class === 'wrong-result' || item.class === 'decision-violation')
+  ) {
+    return 'reproduced-release-class';
+  }
 }
 
 /** @param {Finding} item - Newly reported after the first fix

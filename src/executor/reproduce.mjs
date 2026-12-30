@@ -3,6 +3,7 @@
 import { mkdirSync, realpathSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
+import { leadGroups } from '#core/process-group.mjs';
 import { runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
@@ -16,6 +17,7 @@ export async function reproduce(home, [head, previous, base]) {
     throw new Error('Run a focused test command from the review export.');
   }
   const attempt = claim(scratch);
+  leadGroups();
   /** Keep the same argument vector across revisions. Leave interpretation of
    * diagnostics to the reviewer who chose the test.
    * @param {string|null} sha - Full revision or unavailable
@@ -37,16 +39,22 @@ export async function reproduce(home, [head, previous, base]) {
     const tmp = join(attempt, exported);
     mkdirSync(tmp, { recursive: true, mode: 0o700 });
     process.stderr.write(`\nTesting ${sha}\n`);
+    const signal = AbortSignal.timeout(30000);
     const result = await runCommand(command, args, {
       cwd,
       env: { PATH: process.env.PATH, HOME: tmp, TMPDIR: tmp, CI: '1' },
-      timeoutMs: 30000,
+      timeoutMs: 0,
+      signal,
     });
     const diagnostic = scrubText(
       [result.stdout, result.stderr, result.error].filter(Boolean).join('\n'),
       2000
     );
     process.stderr.write(`${diagnostic}\n`);
+    if (signal.aborted) {
+      process.stderr.write('Timed out after 30000 ms.\n');
+      return { sha, exit: null };
+    }
     return { sha, exit: result.code };
   }
   const current = await run(head, 'export');
