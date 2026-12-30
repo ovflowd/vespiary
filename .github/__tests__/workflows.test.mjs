@@ -106,7 +106,7 @@ describe('GitHub workflows', () => {
     assert.ok(runs.includes('node --run storybook:build'));
     assert.ok(
       runs.includes(
-        'node --run test:storybook -- --project "storybook-$PROJECT"'
+        'node --run test:storybook -- --project "storybook-$PROJECT" --shard "$SHARD/2"'
       )
     );
     assert.deepEqual(storybook.jobs.shard.strategy.matrix.project, [
@@ -115,6 +115,7 @@ describe('GitHub workflows', () => {
       'dark-small',
       'dark-large',
     ]);
+    assert.deepEqual(storybook.jobs.shard.strategy.matrix.shard, [1, 2]);
     assert.equal(storybook.jobs.stories.needs, 'shard');
     assert.equal(
       storybook.jobs.stories.name,
@@ -291,19 +292,46 @@ describe('GitHub workflows', () => {
     const [coverage, options] = scripts['test:ci'].split(' node --test ');
     assert.equal(
       scripts['test:ci:shard'],
-      `node --test --test-shard="$SHARD/4" ${options}`
+      `node --test --test-shard="$SHARD/6" ${options}`
     );
+    // The shards trim their coverage, so it fits in memory in one go, which
+    // takes an eighth of the time.
     assert.equal(
       scripts['test:ci:report'],
-      coverage.replace('c8 ', 'c8 report ')
+      coverage.replace('c8 --merge-async ', 'c8 report ')
     );
-    assert.deepEqual(ci.jobs.test.strategy.matrix.shard, [1, 2, 3, 4]);
+    assert.deepEqual(ci.jobs.test.strategy.matrix.shard, [1, 2, 3, 4, 5, 6]);
     assert.equal(ci.jobs.coverage.needs, 'test');
-    assert.equal(ci.jobs.coverage.name, 'Node ${{ matrix.node }}');
-    assert.deepEqual(
-      ci.jobs.coverage.strategy.matrix.node,
-      ci.jobs.test.strategy.matrix.node
+    // Branch protection names both. Each fails unless every shard passed.
+    assert.equal(ci.jobs.coverage.name, 'Node 24');
+    assert.equal(ci.jobs['latest-node'].name, 'Node 26');
+    assert.equal(ci.jobs['latest-node'].needs, 'test');
+    for (const name of ['coverage', 'latest-node']) {
+      const job = ci.jobs[name];
+      assert.equal(job.if, 'always()');
+      assert.ok(
+        job.steps.some(
+          (/** @type {any} */ step) =>
+            step.env?.RESULT === '${{ needs.test.result }}' &&
+            step.run === 'test "$RESULT" = success'
+        )
+      );
+    }
+    // One version collects coverage, without what the report ignores.
+    const [test, pack, upload] = ci.jobs.test.steps.slice(-3);
+    assert.equal(
+      test.env.NODE_V8_COVERAGE,
+      "${{ matrix.node == '24' && format('{0}/coverage/tmp', github.workspace) || '' }}"
     );
+    assert.match(pack.run, /^node scripts\/trim-coverage\.mjs coverage\/tmp\n/);
+    assert.equal(pack.if, "matrix.node == '24'");
+    assert.equal(upload.if, pack.if);
+    // The report needs every shard of the version that collects coverage.
+    const merge = ci.jobs.coverage.steps.find((/** @type {any} */ step) =>
+      step.run?.includes('test:ci:report')
+    );
+    const { shard } = ci.jobs.test.strategy.matrix;
+    assert.ok(merge.run.includes(`for shard in ${shard.join(' ')}; do`));
     for (const [job, script] of [
       ['test', 'test:ci:shard'],
       ['coverage', 'test:ci:report'],
@@ -348,6 +376,13 @@ describe('GitHub workflows', () => {
   it('runs what starts Git on the oldest supported one too, with a working sandbox', async () => {
     const ci = await readYaml('.github/workflows/ci.yml');
     const job = ci.jobs['oldest-git'];
+    // Branch protection names the check that waits for every shard.
+    const all = ci.jobs['oldest-git-all'];
+    assert.equal(all.name, 'Git on Ubuntu 24.04');
+    assert.equal(all.needs, 'oldest-git');
+    assert.equal(all.if, 'always()');
+    assert.equal(all.steps[1].env.RESULT, '${{ needs.oldest-git.result }}');
+    assert.equal(all.steps[1].run, 'test "$RESULT" = success');
     // On the runner itself: a container there cannot make the sandbox.
     assert.equal(job['runs-on'], 'ubuntu-24.04');
     assert.equal(job.container, undefined);
@@ -360,6 +395,9 @@ describe('GitHub workflows', () => {
       .join('\n');
     assert.doesNotMatch(script, /\bsudo\b|\bdocker\b/);
     assert.match(script, /MIN_GIT_VERSION/);
+    const { shard } = job.strategy.matrix;
+    assert.deepEqual(shard, [1, 2, 3]);
+    assert.ok(script.includes(`--test-shard="$SHARD/${shard.length}"`));
     assert.match(script, /^bwrap --unshare-user /m);
     for (const area of ['git', 'executor', 'janitor', 'sources']) {
       assert.ok(script.includes(`"src/${area}/**/*.test.mjs"`), area);
