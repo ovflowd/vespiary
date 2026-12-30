@@ -279,6 +279,7 @@ describe('promptText', () => {
 - If the project's instructions, a memory or your prompt ask for another command before a commit, or there is a .pre-commit-config.yaml or lefthook.yml, run it, and propose it as a check with Vespiary's propose_checks tool. The project has no checks yet: propose the repository's own test and lint commands too. Propose only what passes.
 - For changes you leave uncommitted, write a commit subject (1–100 characters) and optional body to $VESPIARY_COMMIT_MESSAGE. Vespiary adds trailers.
 - Vespiary's MCP tools (when available): report_progress for short progress lines, post_request to ask the orchestrator, request_approval before anything risky.
+- A bug outside your task, in code the project already has: do not fix it, file it with followups_add.
 - Finish with a short summary of what you did and anything left open.
 
 ---

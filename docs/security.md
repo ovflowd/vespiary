@@ -2614,6 +2614,22 @@ instance. Pre-push commands run in Bubblewrap with the worktree, read-only Git d
 a fresh home and scratch space. Repository hooks have no network access. Only enable
 network access for configured commands you trust. A hook result is advisory for human review and cannot authorize landing.
 
+## Bugs filed as follow-ups
+
+`followups_add` lets agents record a bug, and a follow-up can lead to a job that
+fixes it, so its text is treated like any other request for work. A job can have
+read anything: what it files waits for the orchestrator or a person, unless the
+project lets its spawns run without approval and the job may write. What somebody
+reports who may not request jobs in the project, or what is filed while a remote
+runner's request is open, waits for a person. Reviews cannot file, as they read
+what strangers wrote.
+
+A fix job quotes the report as untrusted data, every line of it starting with
+`> `. The orchestrator takes what a job filed only by id, after `followups_list`
+showed it whole, and the people of the filing job count as contributors of the
+fix. See
+[bugs noticed outside a review](review-convergence.md#bugs-noticed-outside-a-review).
+
 ## Memory privacy
 
 Only a person's passkey session can directly manage their personal memories.

@@ -7,7 +7,9 @@ import { inProjects, whereClause } from '#store/sql.mjs';
 import { createAuditService } from '../audit.mjs';
 import { scrubActor } from '../logs/redaction.mjs';
 import { groupedRows } from './followup-groups.mjs';
-import { followupText, makeCleanUp, makeQueueJob } from './followup-jobs.mjs';
+import { makeCleanUp, makeQueueJob } from './followup-jobs.mjs';
+import { makeAdd } from './followup-noticed.mjs';
+import { followupText } from './followup-prompt.mjs';
 import { audiences, decisionFor, openCondition } from './followup-rules.mjs';
 import { makeTick } from './followup-upkeep.mjs';
 
@@ -62,7 +64,12 @@ const record = row => ({
   question: /** @type {string|null} */ (row.question),
   evidence: /** @type {string|null} */ (row.evidence),
   needsPerson: isOpen(row)
-    ? decisionFor(fromJson(row.finding, {}), row.question, Number(row.tries))
+    ? decisionFor(
+        fromJson(row.finding, {}),
+        row.question,
+        Number(row.tries),
+        String(row.reason)
+      )
     : null,
   dismissedAt: row.dismissed_at === null ? null : Number(row.dismissed_at),
   fileUrl: fileUrl(row),
@@ -259,8 +266,8 @@ const makeGroups =
  * ReturnType<typeof makeGroups>, queueJob: ReturnType<typeof makeQueueJob>,
  * cleanUp: ReturnType<typeof makeCleanUp>['cleanUp'], cleanUps:
  * ReturnType<typeof makeCleanUp>['cleanUps'], tick: ReturnType<typeof
- * makeTick>, update: ReturnType<typeof makeUpdate> } & ReturnType<typeof
- * exportClaims>} The follow-up operations
+ * makeTick>, update: ReturnType<typeof makeUpdate>, add: ReturnType<typeof
+ * makeAdd> } & ReturnType<typeof exportClaims>} The follow-up operations
  */
 export const createFollowupsService = (deps, queue) => {
   /**
@@ -308,6 +315,7 @@ export const createFollowupsService = (deps, queue) => {
     ...exportClaims(deps, get),
     list: makeList(deps),
     update: makeUpdate(deps, get),
+    add: makeAdd(deps),
   };
 };
 

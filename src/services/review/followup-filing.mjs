@@ -11,6 +11,7 @@ import { recordOutcomes } from './followup-outcomes.mjs';
 import {
   KEEPER,
   KNOWN_CHECK,
+  OUTSIDE,
   refOf,
   REOPENED,
   severities,
@@ -187,6 +188,7 @@ function updated(saved, latest, item) {
     ...((fresh || saved.source_digest !== latest.source_digest) && {
       review_outcomes: '{}',
     }),
+    ...(fresh && { filed_by: null }),
     reports:
       Number(saved.reports) + Number(!reporters.includes(latest.work_id)),
     landed: fresh ? latest.landed : Number(saved.landed || latest.landed),
@@ -352,10 +354,10 @@ export async function knownFindings({ deps, root, data, project }) {
   const source = digest(project.source);
   const rows = await deps.store.all(
     `SELECT f.fingerprint,f.finding FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0 AND f.private_context=0
-       AND f.landed=1 AND f.reason<>? AND f.dismissed_at IS NULL AND f.issue_url IS NULL
+       AND f.landed=1 AND f.reason NOT IN (?, ?) AND f.dismissed_at IS NULL AND f.issue_url IS NULL
        AND f.export_started_at IS NULL
        ORDER BY f.seen_at DESC, f.id LIMIT 200`,
-    [root.projectId, source, KNOWN_CHECK]
+    [root.projectId, source, KNOWN_CHECK, OUTSIDE]
   );
   const own = [];
   for (const { item, round } of leftovers(data.history)) {

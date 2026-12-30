@@ -86,12 +86,20 @@ const fileRules = (project, closed) => {
 };
 
 /**
+ * A review reports what it finds in its findings, so only other jobs file bugs.
+ *
  * @param {PromptInput['suggestionScope']} suggestionScope - Where the job may suggest memories
+ * @param {boolean} review - Whether the job is a review
  * @returns {string[]} The final job rules governing tool use and handoff.
  */
-const closingRules = suggestionScope => [
+const closingRules = (suggestionScope, review) => [
   "- Vespiary's MCP tools (when available): report_progress for short progress lines, post_request to ask the " +
     'orchestrator, request_approval before anything risky.',
+  ...(review
+    ? []
+    : [
+        '- A bug outside your task, in code the project already has: do not fix it, file it with followups_add.',
+      ]),
   ...(suggestionScope
     ? [
         '- If you learned a lasting fact about this project that later jobs need, suggest it with memory_add (scope ' +
@@ -332,7 +340,7 @@ export const promptText = (
   lines.push(
     ...(gpu === undefined ? [] : [gpuRule(gpu)]),
     ...fileRules(project, closed),
-    ...closingRules(suggestionScope),
+    ...closingRules(suggestionScope, job.kind === 'review'),
     '',
     '---',
     '',

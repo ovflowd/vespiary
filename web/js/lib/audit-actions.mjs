@@ -73,6 +73,7 @@ export const AUDIT_ACTIONS = new Map([
   ['job.stack', 'Updated the stack of a job'],
   ['job.cancel', 'Cancelled a job'],
   ['job.delete', 'Deleted a job'],
+  ['followup.file', 'Filed a bug as a follow-up'],
   ['followup.queue', 'Queued a job for follow-ups'],
   ['followup.dismiss', 'Closed follow-ups'],
   ['followup.reopen', 'Opened follow-ups again'],

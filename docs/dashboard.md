@@ -72,7 +72,7 @@ If the page says that delivery failed or stopped, turn it on again.
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | Overview     | Job, request and approval counts, a live timeline, and what is left to set up                                                     |
 | Memory       | Notes that jobs receive, and suggestions to accept or discard ([memories.md](memories.md))                                        |
-| Follow-ups   | Defects that reviews left open, and what to do with them ([guide](review-convergence.md#follow-ups))                              |
+| Follow-ups   | Defects that reviews and agents left open, and what to do with them ([guide](review-convergence.md#follow-ups))                   |
 | Queue        | Active jobs and a paged history, with every queue action ([below](#queue-and-jobs))                                               |
 | Job          | One job's log, result, timeline, cost and resources ([below](#queue-and-jobs))                                                    |
 | Tasks        | The issues that jobs work on, by how far the work got ([below](#tasks))                                                           |

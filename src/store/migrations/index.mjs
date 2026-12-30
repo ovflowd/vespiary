@@ -93,6 +93,7 @@ import * as approvalJobIndex from './094_approval_job_index.mjs';
 import * as ciSteps from './095_ci_steps.mjs';
 import * as ciRepairs from './097_ci_repairs.mjs';
 import * as checkHistory from './100_check_history.mjs';
+import * as followupFilers from './101_followup_filers.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -193,4 +194,5 @@ export const MIGRATIONS = [
   ciSteps,
   ciRepairs,
   checkHistory,
+  followupFilers,
 ];

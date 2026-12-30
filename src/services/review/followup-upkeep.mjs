@@ -446,7 +446,7 @@ async function cleanUpDaily(deps, { cleanUp, cleanUps, postpone }) {
   if (!review.autoCleanUp) {
     return;
   }
-  const projects = await cleanUps(EVERYTHING);
+  const projects = await cleanUps(EVERYTHING, KEEPER);
   for (const { projectId, open, due } of projects) {
     if (!open || !due) {
       continue;

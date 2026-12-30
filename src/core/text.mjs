@@ -57,6 +57,19 @@ export const onOneLine = text =>
   text.replaceAll(UNSEEN, ' ').replaceAll(/\s+/g, ' ').trim();
 
 /**
+ * Text somebody else wrote over several lines, as a prompt quotes it: every
+ * line starts with `> `, so none passes for a line around it.
+ *
+ * @param {string} text - The text
+ * @returns {string} The quoted lines
+ */
+export const quoteLines = text =>
+  text
+    .split(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/)
+    .map(line => `> ${line}`)
+    .join('\n');
+
+/**
  * @param {string} text - A name somebody else can have chosen
  * @returns {boolean} Whether it holds a character that `quoteData` writes out
  */

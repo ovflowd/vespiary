@@ -154,9 +154,43 @@ An incomplete inspection cannot be corrected this way.
 
 ## Follow-ups
 
-A follow-up is a defect somebody can hit and that the review loop did not fix.
-The review report keeps everything else: low severity, polish, documentation,
-missing tests and findings nobody can reach. A later round can still fix those.
+A follow-up is a defect somebody can hit and that nothing has fixed yet: one the
+review loop left, or a bug an agent noticed elsewhere. The review report keeps
+everything else: low severity, polish, documentation, missing tests and findings
+nobody can reach. A later round can still fix those.
+
+### Bugs noticed outside a review
+
+Jobs and the orchestrator file a bug with the `followups_add` MCP tool: a job one
+outside its own task, the orchestrator one it saw in a job report, a failed job
+or a message. Reviews cannot: they report in their findings. The tool takes the file, the symbol, a class, a severity from
+`medium` up and what is wrong. A job files at most 10, also counting what it
+opens again, and only for its own project while it runs. The same file, symbol and
+class is one record, shared with reviews. A bug already on the list keeps its
+text, and one a person dismissed stays dismissed.
+
+Filing a bug starts nothing that its reporter could not have started:
+
+| Who reported it                                                         | Who can start the fix                                     |
+| ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| The orchestrator, on its own or for somebody who may request jobs there | A clean-up, also the daily one                            |
+| A job                                                                   | The orchestrator, by name, or a person. Not the daily one |
+| A writing job where `spawn.requireApproval` is off                      | A clean-up, also the daily one                            |
+| Somebody who may not request jobs there, or while a remote runner asked | A person, under **Needs you**                             |
+
+The orchestrator names the message it files a bug for. While a message from
+somebody who may not request jobs in the project is open, a bug it files there
+without naming one waits for a person too. A later report that may do more, such
+as the orchestrator confirming what a job filed, takes the record over with its
+own text.
+
+For what a job filed, the orchestrator has to name each bug in the `include` of
+`followups_clean_up`. `followups_list` shows those whole, with their full id.
+
+A fix job's prompt starts every line of a report with `> `, filed or from a
+review, so a report cannot pass for a person's words. Whoever's job filed a bug
+counts as a contributor of its fix, so where people may not approve their own
+work, they cannot approve it.
 
 ### What is filed
 
@@ -219,7 +253,8 @@ that says how many it closed.
 
 Open **Follow-ups** in the dashboard. **Needs you** has what a person must
 decide: critical and high severity security, data loss, lost draft and upgrade
-problems, questions an agent asked, and what two tries did not fix. Fix it with an agent, with a note if
+problems, questions an agent asked, what two tries did not fix, and bugs
+[reported by somebody](#bugs-noticed-outside-a-review) who may not start work. Fix it with an agent, with a note if
 you like, or dismiss it to accept it. The sidebar and Overview count only these. A review loop that
 waits for a decision is not a follow-up: **Needs you** links to **Review loops** when there are any.
 
@@ -250,7 +285,8 @@ two tries before an upgrade move there without an alert.
 
 Set `swarm.review.autoCleanUp` to `true` to start a clean-up by itself, at most
 once a day per project whose review loops are on. It is off by default because
-it uses your provider's usage. It never takes what needs your decision.
+it uses your provider's usage. It never takes what needs your decision, nor what
+a job [filed](#bugs-noticed-outside-a-review) where its spawns need approval.
 
 ### Commands
 
@@ -262,8 +298,8 @@ vespiary followups dismiss <id> --reason "Works as intended"
 ```
 
 `ls` without `--for` lists everything open except known failed checks. Agents
-connected over MCP have `followups_list`, and the orchestrator can start a job
-with `followups_clean_up`.
+connected over MCP have `followups_list` and `followups_add`, and the
+orchestrator can start a job with `followups_clean_up`.
 
 Print Markdown with `vespiary followups export <id>`, or add `--issue` to
 create an issue using the

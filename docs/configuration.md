@@ -252,45 +252,45 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 
 ### swarm
 
-| Key                                | Default                 | Meaning                                                                                                           |
-| ---------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `swarm.spawn.parkOnFailure`        | `false`                 | Park queued parents when a sub-job fails                                                                          |
-| `swarm.spawn.enabled`              | `true`                  | Allow related jobs                                                                                                |
-| `swarm.spawn.requireApproval`      | `true`                  | Hold worker spawns for approval                                                                                   |
-| `swarm.spawn.maxDepth`             | `3`                     | Maximum generations of spawned work                                                                               |
-| `swarm.spawn.maxPerJob`            | `5`                     | Sub-jobs and follow-ups per job                                                                                   |
-| `swarm.spawn.maxPerProject`        | `100`                   | Project budget per rolling day                                                                                    |
-| `swarm.spawn.perMinute`            | `10`                    | Project rate limit                                                                                                |
-| `swarm.provider`                   | `codex`                 | Default provider for jobs; a job may name another                                                                 |
-| `swarm.fallbacks`                  | `[]`                    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model`              |
-| `swarm.model`                      | `null`                  | Default model for jobs                                                                                            |
-| `swarm.memory.maxTotal`            | `75%`                   | Node's job pool, as a percentage of RAM or an absolute size in `M` or `G`                                         |
-| `swarm.memory.reserveForHost`      | `10%`                   | RAM left available for the host, in percent, `M` or `G`                                                           |
-| `swarm.memory.auto`                | `true`                  | Use recent job memory peaks for admission                                                                         |
-| `swarm.memory.pressureAvg10`       | `5`                     | Treat scarce memory as pressure at this memory PSI some avg10 percentage                                          |
-| `swarm.memory.loadPerCpu`          | `1.5`                   | Stop admitting above this one-minute host load per host logical CPU                                               |
-| `swarm.maxConcurrentJobs`          | `3`                     | Jobs at once per node; `cluster.capacity` overrides it on one node                                                |
-| `swarm.memoryTokens`               | `1500`                  | Context budget per job or direct message, zero disables injection                                                 |
-| `swarm.memoryEmbeddingModel`       | `nomic-embed-text:v1.5` | Pulled Ollama model for local ranking, or `null` for lexical ranking                                              |
-| `swarm.memorySuggestionModels`     | `{}`                    | Map of project IDs to local Ollama generation models for [pending suggestions](memories.md#suggestions-from-jobs) |
-| `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                              |
-| `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                   |
-| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                 |
-| `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never       |
-| `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                         |
-| `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                       |
-| `swarm.review.provider`            | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                     |
-| `swarm.review.maxRounds`           | `7`                     | Initial review limit (1–20), also configurable per project                                                        |
-| `swarm.review.autoExtend`          | `true`                  | [Give more rounds without asking](review-autopilot.md#automatic-extensions), also configurable per project        |
-| `swarm.review.autoExtendRounds`    | `3`                     | Rounds per extension (1–8)                                                                                        |
-| `swarm.review.maxTotalRounds`      | `12`                    | Ceiling for unattended reviews (1–20), including the initial rounds                                               |
-| `swarm.review.convergence`         | `converge`              | Use the [daemon release policy](review-convergence.md), or `strict` to retain reviewer verdicts                   |
-| `swarm.review.softLimit`           | `4`                     | Review round that triggers independent triage if blockers remain                                                  |
-| `swarm.review.autoShipWhenTriaged` | `false`                 | Approve the reviewed commit when independent triage recommends shipping with follow-ups                           |
-| `swarm.review.autoCleanUp`         | `false`                 | Once a day per project, queue one job that [cleans up follow-ups](review-convergence.md#who-acts-on-them)         |
-| `swarm.effort`                     | unset                   | Effort for swarm jobs, before the provider's `defaultEffort`                                                      |
-| `swarm.nodeModels`                 | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings  |
-| `swarm.fallbackEfforts`            | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                              |
+| Key                                | Default                 | Meaning                                                                                                                            |
+| ---------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `swarm.spawn.parkOnFailure`        | `false`                 | Park queued parents when a sub-job fails                                                                                           |
+| `swarm.spawn.enabled`              | `true`                  | Allow related jobs                                                                                                                 |
+| `swarm.spawn.requireApproval`      | `true`                  | Hold worker spawns for approval, and [bugs jobs file](review-convergence.md#bugs-noticed-outside-a-review) from the daily clean-up |
+| `swarm.spawn.maxDepth`             | `3`                     | Maximum generations of spawned work                                                                                                |
+| `swarm.spawn.maxPerJob`            | `5`                     | Sub-jobs and follow-ups per job                                                                                                    |
+| `swarm.spawn.maxPerProject`        | `100`                   | Project budget per rolling day                                                                                                     |
+| `swarm.spawn.perMinute`            | `10`                    | Project rate limit                                                                                                                 |
+| `swarm.provider`                   | `codex`                 | Default provider for jobs; a job may name another                                                                                  |
+| `swarm.fallbacks`                  | `[]`                    | Ordered targets for unpinned jobs when accounts are unavailable, each a provider or `provider:model`                               |
+| `swarm.model`                      | `null`                  | Default model for jobs                                                                                                             |
+| `swarm.memory.maxTotal`            | `75%`                   | Node's job pool, as a percentage of RAM or an absolute size in `M` or `G`                                                          |
+| `swarm.memory.reserveForHost`      | `10%`                   | RAM left available for the host, in percent, `M` or `G`                                                                            |
+| `swarm.memory.auto`                | `true`                  | Use recent job memory peaks for admission                                                                                          |
+| `swarm.memory.pressureAvg10`       | `5`                     | Treat scarce memory as pressure at this memory PSI some avg10 percentage                                                           |
+| `swarm.memory.loadPerCpu`          | `1.5`                   | Stop admitting above this one-minute host load per host logical CPU                                                                |
+| `swarm.maxConcurrentJobs`          | `3`                     | Jobs at once per node; `cluster.capacity` overrides it on one node                                                                 |
+| `swarm.memoryTokens`               | `1500`                  | Context budget per job or direct message, zero disables injection                                                                  |
+| `swarm.memoryEmbeddingModel`       | `nomic-embed-text:v1.5` | Pulled Ollama model for local ranking, or `null` for lexical ranking                                                               |
+| `swarm.memorySuggestionModels`     | `{}`                    | Map of project IDs to local Ollama generation models for [pending suggestions](memories.md#suggestions-from-jobs)                  |
+| `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                                               |
+| `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                                    |
+| `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                                  |
+| `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never                        |
+| `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                                          |
+| `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                                        |
+| `swarm.review.provider`            | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                                      |
+| `swarm.review.maxRounds`           | `7`                     | Initial review limit (1–20), also configurable per project                                                                         |
+| `swarm.review.autoExtend`          | `true`                  | [Give more rounds without asking](review-autopilot.md#automatic-extensions), also configurable per project                         |
+| `swarm.review.autoExtendRounds`    | `3`                     | Rounds per extension (1–8)                                                                                                         |
+| `swarm.review.maxTotalRounds`      | `12`                    | Ceiling for unattended reviews (1–20), including the initial rounds                                                                |
+| `swarm.review.convergence`         | `converge`              | Use the [daemon release policy](review-convergence.md), or `strict` to retain reviewer verdicts                                    |
+| `swarm.review.softLimit`           | `4`                     | Review round that triggers independent triage if blockers remain                                                                   |
+| `swarm.review.autoShipWhenTriaged` | `false`                 | Approve the reviewed commit when independent triage recommends shipping with follow-ups                                            |
+| `swarm.review.autoCleanUp`         | `false`                 | Once a day per project, queue one job that [cleans up follow-ups](review-convergence.md#who-acts-on-them)                          |
+| `swarm.effort`                     | unset                   | Effort for swarm jobs, before the provider's `defaultEffort`                                                                       |
+| `swarm.nodeModels`                 | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings                   |
+| `swarm.fallbackEfforts`            | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                                               |
 
 ### providers
 

@@ -135,7 +135,7 @@ async function loadSelection(params) {
 function Header({ id, reload }) {
   return html`<${PageHeader}
     title="Follow-ups"
-    description="Defects that code reviews found and that no change fixed yet. Agents work through them. You decide only what they cannot."
+    description="Defects that reviews and agents found and that no change fixed yet. Agents work through them. You decide only what they cannot."
   >
     ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : pageAllowed('/settings') && html`<a class="button" href=${href('/settings/swarm/review')}><${Icon} name="settings" />Review settings</a>`}
     <${RowAction}

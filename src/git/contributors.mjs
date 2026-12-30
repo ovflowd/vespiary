@@ -80,13 +80,15 @@ const find = async (ctx, id) => {
 };
 
 /** @param {Job} job - Any job
- * @returns {unknown[]} The jobs it continues, repairs or repeats */
+ * @returns {unknown[]} The jobs it continues, repairs or repeats, and those
+ * that filed the bugs it fixes */
 const sources = ({ parentId, autopilot, metadata }) => [
   parentId,
   autopilot?.root,
   metadata.rerunOf,
   metadata.retryOf,
   metadata.fixOf,
+  ...(Array.isArray(metadata.filedBy) ? metadata.filedBy : []),
 ];
 
 /** Everyone the stored records name as an author or requester of queued work.

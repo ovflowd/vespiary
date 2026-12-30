@@ -157,7 +157,10 @@ it('lets the orchestrator start a clean-up, held while a runner asks for work', 
       for: 'person',
     });
     assert.match(listed.text, /1 need the owner, 2 are for agents/);
-    assert.match(listed.text, /access-control in src\/feature\.mjs#urgent/);
+    assert.match(
+      listed.text,
+      /access-control, reported 1x\.\n> In src\/feature\.mjs#urgent/
+    );
     const missing = await call(orchestrator, 'followups_clean_up', {
       project: 'nowhere',
     });

@@ -49,7 +49,7 @@ const inspectionPath = z
       !path.includes('\\') &&
       !path.split('/').some(part => ['', '.', '..'].includes(part))
   );
-const reportedFinding = z.strictObject({
+export const reportedFinding = z.strictObject({
   // Older prompts requested an id. It never identifies a finding for us.
   id: z.unknown().optional(),
   class: z.enum(classes),
