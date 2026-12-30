@@ -344,9 +344,9 @@ export function CommitHash({ sha, base, url, label }) {
 }
 
 /** Measurements kept with the job, including each retry.
- * @param {{runs:unknown}} props - Command outcomes
+ * @param {{runs:unknown,noteOf?:(run:any)=>Markup}} props - Command outcomes, and what is known about one
  * @returns {Markup} Check entries */
-export function CheckRuns({ runs }) {
+export function CheckRuns({ runs, noteOf }) {
   return html`${
     Array.isArray(runs) &&
     runs.map(
@@ -361,6 +361,7 @@ export function CheckRuns({ runs }) {
           ${run.state === 'flaky' && html`<${Badge} tone="warn" plain>flaky<//>`}
           ${run.state === 'inherited' && html`<${Badge} tone="warn">known failure<//>`}
           ${typeof run.decision === 'string' && html`<div class="break-anywhere">${String(run.decision)}</div>`}
+          ${noteOf?.(run)}
         <//>`
     )
   }`;

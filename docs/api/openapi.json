@@ -13630,6 +13630,66 @@
         ]
       }
     },
+    "/api/v1/projects/{id}/checks": {
+      "get": {
+        "operationId": "listProjectChecks",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "See how the checks of a project do",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nOne entry per check of the merge queue and per job of GitHub Actions, over the last 90 days and 24 commits of each branch. All runs of one commit on one branch count as one result, and only code that landed counts. `labels` holds `flaky`, `slow` and `breaks`; it is information and changes no result. `share` is null below 5 results. `unclear` counts commits with a run that ended without a result, and `stopped` the changes that a check failed before they landed. With `failed`, the ids of jobs, the answer is shorter and explains their failed checks: `checks` has only those with a label or a labelled test, without runs, and `failures` what failed in each job.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "failed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin",
+          "orchestrator",
+          "observer",
+          "operator"
+        ],
+        "x-vespiary-projects": "scoped"
+      }
+    },
     "/api/v1/projects/{id}/ci/refresh": {
       "post": {
         "operationId": "refreshCI",

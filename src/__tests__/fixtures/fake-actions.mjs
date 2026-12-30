@@ -3,7 +3,7 @@
 /** @typedef {{name:string,conclusion?:string,ran?:boolean,notes?:string[],unread?:boolean,log?:string,start?:string,took?:number,cut?:boolean}} FakeJob `took` is in seconds, and a job that was `cut` has no failed step */
 /** @typedef {{
  *   id:number, name:string, sha:string, branch?:string, status?:string,
- *   conclusion?:string, title?:string, event?:string, attempt?:number, from?:number|null,
+ *   conclusion?:string, title?:string, event?:string, attempt?:number, from?:number|null, created?:string,
  *   jobs?:FakeJob[],
  * }} FakeRun `name` is the workflow's, `title` what its `run-name` makes of it */
 
@@ -44,6 +44,7 @@ const runRow = run => ({
   repository: { id: REPOSITORY },
   head_repository: run.from === null ? null : { id: run.from ?? REPOSITORY },
   run_started_at: STARTED,
+  created_at: run.created,
 });
 /** @param {FakeRun} run
  * @returns {object[]} */

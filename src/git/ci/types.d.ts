@@ -92,6 +92,8 @@ export interface StepRun {
   failing: boolean;
   /** What started it. */
   event: string;
+  /** When. A rerun does not change it. */
+  created: number | null;
 }
 /** One red step: a job, or a whole run without a failed job when it is empty. */
 export interface StepFailure {

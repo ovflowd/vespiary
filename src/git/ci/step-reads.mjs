@@ -79,6 +79,7 @@ const verdictOf = (client, item) => {
       url,
       failing,
       event: item.event ?? '',
+      created: item.created_at,
     },
   ];
 };

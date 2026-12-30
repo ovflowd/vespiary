@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
-import { requireAction } from '#api/auth/guard.mjs';
+import { requireAction, requireRead } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
 import { visibleProject } from '#api/auth/scope/visibility.mjs';
+import { queryList } from '#api/query-schemas.mjs';
 import { assertAsMcp } from '#api/routes/queue-links.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { invalid, conflict, unavailable } from '#core/errors.mjs';
@@ -24,6 +25,14 @@ export const fixBody = z.strictObject({
 });
 export const refreshBody = z.strictObject({
   jobId: z.string().min(1).max(100).optional(),
+});
+
+/** Jobs on one page. */
+const JOBS_MAX = 200;
+export const checksQuery = z.object({
+  failed: queryList.pipe(
+    z.array(z.string().max(100)).min(1).max(JOBS_MAX).optional()
+  ),
 });
 
 export const leaveBody = z.strictObject({
@@ -48,6 +57,20 @@ const leave = async (ctx, request) => {
     });
   });
   return { left: true };
+};
+
+/** How the checks of a project did, for whoever sees it.
+ * @type {Route['handler']} */
+const checks = async ({ services }, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const { failed } = validate(checksQuery, request.query, 'query');
+  const p = await visibleProject(services, authOf(request), id);
+  if (failed) {
+    const known = await services.checkHistory.explain(p, failed);
+    return known;
+  }
+  const found = await services.checkHistory.overview(p);
+  return { checks: found };
 };
 
 /** @type {Route['handler']} */
@@ -184,6 +207,12 @@ const fix = async (ctx, request, reply) => {
 
 /** @type {Route[]} */
 export const ciRoutes = [
+  {
+    method: 'GET',
+    url: '/projects/:id/checks',
+    preHandler: requireRead(),
+    handler: checks,
+  },
   {
     method: 'POST',
     url: '/projects/:id/ci/refresh',

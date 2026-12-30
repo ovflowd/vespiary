@@ -3,24 +3,25 @@
  * kept apart. */
 
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
-import { DAY_MS } from '#core/constants.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { onOneLine, truncate } from '#core/text.mjs';
 import { checkRunsSchema } from '#executor/check-report.mjs';
 import { isCheckRun, isProofRun } from '#executor/integration-job.mjs';
-import { num } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { statsOf, testRuns } from './check-labels.mjs';
 import {
   brokenOff,
+  knownSteps,
   localItem,
   queueResults,
   resultsOf,
 } from './check-results.mjs';
+import { counted, prune } from './check-runs.mjs';
 import { toJob } from './job-model.mjs';
+import { getValue, setValue } from './kv.mjs';
 
 /** @import { CheckRun } from '#executor/check-report.mjs' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
@@ -31,15 +32,10 @@ import { toJob } from './job-model.mjs';
 /** @typedef {Pick<StepResult,'item'|'kind'|'name'> & Stats} Item */
 
 const NAME_MAX = 300;
-/** Counted runs of a step that are kept and read. */
-export const RUNS_KEPT = 24;
-const KEPT_MS = 90 * DAY_MS;
+/** When a project got another repository, by project. */
+const MOVED = 'checks.moved';
 /** Tests of one job, whatever a node reports. */
 const JOB_TESTS_MAX = 200;
-/** What one cleanup pass deletes, give or take one step, and looks at. */
-const PRUNE_ROWS = 10_000;
-const PRUNE_STEPS = 200;
-
 /** Rows of one statement, far below what either database can bind. */
 const ROWS_MAX = 1000;
 
@@ -169,7 +165,10 @@ async function projectSteps(deps, { projectId }) {
  * proves nothing before the work landed, and a run of the target is only the
  * word of the job */
 async function ownFailures(deps, job, runs) {
-  const own = runs.filter(run => run.state !== 'target');
+  // What fails on the target too was not stopped by the step.
+  const own = runs.filter(
+    run => run.state !== 'target' && run.state !== 'inherited'
+  );
   if (own.every(run => run.code === 0 && run.state !== 'blocked')) {
     return [];
   }
@@ -192,6 +191,23 @@ const sourceOf = (job, { branch, at }) => ({
   at,
 });
 
+/** The lock makes a change of the repository wait, which then deletes what is
+ * written here, or lets this one see it.
+ * @param {Pick<ServiceDeps,'store'|'secrets'|'clock'>} deps - Database, in a transaction where the job settles
+ * @param {Pick<Job,'projectId'|'createdAt'>} job - Any job
+ * @returns {Promise<boolean>} Whether its project got another repository since */
+async function isOfOldRepository(deps, { projectId, createdAt }) {
+  const { store } = deps;
+  const lock = store.driver === 'postgres' ? ' FOR SHARE' : '';
+  await store.get(`SELECT id FROM projects WHERE id=?${lock}`, [projectId]);
+  const moved = await getValue(
+    /** @type {ServiceDeps} */ (deps),
+    MOVED,
+    projectId
+  );
+  return moved !== undefined && createdAt <= moved;
+}
+
 /** In the transaction that settles a job, keep what failed, and for the queue
  * also what is unclear: a later attempt must not hide it. Everything is checked
  * before the insert, as PostgreSQL would end the settlement with a refused one.
@@ -209,7 +225,10 @@ export async function recordFailures(deps, row, report) {
   }
   /** @type {StepResult[]} */
   let results = [];
+  /** @type {Set<string>} */
+  let known = new Set();
   if (isCheckRun(job)) {
+    known = knownSteps(job, runs);
     results = failed
       ? brokenOff(job, runs ?? [], kind)
       : queueResults(job, report, false);
@@ -218,11 +237,21 @@ export async function recordFailures(deps, row, report) {
     results = await ownFailures(deps, job, runs);
   }
   const kept = results
-    .filter(({ result }) => result === 'failed' || result === 'unclear')
+    .filter(
+      ({ item, result }) =>
+        result === 'unclear' || (result === 'failed' && !known.has(item))
+    )
     .map(step => ({
       ...step,
       tests: step.tests.filter(test => test.result === 'failed'),
     }));
+  if (!kept.length) {
+    return;
+  }
+  const old = await isOfOldRepository(deps, job);
+  if (old) {
+    return;
+  }
   const at = deps.clock.now();
   const source = sourceOf(job, { at });
   // Not every retry counts as an attempt, for example one after a lack of memory.
@@ -240,7 +269,7 @@ export async function recordLost(deps, rows) {
       const job = toJob(row);
       if (isCheckRun(job)) {
         const report = { evidence: undefined, runs: undefined, failed: true };
-        await recordFailures(deps, row, report);
+        await deps.tx.run(() => recordFailures(deps, row, report));
       }
     } catch (error) {
       const reason = scrubError(error);
@@ -273,7 +302,12 @@ async function countLanded(deps, job, branch, commits) {
   const results = queueResults(job, report, true);
   const source = sourceOf(job, { branch, at: finishedAt });
   try {
-    await saveResults(deps, rowsOf(source, results));
+    await deps.tx.run(async () => {
+      const old = await isOfOldRepository(deps, job);
+      if (!old) {
+        await saveResults(deps, rowsOf(source, results));
+      }
+    });
   } catch (error) {
     const reason = scrubError(error);
     deps.log.warn({ jobId: job.id, reason }, 'Could not keep check results');
@@ -315,76 +349,10 @@ async function countWaiting({ store }, project, branch, commits) {
   }
 }
 
-/** @param {Row} row - Stored test
- * @returns {TestResult} It */
-const toTest = row => ({
-  test: row.test,
-  name: row.name,
-  folder: row.folder,
-  result: row.result,
-  durationMs: num(row.duration_ms),
-});
-
-/** Unclear ones are numbered apart, so they never take the place of a run.
- * @param {ServiceDeps} deps - Database
- * @param {string} project - Project id
- * @param {string} [item] - Only this step
- * @returns {Promise<{step:Pick<StepResult,'item'|'kind'|'name'>,runs:Run[],unclear:number}[]>}
- * The counted runs of each step, newest first, with their notable tests, and
- * how many between them are unclear, 24 at most */
-async function counted({ store, clock }, project, item) {
-  // SQLite keeps the order of a cross join: few runs first, then their rows.
-  const rows = await store.all(
-    `WITH recent AS (SELECT * FROM (
-      SELECT item,run,CASE WHEN result='unclear' THEN 1 ELSE 0 END AS lost,
-      ROW_NUMBER() OVER (PARTITION BY item,CASE WHEN result='unclear' THEN 1 ELSE 0 END ORDER BY at DESC,run DESC) AS place
-      FROM check_history WHERE project_id=? ${item ? 'AND item=?' : ''} AND test='' AND landed=1 AND at>=?
-    ) numbered WHERE place<=${RUNS_KEPT} ${item ? `ORDER BY place LIMIT ${2 * RUNS_KEPT}` : ''})
-    SELECT h.* FROM recent r CROSS JOIN check_history h
-    WHERE h.project_id=? AND h.item=r.item AND h.run=r.run AND h.landed=1
-    ORDER BY h.item,r.lost,r.place,h.test`,
-    [project, ...(item ? [item] : []), clock.now() - KEPT_MS, project]
-  );
-  const steps = [];
-  for (const own of Map.groupBy(rows, row => row.item).values()) {
-    /** @type {Run[]} */
-    const runs = [];
-    let unclear = 0;
-    for (const row of own) {
-      if (row.result === 'unclear') {
-        // Older than the oldest run that is read, it is over.
-        const oldest = runs.length < RUNS_KEPT ? 0 : (runs.at(-1)?.at ?? 0);
-        unclear += Number(Number(row.at) >= oldest);
-        continue;
-      }
-      if (row.test) {
-        runs.at(-1)?.tests.push(toTest(row));
-        continue;
-      }
-      runs.push({
-        run: row.run,
-        jobId: row.job_id,
-        node: row.node,
-        sha: row.sha,
-        branch: row.branch,
-        event: row.event,
-        at: Number(row.at),
-        durationMs: num(row.duration_ms),
-        result: row.result,
-        failures: num(row.failures),
-        tests: [],
-      });
-    }
-    const [{ item: id, kind, name }] = own;
-    steps.push({ step: { item: id, kind, name }, runs, unclear });
-  }
-  return steps;
-}
-
 /** @param {ServiceDeps} deps - Database
  * @param {string} project - Project id
  * @param {string} item - Step
- * @returns {Promise<Run[]>} Its last counted runs, newest first */
+ * @returns {Promise<Run[]>} Its counted runs that are kept, newest first */
 async function runsOf(deps, project, item) {
   const [found] = await counted(deps, project, item);
   return found?.runs ?? [];
@@ -405,7 +373,7 @@ async function summary(deps, project) {
     return {
       ...step,
       ...statsOf(runs),
-      unclear,
+      unclear: unclear.length,
       tests: Array.from(tests.values(), ({ test, name, folder }) => ({
         test,
         name,
@@ -416,50 +384,14 @@ async function summary(deps, project) {
   });
 }
 
-/** What a check did in another repository says nothing about this one.
- * @param {Pick<ServiceDeps,'store'>} deps - Transaction that changes the project
+/** What a check did in another repository says nothing about this one, also if it
+ * ends later.
+ * @param {ServiceDeps} deps - Transaction that changes the project
  * @param {string} project - Project id */
-export async function forgetResults({ store }, project) {
+export async function forgetResults(deps, project) {
+  const { store, clock } = deps;
   await store.run('DELETE FROM check_history WHERE project_id=?', [project]);
-}
-
-/** Delete what is too old, and counted runs beyond those that are read. Unclear
- * ones have the same limit for themselves, and go with the runs around them.
- * Each pass does a part, the oldest and the longest lists first.
- * @param {ServiceDeps} deps - Database
- * @param {number} before - Time of the oldest result to keep
- * @returns {Promise<number>} Deleted rows */
-async function prune({ store }, before) {
-  const part = await store.get(
-    `SELECT at FROM check_history WHERE at<? ORDER BY at LIMIT 1 OFFSET ${PRUNE_ROWS}`,
-    [before]
-  );
-  const old = await store.run('DELETE FROM check_history WHERE at<?', [
-    part ? Math.min(Number(part.at) + 1, before) : before,
-  ]);
-  let { changes } = old;
-  const steps = await store.all(
-    `SELECT project_id,item,lost FROM (
-      SELECT project_id,item,CASE WHEN result='unclear' THEN 1 ELSE 0 END AS lost
-      FROM check_history WHERE test='' AND landed=1
-    ) steps GROUP BY project_id,item,lost HAVING COUNT(*)>${RUNS_KEPT}
-    ORDER BY COUNT(*) DESC,project_id,item LIMIT ${PRUNE_STEPS}`
-  );
-  for (const { project_id: project, item, lost } of steps) {
-    if (changes >= PRUNE_ROWS) {
-      break;
-    }
-    const unclear = "AND result='unclear'";
-    // The rows of its tests have the time and the run of their step.
-    const beyond = await store.run(
-      `DELETE FROM check_history WHERE project_id=? AND item=? AND landed=1 ${lost ? unclear : ''} AND (at,run)<(
-        SELECT at,run FROM check_history WHERE project_id=? AND item=? AND test='' AND landed=1 ${lost ? unclear : "AND result<>'unclear'"}
-        ORDER BY at DESC,run DESC LIMIT 1 OFFSET ${RUNS_KEPT - 1})`,
-      [project, item, project, item]
-    );
-    changes += beyond.changes;
-  }
-  return changes;
+  await setValue(deps, { namespace: MOVED, key: project, value: clock.now() });
 }
 
 /** @param {ServiceDeps} deps - Database

@@ -563,7 +563,7 @@ for (const driver of DRIVERS) {
       const items = await t.services.checkHistory.summary(project.id);
       assert.deepEqual(
         items
-          .map(item => [item.name, item.runs, item.failures, item.unclear])
+          .map(item => [item.name, item.runs, item.failed, item.unclear])
           .toSorted(),
         [
           ['npm run lint', ends.length, 0, 0],
@@ -991,22 +991,22 @@ for (const driver of DRIVERS) {
         kind: 'local',
         name: 'npm run lint',
         runs: 24,
-        failures: 0,
-        failedCommits: 0,
-        flakyCommits: 0,
+        passed: 24,
+        failed: 0,
+        flaky: 0,
         medianMs: 17.5,
         longestMs: 29,
-        // The three runs below say nothing about it.
-        unclear: 3,
+        // The two commits below say nothing about it.
+        unclear: 2,
       });
       const step = byName.get('npm test');
       assert.deepEqual(
-        [step?.runs, step?.failures, step?.failedCommits, step?.flakyCommits],
-        [3, 1, 1, 2]
+        [step?.runs, step?.passed, step?.failed, step?.flaky],
+        [2, 0, 0, 2]
       );
       assert.equal(step?.longestMs, 3000);
       assert.deepEqual(
-        step?.tests.map(test => [test.name, test.folder, test.flakyCommits]),
+        step?.tests.map(test => [test.name, test.folder, test.flaky]),
         [
           ['case 1', 'test/part', 2],
           ['slow', 'b', 0],

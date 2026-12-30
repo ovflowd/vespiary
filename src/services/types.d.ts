@@ -280,7 +280,11 @@ export interface Services extends ReviewServices, MachineServices {
   samples: SamplesService;
   checkHistory: ReturnType<
     typeof import('./check-history.mjs').createCheckHistoryService
-  >;
+  > &
+    BoundOperations<{
+      overview: typeof import('./check-overview.mjs').overview;
+      explain: typeof import('./check-overview.mjs').explain;
+    }>;
   nodes: NodesService;
   tunnelSessions: ReturnType<typeof createTunnelSessions>;
   tokens: TokensService;

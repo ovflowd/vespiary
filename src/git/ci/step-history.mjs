@@ -1,5 +1,5 @@
-import { RUNS_KEPT } from '#services/check-history.mjs';
 import { githubItem, worstOf } from '#services/check-results.mjs';
+import { RUNS_KEPT } from '#services/check-runs.mjs';
 
 import { Limited } from './client.mjs';
 
@@ -13,7 +13,7 @@ import { Limited } from './client.mjs';
  * @param {StepJob[]} jobs - Its jobs
  * @returns {Result[]} One result for each name */
 function resultsOf(finished, jobs) {
-  const { id, sha, file, workflowId, failing, event } = finished;
+  const { id, sha, file, workflowId, failing, event, created } = finished;
   const all = jobs.flatMap(({ name, result, start, end }) => {
     // A job that may fail is not red in a run that passed, and not green.
     const allowed = result !== 'passed' && !failing;
@@ -30,7 +30,8 @@ function resultsOf(finished, jobs) {
       failures: null,
       tests: [],
     };
-    return [{ run: `${id}.${start}`, sha, event, at: end, step }];
+    // Somebody can run an old commit again, which makes it no newer one.
+    return [{ run: `${id}.${start}`, sha, event, at: created ?? end, step }];
   });
   const kept = new Set(worstOf(all.map(({ step }) => step)));
   return all.filter(({ step }) => kept.has(step));

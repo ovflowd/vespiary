@@ -5,6 +5,7 @@ import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { html } from '../../lib/html.mjs';
 import { newestFirst, retirements } from '../../lib/merge-reasons.mjs';
 import { revealNextFrame } from '../../lib/page-focus.mjs';
+import { checkJobOf, useKnownFailures } from '../../lib/project-checks.mjs';
 import { location } from '../../lib/router.mjs';
 import {
   pageCheckState,
@@ -69,6 +70,7 @@ export function MergeTable(props) {
     `Merge queue pages for ${name}`
   );
   useLinkedPage(entries, { target, prefix, loading });
+  const known = useKnownFailures(lane.project, items.flatMap(checkJobOf));
   const eligible = entries.filter(removable);
   const selected = eligible.filter(e => selection.ids.has(e.id));
   // Order and moves span the pages.
@@ -76,6 +78,7 @@ export function MergeTable(props) {
   const row = {
     ...props,
     selection,
+    known,
     order: items.filter(removable).map(e => e.id),
     drag,
     move: mover(waiting, run),

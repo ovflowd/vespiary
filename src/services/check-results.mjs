@@ -4,7 +4,7 @@ import { hash } from 'node:crypto';
 import { posix } from 'node:path';
 
 import { shellJoin } from '#core/shell.mjs';
-import { evidenceOf, failuresOf } from '#executor/check-report.mjs';
+import { evidenceOf, failuresOf, judgeTests } from '#executor/check-report.mjs';
 import { fingerprintsOf, unrun } from '#git/queue/fingerprints.mjs';
 
 /** @import { CheckRun, Tests } from '#executor/check-report.mjs' */
@@ -241,6 +241,32 @@ export function queueResults(
       return result === 'unclear' ? unclearStep(command) : { ...step, result };
     })
   );
+}
+
+/** What fails on the target too was not stopped by the step. The node's own word
+ * for that is not enough: the target's result, which the queue gave it, has to
+ * have the same failures.
+ * @param {Job} job - Check job
+ * @param {CheckRun[]} [runs] - What its node measured
+ * @returns {Set<string>} Steps with nothing but failures that the target has */
+export function knownSteps({ metadata }, runs = []) {
+  /** @type {CheckRun[]} */
+  const target = metadata.comparison?.targetRuns ?? [];
+  const red = measuredChecks(metadata.checks, runs).flatMap(
+    ({ command, attempts, step }, index) => {
+      if (step.result === 'passed') {
+        return [];
+      }
+      const base = evidenceOf(target.find(run => run.index === index));
+      const own = evidenceOf(attempts.at(-1));
+      const known =
+        step.result === 'failed' && judgeTests(base, own).state === 'inherited';
+      return [{ item: localItem(command), known }];
+    }
+  );
+  // A project can list a command twice.
+  const fresh = new Set(red.filter(one => !one.known).map(one => one.item));
+  return new Set(red.map(one => one.item)).difference(fresh);
 }
 
 /** What can fail a command that has no fault.

@@ -142,7 +142,7 @@ for (const driver of DRIVERS) {
       ]);
       const items = await t.services.checkHistory.summary(project);
       const linux = items.find(item => item.name.endsWith('Linux'));
-      assert.equal(linux?.flakyCommits, 1);
+      assert.equal(linux?.flaky, 1);
       assert.ok(state.asked.length > 0);
     });
 
@@ -218,6 +218,57 @@ for (const driver of DRIVERS) {
       assert.equal(read, 27, 'each run once, and the red tip for the page');
     });
 
+    it('a rerun of old runs takes no place of newer commits', async () => {
+      const { project, push, t } = lab;
+      const at = (/** @type {number} */ n) =>
+        new Date(t.clock.now() - (100 - n) * 60_000).toISOString();
+      const seen = async () => {
+        const p = await t.services.projects.get(project);
+        const found = await t.services.checkHistory.overview(p);
+        const step = found.find(one => one.name.endsWith('Tests'));
+        assert.ok(step);
+        return [step.share, step.failed, step.labels];
+      };
+      const old = [];
+      for (let n = 2; n <= 40; n++) {
+        const bad = n > 34 && n % 2 === 1;
+        const created = at(n);
+        const job = bad ? red('Tests') : green('Tests');
+        old.push(push(n, [{ ...job, start: created }], { created }));
+        if (n % 10 === 0) {
+          await look();
+        }
+      }
+      const before = await seen();
+      assert.deepEqual(before, [{ passed: 21, of: 24 }, 3, ['breaks']]);
+      // A commit whose results are deleted already comes back, too.
+      await t.services.checkHistory.prune(0);
+      for (const run of old.slice(0, 24)) {
+        run.attempt = 2;
+        run.jobs = [{ ...green('Tests'), start: at(200 + run.id) }];
+      }
+      await look();
+      const after = await seen();
+      assert.deepEqual(after, before);
+      await t.services.checkHistory.prune(0);
+      const cleaned = await seen();
+      assert.deepEqual(cleaned, before);
+    });
+
+    it('an open page hears of green runs', async () => {
+      const { push, t } = lab;
+      const count = () =>
+        t.recorded.filter(event => event.type === 'ci.updated').length;
+      await look();
+      const before = count();
+      await look();
+      assert.equal(count(), before, 'nothing new');
+      // Not the tip, whose own state would be news.
+      push(2, [green('Linux')], { sha: sha(1), event: 'schedule' });
+      await look();
+      assert.equal(count(), before + 1);
+    });
+
     it('a push and a manual run that disagree are no flake', async () => {
       const { push, project, t } = lab;
       const labels = async () => {
@@ -228,6 +279,10 @@ for (const driver of DRIVERS) {
         const said = labelsOf(runs, { now: t.clock.now(), slowMs: 300_000 });
         return { said, events: runs.map(run => run.event) };
       };
+      for (const id of [4, 5, 6]) {
+        push(id, [{ ...green('Tests'), start: minute(0) }]);
+      }
+      await look();
       for (const id of [2, 3]) {
         push(id, [red('Tests', { start: minute(id) })]);
         push(id + 100, [{ ...green('Tests'), start: minute(id + 100) }], {
@@ -239,7 +294,11 @@ for (const driver of DRIVERS) {
       const apart = await labels();
       assert.deepEqual(apart, {
         said: [],
-        events: ['workflow_dispatch', 'workflow_dispatch', 'push', 'push'],
+        events: [
+          'workflow_dispatch',
+          'workflow_dispatch',
+          ...Array(5).fill('push'),
+        ],
       });
       for (const id of [2, 3]) {
         push(id + 200, [red('Tests', { start: minute(id + 200) })], {

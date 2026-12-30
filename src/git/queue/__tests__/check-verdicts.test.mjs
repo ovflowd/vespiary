@@ -104,6 +104,77 @@ for (const driver of DRIVERS) {
     assert.deepEqual(rows, ['change failed 0', 'target passed 1']);
   });
 
+  it(`stops a change only by what the target does not have (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const lint = ['npm', 'run', 'lint'];
+    const repo = await lab(t, { checks: [argv, lint], checkReaders });
+    repo.hooks.check = async (_, job) => {
+      const change = Boolean(job.metadata.comparison?.checkBase);
+      repo.hooks.checkRuns = [
+        ran(1, {
+          state: change ? 'inherited' : 'target',
+          compact: report(3, [1]),
+        }),
+        ran(Number(change), {
+          index: 1,
+          command: JSON.stringify(lint),
+          commandId: hash('sha256', JSON.stringify(lint)),
+        }),
+      ];
+      return [red('b'), change ? red('c') : 'ok'];
+    };
+    const ids = await submitAll(repo, ['a']);
+    const { entry } = await repo.drain(ids.a);
+    assert.match(String(entry.reason), /^New failures in checks 2/);
+    const found = await t.services.checkHistory.overview(repo.p);
+    assert.deepEqual(
+      found.map(step => [
+        step.name,
+        step.stopped,
+        step.changes.map(change => change.jobId),
+      ]),
+      [
+        ['npm run lint', 1, [ids.a]],
+        ['npm test', 0, []],
+      ]
+    );
+  });
+
+  it(`with test reports, only the member that broke a batch is stopped (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, {
+      checks: [argv],
+      checkReaders,
+      batchSize: 3,
+      batchWaitSeconds: 0,
+    });
+    repo.hooks.check = async (ref, job) => {
+      const files = await filesAt(repo, ref);
+      const change = Boolean(job.metadata.comparison?.checkBase);
+      const bad = files.includes('b');
+      repo.hooks.checkRuns = [
+        ran(Number(bad), {
+          ...(!change && { state: 'target' }),
+          ...(change && bad && { state: 'blocked' }),
+          compact: report(3, bad ? [1] : []),
+        }),
+      ];
+      return bad ? red('b') : 'ok';
+    };
+    const ids = await submitAll(repo, ['a', 'b', 'c']);
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return Object.values(ids).every(id =>
+        ['landed', 'failed'].includes(String(entries.get(id)?.state))
+      );
+    });
+    const [step] = await t.services.checkHistory.overview(repo.p);
+    assert.deepEqual(
+      step.changes.map(change => change.jobId),
+      [ids.b]
+    );
+  });
+
   it(`a check that a change cannot start any more failed (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const repo = await lab(t, { checks: [argv] });
@@ -157,7 +228,7 @@ it('a check that is red on every commit is no flake, also with one beside it', a
     t.clock.advance(60_000);
   }
   const [step] = await t.services.checkHistory.summary(repo.p.id);
-  assert.deepEqual([step.runs, step.failures, step.flakyCommits], [4, 4, 0]);
+  assert.deepEqual([step.runs, step.failed, step.flaky], [4, 4, 0]);
   const runs = await t.services.checkHistory.runsOf(repo.p.id, step.item);
   const labels = labelsOf(runs, { now: t.clock.now(), slowMs: 300_000 });
   assert.deepEqual(labels, []);

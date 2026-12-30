@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { labelsOf, testRuns } from '../check-labels.mjs';
+import { labelsOf, statsOf, testRuns } from '../check-labels.mjs';
 
 const DAY = 86_400_000;
 const now = 1000 * DAY;
@@ -52,10 +52,105 @@ const listed = (test, extra) => ({
 it('is flaky after two commits that failed and passed', () => {
   assert.deepEqual(labelsOf(runsOf('ppxppp'), limits), []);
   assert.deepEqual(labelsOf(runsOf('pxpxpp'), limits), ['flaky']);
-  const same = runsOf('pfpppf', n => ({ sha: `sha-${Math.floor(n / 2)}` }));
+  const same = runsOf('pfpppfpppp', n => ({
+    sha: `sha-${Math.floor(n / 2)}`,
+  }));
   assert.deepEqual(labelsOf(same, limits), ['flaky']);
-  const once = runsOf('xx', () => ({ sha: 'one' }));
+  const once = runsOf('xxpppp', n => ({ sha: n < 2 ? 'one' : `sha-${n}` }));
   assert.deepEqual(labelsOf(once, limits), [], 'one commit says it once');
+});
+
+it('says nothing about fewer than five commits, however often they ran', () => {
+  const four = runsOf('xxxx', took(0));
+  assert.deepEqual(labelsOf(four, limits), []);
+  const often = runsOf('x'.repeat(20), n => ({
+    sha: `sha-${n % 4}`,
+    durationMs: 400_000,
+  }));
+  assert.deepEqual(labelsOf(often, limits), []);
+  assert.deepEqual(labelsOf(runsOf('xxxxx', took(0)), limits), [
+    'flaky',
+    'slow',
+  ]);
+});
+
+/** @returns {Partial<Run>} */
+const sameCommit = () => ({ sha: 'one' });
+/** @param {number} n
+ * @returns {Partial<Run>} */
+const otherNode = n => ({ sha: 'one', node: `${n}` });
+/** @param {number} n
+ * @returns {Partial<Run>} */
+const otherBranch = n => ({ sha: 'one', branch: `${n}` });
+
+it('counts one result for each commit and branch', () => {
+  /** @param {string} results @param {(n:number)=>Partial<Run>} more
+   * @returns {number[]} */
+  const sums = (results, more) => {
+    const { runs, passed, failed, flaky } = statsOf(runsOf(results, more));
+    return [runs, passed, failed, flaky];
+  };
+  assert.deepEqual(sums('pppp', sameCommit), [1, 1, 0, 0]);
+  assert.deepEqual(sums('ffff', sameCommit), [1, 0, 1, 0]);
+  assert.deepEqual(sums('pfpp', sameCommit), [1, 0, 0, 1]);
+  // Another node, or another event, proves no flake, and a pass hides nothing.
+  assert.deepEqual(sums('pf', otherNode), [1, 0, 1, 0]);
+  assert.deepEqual(sums('pp', otherBranch), [2, 2, 0, 0]);
+  // Ten runs of one commit weigh as much as one of the others.
+  const times = runsOf('p'.repeat(12), n => ({
+    sha: n < 10 ? 'one' : `sha-${n}`,
+    durationMs: n < 10 ? 9000 : 1000,
+  }));
+  assert.equal(statsOf(times).medianMs, 1000);
+});
+
+it('a check that depends on the branch is no flake', () => {
+  const apart = runsOf('fpfpfpfpfp', n => ({
+    sha: `sha-${n >> 1}`,
+    branch: n % 2 ? 'next' : 'main',
+  }));
+  assert.deepEqual(labelsOf(apart, limits), []);
+  const { failed, flaky } = statsOf(apart);
+  assert.deepEqual([failed, flaky], [5, 0]);
+  // A flake on one branch does not excuse a failure on the other.
+  const mixed = [
+    ...runsOf('xxxx', () => ({ branch: 'next' })),
+    ...runsOf('ffff'),
+  ];
+  const sums = statsOf(mixed);
+  assert.deepEqual([sums.failed, sums.flaky], [4, 4]);
+});
+
+it('is slow by commits, not by runs', () => {
+  // One slow commit that ran often beside fast ones, and the other way round.
+  const often = runsOf('p'.repeat(24), n => ({
+    sha: n < 14 ? 'one' : `sha-${n}`,
+    durationMs: n < 14 ? 400_000 : 1000,
+  }));
+  assert.deepEqual(labelsOf(often, limits), []);
+  const recent = runsOf('p'.repeat(24), n => ({
+    sha: n < 11 ? 'one' : `sha-${n}`,
+    durationMs: n < 11 ? 1000 : 400_000,
+  }));
+  assert.deepEqual(labelsOf(recent, limits), ['slow']);
+});
+
+it('is slow by what passed, unless nothing did', () => {
+  const quick = runsOf('fpfpfpfpfpf', n => ({
+    durationMs: n % 2 ? 400_000 : 1000,
+  }));
+  assert.deepEqual(labelsOf(quick, limits), ['slow', 'breaks']);
+  assert.equal(statsOf(quick).medianMs, 400_000);
+  assert.deepEqual(labelsOf(runsOf('fffff', took(0)), limits), ['slow']);
+});
+
+it('a commit that another node passes is no break of its own', () => {
+  // Each commit is red on one node and green on the other.
+  const beside = runsOf('fpfpfpfpfp', n => ({
+    sha: `sha-${n >> 1}`,
+    node: `${n % 2}`,
+  }));
+  assert.deepEqual(labelsOf(beside, limits), []);
 });
 
 it('is slow while it usually takes too long, until ten runs were faster', () => {

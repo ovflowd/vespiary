@@ -1,3 +1,4 @@
+import { CheckNotes } from '../../components/check-history.mjs';
 import { CiChip, CommitHash } from '../../components/ci.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ChangeLink } from '../../components/landing-change.mjs';
@@ -26,6 +27,7 @@ import {
   retirement,
   statusReason,
 } from '../../lib/merge-reasons.mjs';
+import { notesOnEntry } from '../../lib/project-checks.mjs';
 import { sourceIcon } from '../../lib/project-sources.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { useTick } from '../../lib/use-poll.mjs';
@@ -197,7 +199,7 @@ const isBlocked = e =>
  * @param {RowProps & {active:boolean}} props - Entry and whether it runs now
  * @returns {Markup} The merge state cell with its badge and details
  */
-export function statusCell({ e, active, byId }) {
+export function statusCell({ e, active, byId, known }) {
   const visible = queued(e) ? 'waiting' : e.state;
   const status = isBlocked(e) ? 'blocked' : visible;
   const reason = statusReason(e, byId);
@@ -216,6 +218,7 @@ export function statusCell({ e, active, byId }) {
     </div>
     ${e.branchWarning && html`<strong>${e.branchWarning}</strong>`}
     ${reason && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} whole=${Boolean(e.needsPerson || e.landingDenied)} />`}
+    <${CheckNotes} notes=${notesOnEntry(known, e)} />
     ${approvals && html`<div class="small muted">${approvals}</div>`}
     ${link && html`<div class="small">${link}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}
