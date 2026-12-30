@@ -660,15 +660,16 @@ describe("a limited person's token", () => {
  * Files a follow-up of a review in alpha.
  *
  * @param {string} id - One hexadecimal digit, repeated for its id
+ * @param {string} [file] - Where the problem is
  * @returns {Promise<string>} Its id
  */
-const followUp = async id => {
+const followUp = async (id, file = `${id}.js`) => {
   const project = await d.services.projects.get('alpha');
   const finding = {
     class: 'logic',
     severity: 'low',
     suggestion: 'fix',
-    location: { file: `${id}.js`, symbol: 'save', line: 1 },
+    location: { file, symbol: 'save', line: 1 },
   };
   const store = openStore({ driver: 'sqlite', path: d.daemon.ctx.paths.db });
   await store.run(
@@ -708,6 +709,25 @@ describe("a job a token queues for somebody's follow-ups", () => {
       assert.ok(entry, 'the log names the program');
       await d.services.queue.cancel(jobId, { by: 'cli' });
     }
+  });
+});
+
+describe('a follow-up in the function a waiting job already fixes', () => {
+  it('joins that job from the dashboard, but not through a program', async () => {
+    const waiting = await followUp('c', 'd.js');
+    const added = await followUp('d', 'd.js');
+    const script = await tokenOf(olga, ['owner'], 'joins');
+    const first = await olga.session('POST', '/followups/job', {
+      ids: [waiting],
+    });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const more = { ids: [added] };
+    const program = await script.api('POST', '/followups/job', more);
+    assert.equal(program.status, 409, JSON.stringify(program.body));
+    const joined = await olga.session('POST', '/followups/job', more);
+    assert.equal(joined.status, 200, JSON.stringify(joined.body));
+    assert.equal(joined.body.jobId, first.body.jobId);
+    await d.services.queue.cancel(first.body.jobId, { by: 'cli' });
   });
 });
 

@@ -587,7 +587,7 @@ for (const driver of DRIVERS) {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
       const release = MIGRATIONS.findIndex(m => m.id === '081_enqueue_default');
-      const ours = MIGRATIONS.slice(release + 4, release + 12);
+      const ours = MIGRATIONS.slice(release + 4);
       await migrate(store, {
         migrations: [
           ...MIGRATIONS.slice(0, release),
@@ -600,7 +600,6 @@ for (const driver of DRIVERS) {
         '082_checked_out_base',
         '083_followup_identity',
         '084_followup_alias_sources',
-        '093_first_fix',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);

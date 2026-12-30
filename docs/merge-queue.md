@@ -167,13 +167,13 @@ There is no landing alert and no need to port the work.
 When selecting review follow-ups for one job, choose work from one known branch.
 Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
 
-One switch per project, `mergeQueue.queueReviewedWork`, decides whether approved work joins by
-itself. **Queue reviewed work** at the head of each of its queues sets it, and so
-do `vespiary merge-queue automatic` and `vespiary merge-queue manual`. If a project does not set it,
-work that autopilot approved joins, and work from other reviews follows the global default, which is
-off. An older `review.autoQueue: false` keeps the work of autopilot out until you use the switch on
-the queue page or in the CLI, which removes that setting. A choice that an earlier release saved for
-one queue counts there until you use the switch at that queue.
+`mergeQueue.queueReviewedWork` decides for a project whether approved work joins by itself.
+**Queue reviewed work** at the head of the queue sets it, and so do `vespiary merge-queue automatic`
+and `vespiary merge-queue manual`. If the project has more than one target branch, the switch counts
+for the queue of that branch only and wins over the setting there. If a project does not set it, work
+that autopilot approved joins, and work from other reviews follows the global default, which is off.
+An older `review.autoQueue: false` keeps the work of autopilot out until you remove it. For a
+project with one target branch, using the switch removes it.
 
 Choose **Add to merge queue** on the job page to add work yourself. To add work to another
 branch, read the warning and confirm the target. On the CLI repeat the add with

@@ -35,7 +35,7 @@ import { activeSeries } from './state.mjs';
 /** @import {Followup,Scope} from './followups.mjs' */
 /** @typedef {ServiceDeps & {projects:ProjectsService}} Deps */
 /** @typedef {(input:Parameters<QueueService['enqueue']>[0],actor:Actor)=>Promise<Job>} Enqueue */
-/** @typedef {{note?:string,enqueue?:Enqueue}} JobOptions */
+/** @typedef {{note?:string,enqueue?:Enqueue,append?:boolean}} JobOptions */
 
 /** Follow-ups one clean-up job takes. */
 export const BATCH = 20;
@@ -144,7 +144,7 @@ async function sharedBase(deps, items) {
  * @param {Deps} deps - Services
  * @param {Followup[]} items - Open follow-ups of one project
  * @param {Actor} actor - Who queues it
- * @param {JobOptions & {enqueue:Enqueue,append?:boolean,plan?:Awaited<ReturnType<typeof continueFix>>}} options - Queue entry point and a person's decision
+ * @param {JobOptions & {enqueue:Enqueue,plan?:Awaited<ReturnType<typeof continueFix>>}} options - Queue entry point, a person's decision, and whether a waiting job of theirs may take it
  * @returns {Promise<{ jobId: string, count: number }>} The queued job and how
  * many records it claimed. */
 async function claim(
@@ -158,7 +158,8 @@ async function claim(
   const prompt = jobPrompt(items, note);
   let route = plan;
   if (!route) {
-    route = await continueFix(deps, items, prompt, append);
+    const joins = append ? actor : undefined;
+    route = await continueFix(deps, items, prompt, joins);
   }
   const { joined, deferFrom, ...source } = route;
   let job;
@@ -243,8 +244,8 @@ export const makeQueueJob =
       }
       return claim(deps, items, actor, {
         enqueue,
-        ...options,
         append: !options.enqueue,
+        ...options,
       });
     });
 

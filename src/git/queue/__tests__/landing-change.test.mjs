@@ -575,6 +575,26 @@ it('asks again for a landing that waits since before it had a link', async () =>
   assert.equal(entry.decisionRef, decisionRef);
 });
 
+it('finds the request of a pass that could not save its queue', async () => {
+  await using t = await createTestServices();
+  const { approvals } = t.services;
+  const {
+    ctx,
+    lane,
+    entries: [entry],
+  } = await queueOf(t, 'https://github.com/acme/web');
+  await landingDecision(ctx, lane, entry);
+  await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [entry.id]);
+  const lost = structuredClone(entry);
+  await landingDecision(ctx, lane, lost);
+  const stale = await approvals.get(String(entry.decisionRef));
+  assert.equal(stale.state, 'cancelled');
+  await landingDecision(ctx, lane, entry);
+  assert.equal(entry.decisionRef, lost.decisionRef);
+  const asked = await approvals.get(String(entry.decisionRef));
+  assert.equal(asked.state, 'pending');
+});
+
 for (const target of ['release/basic', 'release/stable']) {
   it(`retains a pending branch warning across queue passes (${target})`, async () => {
     await using t = await createTestServices();

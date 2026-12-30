@@ -196,6 +196,12 @@ function outdated(approval, { marker }) {
   );
 }
 
+/** @param {Approval} approval - Stored request
+ * @returns {boolean} Whether nobody can answer it any more and nobody closed it. The queue replaces a request before it saves the entry, which can fail */
+const isGone = ({ state, decidedBy }) =>
+  state === 'expired' ||
+  (state === 'cancelled' && decidedBy === MERGE_QUEUE_ACTOR.by);
+
 /** The stored decision, or a new one if nobody answered it in time. One that
  * waits since before decisions named the page of the change is asked again.
  * @param {ModuleContext} ctx - Daemon
@@ -213,7 +219,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
     const stored = await approvals.get(entry.decisionRef);
     if (outdated(stored, current)) {
       await approvals.cancel(stored.id, MERGE_QUEUE_ACTOR);
-    } else if (stored.state !== 'expired') {
+    } else if (!isGone(stored)) {
       return stored;
     }
   }

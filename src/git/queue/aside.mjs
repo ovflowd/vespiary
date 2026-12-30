@@ -1,7 +1,11 @@
 // Work that waits for a person steps aside, so the rest of its branch lands.
 // It is neither built nor checked again until enough people approved it.
 
-import { NoRequiredChecks, RequiredCIFailed } from '../required-ci.mjs';
+import {
+  MessageCheckFailure,
+  NoRequiredChecks,
+  RequiredCIFailed,
+} from '../required-ci.mjs';
 import { approver } from './approvals.mjs';
 import { landingUnits, releaseAll } from './batch.mjs';
 import {
@@ -263,16 +267,20 @@ async function tendAside(ctx, p, lane, policy) {
   for (const leader of waiting) {
     try {
       const units = landingUnits(lane, leader);
-      const work = { lane, entry: leader };
+      const work = { lane, entry: leader, rebuild: !leader.batch };
       const held = await holdGranted(ctx, p, work, policy);
       const actors = await askFor(ctx, { lane, units, held }, policy);
       if (!actors.every(Boolean)) {
         stepOut(lane, units, actors);
-      } else if (!held) {
+      } else if (!held || leader.checkedHead !== leader.candidate) {
+        // What has to be built again waits for the checks of its new commit.
         units.forEach(item => (item.state = 'approved'));
       }
     } catch (error) {
-      if (error instanceof RequiredCIFailed) {
+      if (
+        error instanceof RequiredCIFailed ||
+        error instanceof MessageCheckFailure
+      ) {
         // Back in line it fails with this reason, or is built again.
         leader.state = 'checking';
         continue;
@@ -293,6 +301,9 @@ async function tendAside(ctx, p, lane, policy) {
  * @returns {Promise<Entry|undefined>} What the queue works on next, with
  * approved work back in line */
 export async function takeNext(ctx, p, lane, policy) {
+  const { yieldCheckPoll } = lane;
   await tendAside(ctx, p, lane, policy);
+  // A poll of work that stands aside takes no turn from work in line.
+  lane.yieldCheckPoll = yieldCheckPoll;
   return nextEntry(lane);
 }

@@ -8,7 +8,7 @@ import { findingJson } from './followup-rules.mjs';
 import { workStates } from './followup-work.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
-/** @import {ServiceDeps} from '../types.d.ts' */
+/** @import {Actor,ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Followup} from './followups.mjs' */
 
@@ -184,14 +184,29 @@ export async function pendingFixes(deps, items) {
   );
 }
 
+/** Whoever adds to a job shares its private notes and counts as its author, so
+ * only the one who queued it may.
+ * @param {Row} root - Existing fix
+ * @param {Actor} actor - Who adds to it
+ * @returns {boolean} Whether they queued it */
+function queuedBy(root, { by, personId, tokenId }) {
+  const token = fromJson(root.metadata, {}).tokenId;
+  if (tokenId || token) {
+    return tokenId === token;
+  }
+  return personId
+    ? root.requester_id === personId
+    : !root.requester_id && root.created_by === by;
+}
+
 /** Only an unstarted follow-up job can take more instructions. Otherwise
  * use the queue's ordinary continuation checks and the latest review round.
  * @param {ServiceDeps} deps - Transaction
  * @param {Followup[]} items - New cases
  * @param {string} prompt - Their instructions
- * @param {boolean} append - Direct request without an enqueue hook
+ * @param {Actor|undefined} actor - Who may add to a waiting job of theirs
  * @returns {Promise<{joined?:string,parentId?:string,dependsOn?:string[],deferFrom?:string}>} Job to reuse or continue */
-export async function continueFix(deps, items, prompt, append) {
+export async function continueFix(deps, items, prompt, actor) {
   const compatible = await pendingFixes(deps, items);
   if (compatible.size > 1) {
     throw conflict(
@@ -204,7 +219,8 @@ export async function continueFix(deps, items, prompt, append) {
   }
   const root = await lockJob(deps, id);
   if (
-    append &&
+    actor &&
+    queuedBy(root, actor) &&
     root.state === 'queued' &&
     !root.attempts &&
     Number(root.followup_fix) === 1

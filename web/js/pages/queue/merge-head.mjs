@@ -17,8 +17,7 @@ import { iconLink, laneRights } from './merge-actions.mjs';
 
 /** @typedef {(action:string,items?:any[],extra?:object)=>Promise<void>} Run */
 
-/** Whether reviewed work joins by itself. A project has one switch, which each
- * of its queues shows.
+/** Whether reviewed work joins this branch's queue by itself.
  * @param {{lane:any,run:Run}} props - Queue and its commands
  * @returns {Markup} The toggle for queueing reviewed work automatically
  */

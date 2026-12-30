@@ -366,6 +366,24 @@ it('routes a declined triage away from both the original and the declining revie
   assert.notEqual(fresh.provider, original.provider);
 });
 
+it('passes over a triage reviewer no runner supports after a decline', async () => {
+  await using t = await createTestServices();
+  const { original } = await startTriage(t);
+  const { reviews, settings, queue } = t.services;
+  const providers = await settings.get('providers');
+  await settings.update('providers', {
+    ...providers,
+    mlx: { ...providers.mlx, enabled: true },
+  });
+  await settings.update('swarm', { fallbacks: ['mlx:local', 'grok'] });
+  const first = await finish(t, 'I decline this triage.');
+  await reviews.tick();
+  await awaitRetry(t, 15000);
+  const [fresh] = await queue.list();
+  assert.equal(fresh.provider, 'grok');
+  assert.notEqual(first.provider, original.provider);
+});
+
 it('does not retry an incomplete report hidden by a malformed fence', async () => {
   await using t = await createTestServices();
   const root = await setup(t, { convergence: 'converge' });

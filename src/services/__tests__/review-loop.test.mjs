@@ -683,18 +683,9 @@ it('recovers a previously accepted head through manual add and invalidates it on
     /** @type {unknown} */ ({ ...t, log: console })
   );
   const project = await t.services.projects.get(job.projectId);
-  // The switch is the project's, so it counts for the other branch too.
   await control(
     ctx,
     { action: 'manual', id: project.id, base: 'main' },
-    'owner',
-    true
-  );
-  const manual = await approvals.reviewOffer(request);
-  assert.match(manual.summary, /Enable automatic enrollment/);
-  await control(
-    ctx,
-    { action: 'automatic', id: project.id, base: 'main' },
     'owner',
     true
   );

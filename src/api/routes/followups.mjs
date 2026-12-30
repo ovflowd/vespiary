@@ -274,6 +274,7 @@ const registryRoutes = [
       await assertMayOn(context, auth, ids, 'steer');
       return context.services.followups.queueJob(scope, ids, actorOf(request), {
         note,
+        append: true,
         enqueue: enqueueAs(context, auth),
       });
     },

@@ -170,7 +170,9 @@ export const InProfile = {
     // The last tab of the row, which a phone has no room for.
     const tab = within(root).getByRole('tab', { selected: true });
     const row = within(root).getByRole('tablist');
-    const right = tab.getBoundingClientRect().right;
+    // A browser scrolls to a whole pixel, so up to half of one stays cut off
+    // when the font gives the tabs a fractional width.
+    const right = Math.round(tab.getBoundingClientRect().right);
     await expect(right).toBeLessThanOrEqual(
       Math.ceil(row.getBoundingClientRect().right)
     );

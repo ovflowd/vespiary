@@ -164,7 +164,7 @@ const Channels = ({ editor, settings }) => {
 const Categories = ({ editor: { draft, toggle } }) =>
   html` <${PreferenceCard}
     title="Categories"
-    description="All categories start on. Select “Only critical” to skip lower-severity messages in a category."
+    description="Approvals and requests start on. Select “Only critical” to skip lower-severity messages in a category."
   >
     ${Object.entries(categories).map(
       ([key, [label, description]]) =>

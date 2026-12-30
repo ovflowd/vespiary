@@ -594,6 +594,31 @@ for (const driver of DRIVERS) {
     assert.equal(separate.parentId, null);
   });
 
+  it(`leaves a waiting fix alone unless its own caller adds to it (${driver})`, async () => {
+    await using t = await services();
+    const { followups, people, queue } = t.services;
+    const person = await people.create({ name: 'Ada', roles: ['owner'] });
+    const ada = { by: `person:${person.id}`, personId: person.id };
+    await reviewed(t, [outside('save'), outside('save.cell')]);
+    const [first, second] = await listed(t);
+    const { jobId } = await followups.queueJob(all, [first.id], ada);
+    for (const actor of [
+      { by: 'person:p_other', personId: 'p_other' },
+      { ...ada, tokenId: 't_program' },
+      { by: 'cli' },
+    ]) {
+      await assert.rejects(
+        followups.queueJob(all, [second.id], actor),
+        /no branch yet/
+      );
+    }
+    const joined = await followups.queueJob(all, [second.id], ada, {
+      append: true,
+      enqueue: queue.enqueue,
+    });
+    assert.equal(joined.jobId, jobId);
+  });
+
   for (const [field, first, second] of /** @type {const} */ ([
     ['suggestion', 'save.rows', 'save.cell'],
     ['reproduction', 'save.rows', 'save.cell'],

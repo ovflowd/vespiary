@@ -65,7 +65,7 @@ The daemon prefers another provider or model, then another account on the
 original provider. The daemon checks the executed targets and asks the owner to
 decide when independent evidence is unavailable. Triage returns severity, reachability and a justified ship
 decision for each remaining blocker. When every answer recommends shipping,
-the owner can accept the findings, run another fix round, request a class sweep
+somebody with `manage` in the project can accept the findings, run another fix round, request a class sweep
 or cancel. `swarm.review.autoShipWhenTriaged` defaults to false. Enabling it
 records the triage outcome and files follow-ups on the exact triaged commit. Automatic triage
 cannot put changes-requested work in the queue. Somebody who may answer the review loop has to accept the
@@ -228,7 +228,7 @@ fix's own review still reports the defect, the same card returns to the open
 list when the branch lands.
 
 **Fix with an agent** adds a separate case in the same function to a fix that
-has yet to start. Once the job is running, the next job waits for it and
+has yet to start, if you queued that fix. If somebody else did, try again once it runs. Once the job is running, the next job waits for it and
 continues from its branch. A waiting job uses the final commit once automatic
 review releases the branch. If you request a continuation while an automatic
 review controls the branch, try again after it finishes. Queue cases with
