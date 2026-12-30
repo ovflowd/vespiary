@@ -18,7 +18,7 @@ mock.module('node:fs/promises', {
   },
 });
 
-const { writeFile } = files;
+const { readFile, writeFile } = files;
 const { createExecutorHarness } = await import('#test/executor.mjs');
 const { END_TRIES, JAIL_RETRY_MS } = await import('../constants.mjs');
 const { errorKind } = await import('../failure-kind.mjs');
@@ -149,6 +149,22 @@ for (const [what, error] of /** @type {const} */ ([
     assert.equal(done.metadata.commit, saved.commit);
   });
 }
+
+it('keeps how the checks went when the branch cannot be saved', async t => {
+  const s = await ended(t);
+  const checkRuns = [
+    { index: 0, command: 'test', durationMs: 1, code: 0, reason: 'exit' },
+  ];
+  const { status } = s.h.paths.job(s.item.id);
+  const text = await readFile(status, 'utf8');
+  await writeFile(status, JSON.stringify({ ...JSON.parse(text), checkRuns }));
+  s.next.finalize.push({ ...unsaved, error: 'Signing failed' });
+  await finish(s.runtime, s.item);
+  const failed = await s.job();
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.error, 'Signing failed');
+  assert.deepEqual(failed.metadata.checkRuns, checkRuns);
+});
 
 it('tries the end again when the disk has room by the time anybody looks', async t => {
   const s = await ended(t);

@@ -23989,20 +23989,6 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
-                        "reader": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "enum": [
-                                "node",
-                                "junit"
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "index": {
                           "type": "integer",
                           "minimum": 0,

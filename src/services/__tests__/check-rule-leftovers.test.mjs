@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { fromJson } from '#store/columns.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -116,3 +117,28 @@ it('hides a stored check selection and drops it at the next edit', async () => {
   );
   assert.deepEqual(JSON.parse(String(row?.provider_overrides)), own);
 });
+
+for (const driver of DRIVERS) {
+  it(`never stores a new check selection (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { projects } = t.services;
+    const own = { codex: 'project-model' };
+    const stored = async () => {
+      const row = await t.store.get('SELECT provider_overrides FROM projects');
+      return fromJson(row?.provider_overrides, null);
+    };
+    const { id } = await projects.create({
+      name: 'demo',
+      sourceKind: 'path',
+      source: '/srv/demo',
+      providerOverrides: { ...own, checkSelection: { checks: [] } },
+    });
+    const created = await stored();
+    assert.deepEqual(created, own);
+    await projects.update(id, {
+      providerOverrides: { ...own, checkSelection: { any: 'thing' } },
+    });
+    const updated = await stored();
+    assert.deepEqual(updated, own);
+  });
+}

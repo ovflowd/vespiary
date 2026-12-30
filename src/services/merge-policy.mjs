@@ -242,11 +242,13 @@ export const singleCiOverride = z.refine(
 );
 
 /** An older node refuses a policy with a key it does not know, so `null` takes
- * this one out instead of being stored.
+ * `jobChecks` out instead of being stored.
  * @param {Record<string, unknown>} overrides - Validated overrides
  * @returns {Record<string, unknown>} What is stored */
 function withoutUnset(overrides) {
   const kept = { ...overrides };
+  // Stored values of 0.3.0 development builds remain, so never use this name again.
+  delete kept.checkSelection;
   for (const key of ['mergeQueue', 'land']) {
     const policy = kept[key];
     if (isPlainObject(policy) && policy.jobChecks === null) {

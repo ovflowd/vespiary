@@ -1,22 +1,12 @@
 import { globSync, readFileSync } from 'node:fs';
-import { basename, dirname, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { parse } from 'es-module-lexer/minimal';
-/** @typedef {Map<string,string>} Sources */
 
 import { pathExistsSync } from '#core/file-entry.mjs';
 
-import {
-  DATA,
-  MENTIONS,
-  TEST,
-  addReader,
-  importTarget,
-  installed,
-  literal,
-  loads,
-} from './check-paths.mjs';
+import { MENTIONS, TEST, installed, literal, loads } from './check-paths.mjs';
 
 /** Searches the whole tree for installs from the npm registry. */
 const GUARD = '.github/__tests__/workflows.test.mjs';
@@ -124,93 +114,16 @@ const scansOf = path => SCANS[path.split('/')[0] ?? ''] ?? [];
  */
 const local = path => relative(process.cwd(), path).split(sep).join('/');
 
-/** The daemon only reads Git blobs, never a path from the job.
- * @param {string} file - Module
- * @param {Sources} [tree] - Fixed repository snapshot
- * @returns {string} Source */
-function read(file, tree) {
-  if (!tree) {
-    return readFileSync(file, 'utf8');
-  }
-  const text = tree.get(file);
-  if (text === undefined) {
-    throw new Error('Missing module');
-  }
-  return text;
-}
-
-/**
- * Resolve the static package imports used by the adapter. Other mapping
- * forms require Node's resolver and make the immutable graph uncertain.
- * @param {string} specifier - Package import
- * @param {string} file - Importing module
- * @param {Sources} tree - Pinned sources and manifests
- * @param {Map<string,unknown>} manifests - Parsed manifests by package directory
- * @returns {string|undefined} Verified repository path
- */
-function pinnedImport(specifier, file, tree, manifests) {
-  let dir = posix.dirname(file);
-  while (dir !== '.' && !tree.has(posix.join(dir, 'package.json'))) {
-    dir = posix.dirname(dir);
-  }
-  if (!manifests.has(dir)) {
-    const source = tree.get(posix.join(dir, 'package.json'));
-    if (!source) {
-      return;
-    }
-    manifests.set(dir, JSON.parse(source).imports);
-  }
-  const imports = manifests.get(dir);
-  if (!imports || typeof imports !== 'object' || Array.isArray(imports)) {
-    return;
-  }
-  const target = importTarget(
-    specifier,
-    /** @type {Record<string,unknown>} */ (imports)
-  );
-  if (
-    typeof target !== 'string' ||
-    !target.startsWith('./') ||
-    /[%\\?#*]/.test(target) ||
-    target
-      .slice(2)
-      .split('/')
-      .some(p => !p || p === '.' || p === '..' || p === 'node_modules')
-  ) {
-    return;
-  }
-  return posix.join(dir, target);
-}
-
 /** @param {string} file - Importing module
  * @param {string} specifier - Relative path or package import
- * @param {Sources|undefined} tree - Pinned repository, when supplied
- * @param {Map<string,unknown>} manifests - Parsed manifests
- * @returns {string|undefined} Repository-relative module path */
-function dependency(file, specifier, tree, manifests) {
-  const alias = specifier.startsWith('#');
-  const relativePath = specifier.split(/[?#]/)[0];
-  if (tree) {
-    if (
-      !alias &&
-      (!/^\.\.?\//.test(relativePath) || /[%\\]/.test(relativePath))
-    ) {
-      return;
-    }
-    const target = alias
-      ? pinnedImport(specifier, file, tree, manifests)
-      : posix.join(posix.dirname(file), relativePath);
-    // A pinned graph cannot skip an opaque intermediate. Data imports nothing.
-    return target && (target.endsWith('.mjs') || DATA.test(target))
-      ? target
-      : undefined;
-  }
+ * @returns {string} Repository-relative module path */
+function dependency(file, specifier) {
   const root = process.cwd();
   return relative(
     root,
-    alias
+    specifier.startsWith('#')
       ? fileURLToPath(import.meta.resolve(specifier))
-      : resolve(root, dirname(file), relativePath)
+      : resolve(root, dirname(file), specifier.split(/[?#]/)[0])
   )
     .split(sep)
     .join('/');
@@ -220,38 +133,29 @@ function dependency(file, specifier, tree, manifests) {
 const LOCAL_PACKAGE = /^(?:(?:file|link|portal|workspace):|[.~/])/;
 
 /** The names under which the project's own packages can be imported.
- * @param {Sources} [tree] - Pinned repository, when supplied
  * @returns {Set<string>} Package names */
-function localPackages(tree) {
+function localPackages() {
   const names = new Set();
-  const manifests = tree
-    ? [...tree.keys()].filter(file => basename(file) === 'package.json')
-    : ['package.json'];
-  for (const file of manifests) {
-    try {
-      const { name } = JSON.parse(read(file, tree), (key, value) => {
-        if (typeof value === 'string' && LOCAL_PACKAGE.test(value)) {
-          names.add(key);
-        }
-        return value;
-      });
-      names.add(name);
-    } catch {
-      // Node cannot import a package with a broken manifest either.
+  const { name } = JSON.parse(
+    readFileSync('package.json', 'utf8'),
+    (key, value) => {
+      if (typeof value === 'string' && LOCAL_PACKAGE.test(value)) {
+        names.add(key);
+      }
+      return value;
     }
-  }
-  return names;
+  );
+  return names.add(name);
 }
 
 /**
- * Computed and opaque test dependencies cannot be ruled out, so such a test
- * always runs. In the working tree, which is Vespiary's own, they stay in
+ * Computed and opaque test dependencies cannot be ruled out, but they stay in
  * their top folder.
  * @param {string} file - Module with a dependency nobody can name
  * @param {Set<string>} changed - Seeds for the traversal
- * @param {{paths:string[],tree?:Sources}} input - Changes and repository snapshot
+ * @param {string[]} paths - Changed modules
  * @returns {boolean} Whether the traversal can continue */
-function keepUnknown(file, changed, { paths, tree }) {
+function keepUnknown(file, changed, paths) {
   // Only computes vendor grammar URLs (vendor edits run in full).
   if (file === 'web/js/components/markdown/highlight.mjs') {
     return true;
@@ -260,7 +164,6 @@ function keepUnknown(file, changed, { paths, tree }) {
     return false;
   }
   if (
-    tree ||
     paths.some(
       path => !TEST.test(path) && path.split('/')[0] === file.split('/')[0]
     )
@@ -274,15 +177,11 @@ function keepUnknown(file, changed, { paths, tree }) {
  * @param {Set<string>} modules - Pending and visited modules
  * @param {Map<string,string[]>} parents - Reverse import graph
  * @param {Set<string>} changed - Seeds for the traversal
- * @param {{paths:string[],tree?:Sources}} input - Changes and repository snapshot
+ * @param {string[]} paths - Changed modules
  * @returns {boolean} Whether dependency traversal can safely continue.
  */
-function connect(modules, parents, changed, input) {
-  const { tree } = input;
-  /** @type {Map<string,unknown>} */
-  const manifests = new Map();
-  const packages = localPackages(tree);
-  const byName = Map.groupBy(tree?.keys() ?? [], path => basename(path));
+function connect(modules, parents, changed, paths) {
+  const packages = localPackages();
   /** @param {string} path - Dependency
    * @param {string} file - Its reader */
   const link = (path, file) => {
@@ -290,41 +189,32 @@ function connect(modules, parents, changed, input) {
     list.push(file);
     parents.set(path, list);
   };
-  const graph = { names: 0, modules, changed, link, byName };
   for (const file of modules) {
-    /** @param {string} name - Specifier
-     * @returns {string|undefined} Repository path */
-    const find = name => dependency(file, name, tree, manifests);
     /** @param {string} name - Specifier in a call
      * @returns {string|undefined} Repository path, if it leads to one */
     const attempt = name => {
       try {
-        return find(name);
+        return dependency(file, name);
       } catch {
         return undefined;
       }
     };
-    const source = read(file, tree);
+    const source = readFileSync(file, 'utf8');
     const names = parse(source, file)[0]
       .filter(({ d }) => d !== -2)
       .map(({ n }) => n);
     const imported = names.flatMap(n =>
-      n && !installed(n, packages) ? [find(n)] : []
+      n && !installed(n, packages) ? [dependency(file, n)] : []
     );
     if (imported.some(p => !p || p === '..' || p.startsWith('../'))) {
       return false;
     }
     const text = source.replaceAll(MENTIONS, '');
     const loaded = loads(text, packages).map(attempt);
-    if (tree) {
-      addReader(file, text, graph);
-    }
-    const known = loaded.filter(
-      p => p && (tree ? tree.has(p) : pathExistsSync(p))
-    );
+    const known = loaded.filter(p => p && pathExistsSync(p));
     if (
       (names.some(n => !n) || known.length < loaded.length) &&
-      !keepUnknown(file, changed, input)
+      !keepUnknown(file, changed, paths)
     ) {
       return false;
     }
@@ -354,15 +244,14 @@ function spread(changed, parents) {
  * @param {string[]} assets - Changed files that no import shows
  * @param {Set<string>} modules - Every module of the graph
  * @param {string[]} tests - Every Node test
- * @param {Sources} [tree] - Fixed repository snapshot
  * @returns {string[]}
  * Tests that may read the changed assets without importing them.
  */
-function readers(assets, modules, tests, tree) {
+function readers(assets, modules, tests) {
   const found = [];
   const sources = [...modules].map(file => [
     file,
-    read(file, tree).replaceAll(MENTIONS, ''),
+    readFileSync(file, 'utf8').replaceAll(MENTIONS, ''),
   ]);
   for (const path of assets) {
     const asset = /** @type {NonNullable<ReturnType<typeof assetOf>>} */ (
@@ -382,35 +271,21 @@ function readers(assets, modules, tests, tree) {
   return found;
 }
 
-/** @param {Sources} [tree] - Fixed snapshot
- * @returns {{tests:string[],stories:string[],shared:string[]}} Entry points */
-function entryPoints(tree) {
-  const files = tree ? [...tree.keys()] : [];
-  const tests = tree
-    ? files.filter(f =>
-        /^(src|web|deploy|docs|scripts|\.github)\/.*\.test\.mjs$/.test(f)
-      )
-    : globSync('{src,web,deploy,docs,scripts,.github}/**/*.test.mjs').map(
-        local
-      );
-  const stories = tree
-    ? files.filter(f =>
-        /^web\/js\/components\/__tests__\/[^/]+\.stories\.mjs$/.test(f)
-      )
-    : globSync('web/js/components/__tests__/*.stories.mjs').map(local);
-  const shared = tree
-    ? files.filter(f => /^\.storybook\/[^/]+\.mjs$/.test(f))
-    : globSync('.storybook/*.mjs').map(local);
-  return { tests, stories, shared };
-}
+/** @returns {{tests:string[],stories:string[],shared:string[]}} Entry points */
+const entryPoints = () => ({
+  tests: globSync('{src,web,deploy,docs,scripts,.github}/**/*.test.mjs').map(
+    local
+  ),
+  stories: globSync('web/js/components/__tests__/*.stories.mjs').map(local),
+  shared: globSync('.storybook/*.mjs').map(local),
+});
 
 /** @typedef {ReturnType<typeof entryPoints> & {modules:Set<string>,parents:Map<string,string[]>,always:Set<string>}} Graph */
 
-/** @param {string[]} paths - Changed modules, which only matter in the working tree
- * @param {Sources} [tree] - Fixed repository snapshot
+/** @param {string[]} paths - Changed modules
  * @returns {Graph|null} Who imports what, and the tests that always run */
-function graphOf(paths, tree) {
-  const entries = entryPoints(tree);
+function graphOf(paths) {
+  const entries = entryPoints();
   const { tests, stories, shared } = entries;
   if ([tests, stories, shared].some(group => !group.length)) {
     return null;
@@ -419,7 +294,7 @@ function graphOf(paths, tree) {
   const always = new Set();
   /** @type {Map<string,string[]>} */
   const parents = new Map();
-  return connect(modules, parents, always, { paths, tree })
+  return connect(modules, parents, always, paths)
     ? { ...entries, modules, parents, always }
     : null;
 }
@@ -428,33 +303,28 @@ function graphOf(paths, tree) {
  * Walk from every runner entry point, then propagate changes back through
  * importers. A visited set in each direction handles circular imports.
  * @param {string[]} paths - Repository-relative changed files
- * @param {Sources} [tree] - Fixed repository snapshot
- * @param {{graph?:Graph|null}} [cache] - Keeps the graph of one snapshot
  * @returns {{ test: string[]; 'test:storybook': string[]; } | null}
  * Affected files by runner, or null when selection would be unsafe.
  */
-export function affected(paths, tree, cache = {}) {
+export function affected(paths) {
   const assets = paths.filter(assetOf);
   const inputs = paths.filter(path => !assetOf(path));
   if (
     !paths.length ||
-    assets.some(path => !(tree ? tree.has(path) : pathExistsSync(path))) ||
+    assets.some(path => !pathExistsSync(path)) ||
     inputs.some(
       path =>
         !/^(src|web\/js)\/[\w./-]+\.mjs$/.test(path) ||
         /\/fixtures([./-]|$)|\/(setup|preview|config)\.|\.config\.mjs$/.test(
           path
         ) ||
-        !(tree ? tree.has(path) : pathExistsSync(path))
+        !pathExistsSync(path)
     )
   ) {
     return null;
   }
 
-  if (cache.graph === undefined) {
-    cache.graph = graphOf(inputs, tree);
-  }
-  const { graph } = cache;
+  const graph = graphOf(inputs);
   if (!graph) {
     return null;
   }
@@ -476,7 +346,7 @@ export function affected(paths, tree, cache = {}) {
   const drawn = assets.some(path => assetOf(path)?.stories)
     ? stories
     : stories.filter(file => changed.has(file));
-  for (const file of readers(assets, modules, tests, tree)) {
+  for (const file of readers(assets, modules, tests)) {
     changed.add(file);
   }
   spread(changed, parents);

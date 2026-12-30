@@ -250,7 +250,6 @@ async function execute(ctx, index, target) {
   const record = {
     index,
     gateRound,
-    reader: reader ?? null,
     base: spec.checkBase,
     commandId: hash('sha256', JSON.stringify(argv)),
     command: mask(JSON.stringify(argv)).slice(0, 250),
