@@ -392,6 +392,8 @@ the daily brief on this channel.
 | `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after its passkey was last used at the latest    |
 
 With `dashboard.origins` empty, only the request's own origin is allowed, and only from loopback.
+Passkeys then also need that origin to be on Vespiary's own port, so a tunnel or local proxy on
+another port has to be listed.
 Behind a reverse proxy, a Kubernetes ingress or Docker's port mapping, connections don't come from
 loopback, so set `dashboard.origins`. The Helm chart and the Compose files set it for you. Passkeys
 need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).

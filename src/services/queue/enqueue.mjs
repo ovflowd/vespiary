@@ -30,7 +30,7 @@ import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
-import { prepareSpawn, recordRelations } from './relations.mjs';
+import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
 
 /** @import { refusedTargets } from './refusal-targets.mjs' */
@@ -138,12 +138,15 @@ export const enqueue = async (deps, input, actor) => {
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
-  const origin = { managed, rerunId: input[rerunSource], by: actor.by };
+  const rerunId = input[rerunSource];
+  const { defaultBranch } = project;
+  const origin = { managed, rerunId, defaultBranch, by: actor.by };
   await tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
     await keepLineage(deps, data);
     const at = { project, provider, mode, id: linked.loopRoot ?? id };
     const target = await jobTarget(deps, data, actor, at);
+    await keepTarget(deps, project, data, origin);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
 

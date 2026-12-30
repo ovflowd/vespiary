@@ -86,8 +86,9 @@ async function runnable(deps, nodes, offered) {
     );
 }
 
-/** A policy retry or a mere preference for a non-writer leaves availability to
- * lease routing and only checks a pin.
+/** A policy retry, a decline or a mere preference for a non-writer leaves
+ * availability to lease routing and only checks a pin. An independent review
+ * needs a provider that some runner supports, also after a decline.
  * @param {Pick<Context, 'deps'|'project'|'work'>} ctx - Child job routing
  * @param {string|null} node - Child job affinity
  * @param {{leased:boolean,offered:boolean}} options - Kind of selection
@@ -136,7 +137,9 @@ export async function reviewer(
   const candidates = reviewCandidateSpecs({ swarm, providers }, accounts);
   const specs = new Set([...(choice ? [choice.first] : []), ...candidates]);
   const fits = await providerFit({ deps, project, work }, node, {
-    leased: [refused, choice?.preference, declined.size].some(Boolean),
+    leased: [refused, choice?.preference, !prior && declined.size].some(
+      Boolean
+    ),
     offered,
   });
   const rules = {

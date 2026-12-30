@@ -1,6 +1,7 @@
 import { hasErrorCode, isVespiaryError } from '#core/errors.mjs';
 import { landingWork } from '#git/queue/landing-decision.mjs';
 import { mayDecide } from '#services/approval-decision.mjs';
+import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
@@ -81,12 +82,14 @@ const mayWithdraw = async (ctx, auth, approval) => {
 
 /**
  * Adds what this caller may do with a pending approval, so the dashboard offers
- * that and nothing else: the routes' permissions and `mayDecide`.
+ * that and nothing else: the routes' permissions and `mayDecide`. For an edit
+ * that does not show its change it says why nobody may approve it.
  *
  * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Caller
  * @param {Approval} approval - Visible approval
- * @returns {Promise<Approval & { may?: MayDo }>} The approval
+ * @returns {Promise<Approval & { may?: MayDo, approveDenied?: string }>} The
+ * approval
  */
 export const viewMay = async (ctx, auth, approval) => {
   if (approval.state !== 'pending') {
@@ -103,10 +106,12 @@ export const viewMay = async (ctx, auth, approval) => {
     cancel = await mayWithdraw(ctx, auth, approval);
   }
   const dismiss = await mayDismissApproval(ctx, auth, approval);
+  const unshown = lacksChange(approval);
   return {
     ...approval,
+    ...(unshown && { approveDenied: `${LACKS_CHANGE}.` }),
     may: {
-      approve: !decision && decides('approve', { approve: true }),
+      approve: !decision && !unshown && decides('approve', { approve: true }),
       deny: !decision && decides('approve', { approve: false }),
       cancel,
       dismiss,

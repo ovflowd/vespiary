@@ -2,9 +2,15 @@ import { conflict } from '#core/errors.mjs';
 
 import { advanceProposals } from '../check-proposal.mjs';
 import { adoptQueues, closeForgotten } from './adoption.mjs';
-import { catchUp, settleAlone, startsLanding, takeNext } from './aside.mjs';
+import {
+  catchUp,
+  provenByCI,
+  settleAlone,
+  startsLanding,
+  takeNext,
+} from './aside.mjs';
 import { saveOutcome, deliver } from './audit.mjs';
-import { advanceBatch, failBatch } from './batch-run.mjs';
+import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { judge } from './check-jobs.mjs';
 import { flushDigest } from './digest.mjs';
@@ -35,7 +41,6 @@ import {
 } from './retry.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 import { saveStopped } from './revocation.mjs';
-import { ciReady } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { retryMessages, retryHostMessages } from './subjects.mjs';
 import { failureText } from './summary.mjs';
@@ -100,11 +105,9 @@ async function land(ctx, p, work, policy) {
   if (fresh.state !== 'needs decision') {
     throw conflict('Missing checks');
   }
-  if (policy.waitForRequiredCI) {
-    const ready = await ciReady(ctx, p, { lane, entry: fresh });
-    if (!ready) {
-      throw conflict('Required checks no longer pass');
-    }
+  const proven = await provenByCI(ctx, p, work, { fresh, policy });
+  if (!proven) {
+    return;
   }
   for (const item of units) {
     delete item.reason;
@@ -218,18 +221,6 @@ const park = ({ lane, entry }, policy, error) => {
   entry.reason = reason;
 };
 
-/** One push carries a whole batch, so its outcome is unknown for every member.
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Leader or single entry
- * @param {string} reason - What was observed */
-function doubt(lane, entry, reason) {
-  lane.paused = true;
-  for (const item of landingUnits(lane, entry)) {
-    item.state = 'unknown: verify';
-    item.reason = reason;
-    unapprove(item);
-  }
-}
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {{base:string,id:string}} claim - Leased branch */

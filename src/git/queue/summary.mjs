@@ -98,8 +98,16 @@ export function summary(lane, now) {
       places.set(place, places.size);
     }
     const queuedBehind = inLine ? Number(places.get(place)) : 0;
+    const visible = { ...e };
+    delete visible.accepted;
+    delete visible.plain;
+    if (visible.repair) {
+      visible.repair = { ...visible.repair };
+      delete visible.repair.pairs;
+      delete visible.repair.cheap;
+    }
     return {
-      ...e,
+      ...visible,
       ...(e.reason && { reason: readable(e.reason) }),
       category,
       batchWith: together.filter(id => id !== e.id),

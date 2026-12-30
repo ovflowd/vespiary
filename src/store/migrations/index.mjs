@@ -89,6 +89,7 @@ import * as approvalProject from './090_approval_project.mjs';
 import * as chatConversations from './091_chat_conversations.mjs';
 import * as pushDevices from './092_push_devices.mjs';
 import * as firstFix from './093_first_fix.mjs';
+import * as approvalJobIndex from './094_approval_job_index.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -185,4 +186,5 @@ export const MIGRATIONS = [
   chatConversations,
   pushDevices,
   firstFix,
+  approvalJobIndex,
 ];

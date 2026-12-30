@@ -194,6 +194,12 @@ export async function prepare(
       // An earlier integration still runs, so there is nothing to wait for.
       return false;
     }
+    // What the pass deleted, such as an approval, must not stay behind.
+    for (const key of Object.keys(e)) {
+      if (!(key in prepared)) {
+        Reflect.deleteProperty(e, key);
+      }
+    }
     Object.assign(e, prepared);
     delete e.deferred;
     return true;

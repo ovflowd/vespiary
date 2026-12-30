@@ -6,8 +6,7 @@ import { newId } from '#core/ids.mjs';
 import { sendPush, subscription } from '#messaging/push/sender.mjs';
 import { fromFlag, fromJson, num, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
-
-import { deliverySchema } from './notifications.mjs';
+import { DELIVERY_KINDS } from '#web/lib/notification-defaults.mjs';
 
 /** @import {ServiceDeps,KvService} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -16,7 +15,7 @@ import { deliverySchema } from './notifications.mjs';
 
 /** @typedef {{id:string,label:string,createdAt:number,lastSentAt:number|null,broken:boolean}} Device */
 /** @typedef {{id:string,last:number|null,seen:Set<string>}} Due */
-/** @typedef {{complete:()=>Promise<void>}} Submission */
+/** @typedef {{complete:()=>Promise<boolean>}} Submission */
 /** @typedef {{message:Message,keys:string[],visible:string[],leading:()=>Promise<boolean>,request?:typeof fetch}|{message:{kind:"test",more:false},keys:[],request?:never}} Batch */
 /** @typedef {z.infer<typeof enrollBody> & {unread:string[]}} Enrollment */
 /**
@@ -25,7 +24,7 @@ import { deliverySchema } from './notifications.mjs';
  * enroll:(person:string, session:string, input:Enrollment)=>Promise<Device>,
  * start:(person:string, id:string, batch:Batch)=>Promise<Submission|undefined>,
  * list:(person:string)=>Promise<Device[]>,
- * check:(person:string,session:string,endpoint:string)=>Promise<{mine:boolean}>,
+ * check:(person:string,session:string,endpoint:string)=>Promise<{mine:boolean,id?:string,broken?:boolean}>,
  * remove:(person:string,id:string)=>Promise<Device>,
  * people:()=>Promise<string[]>,
  * clear:(person:string)=>Promise<void>,
@@ -34,7 +33,7 @@ import { deliverySchema } from './notifications.mjs';
  */
 const defaultDelivery = {
   action: 'delivery',
-  kinds: deliverySchema.shape.kinds.element.options,
+  kinds: DELIVERY_KINDS,
   channels: [],
   start: 0,
   end: 0,
@@ -222,6 +221,13 @@ function unseal(secrets, { id, sealed }) {
   }
 }
 
+/** Whether nothing can reach a device until its browser is enrolled again.
+ * @param {ServiceDeps['secrets']} secrets - Installation key
+ * @param {Row} row - Device
+ * @returns {boolean} True when refused by its push service or unreadable
+ */
+const failed = (secrets, row) => fromFlag(row.broken) || !unseal(secrets, row);
+
 /** Start the network request under the delivery lock, returning its promise
  * inside an object so no transaction waits for the response.
  * @param {ServiceDeps} deps - Installation and store
@@ -270,11 +276,13 @@ async function start(deps, person, id, batch) {
     request,
   });
   return {
-    /** Record the result outside the submission transaction. */
+    /** Record the result outside the submission transaction.
+     * @returns {Promise<boolean>} Whether the push service took it */
     complete: async () => {
       const result = await outcome;
       log.info({ id, host, status: result.status }, 'Browser notification');
       await finish(deps, row, batch, result);
+      return result.status >= 200 && result.status < 300;
     },
   };
 }
@@ -289,6 +297,28 @@ async function submit(...args) {
   } catch {
     return { status: 0, retryAfter: null };
   }
+}
+
+/** Recognize a browser and link it to its person's current session.
+ * @param {ServiceDeps} deps - Installation and store
+ * @param {string} person - Owner
+ * @param {string} session - Current session
+ * @param {string} endpoint - Browser endpoint
+ * @returns {ReturnType<PushDevices['check']>} Whether it belongs to this
+ * person, and only then which device it is and whether delivery failed
+ */
+function check(deps, person, session, endpoint) {
+  const { store, secrets } = deps;
+  return store.tx(async () => {
+    const passkey = await credential(deps, person, session);
+    const row = await store.get(
+      'UPDATE push_devices SET session_hash=?,credential_id=? WHERE person_id=? AND endpoint_digest=? RETURNING *',
+      [session, passkey, person, digest(endpoint)]
+    );
+    return row
+      ? { mine: true, id: String(row.id), broken: failed(secrets, row) }
+      : { mine: false };
+  });
 }
 
 /** Keep subscription secrets inside the service.
@@ -310,23 +340,12 @@ export function createPushDevices(base, kv) {
         'SELECT * FROM push_devices WHERE person_id=? ORDER BY id',
         [person]
       );
-      return rows.map(summary);
+      return rows.map(row => ({
+        ...summary(row),
+        broken: failed(secrets, row),
+      }));
     },
-    /** @param {string} person - Owner
-     * @param {string} session - Current session
-     * @param {string} endpoint - Browser endpoint
-     * @returns {Promise<{mine:boolean}>} Whether it belongs to this person
-     */
-    check(person, session, endpoint) {
-      return store.tx(async () => {
-        const passkey = await credential(deps, person, session);
-        const result = await store.run(
-          'UPDATE push_devices SET session_hash=?,credential_id=? WHERE person_id=? AND endpoint_digest=?',
-          [session, passkey, person, digest(endpoint)]
-        );
-        return { mine: result.changes > 0 };
-      });
-    },
+    check: check.bind(null, deps),
     /** @param {string} person - Owner
      * @param {string} id - Device
      * @returns {Promise<Device>} Removed metadata

@@ -479,7 +479,7 @@ export const prepare = async (runtime, item) => {
     setup,
     jobTimeoutMin: item.state.timeoutMin ?? all.swarm.jobTimeoutMin,
   });
-  const environment = {
+  const input = {
     workspace,
     jobId: job.id,
     project,
@@ -487,17 +487,13 @@ export const prepare = async (runtime, item) => {
     signing,
     ...agentGit(grant),
     reviewExport,
+    writes: job.mode === 'rw',
     scratch,
     invocation,
   };
-  const launchEnv = await launchEnvironment(
-    runtime,
-    environment,
-    gpu,
-    fixInvocation
-  );
+  const env = await launchEnvironment(runtime, input, gpu, fixInvocation);
   if (!reviewExport && resume.length) {
-    item.continuation = { env: launchEnv, spec, args: resume };
+    item.continuation = { env, spec, args: resume };
   }
-  return { env: launchEnv, account, workspace };
+  return { env, account, workspace };
 };

@@ -101,6 +101,7 @@ export const peopleTools = [
         tool: 'notification_settings',
         target: 'global',
         summary: `Change chat notifications to ${JSON.stringify(patch)}`,
+        whole: true,
         args: { patch },
         waitSec: wait_sec,
         ref: approval_ref,

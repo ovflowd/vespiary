@@ -300,7 +300,7 @@ export const agentEnv = async (runtime, input) => {
   /** @type {GitConfigPair[]} */
   const gitConfig = [...input.identity, ...(input.signing ?? [])];
   if (input.workspace.isGit) {
-    gitConfig.push(...workspaceConfig(input.workspace.root));
+    gitConfig.push(...workspaceConfig(input.workspace.root, input.writes));
   }
   if (input.reviewExport) {
     // Outside the settings Git reads from files, which a review has none of.

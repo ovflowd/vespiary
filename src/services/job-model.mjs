@@ -231,6 +231,80 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
     ? mergeBranch
     : (row.branch ?? null);
 
+/** What a run reports about itself. A completion sets no other metadata: the
+ * rest belongs to the queue. */
+const RESULT_KEYS = [
+  'accountId',
+  'baseCommit',
+  'checkProblems',
+  'checkRuns',
+  'commit',
+  'committed',
+  'commits',
+  'diffStat',
+  'gateChecks',
+  'gateCommit',
+  'gatePassed',
+  'gitError',
+  'landedTip',
+  'launcher',
+  'leftBehindTip',
+  'mergeBranch',
+  'mergeReport',
+  'mergeSource',
+  'proofResult',
+  'pullRequest',
+  'pushSkipped',
+  'pushed',
+  'repairModel',
+  'replay',
+  'reportedModel',
+  'reportedModels',
+  'repositoryIdentity',
+  'reviewAccountId',
+  'reviewFiles',
+  'sessionId',
+  'sourceWrite',
+  'sourceWriteError',
+  'subjectBody',
+  'targetCommit',
+  'targetConflicts',
+  'testsKept',
+  'testsOnlyFix',
+  'worktree',
+];
+
+/** Those that are about one run: an earlier run's value does not stay. */
+const RUN_KEYS = new Set([
+  'baseCommit',
+  'checkProblems',
+  'checkRuns',
+  'commit',
+  'committed',
+  'diffStat',
+  'gateChecks',
+  'gateCommit',
+  'gatePassed',
+  'landedTip',
+  'leftBehindTip',
+  'mergeBranch',
+  'mergeReport',
+  'mergeSource',
+  'proofResult',
+  'pullRequest',
+  'pushed',
+  'repairModel',
+  'replay',
+  'reportedModel',
+  'reportedModels',
+  'reviewFiles',
+  'subjectBody',
+  'targetCommit',
+  'targetConflicts',
+  'testsKept',
+  'testsOnlyFix',
+]);
+
 /**
  * Never accept evidence supplied as enqueue metadata.
  * @param {Row} row - Leased job
@@ -241,46 +315,14 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
  */
 export function completionOutcome(row, result) {
   const previous = fromJson(row.metadata, {});
-  const metadata = {
-    ...previous,
-    ...result.metadata,
-    automaticReviewFormat: previous.automaticReviewFormat,
-    accountFailover: previous.accountFailover,
-    usedAccountId: previous.usedAccountId,
-    usedAccountLabel: previous.usedAccountLabel,
-  };
-  metadata.model = modelId.safeParse(result.metadata?.model).data;
-  for (const key of [
-    'commit',
-    'diffStat',
-    'reviewFiles',
-    'repairModel',
-    'reportedModel',
-    'reportedModels',
-    'pushed',
-    'committed',
-    'pullRequest',
-    'baseCommit',
-    'targetCommit',
-    'targetConflicts',
-    'mergeSource',
-    'mergeBranch',
-    'landedTip',
-    'leftBehindTip',
-    'checkRuns',
-    'proofResult',
-    'mergeReport',
-    'checkProblems',
-    'gateChecks',
-    'gateCommit',
-    'gatePassed',
-    'testsOnlyFix',
-    'testsKept',
-    'replay',
-    'subjectBody',
-  ]) {
-    metadata[key] = result.metadata?.[key];
+  const reported = result.metadata ?? {};
+  const metadata = { ...previous };
+  for (const key of RESULT_KEYS) {
+    if (RUN_KEYS.has(key) || Object.hasOwn(reported, key)) {
+      metadata[key] = reported[key];
+    }
   }
+  metadata.model = modelId.safeParse(reported.model).data;
 
   // Only another attempt reads these, and a folder can have hundreds.
   delete metadata.finalCommits?.others;

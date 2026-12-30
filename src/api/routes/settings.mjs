@@ -6,11 +6,12 @@ import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { forbidden, hasErrorCode, invalid } from '#core/errors.mjs';
 import { reviewSettings, withoutTerms } from '#integrations/terms.mjs';
 import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
+import { withoutChatIdentities } from '#services/chat-identities.mjs';
 import { managerSettings, ownerSettings } from '#services/settings-owners.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf, sessionPerson } from '../auth/caller.mjs';
-import { requireEverywhere, requireRead } from '../auth/guard.mjs';
+import { readableBy, requireEverywhere, requireRead } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';
@@ -105,14 +106,18 @@ const fromPrimary = ({ section }, rules) =>
  * Every settings section with its version.
  *
  * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<{ sections: Record<string, unknown> }>} The sections
  */
-const listSettings = async ctx => {
+const listSettings = async (ctx, request) => {
   const entries = await ctx.services.settings.entries();
   const rules = await primaryRules(ctx);
 
-  return bySection(
-    entries.map(entry => ({ ...entry, ...fromPrimary(entry, rules) }))
+  return readableBy(
+    authOf(request),
+    bySection(
+      entries.map(entry => ({ ...entry, ...fromPrimary(entry, rules) }))
+    )
   );
 };
 
@@ -131,7 +136,10 @@ const getSection = async (ctx, request, reply) => {
 
   reply.header('etag', `"${entry.version}"`);
 
-  return { ...entry, ...fromPrimary(entry, rules) };
+  return readableBy(authOf(request), {
+    ...entry,
+    ...fromPrimary(entry, rules),
+  });
 };
 
 /**
@@ -156,6 +164,35 @@ const assertMayChange = (auth, changes) => {
 };
 
 /**
+ * A section as written, its WhatsApp group ids put back where a manager saves
+ * the masked one they were shown.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {string} section - The section
+ * @param {any} value - What is written
+ * @returns {Promise<any>} The value to save
+ */
+const withSavedGroups = async (ctx, section, value) => {
+  if (section !== 'messaging' || !Array.isArray(value?.channels)) {
+    return value;
+  }
+
+  const { channels } = await ctx.services.settings.get('messaging');
+  const saved = new Map(channels.map(channel => [channel.id, channel.group]));
+
+  return {
+    ...value,
+    channels: value.channels.map((/** @type {any} */ channel) => {
+      const group = saved.get(channel?.id);
+
+      return group && channel.group === withoutChatIdentities(group)
+        ? { ...channel, group }
+        : channel;
+    }),
+  };
+};
+
+/**
  * What a write of settings does that is for owners, before the review of
  * terms that comes with it is used up. The write checks again for itself
  * (`confirmedWrite`).
@@ -172,7 +209,12 @@ const previewAction = async (ctx, auth, writes, mode) => {
 
   try {
     for (const [section, value] of writes) {
-      const change = await ctx.services.settings.preview(section, value, mode);
+      const written = await withSavedGroups(ctx, section, value);
+      const change = await ctx.services.settings.preview(
+        section,
+        written,
+        mode
+      );
 
       changes.push(change);
     }
@@ -279,7 +321,17 @@ const patchSettings = async (ctx, request) => {
   }
 
   const landing = await ruleBefore(ctx, sections);
-  const entries = await ctx.services.settings.updateMany(values, {
+  const written = { ...values };
+
+  if (Object.hasOwn(written, 'messaging')) {
+    written.messaging = await withSavedGroups(
+      ctx,
+      'messaging',
+      written.messaging
+    );
+  }
+
+  const entries = await ctx.services.settings.updateMany(written, {
     ...actorOf(request),
     person: sessionPerson(authOf(request)),
     versions: expectedVersions(request, sections),
@@ -294,7 +346,7 @@ const patchSettings = async (ctx, request) => {
     data: { ...values, ...landing },
   });
 
-  return bySection(entries);
+  return readableBy(authOf(request), bySection(entries));
 };
 
 /**
@@ -318,7 +370,8 @@ const writeSection = ({ replace }) =>
     });
 
     const landing = await ruleBefore(ctx, [section]);
-    const entry = await ctx.services.settings.update(section, value, {
+    const written = await withSavedGroups(ctx, section, value);
+    const entry = await ctx.services.settings.update(section, written, {
       ...actorOf(request),
       person: sessionPerson(authOf(request)),
       expectedVersion: expectedVersion(request),
@@ -336,7 +389,7 @@ const writeSection = ({ replace }) =>
 
     reply.header('etag', `"${entry.version}"`);
 
-    return entry;
+    return readableBy(authOf(request), entry);
   };
 
 /**

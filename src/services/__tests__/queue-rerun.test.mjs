@@ -7,13 +7,10 @@ import { runAgain } from '../queue/rerun.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @import { createTestServices } from '#test/services.mjs' */
-/** @import { Project } from '../types.d.ts' */
 /** @import { Job } from '../models.js' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
-/** @type {Project} */
-let project;
 
 /**
  * @param {string} id - Source job
@@ -143,7 +140,7 @@ queueSuite(
         assert.equal(metadata.unfinished.node, 'n1');
         assert.equal(metadata.unfinished.fresh, true);
       });
-      it('moves a successful branch base to the default or pins its recorded commit', async () => {
+      it('keeps the branch of a successful job or pins its recorded commit', async () => {
         const { queue } = t.services;
         const { id } = await enqueue('done', { baseRef: 'topic' });
         const lease = await queue.lease({ nodeId: 'n1' });
@@ -154,7 +151,7 @@ queueSuite(
         const moved = await repeatJob(id);
         assert.equal(moved.mode, 'new');
         assert.equal(moved.job.metadata.rerunOf, id);
-        assert.equal(moved.job.baseRef, project.defaultBranch);
+        assert.equal(moved.job.baseRef, 'topic');
         const pinned = await repeatJob(id, true);
         assert.equal(pinned.job.baseRef, baseCommit);
       });
@@ -280,8 +277,7 @@ queueSuite(
       assert.equal(retried.metadata.accountFailover, false);
     });
   },
-  (services, testProject) => {
+  services => {
     t = services;
-    project = testProject;
   }
 );

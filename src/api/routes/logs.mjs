@@ -12,10 +12,11 @@ import { LOG_PAGE, MAX_LOG_PAGE } from '#services/logs/index.mjs';
 import { canReadAlert } from '#services/notification-posts.mjs';
 
 import { authOf } from '../auth/caller.mjs';
+import { withoutOthersDms } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { holdsEverywhere, readerOf } from '../auth/rights.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
-import { visibleProject } from '../auth/scope/visibility.mjs';
+import { dmReaderOf, visibleProject } from '../auth/scope/visibility.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
@@ -158,6 +159,7 @@ const listInScope = async (ctx, query, scope) => {
     const result = await ctx.services.logs.list({
       includeAudit: query.includeAudit,
       excludeTypes: query.excludeTypes,
+      hideChats: query.hideChats,
       before,
       limit: MAX_LOG_PAGE,
     });
@@ -196,9 +198,32 @@ const listInScope = async (ctx, query, scope) => {
  * @param {RouteContext} ctx - Daemon
  * @param {Auth} auth - Current caller
  * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
- * Log visibility, with alert headlines hidden from restricted readers.
+ * Log visibility, with alert headlines hidden from restricted readers and
+ * private chat requests from those who do not read them.
  */
 const logScope = async (ctx, auth) => {
+  const scope = await grantScope(ctx, auth);
+
+  if (dmReaderOf(auth) === undefined) {
+    return scope;
+  }
+
+  /** @type {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} */
+  const filter = scope ? scope.filter : async event => event;
+
+  return {
+    projects: scope?.projects,
+    filter: withoutOthersDms(auth, ctx.services, filter),
+  };
+};
+
+/**
+ * @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - Current caller
+ * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
+ * What the caller's grants let it read, or null for everything.
+ */
+const grantScope = async (ctx, auth) => {
   const scope = await eventScope(ctx.services, auth);
   if (!auth.personId) {
     return scope;
@@ -259,6 +284,7 @@ const listLogs = async (ctx, request) => {
     since: query.since,
     until: query.until,
     includeAudit: auth.role === 'admin' || holdsEverywhere(auth, 'manage'),
+    hideChats: auth.role !== 'admin',
     excludeTypes: [
       'notification.read',
       'webchat.message',

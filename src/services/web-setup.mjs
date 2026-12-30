@@ -13,6 +13,7 @@ import {
   SETUP_CODE_GROUP,
   SETUP_CODE_TTL_MS,
 } from './constants.mjs';
+import { lockPeople } from './people-basics.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Invite, ServiceDeps, SetupState } from './types.d.ts' */
@@ -84,6 +85,8 @@ export const setupState = async ({ store, clock }) => {
  */
 export const createSetupCode = (deps, options = {}) =>
   deps.tx.run(async () => {
+    await lockPeople(deps);
+
     const state = await setupState(deps);
 
     if (state.completed) {
@@ -290,6 +293,8 @@ export const revokeInvite = (deps, idHash) => {
   );
 
   return deps.tx.run(async () => {
+    await lockPeople(deps);
+
     const row = await deps.store.get(
       `${SELECT_INVITES} WHERE i.code_hash LIKE ?`,
       [`${prefix}%`]

@@ -408,6 +408,8 @@ export interface LaunchSpecInput {
 export interface AgentEnvInput {
   workspace: Pick<Workspace, 'root' | 'isGit'>;
   reviewExport?: boolean;
+  /** Whether the job changes the repository. */
+  writes?: boolean;
   scratch?: string;
   jobId: string;
   project: Project;

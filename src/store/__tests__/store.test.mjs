@@ -72,6 +72,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '091_chat_conversations',
   '092_push_devices',
   '093_first_fix',
+  '094_approval_job_index',
 ]);
 
 const TABLES = [
@@ -375,6 +376,26 @@ for (const driver of DRIVERS) {
       assert.equal(Number(row?.read_id), 1);
     });
 
+    it('finds the approvals of one job by index', async () => {
+      await using fresh = await createTestStore(driver);
+      const { store } = fresh;
+      const sqlite = driver === 'sqlite';
+      const find = sqlite
+        ? `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?`
+        : `SELECT 1 FROM pg_indexes WHERE schemaname = current_schema()
+           AND indexname = ?`;
+      const index = await store.get(find, ['approvals_job']);
+      assert.ok(index);
+      if (sqlite) {
+        const [step] = await store.all(
+          `EXPLAIN QUERY PLAN SELECT * FROM approvals
+           WHERE state <> 'pending' AND job_id = ? ORDER BY id DESC LIMIT 200`,
+          ['j_one']
+        );
+        assert.match(String(step.detail), /USING INDEX approvals_job/);
+      }
+    });
+
     it('adds CI to a database already on main', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
@@ -390,7 +411,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '093_first_fix');
+      assert.equal(applied.at(-1), '094_approval_job_index');
       await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
@@ -478,7 +499,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '093_first_fix']
+        ['030_audit_publication', '094_approval_job_index']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -569,7 +590,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '093_first_fix');
+          assert.equal(applied.at(-1), '094_approval_job_index');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -587,11 +608,14 @@ for (const driver of DRIVERS) {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
       const release = MIGRATIONS.findIndex(m => m.id === '081_enqueue_default');
-      const ours = MIGRATIONS.slice(release + 4, release + 12);
+      const ours = MIGRATIONS.slice(release + 4);
       await migrate(store, {
         migrations: [
           ...MIGRATIONS.slice(0, release),
-          ...ours.map(m => ({ ...m, id: String(m.developmentId) })),
+          // What came after that build has no number of its own there.
+          ...ours
+            .filter(m => m.developmentId)
+            .map(m => ({ ...m, id: String(m.developmentId) })),
         ],
       });
       const applied = await migrate(store);
@@ -600,7 +624,7 @@ for (const driver of DRIVERS) {
         '082_checked_out_base',
         '083_followup_identity',
         '084_followup_alias_sources',
-        '093_first_fix',
+        '094_approval_job_index',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);

@@ -1,3 +1,5 @@
+import { asServer } from './people-basics.mjs';
+
 /** @import { EventBus } from '#core/events.mjs' */
 /** @import { createPeopleService } from './people.mjs' */
 /** @import { Logger } from 'pino' */
@@ -32,18 +34,19 @@ export const withAccessFeed = (log, events, people) => {
    * @param {string} personId - The person
    * @returns {Promise<void>}
    */
-  const announce = async personId => {
-    for (const listener of listeners) {
-      try {
-        await listener(personId);
-      } catch (error) {
-        log.warn(
-          { err: error, personId },
-          "acting on a person's changed access failed"
-        );
+  const announce = personId =>
+    asServer(async () => {
+      for (const listener of listeners) {
+        try {
+          await listener(personId);
+        } catch (error) {
+          log.warn(
+            { err: error, personId },
+            "acting on a person's changed access failed"
+          );
+        }
       }
-    }
-  };
+    });
 
   /**
    * Tells every listener, and what this person has open, that their access

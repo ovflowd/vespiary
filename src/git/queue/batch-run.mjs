@@ -11,6 +11,7 @@ import {
 } from './batch.mjs';
 import { judge, startChecks } from './check-jobs.mjs';
 import { resetCheckWait } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
 import { enqueueChecks } from './integration.mjs';
@@ -333,5 +334,18 @@ async function decide(ctx, p, { lane, entry: e }, policy) {
   }
   if (!held) {
     allowLanding(e, units, /** @type {string[]} */ (actors));
+  }
+}
+
+/** One push carries a whole batch, so its outcome is unknown for every member.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Leader or single entry
+ * @param {string} reason - What was observed */
+export function doubt(lane, entry, reason) {
+  lane.paused = true;
+  for (const item of landingUnits(lane, entry)) {
+    item.state = 'unknown: verify';
+    item.reason = reason;
+    unapprove(item);
   }
 }

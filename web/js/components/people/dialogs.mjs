@@ -111,7 +111,7 @@ const LinkCodeBody = ({ linkCode }) => {
   }
 
   return html`<p>
-      Ask ${linkCode.person.name} to send this message to the bot or the group
+      Ask ${linkCode.person.name} to send this in a private message to the bot
       from the chat account to link:
     </p>
     <${SecretOnce} value=${`/link ${linkCode.code}`} note="" />

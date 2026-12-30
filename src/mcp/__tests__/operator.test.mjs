@@ -179,6 +179,22 @@ describe('MCP for people: the operator role and its tools', () => {
     );
     const still = await d.services.jobs.get(job.id);
     assert.equal(still.state, 'queued');
+    const held = await d.services.approvals.get(asked.data.ref);
+    assert.equal(held.detail.whole, true, 'the summary says all a yes does');
+    const reasoned = await ok(operator, 'queue_cancel', {
+      id: job.id,
+      reason: 'stale',
+    });
+    const partial = await d.services.approvals.get(reasoned.data.ref);
+    assert.equal(partial.detail.whole, undefined, 'the reason is not in it');
+    const linked = await d.services.queue.enqueue(
+      { project: 'demo', title: 'see https://example.test/a?b=1', prompt: 'p' },
+      { by: 'test' }
+    );
+    const masked = await ok(operator, 'queue_cancel', { id: linked.id });
+    const cut = await d.services.approvals.get(masked.data.ref);
+    assert.equal(cut.detail.whole, undefined, 'masking cut its summary');
+    await d.services.queue.cancel(linked.id, { by: 'test' });
 
     await d.services.approvals.decide(asked.data.ref, {
       approve: false,

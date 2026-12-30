@@ -1,5 +1,7 @@
 import { scrubText } from '#core/scrub.mjs';
 import { collapseWhitespace, cutText } from '#core/text.mjs';
+import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
+import { RUNNER_JOB_KIND } from '#services/constants.mjs';
 
 import { SUMMARY_QUOTED } from './constants.mjs';
 
@@ -37,13 +39,24 @@ const NOT_PASSED_ON =
   'Your message was not passed on; a question reaches the orchestrator when it does not start with yes or no.';
 
 /**
- * Where an approval can be read whole: its message may have cut it.
+ * A held job's approval does not hold the prompt it would run.
  *
- * @param {string} ref - The approval's ref
+ * @param {Approval} approval - The approval
+ * @returns {string} Where to read the prompt, to follow where to read the rest
+ */
+export const promptPlace = ({ kind, detail }) =>
+  kind === RUNNER_JOB_KIND
+    ? `, and the job's prompt with \`vespiary queue show ${detail.jobId}\``
+    : '';
+
+/**
+ * Where an approval can be read whole: its message may not hold all of it.
+ *
+ * @param {Approval} approval - The approval
  * @returns {string} The start of a sentence
  */
-const readWhole = ref =>
-  `Read all of it on the dashboard's Approvals page or with \`vespiary approvals show ${ref}\``;
+const readWhole = approval =>
+  `Read all of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`${promptPlace(approval)}`;
 
 /**
  * Explains that a message which starts like an answer decided nothing, and how
@@ -55,15 +68,20 @@ const readWhole = ref =>
  * @returns {string} The explanation
  */
 export const notClear = (about, approvable) => {
-  const [{ ref }] = /** @type {[Approval]} */ (about);
+  const [first] = /** @type {[Approval]} */ (about);
+  const { ref } = first;
 
   if (about.length > 1) {
     return `Not decided: that is about more than one approval. Answer each in a message of its own: only \`yes\` or \`no\` as a reply to it, or with its ref. ${NOT_PASSED_ON}`;
   }
 
+  if (lacksChange(first)) {
+    return `Not decided. ${LACKS_CHANGE}. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
+  }
+
   return approvable
     ? `Not decided: to answer, send only \`yes ${ref}\` or \`no ${ref}\`. ${NOT_PASSED_ON}`
-    : `Not decided: chat shows only part of \`${ref}\`. ${readWhole(ref)}, and approve it there. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
+    : `Not decided: chat shows only part of \`${ref}\`. ${readWhole(first)}, and approve it there. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
 };
 
 /**
@@ -85,5 +103,5 @@ export const stillOpen = ([first, ...others]) => {
 
   const summary = scrubText(collapseWhitespace(first.summary), Infinity);
 
-  return `That did not answer an approval. \`${first.ref}\` still waits:\n> ${cutText(summary, SUMMARY_QUOTED)}\n${readWhole(first.ref)}; its message says how to answer.`;
+  return `That did not answer an approval. \`${first.ref}\` still waits:\n> ${cutText(summary, SUMMARY_QUOTED)}\n${readWhole(first)}; its message says how to answer.`;
 };

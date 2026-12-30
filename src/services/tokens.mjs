@@ -27,7 +27,7 @@ import {
   TOKEN_RETENTION_MS,
   TOKEN_ROLES,
 } from './constants.mjs';
-import { lockPeople } from './people-checks.mjs';
+import { lockPeople, runLocked } from './people-basics.mjs';
 import {
   createFor,
   createOAuth,
@@ -85,16 +85,14 @@ const toToken = row => ({
 
 /**
  * Refuses a token for someone who is not an owner, inside the transaction
- * that stores it: the request may have been let in just before they lost the
- * role, and `lockPeople` makes the two wait for each other.
+ * that stores it, after `lockPeople`: the request may have been let in just
+ * before they lost the role.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} personId - Who the token would belong to
  * @returns {Promise<void>}
  */
 const assertMayOwn = async (deps, personId) => {
-  await lockPeople(deps);
-
   const person = await deps.store.get('SELECT roles FROM people WHERE id = ?', [
     personId,
   ]);
@@ -122,6 +120,8 @@ export const create = async (deps, input) => {
     : personPrincipal(data.ownerId);
 
   const created = await deps.tx.run(async () => {
+    await lockPeople(deps);
+
     if (personId) {
       await assertMayOwn(deps, personId);
     }
@@ -316,14 +316,14 @@ const REVOKE_SCOPE = `${REVOKE} scope = ? AND revoked = 0`;
  * @param {string} id - The token id
  * @returns {Promise<void>}
  */
-const revoke = async ({ store, events, tx }, id) => {
-  const result = await store.run(`${REVOKE} id = ?`, [id]);
+const revoke = async (deps, id) => {
+  const result = await runLocked(deps, `${REVOKE} id = ?`, id);
 
   if (result.changes === 0) {
     throw notFound(`token ${id} not found`);
   }
-  events.revoke(`token:${id}`);
-  await tx.changed('token');
+  deps.events.revoke(`token:${id}`);
+  await deps.tx.changed('token');
 };
 
 /**
@@ -333,12 +333,12 @@ const revoke = async ({ store, events, tx }, id) => {
  * @param {string} scope - The scope
  * @returns {Promise<number>} How many tokens were revoked
  */
-const revokeScope = async ({ store, events, tx }, scope) => {
-  const { changes } = await store.run(REVOKE_SCOPE, [scope]);
+const revokeScope = async (deps, scope) => {
+  const { changes } = await runLocked(deps, REVOKE_SCOPE, scope);
 
-  events.revoke(`scope:${scope}`);
+  deps.events.revoke(`scope:${scope}`);
   if (changes > 0) {
-    await tx.changed('token');
+    await deps.tx.changed('token');
   }
   return changes;
 };

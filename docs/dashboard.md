@@ -47,6 +47,25 @@ The leader checks every minute. Quiet hours are off by default. Choose local sta
 times, including across midnight. The schedule is stored in UTC, so the displayed times can
 change with daylight saving time. You can let critical alerts through during quiet hours.
 
+### Browser notifications
+
+Under **This browser**, choose **Turn on notifications**, allow notifications and confirm
+with a passkey if asked. Vespiary sends a test. Repeat on each browser you want to use.
+On iPhone or iPad with version 16.4 or later, first choose **Add to Home Screen**, open
+the app from there and sign in again. If permission is blocked, allow notifications in
+the browser’s site settings and reload.
+
+These notifications work with the dashboard closed. They follow your current access,
+categories and quiet hours. Until you change **Categories**, only approvals and requests
+arrive. Anyone who can see your lock screen can read the kind of news. Tap to open the
+dashboard or, for an approval, the Approvals page. Sign in if asked. The bell has the
+details. Use **Allow** or **Deny** on the Approvals page.
+
+Use **Send test** to check a device or **Remove** to stop delivery to it. Signing out
+stops notifications here. An expired sign-in leaves them on. On a shared device you can
+use **Stop notifications on this browser** on the sign-in page without signing in.
+If the page says that delivery failed or stopped, turn it on again.
+
 ## Pages
 
 | Page         | What it is for                                                                                                                    |
@@ -302,6 +321,9 @@ from earlier rounds or from another branch are listed too. Stored secret values 
 formats are masked. The tab is there when the node that serves the dashboard ran the job. **Details**
 shows the last commit of every job that succeeded with commits, except the merge queue's own, with a
 link to the Git host once it is pushed.
+
+**Changes** is read from the project's clone on the node, which jobs can write. The Git host shows
+what was pushed.
 
 When importing a repository, **Automatic** enables pushing only after a fresh write check.
 A repository listing alone cannot verify the token’s write access. The Projects row shows when
@@ -973,6 +995,11 @@ passkey made on one domain does not work on another.
 ```sh
 ssh -N -L 7700:127.0.0.1:7700 you@server
 ```
+
+Keep the local port the same as Vespiary's own. While `dashboard.origins` is empty, passkeys work on
+that port only. For another one, such as `-L 8000:127.0.0.1:7700`, first list it on the server. Once
+the list has an entry, only the listed addresses work, so name every address you use:
+`vespiary config add dashboard.origins http://localhost:7700 http://localhost:8000`.
 
 `kubectl port-forward` and `coder port-forward` work the same way. Docker's port mapping does not
 count as loopback for Vespiary, so the Compose files set `dashboard.origins` for you

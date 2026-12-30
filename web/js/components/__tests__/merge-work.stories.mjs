@@ -507,6 +507,14 @@ export const StandingApproval = {
   },
   decorators: [story => html`${story()}<${ConfirmHost} />`],
   play: async ({ canvas, canvasElement }) => {
+    // The dialog shows the rules as saved, not as this page last read them.
+    const get = spyOn(api, 'get').mockResolvedValue([
+      lane([], {
+        approvalMode: 'standing',
+        approvalHours: 8,
+        grantPreview: { github: 'passing', reviews: [] },
+      }),
+    ]);
     const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
     const screen = within(canvasElement.ownerDocument.body);
     /** @param {string} answer - Button of the dialog */
@@ -515,13 +523,14 @@ export const StandingApproval = {
         canvas.getByRole('button', { name: 'Approve for 8 h' })
       );
       const dialog = await screen.findByRole('dialog', {
-        name: 'Land automatically for 8 h on Dashboard → main?',
+        name: 'Start standing approval for 8 hours',
       });
       await expect(
         within(dialog).getByText(
-          /reviewed from now on can land without another prompt/
+          'Eligible new reviews can land automatically for 8 hours.'
         )
       ).toBeVisible();
+      await expect(dialog).toHaveTextContent('Dashboard→main');
       await expect(post).not.toHaveBeenCalled();
       await userEvent.click(
         within(dialog).getByRole('button', { name: answer })
@@ -540,6 +549,7 @@ export const StandingApproval = {
         hours: 8,
       });
     } finally {
+      get.mockRestore();
       post.mockRestore();
     }
   },

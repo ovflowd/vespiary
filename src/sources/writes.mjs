@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SECOND_MS } from '#core/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 
 import {
   atOrUnder,
@@ -147,6 +149,25 @@ const executeMode = (remote, after) =>
     : remote & ~0o111;
 
 /**
+ * Throws unless the bytes are those their blob id names: git reads an object
+ * without checking it.
+ *
+ * @param {Buffer} content - The bytes git returned
+ * @param {string} id - The blob id
+ * @param {string} path - The file, for the message
+ */
+const assertBlob = (content, id, path) => {
+  const actual = createHash(id.length === 40 ? 'sha1' : 'sha256')
+    .update(`blob ${content.length}\0`)
+    .update(content)
+    .digest('hex');
+
+  if (actual !== id) {
+    throw conflict(`${path} does not match its blob id, nothing was written`);
+  }
+};
+
+/**
  * Reads the job's version of each added or modified file out of git into a
  * private folder, under flat names. A modified file is written over in
  * place and keeps its mode, unless the job turned execute on or off.
@@ -182,6 +203,7 @@ const stageFiles = async (input, dir, modes) => {
 
     const local = join(dir, String(index));
     const content = await git.blob(repoDir, blob.id);
+    assertBlob(content, blob.id, change.path);
     // sftp and scp give a new remote file the local file's mode, less the
     // server's umask, as any upload would: the git mode keeps an
     // executable executable. A file that exists keeps its own.

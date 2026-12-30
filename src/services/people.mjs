@@ -29,7 +29,12 @@ import {
 } from './people-checks.mjs';
 import { toPeople, withAccess } from './people-read.mjs';
 import { describeRights, may, permissionsSchema } from './permissions.mjs';
-import { linkCodes, forgetRemoved, verifiedDm } from './private-chats.mjs';
+import {
+  endLinkCodes,
+  forgetRemoved,
+  linkCodes,
+  verifiedDm,
+} from './private-chats.mjs';
 import { revokeOwnedBy } from './tokens.mjs';
 import { removeAccessOf } from './web-credentials.mjs';
 
@@ -364,7 +369,7 @@ const writeUpdate = async (deps, person, data, access) => {
  * list; `link` and `unlink` change single identities. `permissions: null`
  * gives the person back what their roles or groups give. Whoever stops being
  * an owner loses their tokens with everything an owner can do, and the ones
- * with a role that they made. The last owner keeps the role; with
+ * with a role that they made; every open link code ends. The last owner keeps the role; with
  * `keepLastPasskey`, so does the last owner holding a passkey.
  *
  * @param {ServiceDeps} deps - The store and transactor
@@ -405,6 +410,7 @@ const update = async (deps, idOrName, patch, options = {}) => {
 
     if (person.roles.includes('owner') && !access.roles.includes('owner')) {
       await endAuthority(deps, person.id);
+      await endLinkCodes(deps);
       await revokeOwnedBy(deps, person.id);
     }
 
@@ -417,7 +423,7 @@ const update = async (deps, idOrName, patch, options = {}) => {
 /**
  * Removes a person, looked up by id or name, with their passkeys, the
  * sessions those started, their open invites, their own Git accounts and their
- * API tokens: whoever is gone from People can no longer sign in. The last owner
+ * API tokens; removing an owner ends every open link code too: whoever is gone from People can no longer sign in. The last owner
  * stays; with `keepLastPasskey`, so does whoever holds every passkey left, or
  * the owners' last ones.
  *
@@ -447,6 +453,11 @@ const remove = (deps, personId, options = {}) =>
     await forgetRemoved(deps, person, {});
     const git = await forgetGitOf(deps, person.id);
     await endAuthority(deps, person.id);
+
+    if (person.roles.includes('owner')) {
+      await endLinkCodes(deps);
+    }
+
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
     const tokens = await revokeOwnedBy(deps, person.id, { gone: true });
@@ -498,6 +509,7 @@ const link = async (deps, idOrName, platform, platformUserId) => {
  */
 const unlink = (deps, personId, platform, platformUserId) =>
   deps.tx.run(async () => {
+    await lockPeople(deps);
     const person = await get(deps, personId, { lock: true, idOnly: true });
     const unwanted = normalizeId(platform, platformUserId);
 

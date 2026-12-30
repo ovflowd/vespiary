@@ -7,7 +7,7 @@ import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-/** @import { PersonPermissions } from '../types.d.ts' */
+/** @import { Approval, PersonPermissions } from '../types.d.ts' */
 
 it('rejects credentials embedded in approval session ids', () => {
   const schema = createApprovalSchema.shape.sessionId;
@@ -95,6 +95,137 @@ for (const driver of DRIVERS) {
         command: 'make deploy ↵ rm \uFFFDx',
         cwd: null,
       });
+    });
+
+    /**
+     * The gate's question about a file edit.
+     *
+     * @param {Record<string, unknown>} detail - What differs
+     * @param {string} [kind] - The kind sent
+     * @returns {Promise<Approval>}
+     */
+    const edit = (detail, kind = 'gate') =>
+      t.services.approvals.create({
+        kind,
+        summary: 'editing a security file: Edit /w/ci.yml',
+        detail: {
+          scope: 'job',
+          tool: 'Edit',
+          why: 'editing a security or system configuration file',
+          command: 'Edit /w/ci.yml',
+          cwd: null,
+          ...detail,
+        },
+        requestedBy: 'token:job',
+      });
+    const anOwner = { by: 'owner', via: 'cli', roles: ['owner'] };
+
+    it('keeps the change of an edit as an approver sees it, and takes a yes', async () => {
+      const approval = await edit({
+        change: [{ before: 'a\r\nb', after: 'c\u202E' }],
+      });
+      assert.deepEqual(approval.detail.change, [
+        { before: 'a\r\nb', after: 'c\uFFFD' },
+      ]);
+      const decided = await t.services.approvals.decide(approval.ref, {
+        approve: true,
+        ...anOwner,
+      });
+      assert.equal(decided.state, 'approved');
+    });
+
+    it('refuses a change an approver would not see whole, whoever asks', async () => {
+      const room = 16_000 - '[{"content":""}]'.length;
+      const fits = await edit({ change: [{ content: 'x'.repeat(room) }] });
+      await t.services.approvals.cancel(fits.id, { by: 'x' });
+
+      for (const [detail, message] of /** @type {const} */ ([
+        [{ change: [{ content: 'x'.repeat(room + 1) }] }, /smaller edits/],
+        [
+          {
+            change: Array.from({ length: 1000 }, () => ({
+              before: '',
+              after: '',
+            })),
+          },
+          /smaller edits/,
+        ],
+        [{ change: [{ content: 'password: hunter2' }] }, /whole change/],
+        [{ change: [{ content: `AKIA${'A'.repeat(16)}` }] }, /whole change/],
+        [{ change: [] }, /what the edit changes/],
+        [{ change: null }, /what the edit changes/],
+        [{ change: 'all of it' }, /what the edit changes/],
+        [{ change: [{ content: 'x', note: 'y' }] }, /what the edit changes/],
+        [{ change: [{ content: 'x' }], command: undefined }, /in which file/],
+        [
+          { change: [{ content: 'x' }], command: 'Edit /w/a  b.yml' },
+          /in which file/,
+        ],
+      ])) {
+        for (const kind of ['gate', 'gate.owner']) {
+          await assert.rejects(edit(detail, kind), {
+            code: 'E_INVALID',
+            message,
+          });
+        }
+      }
+      const pending = await t.services.approvals.pending();
+      assert.deepEqual(pending, []);
+    });
+
+    it('judges a reference to a secret as the hook does', async () => {
+      const line = 'GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}';
+      const approval = await edit({ change: [{ before: line, after: '' }] });
+      assert.deepEqual(approval.detail.change, [{ before: line, after: '' }]);
+      await assert.rejects(
+        edit({ change: [{ before: `${line}hunter2`, after: '' }] }),
+        { code: 'E_INVALID', message: /whole change/ }
+      );
+    });
+
+    it('takes only a no to an edit that does not show its change', async () => {
+      for (const kind of ['gate', 'gate.owner']) {
+        for (const tool of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']) {
+          const old = { tool, command: `${tool} /w/ci.yml` };
+          const approval = await edit(old, kind);
+          const refused = {
+            code: 'E_FORBIDDEN',
+            message: new RegExp(
+              `^${approval.ref}: This request does not show what the edit would change, so it can only be denied\\.`
+            ),
+          };
+          await assert.rejects(
+            t.services.approvals.decide(approval.ref, {
+              approve: true,
+              passkeyConfirmed: true,
+              ...anOwner,
+            }),
+            refused
+          );
+          await assert.rejects(
+            t.services.approvals.approveSelected(approval.id, 'batch', anOwner),
+            refused
+          );
+          const denied = await t.services.approvals.decide(approval.ref, {
+            approve: false,
+            ...anOwner,
+          });
+          assert.equal(denied.state, 'denied');
+        }
+      }
+      const other = await edit({});
+      const closed = await t.services.approvals.dismiss(other.id, anOwner);
+      assert.equal(closed.state, 'cancelled');
+      // A command of the gate, and what other kinds call an edit, go on.
+      const command = await edit({ tool: 'Bash', command: 'git push --force' });
+      const deploy = await edit({ change: 'the title' }, 'deploy');
+      for (const plain of [command, deploy]) {
+        const { state } = await t.services.approvals.decide(plain.ref, {
+          approve: true,
+          ...anOwner,
+        });
+        assert.equal(state, 'approved');
+      }
     });
 
     it('keeps people distinct from their labels and private token principals', async () => {

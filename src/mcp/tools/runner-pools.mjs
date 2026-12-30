@@ -242,6 +242,7 @@ export const runnerPoolTools = [
         tool: 'runner_control',
         target: pool.id,
         summary: `${args.action[0]?.toUpperCase()}${args.action.slice(1)} ${target} (${pool.kind}): sessions or jobs running there end`,
+        whole: true,
         args: { pool: pool.id, action: args.action, slot: args.slot ?? null },
         ref: args.approval_ref,
         waitSec: args.wait_sec,

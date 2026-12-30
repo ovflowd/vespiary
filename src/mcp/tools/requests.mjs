@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
-import { callerRef, isScopedRole } from '#api/auth/guard.mjs';
+import { callerRef, isScopedRole, requestView } from '#api/auth/guard.mjs';
 import { isPerson } from '#api/auth/rights.mjs';
 import {
+  assertSeesDm,
+  dmReaderOf,
   readScope,
   requestPosterOf,
   visibleRequest,
@@ -43,12 +45,17 @@ import { senderLine, senderView } from './sender-view.mjs';
 /**
  * A request without the session and account ids it was filed under.
  *
+ * @param {ToolCall['auth']} auth - The caller
  * @param {HumanRequest} request - The request
  * @returns {Omit<HumanRequest, 'sessionId' | 'accountRef'>} The request for
  * display
  */
-const withoutCallerIds = request => {
-  const { sessionId: _sessionId, accountRef: _accountRef, ...rest } = request;
+const withoutCallerIds = (auth, request) => {
+  const {
+    sessionId: _sessionId,
+    accountRef: _accountRef,
+    ...rest
+  } = requestView(auth, request);
 
   return rest;
 };
@@ -101,6 +108,19 @@ const requestHolders = async call => {
     ])
   );
 };
+
+/**
+ * Whose requests a caller lists: a limited caller's own, and nobody else's
+ * private chats unless it reads them.
+ *
+ * @param {ToolCall['auth']} auth - The caller
+ * @returns {{ personId: string | undefined, dmReader: string | null | undefined }}
+ * The filters
+ */
+const readsOf = auth => ({
+  personId: requestPosterOf(auth),
+  dmReader: dmReaderOf(auth),
+});
 
 const listRequestsInput = z.strictObject({
   offset: z.number().int().min(0).max(2147483647).default(0),
@@ -228,7 +248,7 @@ export const requestTools = [
       }
 
       return result(lines.join('\n'), {
-        request: withoutCallerIds(request),
+        request: withoutCallerIds(call.auth, request),
         newReplies: Math.max(0, replies.length - seen),
       });
     },
@@ -259,17 +279,18 @@ export const requestTools = [
     async run(args, call) {
       const self = orchestratorOfScope(call.auth.scope);
       const scope = await readScope(call.services, call.auth);
-      const personId = requestPosterOf(call.auth);
+      const reads = readsOf(call.auth);
       const { requests: service } = call.services;
       const { waiting_on: waitingOn, offset, before, limit } = args;
       let requests;
       let total;
       if (args.open_only) {
-        requests = await service.listOpen(waitingOn, scope, personId);
+        requests = await service.listOpen(waitingOn, scope, reads);
       } else {
         const holder = args.all ? undefined : (self ?? undefined);
-        total = await service.count({ personId, holder, waitingOn });
-        const query = { personId, holder, waitingOn, offset, before, limit };
+        const filters = { ...reads, holder, waitingOn };
+        total = await service.count(filters);
+        const query = { ...filters, offset, before, limit };
         requests = await service.list(query, scope);
       }
 
@@ -309,7 +330,7 @@ export const requestTools = [
       return result(lines.join('\n\n') || 'No requests.', {
         total: total ?? visible.length,
         requests: shown.map(request => ({
-          ...request,
+          ...requestView(call.auth, request),
           sender: request.personId
             ? (senders.get(request.personId) ?? null)
             : null,
@@ -349,6 +370,7 @@ export const requestTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertSeesDm(call.services, call.auth, args.id);
       await assertRequestClaim(
         call.services,
         call.ctx.clock,
@@ -390,6 +412,7 @@ export const requestTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertSeesDm(call.services, call.auth, args.id);
       await assertRequestClaim(
         call.services,
         call.ctx.clock,
@@ -403,7 +426,7 @@ export const requestTools = [
       await audit(call, 'request.close', args.id);
 
       return result(`Closed ${closed.id}.`, {
-        request: withoutCallerIds(closed),
+        request: withoutCallerIds(call.auth, closed),
       });
     },
   }),

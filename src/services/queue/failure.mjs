@@ -1,7 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
-import { MODEL_REJECTION } from '#providers/limits.mjs';
+import { boundReset, MODEL_REJECTION } from '#providers/limits.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { GATE_FAILURE_PREFIX } from '#web/lib/gate-failure.mjs';
 
@@ -146,7 +146,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
 
   const availableAt = failure.credentialWait
     ? now + CREDENTIAL_RETRY_MS
-    : (usageLimited?.availableAt ??
+    : (boundReset(usageLimited?.availableAt ?? null, now) ??
       (failure.baseRetry || failure.modelRejected || failure.memoryRetry
         ? now
         : now + backoffMs(attempts + connectionLosses)));

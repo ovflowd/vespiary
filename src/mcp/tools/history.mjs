@@ -34,6 +34,9 @@ export const searchInput = z
 /** The most jobs one page of `jobs_list` holds. */
 const MAX_PAGE = 200;
 
+/** The ids the summary of a delete names at most. */
+const LISTED_IDS = 10;
+
 /** The ids an audit entry lists at most. */
 const AUDITED_IDS = 100;
 
@@ -68,7 +71,7 @@ const deleteInput = args => {
  */
 const describeDelete = input => {
   if ('ids' in input) {
-    const listed = input.ids.slice(0, 10);
+    const listed = input.ids.slice(0, LISTED_IDS);
     const remaining = input.ids.length - listed.length;
     const suffix = remaining > 0 ? ` and ${remaining} more` : '';
 
@@ -226,6 +229,8 @@ export const historyTools = [
         target: 'project' in input ? (input.project ?? null) : null,
         snapshot,
         summary: `${describeDelete(input)}${label} — ${snapshot.count} matching`,
+        // A long list of ids is named in part.
+        whole: !('ids' in input) || input.ids.length <= LISTED_IDS,
         args: deleteArgs(input),
         ref: args.approval_ref,
         waitSec: args.wait_sec,

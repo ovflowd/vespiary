@@ -420,7 +420,17 @@ const complete = async (ctx, request) => {
     request,
     completeBody
   );
-  const job = await ctx.services.queue.complete(jobId, leaseToken, result);
+  // Only the primary's own runs deliver branches and write files back.
+  const {
+    pullRequest: _pull,
+    sourceWrite: _write,
+    sourceWriteError: _writeError,
+    ...metadata
+  } = result.metadata ?? {};
+  const job = await ctx.services.queue.complete(jobId, leaseToken, {
+    ...result,
+    metadata,
+  });
 
   await ctx.services.tokens.revokeScope(`job:${jobId}`);
 

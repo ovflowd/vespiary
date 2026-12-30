@@ -11,7 +11,7 @@ import {
 } from './candidate-placement.mjs';
 import { assertSigned } from './candidate-signature.mjs';
 import { carriedApprovals, checkedAgain } from './carried-approvals.mjs';
-import { startChecks } from './check-jobs.mjs';
+import { expire, startChecks } from './check-jobs.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
@@ -27,6 +27,7 @@ import {
 } from './land.mjs';
 import { trainKey } from './lease.mjs';
 import { policyFor } from './policy.mjs';
+import { resolved } from './recall.mjs';
 import { inspectReplay, response } from './repair.mjs';
 import { requeue } from './retry.mjs';
 import {
@@ -41,7 +42,6 @@ import { assertJudged } from './unjudged.mjs';
 
 /** @import { Entry, RepairRequest, Place } from './types.d.ts' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
-/** @import { Hunk } from '#executor/conflict-hunks.mjs' */
 /** @import { Project, Job } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { QueueWork } from './land.mjs' */
@@ -334,6 +334,13 @@ export async function check(ctx, p, source, work) {
   if (['queued', 'leased', 'running'].includes(job.state)) {
     return;
   }
+  // A pass can lose its save after it queued the next worker. Wait for that one
+  // instead of deciding again on the old result.
+  const key = trainKey(source.metadata.mergeSource, work.lane.base, e.id);
+  const orphaned = await stillRuns(ctx, key);
+  if (orphaned) {
+    return;
+  }
   const here = await buildHere(ctx, work, { policy, source, job });
   if (here) {
     return;
@@ -378,9 +385,7 @@ async function schedule(request, job, work, { options, grant, p }) {
   if (
     !e.stackedOn &&
     cleanIntegration(job, current, source.metadata.mergeSource) &&
-    !job.metadata.replay?.hunks?.some(
-      (/** @type {Hunk} */ h) => h.resolution === undefined
-    )
+    resolved(job)
   ) {
     await git(['init', '--bare', '--quiet'], options);
     await fetchHistory(options, p.source, work.lane.base, current);
@@ -404,6 +409,9 @@ async function schedule(request, job, work, { options, grant, p }) {
     throw conflict('Reviewed changes conflict with the batch');
   }
   const pending = await inspectReplay(request, job);
+  if (Array.isArray(pending)) {
+    await enqueueIntegration(ctx, work, policy, { source, answers: pending });
+  }
   if (pending) {
     return;
   }
@@ -432,15 +440,5 @@ export async function enqueueChecks(ctx, p, work, policy) {
   }
   if (checks.length) {
     await startChecks(ctx, p, e, { ref: e.candidate, policy });
-  }
-}
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Job} job - Waiting worker
- * @param {boolean} review - Give the sole reviewer time for a busy slot */
-async function expire(ctx, job, review) {
-  const wait = (review ? 15 : 3) * 60000;
-  if (job.state === 'queued' && ctx.clock.now() - job.createdAt > wait) {
-    await ctx.services.queue.cancel(job.id, MERGE_QUEUE_ACTOR);
   }
 }

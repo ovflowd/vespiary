@@ -435,22 +435,22 @@ export const registerMcpRoutes = async (app, ctx, sessions) => {
     scope.addHook('onSend', (request, reply, payload) =>
       challenge(ctx, request, reply, payload)
     );
-    scope.post(
-      '/mcp',
-      {
-        /**
-         * Refuses a caller that may not use MCP.
-         *
-         * @param {FastifyRequest} request - The request
-         * @returns {Promise<void>}
-         */
-        preHandler: async request => {
-          mcpCaller(request);
-        },
+    const guarded = {
+      /**
+       * Refuses a caller that may not use MCP.
+       *
+       * @param {FastifyRequest} request - The request
+       * @returns {Promise<void>}
+       */
+      preHandler: async request => {
+        mcpCaller(request);
       },
-      (request, reply) => post(deps, request, reply)
-    );
+    };
+
+    scope.post('/mcp', guarded, (request, reply) => post(deps, request, reply));
     scope.get('/mcp', notAllowed);
-    scope.delete('/mcp', (request, reply) => remove(deps, request, reply));
+    scope.delete('/mcp', guarded, (request, reply) =>
+      remove(deps, request, reply)
+    );
   });
 };

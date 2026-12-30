@@ -370,6 +370,8 @@ export interface LogQuery {
   includeAudit?: boolean;
   /** Event types left out, as those only admins read. */
   excludeTypes?: readonly string[];
+  /** Leaves out the chat accounts of people, which only owners read. */
+  hideChats?: boolean;
 }
 
 /** One line of the log: an event, or an audit entry. */

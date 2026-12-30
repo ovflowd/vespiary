@@ -33,8 +33,9 @@ vespiary people link alice telegram 123456789
 ```
 
 Platform ids are hard to find, so let people link themselves: `vespiary people link-code bob` prints
-a one-time code that Bob sends to the bot as `/link <code>`, in the group or privately. That is the
-only message Vespiary reads from strangers. Everything else they send is dropped unread.
+a one-time code that Bob sends to the bot as `/link <code>`, in a private message. A code sent to
+the group stops working. That is the only message Vespiary reads from strangers. Everything else they
+send is dropped unread. Demoting or removing an owner ends every open code.
 
 An identity on a platform with no channel reaches nothing until you add one. The dashboard's person
 form asks for ids only on platforms that have a channel, and marks an identity on any other, which
@@ -236,14 +237,23 @@ Vespiary checks each message in this order:
    `approve` permission for the approval's project (owners and approvers by default), and only for a
    pending approval that has not expired. To accept answers only in the group, set
    `messaging.approvals.inDm` off (`vespiary messaging approvals --in-dm off`). To ignore reactions,
-   set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`). A file
-   project's write back or a command that the announcement does not show whole can only be denied
-   here: read all of it on the dashboard or with `vespiary approvals show`, and approve it there or
-   with `vespiary approvals approve`. A system upgrade, a new MCP server, an unsigned skill and an
-   agent's question about changing Vespiary itself can also only be denied here, however short:
-   approving them needs [a passkey](security.md#sensitive-actions) on the dashboard. Text
-   acknowledgments in the group are generic. Receipt details go by DM while the sender still has
-   access.
+   set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`). Chat
+   approves only what one message shows whole. Everything else can only be denied here: read all
+   of it on the dashboard or with `vespiary approvals show`, and approve it there or with
+   `vespiary approvals approve`. That is so for anything cut, masked or holding an invisible
+   character, a link or a spoiler, and for:
+   - a [file edit](security.md#the-confirmation-gate) and a file project's write back that adds or
+     changes files, since no message holds the contents
+   - a [tool call](mcp-servers.md#tool-approvals) with arguments, whose values no message holds
+   - a job [held for a runner](runners.md), whose prompt `vespiary queue show` prints
+   - a [confirmation](mcp.md#confirmations) whose summary leaves something out, such as a
+     cancellation's reason
+   - a request by an agent with a detail that the message does not list
+
+   A system upgrade, a new MCP server, an unsigned skill and an agent's question about changing
+   Vespiary itself can also only be denied here, however short: approving them needs
+   [a passkey](security.md#sensitive-actions) on the dashboard. Text acknowledgments in the group are generic. Receipt details go by DM while the
+   sender still has access.
 
    A yes counts only on its own: `yes K7Q2`, or a bare `yes` as a reply to the approval message. Any
    more, such as "ok, what does K7Q2 do?" or "yes K7Q2, but not AB23", decides nothing. Neither does
@@ -728,7 +738,7 @@ number that a message brings along.
 - **An account that no number in People has** is a stranger's. The owners get an alert, at most once
   a day. If it was somebody you know, their number may be missing in People or be written differently
   there, or WhatsApp doesn't tell whose it is. Create a [link code](#people-and-identities) for them
-  and have them send `/link <code>` in the same chat. The LID is then one of their identities, next
+  and have them send `/link <code>` in a private message. The LID is then one of their identities, next
   to the number. Private messages, approval requests too, still go to the first identity: if the
   number there is wrong, correct it or remove it.
 - **While WhatsApp hasn't answered**, messages from accounts are ignored and the owners get an alert

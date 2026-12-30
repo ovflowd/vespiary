@@ -1,7 +1,7 @@
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
-import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { readableBy, requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { channelSentence, settingsAction } from '#api/sensitive-words.mjs';
 import { validate } from '#api/validation.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
@@ -78,9 +78,10 @@ const patched = (current, patch) => {
  * Lists every channel with its status, secret references and options.
  *
  * @param {MessagingRouteContext} ctx - Route context
+ * @param {FastifyRequest} request - The request
  * @returns {Promise<{ channels: object[] }>} The channels
  */
-const listChannels = async ctx => {
+const listChannels = async (ctx, request) => {
   const messaging = await ctx.services.settings.get('messaging');
   const channels = [];
 
@@ -94,7 +95,7 @@ const listChannels = async ctx => {
     });
   }
 
-  return { channels };
+  return { channels: readableBy(authOf(request), channels) };
 };
 
 /**
@@ -176,7 +177,11 @@ const getChannel = async (ctx, request) => {
   const config = await findChannel(ctx, id);
   const described = await describeChannel(ctx, config);
 
-  return { ...described, secrets: config.secrets, options: config.options };
+  return readableBy(authOf(request), {
+    ...described,
+    secrets: config.secrets,
+    options: config.options,
+  });
 };
 
 /**
@@ -189,8 +194,9 @@ const getChannel = async (ctx, request) => {
 const getStatus = async (ctx, request) => {
   const { id } = validate(channelParams, request.params, 'params');
   const config = await findChannel(ctx, id);
+  const described = await describeChannel(ctx, config);
 
-  return describeChannel(ctx, config);
+  return readableBy(authOf(request), described);
 };
 
 /**

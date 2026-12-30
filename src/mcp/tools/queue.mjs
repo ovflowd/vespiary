@@ -245,7 +245,7 @@ export const queueTools = [
       }
 
       return result(
-        `Queued ${job.id}: ${job.title} (${job.provider}, priority ${job.priority}).`,
+        `Queued ${job.id}: ${job.title} (from ${job.baseRef ?? 'the default branch'}, ${job.provider}, priority ${job.priority}).`,
         { job: jobSummary(shown) }
       );
     },
@@ -283,6 +283,8 @@ export const queueTools = [
         tool: 'queue_cancel',
         target: args.id,
         summary,
+        // The summary leaves the reason out.
+        whole: !args.reason,
         args: { id: args.id, reason: args.reason ?? null },
         ref: args.approval_ref,
         waitSec: args.wait_sec,

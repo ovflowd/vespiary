@@ -6,6 +6,7 @@ import { resolveCommit } from './branches.mjs';
 import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { objectId } from './merge-work.mjs';
+import { refMover } from './own-branch.mjs';
 import { keepTrying } from './settle.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
@@ -232,26 +233,40 @@ export const position = async (context, options) => {
  */
 export const writeFinalCommits = async (context, input, options, before) => {
   const { seal: plan } = input;
+  const head = await headOf(context, options);
   if (!plan) {
-    const head = await headOf(context, options);
     return head;
   }
+  // Before the signing, which takes a while.
+  const move = await refMover(
+    args => context.run(args, options),
+    input.workspace,
+    context.isolated
+  );
+  let at = head;
+  /** @param {string} to - What the checkout gets */
+  const advance = async to => {
+    await move(to, at);
+    at = to;
+  };
   try {
-    const final = await replaceDrafts(context, input, options, plan);
+    const final = await replaceDrafts(context, input, options, {
+      plan,
+      head,
+      advance,
+    });
     return final;
   } catch (error) {
     const { gitDir } = input.workspace;
-    await context.run(['update-ref', 'HEAD', before.head], options);
+    await advance(before.head);
     if (before.merge && gitDir) {
       await writeWorktreeFile(gitDir, 'MERGE_HEAD', `${before.merge}\n`, {
         mode: 0o644,
       });
       if (before.conflicts) {
         // The check for conflict markers compares with it on the next try.
-        await context.run(
-          ['update-ref', 'AUTO_MERGE', before.conflicts],
-          options
-        );
+        const note = ['update-ref', '--no-deref', 'AUTO_MERGE'];
+        await context.run([...note, before.conflicts], options);
       }
     }
     throw error;
@@ -262,13 +277,14 @@ export const writeFinalCommits = async (context, input, options, before) => {
  * @param {WorkspaceContext} context - Git runner
  * @param {FinalizeInput} input - The finished job
  * @param {GitOptions} options - Its checkout
- * @param {SealPlan} plan - How to write them
+ * @param {{ plan: SealPlan, head: string, advance: (to: string) => Promise<void> }} drafts
+ * - How to write them, the newest of them, and what moves the checkout from it
  * @returns {Promise<string>} The newest commit of the job
  */
-const replaceDrafts = async (context, input, options, plan) => {
+const replaceDrafts = async (context, input, options, drafts) => {
   const { workspace, job, gitUser } = input;
+  const { plan, head, advance } = drafts;
   const { sign, fetched, check, record } = plan;
-  const head = await headOf(context, options);
   const env = {
     ...options.env,
     GIT_NO_REPLACE_OBJECTS: '1',
@@ -305,13 +321,17 @@ const replaceDrafts = async (context, input, options, plan) => {
   if (!final) {
     return head;
   }
-  await context.run(['update-ref', 'HEAD', final, head], options);
+  await advance(final);
   // An agent can leave the branch on one of its own commits and go on without.
   const branch = `refs/heads/${workspace.branch}`;
   const tip = await context.probe(['rev-parse', '--verify', branch], options);
   const moved = written.get(String(tip?.trim()));
   if (moved) {
-    await context.run(['update-ref', branch, moved], options);
+    const from = String(tip?.trim());
+    await context.run(
+      ['update-ref', '--no-deref', branch, moved, from],
+      options
+    );
   }
   await record(final);
   return final;

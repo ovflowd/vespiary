@@ -1,6 +1,8 @@
 /** Identity recorded on jobs and decisions initiated by the queue. */
 export const MERGE_QUEUE_ACTOR = Object.freeze({ by: 'merge-queue' });
 export const QUEUE_NAMESPACE = 'merge.queue';
+/** Why the queue itself cancels a repair worker or its reviewer. */
+export const NO_SLOT = 'No slot in time for a merge queue worker';
 /** Maximum raw commit size read when planning a byte-for-byte copy. */
 export const CANDIDATE_COMMIT_MAX_BYTES = 1024 * 1024;
 

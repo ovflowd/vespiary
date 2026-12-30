@@ -272,6 +272,9 @@ has `manage` somewhere chooses who is in them there, and never gives more than t
 is decided with the rights the person has at that moment, not with those a page or a chat message was
 loaded with.
 
+A request from a private chat is read only by its sender, owners and the orchestrator. An approval
+that the orchestrator files from such a chat is visible like any approval.
+
 **Someone limited to some projects reads only those, as in chat.** When a person's own permissions
 name projects, or all their groups do, every read of their session is cut to them, with the same
 helper chat's `/jobs`, `/job` and `/queue` use:
@@ -304,8 +307,10 @@ helper chat's `/jobs`, `/job` and `/queue` use:
   (`jobCapacity`), and the Overview the load of the orchestrator's process, none of which names a
   project.
 
-Owners, and anyone whose permissions name no project, read everything. Only chat identities (phone
-numbers and account ids) are an owner's to read, as over MCP. [A person's tokens](#tokens) are limited
+Owners, and anyone whose permissions name no project, read everything, with two exceptions: private
+chat requests, as above, and chat identities (phone numbers and account ids), which are an owner's to
+read. That holds for the chat, session and account a request or a message came from too, wherever
+they show; a request keeps them for the orchestrator and for its sender. [A person's tokens](#tokens) are limited
 as they are. Older tokens and OAuth grants with their own role are
 not people and are not limited by project. The API reference marks each read as cut to a person's projects or refused to them.
 
@@ -368,11 +373,25 @@ dashboard user `passkey:<name>`, so renaming or moving a passkey records its old
 too.
 
 Browser notifications are off by default. A dashboard session can enroll up to ten browsers per
-person through the [API](api.md). Signing out or ending a session removes its subscriptions.
+person under [Profile → Notifications](dashboard.md#browser-notifications) on the primary.
+Enrollment requires a recent passkey check. Signing out or ending a session removes its subscriptions.
 An expired session leaves them in place. Signing in again with the same account links them to the
 new session. Removing or reassigning the passkey removes its subscriptions. The leader drops a
 person's subscriptions on its next check if they belong to no group. With another master key the
 stored subscriptions cannot be read, so each browser has to be turned on again.
+
+The encrypted message contains only the kind of news and whether other kinds are waiting.
+It includes no names, counts, IDs or links. Anyone who sees the lock screen may see the kind.
+The browser’s push service sees delivery times. Vespiary sends only over HTTPS to
+`fcm.googleapis.com`, `updates.push.services.mozilla.com`, subdomains of `push.apple.com`,
+and `notify.windows.com` and its subdomains. A message already queued for an offline device
+can arrive up to four hours after removal or loss of access.
+
+On sign-out the dashboard stops local delivery and closes visible notifications before
+contacting the server. On a shared browser, the dashboard checks the subscription after
+sign-in and unsubscribes if the server says it does not belong to the signed-in person, or if
+that person is in no group or the passkey is linked to nobody.
+A failed check leaves it in place. The sign-in page also lets anyone stop local delivery.
 
 Vespiary reads only `__Host-vsp_session` over HTTPS and only `vsp_session` over HTTP.
 Authenticated API responses default to `Cache-Control: no-store`. Event streams also disallow
@@ -655,12 +674,15 @@ Samba share. What holds:
   code span, never through it. Every delete is listed, first, and a delete that does not fit in the
   approval is held back, so nothing is deleted that the approver was not shown. Added and changed
   files are listed up to 20, then counted; the Projects page's Write-backs tab and `vespiary
-  projects writes --json` list every one. A chat announcement shows only the first 400 characters,
-  so a write back whose list is longer can be denied from chat but approved only on the dashboard
-  or with `vespiary approvals approve`: a `yes` or a 👍 on it is refused. The approval records the
+  projects writes --json` list every one. Chat shows no file's contents, so it approves only a
+  write back that just deletes and whose list fits in one message. Any other can be denied from
+  chat but approved only on the dashboard or with `vespiary approvals approve`: a `yes` or a 👍 on
+  it is refused. The approval records the
   server and folder; a write whose remote or project folder changed afterwards fails unwritten. A
   denied or expired approval leaves the remote untouched and the job's branch in place, and
   removing the project denies its pending writes and withdraws their approvals.
+- **A write back is only as trustworthy as the project's jobs.** Approve write backs only in file
+  projects where you trust every job, not only the one that made the change.
 - **No overwrite of someone else's change.** Before writing, the remote is read again, and any of
   these is a conflict, after which nothing is written: a file the job touched that changed there
   since the snapshot; a path at or under a link, device, unsafe name or unreadable file the pull
@@ -772,7 +794,20 @@ Text that only looks like an approval, in a request, a file,
 a job's output or a forwarded message, is data. In chat only a bare yes to one approval, or a thumbs-up
 on its message, approves; a sentence that starts with a yes decides nothing
 ([what happens to a message](messaging.md#what-happens-to-a-message)). An approval allows the one
-action it describes, once.
+action it describes, once. The only exception is a tool of an MCP server with the policy `once`,
+where the request says that it also allows every later call in the same job.
+
+Chat approves only what one message shows whole: the summary and each listed detail uncut,
+unmasked and without invisible characters, links or spoilers. A request that holds more, such as a
+job held for a runner and its prompt, can be denied in chat and is approved on the dashboard or
+with `vespiary approvals approve` ([which ones](messaging.md#what-happens-to-a-message)).
+
+No chat or push message holds the value of an argument of a
+[tool call of an MCP server](mcp-servers.md#tool-approvals). Chat names the server and the tool, and
+of the arguments only names made of a few short words. A call with arguments can be denied in chat
+but not approved: read it on the dashboard or with `vespiary approvals show`, and approve it there or
+with `vespiary approvals approve`. Both show all of it, with `�` for each invisible character. A call
+without arguments can be approved in chat.
 
 ### Dismiss a request
 
@@ -1172,7 +1207,40 @@ resets are not gated.
 An `ask` becomes an [approval](#approvals) that names every rule the command matches and carries the
 whole command. The dashboard shows all of it. Chat shows the first 300 characters, and a command it
 cuts or masks can be denied there but not approved. An invisible or control character appears as
-`�`. For a file edit, the approval names the tool and the file, not the change.
+`�`.
+
+For a file edit, the approval shows the tool, the file and the change: the old and the new text, the
+whole new content, or the source of a notebook cell. It comes from the tool call alone. The file
+itself is not read, so for a tool that writes the whole file the approval does not say what the file
+held before. The dashboard says when an edit has Windows line endings, and marks them where they
+differ. No chat message holds the change: chat names the file and can only deny the edit. Masking of
+commands, which chat does show, is best effort and does not know every form a secret can take.
+
+The gate denies a file edit without asking, and tells the agent why, in these cases. The primary
+checks the size and the masking again:
+
+- The change takes more than 16,000 characters, where a line break or a quote counts as two and a
+  Windows line break as four. Smaller edits, one after the other, can be approved.
+- Vespiary masks anything in it, as listed below for commands, except for the references below.
+- The path would be shown differently from what it is, because of several blanks in a row, a line
+  break or an invisible character.
+- The call holds an argument that Vespiary does not know, or lacks a text.
+
+An edit may refer to a secret. The value of a name such as `API_KEY` is shown if it is only one of
+these, and if the next line is another name with its value or a section:
+
+- `${{ secrets.NAME }}`, `${{ env.NAME }}`, `${NAME}`, `$NAME` or `{env:NAME}`, with the name in
+  capitals, or `${{ github.token }}`
+- the name of an environment variable, such as `OPENAI_API_KEY`
+- a path that starts with `~/`
+- `true`, `false`, `read`, `write` or `none`
+- a number, if the name ends in `tokens` or `token_limit`
+
+The word `basic` is fine in a line of plain words, if that is a heading or has at least four words.
+Some harmless edits are still refused, such as a link with a query. A person has to make those.
+
+A request for a file edit that does not show its change can only be denied, by anybody and
+everywhere. It was asked by a node that ran an older release.
 
 The gate denies a command without asking if an approver could not read all of it:
 
@@ -1315,6 +1383,10 @@ user has no service manager running, start processes outside their own unit. Eve
 same agent user, though, so a job can read another job's files, including its token. A `path`
 project's setup command also runs as the agent user.
 
+A hostile job can make the review and the **Changes** tab show other text than the pushed commit
+holds. Look at the change on the Git host before you approve work of a job that read text from
+strangers, and use no standing or automatic approval for such projects.
+
 Jobs can write the branches and tags in a shared clone. So before each job the daemon asks the
 project's host where its branches are, starts and compares work from that answer, and copies it into
 the clone for the jobs' own use. If a file, lock or link there keeps it from writing, the job fails
@@ -1355,7 +1427,9 @@ you don't trust had jobs on this node, do this as the daemon's user:
    files and the settings of the agent CLIs, and remove what you don't know.
 
 Every Git that Vespiary, a job or a review starts shows the real commits of a clone, not
-[replacements](https://git-scm.com/docs/git-replace) or grafts that somebody left there.
+[replacements](https://git-scm.com/docs/git-replace) or grafts that somebody left there. Nor does
+it trust the commit-graph or multi-pack-index of a clone, except that the Git of a job that writes,
+and the maintenance of a clone, use the multi-pack-index to keep it true to the packs.
 
 When the daemon deletes a job's scratch, account copy or worktree, it removes links but never what
 they lead to, also while a job still changes the files. It leaves a folder that something is mounted

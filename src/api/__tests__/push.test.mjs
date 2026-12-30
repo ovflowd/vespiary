@@ -36,6 +36,7 @@ for (const driver of DRIVERS) {
     const input = { endpoint, keys, label: 'Desk' };
     const real = fetch;
     let sent = 0;
+    let accepts = 201;
     t.mock.method(
       globalThis,
       'fetch',
@@ -46,7 +47,7 @@ for (const driver of DRIVERS) {
           }
           assert.equal(String(url), endpoint);
           sent++;
-          return new Response('private-value', { status: 201 });
+          return new Response('private-value', { status: accepts });
         }
       )
     );
@@ -108,8 +109,9 @@ for (const driver of DRIVERS) {
         text: `May I ${i}?`,
       });
     }
-    const { id } = await call(ann.cookie, '', input);
+    const { id, sent: greeted } = await call(ann.cookie, '', input);
     assert.ok(id);
+    assert.equal(greeted, true);
     assert.equal(sent, 1);
     const [known] = await d.services.pushDevices.due(a.id);
     assert.equal(known?.seen.size, 501);
@@ -129,7 +131,8 @@ for (const driver of DRIVERS) {
     await call(bob.cookie, '', input, 409);
     await call(bob.cookie, `/${id}/test`, {}, 404);
     await call(bob.cookie, `/${id}`, undefined, 404);
-    await call(ann.cookie, `/${id}/test`, {});
+    const test = await call(ann.cookie, `/${id}/test`, {});
+    assert.deepEqual(test, { id, sent: true });
     assert.equal(sent, 2);
     const second = await testSession(d.services, {
       personId: a.id,
@@ -137,7 +140,18 @@ for (const driver of DRIVERS) {
       userLabel: 'phone',
     });
     const own = await call(second.cookie, '/check', { endpoint });
-    assert.deepEqual(own, { mine: true });
+    assert.deepEqual(own, { mine: true, id, broken: false });
+    accepts = 403;
+    const refused = await call(second.cookie, `/${id}/test`, {});
+    assert.deepEqual(refused, { id, sent: false });
+    const broken = await call(second.cookie, '/check', { endpoint });
+    assert.deepEqual(broken, { mine: true, id, broken: true });
+    const again = await call(second.cookie, '', input);
+    assert.deepEqual(again, { id, sent: false });
+    accepts = 201;
+    await call(second.cookie, '', input);
+    const repaired = await call(second.cookie, '/check', { endpoint });
+    assert.equal(repaired.broken, false);
     await webSessions.revoke(ann.sessionId);
     const future = d.daemon.ctx.clock.now() + 601000;
     t.mock.method(d.daemon.ctx.clock, 'now', () => future);
@@ -147,6 +161,8 @@ for (const driver of DRIVERS) {
     const rows = await audit.list({ limit: 100 });
     const actions = rows.filter(row => row.action.startsWith('push.'));
     assert.deepEqual(actions.map(row => row.action).toSorted(), [
+      'push.enroll',
+      'push.enroll',
       'push.enroll',
       'push.remove',
     ]);

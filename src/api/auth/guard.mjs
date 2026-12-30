@@ -1,5 +1,6 @@
 import { forbidden, TOKEN_REFUSED, unauthenticated } from '#core/errors.mjs';
 import { isLoopbackAddress } from '#core/net.mjs';
+import { withoutChatIdentities } from '#services/chat-identities.mjs';
 
 import {
   BASIC_AUTH_PREFIX,
@@ -24,7 +25,7 @@ import {
   isPersonToken,
   refusal,
 } from './rights.mjs';
-import { isProjectLimited } from './scope/visibility.mjs';
+import { dmReaderOf, isProjectLimited } from './scope/visibility.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -500,3 +501,42 @@ export const requireReadOrOwnJob = () => {
     assertCanReadJob(auth, id);
   };
 };
+
+/**
+ * A request as a caller reads it. Which chat, session and account it came from
+ * is for owners, whoever answers it and whoever sent it.
+ *
+ * @template {{ personId?: string | null, sessionId?: string | null, accountRef?: string | null }} T
+ * @param {Auth} auth - The caller
+ * @param {T} request - The request
+ * @returns {T} The request for this caller
+ */
+export const requestView = (auth, request) => {
+  const reader = dmReaderOf(auth);
+
+  if (
+    reader === undefined ||
+    (reader !== null && request.personId === reader) ||
+    request.accountRef === callerRef(auth)
+  ) {
+    return request;
+  }
+
+  return withoutChatIdentities({
+    ...request,
+    sessionId: null,
+    accountRef: null,
+  });
+};
+
+/**
+ * What a caller reads: all of it for an owner, else without the chat accounts
+ * of people.
+ *
+ * @template T
+ * @param {Pick<Auth, 'role'>} auth - The caller
+ * @param {T} value - JSON data
+ * @returns {T} The data as the caller may read it
+ */
+export const readableBy = (auth, value) =>
+  auth.role === 'admin' ? value : withoutChatIdentities(value);

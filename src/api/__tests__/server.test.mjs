@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { dirname } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { BODY_LIMIT } from '#api/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
@@ -97,6 +100,27 @@ describe('API server', () => {
       assert.deepEqual(downBody, { ok: false, error: 'E_UNAVAILABLE' });
     } finally {
       d.services.health.ping = ping;
+    }
+  });
+
+  it('answers an unknown route before its body, counted by the rate limit', async () => {
+    const sent = httpRequest(`${d.url}/nothing`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(BODY_LIMIT),
+      },
+    });
+
+    try {
+      sent.flushHeaders();
+      const [response] = await once(sent, 'response', {
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(response.statusCode, 404);
+      assert.ok(response.headers['x-ratelimit-remaining']);
+    } finally {
+      sent.destroy();
     }
   });
 

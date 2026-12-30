@@ -128,6 +128,14 @@ const recordReview = async (deps, data, work) => {
   }
 };
 
+/** Whichever job once made that branch.
+ * @param {z.output<typeof enqueueSchema>} data - Validated job options
+ * @param {string|null|undefined} defaultBranch - The project's
+ * @returns {boolean} Whether its base is where the work goes, not work to
+ * continue */
+const namesTarget = (data, defaultBranch) =>
+  Boolean(data.parent || data.followUpOf) || data.baseRef === defaultBranch;
+
 /**
  * Separates the branch being continued from the new job's output branch.
  * A blocker may name the review as its parent, or just name the work branch.
@@ -135,11 +143,17 @@ const recordReview = async (deps, data, work) => {
  * @param {QueueDeps} deps - The store
  * @param {string} projectId - The resolved project
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
- * @param {boolean} [integration] - A merge queue job starts at the commit it
- * names, never at the reviewed head
+ * @param {{ integration: boolean, rerunId?: string, defaultBranch?: string|null }} origin
+ * - A merge queue job starts at the commit it names, never at the reviewed
+ * head. A copy continues what its source did.
  * @returns {Promise<Job|null|undefined>} Source of the recorded commit
  */
-const resolveWork = async (deps, projectId, data, integration = false) => {
+const resolveWork = async (
+  deps,
+  projectId,
+  data,
+  { integration, rerunId, defaultBranch }
+) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
@@ -150,7 +164,11 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
   if (data.mode === 'ro' || integration) {
     return;
   }
-  for (const requested of data.parentId ? [] : [data.branch, data.baseRef]) {
+  const names = [data.branch];
+  if (!rerunId && !namesTarget(data, defaultBranch)) {
+    names.push(data.baseRef);
+  }
+  for (const requested of data.parentId ? [] : names) {
     if (!requested) {
       continue;
     }
@@ -277,7 +295,7 @@ async function keepLocal(deps, data, work) {
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
- * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
+ * @param {{managed:boolean, rerunId?:string, defaultBranch?:string|null, by?:string}} origin - Managed continuation, verified rerun source, the project's default branch and creator
  * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, loopRoot: string | null }>}
  * Jobs this one continues, its review series and, for a fix of a review loop,
  * the work whose loop it is.
@@ -286,14 +304,18 @@ export const linkWork = async (
   deps,
   projectId,
   data,
-  { managed, rerunId, by }
+  { managed, rerunId, defaultBranch, by }
 ) => {
   const requested = data.parentId;
   const integration = by === 'merge-queue' && Boolean(data.metadata.mergeHead);
   if (requested) {
     delete data.metadata.fixOf;
   }
-  const work = await resolveWork(deps, projectId, data, integration);
+  const work = await resolveWork(deps, projectId, data, {
+    integration,
+    rerunId,
+    defaultBranch,
+  });
   const kept = await keepLocal(deps, data, work);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);

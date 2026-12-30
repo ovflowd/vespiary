@@ -426,6 +426,7 @@ function Actions(props) {
 function hasApprovalAction(approval) {
   const choices = approval.detail?.choices;
   return (
+    !approval.approveDenied &&
     approval.kind !== 'land' &&
     (approval.kind !== 'approval' || !choices || choices.length > 1)
   );
@@ -472,6 +473,7 @@ export const ApprovalCard = ({
     tone=${open ? effect.tone : undefined}
     expanded=${opened}
     onToggle=${toggle}
+    reason=${a.approveDenied}
     actions=${html`<${Actions} approval=${a} main=${opened} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} />`}
   >
     <${Asked} approval=${a} write=${facts.write} />

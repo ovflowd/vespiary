@@ -92,8 +92,8 @@ export const pushRoutes = [
         target: id,
         data: { label },
       });
-      await testDevice(ctx.services, person, id);
-      return { id };
+      const sent = await testDevice(ctx.services, person, id);
+      return { id, sent };
     },
   },
   {
@@ -126,8 +126,8 @@ export const pushRoutes = [
     async handler(ctx, request) {
       const { person } = owner(ctx, request);
       const { id } = validate(idParams, request.params, 'params');
-      await testDevice(ctx.services, person, id);
-      return { id };
+      const sent = await testDevice(ctx.services, person, id);
+      return { id, sent };
     },
   },
   {

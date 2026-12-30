@@ -195,6 +195,7 @@ export const REST_ROUTES = {
   'POST /oauth/register': 'public',
   'POST /oauth/revoke': 'none',
   'POST /oauth/token': 'none',
+  'GET /push/*': 'public',
   'GET /readyz': 'public',
   'GET /ui/*': 'public',
   'GET /vendor/*': 'public',

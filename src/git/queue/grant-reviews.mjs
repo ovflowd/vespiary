@@ -3,7 +3,12 @@ import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
 import { turnedDownBy } from './approvals.mjs';
-import { candidateGrantReason, carried, reviewKey } from './grant-cover.mjs';
+import {
+  candidateGrantReason,
+  carried,
+  commitKey,
+  reviewKey,
+} from './grant-cover.mjs';
 import { origins } from './repair-origin.mjs';
 import { group } from './summary.mjs';
 
@@ -113,20 +118,22 @@ async function waitingReason(ctx, lane, entry, { actor, policy }) {
  * @param {Lane} lane - Current queue
  * @param {Policy} policy - Saved rules
  * @param {{actor:string,includeWaiting:boolean,reviewKeys?:string[]}} choice - Confirmed selection
- * @returns {Promise<Pick<NonNullable<Lane['grant']>, 'covered'|'excluded'> | undefined>} Coverage for the exact earlier reviews */
+ * @returns {Promise<Pick<NonNullable<Lane['grant']>, 'covered'|'excluded'|'excludedCommits'> | undefined>} Coverage for the exact earlier reviews */
 export async function grantCoverage(
   ctx,
   lane,
   policy,
   { actor, includeWaiting, reviewKeys }
 ) {
+  // What an owner left out stays out of the next grant, unless ticked then.
+  const before = lane.grant?.excludedCommits ?? [];
   if (!includeWaiting) {
     if (reviewKeys) {
       throw conflict(
         'Select Include waiting work to authorize earlier reviews'
       );
     }
-    return;
+    return before.length ? { excludedCommits: before } : undefined;
   }
   const earlier = await grantReviews(ctx, lane, actor, policy);
   const eligible = new Set(
@@ -139,8 +146,21 @@ export async function grantCoverage(
     );
   }
   // An unticked review can share the grant's timestamp.
-  const excluded = earlier
-    .map(item => item.key)
-    .filter(key => !covered.has(key));
-  return { covered: [...covered].toSorted(), excluded: excluded.toSorted() };
+  const unticked = earlier.filter(item => !covered.has(item.key));
+  // Work that could not be ticked was not left out by choice.
+  const ids = new Set(
+    unticked.filter(item => !item.reason).map(item => item.id)
+  );
+  const ticked = new Set(
+    lane.entries.filter(entry => covered.has(reviewKey(entry))).map(commitKey)
+  );
+  const excludedCommits = new Set([
+    ...before.filter(key => !ticked.has(key)),
+    ...lane.entries.filter(entry => ids.has(entry.id)).map(commitKey),
+  ]);
+  return {
+    covered: [...covered].toSorted(),
+    excluded: unticked.map(item => item.key).toSorted(),
+    excludedCommits: [...excludedCommits].toSorted(),
+  };
 }

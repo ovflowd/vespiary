@@ -3,15 +3,20 @@ import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutMark, cutText } from '#core/text.mjs';
 import { mayDecide } from '#services/approval-decision.mjs';
-import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
+import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import { DECISION_OVERDUE, isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { senderById } from '#web/lib/actors.mjs';
+import { isGateEdit } from '#web/lib/file-edits.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
+import { fitsOneMessage, holdsAll, LISTED_DETAILS } from './approval-shown.mjs';
+import { promptPlace } from './approval-text.mjs';
 import {
   APPROVAL_DETAIL_SHOWN,
   APPROVAL_MESSAGES_NAMESPACE,
+  NAMED_ARGUMENTS,
   ROUTINE_PRESETS,
   SUMMARY_CHARS,
   THUMBS_DOWN,
@@ -27,6 +32,15 @@ import { deadline, openPage, plainText, todo } from './style.mjs';
 /** @import { ChannelRuntime, HubDeps, OutboundMessage } from './types.d.ts' */
 
 /** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
+
+/**
+ * @typedef {object} Shown
+ * @property {string} label - What it is
+ * @property {string} text - What chat shows of it, on one line
+ * @property {string} [more] - What else a yes allows, in Vespiary's words
+ * @property {string} [args] - The line on a tool call's arguments
+ * @property {boolean} [hides] - Whether some of it cannot be seen here
+ */
 
 /**
  * @param {string} text - Text without a backtick
@@ -69,6 +83,94 @@ const chatSummary = summary => {
     : cutText(summary, SUMMARY_CHARS);
 };
 
+/** An argument name chat may show: a few short words of letters, which holds
+ * no value and no markup. */
+const PLAIN_NAME = /^[a-z]{1,12}(?:[A-Z_][a-z]{1,12}){0,2}$/;
+
+/**
+ * What chat says of a tool call's arguments: their names where those are
+ * plain, and never a value, which can hold a secret in any shape.
+ *
+ * @param {unknown} args - The call's arguments
+ * @returns {string | undefined} The line, or undefined for a call without any
+ */
+const argumentLine = args => {
+  const names =
+    args && typeof args === 'object' && !Array.isArray(args)
+      ? Object.keys(args)
+      : null;
+  if (names?.length === 0) {
+    return undefined;
+  }
+
+  const plain = (names ?? [])
+    .filter(name => PLAIN_NAME.test(name))
+    .slice(0, NAMED_ARGUMENTS);
+  if (plain.length === 0) {
+    return '- arguments: not shown in chat';
+  }
+
+  const others = plain.length < (names?.length ?? 0) ? ' and others' : '';
+
+  return `- arguments, without their values: ${plain.map(codeSpan).join(', ')}${others}`;
+};
+
+/**
+ * What a yes would let run, for the kinds that carry it: a command, a file edit
+ * without its change, or one call of an MCP server's tool, without the values of
+ * its arguments.
+ *
+ * @param {Approval} approval - The approval
+ * @returns {Shown | null} What to show, or null for any other approval
+ */
+const shownAction = approval => {
+  const { kind, detail } = approval;
+
+  if (isGateEdit(approval)) {
+    // The change can hold a secret that masking does not know, so chat names
+    // the file only, and nobody approves what chat did not show.
+    return {
+      label: 'file edit',
+      text: String(detail.command ?? detail.tool),
+      args: '- the change is not shown in chat',
+      hides: true,
+    };
+  }
+  if (typeof detail.command === 'string') {
+    return { label: 'command', text: detail.command };
+  }
+  // A server itself is a request of the same kind, without a tool.
+  if (kind !== 'mcp-server' || detail.tool === undefined) {
+    return null;
+  }
+
+  const call = `${detail.server}.${detail.tool}`;
+  const text = visibleText(call);
+  const args = argumentLine(detail.arguments);
+
+  return {
+    label: 'tool call',
+    text,
+    args,
+    hides: text !== call || args !== undefined,
+    ...(detail.policy === 'once' && {
+      more: 'and every later call of this tool in this job, with any arguments',
+    }),
+  };
+};
+
+/**
+ * @param {Shown | null} action - What a yes would let run
+ * @returns {string[]} Its lines, if there are any
+ */
+const actionLines = action =>
+  action?.text
+    ? [
+        `- ${action.label}: ${detailValue(action.text)}${action.more ? `, ${action.more}` : ''}`,
+        ...(action.args ? [action.args] : []),
+      ]
+    : [];
+
 /**
  * The lines for the details an approval has among those named.
  *
@@ -95,10 +197,10 @@ const emphasized = summary =>
 const JOB_REQUESTER = /^j_[a-z0-9]{20,30}$/i;
 
 /**
- * What an announcement says of an approval. A command comes first, where no
- * platform cuts it and no markup in the text before it can end its code span
- * or hide it. The requester is named in words: masking takes `token:<label>`
- * for a secret and hides the rest of the message.
+ * What an announcement says of an approval. A command or a tool call comes
+ * first, where no platform cuts it and no markup in the text before it can end
+ * its code span or hide it. The requester is named in words: masking takes
+ * `token:<label>` for a secret and hides the rest of the message.
  *
  * @param {Approval} approval - The approval
  * @returns {string} The description as Markdown
@@ -113,36 +215,48 @@ const description = approval => {
       : '';
 
   return [
-    ...detailLines(approval, ['command']),
+    ...actionLines(shownAction(approval)),
     emphasized(chatSummary(approval.summary)),
     `Requested by ${requester}${job} (${approval.kind}).`,
-    ...detailLines(approval, ['cwd', 'path', 'project', 'branch', 'reason']),
+    ...detailLines(approval, LISTED_DETAILS),
   ].join('\n');
 };
 
 /**
- * Whether chat may approve an approval: not a write back whose change list,
- * or a command, that its announcement cuts, nor either when masking changes
- * the announcement, since nobody may approve what they were not shown.
- * Denying is always allowed.
+ * Whether chat may approve an approval: only when its announcement holds all
+ * that a yes allows, as it is stored, in one message. What it does not, such as
+ * the values of a tool call's arguments, the change of a file edit or the
+ * prompt of a held job, is approved where it can be read. Denying is always
+ * allowed.
  *
  * @param {Approval} approval - The approval
  * @returns {boolean} True when chat shows enough of it to approve
  */
 export const approvableInChat = approval => {
-  const { command } = approval.detail;
-  const isCommand = typeof command === 'string';
-  if (!isCommand && approval.kind !== SOURCE_WRITE_KIND) {
-    return true;
+  if (lacksChange(approval)) {
+    return false;
   }
 
-  const fits = isCommand
-    ? command.length <= APPROVAL_DETAIL_SHOWN
-    : approval.summary.length <= SUMMARY_CHARS;
+  const action = shownAction(approval);
+  if (action && (action.hides || action.text.length > APPROVAL_DETAIL_SHOWN)) {
+    return false;
+  }
+
+  if (!holdsAll(approval)) {
+    return false;
+  }
+
   const text = description(approval);
 
-  return fits && scrubText(text, Infinity) === text;
+  return scrubText(text, Infinity) === text && fitsOneMessage(text);
 };
+
+/**
+ * @param {Approval} approval - The approval
+ * @returns {boolean} Whether a review loop offers one more round
+ */
+const offersAnother = ({ detail }) =>
+  Array.isArray(detail.choices) && detail.choices.includes('another');
 
 /**
  * How to answer an approval in chat. One that chat may not approve can only
@@ -160,21 +274,27 @@ const answerLine = (
   const expires = `Expires at ${deadline(approval.expiresAt, now, timezone)}.`;
   const where = inDm ? '' : ' in the group';
 
+  const whole = approvableInChat(approval);
+  const another = offersAnother(approval);
+
   if (
     approval.kind === 'approval' &&
-    approval.detail.type === 'decision_request'
+    approval.detail.type === 'decision_request' &&
+    (whole || !another)
   ) {
-    const yes =
-      Array.isArray(approval.detail.choices) &&
-      approval.detail.choices.includes('another')
-        ? `use \`yes ${approval.ref}\`${where} for one more round, or `
-        : '';
+    const yes = another
+      ? `use \`yes ${approval.ref}\`${where} for one more round, or `
+      : '';
     return todo(
       `${yes || 'use '}\`no ${approval.ref}\`${where} to cancel. All options are in Approvals. ${expires}`
     );
   }
 
-  const whole = approvableInChat(approval);
+  if (lacksChange(approval)) {
+    return todo(
+      `deny it with \`no ${approval.ref}\`${where}. ${LACKS_CHANGE}. ${expires}`
+    );
+  }
 
   if (passkeyAt) {
     return todo(
@@ -183,7 +303,7 @@ const answerLine = (
   }
   if (!whole) {
     return todo(
-      `chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`
+      `chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`${promptPlace(approval)}, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`
     );
   }
   const unanswered = `\`dismiss ${approval.ref}\` closes it unanswered.`;

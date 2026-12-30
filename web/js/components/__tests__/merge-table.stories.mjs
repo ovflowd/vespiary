@@ -496,7 +496,11 @@ export const History = tab('history', outcomes, async ({ canvasElement }) => {
   await expect(removed).toHaveTextContent('By');
   await expect(removed).toHaveTextContent('Robin');
   await expect(removed).toHaveTextContent('1 hour ago');
-  await userEvent.hover(within(removed).getByText('Removed'));
+  // A pointer only reaches what is on screen, and a phone shows this row
+  // further down.
+  const badge = within(removed).getByText('Removed');
+  badge.scrollIntoView({ block: 'center', behavior: 'instant' });
+  await userEvent.hover(badge);
   await waitFor(() =>
     expect(canvas.getByRole('tooltip')).toHaveTextContent(
       /Earlier failure: This change may already be on the target/

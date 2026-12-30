@@ -20,9 +20,12 @@ import {
   requireAction,
   requireRead,
   requireEverywhere,
+  requestView,
 } from '../auth/guard.mjs';
 import { isPerson } from '../auth/rights.mjs';
 import {
+  assertSeesDm,
+  dmReaderOf,
   readScope,
   requestPosterOf,
   visibleRequest,
@@ -83,12 +86,20 @@ const listRequests = async (ctx, request) => {
   const filters = {
     ...query,
     personId: requestPosterOf(auth),
+    dmReader: dmReaderOf(auth),
   };
   const scope = await readScope(ctx.services, auth);
   const requests = await ctx.services.requests.list(filters, scope);
   const total = await ctx.services.requests.count(filters);
-  const groups = await ctx.services.requests.countGroups(filters.personId);
-  return { requests, total, groups };
+  const groups = await ctx.services.requests.countGroups(
+    filters.personId,
+    filters.dmReader
+  );
+  return {
+    requests: requests.map(item => requestView(auth, item)),
+    total,
+    groups,
+  };
 };
 
 /**
@@ -98,10 +109,12 @@ const listRequests = async (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The request
  */
-const getRequest = (ctx, request) => {
+const getRequest = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
+  const found = await visibleRequest(ctx.services, auth, id);
 
-  return visibleRequest(ctx.services, authOf(request), id);
+  return requestView(auth, found);
 };
 
 /**
@@ -159,6 +172,7 @@ const postRequest = async (ctx, request, reply) => {
 const replyToRequest = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(replyBody, request.body, 'body');
+  await assertSeesDm(ctx.services, authOf(request), id);
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const created = await ctx.services.requests.reply(id, body.text, {
     ...actorOf(request),
@@ -188,6 +202,7 @@ const replyToRequest = async (ctx, request, reply) => {
  */
 const closeRequest = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  await assertSeesDm(ctx.services, authOf(request), id);
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const closed = await ctx.services.requests.close(id, {
     ...actorOf(request),
@@ -196,7 +211,7 @@ const closeRequest = async (ctx, request) => {
 
   await audit(ctx.services, request, { action: 'request.close', target: id });
 
-  return closed;
+  return requestView(authOf(request), closed);
 };
 
 /**
@@ -208,12 +223,13 @@ const closeRequest = async (ctx, request) => {
  */
 const reopenRequest = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  await assertSeesDm(ctx.services, authOf(request), id);
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const reopened = await ctx.services.requests.reopen(id, actorOf(request));
 
   await audit(ctx.services, request, { action: 'request.reopen', target: id });
 
-  return reopened;
+  return requestView(authOf(request), reopened);
 };
 
 /**

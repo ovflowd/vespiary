@@ -274,20 +274,6 @@ const bell = async id => {
   return inbox.items.map(row => `${row.title}: ${row.detail}`);
 };
 
-/** Lets a token say whose it is, as tokens of people will. */
-const tokensOfPeople = /** @type {any} */ ({
-  name: 'tokens-of-people',
-  /** @param {FastifyInstance} app - The API */
-  routes: app => {
-    app.addHook('preValidation', async request => {
-      const person = request.headers['x-person'];
-      if (request.auth?.via === 'token' && person) {
-        request.auth.personId = String(person);
-      }
-    });
-  },
-});
-
 /**
  * What the fake gh does next.
  *
@@ -355,7 +341,6 @@ const signedIn = async (who, label) => {
 before(async () => {
   d = await startTestDaemon({
     modules: [
-      tokensOfPeople,
       createAuthModule(),
       createGitModule({ fetch: host.fetch, gh: FAKE_CLI, glab: FAKE_CLI }),
     ],
@@ -878,9 +863,10 @@ describe('the names a person commits as', () => {
     USERS['gh-pat'] = { id: 65, login: 'pat', emails: ['pat@example.org'] };
     const pat = await enter('Pat', ['owner']);
     await connected(pat, 'gh-pat');
-    const { token } = await d.services.tokens.create({
+    const { token } = await d.services.tokens.createFor({
+      personId: pat.id,
       label: 'pat',
-      role: 'admin',
+      permissions: ['owner'],
     });
     const shared = await d.services.git.createProfile({
       name: 'pat-bot',
@@ -902,7 +888,7 @@ describe('the names a person commits as', () => {
       const answer = await d.httpFetch(String(path), {
         method: String(method),
         token,
-        headers: { 'content-type': 'application/json', 'x-person': pat.id },
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
       const text = await answer.text();

@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { HARDENED_GIT } from '#executor/constants.mjs';
 import { git } from '#executor/git.mjs';
 import { objectId } from '#executor/merge-work.mjs';
 import {
@@ -122,7 +123,7 @@ async function namesIn(options, revisions) {
   if (!revisions.length) {
     return [];
   }
-  const list = await git(['rev-list', '--stdin'], {
+  const list = await git([...HARDENED_GIT, 'rev-list', '--stdin'], {
     ...options,
     input: `${revisions.join('\n')}\n`,
   });

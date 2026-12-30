@@ -12,8 +12,9 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { quoteData } from '#core/text.mjs';
+import { createSourceRepo, git } from '#test/executor.mjs';
 
-import { refusedBranch, retainedBranch } from '../own-branch.mjs';
+import { refMover, refusedBranch, retainedBranch } from '../own-branch.mjs';
 
 /** @import { TestContext } from 'node:test' */
 
@@ -235,3 +236,31 @@ it('shows only the first line of a list of checkouts that failed', async t => {
     { message: 'could not list all checkouts: fatal: broke' }
   );
 });
+
+for (const other of ['refs/tags/HEAD', 'refs/heads/HEAD']) {
+  for (const [state, ref] of [
+    ['on a branch', 'refs/heads/main'],
+    ['detached', 'HEAD'],
+  ]) {
+    it(`moves a checkout ${state} in a repository with ${other}`, async t => {
+      const repo = await createSourceRepo();
+      t.after(() => rm(repo, { recursive: true, force: true }));
+      const first = git(repo, ['rev-parse', 'HEAD']);
+      git(repo, ['commit', '-q', '--allow-empty', '-m', 'More']);
+      git(repo, ['update-ref', other, first]);
+      if (ref === 'HEAD') {
+        git(repo, ['checkout', '-q', '--detach']);
+      }
+      const move = await refMover(
+        async args => git(repo, args),
+        { commonDir: join(repo, '.git'), root: repo, branch: 'main' },
+        false
+      );
+
+      await move(first);
+
+      assert.equal(git(repo, ['rev-parse', '--verify', ref]), first);
+      assert.equal(git(repo, ['rev-parse', '--verify', other]), first);
+    });
+  }
+}

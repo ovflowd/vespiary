@@ -13,6 +13,7 @@ import {
   passing,
 } from './failure-cause.mjs';
 import { digest } from './policy.mjs';
+import { accept } from './recall.mjs';
 import { failedAttempts } from './repair-policy.mjs';
 import { failureText } from './summary.mjs';
 
@@ -29,6 +30,9 @@ export const TARGET_RETRIES = 5;
  * @param {number} now - Leader time
  * @param {{cause:string,reason:string,count:number,limit?:number,delay:number}} retry - Retry budget */
 function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
+  if (e.state === 'approved' || e.state === 'landing') {
+    accept(e);
+  }
   const next = {
     ...waitingEntry(e),
     started: e.started,

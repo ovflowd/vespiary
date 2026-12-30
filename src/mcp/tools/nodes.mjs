@@ -252,6 +252,7 @@ export const nodeTools = [
         tool: 'node_set_capabilities',
         target: found.id,
         summary: `On node ${nodeLabel(found)}, ${parts.join(' and ')}`,
+        whole: true,
         args: {
           node: found.id,
           enable: change.enable.toSorted(),

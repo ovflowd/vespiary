@@ -208,6 +208,10 @@ export const mergeTools = [
           command.action === 'reconcile'
             ? `Mark ${command.id} (${command.candidate}) as ${command.outcome} on ${command.base ?? 'the default base'}`
             : `${command.action} merge queue for ${command.id}`,
+        // Only a reconcile names the base and the candidate.
+        whole:
+          command.action === 'reconcile' ||
+          !(command.base || command.candidate || command.outcome),
         args: command,
         waitSec: wait_sec,
         ref: approval_ref,
@@ -302,6 +306,7 @@ export const mergeTools = [
         tool: 'merge_queue_settings',
         target: project ?? 'global',
         summary: `Change merge queue settings for ${project ?? 'all projects'} to ${JSON.stringify(patch)}`,
+        whole: true,
         args: { project: project ?? null, patch },
         waitSec: wait_sec,
         ref: approval_ref,
@@ -364,6 +369,7 @@ export const mergeTools = [
         removal,
         target: command.id,
         summary: `Remove ${command.id} from the merge queue for ${removal?.base} at ${removal?.head}`,
+        whole: Boolean(removal),
         args: command,
         waitSec: wait_sec,
         ref: approval_ref,

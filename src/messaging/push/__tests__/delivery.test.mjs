@@ -9,6 +9,7 @@ import { inboxOf, notifications } from '#services/notifications.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+import { localDelivery } from '#web/lib/delivery.mjs';
 
 import { deliverPush, testDevice } from '../delivery.mjs';
 
@@ -229,7 +230,8 @@ for (const driver of DRIVERS) {
     await using t = await createTestServices({ driver });
     const { s, enroll, owner, device } = await setup(t);
     const prefs = await s.kv.get('notification-delivery', owner);
-    assert.equal(prefs.kinds.length, 14);
+    // What Profile shows as on before anything is saved.
+    assert.deepEqual(prefs.kinds, localDelivery().kinds);
     assert.deepEqual(prefs.channels, []);
     await s.kv.set('notification-delivery', owner, { ...prefs, kinds: [] });
     for (let i = 1; i < 10; i++) {
@@ -278,6 +280,8 @@ for (const driver of DRIVERS) {
     const kept = await row();
     assert.ok(kept);
     assert.equal(calls.length, 0);
+    const [unreadable] = await s.pushDevices.list(id);
+    assert.equal(unreadable?.broken, true);
     for (const sql of [
       'UPDATE push_devices SET broken = 0',
       'UPDATE push_devices SET broken = 1',
@@ -400,7 +404,8 @@ for (const driver of DRIVERS) {
     const inbox = await inboxOf(s, person, t.clock.now());
     const ci = inbox.items.find(item => item.kind === 'ci');
     assert.ok(ci);
-    const prefs = inbox.delivery;
+    assert.ok(inbox.delivery);
+    const prefs = { ...inbox.delivery, kinds: ['ci'] };
     const hour = new Date(t.clock.now()).getUTCHours();
     for (const value of [
       undefined,
@@ -449,7 +454,12 @@ for (const driver of DRIVERS) {
     driver
   } coalesces 50 failures per device, skips backlog and defers ordinary items but not approvals`, async () => {
     await using t = await createTestServices({ driver });
-    const { s, post, enroll, sweep, calls } = await setup(t);
+    const { s, owner, post, enroll, sweep, calls } = await setup(t);
+    const prefs = await s.kv.get('notification-delivery', owner);
+    await s.kv.set('notification-delivery', owner, {
+      ...prefs,
+      kinds: [...prefs.kinds, 'job'],
+    });
     await post();
     await enroll();
     await sweep();

@@ -146,6 +146,28 @@ const loadPage = async (assets, { prefix, importMap }) => {
   return toAsset(page, 'index.html');
 };
 
+/** Plain paths that other places link to, sent on to the page's own.
+ * @param {FastifyInstance} app - The root scope */
+function redirectPages(app) {
+  app.get('/jobs/:id', async (request, reply) => {
+    const { id } = validate(idParams, request.params, 'params');
+    return reply.redirect(`/#/jobs/${encodeURIComponent(id)}`);
+  });
+  app.get('/approvals/:ref', async (request, reply) => {
+    const { ref } = validate(approvalNoticeParams, request.params, 'params');
+    return reply.redirect(`/#/approvals?ref=${ref}`);
+  });
+  // Chat masks the hash of an address, so its links go to plain paths.
+  app.get('/alerts', async (_request, reply) => reply.redirect('/#/alerts'));
+  app.get('/requests', async (_request, reply) =>
+    reply.redirect('/#/requests')
+  );
+  app.get('/requests/:id', async (request, reply) => {
+    const { id } = validate(idParams, request.params, 'params');
+    return reply.redirect(`/#/requests/${encodeURIComponent(id)}`);
+  });
+}
+
 /**
  * The dashboard: `/` (the single page, with the import map inlined and
  * allowed by hash so the CSP needs no `unsafe-inline`), and its files: the
@@ -159,6 +181,19 @@ const loadPage = async (assets, { prefix, importMap }) => {
  * @returns {Promise<void>}
  */
 export const registerWebRoutes = async app => {
+  // The worker needs a stable script URL and a scope outside the dashboard.
+  const push = new Map();
+  for (const name of [
+    'worker.js',
+    'manifest.webmanifest',
+    '180.png',
+    '192.png',
+    '512.png',
+  ]) {
+    const body = await readFile(join(WEB_DIR, 'push', name));
+    push.set(`/push/${name}`, toAsset(body, name));
+  }
+  app.get('/push/*', STATIC_ROUTE, serve(push, 'no-cache'));
   const vendor = await loadVendor();
   const ui = await loadUi();
   const assets = new Map([...ui, ...vendor]);
@@ -181,23 +216,7 @@ export const registerWebRoutes = async app => {
     return sendAsset(request, reply, { asset: page, cacheControl: 'no-cache' });
   });
 
-  app.get('/jobs/:id', async (request, reply) => {
-    const { id } = validate(idParams, request.params, 'params');
-    return reply.redirect(`/#/jobs/${encodeURIComponent(id)}`);
-  });
-  app.get('/approvals/:ref', async (request, reply) => {
-    const { ref } = validate(approvalNoticeParams, request.params, 'params');
-    return reply.redirect(`/#/approvals?ref=${ref}`);
-  });
-  // Chat masks the hash of an address, so its links go to plain paths.
-  app.get('/alerts', async (_request, reply) => reply.redirect('/#/alerts'));
-  app.get('/requests', async (_request, reply) =>
-    reply.redirect('/#/requests')
-  );
-  app.get('/requests/:id', async (request, reply) => {
-    const { id } = validate(idParams, request.params, 'params');
-    return reply.redirect(`/#/requests/${encodeURIComponent(id)}`);
-  });
+  redirectPages(app);
   app.get('/integrations/git', async (request, reply) => {
     const incoming = new URL(request.url, 'https://dashboard.invalid');
     const result = new URLSearchParams();

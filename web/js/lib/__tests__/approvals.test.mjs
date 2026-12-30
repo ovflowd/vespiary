@@ -315,12 +315,23 @@ describe('what approving does', () => {
     assert.match(effect.text, /judge it by the summary\.$/);
     assert.match(
       approvalEffect(approval({ detail: { command: 'make deploy' } })).text,
-      /read the whole command under Details\.$/
+      /read the whole command in its details\.$/
     );
     assert.match(
       approvalEffect(approval({ detail: {}, omitted: ['command'] })).text,
-      /read the whole command under Details\.$/,
+      /read the whole command in its details\.$/,
       'a list leaves a long command out'
+    );
+    assert.match(
+      approvalEffect(
+        approval({
+          kind: 'gate',
+          detail: { tool: 'Edit', command: 'Edit /w/ci.yml' },
+          omitted: ['change'],
+        })
+      ).text,
+      /read the whole change in its details\.$/,
+      'the command names only the file'
     );
   });
 });

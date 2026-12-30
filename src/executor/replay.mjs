@@ -19,6 +19,7 @@ import {
 } from './landing-rule.mjs';
 import { listDocuments } from './markdown-list-edits.mjs';
 import { protectIgnored } from './merge-work.mjs';
+import { resetter } from './own-branch.mjs';
 import { compare } from './replay-compare.mjs';
 import { committerSettings, SAME_CANDIDATE } from './same-commit.mjs';
 import { sharedVersion } from './shared-version.mjs';
@@ -26,7 +27,7 @@ import { sharedVersion } from './shared-version.mjs';
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
-/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[],listsOnly:boolean,subjects?:Record<string,string>}} Session */
+/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[],listsOnly:boolean,subjects?:Record<string,string>,reset:ReturnType<typeof resetter>}} Session */
 
 /** @param {Session} session - Failed three-way application */
 const conflicts = async session => {
@@ -85,7 +86,7 @@ const applyRange = async (session, { base, head, shared, method }) => {
       }
       await conflicts(session);
       if (report.hunks.some(h => h.resolution === undefined)) {
-        await run(['reset', '--hard', base]);
+        await session.reset(base);
         return;
       }
     }
@@ -96,7 +97,7 @@ const applyRange = async (session, { base, head, shared, method }) => {
     if (staged || report.generate) {
       if (method === 'keep') {
         const tree = await run(['write-tree']);
-        await commitMerge(run, { base, head, tree });
+        await commitMerge(session, { base, head, tree });
       } else {
         await copyCommit(run, linear ? commit : head, session.subjects, true);
         if (linear) {
@@ -112,9 +113,9 @@ const applyRange = async (session, { base, head, shared, method }) => {
 
 /** `git merge` refuses a head the target already contains, even if the target
  * reverted it. Amending keeps both parents and applies the signing config.
- * @param {Run} run - Protected Git
+ * @param {Pick<Session,'run'|'reset'>} git - Protected Git
  * @param {{base:string,head:string,tree:string}} merge - Parents and content */
-const commitMerge = async (run, { base, head, tree }) => {
+const commitMerge = async ({ run, reset }, { base, head, tree }) => {
   const merge = await run([
     'commit-tree',
     tree.trim(),
@@ -125,14 +126,14 @@ const commitMerge = async (run, { base, head, tree }) => {
     '-m',
     'Reviewed range',
   ]);
-  await run(['reset', '--hard', merge.trim()]);
+  await reset(merge.trim());
   await run(['commit', '--amend', '--allow-empty', '-C', head]);
 };
 
 /** @param {Session} session - Provisional checkout
  * @param {string} start - Provisional SHA */
-const generatedOutputs = async ({ run, generated, report }, start) => {
-  await run(['reset', '--mixed', start]);
+const generatedOutputs = async ({ run, reset, generated, report }, start) => {
+  await reset(start, 'mixed');
   const changed = await run(['diff', '--name-only', '-z']);
   const paths = changed.split('\0').filter(p => generated.has(p));
   if (!paths.length) {
@@ -167,6 +168,7 @@ export async function replay(context, input, options) {
     regenerate: m.regenerate,
   });
   const run = runner(context, input, options);
+  const reset = resetter(run, input.workspace, context.isolated);
   const current = await run(['rev-parse', 'HEAD']);
   if (current.trim() !== start) {
     throw conflict('Checkout moved during replay');
@@ -192,6 +194,7 @@ export async function replay(context, input, options) {
     .parse(m.answers);
   const session = {
     subjects: m.subjects,
+    reset,
     listsOnly: !m.generateFrom && !answers.length,
     run,
     generated: new Set(rules.flatMap(rule => rule.paths)),
@@ -204,7 +207,7 @@ export async function replay(context, input, options) {
   } else {
     const shared = await sharedVersion(run, { base, head, fork });
     await protect(context, input, options, [base, head, `${shared}..${head}`]);
-    await run(['reset', '--hard', base]);
+    await reset(base);
     const range = { base, head, shared, method: policy.mergeMethod };
     await applyRange(session, range);
     await describeTarget(run, report, { base, fork });
@@ -212,7 +215,7 @@ export async function replay(context, input, options) {
       return report;
     }
   }
-  return compare(run, report, { base, head, fork }, session.listsOnly);
+  return compare(run, report, { base, head, fork, reset }, session.listsOnly);
 }
 /** Whoever repairs a conflict also needs to know why the target changed.
  * @param {Run} run - Protected Git
@@ -267,7 +270,8 @@ export async function applyApproved(context, input, options) {
     const current = await run(['rev-parse', `${base}^{tree}`]);
     if (tree !== current.trim()) {
       await protect(context, input, options, [tree]);
-      await commitMerge(run, { base, head, tree });
+      const reset = resetter(run, input.workspace, context.isolated);
+      await commitMerge({ run, reset }, { base, head, tree });
     }
   }
   const end = await run(['rev-parse', 'HEAD']);
@@ -348,7 +352,7 @@ export async function repairCommit(context, input, options) {
   if (after === target) {
     throw conflict('The repair undoes the approved change');
   }
-  await run(['reset', '--soft', base]);
+  await resetter(run, input.workspace, context.isolated)(base, 'soft');
   await copyCommit(run, head, m.subjects);
 }
 

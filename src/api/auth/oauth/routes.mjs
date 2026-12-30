@@ -1,5 +1,5 @@
 import { audit } from '#api/audit.mjs';
-import { BASIC_AUTH_PREFIX } from '#api/constants.mjs';
+import { BASIC_AUTH_PREFIX, PUBLIC_BODY_LIMIT } from '#api/constants.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { notFound } from '#core/errors.mjs';
@@ -271,11 +271,15 @@ export const registerOAuthRoutes = async (app, ctx) => {
     );
     scope.post(
       PATHS.register,
-      { config: { rateLimit: REGISTER_RATE_LIMIT } },
+      {
+        bodyLimit: PUBLIC_BODY_LIMIT,
+        config: { rateLimit: REGISTER_RATE_LIMIT },
+      },
       endpoint(deps, register)
     );
-    scope.post(PATHS.token, endpoint(deps, token));
-    scope.post(PATHS.revoke, endpoint(deps, revoke));
+    const open = { bodyLimit: PUBLIC_BODY_LIMIT };
+    scope.post(PATHS.token, open, endpoint(deps, token));
+    scope.post(PATHS.revoke, open, endpoint(deps, revoke));
 
     for (const path of [PATHS.register, PATHS.token, PATHS.revoke]) {
       scope.options(path, async (_request, reply) =>
@@ -286,7 +290,7 @@ export const registerOAuthRoutes = async (app, ctx) => {
     scope.get(PATHS.authorize, (request, reply) =>
       showConsent(deps, request, reply)
     );
-    scope.post(PATHS.authorize, (request, reply) =>
+    scope.post(PATHS.authorize, open, (request, reply) =>
       answerConsent(deps, request, reply)
     );
   });

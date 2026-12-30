@@ -194,8 +194,14 @@ const configure = async (ctx, p, lane, { input, actor, passkey }) => {
     const given = { actor, hours, scope, includeWaiting, reviewKeys, passkey };
     await grantStanding(ctx, p, lane, given);
   } else if (switches.has(action)) {
-    // It would win over the setting if an earlier release stored one here.
-    delete lane.automatic;
+    // Work must not start landing on a branch nobody switched on. With one
+    // branch the project setting says it, and a value here would win over it.
+    const { bases } = await policyFor(ctx, p);
+    if (bases.length > 1) {
+      lane.automatic = action === 'automatic';
+    } else {
+      delete lane.automatic;
+    }
   } else {
     lane.paused = action === 'pause';
     if (!lane.paused) {
@@ -358,7 +364,7 @@ async function persistControl(
   await kv.transaction(async () => {
     await recordLand(ctx, lane, input, actor);
     await saveControl(ctx, p, { old, lane, action });
-    if (switches.has(action)) {
+    if (switches.has(action) && lane.automatic === undefined) {
       await setAutomatic(ctx, p, action === 'automatic', true);
     }
     await audit.record({

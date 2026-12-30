@@ -164,7 +164,7 @@ it('does not change the switch if a pass saves the queue at the same time', asyn
   assert.equal(recorded.length, 1);
 });
 
-it('has one switch for the project, which every branch shows', async () => {
+it('switches each branch of a project with several on its own', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, {
     ...perEntry,
@@ -183,13 +183,10 @@ it('has one switch for the project, which every branch shows', async () => {
   const off = { action: /** @type {const} */ ('manual'), id: p.id };
   await control(ctx, { ...off, base: 'release' }, 'o', true);
   const project = await t.services.projects.get(p.id);
-  assert.deepEqual(project.providerOverrides.mergeQueue, {
-    .../** @type {object} */ (p.providerOverrides.mergeQueue),
-    queueReviewedWork: false,
-  });
+  assert.deepEqual(project.providerOverrides, p.providerOverrides);
   const after = await lanes(ctx);
   assert.deepEqual(
     after.map(({ automatic }) => automatic),
-    [false, false]
+    [true, false]
   );
 });
