@@ -33,8 +33,7 @@ import {
 import { join, resolve } from 'node:path';
 import { text } from 'node:stream/consumers';
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+/** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 
 const args = process.argv.slice(2);
 const home = process.env.CLAUDE_CONFIG_DIR ?? '';
@@ -131,6 +130,10 @@ const REPORTS = {
  * @returns {Promise<Client>} The client
  */
 const connectMcp = async () => {
+  // Most runs are a version or a sign-in check, which need none of it.
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+  const { StreamableHTTPClientTransport } =
+    await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
   const config = JSON.parse(readFileSync(flag('--mcp-config') ?? '', 'utf8'));
   const { url, headers } = config.mcpServers.vespiary;
   const client = new Client({ name: 'fake-claude', version: '1.0.0' });

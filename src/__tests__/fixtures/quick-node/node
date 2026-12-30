@@ -1,0 +1,17 @@
+#!/bin/sh
+# First on the PATH of the executor's tests. Each job asks the fake agent about
+# five times for its version and its login. This answers as executor-agent.mjs
+# does, without starting Node.js, and hands on everything else.
+case "$#:$1:$2" in
+  2:*/executor-agent.mjs:--version | 2:*/leaving-agent.mjs:--version)
+    echo '9.9.9 (fake)'
+    exit ;;
+  3:*/executor-agent.mjs:auth | 3:*/executor-agent.mjs:login | 3:*/leaving-agent.mjs:auth)
+    if [ "$3" = status ]; then
+      echo '{"loggedIn": true}'
+      exit
+    fi ;;
+esac
+here=${0%/*}
+node=$(PATH=${PATH##*"$here"} command -v node)
+exec "$node" "$@"
