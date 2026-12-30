@@ -14,6 +14,19 @@ export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);
 }
 
+/** Drop a check wait when it describes a different candidate.
+ * @param {Entry} entry - Work with a new candidate or batch tip
+ * @param {string|undefined} candidate - Commit now under test */
+export function resetCheckWait(entry, candidate) {
+  const wait = entry.checksWait;
+  if (wait && wait.candidate !== candidate) {
+    if (wait.missingAt !== undefined) {
+      delete entry.reason;
+    }
+    delete entry.checksWait;
+  }
+}
+
 /** @param {Entry[]} entries - Current queue */
 export function assertIdle(entries) {
   if (entries.some(e => e.inFlight)) {
@@ -129,7 +142,7 @@ function reorder(entries, index, input) {
 /** An owner's retry grants a new repair budget. Repaired work stays marked, so
  * the policy for landing it still applies.
  * @param {Entry} entry - Failed attempt
- * @returns {{ gate: { of: string; chain: string[] | undefined; attempts: number; }; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; solo: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; } | { gate: undefined; solo: undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * @returns {{ gate: { of: string; chain: string[] | undefined; attempts: number; }; id: string; series: string | undefined; messageRetry?: boolean; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; solo: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; } | { gate: undefined; solo: undefined; id: string; series: string | undefined; messageRetry?: boolean; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
  * A waiting entry retaining the repair lineage while resetting its budget.
  */
 function retryEntry(entry) {
@@ -142,7 +155,7 @@ function retryEntry(entry) {
 
 /** Start over without charging or forgiving any retry.
  * @param {Entry} entry - Work whose predecessor changed
- * @returns {{ rebases: number | undefined; retries: number | undefined; credentials: number | undefined; transportRetries: number | undefined; repairSpent: number | undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * @returns {{ rebases: number | undefined; retries: number | undefined; credentials: number | undefined; transportRetries: number | undefined; repairSpent: number | undefined; id: string; series: string | undefined; messageRetry?: boolean; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
  * A fresh waiting entry with the existing attempt counters retained.
  */
 export function resetEntry(entry) {
@@ -159,12 +172,13 @@ export function resetEntry(entry) {
 
 /** Drop prior checks and decisions while retaining dependency edges.
  * @param {Entry} entry - Previous attempt
- * @returns {{ id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * @returns {{ id: string; series: string | undefined; messageRetry?: boolean; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; mergeFix: Entry['mergeFix']; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
  * A waiting entry retaining review provenance and dependency metadata.
  */
 export function waitingEntry(entry) {
   return {
     id: entry.id,
+    messageRetry: entry.messageRetry,
     series: entry.series,
     history: entry.history,
     fix: entry.fix,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
+import { createLogger } from '#core/logger.mjs';
 import {
   digestLine,
   inboxOf,
@@ -10,8 +11,10 @@ import {
 
 import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { formatMessage } from '../format.mjs';
+import { deliverInbox } from '../notification-delivery.mjs';
 import { enqueueNotification } from '../outbox.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
+import { linkChat } from './fixtures/link-chat.mjs';
 
 /** @import { Approval } from '../../services/models.d.ts' */
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
@@ -21,6 +24,27 @@ const range = `${'c'.repeat(40)}...${'b'.repeat(40)}`;
 const PAGE = `https://github.com/acme/web/compare/${range}`;
 const OPEN = 'Open Approvals to see the change on GitHub.';
 const FAKE = 'See the change on GitHub: https://evil.example/x';
+const DASHBOARD = 'https://hive.example';
+
+/**
+ * Files a decision through the same service as the orchestrator.
+ * @param {Awaited<ReturnType<typeof createHarness>>} h - Messaging harness
+ * @param {string} title - Decision title
+ * @returns {Promise<Approval>} Pending decision
+ */
+const fileDecision = (h, title) =>
+  h.services.approvals.createDecision(
+    {
+      title,
+      context: 'Details from the work item.',
+      options: [
+        { label: 'Release', consequence: 'Proceed.' },
+        { label: 'Defer', consequence: 'Wait.' },
+      ],
+      expires_in: 7200,
+    },
+    { by: 'token:orchestrator' }
+  );
 
 /**
  * Files a landing decision as the merge queue does, with a remark of the
@@ -135,7 +159,192 @@ for (const kind of ['approval', 'review-cap', 'decision']) {
   });
 }
 
-it('delivers decisions through the bell and private messages, with a private reminder', async () => {
+for (const reminder of [false, true]) {
+  const stage = reminder ? 'enabled reminder' : 'first notice';
+  it(`preserves the reference and link after title redaction in the ${stage}`, async t => {
+    const h = await createHarness({
+      messaging: { notifications: { reminderMinutes: 60 } },
+    });
+    t.after(() => h.stop());
+    await h.services.settings.update('instance', { publicUrl: DASHBOARD });
+    const { ref } = await fileDecision(h, 'Switch from Basic plan to Pro?');
+    await h.settle();
+    if (reminder) {
+      h.clock.advance(60 * MINUTE_MS);
+      await h.services.approvals.expireDue();
+      await h.settle();
+    }
+
+    const notices = announced(h, ref);
+    assert.equal(notices.length, reminder ? 2 : 1);
+    const text = notices.at(-1) ?? '';
+    assert.match(text, /Decision (?:requested|overdue): Title withheld/);
+    assert.ok(text.includes(`\`${ref}\``), text);
+    assert.ok(text.includes(`${DASHBOARD}/approvals/${ref}`), text);
+    assert.doesNotMatch(text, /Basic|redacted/);
+  });
+}
+
+for (const [title, shown] of [
+  ['🚀 Release the update?', 'Release the update?'],
+  ['🚀', 'Untitled decision'],
+]) {
+  for (const frequency of ['immediate', '30m']) {
+    it(`formats ${title} in first notices and reminders (${frequency})`, async t => {
+      const h = await createHarness({
+        messaging: {
+          notifications: {
+            defaults: { approvals: frequency },
+            reminderMinutes: frequency === '30m' ? 30 : 60,
+          },
+        },
+      });
+      t.after(() => h.stop());
+      await h.services.settings.update('instance', { publicUrl: DASHBOARD });
+      const { ref } = await fileDecision(h, title);
+      await h.settle();
+      const delay = frequency === '30m' ? 30 : 0;
+      if (delay) {
+        h.clock.advance(delay * MINUTE_MS);
+        await h.hub.drainOutbox();
+      }
+      assert.equal(announced(h, ref).length, 1);
+
+      h.clock.advance((60 - delay) * MINUTE_MS);
+      await h.services.approvals.expireDue();
+      await h.settle();
+      if (delay) {
+        h.clock.advance(delay * MINUTE_MS);
+        await h.hub.drainOutbox();
+      }
+
+      const notices = announced(h, ref);
+      assert.equal(notices.length, 2);
+      const expected = shown === 'Untitled decision' ? shown : `\`${shown}\``;
+      for (const [index, stage] of ['requested', 'overdue'].entries()) {
+        const text = notices[index];
+        assert.ok(
+          text.includes(`Decision ${stage}: ${expected} (\`${ref}\`)`),
+          text
+        );
+        assert.ok(text.includes(`${DASHBOARD}/approvals/${ref}`), text);
+        assert.ok(
+          text
+            .split('\n')
+            .some(line => line.startsWith('To do: open Approvals')),
+          text
+        );
+      }
+    });
+  }
+
+  for (const detail of ['orchestrator.decision', 'Decision overdue']) {
+    it(`formats ${title} in a subscribed Telegram inbox digest (${detail})`, async t => {
+      const h = await createHarness({
+        channels: [
+          { id: 'tg', platform: 'telegram', secrets: { botToken: '123:abc' } },
+        ],
+      });
+      t.after(() => h.stop());
+      const { services, clock, hub } = h;
+      const { id } = await services.people.get('Alice');
+      await linkChat(h, id, 'tg', { from: '456', chatId: '456' });
+      await fileDecision(h, title);
+      await h.settle();
+      h.sent('tg').length = 0;
+      await services.kv.set('notification-delivery', `person:${id}`, {
+        action: 'delivery',
+        kinds: ['approval'],
+        channels: ['telegram'],
+        start: 0,
+        end: 0,
+      });
+      if (detail === 'Decision overdue') {
+        clock.advance(60 * MINUTE_MS);
+      }
+      await deliverInbox({
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      });
+
+      const [message, ...rest] = h.sent('tg');
+      assert.deepEqual(rest, []);
+      assert.equal(message?.type, 'dm');
+      const expected =
+        shown === 'Untitled decision' ? shown : `<code>${shown}</code>`;
+      assert.ok(
+        message.text.includes(` · ${expected} · ${detail}`),
+        message.text
+      );
+    });
+  }
+}
+
+for (const frequency of ['30m', 'immediate']) {
+  const quiet = frequency === 'immediate';
+  const timing = quiet ? 'end of quiet hours' : '30m interval';
+  it(`keeps decision details private in the digest at the ${timing}`, async t => {
+    const h = await createHarness({
+      channels: [
+        { id: 'wa', platform: 'whatsapp', group: GROUP },
+        {
+          id: 'public',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: ['approvals'],
+        },
+      ],
+      messaging: {
+        notifications: {
+          defaults: { approvals: frequency },
+          ...(quiet && { quietStart: '00:00', quietEnd: '00:30' }),
+        },
+      },
+    });
+    t.after(() => h.stop());
+    await h.services.settings.update('instance', { publicUrl: DASHBOARD });
+    const titles = quiet
+      ? ['Release this week?', 'Update the guide?']
+      : ['Release this week?'];
+    const decisions = [];
+    for (const title of titles) {
+      const approval = await fileDecision(h, title);
+      decisions.push(approval);
+    }
+    await h.settle();
+    assert.deepEqual(h.sent('wa'), []);
+    assert.deepEqual(h.sent('public'), []);
+    h.clock.advance(30 * MINUTE_MS);
+    await h.hub.drainOutbox();
+
+    const privateText = h
+      .sent('wa')
+      .flatMap(message =>
+        message.type === 'dm' && message.to === PHONES.alice
+          ? [message.text]
+          : []
+      );
+    assert.equal(privateText.length, 1);
+    assert.deepEqual(h.sent('public'), []);
+    assert.match(privateText[0], /Digest/);
+    for (const [index, { ref }] of decisions.entries()) {
+      const title = titles[index];
+      assert.ok(privateText[0].includes(title), privateText[0]);
+      assert.ok(
+        privateText[0].includes(`${DASHBOARD}/approvals/${ref}`),
+        privateText[0]
+      );
+    }
+    assert.doesNotMatch(
+      privateText[0],
+      /\b(?:yes|no|dismiss)\b|quote this message|react to/i
+    );
+  });
+}
+
+it('delivers the first decision privately and in the bell without reminders by default', async () => {
   const h = await createHarness();
   try {
     await h.services.settings.update('instance', {
@@ -143,12 +352,14 @@ it('delivers decisions through the bell and private messages, with a private rem
     });
     const approval = await h.services.approvals.createDecision(
       {
-        title: 'Private release choice',
+        title: 'Release the update\nthis week?',
         context: 'Details from the work item.',
         options: [
           { label: 'Release', consequence: 'Return the go-ahead.' },
           { label: 'Defer', consequence: 'Wait.' },
         ],
+        expires_in: (5 * HOUR_MS) / 1000,
+        default: 'Defer',
       },
       { by: 'token:orchestrator' }
     );
@@ -162,7 +373,7 @@ it('delivers decisions through the bell and private messages, with a private rem
           message =>
             message.type !== 'group' ||
             (!message.text.includes(approval.ref) &&
-              !message.text.includes('Private release choice'))
+              !message.text.includes('Release the update'))
         )
     );
     const first = h
@@ -172,6 +383,10 @@ it('delivers decisions through the bell and private messages, with a private rem
       );
     assert.equal(first?.type, 'dm');
     assert.equal(first.to, PHONES.alice);
+    assert.match(
+      first.text,
+      /Decision requested: .*Release the update this week\?/
+    );
     assert.ok(
       first.text.includes(`https://hive.example/approvals/${approval.ref}`)
     );
@@ -191,16 +406,17 @@ it('delivers decisions through the bell and private messages, with a private rem
     h.clock.advance(4 * HOUR_MS);
     await h.services.approvals.expireDue();
     await h.settle();
-    assert.ok(
-      h
-        .sent()
-        .some(
-          message =>
-            message.type === 'dm' &&
-            message.to === PHONES.alice &&
-            message.text.includes('Decision overdue')
-        )
+    assert.deepEqual(announced(h, approval.ref), [first.text]);
+    assert.equal(
+      h.eventsOf('approval.requested').filter(event => event.data.reminder)
+        .length,
+      0
     );
+    h.clock.advance(3600_000);
+    await h.services.approvals.expireDue();
+    const expired = await h.services.approvals.get(approval.ref);
+    assert.equal(expired.state, 'expired');
+    assert.equal(expired.detail.choice, 'Defer');
     assert.ok(
       h
         .sent()
@@ -273,8 +489,10 @@ for (const queue of ['current outbox', 'legacy outbox']) {
   });
 }
 
-it('sends each approver one message per decision reminder', async () => {
-  const h = await createHarness();
+it('sends each approver one message per decision reminder when enabled', async () => {
+  const h = await createHarness({
+    messaging: { notifications: { reminderMinutes: 240 } },
+  });
   try {
     await h.services.approvals.createDecision(
       {
@@ -301,7 +519,7 @@ it('sends each approver one message per decision reminder', async () => {
     await h.services.approvals.expireDue();
     await h.settle();
     assert.equal(overdue().length, 0);
-    h.clock.advance(4 * HOUR_MS);
+    h.clock.advance(3 * HOUR_MS);
     await h.services.approvals.expireDue();
     await h.settle();
     assert.equal(overdue().length, 1);
@@ -320,7 +538,9 @@ for (const [expires, withdrawAt, delivered] of /** @type {const} */ ([
   [270, 180, 0],
 ])) {
   it(`rechecks the one-hour reminder at minute 240 (expires at ${expires}, withdrawal ${withdrawAt ?? 'none'})`, async t => {
-    const h = await createHarness();
+    const h = await createHarness({
+      messaging: { notifications: { reminderMinutes: 240 } },
+    });
     t.after(() => h.stop());
     const { approvals } = h.services;
     const approval = await approvals.createDecision(
@@ -391,6 +611,7 @@ for (const [platform, id] of /** @type {const} */ ([
   for (const [host, change, line] of announcements) {
     it(`sends no address of a landing on ${host} to ${platform}`, async () => {
       const h = await createHarness({
+        messaging: { notifications: { reminderMinutes: 60 } },
         channels: [
           {
             id: 'wa',
@@ -428,6 +649,7 @@ for (const [platform, id] of /** @type {const} */ ([
         assert.match(notice, /Decision requested/);
         assert.match(reminder, /Decision overdue/);
         for (const text of [notice, reminder]) {
+          assert.match(text, /Land reviewed work on web\/main/);
           assert.ok(text.split('\n').includes(line), text);
         }
         for (const text of texts) {
@@ -506,6 +728,7 @@ it('sends no text of the orchestrator about a landing to a chat app', async () =
     );
     const [text] = announced(h, ref);
     assert.ok(text.split('\n').includes(OPEN), text);
+    assert.match(text, /Whether to land the reviewed changes/);
     assert.doesNotMatch(text, /evil|Land it/);
     const alice = await h.services.people.get('Alice');
     const { items } = await inboxOf(h.services, alice, h.clock.now());

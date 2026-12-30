@@ -1,5 +1,4 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { newId } from '#core/ids.mjs';
 import { usageLimitOf } from '#providers/limits.mjs';
 
 import { blameTurn } from './account.mjs';
@@ -7,15 +6,11 @@ import { RESUME_REASONS } from './constants.mjs';
 import { detectHeadlessDecision, recordAnswers } from './decisions.mjs';
 import { evaluateGuard, holdsWakes } from './guard.mjs';
 import { wakePrompt } from './headless.mjs';
+import { messageEntries, removeMessage } from './message-queue.mjs';
 import { nudgeLine, withRequestWake } from './messages.mjs';
 import { resumePromptFor } from './resume.mjs';
 import { dropPause } from './usage-pause.mjs';
-import {
-  beforeDelivery,
-  requestKey,
-  retireInput,
-  usageProbe,
-} from './wake.mjs';
+import { beforeDelivery, requestKey, usageProbe } from './wake.mjs';
 
 /** @import { TmuxDriver } from './tmux/driver.mjs' */
 /** @import { UsageLimit } from '#providers/types.d.ts' */
@@ -36,39 +31,8 @@ import {
 
 const QUEUED_RETRY_MS = 60_000;
 
-/**
- * @typedef {{line:string, by?:string, reason?:string, request?:string}} WakeMessage
- */
-
-/**
- * Give each accepted line its own sealed entry. A departing leader can
- * never overwrite messages queued by its successor when removing a batch.
- * @param {OrchestratorRuntime} runtime - Session owner
- * @param {WakeMessage} message - Direct message and receipt details
- */
-export const queueMessage = async (runtime, message) => {
-  await runtime.services.kv.set(runtime.kv, newId('wake'), message, {
-    encrypt: true,
-  });
-};
-
-/**
- * @param {OrchestratorRuntime} runtime - Session owner
- * @returns {Promise<(WakeMessage & {key:string})[]>} Messages in arrival order
- */
-export const queuedMessages = async runtime => {
-  const keys = await runtime.services.kv.keys(runtime.kv);
-  const messages = [];
-  for (const key of keys) {
-    if (key.startsWith('wake_')) {
-      const message = await runtime.kvGet(key);
-      if (message) {
-        messages.push({ key, ...message });
-      }
-    }
-  }
-  return messages;
-};
+export { queueMessage, queuedMessages } from './message-queue.mjs';
+/** @import { WakeMessage } from './message-queue.mjs' */
 
 /**
  * A queued owner line belongs to exactly one wait and one orchestrator.
@@ -108,13 +72,7 @@ const currentMessage = async (runtime, { request, key }) => {
   }
   const leading = await runtime.stillLeader('retiring obsolete owner input');
   if (leading) {
-    await runtime.kvDelete(key);
-    if (runtime.guard.submission?.messageKey === key) {
-      runtime.guard.submission = null;
-    }
-    if (runtime.guard.outstanding?.messageKey === key) {
-      retireInput(runtime.guard);
-    }
+    await removeMessage(runtime, key);
   }
   return false;
 };
@@ -125,11 +83,11 @@ const currentMessage = async (runtime, { request, key }) => {
  * The queued messages still eligible for delivery.
  */
 const pendingMessages = async runtime => {
-  const messages = await queuedMessages(runtime);
+  const messages = await messageEntries(runtime);
   const pending = [];
   for (const message of messages) {
     const current = await currentMessage(runtime, message);
-    if (current) {
+    if (current && !message.held) {
       pending.push(message);
     }
   }
@@ -155,7 +113,7 @@ export const acknowledgeMessage = async (
   if (by) {
     await runtime.logNudge({ by, reason });
   }
-  await runtime.kvDelete(key);
+  await removeMessage(runtime, key);
 };
 
 /**
@@ -429,22 +387,16 @@ export const deliverQueued = async driver => {
 /**
  * A manual restart can switch modes before the headless debounce expires.
  * @param {TmuxDriver} driver - Active session
- * @param {Extract<GuardAction,{type:'queued'}>} [retry] - Guard-approved recovery
  * @returns {Promise<boolean>}
  * Whether the queue yielded a delivery outcome beyond deferral.
  */
-export const deliverQueuedToPane = async (driver, retry) => {
+export const deliverQueuedToPane = async driver => {
   const { runtime } = driver;
-  if (
-    runtime.guard.usageLimit ||
-    (!retry && (runtime.guard.submission || runtime.guard.outstanding))
-  ) {
+  const { usageLimit, submission, outstanding } = runtime.guard;
+  if (usageLimit || submission || outstanding || driver.watched) {
     return false;
   }
-  const messages = await pendingMessages(runtime);
-  const message = retry
-    ? messages.find(item => item.key === retry.messageKey)
-    : messages.find(item => !driver.unconfirmed.has(item.key));
+  const [message] = await pendingMessages(runtime);
   if (!message) {
     return false;
   }
@@ -471,12 +423,8 @@ export const deliverQueuedToPane = async (driver, retry) => {
     valid: () => currentMessage(runtime, message),
     requests,
     messageKey: message.key,
-    recover: retry?.recover,
     onReply,
   });
-  if (delivery === 'sent') {
-    await onReply();
-  }
   return delivery !== 'deferred';
 };
 

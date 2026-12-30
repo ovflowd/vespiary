@@ -104,8 +104,8 @@ const confirmed = (approval, decision, facts) => {
   if (decision === 'land') {
     return confirmAction({
       title: `Accept the findings on ${approval.detail.head}?`,
-      body: 'Accept the outstanding findings on this exact commit and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of it.',
-      confirmLabel: 'Accept findings',
+      body: 'File follow-ups and queue this exact commit. Required checks and landing approvals still apply.',
+      confirmLabel: 'Confirm with passkey',
       danger: true,
     });
   }
@@ -134,6 +134,9 @@ export const decideApproval = async (approval, decision, facts = {}) => {
     return false;
   }
 
+  if (decision === 'land') {
+    await signIn();
+  }
   const ref = encodeURIComponent(approval.ref);
   if (decision === 'land' || decision === 'three' || decision === 'sweep') {
     await api.post(`/approvals/${ref}/approve`, {

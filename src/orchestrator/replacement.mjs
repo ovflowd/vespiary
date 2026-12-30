@@ -1,5 +1,6 @@
 import { ACCOUNT_WAIT_ALERT_MS, REDRAW_MS } from './constants.mjs';
 import { unconfirmedLogin } from './login-screen.mjs';
+import { releaseMessage } from './message-queue.mjs';
 import { promptInput } from './pane-input.mjs';
 import { captureSessionView } from './session-view.mjs';
 import { providerReady } from './setup.mjs';
@@ -30,6 +31,22 @@ const replayable = ({ outstanding }, input) =>
   (outstanding.kind !== 'direct' || outstanding.obsolete === true);
 
 /**
+ * Text that can go with its session. A queued message seen here was never
+ * submitted, so it is noted for the next one.
+ * @param {Orchestrator['tmuxDriver']} driver - Active session
+ * @param {string} input - Prompt contents
+ * @returns {string|undefined} Why the session must stay for now
+ */
+const unsentText = (driver, input) => {
+  const { guard } = driver.runtime;
+  if (!replayable(guard, input)) {
+    return DRAFT;
+  }
+  driver.unsent = guard.outstanding?.messageKey ?? null;
+  return undefined;
+};
+
+/**
  * What a new session would lose. Unlike a wake, the change can go ahead on a
  * sign-in screen or a usage limit, which another account clears.
  * @param {Orchestrator['tmuxDriver']} driver - Active session
@@ -37,6 +54,7 @@ const replayable = ({ outstanding }, input) =>
  * @returns {Promise<string|undefined>} Why the session must stay for now
  */
 const promptBlocker = async (driver, session) => {
+  driver.unsent = null;
   const { hints, text, view } = await captureSessionView(driver, session);
 
   // A CLI signed out beside its live prompt can still hold a draft.
@@ -50,15 +68,16 @@ const promptBlocker = async (driver, session) => {
   }
   // The guard has yet to record that a message was answered. Without that, the
   // new session would get it again.
-  if (view.busy || driver.pendingTurn) {
+  const input = promptInput(text, hints);
+  // A queued message that left the box is not yet recorded as delivered.
+  if (view.busy || driver.pendingTurn || (driver.watched && input === '')) {
     return 'agent busy';
   }
   if (view.dialog || view.prompt) {
     return 'dialog or selection open';
   }
-  const input = promptInput(text, hints);
   if (input) {
-    return replayable(driver.runtime.guard, input) ? undefined : DRAFT;
+    return unsentText(driver, input);
   }
   return view.ready && input === '' ? undefined : UNREADABLE;
 };
@@ -94,6 +113,12 @@ export const endSession = async (controller, session, current) => {
     return UNREADABLE;
   }
   await tmuxDriver.tmux.killSession();
+  // Still in the box, so it was never submitted: the next session may get it.
+  if (tmuxDriver.unsent) {
+    await releaseMessage(runtime, tmuxDriver.unsent);
+    delete runtime.guard.outstanding;
+  }
+  tmuxDriver.watched = null;
   tmuxDriver.usage.clear();
   runtime.session = null;
   return undefined;

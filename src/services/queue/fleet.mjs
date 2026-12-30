@@ -1,3 +1,5 @@
+import { runtimeSupported } from '#providers/local/detect.mjs';
+import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { list, runsProviderJobs } from '../nodes.mjs';
@@ -47,7 +49,7 @@ export async function canRun(deps, row, remoteOnly = false) {
   const ready = matching(live, {
     ...row,
     source_kind: project.sourceKind,
-  }).filter(node => !node.draining);
+  }).filter(node => !node.draining && supportsRuntime(node, row));
   if (!ready.length) {
     return false;
   }
@@ -83,6 +85,24 @@ export async function canRun(deps, row, remoteOnly = false) {
     }
   }
   return false;
+}
+
+/** @param {NodeInfo} node - Worker platform and architecture
+ * @param {Row} row - Candidate provider and any node affinity
+ * @returns {boolean} Whether the worker supports the local runtime
+ */
+function supportsRuntime(node, { provider: candidate, node_affinity }) {
+  if (node_affinity && !node.platform) {
+    return true;
+  }
+  const provider = String(candidate);
+  return (
+    (provider !== 'ollama' && provider !== 'mlx') ||
+    runtimeSupported(LOCAL_RUNTIMES[provider], {
+      platform: node.platform ?? '',
+      arch: String(node.stats.arch ?? ''),
+    })
+  );
 }
 
 /** @param {ReturnType<typeof offerReader>} offerOf - Read a live worker’s offer

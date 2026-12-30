@@ -21,11 +21,11 @@ import { prepareTransport } from './transport.mjs';
  * @param {string} source - Saved remote
  * @param {string|null} baseRef - Work's target or the remote HEAD
  * @param {Record<string,string>} env - Scoped transport
- * @returns {Promise<string|undefined>} Verified tip, if available */
+ * @returns {Promise<string|null>} Verified tip, or null if absent */
 async function readTip(home, source, baseRef, env) {
   const cwd = await mkdtemp(join(home, 'review-target-'));
   try {
-    return await targetTip(
+    const tip = await targetTip(
       {
         cwd,
         env: {
@@ -40,18 +40,18 @@ async function readTip(home, source, baseRef, env) {
       source,
       baseRef
     );
+    return tip ?? null;
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 }
 
-/** Only a live answer can confirm that a conflict recorded at publication
- * still applies. A local checkout may belong to another node.
+/** Read a branch from the current project remote using scoped credentials.
  * @param {TargetDeps} deps - Leader's Git services
  * @param {Project} project - Saved repository
  * @param {string|null} baseRef - Work's target or the remote HEAD
- * @returns {Promise<string|undefined>} Verified tip, if available */
-export async function liveReviewTarget(deps, project, baseRef) {
+ * @returns {Promise<string|null|undefined>} Tip, absent ref, or unavailable remote */
+export async function advertisedReviewTip(deps, project, baseRef) {
   if (project.sourceKind !== 'git' || !safeSource(project.source)) {
     return;
   }
@@ -88,7 +88,17 @@ export async function liveReviewTarget(deps, project, baseRef) {
       }
     }
   } catch {
-    // Let the pinned review's regular preflight check the target.
     return undefined;
   }
+}
+
+/** Only a live answer can confirm that a conflict recorded at publication
+ * still applies. A local checkout may belong to another node.
+ * @param {TargetDeps} deps - Leader's Git services
+ * @param {Project} project - Saved repository
+ * @param {string|null} baseRef - Work's target or the remote HEAD
+ * @returns {Promise<string|undefined>} Verified tip, if available */
+export async function liveReviewTarget(deps, project, baseRef) {
+  const tip = await advertisedReviewTip(deps, project, baseRef);
+  return tip ?? undefined;
 }

@@ -69,7 +69,7 @@ export function parseTriage(text, head, ids, paths) {
     !parsed.success ||
     parsed.data.status !== 'complete' ||
     parsed.data.head !== head ||
-    inspectionFailure(parsed.data.inspected, head, paths, true)
+    inspectionFailure(parsed.data.inspected, head, paths, { triage: true })
   ) {
     return;
   }

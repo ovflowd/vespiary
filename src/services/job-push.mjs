@@ -55,28 +55,31 @@ export const recordPush = async (deps, job, error, sent = job) => {
  * @param {JobsDeps} deps - Services
  * @param {string} id - Job
  * @param {number} number - PR
- * @param {'merged'|'closed'} state - Host state
+ * @param {{state:'merged'|'closed',head?:string|null}} snapshot - Host state and head
  * @returns {Promise<boolean>} Whether the stored state changed.
  */
-export const recordPullState = async (deps, id, number, state) =>
+export const recordPullState = async (deps, id, number, { state, head }) =>
   deps.tx.run(async () => {
     const row = await lockJob(deps, id);
     const { metadata } = toJob(row);
+    const prior = metadata.pullRequest;
+    if (prior?.number !== number) {
+      return false;
+    }
+    const mergedHead =
+      state === 'merged' ? (prior.mergedHead ?? head) : undefined;
     if (
-      metadata.pullRequest?.number !== number ||
-      metadata.pullRequest.state === state
+      prior.state === state &&
+      prior.mergedHead === (mergedHead ?? undefined)
     ) {
       return false;
     }
+    const pullRequest = { number, state, ...(mergedHead && { mergedHead }) };
     await deps.store.run(
       'UPDATE jobs SET metadata = ?, updated_at = ? WHERE id = ?',
-      [
-        toJson({ ...metadata, pullRequest: { number, state } }),
-        deps.clock.now(),
-        id,
-      ]
+      [toJson({ ...metadata, pullRequest }), deps.clock.now(), id]
     );
-    return true;
+    return prior.state !== state;
   });
 
 /**

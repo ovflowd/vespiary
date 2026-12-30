@@ -1,4 +1,5 @@
-export const id = '083_automatic_provider';
+export const id = '085_automatic_provider';
+export const replaces = '083_automatic_provider';
 export const previousId = '081_automatic_provider';
 
 export const sqlite = `

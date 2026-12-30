@@ -4,6 +4,7 @@
 
 - [ ] `node --run test` passes
 - [ ] `node --run lint`, `node --run format:check` and `node --run typecheck` are clean
+- [ ] A new [changeset](../CONTRIBUTING.md#changesets) describes the change. Only releases edit `CHANGELOG.md`.
 - [ ] A behavior change has a test and a line in the docs
 - [ ] A new setting or dashboard action also works from the CLI
 - [ ] A change to a provider adapter says which CLI versions I tried

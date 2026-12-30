@@ -786,19 +786,22 @@ export const Notifications = {
   },
   async play({ canvasElement }) {
     const canvas = within(canvasElement);
+    const reminders = await canvas.findByRole('spinbutton', {
+      name: 'Decision reminders (minutes)',
+    });
+    await expect(reminders).toHaveValue(0);
+    await userEvent.clear(reminders);
+    await userEvent.type(reminders, '60');
     const target = await canvas.findByLabelText('Send to');
     await expect(
-      canvas.getByRole('option', { name: 'Default · Digest after 60 minutes' })
-    ).toBeInTheDocument();
+      canvas.getAllByRole('option', { name: 'Default · Never' }).length
+    ).toBeGreaterThan(0);
     await expect(canvas.getByLabelText('Daily brief at')).toHaveValue('');
     await expect(
       canvas.getByLabelText('Daily brief at')
     ).toHaveAccessibleDescription(/11:00/);
-    const gap = canvas.getByRole('spinbutton', {
-      name: 'First decision reminder gap (minutes)',
-    });
-    await expect(gap).toHaveValue(240);
-    await expect(gap).toHaveAccessibleDescription(/doubles/);
+    await expect(reminders).toHaveValue(60);
+    await expect(reminders).toHaveAccessibleDescription(/doubles/);
     await userEvent.selectOptions(target, 'wa:dm');
     await userEvent.selectOptions(
       canvas.getByLabelText('Finished jobs'),
@@ -807,7 +810,10 @@ export const Notifications = {
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith({
-        notifications: { channels: { wa: { dm: { finished: 'daily' } } } },
+        notifications: {
+          channels: { wa: { dm: { finished: 'daily' } } },
+          reminderMinutes: 60,
+        },
       })
     );
   },

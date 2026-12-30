@@ -4,67 +4,69 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
-- Verify the live target before refreshing known conflicts and request a full review of
-  fixes that only received an incremental review. Check repair answers before replay.
-  Apply the conflict parking policy to unsupported conflicts and unreviewed parents.
-  Update the leader first, then workers for target refreshes on rebase queues.
-- Retry branch verification when the merge queue lands work during branch creation.
-  Alerts for other protected ref changes show both IDs. Update the primary first so
-  workers can verify its landings. Inspect earlier alerts before retrying blocked work.
-- Check worker availability when choosing providers for automatic jobs. Waiting reviews
-  can switch to an independent target, including a worker’s standalone CLI login, while
-  a provider is signed out or waiting for terms. The queue and stall alert explain how to restore
-  a missing provider. Conflict repair, triage, and tie-breaks wait for an independent
-  reviewer through a temporary outage. Report which jobs need a provider or job capacity.
-  Preserve client job metadata. Review owner decisions go to private chat.
-  Update the primary first, then workers that share its database. Existing satellite
-  workers can keep running.
+## 0.1.3 (2026-12-30)
 
-- Resume pre-upgrade tie-break reviews on an independent provider when possible, and use
-  eligible satellite logins for independent reviews. Queue holds distinguish worker requirements
-  from sign-in problems and clear when a usage-limited job can move to another provider.
-- Keep dashboard action buttons in place when they show a spinner, including
-  **Include waiting work** in the merge queue.
-- Keep notification action labels inside their buttons in the dashboard. Actions move below
-  the notification text when they need more room.
-- Keep **Review terms** beside the notification title in the desktop dock while
-  reserving space for its spinner.
-- Use the same diff for automatic review instructions and report validation after a branch
-  merges a newer target. Update the primary and review workers in either order. If a loop
-  stopped after rejecting the report, rerun the review after upgrading.
-- Attention-mode chat batches non-urgent warnings and counts repeats in the digest. Decision
-  reminders start at four hours by default and back off after each delivery. Package rollback
-  preserves the last delivery time. Terms reviews are immediate by default and honor saved warning
-  rules. Daily digests still arrive at 11:00 when the daily overview is off. Update the primary
-  first for the new chat schedule, then the satellites so it also applies after failover.
-- Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
-  commits with copy controls, and the footer offers **Close** when nothing would be deleted.
-- Record the sources of the branch cleanup screenshots and synchronize the process-group
-  shutdown test with child readiness on Node 26.
-- Keep single-line inputs the same height in dashboard forms, including empty and
-  monospace fields in project settings.
-- Restore the wrapper test's original umask after a shared job and skip the headless
-  zombie test when the sandbox's `/proc` cannot see its PIDs.
-- Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
-  branch. If a job branch becomes the project default, new work on that default
-  stays on it even if the default changes again. This includes defaults written as
-  `refs/heads/develop` or `refs/remotes/origin/develop`. When a job requests `origin/next`,
-  enrollment uses the branch selected at checkout, including retries on retained worktrees.
-  When a checkout branch cannot be established, the job runs the full check list. Older jobs without evidence of which
-  branch satisfied that shorthand need personal approval. Existing queues stored under a
-  qualified default keep their entries and original address, including queues stored under
-  a former policy key. Older jobs based on another job branch
-  lack a record of the original default and need personal approval. Missing or conflicting
-  base records leave the branch unknown. Automatic clean-up
-  leaves those follow-ups open and continues with work on known branches. Work for an
-  unknown or unserved branch stays reviewed without a landing alert. Generated branch names
-  require checkout evidence before the queue follows them to another branch. Owners can
-  accept findings and file follow-ups even when the branch has no queue. Qualified queue
-  addresses show enrollment refusals and are selected for same-branch adds on the job page.
-  Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
-  and need individual landing approval when their branch differs or is unknown. A pending
-  request with an older branch warning is replaced once. Update the
-  primary first, then the remaining nodes before they can take over the queue.
+Fewer stalls, a quieter chat and a calmer dashboard. 0.1.3 is the last 0.1 release.
+
+### Upgrading
+
+Back up first (`vespiary backup <file>` for SQLite, `pg_dump` for PostgreSQL) with the key and
+configuration. Update the primary first, then every node before it can take over. Database
+migrations 081 to 084 run at start. Service units did not change, so `vespiary install service` is
+not needed.
+
+- Chat is quiet by default under the `attention` preset: approvals once, questions, direct messages
+  and mentions. Turn other categories on in **Settings → Messaging → Notifications**. Saved rules,
+  the `quiet`, `normal` and `verbose` presets and saved personal subscriptions keep what they send;
+  change them there, or in your profile's delivery settings, to hear less.
+- Repeat reminders for pending decisions are off unless you saved a positive interval.
+- Findings you accepted with follow-ups on an earlier version need a fresh review before they land.
+- Older jobs without a record of their branch may need your approval to land.
+- A queued follow-up fix that depends on an earlier one waits until that fix and its review finish.
+
+Rolling back to 0.1.2 needs no restore, with two exceptions. If you set the reminder interval to
+`0`, first set it to a positive number or remove it, or 0.1.2 cannot read any messaging setting.
+A follow-up fix waiting on an earlier one never starts on 0.1.2: cancel it and queue the follow-up
+again.
+
+### Merge queue
+
+- Work waiting for an owner or for a missing GitHub check is set aside, so the others keep landing.
+  A check that never arrives raises one alert: wait for it or remove the entry.
+- A failed entry whose fix or repair is queued or running shows as repairing, outside the Failed
+  list and its bulk actions.
+- Commits Vespiary writes no longer carry job labels in their subject, and a candidate that fails
+  only commit message checks is rebuilt once without a model.
+- Simple Markdown list conflicts skip the lightweight review and the approval of the repair when
+  both additions are kept exactly.
+- Known conflicts are checked against the live target first, and fixes that only had an incremental
+  review get a full one.
+- Branch creation retries when the queue lands work at the same time.
+- Approved work joins only the queue of its base branch.
+
+### Reviews and follow-ups
+
+- Accepting findings with an owner passkey files the follow-ups and queues the reviewed commit.
+- A stuck review loop is reviewed once more after Vespiary or the project setup changes.
+- A refused or malformed report is retried with a correction or another model instead of looping,
+  and a finished review is no longer lost to report bookkeeping.
+- Automatic reviews cover the same diff that the report is checked against after a branch merges a
+  newer target.
+- The same problem found again stays on one follow-up.
+
+### Chat and orchestrator
+
+- Pending approvals are announced once, not repeated.
+- A queued orchestrator message is typed at most once, across restarts too. Long messages that show
+  as a paste chip are submitted; one that is not seen submitted raises an alert and is held.
+
+### Dashboard
+
+- The merge queue header groups the standing approval, lane rules and blockers. Confirming a grant
+  shows the local checks, the target branch's GitHub status and the reviews it covers.
+- Pages reflow beside the chat panel.
+- Badges, inputs, busy buttons and notification actions keep their alignment.
+- The branch cleanup preview can be filtered.
 
 ## 0.1.2 (2026-12-28)
 

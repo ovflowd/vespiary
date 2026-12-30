@@ -5,15 +5,12 @@ import { getProvider } from '#providers/registry.mjs';
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { platformSkips } from '../nodes.mjs';
-import {
-  earlyFallback,
-  lacksModel,
-  offeredReasons,
-  routeJob,
-} from './fallbacks.mjs';
+import { offeredReasons } from './availability.mjs';
+import { earlyFallback, routeJob } from './fallbacks.mjs';
 import { hookProjects } from './git-hooks.mjs';
 import { fullProviders } from './lease/room.mjs';
-import { NO_PIN, targetHold } from './target-readiness.mjs';
+import { noRefusalTarget } from './refusal-targets.mjs';
+import { lacksModel, NO_PIN, targetHold } from './target-readiness.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
@@ -212,11 +209,9 @@ const refusal = async (deps, row, node, policy) => {
   }
   /** @type {LeaseOffer} */
   const offer = offered ?? { unavailable: {}, remote: role === 'satellite' };
-  if (offer.noGitHooks && row.mode === 'rw') {
-    const hooked = await hookedOn(role);
-    if (hooked.includes(row.project_id)) {
-      return NO_HOOKS;
-    }
+  const missingHooks = await lacksHooks(row, offer, role, hookedOn);
+  if (missingHooks) {
+    return NO_HOOKS;
   }
   const { satelliteReady, held } = satelliteReadiness(offer.pendingTerms);
   const request = { satelliteReady, noFileProjects: offer.remote };
@@ -232,6 +227,7 @@ const refusal = async (deps, row, node, policy) => {
   const decision = await routeJob(deps, candidate, nodeId, {
     reported: offer.reportsAvailability === true,
     nodeId,
+    localAccounts: !offer.remote,
     fallbacks,
     reasons,
     skip: [...skip, ...(offered?.full ?? [])],
@@ -254,8 +250,37 @@ const refusal = async (deps, row, node, policy) => {
       { policy, hold: primaryHold }
     );
   }
-  return decision ? null : targetHold(deps, request, row, { held });
+  return routedHold(deps, candidate, decision, { request, held });
 };
+
+/** @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Effective job target
+ * @param {NonNullable<Awaited<ReturnType<typeof routeJob>>>} decision - Lease route
+ * @param {{request:Parameters<typeof targetHold>[1],held:Set<string>}} offer - Worker offer and terms holds
+ * @returns {Promise<string|null>} Whether the selected route needs a queue hold
+ */
+async function routedHold(deps, row, decision, { request, held }) {
+  if (decision === false) {
+    return targetHold(deps, request, row, { held });
+  }
+  return 'park' in decision && decision.park === noRefusalTarget
+    ? noRefusalTarget
+    : null;
+}
+
+/** @param {Row} row - Queued job
+ * @param {LeaseOffer} offer - Worker's last offer
+ * @param {NodeInfo['role']} role - Worker role
+ * @param {NodePolicy['hookedOn']} hookedOn - Projects requiring hooks
+ * @returns {Promise<boolean>} Whether this job requires hooks the worker cannot run
+ */
+async function lacksHooks(row, offer, role, hookedOn) {
+  if (!offer.noGitHooks || row.mode !== 'rw') {
+    return false;
+  }
+  const hooked = await hookedOn(role);
+  return hooked.includes(row.project_id);
+}
 
 /** @param {QueueDeps} deps - Queue services
  * @param {Row} row - Effective job target
@@ -294,6 +319,7 @@ export const nodeHold = async (deps, row, nodes, policy) => {
     return null;
   }
   let reason = null;
+  let exhausted = 0;
   const lacking = new Set();
   for (const node of nodes) {
     const refused = await refusal(deps, row, node, policy);
@@ -301,7 +327,9 @@ export const nodeHold = async (deps, row, nodes, policy) => {
       return null;
     }
     // A missing model or agent user only counts when no node has another reason.
-    if (refused === NO_HOOKS || refused === noModel(row.provider)) {
+    if (refused === noRefusalTarget) {
+      exhausted++;
+    } else if (refused === NO_HOOKS || refused === noModel(row.provider)) {
       lacking.add(refused);
     } else {
       reason = refused;
@@ -309,6 +337,9 @@ export const nodeHold = async (deps, row, nodes, policy) => {
   }
   if (reason) {
     return reason;
+  }
+  if (exhausted === nodes.length && exhausted > 0) {
+    return noRefusalTarget;
   }
   if (lacking.size > 1) {
     return noModelWithHooks(row.provider);

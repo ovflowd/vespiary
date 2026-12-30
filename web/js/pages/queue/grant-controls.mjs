@@ -1,3 +1,5 @@
+import { useState } from 'preact/hooks';
+
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
@@ -5,89 +7,136 @@ import { Notice } from '../../components/notice.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
+import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { lastMissingGrantCheck } from '../../lib/merge-reasons.mjs';
 import { signIn } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { activateGrant, checkPolicy } from './grant-dialog.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import {Markup} from '../../types.d.ts' */
 
-/** @param {any} lane - Saved queue
- * @returns {string} What proof the owner requires */
-function checks(lane) {
-  if (!lane.requiredChecks) {
-    return 'GitHub must require a check through branch protection or a ruleset.';
+const dateTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+/** @param {any} entry - Candidate and its saved check result
+ * @returns {string|undefined} The result behind a pending individual approval */
+function candidateCheck(entry) {
+  if (
+    entry.state === 'needs decision' &&
+    !entry.approved &&
+    entry.unproven &&
+    entry.unproven === entry.candidate
+  ) {
+    return lastMissingGrantCheck(entry.reason);
   }
-  if (!lane.requiredChecks.length) {
-    return 'No additional checks. GitHub must still require a check.';
-  }
-  return `GitHub must require a check. Additional checks · ${lane.requiredChecks.join(', ')}`;
 }
 
-/** @param {any} lane - Saved policy
- * @param {any[]} waiting - Earlier reviews
- * @param {boolean} includeWaiting - Cover those reviews too
- * @param {()=>Promise<void>} reload - Refresh queue */
-async function activate(lane, waiting, includeWaiting, reload) {
-  const automatic = lane.approvalMode === 'automatic';
-  const duration = automatic ? 'until revoked' : `for ${lane.approvalHours} h`;
-  const ok = await confirmAction({
-    title: `Land automatically ${duration} on ${lane.name} → ${lane.base}?`,
-    body: html`<div class="stack">
-      <p>
-        Eligible changes reviewed from now on can land without another prompt.
-        ${checks(lane)}
-      </p>
-      ${lane.checks.map((/** @type {string[]} */ c) => html`<code>${c.join(' ')}</code>`)}
-      ${
-        includeWaiting &&
-        html`<strong>Also include these waiting reviews</strong>
-          <ul>
-            ${waiting.map(e => html`<li>${mergeEntryName(e)} · <code>${e.head?.slice(0, 12)}</code></li>`)}
-          </ul>`
-      }
-    </div>`,
-    confirmLabel: 'Confirm with passkey',
-    danger: automatic || lane.requiredChecks?.length === 0,
-  });
-  if (!ok) {
-    return;
+/** @param {any} lane - Current queue and observed landing results
+ * @param {boolean} active - Whether the approval window is open
+ * @param {boolean} blocked - Whether a previous push needs reconciliation
+ * @returns {{title:string,text:string,tone?:'warn'} | undefined} Action needed to clear a known obstacle */
+function blocker(lane, active, blocked) {
+  if (blocked || lane.paused) {
+    return {
+      tone: 'warn',
+      title: 'Queue paused',
+      text: blocked
+        ? 'Verify and reconcile the previous push before landing more work.'
+        : 'Resume the queue when it is ready to land work.',
+    };
   }
-  await signIn();
-  await api.post('/merge-queue', {
-    id: lane.project,
-    base: lane.base,
-    action: 'grant',
-    scope: includeWaiting ? lane.waitingScope : lane.scope,
-    includeWaiting,
-    hours: automatic ? undefined : lane.approvalHours,
-  });
-  await reload();
-}
-/** @param {any} lane - Branch awaiting a grant
- * @param {string} duration - Grant lifetime
- * @param {number} count - Earlier reviews
- * @returns {Markup} What the owner can authorize */
-function grantPrompt(lane, duration, count) {
-  return html`<${Notice}
-    tone="warn"
-    title=${lane.grant ? 'Approval window expired' : 'An owner must activate this grant'}
-  >
-    Changes need individual approval until an owner confirms ${lane.name} →
-    ${lane.base} with a passkey. Enable automatic landing ${duration} for new
-    reviews${count ? ' or include the waiting reviews below' : ''}.
-  <//>`;
-}
-
-/** @param {{lane:any,reload:()=>Promise<void>}} props - A saved project branch
- * @returns {Markup} Current authorization, separate from the editable draft */
-export function GrantControls({ lane, reload }) {
-  const automatic = lane.approvalMode === 'automatic';
-  const active = lane.grant?.until > Date.now();
-  const duration = automatic ? 'until revoked' : `for ${lane.approvalHours} h`;
-  const waiting = /** @type {any[]} */ (lane.entries).filter(
-    e => ['Waiting', 'Landing'].includes(e.category) && !e.approved
+  const live = /** @type {any[]} */ (lane.entries).filter(
+    e => e.category === 'Waiting' || e.category === 'Landing'
   );
+  const lastCheck = live.map(candidateCheck).find(Boolean);
+  if (lastCheck) {
+    return {
+      tone: 'warn',
+      title: 'Last candidate check result',
+      text: `${lastCheck} This candidate still needs individual approval.`,
+    };
+  }
+  if (!active) {
+    return {
+      tone: 'warn',
+      title: lane.grant ? 'Approval window expired' : 'Landing grant is off',
+      text: 'Enable the grant with an owner passkey, or approve landings individually.',
+    };
+  }
+  const waitingForChecks = live.some(
+    e =>
+      e.reason?.startsWith(
+        'The standing approval waits for the required checks of '
+      ) || e.reason?.startsWith('Waiting for successful GitHub checks')
+  );
+  if (
+    live.some(
+      e =>
+        !e.approved &&
+        ((e.unproven && e.unproven === e.candidate) ||
+          (e.grantReason &&
+            (e.grantReview === 'covered' ||
+              (e.grantReview === 'waiting' && !waitingForChecks))))
+    )
+  ) {
+    return {
+      tone: 'warn',
+      title: 'Some work needs individual approval',
+      text: 'Review the reason on each waiting entry and approve its candidate when ready.',
+    };
+  }
+  if (waitingForChecks) {
+    return {
+      title: 'Waiting for GitHub checks',
+      text: 'Check that the required workflows run on the candidate branch and pass.',
+    };
+  }
+}
+
+/** @param {{automatic:boolean,active:boolean,hours:number,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>,revoke:()=>Promise<void>}} props - Available grant actions
+ * @returns {Markup} Approval actions followed by the revoke control */
+function GrantActions({ automatic, active, hours, waiting, grant, revoke }) {
+  let label = `Approve for ${hours} h`;
+  if (automatic) {
+    label = 'Enable automatic landing';
+  } else if (active) {
+    label = `Renew for ${hours} h`;
+  }
+  const canApprove = !active || !automatic;
+  return html`<div class="row merge-grant-actions">
+    ${
+      (canApprove || waiting > 0) &&
+      html`<div class="row control-row" data-size="small">
+        ${canApprove && html`<${ActionButton} onClick=${() => grant(false)}>${label}<//>`}
+        ${waiting > 0 && html`<${ActionButton} onClick=${() => grant(true)}>Include waiting work (${waiting})<//>`}
+      </div>`
+    }
+    ${active && html`<div class="row control-row" data-size="small"><${ActionButton} class="danger" onClick=${revoke}>Revoke<//></div>`}
+  </div>`;
+}
+
+/** @param {{lane:any,reload:()=>Promise<void>,rules?:Markup,blocked?:boolean}} props - A saved project branch and its rule badges
+ * @returns {Markup} Current authorization, separate from the editable draft */
+export function GrantControls({ lane, reload, rules, blocked = false }) {
+  const [included, setIncluded] = useState(0);
+  const automatic = lane.approvalMode === 'automatic';
+  const now = Date.now();
+  const active = lane.grant?.until > now;
+  const entries = /** @type {any[]} */ (lane.entries);
+  const waiting = entries.filter(e => e.grantReview === 'waiting');
+  const obstacle = blocker(lane, active, blocked);
+  /** @param {boolean} includeWaiting - Confirm inclusion of earlier reviews */
+  async function grant(includeWaiting) {
+    const saved = await activateGrant(lane, includeWaiting, reload);
+    if (saved) {
+      setIncluded(waiting.filter(e => saved.has(e.id)).length);
+      await reload();
+    }
+  }
   /** Stop future landings under this grant. */
   async function revoke() {
     await api.post('/merge-queue', {
@@ -95,23 +144,35 @@ export function GrantControls({ lane, reload }) {
       base: lane.base,
       action: 'revoke',
     });
+    setIncluded(0);
     await reload();
   }
-  return html`<div class="stack small">
+  return html`<div class="merge-grant small">
     <div class="row">
-      <${Badge} tone=${active ? 'warn' : 'info'}
+      <${Badge} tone=${active ? 'ok' : 'info'}
         >${automatic ? 'Automatic landing' : 'Standing approval'} ·
         ${active ? 'On' : 'Off'}<//
       >
-      ${active ? html`<span>Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> ${automatic ? 'until revoked' : `until ${new Date(lane.grant.until).toLocaleString()}`}</span>` : null}
+      ${active && html`<span>Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> ${automatic ? 'until revoked' : `until ${dateTime.format(lane.grant.until)}`}</span>`}
     </div>
-    ${!active && grantPrompt(lane, duration, waiting.length)}
-    <span>${checks(lane)}</span>
-    <div class="control-row" data-size="small">
-      ${active && html`<${ActionButton} onClick=${revoke}>Revoke<//>`}
-      ${(!active || !automatic) && html`<${ActionButton} onClick=${() => activate(lane, waiting, false, reload)}>${automatic ? 'Enable automatic landing' : `Approve ${duration}`}<//>`}
-      ${waiting.length > 0 && html`<${ActionButton} onClick=${() => activate(lane, waiting, true, reload)}>Include waiting work (${waiting.length})<//>`}
-    </div>
+    ${rules}
+    ${lane.requiredChecks?.length > 0 && html`<p class="muted">Additional required GitHub checks: ${lane.requiredChecks.join(', ')}</p>`}
+    ${
+      active &&
+      included > 0 &&
+      html`<${Notice} tone="ok" role="status" title="Waiting work included">
+        <p>
+          The grant now includes ${plural(included, 'additional review')}.
+          ${checkPolicy(lane)}
+        </p>
+      <//>`
+    }
+    ${obstacle && html`<${Notice} tone=${obstacle.tone} title=${obstacle.title}><p>${obstacle.text}</p><//>`}
+    <${GrantActions}
+      ...${{ automatic, active, grant, revoke }}
+      hours=${lane.approvalHours}
+      waiting=${waiting.length}
+    />
   </div>`;
 }
 
@@ -165,7 +226,7 @@ export function ApproveWaiting({ lanes, reload }) {
     );
     await reload();
   }
-  return html`<div class="row">
+  return html`<div class="row control-row">
     <${ActionButton} onClick=${approve}
       >Approve all waiting landings (${pending.length})<//
     >

@@ -24,6 +24,7 @@ import {
   recoverPushes,
   waitForPublication,
 } from './publication.mjs';
+import { recoverReview } from './retry.mjs';
 import {
   activeSeries,
   endedByOwner,
@@ -41,12 +42,12 @@ import { sha } from './verdict.mjs';
 /** @import { TargetDeps } from '#git/review-target.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Inspect } from './loop-upkeep.mjs' */
-/** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
+/** @import {ServiceDeps,KvService,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
-/** @typedef {ServiceDeps & TargetDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number}} Series */
-/** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
-/** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string}} Autopilot */
+/** @typedef {ServiceDeps & TargetDeps & {kv:KvService,accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,ownerDecisionNeedsReview?:boolean,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,landedHead?:string,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean}} Series */
+/** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series,refused?:Job}} Context */
+/** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string,ownerAcceptanceConfirmed?:boolean}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
 /**
  * @param {Context} ctx - Locked series
@@ -160,11 +161,13 @@ const lockWork = (deps, row, data) =>
 /** Re-read under lock so two leaders cannot advance the same series.
  * @param {Deps} deps - Services
  * @param {string} id - Root work id
+ * @param {boolean} [recovering] - A stuck loop that upkeep found still open
  * @returns {Promise<void>} Settles when the series has been advanced.
  */
-async function step(deps, id) {
+async function step(deps, id, recovering = false) {
   const row = await lockJob(deps, id);
-  if (!polled.includes(row.review_status)) {
+  const expected = recovering ? ['stuck'] : polled;
+  if (!expected.includes(row.review_status)) {
     return;
   }
   const root = toJob(row);
@@ -187,13 +190,16 @@ async function step(deps, id) {
     policy: { ...policy, maxRounds: policy.maxRounds + grants.extra },
     data,
   };
+  const moved =
+    root.metadata.mergeSource &&
+    root.metadata.mergeSource !== digest(project.source);
+  if (recovering) {
+    return grants.cancelled || moved ? undefined : recoverReview(ctx);
+  }
   if (grants.cancelled) {
     return stopSeries(ctx);
   }
-  if (
-    root.metadata.mergeSource &&
-    root.metadata.mergeSource !== digest(project.source)
-  ) {
+  if (moved) {
     return save(ctx, 'stopped', 'The project source changed during review.');
   }
   const attached = await reattach(deps, row, work, data);
@@ -385,7 +391,10 @@ export const createReviewService = deps => ({
    * @returns {ReturnType<typeof endFinishedLoops>} Settles once landed or
    * superseded loops are closed.
    */
-  endFinished: inspect => endFinishedLoops(deps, inspect),
+  endFinished: inspect =>
+    endFinishedLoops(deps, inspect, id =>
+      deps.tx.run(() => step(deps, id, true))
+    ),
   /**
    * @param {string} id - Series root
    * @returns {ReturnType<typeof manualCutoff>} Since when manual reviews count,

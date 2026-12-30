@@ -1,11 +1,14 @@
 import { randomToken } from '#core/ids.mjs';
 
 import { LEASE_CANDIDATES, LEASE_TOKEN_BYTES } from '../../constants.mjs';
+import { list as listNodes } from '../../nodes.mjs';
+import { fallbackPolicy } from '../availability.mjs';
 import { parkTarget } from '../failure.mjs';
-import { routeJob, recordFallback, fallbackPolicy } from '../fallbacks.mjs';
-import { avoidsNode, reviewHold } from '../holds.mjs';
+import { routeJob, recordFallback } from '../fallbacks.mjs';
+import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
 import { estimateMemory } from '../memory.mjs';
+import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { claim } from '../rows.mjs';
 import { targetHold, targetReady } from '../target-readiness.mjs';
@@ -99,6 +102,31 @@ const claimFitting = async (deps, request, routed, turns) => {
   return 'claimed';
 };
 
+/** Wait for other nodes that could still run an independent review.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Candidate job
+ * @param {string} reason - Routing failure on this node
+ * @returns {Promise<boolean>} Whether the failure applies across the queue
+ */
+async function canParkRoute(deps, row, reason) {
+  if (reason !== noRefusalTarget || row.node_affinity) {
+    return true;
+  }
+  const nodes = await listNodes(deps);
+  const hold = await jobHold(deps, row.id, nodes);
+  return !nodes.length || hold === noRefusalTarget;
+}
+
+/** @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Candidate job
+ * @param {string} reason - Routing failure on this node
+ * @returns {Promise<number>} Number of parked jobs
+ */
+async function parkUnrunnable(deps, row, reason) {
+  const park = await canParkRoute(deps, row, reason);
+  return park ? parkTarget(deps, row, reason) : 0;
+}
+
 /**
  * @param {QueueDeps} deps - Queue services
  * @param {LeaseRequest} request - Worker offer
@@ -163,7 +191,7 @@ export const claimFirst = async (deps, request, filter) => {
         continue;
       }
       if (decision && 'park' in decision) {
-        const removed = await parkTarget(deps, candidate, decision.park);
+        const removed = await parkUnrunnable(deps, candidate, decision.park);
         offset -= removed;
         continue;
       }

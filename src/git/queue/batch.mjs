@@ -1,6 +1,6 @@
 import { conflict } from '#core/errors.mjs';
 
-import { resetEntry } from './edit-entry.mjs';
+import { resetCheckWait, resetEntry } from './edit-entry.mjs';
 
 /** @import { Entry, Lane } from './types.d.ts' */
 /** Every member keeps its own candidate, built on the one before it, so the
@@ -286,8 +286,9 @@ export function settleBatches(lane) {
         opened: batch.opened,
         sealed: batch.sealed,
       };
+      const tip = units.at(-1);
       for (const item of units) {
-        undecide(item);
+        undecide(item, tip);
       }
     }
     for (const item of units) {
@@ -304,8 +305,9 @@ export function settleBatches(lane) {
   }
 }
 
-/** @param {Entry} e - Member whose tested commit changed */
-function undecide(e) {
+/** @param {Entry} e - Member whose tested commit changed
+ * @param {Entry|undefined} tip - New last member of the batch */
+function undecide(e, tip) {
   if (e.state !== 'rebasing') {
     e.state = 'checking';
   }
@@ -316,6 +318,7 @@ function undecide(e) {
   delete e.approvedHead;
   delete e.decisionRef;
   // The batch gets another tip, which has checks of its own.
+  resetCheckWait(e, tip?.candidate);
   delete e.unproven;
   delete e.checkedHead;
   delete e.checkedBase;

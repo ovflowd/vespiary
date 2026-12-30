@@ -33,6 +33,7 @@ import { settleUncertain } from './receipt.mjs';
 
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
 /** @import { SessionSetup } from '../setup.mjs' */
+/** @import { Watched } from './queued.mjs' */
 /**
  * @import {
  *   GuardAction,
@@ -56,6 +57,12 @@ import { settleUncertain } from './receipt.mjs';
 export class TmuxDriver {
   /** @type {((snapshot: string) => Promise<boolean>) | null} */
   pendingTurn = null;
+
+  /** @type {Watched | null} The queued message typed. */
+  watched = null;
+
+  /** @type {string | null} A held message the replaced prompt never submitted. */
+  unsent = null;
 
   /** @type {Set<string>} Work left pending for verification in this session. */
   unconfirmed = new Set();
@@ -140,6 +147,7 @@ export class TmuxDriver {
     runtime.launches += 1;
     this.captureInput = inputReader(this.tmux);
     this.pendingTurn = null;
+    this.watched = null;
     this.unconfirmed.clear();
     this.uncertain = false;
     await endAlerts(
@@ -307,10 +315,6 @@ export class TmuxDriver {
       return;
     }
 
-    if (action.type === 'queued') {
-      await deliverQueuedToPane(this, action);
-      return;
-    }
     await sendWake(this, action, planned);
   }
 

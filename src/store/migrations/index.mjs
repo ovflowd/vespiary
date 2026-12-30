@@ -78,7 +78,9 @@ import * as approvalsInDm from './079_approvals_in_dm_notice.mjs';
 import * as perplexityOptIn from './080_perplexity_opt_in.mjs';
 import * as enqueueDefault from './081_enqueue_default.mjs';
 import * as checkedOutBase from './082_checked_out_base.mjs';
-import * as automaticProvider from './083_automatic_provider.mjs';
+import * as followupIdentity from './083_followup_identity.mjs';
+import * as followupAliasSources from './084_followup_alias_sources.mjs';
+import * as automaticProvider from './085_automatic_provider.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -164,5 +166,7 @@ export const MIGRATIONS = [
   perplexityOptIn,
   enqueueDefault,
   checkedOutBase,
+  followupIdentity,
+  followupAliasSources,
   automaticProvider,
 ];

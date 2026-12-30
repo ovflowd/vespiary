@@ -61,7 +61,9 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '080_perplexity_opt_in',
   '081_enqueue_default',
   '082_checked_out_base',
-  '083_automatic_provider',
+  '083_followup_identity',
+  '084_followup_alias_sources',
+  '085_automatic_provider',
 ]);
 
 const TABLES = [
@@ -351,7 +353,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '083_automatic_provider');
+      assert.equal(applied.at(-1), '085_automatic_provider');
       await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
@@ -440,7 +442,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '083_automatic_provider']
+        ['030_audit_publication', '085_automatic_provider']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -531,7 +533,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '083_automatic_provider');
+          assert.equal(applied.at(-1), '085_automatic_provider');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -544,6 +546,29 @@ for (const driver of DRIVERS) {
         assert.deepEqual(repeated, []);
       });
     }
+
+    it('preserves the provider column when upgrading a development ledger', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const automatic = MIGRATIONS.at(-1);
+      assert.ok(automatic);
+      assert.equal(automatic.id, '085_automatic_provider');
+      await migrate(store, {
+        migrations: [
+          ...MIGRATIONS.slice(0, -3),
+          { ...automatic, id: '083_automatic_provider', replaces: undefined },
+        ],
+      });
+      const applied = await migrate(store);
+      assert.deepEqual(applied, [
+        '083_followup_identity',
+        '084_followup_alias_sources',
+        '085_automatic_provider',
+      ]);
+      await store.all('SELECT automatic_provider FROM jobs');
+      const repeated = await migrate(store);
+      assert.deepEqual(repeated, []);
+    });
 
     it('resumes migrations after 032_git_host_grants', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });

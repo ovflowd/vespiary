@@ -7,7 +7,7 @@ import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 
-import { accountReasons } from '../queue/fallbacks.mjs';
+import { accountReasons } from '../queue/availability.mjs';
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;

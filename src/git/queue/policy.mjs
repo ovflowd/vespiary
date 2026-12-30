@@ -28,7 +28,7 @@ export const digest = s => hash('sha256', s, 'hex');
 /** @param {Project} p - Git project
  * @param {string} base - Queue branch
  * @returns {string} Persistent identity of the lane */
-const queueKey = (p, base) =>
+export const laneKey = (p, base) =>
   `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
 
 /** @param {QueueSettingsContext} ctx - Queue storage
@@ -45,7 +45,7 @@ async function implicitBases(ctx, p, policy) {
     // Keep an existing lane addressable under its original branch and terms.
     const stored = await ctx.services.kv.get(
       QUEUE_NAMESPACE,
-      queueKey(p, defaultBranch)
+      laneKey(p, defaultBranch)
     );
     if (stored) {
       return [defaultBranch];
@@ -145,7 +145,7 @@ export async function laneFor(ctx, p, target) {
       'Enable the Git merge queue and branch pushes and choose a configured base'
     );
   }
-  const key = queueKey(p, base);
+  const key = laneKey(p, base);
   const pinned = pinnedTerms(p, base, policy);
   const formerKey = digest(JSON.stringify(pinned));
   /** @type {unknown[]} */

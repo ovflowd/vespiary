@@ -557,3 +557,45 @@ it('never lets an expired approval wait for its comparison', async () => {
   const states = [...seen.values()].map(e => e.state);
   assert.deepEqual(new Set(states), new Set(['retired']));
 });
+
+it('leaves a failed entry out of Failed while its repair is queued or running', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, add, fail, patch } = await lab(t);
+  const id = await add('one', { one: 'x\n' });
+  await fail(id);
+  const repair = await t.services.queue.enqueue(
+    { project: p.id, title: 'Fix one', prompt: 'Fix it.' },
+    { by: 'person:owner' }
+  );
+  await patch(entries => {
+    Object.assign(entries[0], { fix: repair.id, needsPerson: true });
+  });
+  const shown = async () => {
+    const [lane] = await lanes(ctx);
+    return lane.entries[0];
+  };
+  for (const state of ['queued', 'running']) {
+    await t.store.run('UPDATE jobs SET state=? WHERE id=?', [state, repair.id]);
+    const row = await shown();
+    assert.equal(row.state, 'repairing', state);
+    assert.equal(row.category, 'Landing', state);
+    assert.equal(row.needsPerson, undefined, state);
+    for (const action of /** @type {const} */ ([
+      'retry-failed',
+      'remove-failed',
+    ])) {
+      await assert.rejects(
+        control(ctx, { action, id: p.id }, 'owner', true),
+        /No failed entries/
+      );
+    }
+  }
+  await t.store.run("UPDATE jobs SET state='failed' WHERE id=?", [repair.id]);
+  const again = await shown();
+  assert.equal(again.state, 'failed');
+  assert.equal(again.category, 'Failed');
+  assert.equal(again.needsPerson, true);
+  await control(ctx, { action: 'remove-failed', id: p.id }, 'owner', true);
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.entries[0].state, 'removed');
+});

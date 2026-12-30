@@ -135,7 +135,10 @@ const alertBody = async (deps, event, data, category) => {
  * @returns {'questions'|'usage'|'errors'|'warnings'|'info'} Chat category
  */
 const alertCategory = (source, level) => {
-  if (source === 'request.blocker') {
+  if (
+    source === 'request.blocker' ||
+    /^orchestrator\.(?:needs_login|needs_setup|prompt|dialog)$/.test(source)
+  ) {
     return 'questions';
   }
   if (
@@ -148,9 +151,7 @@ const alertCategory = (source, level) => {
   if (
     level === 0 ||
     /^messaging\.(?:ambiguous|unchecked|unnamed)_sender$/.test(source) ||
-    /^orchestrator\.(?:needs_login|needs_setup|blocked|prompt|dialog|failed|stale)$/.test(
-      source
-    )
+    /^orchestrator\.(?:blocked|failed|stale)$/.test(source)
   ) {
     return 'errors';
   }
@@ -274,10 +275,9 @@ const progressLine = async (deps, state, event) => {
     const groupText = groupLine(event);
     const settings = deps.hub.messagingSettings();
     const category = lineCategory(event.type, described[0]);
-    const presets = presetsWhere(preset =>
-      preset === 'attention'
-        ? described[0] === 0 || event.type === 'job.failed'
-        : described[0] <= PROGRESS_LEVELS[preset]
+    const presets = presetsWhere(
+      preset =>
+        preset !== 'attention' && described[0] <= PROGRESS_LEVELS[preset]
     );
     const enabled = presets.includes(settings.progress.level);
     if (settings.notifications) {
@@ -568,13 +568,10 @@ const alertPolicy = (deps, data) => {
   const category = alertCategory(source, alertLevel);
   const presets = presetsWhere(preset =>
     preset === 'attention'
-      ? category === 'questions' || category === 'errors'
+      ? category === 'questions'
       : alertLevel <= PROGRESS_LEVELS[preset] || data.broadcast === true
   );
   const { level } = deps.hub.messagingSettings().progress;
-  // An older leader reads these presets from the shared outbox.
-  const enabled =
-    presets.includes(level) ||
-    (level === 'attention' && category === 'warnings');
+  const enabled = presets.includes(level);
   return { name, alertLevel, source, category, presets, enabled };
 };

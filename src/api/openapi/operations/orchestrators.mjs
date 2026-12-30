@@ -1,5 +1,6 @@
 import {
   addBody,
+  dropBody,
   orchestratorIdParams,
   nudgeBody,
   paneQuery,
@@ -77,18 +78,46 @@ const controls = named => {
       description: 'On the node that runs it.',
       body: /** @type {const} */ ('none'),
     })),
-    {
-      method: 'POST',
-      path: `${base}/nudge`,
-      id: `nudgeOrchestrator${suffix}`,
-      ...common,
-      summary: `Nudge ${which}`,
-      description:
-        'Types a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open.',
-      body: nudgeBody,
-    },
+    ...messages(base, suffix, common, which),
   ];
 };
+
+/**
+ * @param {string} base - Route prefix
+ * @param {string} suffix - Operation ID suffix
+ * @param {Pick<Operation,'tag'|'roles'|'params'>} common - Shared permissions
+ * @param {string} which - Instance description
+ * @returns {Operation[]} Message controls
+ */
+const messages = (base, suffix, common, which) => [
+  {
+    method: 'GET',
+    path: `${base}/messages`,
+    id: `listOrchestratorMessages${suffix}`,
+    ...common,
+    summary: `List queued messages for ${which}`,
+    description:
+      'Returns IDs, kinds, character counts and delivery states. A message is typed at most once: an `unconfirmed` one is never typed again and stays until it is seen submitted or dropped.',
+  },
+  {
+    method: 'POST',
+    path: `${base}/messages/drop`,
+    id: `dropOrchestratorMessage${suffix}`,
+    ...common,
+    summary: `Drop one queued message for ${which}`,
+    body: dropBody,
+  },
+  {
+    method: 'POST',
+    path: `${base}/nudge`,
+    id: `nudgeOrchestrator${suffix}`,
+    ...common,
+    summary: `Nudge ${which}`,
+    description:
+      'Types a one-line nudge, or `text`, into its pane. While the agent works it is queued (`queued: true`) and typed once free; never while a dialog is open.',
+    body: nudgeBody,
+  },
+];
 
 /** @type {Operation[]} */
 export const ORCHESTRATOR_OPERATIONS = [

@@ -225,16 +225,8 @@ export const deliverNativePull = async (
     throw conflict('Delivery tip changed');
   }
   const previous = await previousPull(client, branch, base);
-  if (previous?.state === 'merged' && !gitlab) {
-    // Gitea's head.sha is the tip of the branch, even after the merge.
-    const commits = await client.request(
-      `/pulls/${previous.number}/commits?limit=1`,
-      'pulls'
-    );
-    return { ...previous, head: commits.body?.[0]?.sha };
-  }
   if (previous) {
-    return previous;
+    return withMergedHead(client, previous);
   }
   const message = z.string().parse(head.body.commit.message);
   const title = pullTitle(message);
@@ -254,6 +246,21 @@ export const deliverNativePull = async (
   return pull;
 };
 
+/** Gitea's branch head can change after the merge. Read the PR's commits.
+ * @param {Client} client - Repository API
+ * @param {Pull} pull - Stored request
+ * @returns {Promise<Pull>} Request with its head at merge if available */
+async function withMergedHead(client, pull) {
+  if (client.kind === 'gitlab' || pull.state !== 'merged') {
+    return pull;
+  }
+  const commits = await client.request(
+    `/pulls/${pull.number}/commits?limit=1`,
+    'pulls'
+  );
+  return { ...pull, head: commits.body?.[0]?.sha };
+}
+
 /**
  * Read the current request even if its source branch was deleted after merge.
  * @param {Client} client - Repository API
@@ -263,5 +270,6 @@ export const deliverNativePull = async (
 export const readNativePull = async (client, number) => {
   const root = client.kind === 'gitlab' ? '/merge_requests' : '/pulls';
   const result = await client.request(`${root}/${number}`, 'pulls');
-  return pullOf(client.kind, result.body);
+  const pull = pullOf(client.kind, result.body);
+  return pull && withMergedHead(client, pull);
 };

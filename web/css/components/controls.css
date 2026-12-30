@@ -67,9 +67,6 @@
       }
     }
   }
-  :scope.control-row .badge {
-    vertical-align: middle;
-  }
   :scope.control-row :is(button, .button).icon {
     --icon-height: var(--control-height);
     padding: 0;
@@ -239,21 +236,33 @@ th.select-cell {
 @media (pointer: coarse) {
   input[type='checkbox'],
   button.badge,
+  :is(.row, .control-row) > a.badge,
   a:has(> .badge:only-child),
   a.card-link,
   .card-more :is(a, button),
   a.icon-link {
+    --touch-outset-block: 0.65rem;
+    --touch-outset-inline: 0.5rem;
     position: relative;
   }
   input[type='checkbox']::after,
   button.badge::after,
+  :is(.row, .control-row) > a.badge::after,
   a:has(> .badge:only-child)::after,
   a.card-link::after,
   .card-more :is(a, button)::after,
   a.icon-link::after {
     content: '';
     position: absolute;
-    inset: -0.65rem -0.5rem;
+    inset-block: calc(-1 * var(--touch-outset-block));
+    inset-inline: calc(-1 * var(--touch-outset-inline));
+  }
+  /* Reserve the target's space on wrapped rows, with extra inline clearance
+     so touch hit testing doesn't snap a tap on text to the next link. */
+  :is(.row, .control-row)
+    > :is(button.badge, a.badge, a:has(> .badge:only-child)) {
+    margin-block: var(--touch-outset-block);
+    margin-inline: calc(var(--touch-outset-inline) + 0.5rem);
   }
 }
 /* A control that gets focus stops short of the bars that stick to the edges

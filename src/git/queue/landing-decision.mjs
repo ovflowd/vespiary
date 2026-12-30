@@ -3,29 +3,23 @@ import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
-import { NoRequiredChecks } from '../required-ci.mjs';
 import {
   batchBinding,
   landingRange,
   landingUnits,
   batchNotice,
 } from './batch.mjs';
+import { waitsForChecks } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { choseLanding, landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
-import {
-  approver,
-  byPerson,
-  ciReady,
-  holdGranted,
-  waitedLong,
-  waitsForChecks,
-} from './standing-grant.mjs';
+import { approver, byPerson, waitedLong } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
+/** @import { Policy } from './retry.mjs' */
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { Approval, Project } from '#services/types.d.ts' */
+/** @import { Approval } from '#services/types.d.ts' */
 /** @import { Entry, Lane, QueuePosition } from './types.d.ts' */
 
 const LAND = 'Land tested commit';
@@ -317,11 +311,15 @@ export const assertMayDismissLanding = async (ctx, approval, actor) => {
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Leased queue
  * @param {Entry} leader - Single entry or batch leader
+ * @param {Policy} policy - Current approval rules
  * @returns {Promise<boolean>} Whether only a person can advance this work */
-export async function waitingForPerson(ctx, lane, leader) {
+export async function waitingForPerson(ctx, lane, leader, policy) {
   let waiting = false;
   for (const entry of landingUnits(lane, leader)) {
     if (entry.state !== 'needs decision' || entry.approved) {
+      continue;
+    }
+    if (approver(lane, entry, ctx.clock.now(), policy)) {
       continue;
     }
     if (!entry.decisionRef) {
@@ -429,37 +427,3 @@ export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
   }
   await landingDecision(ctx, lane, entry);
 };
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {QueuePosition} work - Checked entry
- * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy
- * @returns {Promise<string|undefined>} Who authorizes a single entry once CI allows it */
-export async function readyApprover(ctx, p, work, policy) {
-  const { lane, entry } = work;
-  const held = await holdGranted(ctx, p, work, policy);
-  if (policy.waitForRequiredCI) {
-    try {
-      const ready = await ciReady(ctx, p, lane, entry);
-      if (!ready) {
-        entry.state = 'checking';
-        return;
-      }
-    } catch (error) {
-      // A refused standing approval can fall back to a person. Mandatory
-      // checks still apply before landing with that person's approval.
-      if (
-        !(error instanceof NoRequiredChecks) ||
-        entry.approved ||
-        !entry.unproven ||
-        entry.unproven !== entry.candidate
-      ) {
-        throw error;
-      }
-      await landingDecision(ctx, lane, entry);
-      return;
-    }
-  }
-  await requestLanding(ctx, { ...work, held }, policy);
-  return held ? undefined : approver(lane, entry, ctx.clock.now(), policy);
-}

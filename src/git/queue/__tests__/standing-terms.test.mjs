@@ -5,8 +5,9 @@ import { swarmSchema } from '#config/sections/agents.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
+import { reviewKey } from '../grant-reviews.mjs';
 import { laneFor } from '../policy.mjs';
-import { holdGranted } from '../standing-grant.mjs';
+import { grantReview, holdGranted } from '../standing-grant.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 
@@ -510,4 +511,27 @@ it('reads an answered request without options as turned down, unless it expired'
     );
     assert.equal(waits, held, state);
   }
+});
+
+it('does not show a review the owner unticked as covered', () => {
+  const entry = {
+    id: 'j_unticked',
+    head: 'a'.repeat(40),
+    review: 'j_review',
+    reviewedAt: 5,
+    state: 'waiting',
+    priority: 0,
+    depends: [],
+  };
+  const grant = {
+    actor: 'person:owner',
+    since: 5,
+    until: 100,
+    excluded: [reviewKey(entry)],
+  };
+  assert.equal(grantReview(entry, grant, 10, 'standing'), 'waiting');
+  assert.equal(
+    grantReview(entry, { ...grant, excluded: [] }, 10, 'standing'),
+    'covered'
+  );
 });
