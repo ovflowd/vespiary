@@ -128,9 +128,9 @@ earlier release already stored a queue under the qualified spelling, that existi
 keeps its address and its entries after upgrade, including when the checks have changed.
 For a default written as `origin/main`, the worker checks the host and prefers the literal
 branch `origin/main`. When the host advertises only `main`, the implicit queue serves `main`.
-If the selected branch changes, new automatic enrollment uses the new selection. Entries on
-the previous branch keep their queue and can still be managed and reconciled there. Moving
-work to the other branch requires choosing and confirming that target.
+If the selected branch changes, automatic enrollment for new review series uses the new
+selection. Entries on the previous branch keep their queue and can still be managed and
+reconciled there. Moving work to the other branch requires choosing and confirming that target.
 While the first host check is pending, approval shows that Vespiary is verifying the target.
 The landing alert follows successful enrollment.
 Each served branch has its own automatic enrollment switch. If the branch is
@@ -222,6 +222,9 @@ A newer approved fix or rerun in the same review series replaces the earlier job
 even when the new job has its own branch. Dependencies follow the replacement. The old row links
 to it in **History**. This happens without a removal request. The replacement still needs its own
 checks and landing authorization. Matching titles or a job's claim to be a rerun are insufficient.
+When a change to the hosted default leaves an earlier lane in place, an approved replacement whose
+checkout still identifies that lane follows the earlier entry there. The lane's own automatic
+enrollment setting applies.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
 Removing an entry stops it from landing on its own. A fix that continues that exact job

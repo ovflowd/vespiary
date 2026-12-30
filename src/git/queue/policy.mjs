@@ -3,7 +3,7 @@
 import { hash } from 'node:crypto';
 
 import { landPolicy } from '#config/sections/merge-queue.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
 import { outsideQueue } from '#services/work-base.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
@@ -14,10 +14,11 @@ import { parseRemote, repoWebUrl } from '../remote.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
 import { leftBehind } from './legacy-lanes.mjs';
 import { standingTerms } from './standing-terms.mjs';
+import { group } from './summary.mjs';
 
 /** @import {z} from 'zod' */
 /** @typedef {z.output<typeof landPolicy> & {bases:string[],retainedBase?:string,pendingBase?:string,missingDefault?:boolean}} EffectivePolicy */
-/** @import { QueueSettingsContext } from './types.d.ts' */
+/** @import { Lane, QueueSettingsContext } from './types.d.ts' */
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
 /** @import { Project, Services } from '#services/types.d.ts' */
 /** @import { GitAccount } from '../types.d.ts' */
@@ -119,7 +120,7 @@ export const VERIFYING_TARGET =
  * @param {EffectivePolicy} policy - Queue settings
  * @param {string|undefined} branch - Proven checkout branch
  * @returns {{address?:string,reason?:string,pending?:boolean}} Enrollment target or explanation */
-export function enrollmentTarget(policy, branch) {
+function defaultEnrollmentTarget(policy, branch) {
   if (
     policy.enabled &&
     policy.pendingBase &&
@@ -133,6 +134,86 @@ export function enrollmentTarget(policy, branch) {
     address: queueAddress(bases, branch),
     reason: outsideQueue(branch, bases),
   };
+}
+
+/** @typedef {{services:QueueSettingsContext['services'] & {jobs:Pick<Services['jobs'],'get'|'workBases'|'workRoot'>}}} EnrollmentContext */
+
+/** Look for an earlier entry in the durable review series on this exact lane.
+ * @param {EnrollmentContext} ctx - Queue and job history
+ * @param {Project} p - Git project
+ * @param {{policy:EffectivePolicy,base:string}} target - Retained lane and settings
+ * @param {string} id - Replacement work
+ * @returns {Promise<{automatic?:boolean}|undefined>} Lane choices if the work replaces an entry */
+async function retainedReplacement(ctx, p, { policy, base }, id) {
+  const { kv, jobs } = ctx.services;
+  const root = await jobs.workRoot(id);
+  if (root === id) {
+    return;
+  }
+  const key = laneKey(p, base);
+  const formerKey = digest(JSON.stringify(pinnedTerms(p, base, policy)));
+  /** @type {Lane|undefined} */
+  const stored = await kv.get(QUEUE_NAMESPACE, key);
+  const older = await leftBehind(ctx, p, { base, formerKey });
+  const lanes = [...(stored ? [stored] : []), ...older].filter(
+    lane => lane.base === base
+  );
+  for (const lane of lanes) {
+    for (const entry of lane.entries) {
+      if (entry.id >= id || group(entry) === 'Retired') {
+        continue;
+      }
+      try {
+        const predecessor = await jobs.workRoot(entry.id);
+        if (predecessor === root) {
+          const used = lanes.filter(row => [key, formerKey].includes(row.key));
+          const flags = used.length ? used : lanes.slice(0, 1);
+          return {
+            automatic: flags.find(row => row.automatic !== undefined)
+              ?.automatic,
+          };
+        }
+      } catch (error) {
+        if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+          throw error;
+        }
+      }
+    }
+  }
+}
+
+/** Resolve approval submission and pickup against the same checkout identity.
+ * @param {EnrollmentContext} ctx - Queue and job history
+ * @param {Project} p - Git project
+ * @param {string} id - Approved work
+ * @returns {Promise<ReturnType<typeof defaultEnrollmentTarget> & {policy:EffectivePolicy,builtFor?:string,retained?:{automatic?:boolean}}>}
+ * The enrollment target, policy and any retained lane choices.
+ */
+export async function enrollmentTarget(ctx, p, id) {
+  const policy = await policyFor(ctx, p);
+  const bases = await ctx.services.jobs.workBases(p, [id]);
+  const builtFor = bases.get(id);
+  const target = defaultEnrollmentTarget(policy, builtFor);
+  const { retainedBase } = policy;
+  if (
+    policy.enabled &&
+    p.pushBranches &&
+    !target.address &&
+    !target.pending &&
+    retainedBase &&
+    queueAddress([retainedBase], builtFor)
+  ) {
+    const retained = await retainedReplacement(
+      ctx,
+      p,
+      { policy, base: retainedBase },
+      id
+    );
+    if (retained) {
+      return { policy, builtFor, address: retainedBase, retained };
+    }
+  }
+  return { ...target, policy, builtFor };
 }
 
 /** Whether approved work joins the queue by itself. Autopilot asks for that
@@ -151,6 +232,14 @@ export function joinsByItself(p, policy, autopilot) {
     Boolean(autopilot && own?.queueReviewedWork !== false)
   );
 }
+/** @param {Project} p - Git project
+ * @param {{queueReviewedWork:boolean}} policy - Queue settings
+ * @param {{automatic?:boolean}|undefined} lane - Per-lane choice
+ * @param {boolean} [autopilot] - Whether autopilot approved the work
+ * @returns {boolean} Whether the lane accepts automatic enrollment */
+export const acceptsEnrollment = (p, policy, lane, autopilot) =>
+  lane?.automatic ?? joinsByItself(p, policy, autopilot);
+
 /** @param {Project} p - Git project
  * @param {string} base - Stored lane address
  * @param {z.output<typeof landPolicy>} policy - Queue settings

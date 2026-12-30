@@ -1,8 +1,8 @@
-import { qualifiedBranchName } from '#git/branches/work-target.mjs';
 import { liveReviewTarget } from '#git/review-target.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { workBases } from '../work-base.mjs';
 import { latestPinnedReview } from './dispatch.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -34,9 +34,20 @@ function conflictKey(project, work) {
   }
 }
 
+/** Resolve a named checkout first. An implicit HEAD request can still
+ * confirm a recorded conflict from the live remote HEAD.
+ * @param {Deps} deps - Job history
+ * @param {Project} project - Saved repository
+ * @param {Job} work - Published checkout
+ * @returns {Promise<string|null|undefined>} Branch, remote HEAD, or unknown */
+async function conflictTarget(deps, project, work) {
+  const bases = await workBases(deps, project, [work.id]);
+  return bases.get(work.id) ?? (work.baseRef === null ? null : undefined);
+}
+
 /** @param {Deps} deps - Services outside the transaction
  * @param {Row} row - Series snapshot
- * @returns {Promise<{key:string,conflicted:boolean}|undefined>} Result bound to the probed input */
+ * @returns {Promise<{key:string,branch?:string|null,conflicted:boolean}|undefined>} Result bound to the probed input */
 export async function probeConflict(deps, row) {
   const { workId } = fromJson(row.review_data, { workId: row.id });
   const workRow = await deps.store.get('SELECT * FROM jobs WHERE id=?', [
@@ -54,10 +65,12 @@ export async function probeConflict(deps, row) {
   if (key) {
     const pinned = await latestPinnedReview(deps, work);
     if (!pinned) {
-      const branch =
-        work.baseRef === null ? null : qualifiedBranchName(work.baseRef);
+      const branch = await conflictTarget(deps, project, work);
+      if (branch === undefined) {
+        return { key, conflicted: false };
+      }
       const tip = await liveReviewTarget(deps, project, branch);
-      return { key, conflicted: tip === work.metadata.targetCommit };
+      return { key, branch, conflicted: tip === work.metadata.targetCommit };
     }
   }
 }
@@ -73,7 +86,10 @@ export async function recheckConflict({ deps, project, work }, probe) {
     return false;
   }
   if (probe?.key === key) {
-    return probe.conflicted;
+    const branch = await conflictTarget(deps, project, work);
+    if (branch === probe.branch) {
+      return probe.conflicted;
+    }
   }
   const pinned = await latestPinnedReview(deps, work);
   if (pinned) {

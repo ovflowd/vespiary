@@ -61,6 +61,7 @@ async function setup(t) {
     name: 'demo',
     sourceKind: 'git',
     source,
+    defaultBranch: 'main',
     pushBranches: true,
   });
   const account = await t.services.git.createAccount({
@@ -575,27 +576,29 @@ it('compares a branch with the target of its job, not with the default branch', 
   // The fix is on the default branch and still has to reach the old release.
   const head = await f.commit(base, fix);
   const release = 'release/1.x';
-  const backport = await f.work(head);
+  const backport = await f.work(head, { baseCommit: base });
   const repair = await f.work(head);
-  const again = await f.work(head, { rerunOf: backport.id });
-  const stacked = await f.work(head);
-  const integration = await f.work(head, { targetBranch: release });
+  const again = await f.work(head);
+  const stacked = await f.work(head, { baseCommit: head });
+  const integration = await f.work(head, { mergeHead: head });
   const usual = await f.work(head);
   const jobs = [backport, repair, again, stacked, integration];
-  for (const [job, ref, parent] of /** @type {const} */ ([
-    [backport, `origin/${release}`, null],
-    [repair, base, backport.id],
-    [again, base, null],
-    [stacked, `${backport.name}-r2`, null],
-    [integration, base, null],
-    [usual, 'main', null],
+  for (const [job, ref, checkout, parent, creator] of /** @type {const} */ ([
+    [backport, `origin/${release}`, release, null, 'cli'],
+    [repair, head, null, backport.id, 'cli'],
+    [again, base, null, null, 'cli'],
+    [stacked, backport.name, backport.name, null, 'cli'],
+    [integration, base, null, backport.id, 'merge-queue'],
   ])) {
-    await t.store.run('UPDATE jobs SET base_ref=?,parent_id=? WHERE id=?', [
-      ref,
-      parent,
-      job.id,
-    ]);
+    await t.store.run(
+      'UPDATE jobs SET base_ref=?,checked_out_base=?,parent_id=?,created_by=? WHERE id=?',
+      [ref, checkout, parent, creator, job.id]
+    );
   }
+  await t.store.run(
+    "INSERT INTO job_relations (job_id,related_id,relation,created_by,reason,created_at) VALUES (?,?,'rerunOf','cli','rerun',?)",
+    [again.id, backport.id, t.clock.now()]
+  );
   await f.publish(fixed);
   await f.publish(base, release);
   await f.settle();
@@ -770,11 +773,15 @@ it('scopes identical landing heads to their target and review', async () => {
   const owner = await f.work(head);
   const release = 'release/1.x';
   const unrelated = await f.work(head);
-  const backport = await f.work(head, { targetBranch: release });
+  const backport = await f.work(head);
+  await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [
+    release,
+    backport.id,
+  ]);
   const cases = [
     { job: owner, expected: '+ landed' },
     { job: unrelated, expected: 'not on the target' },
-    { job: backport, expected: 'not on the target' },
+    { job: backport, expected: 'unknown target' },
   ];
   await t.store.run(
     "UPDATE jobs SET review_root=?,review_status='approved' WHERE id IN (?,?)",
@@ -825,11 +832,10 @@ it('deletes no backport whose commits landed for another job', async () => {
     "UPDATE jobs SET review_root=?,review_status='approved' WHERE id IN (?,?)",
     [round.id, round.id, landed.id]
   );
-  await t.store.run('UPDATE jobs SET base_ref=? WHERE id IN (?,?)', [
-    `origin/${release}`,
-    early.id,
-    backport.id,
-  ]);
+  await t.store.run(
+    'UPDATE jobs SET base_ref=?,checked_out_base=? WHERE id IN (?,?)',
+    [`origin/${release}`, release, early.id, backport.id]
+  );
   const entry = { reviewedAt: 0, reviewedBase: base, depends: [], head };
   /** @param {string} target - Queue
    * @param {{id:string}} job - Work it landed
@@ -931,3 +937,44 @@ it('ends an approval whose branch was deleted elsewhere, but not for its own cle
   assert.equal(left.autopilot?.status, 'superseded');
   assert.equal(kept.autopilot?.status, 'approved');
 });
+
+for (const [checkout, expected] of [
+  ['main', '+ landed'],
+  ['origin/main', 'not on the target'],
+  [null, 'unknown target'],
+]) {
+  it(`scopes qualified cleanup proof to the recorded checkout (${checkout ?? 'unknown'})`, async () => {
+    await using t = await createTestServices();
+    const f = await setup(t);
+    const head = await f.commit(f.base, { change: 'reviewed' });
+    const candidate = await f.commit(f.base, {
+      change: 'reviewed',
+      batch: 'other work',
+    });
+    const reverted = await f.commit(candidate, { change: null, batch: null });
+    const work = await f.work(head);
+    await t.store.run(
+      'UPDATE jobs SET base_ref=?,checked_out_base=? WHERE id=?',
+      ['origin/main', checkout, work.id]
+    );
+    await f.publish(reverted);
+    await f.publish(f.base, 'origin/main');
+    await t.services.kv.set('merge.queue', 'qualified', {
+      project: f.project.id,
+      base: 'refs/heads/main',
+      entries: [
+        {
+          id: work.id,
+          head,
+          candidate,
+          state: 'landed',
+          reviewedAt: 0,
+          depends: [],
+        },
+      ],
+    });
+    t.clock.advance(3 * DAY_MS);
+    const plan = await f.scan();
+    assert.equal(reasons(plan).get(work.name), expected);
+  });
+}

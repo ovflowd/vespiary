@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
-import {
-  enrollmentTarget,
-  policyFor as queuePolicy,
-} from '#git/queue/policy.mjs';
+import { enrollmentTarget } from '#git/queue/policy.mjs';
 import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
@@ -226,11 +223,10 @@ const getJob = async (ctx, request) => {
   ) {
     const project = await ctx.services.projects.get(job.projectId);
     if (project.sourceKind === 'git') {
-      const bases = await ctx.services.jobs.workBases(project, [job.id]);
-      const base = bases.get(job.id);
-      const policy = await queuePolicy(ctx, project);
-      const { reason } = enrollmentTarget(policy, base);
-      queueTarget = { base, reason };
+      const workId =
+        job.kind === 'review' && job.parentId ? job.parentId : job.id;
+      const { builtFor, reason } = await enrollmentTarget(ctx, project, workId);
+      queueTarget = { base: builtFor, reason };
     }
   }
   const resultSummary = await ctx.services.jobs.reportPreview(job);

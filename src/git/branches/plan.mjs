@@ -16,12 +16,7 @@ import { group } from '../queue/summary.mjs';
 import { fetchTips, jobName, targetTip } from './archive.mjs';
 import { FETCH_HEADS } from './constants.mjs';
 import { onTarget } from './on-target.mjs';
-import {
-  branchName,
-  jobBranch,
-  qualifiedBranchName,
-  targetStep,
-} from './work-target.mjs';
+import { branchName, jobBranch, qualifiedBranchName } from './work-target.mjs';
 
 export { onTarget };
 
@@ -304,26 +299,6 @@ const resultsOf = ({ cwd }, target, tip) => {
   return known.reasons;
 };
 
-/** The branch a job's work is for.
- * @param {Job} job - Owner of a branch
- * @param {Snapshot['jobs']} jobs - Project history
- * @param {string} base - Default branch
- * @returns {string} Its target */
-const targetOf = (job, jobs, base) => {
-  const seen = new Set();
-  /** @type {Job|undefined} */
-  let next = job;
-  while (next && !seen.has(next)) {
-    seen.add(next);
-    const { target, from = '' } = targetStep(next);
-    if (target) {
-      return target;
-    }
-    next = jobs.get(from);
-  }
-  return base;
-};
-
 /** @param {Remote} remote - Recovery repository
  * @param {Finished[]} finished - Branches nothing else needs
  * @param {Snapshot} state - Dependencies
@@ -396,6 +371,48 @@ const sighting = ({ branch, target }, known, now) => {
     : { sha, target, at: now };
 };
 
+/** Resolve checkout identity only for branches otherwise eligible for cleanup.
+ * @param {Branch[]} branches - Host inventory
+ * @param {Snapshot} state - Dependencies
+ * @param {Settings} settings - Current rules
+ * @param {Sightings} seen - Sightings still on the host
+ * @returns {Promise<{finished:Finished[],keep:{name:string,reason:string}[]}>}
+ * Branches with a target to verify, and branches that must stay.
+ */
+async function cleanupTargets(branches, state, settings, seen) {
+  const protectedRef = protectedRefMatcher(settings.rules);
+  /** @type {{name:string,reason:string}[]} */
+  const keep = [];
+  /** @type {Omit<Finished,'target'>[]} */
+  const candidates = [];
+  for (const branch of branches) {
+    const { name } = branch;
+    const job = namedJob(name, state.jobs);
+    const reason = kept(branch, job, state, { ...settings, protectedRef });
+    if (reason || !job) {
+      keep.push({ name, reason: reason ?? 'no matching job' });
+    } else {
+      candidates.push({ branch, job });
+    }
+  }
+  /** @type {Finished[]} */
+  const finished = [];
+  const targets = await settings.workBases(
+    settings.project,
+    candidates.map(({ job }) => job.id)
+  );
+  for (const { branch, job } of candidates) {
+    const target = targets.get(job.id);
+    if (target) {
+      finished.push({ branch, job, target });
+    } else {
+      keep.push({ name: branch.name, reason: 'unknown target' });
+      delete seen[branch.name];
+    }
+  }
+  return { finished, keep };
+}
+
 /** Only work that is on its target loses its branch.
  * @param {Remote} remote - Recovery repository
  * @param {Branch[]} branches - Host inventory
@@ -406,28 +423,18 @@ const sighting = ({ branch, target }, known, now) => {
  */
 export async function classify(remote, branches, state, settings) {
   const { policy, now } = settings;
-  const protectedRef = protectedRefMatcher(settings.rules);
-  /** @type {{name:string,reason:string}[]} */
-  const keep = [];
   /** @type {(Branch & {reason:string})[]} */
   const remove = [];
-  /** @type {Finished[]} */
-  const finished = [];
   const names = new Set(branches.map(branch => branch.name));
   const seen = Object.fromEntries(
     Object.entries(state.seen).filter(([name]) => names.has(name))
   );
-  for (const branch of branches) {
-    const { name } = branch;
-    const job = namedJob(name, state.jobs);
-    const reason = kept(branch, job, state, { ...settings, protectedRef });
-    if (reason || !job) {
-      keep.push({ name, reason: reason ?? 'no matching job' });
-    } else {
-      const target = targetOf(job, state.jobs, settings.base);
-      finished.push({ branch, job, target });
-    }
-  }
+  const { finished, keep } = await cleanupTargets(
+    branches,
+    state,
+    settings,
+    seen
+  );
   if (finished.length) {
     const prove = await prover(remote, finished, state);
     const age = policy.retentionDays * DAY_MS;

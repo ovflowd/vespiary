@@ -22,7 +22,7 @@ import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
-import { enrollmentTarget, policyFor } from './policy.mjs';
+import { enrollmentTarget } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { grantStanding } from './standing-grant.mjs';
@@ -187,10 +187,8 @@ async function commandLane(ctx, p, id, input) {
       ? readLane(ctx, p, input.base)
       : readWorkLane(ctx, p, id, input.base);
   }
-  const bases = await ctx.services.jobs.workBases(p, [id]);
-  const builtFor = bases.get(id);
-  const policy = await policyFor(ctx, p);
-  const target = enrollmentTarget(policy, builtFor);
+  const target = await enrollmentTarget(ctx, p, id);
+  const { builtFor, policy } = target;
   if (input.enrollment) {
     if (!target.address) {
       if (!policy.enabled || p.sourceKind !== 'git' || !p.pushBranches) {

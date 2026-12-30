@@ -625,3 +625,104 @@ for (const [builtFor, hosted] of [
     }
   });
 }
+
+for (const scenario of [
+  'automatic',
+  'manual',
+  'manual at pickup',
+  'unrelated',
+  'wrong checkout',
+]) {
+  it(`honors retained lane replacement eligibility (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p: original } = await enrollment(t, false);
+    const repo = await repository(t.paths.home);
+    const { kv, projects, queue } = t.services;
+    const p = await projects.update(original.id, {
+      source: repo.source,
+      defaultBranch: 'origin/main',
+      providerOverrides: {
+        mergeQueue: { enabled: true, queueReviewedWork: scenario === 'manual' },
+        review: { enabled: false },
+      },
+    });
+    const actor = { by: 'owner' };
+    const input = { project: p.id, title: 'work', prompt: 'edit' };
+    const work = await queue.enqueue(input, actor);
+    const finish = completeQueuedJob(queue, p.source);
+    await finish('Done', {
+      commit: repo.head,
+      checkedOutBase: 'main',
+      mergeBranch: `vespiary/${work.id}`,
+      pushed: true,
+    });
+    await queue.enqueue({ ...input, kind: 'review', parentId: work.id }, actor);
+    await finish('APPROVED', { baseCommit: repo.head });
+    await eachQueue(ctx, async () => {}, undefined, true);
+    await control(ctx, { action: 'automatic', id: p.id }, 'owner', true);
+    await discover(ctx);
+
+    const lane = await readLane(ctx, p, 'main');
+    await saveLane(ctx, lane, {
+      ...lane,
+      automatic: scenario !== 'manual',
+      entries: [{ ...lane.entries[0], state: 'failed' }],
+    });
+    await repo.run('branch', 'origin/main', 'main');
+    await eachQueue(ctx, async () => {}, undefined, true);
+    const current = await readLane(ctx, p);
+    assert.equal(current.base, 'origin/main');
+
+    let fix;
+    if (scenario === 'unrelated') {
+      fix = await queue.enqueue(
+        { ...input, baseRef: 'main', metadata: { mergeFix: work.id } },
+        actor
+      );
+    } else {
+      await control(ctx, { action: 'fix', id: work.id }, 'owner', true);
+      const failed = await readLane(ctx, p, 'main');
+      assert.ok(failed.entries[0]?.fix);
+      fix = await t.services.jobs.get(failed.entries[0].fix);
+    }
+    const head = 'b'.repeat(40);
+    await finish('Done', {
+      commit: head,
+      checkedOutBase: scenario === 'wrong checkout' ? 'origin/main' : 'main',
+      mergeBranch: fix.branch ?? `vespiary/${fix.id}`,
+      pushed: true,
+    });
+    await queue.enqueue({ ...input, kind: 'review', parentId: fix.id }, actor);
+    const review = await finish('APPROVED', { baseCommit: head });
+    const pending = await kv.keys('merge.reviews');
+    assert.equal(
+      pending.length,
+      scenario === 'automatic' || scenario === 'manual at pickup' ? 1 : 0
+    );
+    if (scenario === 'manual at pickup') {
+      await control(
+        ctx,
+        { action: 'manual', id: p.id, base: 'main' },
+        'owner',
+        true
+      );
+    }
+    await discover(ctx);
+    if (scenario === 'manual at pickup') {
+      const refused = await kv.get(REFUSED, review.id);
+      assert.equal(refused, 'Enable automatic enrollment for this merge queue');
+    }
+    const after = await readLane(ctx, p, 'main');
+    const predecessor = after.entries.find(entry => entry.id === work.id);
+    assert.equal(
+      predecessor?.state,
+      scenario === 'automatic' ? 'superseded' : 'failed'
+    );
+    assert.equal(
+      predecessor?.supersededBy,
+      scenario === 'automatic' ? fix.id : undefined
+    );
+    const literal = await readLane(ctx, p);
+    assert.deepEqual(literal.entries, []);
+  });
+}

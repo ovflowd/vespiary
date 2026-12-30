@@ -9,13 +9,11 @@ import {
 } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
-import {
-  enrollmentTarget,
-  policyFor as queuePolicy,
-} from '#git/queue/policy.mjs';
+import { acceptsEnrollment, enrollmentTarget } from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
+import { workRoot } from './decisions.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
@@ -130,6 +128,22 @@ export async function pinReview(store, data) {
     }
   }
 }
+/** @param {ServiceDeps & Pick<QueueDeps,'settings'>} deps - Job and settings reader
+ * @returns {Parameters<typeof enrollmentTarget>[0]} Queue lookup in the caller's transaction */
+export function reviewQueueContext(deps) {
+  return {
+    services: {
+      settings: deps.settings,
+      kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
+      jobs: {
+        get: getJob.bind(null, deps),
+        workBases: workBases.bind(null, deps),
+        workRoot: workRoot.bind(null, deps),
+      },
+    },
+  };
+}
+
 /** Check the branch before recording a pickup request. The leader checks it
  * again, including requests left by previous releases.
  * @param {ServiceDeps & Pick<QueueDeps,'settings'>} deps - Completion transaction
@@ -138,19 +152,24 @@ export async function pinReview(store, data) {
  * @param {{now:number|null,automatic:boolean}} request - Review finish and eligibility
  * @returns {Promise<{reason?:string,pending?:boolean}>} Whether enrollment must wait or cannot proceed */
 async function submitReview(deps, project, work, { now, automatic }) {
-  /** @type {ReturnType<typeof enrollmentTarget>} */
+  /** @type {{reason?:string,pending?:boolean}} */
   let target = {};
   if (project.sourceKind === 'git') {
-    const services = {
-      settings: deps.settings,
-      kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
-      jobs: { get: getJob.bind(null, deps) },
-    };
-    const queue = await queuePolicy({ services }, project);
-    const bases = await workBases(deps, project, [work.id]);
-    target = enrollmentTarget(queue, bases.get(work.id));
-    if (target.reason && !target.pending) {
+    const resolved = await enrollmentTarget(
+      reviewQueueContext(deps),
+      project,
+      work.id
+    );
+    const { reason, pending, retained, policy } = resolved;
+    target = { reason, pending };
+    if (reason && !pending) {
       return target;
+    }
+    if (
+      retained &&
+      !acceptsEnrollment(project, policy, retained, work.autopilot)
+    ) {
+      return { reason: 'Enable automatic enrollment for this merge queue' };
     }
   }
   if (automatic) {
