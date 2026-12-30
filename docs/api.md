@@ -78,7 +78,7 @@ operation fails with HTTP 409 (`E_CONFLICT`). Preview again before asking for co
 | --------------- | --------------------------------------------- | ------------------------------------------------------------- |
 | Unix socket     | Connect to `$VESPIARY_HOME/run/vespiary.sock` | admin                                                         |
 | Token           | `Authorization: Bearer vsp_...`               | What its list allows of what its person may, or its role      |
-| Passkey session | The dashboard's cookie                        | admin for an owner's passkey, else observer and their actions |
+| Passkey session | The dashboard's cookie and its page's key     | admin for an owner's passkey, else observer and their actions |
 
 ```sh
 curl --unix-socket ~/.local/share/vespiary/run/vespiary.sock http://localhost/api/v1/status
@@ -89,6 +89,10 @@ Everybody makes [tokens](security.md#tokens) for themselves on the dashboard, un
 **Profile → API tokens**. On the server, `vespiary tokens create --for <name> --allow <permissions>`
 makes one ([cli.md](cli.md#local-and-remote)). It is shown once. An MCP client can also get one by
 signing in with [OAuth](mcp.md#oauth), and that token works on `/mcp` only.
+
+A passkey session is two things a signed-in browser holds: the cookie, and in the `x-vespiary-key`
+header the key the dashboard stores as `vespiary.key`. Answers that set the cookie carry it. The
+cookie alone signs nothing in ([why](security.md#the-dashboard)).
 
 A passkey session must also send an `Origin` from [`dashboard.origins`](configuration.md#dashboard)
 on every change. With none set, changes are accepted only from loopback, with the page's own origin.

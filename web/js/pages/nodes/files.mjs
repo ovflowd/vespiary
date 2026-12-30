@@ -14,9 +14,9 @@ import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
-import { API_BASE } from '../../lib/constants.mjs';
 import { bytes } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { viewUrl } from '../../lib/page-key.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -46,8 +46,7 @@ const MODES = {
 const parentOf = path => path.split('/').slice(0, -1).join('/');
 
 /**
- * The download link of a file on a node: the primary fetches it over the
- * node's tunnel and hands it over as an attachment.
+ * The download link of a file on a node, fetched over the node's tunnel.
  *
  * @param {string} nodeId - The node
  * @param {string} root - The root
@@ -55,7 +54,9 @@ const parentOf = path => path.split('/').slice(0, -1).join('/');
  * @returns {string} The URL
  */
 const contentUrl = (nodeId, root, path) =>
-  `${API_BASE}/nodes/${encodeURIComponent(nodeId)}/files/content?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`;
+  viewUrl(
+    `/nodes/${encodeURIComponent(nodeId)}/files/content?root=${encodeURIComponent(root)}&path=${encodeURIComponent(path)}`
+  );
 
 /**
  * Drops a picked file into a node's inbox root.

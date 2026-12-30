@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { testSession } from './session-case.mjs';
+import { testSession, webHeaders } from './session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -12,6 +12,8 @@ import { testSession } from './session-case.mjs';
 let d;
 /** @type {string} */
 let cookie;
+/** @type {Record<string, string>} The cookie and the page's key */
+let signed;
 before(async () => {
   d = await startTestDaemon({ env: { VESPIARY_TRUST_PROXY: 'loopback' } });
   const owner = await d.services.people.create({
@@ -23,14 +25,15 @@ before(async () => {
     personId: owner.id,
     userLabel: 'laptop',
   });
-  cookie = session.cookie;
+  signed = session.headers;
+  cookie = session.headers.cookie;
 });
 after(() => d.stop());
 
 describe('passkey session cookies', () => {
   it('authenticate reads as admin', async () => {
     const response = await d.httpFetch('/api/v1/tokens', {
-      headers: { cookie },
+      headers: signed,
     });
     assert.equal(response.status, 200);
     await response.body?.cancel();
@@ -44,7 +47,7 @@ describe('passkey session cookies', () => {
     ]) {
       for (const value of [valid, wrong]) {
         const response = await d.httpFetch('/api/v1/projects', {
-          headers: { cookie: value, 'x-forwarded-proto': protocol },
+          headers: { ...signed, cookie: value, 'x-forwarded-proto': protocol },
         });
         assert.equal(response.status, value === valid ? 200 : 401);
         if (value === valid) {
@@ -58,7 +61,7 @@ describe('passkey session cookies', () => {
   it('never stand in for a bad or empty Authorization header', async () => {
     for (const authorization of ['', 'Bearer', 'Bearer vsp_t_nope_aaaa']) {
       const response = await d.httpFetch('/api/v1/tokens', {
-        headers: { cookie, authorization },
+        headers: { ...signed, authorization },
       });
       assert.equal(response.status, 401, JSON.stringify(authorization));
       await response.body?.cancel();
@@ -69,7 +72,7 @@ describe('passkey session cookies', () => {
     const own = d.url;
     const missing = await d.httpFetch('/api/v1/board', {
       method: 'PUT',
-      headers: { cookie, 'content-type': 'application/json' },
+      headers: { ...signed, 'content-type': 'application/json' },
       body: '{"text":"x"}',
     });
     assert.equal(missing.status, 403);
@@ -77,7 +80,7 @@ describe('passkey session cookies', () => {
     const foreign = await d.httpFetch('/api/v1/board', {
       method: 'PUT',
       headers: {
-        cookie,
+        ...signed,
         origin: 'https://evil.example',
         'content-type': 'application/json',
       },
@@ -87,7 +90,7 @@ describe('passkey session cookies', () => {
     await foreign.body?.cancel();
     const same = await d.httpFetch('/api/v1/board', {
       method: 'PUT',
-      headers: { cookie, origin: own, 'content-type': 'application/json' },
+      headers: { ...signed, origin: own, 'content-type': 'application/json' },
       body: '{"text":"from the dashboard"}',
     });
     const sent = await same.json();
@@ -102,7 +105,7 @@ describe('passkey session cookies', () => {
     });
     const local = await d.httpFetch('/api/v1/board', {
       method: 'PUT',
-      headers: { cookie, origin: d.url, 'content-type': 'application/json' },
+      headers: { ...signed, origin: d.url, 'content-type': 'application/json' },
       body: '{"text":"x"}',
     });
     assert.equal(local.status, 403);
@@ -110,7 +113,7 @@ describe('passkey session cookies', () => {
     const configured = await d.httpFetch('/api/v1/board', {
       method: 'PUT',
       headers: {
-        cookie,
+        ...signed,
         origin: 'https://hive.example',
         'content-type': 'application/json',
       },
@@ -128,7 +131,7 @@ describe('passkey session cookies', () => {
     });
     await d.services.webSessions.revoke(other.sessionId);
     const revoked = await d.httpFetch('/api/v1/status', {
-      headers: { cookie: `${SESSION_COOKIE_INSECURE}=${other.sessionId}` },
+      headers: webHeaders(d.services, other.sessionId),
     });
     assert.equal(revoked.status, 401);
     await revoked.body?.cancel();

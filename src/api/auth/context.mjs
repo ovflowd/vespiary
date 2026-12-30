@@ -82,7 +82,12 @@ export const createAuthContext = ctx => {
       userAgent: request.headers['user-agent'] ?? null,
     });
 
-    setSessionCookie(reply, { request, sessionId: session.sessionId, ttlMs });
+    setSessionCookie(reply, {
+      request,
+      sessionId: session.sessionId,
+      keys: webSessions.browserKeys(session.sessionId),
+      ttlMs,
+    });
 
     return session.expiresAt;
   };

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { webHeaders } from '#api/auth/__tests__/session-case.mjs';
 import {
   loadBootstrapConfig,
   writeBootstrapConfig,
@@ -185,10 +185,10 @@ const SESSION_MS = 3600000;
  *
  * @param {TestDaemon} d - The running daemon
  * @param {string} sessionId - The raw session id
- * @returns {{ cookie: string, origin: string }} The headers
+ * @returns {Record<'cookie' | 'x-vespiary-key' | 'origin', string>} The headers
  */
 const sessionHeaders = (d, sessionId) => ({
-  cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+  ...webHeaders(d.services, sessionId),
   origin: new URL(d.url).origin,
 });
 
@@ -197,7 +197,7 @@ const sessionHeaders = (d, sessionId) => ({
  *
  * @param {TestDaemon} d - The running daemon
  * @param {string} personId - The person's id
- * @returns {Promise<{ sessionId: string, headers: { cookie: string, origin: string } }>}
+ * @returns {Promise<{ sessionId: string, headers: ReturnType<typeof sessionHeaders> }>}
  * The raw session id, and the headers their browser sends
  */
 export const signIn = async (d, personId) => {

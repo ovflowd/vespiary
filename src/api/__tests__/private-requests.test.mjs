@@ -64,7 +64,7 @@ const addPerson = async (name, person) => {
   });
   people[name] = {
     id,
-    api: callerOf({ cookie: session.cookie, origin: d.url }),
+    api: callerOf({ ...session.headers, origin: d.url }),
   };
 };
 

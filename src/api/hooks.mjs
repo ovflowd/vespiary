@@ -175,6 +175,10 @@ export const registerRequestHooks = (app, services) => {
     });
 
     request.auth = auth;
+    // It has done its work, and the route's own query does not know it.
+    if (request.routeOptions.config.sessionProof === 'view') {
+      delete (/** @type {{ view?: string }} */ (request.query).view);
+    }
     if (auth) {
       reply.header('cache-control', 'no-store');
       // Hijacked replies, such as MCP's, skip the headers above.

@@ -6,7 +6,7 @@ import { APPROVAL_STATES } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { formatTime } from '../format.mjs';
 import { listViewOf } from '../jobs.mjs';
-import { passkeyOptions } from './merge-queue.mjs';
+import { passkeyOptions } from '../passkey-session.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, Io } from '../types.d.ts' */

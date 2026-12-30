@@ -5,7 +5,7 @@ import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { webHeaders } from '../auth/__tests__/session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -106,7 +106,7 @@ before(async () => {
     credentialId: 'cred-sam',
     ttlMs: 3_600_000,
   });
-  session = { cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}` };
+  session = { ...webHeaders(d.services, sessionId) };
 });
 
 after(() => d.stop());

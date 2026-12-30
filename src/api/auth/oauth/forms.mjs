@@ -38,6 +38,8 @@ export const consentForm = z.looseObject({
   request: param,
   decision: param,
   role: param,
+  /** The dashboard page's key, which the consent page's script fills in. */
+  page_key: param,
   ...Object.fromEntries(
     TOKEN_PERMISSIONS.map(action => [
       `allow_${action}`,

@@ -26,6 +26,7 @@ import { createNodesService } from './nodes.mjs';
 import { createNotificationLock } from './notification-lock.mjs';
 import { inboxOf } from './notifications.mjs';
 import { withAccessFeed } from './people-access.mjs';
+import { checkedWrites } from './people-basics.mjs';
 import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
 import { createPushDevices } from './push-devices.mjs';
@@ -61,6 +62,21 @@ import { createWebSessionsService } from './web-sessions.mjs';
  */
 
 /**
+ * What every service is built over: the store, whose first write of a request
+ * checks its caller, and the transactor on it.
+ *
+ * @param {CreateServicesOptions} options - As `createServices` takes them
+ * @returns {ServiceDeps} The services' dependencies
+ */
+const serviceDeps = options => {
+  const { events, log, clock, secrets, nodeId } = options;
+  const store = checkedWrites(options.store);
+  const tx = createTransactor({ store, events, nodeId, clock });
+
+  return { store, events, log, clock, secrets, nodeId, tx };
+};
+
+/**
  * Wires every service over one store, event bus and transactor.
  *
  * @param {CreateServicesOptions} options - The store, event bus, logger,
@@ -68,9 +84,9 @@ import { createWebSessionsService } from './web-sessions.mjs';
  * @returns {Services} The services
  */
 export const createServices = options => {
-  const { store, events, log, clock, secrets, paths, nodeId } = options;
-  const tx = createTransactor({ store, events, nodeId, clock });
-  const deps = { store, events, log, clock, secrets, nodeId, tx };
+  const { clock, paths } = options;
+  const deps = serviceDeps(options);
+  const { store } = deps;
   const services = createWorkflowServices(deps, options, {
     /** @param {Parameters<ApprovalsDeps['verifyTerms']>} args - Receipt
      * @returns {Promise<boolean>} Whether it applies */

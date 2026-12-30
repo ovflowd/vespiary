@@ -12,7 +12,7 @@ import {
 
 import { audit } from '../audit.mjs';
 import { validate } from '../validation.mjs';
-import { sessionIdOf } from './guard.mjs';
+import { assertAllowedOrigin, sessionIdOf } from './guard.mjs';
 import { recordFailedLogin } from './login-failures.mjs';
 import {
   clearSessionCookies,
@@ -55,10 +55,14 @@ const currentSession = async (ctx, request, reply) => {
     return null;
   }
 
+  const { origins } = await ctx.dashboardSettings();
+
   setSessionCookie(reply, {
     request,
     sessionId,
+    keys: ctx.services.webSessions.browserKeys(sessionId),
     ttlMs: current.expiresAt - ctx.clock.now(),
+    origins,
   });
 
   return { expiresAt: current.expiresAt };
@@ -366,7 +370,12 @@ const renewSession = async (ctx, request, reply, credentialId) => {
     throw unauthenticated('your session ended: sign in again');
   }
 
-  setSessionCookie(reply, { request, sessionId: renewed.sessionId, ttlMs });
+  setSessionCookie(reply, {
+    request,
+    sessionId: renewed.sessionId,
+    keys: ctx.services.webSessions.browserKeys(renewed.sessionId),
+    ttlMs,
+  });
 
   return renewed.expiresAt;
 };
@@ -492,17 +501,21 @@ const loginVerify = async (ctx, request, reply) => {
  */
 const logout = async (ctx, request, reply) => {
   const sessionId = sessionIdOf(request);
+  const { origins } = await ctx.dashboardSettings();
 
-  if (sessionId) {
+  if (request.auth?.via === 'web' && sessionId) {
     await ctx.services.webSessions.revoke(sessionId);
-  }
-
-  if (request.auth?.via === 'web') {
     await audit(ctx.services, request, {
       action: 'auth.logout',
       target: request.auth.credentialId,
       data: {},
     });
+  }
+
+  // Without the page's key, another port of this host name may be asking: its
+  // browser names it in `Origin`, and it may not take the cookie away.
+  if (request.headers.origin) {
+    assertAllowedOrigin(request, origins);
   }
 
   clearSessionCookies(request, reply);

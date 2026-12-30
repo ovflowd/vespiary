@@ -12,6 +12,7 @@ import { createAuthModule } from '../index.mjs';
 import { resetFailedLogins } from '../login-failures.mjs';
 import { createAuthenticator } from './fixtures/authenticator.mjs';
 import { createBrowser } from './fixtures/browser.mjs';
+import { webHeaders } from './session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { SoftAuthenticator } from './fixtures/authenticator.mjs' */
@@ -500,6 +501,8 @@ describe('sign-in', () => {
     const browser = createBrowser(d.url);
     await login(browser, owner);
     const first = browser.jar.get('vsp_session');
+    // As a browser signed in before the page had a key: the cookie alone.
+    browser.key = null;
     await login(browser, owner);
     const second = browser.jar.get('vsp_session');
     assert.notEqual(first, second);
@@ -507,7 +510,7 @@ describe('sign-in', () => {
     const hashes = sessions.map(session => session.idHash);
     assert.equal(new Set(hashes).size, hashes.length);
     const stale = await fetch(`${browser.base}/api/v1/status`, {
-      headers: { cookie: `vsp_session=${first}` },
+      headers: webHeaders(d.services, first ?? ''),
     });
     assert.equal(stale.status, 401);
     await stale.body?.cancel();

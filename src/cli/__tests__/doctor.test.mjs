@@ -147,9 +147,20 @@ describe('doctor checks', () => {
         ['https://hive.example.com', 'https://example.com'],
         'https://hive.example.com'
       ),
-      listen
+      { ...listen, trustProxy: 'loopback' }
     );
     assert.equal(covered.status, 'ok');
+  });
+
+  it('warns of an HTTPS proxy that listen.trustProxy does not name', () => {
+    for (const trustProxy of [undefined, false, []]) {
+      const unnamed = webauthnCheck(
+        settings(null, ['https://hive.example.com']),
+        { ...listen, trustProxy }
+      );
+      assert.equal(unnamed.status, 'warn');
+      assert.match(unnamed.detail, /listen\.trustProxy/);
+    }
   });
 
   it('fails what browsers refuse', () => {

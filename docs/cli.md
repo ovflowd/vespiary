@@ -18,6 +18,10 @@ listing. To cover earlier reviews too, pass `--include-waiting` and use its `wai
 Each authorization needs its own fresh owner dashboard session. Read the session from standard
 input with `--session -`, or use `@file` or `env:NAME`. Use HTTPS for a remote dashboard and no token.
 
+A session is written `<cookie>~<key>`, both from the developer tools of the signed-in browser: the
+value of the `__Host-vsp_session` cookie (`vsp_session` over plain HTTP) and the `vespiary.key` entry
+of the dashboard's local storage.
+
 ```sh
 vespiary merge-queue grant demo --base main --scope "$scope" --url https://dashboard.example --session -
 vespiary merge-queue revoke demo --base main

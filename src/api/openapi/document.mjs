@@ -366,7 +366,7 @@ const COMPONENTS = {
       in: 'cookie',
       name: SESSION_COOKIE,
       description:
-        "The dashboard's session after a passkey sign-in, with the `admin` role. Over plain HTTP on loopback the cookie is `vsp_session`. Every change must also send an allowed `Origin`.",
+        "The dashboard's session after a passkey sign-in, with the `admin` role. Over plain HTTP on loopback the cookie is `vsp_session`. It counts only with the `x-vespiary-key` header the dashboard sends beside it. Every change must also send an allowed `Origin`.",
     },
   },
 };

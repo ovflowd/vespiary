@@ -6,7 +6,7 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-import { testSession } from '#api/auth/__tests__/session-case.mjs';
+import { testSession, webHeaders } from '#api/auth/__tests__/session-case.mjs';
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
@@ -149,6 +149,18 @@ describe('OAuth for /mcp', () => {
   let otherCookie;
 
   /**
+   * @param {string} value - A session's `name=id` cookie
+   * @returns {Record<string, string>} What its dashboard page sends
+   */
+  const signedIn = value => webHeaders(d.services, value.split('=')[1] ?? '');
+
+  /**
+   * @param {string} value - A session's `name=id` cookie
+   * @returns {string} The key the consent page's script fills in
+   */
+  const pageKey = value => signedIn(value)['x-vespiary-key'] ?? '';
+
+  /**
    * Submit consent with the session and origin that a browser would supply.
    * @param {Response} page - The response that rendered the form
    * @param {string} html - Rendered consent page
@@ -174,6 +186,7 @@ describe('OAuth for /mcp', () => {
         request: id,
         decision: answer.decision ?? 'approve',
         role: answer.role ?? 'operator',
+        page_key: pageKey(answer.as ?? cookie),
         ...answer.fields,
       }),
       headers: {
@@ -775,10 +788,25 @@ describe('OAuth for /mcp', () => {
     const hijacked = await d.httpFetch('/oauth/authorize', {
       method: 'POST',
       redirect: 'manual',
-      ...form({ request: id, decision: 'approve' }),
+      ...form({
+        request: id,
+        decision: 'approve',
+        page_key: pageKey(otherCookie),
+      }),
       headers: { ...form({}).headers, cookie: otherCookie, origin: d.url },
     });
     assert.equal(hijacked.status, 400);
+    // A session cookie without the dashboard page's key answers nothing.
+    const bare = await d.httpFetch('/oauth/authorize', {
+      method: 'POST',
+      redirect: 'manual',
+      ...form({ request: id, decision: 'approve', role: 'admin' }),
+      headers: { ...form({}).headers, cookie, origin: d.url },
+    });
+    assert.equal(bare.status, 401);
+    assert.equal(bare.headers.get('location'), null);
+    assert.match(html, /<input type="hidden" name="page_key" \/>/);
+    assert.match(html, /src="\/ui\/js\/consent-key\.mjs"/);
     const foreign = await d.httpFetch('/oauth/authorize', {
       method: 'POST',
       redirect: 'manual',
@@ -829,7 +857,12 @@ describe('OAuth for /mcp', () => {
       d.httpFetch('/oauth/authorize', {
         method: 'POST',
         redirect: 'manual',
-        ...form({ request: id, decision, role: 'admin' }),
+        ...form({
+          request: id,
+          decision,
+          role: 'admin',
+          page_key: pageKey(cookie),
+        }),
         headers: { ...form({}).headers, cookie, origin: d.url },
       });
 
@@ -975,7 +1008,9 @@ describe('OAuth for /mcp', () => {
       name: 'Approver',
       roles: ['approver'],
     });
-    const { cookie: theirs } = await testSession(d.services, {
+    const {
+      headers: { cookie: theirs },
+    } = await testSession(d.services, {
       credentialId: 'cred-approver',
       userLabel: 'phone',
       personId: approver.id,
@@ -1012,7 +1047,9 @@ describe('OAuth for /mcp', () => {
       name: 'Second Owner',
       roles: ['owner'],
     });
-    const { cookie: theirs } = await testSession(d.services, {
+    const {
+      headers: { cookie: theirs },
+    } = await testSession(d.services, {
       credentialId: 'cred-second',
       userLabel: 'tablet',
       personId: second.id,
@@ -1074,7 +1111,9 @@ describe('OAuth for /mcp', () => {
       name: 'Member',
       roles: ['member'],
     });
-    const { cookie: theirs } = await testSession(d.services, {
+    const {
+      headers: { cookie: theirs },
+    } = await testSession(d.services, {
       credentialId: 'cred-member',
       userLabel: 'desk',
       personId: member.id,
@@ -1139,7 +1178,9 @@ describe('OAuth for /mcp', () => {
       name: 'Writer',
       groups: [{ group: 'write', projects: ['scoped-demo'] }],
     });
-    const { cookie: as } = await testSession(d.services, {
+    const {
+      headers: { cookie: as },
+    } = await testSession(d.services, {
       credentialId: 'cred-writer',
       userLabel: 'desk',
       personId: writer.id,
@@ -1324,7 +1365,9 @@ describe('OAuth for /mcp', () => {
      * @returns {Promise<string>} The cookie
      */
     const sessionCookie = async (credentialId, personId) => {
-      const { cookie: value } = await testSession(d.services, {
+      const {
+        headers: { cookie: value },
+      } = await testSession(d.services, {
         credentialId,
         userLabel: credentialId,
         personId,
@@ -1455,7 +1498,7 @@ describe('OAuth for /mcp', () => {
         assert.equal(refused.status, 401);
         const approved = await d.httpFetch(
           `/api/v1/approvals/${asked.data.ref}/approve`,
-          { method: 'POST', headers: { cookie, origin: d.url } }
+          { method: 'POST', headers: { ...signedIn(cookie), origin: d.url } }
         );
         assert.equal(approved.status, 200);
         const borrowed = await call(second, 'queue_cancel', {
@@ -1497,7 +1540,7 @@ describe('OAuth for /mcp', () => {
     assert.equal(asked.data.status, 'pending');
     const approved = await d.httpFetch(
       `/api/v1/approvals/${asked.data.ref}/approve`,
-      { method: 'POST', headers: { cookie, origin: d.url } }
+      { method: 'POST', headers: { ...signedIn(cookie), origin: d.url } }
     );
     assert.equal(approved.status, 200);
 

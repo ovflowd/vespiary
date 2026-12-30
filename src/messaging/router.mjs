@@ -6,7 +6,7 @@ import { listensTo, may } from '#services/permissions.mjs';
 import { explainUnanswered, tryApproval } from './chat-approvals.mjs';
 import { recordInbound } from './chat-audit.mjs';
 import { forwardToOrchestrator } from './chat-forward.mjs';
-import { linkAccount } from './chat-link.mjs';
+import { endShownCodes, linkAccount } from './chat-link.mjs';
 import { handleReaction } from './chat-reactions.mjs';
 import { replyTo } from './chat-replies.mjs';
 import { dispatchChatCommand } from './commands.mjs';
@@ -306,6 +306,12 @@ const handleMessage = async (deps, runtime, raw) => {
   const command = parseCommand(message.text);
 
   // Whoever sends it to the group, and whatever they may do there.
+  await endShownCodes(
+    deps,
+    { runtime, message },
+    isGroupLink(command, message)
+  );
+
   if (isGroupLink(command, message)) {
     await linkAccount(deps, { runtime, message }, command?.args[0]);
 

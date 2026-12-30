@@ -11,6 +11,7 @@ import {
   keepingOwnerAccess,
   lockPeople,
 } from './people-checks.mjs';
+import { endLinkCodes } from './private-chats.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { GitGone } from './git-personal.mjs' */
@@ -218,6 +219,7 @@ export const updateCredential = (deps, id, patch, options = {}) => {
     let git = { accounts: 0, logins: [] };
 
     if (after?.personId && after.personId !== current.personId) {
+      await endLinkCodes(deps);
       await deps.store.run('DELETE FROM push_devices WHERE credential_id = ?', [
         id,
       ]);
@@ -363,6 +365,7 @@ export const removeCredential = async (deps, id, options = {}) => {
           id,
         ]);
         await withdrawOwnLinks(deps, credential.personId);
+        await endLinkCodes(deps);
         await endConfirmations(deps, credential);
       }
     );

@@ -102,6 +102,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/audit/stream',
+    config: { sessionProof: 'view' },
     preHandler: requireEverywhere('manage'),
     handler: streamAudit,
   },

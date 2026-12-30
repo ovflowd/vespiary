@@ -11,12 +11,10 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { webHeaders } from '../auth/__tests__/session-case.mjs';
 import { authOfSession } from '../auth/rights.mjs';
 import { accessHolds } from '../auth/scope/stream-access.mjs';
-import {
-  EVENT_SCOPE_RECHECK_MS,
-  SESSION_COOKIE_INSECURE,
-} from '../constants.mjs';
+import { EVENT_SCOPE_RECHECK_MS } from '../constants.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -72,7 +70,7 @@ const signIn = async (services, name, person) => {
  * @returns {Record<string, string>} The headers
  */
 const headersOf = ({ sessionId }) => ({
-  cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+  ...webHeaders(d.services, sessionId),
   origin: ORIGIN,
 });
 

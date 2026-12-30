@@ -1014,9 +1014,10 @@ vespiary config add dashboard.origins https://vespiary.example.com
 ```
 
 Then set `listen.trustProxy` in `config.yaml` (or `VESPIARY_TRUST_PROXY`) to the proxy's address,
-`127.0.0.1` here, and restart the daemon. The proxy has to send `X-Forwarded-Proto: https`, or the
-session cookie is not `Secure`. Caddy and `tailscale serve` do so by themselves; nginx needs
-`proxy_set_header X-Forwarded-Proto $scheme;`.
+`127.0.0.1` here, and restart the daemon. The proxy has to send `X-Forwarded-Proto: https`, which
+also gives the session cookie its `__Host-` name. Caddy and `tailscale serve` do so by themselves;
+nginx needs `proxy_set_header X-Forwarded-Proto $scheme;`. It has to pass the `x-vespiary-key`
+header both ways, which proxies do unless told otherwise.
 
 With [Caddy](https://caddyserver.com):
 
@@ -1047,5 +1048,5 @@ name as above.
 `dashboard.rpId` defaults to the host of the request. Set it to a parent domain
 (`example.com`) only if you want passkeys to work across its subdomains.
 
-`vespiary doctor` checks the public URL, the origins and the RP ID and says what is wrong. It does
-not check `listen.trustProxy` or the proxy's headers.
+`vespiary doctor` checks the public URL, the origins, the RP ID and whether `listen.trustProxy`
+names a proxy for an HTTPS address, and says what is wrong. It does not check the proxy's headers.

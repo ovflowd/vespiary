@@ -317,6 +317,19 @@ export const createSecrets = key => {
     ),
 
     /**
+     * A keyed digest of a value, for one use: only a holder of the master key
+     * can make or check it.
+     *
+     * @param {string} use - What it is for
+     * @param {string} value - The value
+     * @returns {string} The digest, base64url
+     */
+    mac: (use, value) =>
+      createHmac('sha256', derive(material, `vespiary:${use}`, 32))
+        .update(value)
+        .digest('base64url'),
+
+    /**
      * Fingerprints a value with a key derived from the master key.
      *
      * @param {string | Buffer} value - The value to fingerprint

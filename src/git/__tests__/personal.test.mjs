@@ -136,7 +136,7 @@ const register = async (browser, body) => {
  *
  * @param {string} name - Their name
  * @param {any[]} [roles] - What they are
- * @returns {Promise<{ id: string; browser: { base: string; origin: string; jar: Map<string, string>; setCookies: string[]; fetch: BrowserFetch; json: BrowserJson; }; passkey: string; }>} The person and their browser.
+ * @returns {Promise<{ id: string; browser: ReturnType<typeof createBrowser>; passkey: string; }>} The person and their browser.
  */
 const enter = async (name, roles = ['member']) => {
   const person = await d.services.people.create({ name, roles });
@@ -144,6 +144,7 @@ const enter = async (name, roles = ['member']) => {
   const { headers } = await signIn(d, person.id);
   const [cookie = '', session = ''] = headers.cookie.split('=');
   browser.jar.set(cookie, session);
+  browser.key = headers['x-vespiary-key'];
 
   return { id: person.id, browser, passkey: `cred-${person.id}` };
 };
@@ -1274,7 +1275,7 @@ describe('what owners can do about them', () => {
 /**
  * An owner who connected an account of their own.
  *
- * @returns {Promise<{ id: string; browser: { base: string; origin: string; jar: Map<string, string>; setCookies: string[]; fetch: BrowserFetch; json: BrowserJson; }; passkey: string; account: string; }>} The owner, their browser and account.
+ * @returns {Promise<{ id: string; browser: ReturnType<typeof createBrowser>; passkey: string; account: string; }>} The owner, their browser and account.
  */
 const equipped = async (/** @type {string} */ name) => {
   const who = await enter(name, ['owner']);

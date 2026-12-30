@@ -195,6 +195,19 @@ const servePage = async (request, reply) => {
 };
 
 /**
+ * A browser loads the reference's files by itself, and they hold nothing of
+ * this installation, so the session cookie is enough. A new object each time:
+ * Fastify writes into it.
+ *
+ * @returns {{ preHandler: ReturnType<typeof requireRead>, config: { sessionProof: 'cookie' } }}
+ * The route options
+ */
+const readByCookie = () => ({
+  preHandler: requireRead(),
+  config: { sessionProof: 'cookie' },
+});
+
+/**
  * The API reference at `/api/docs`, for anyone with a read role: the page,
  * its script, Redoc and the OpenAPI document it renders. Only the page loads
  * Redoc, so its 2.5 MB are not for anyone who asks; like the dashboard's
@@ -208,21 +221,24 @@ export const registerApiReferenceRoutes = async app => {
   /** @type {string | null} */
   let document = null;
 
-  app.get(REFERENCE_PATH, servePage);
+  app.get(REFERENCE_PATH, { config: { sessionProof: 'cookie' } }, servePage);
   app.get(
     REDOC_PATH,
-    { ...STATIC_ROUTE, preHandler: requireRead() },
+    {
+      ...readByCookie(),
+      config: { ...STATIC_ROUTE.config, sessionProof: 'cookie' },
+    },
     serveRedoc(lazyRedoc())
   );
 
-  app.get(SCRIPT_PATH, { preHandler: requireRead() }, async (_, reply) => {
+  app.get(SCRIPT_PATH, readByCookie(), async (_, reply) => {
     reply.header('cache-control', 'no-cache');
     reply.type('text/javascript; charset=utf-8');
 
     return SCRIPT;
   });
 
-  app.get(DOCUMENT_PATH, { preHandler: requireRead() }, async (_, reply) => {
+  app.get(DOCUMENT_PATH, readByCookie(), async (_, reply) => {
     document ??= servedDocument();
     reply.header('cache-control', 'no-cache');
     reply.type('application/json; charset=utf-8');

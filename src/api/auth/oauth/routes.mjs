@@ -287,11 +287,17 @@ export const registerOAuthRoutes = async (app, ctx) => {
       );
     }
 
-    scope.get(PATHS.authorize, (request, reply) =>
-      showConsent(deps, request, reply)
+    // A browser loads and posts this page without the dashboard's key, so the
+    // answer carries it in the form (`answerConsent`).
+    scope.get(
+      PATHS.authorize,
+      { config: { sessionProof: 'cookie' } },
+      (request, reply) => showConsent(deps, request, reply)
     );
-    scope.post(PATHS.authorize, open, (request, reply) =>
-      answerConsent(deps, request, reply)
+    scope.post(
+      PATHS.authorize,
+      { ...open, config: { sessionProof: 'cookie' } },
+      (request, reply) => answerConsent(deps, request, reply)
     );
   });
 };

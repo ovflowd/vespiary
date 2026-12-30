@@ -64,18 +64,18 @@ for (const driver of DRIVERS) {
       userLabel: 'other',
     });
     /** Call as the given browser.
-     * @param {string} cookie - Session
+     * @param {Record<string, string>} signed - Session headers
      * @param {string} [suffix] - Subpath
      * @param {object} [body] - POST data
      * @param {number} [status] - Expected status
      * @returns {Promise<any>} Parsed response
      */
-    const call = async (cookie, suffix = '', body, status = 200) => {
+    const call = async (signed, suffix = '', body, status = 200) => {
       const read = suffix ? 'DELETE' : 'GET';
       const response = await d.httpFetch(path + suffix, {
         method: body ? 'POST' : read,
         headers: {
-          cookie,
+          ...signed,
           origin,
           ...(body && { 'content-type': 'application/json' }),
         },
@@ -93,10 +93,10 @@ for (const driver of DRIVERS) {
     const cluster = d.daemon.ctx.config.cluster;
     const mode = cluster.mode;
     cluster.mode = 'satellite';
-    await call(ann.cookie, '', undefined, 409);
+    await call(ann.headers, '', undefined, 409);
     cluster.mode = mode;
     await call(
-      ann.cookie,
+      ann.headers,
       '',
       { ...input, endpoint: 'https://localhost' },
       400
@@ -109,13 +109,13 @@ for (const driver of DRIVERS) {
         text: `May I ${i}?`,
       });
     }
-    const { id, sent: greeted } = await call(ann.cookie, '', input);
+    const { id, sent: greeted } = await call(ann.headers, '', input);
     assert.ok(id);
     assert.equal(greeted, true);
     assert.equal(sent, 1);
     const [known] = await d.services.pushDevices.due(a.id);
     assert.equal(known?.seen.size, 501);
-    const mine = await call(ann.cookie);
+    const mine = await call(ann.headers);
     assert.ok(mine.publicKey);
     assert.deepEqual(Object.keys(mine.devices[0]).toSorted(), [
       'broken',
@@ -124,14 +124,14 @@ for (const driver of DRIVERS) {
       'label',
       'lastSentAt',
     ]);
-    const theirs = await call(bob.cookie);
+    const theirs = await call(bob.headers);
     assert.deepEqual(theirs.devices, []);
-    const check = await call(bob.cookie, '/check', { endpoint });
+    const check = await call(bob.headers, '/check', { endpoint });
     assert.deepEqual(check, { mine: false });
-    await call(bob.cookie, '', input, 409);
-    await call(bob.cookie, `/${id}/test`, {}, 404);
-    await call(bob.cookie, `/${id}`, undefined, 404);
-    const test = await call(ann.cookie, `/${id}/test`, {});
+    await call(bob.headers, '', input, 409);
+    await call(bob.headers, `/${id}/test`, {}, 404);
+    await call(bob.headers, `/${id}`, undefined, 404);
+    const test = await call(ann.headers, `/${id}/test`, {});
     assert.deepEqual(test, { id, sent: true });
     assert.equal(sent, 2);
     const second = await testSession(d.services, {
@@ -139,25 +139,25 @@ for (const driver of DRIVERS) {
       credentialId: 'phone',
       userLabel: 'phone',
     });
-    const own = await call(second.cookie, '/check', { endpoint });
+    const own = await call(second.headers, '/check', { endpoint });
     assert.deepEqual(own, { mine: true, id, broken: false });
     accepts = 403;
-    const refused = await call(second.cookie, `/${id}/test`, {});
+    const refused = await call(second.headers, `/${id}/test`, {});
     assert.deepEqual(refused, { id, sent: false });
-    const broken = await call(second.cookie, '/check', { endpoint });
+    const broken = await call(second.headers, '/check', { endpoint });
     assert.deepEqual(broken, { mine: true, id, broken: true });
-    const again = await call(second.cookie, '', input);
+    const again = await call(second.headers, '', input);
     assert.deepEqual(again, { id, sent: false });
     accepts = 201;
-    await call(second.cookie, '', input);
-    const repaired = await call(second.cookie, '/check', { endpoint });
+    await call(second.headers, '', input);
+    const repaired = await call(second.headers, '/check', { endpoint });
     assert.equal(repaired.broken, false);
     await webSessions.revoke(ann.sessionId);
     const future = d.daemon.ctx.clock.now() + 601000;
     t.mock.method(d.daemon.ctx.clock, 'now', () => future);
-    const stale = await call(second.cookie, '', input, 403);
+    const stale = await call(second.headers, '', input, 403);
     assert.equal(stale.error.code, 'E_CONFIRM');
-    await call(second.cookie, `/${id}`, undefined, 200);
+    await call(second.headers, `/${id}`, undefined, 200);
     const rows = await audit.list({ limit: 100 });
     const actions = rows.filter(row => row.action.startsWith('push.'));
     assert.deepEqual(actions.map(row => row.action).toSorted(), [

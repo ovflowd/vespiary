@@ -2,6 +2,8 @@ import { isConfirmed } from '#access/sensitive.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
 
+import { PAGE_KEY_HEADER } from '../../constants.mjs';
+import { matchesKey, sessionIdOf } from '../guard.mjs';
 import { ACTION_TEXT, hasAction, isInNoGroup } from '../rights.mjs';
 import { isProjectLimited } from '../scope/visibility.mjs';
 import {
@@ -23,6 +25,13 @@ import { issuerOf, resourceOf } from './site.mjs';
 /** @import { OAuthClient, PendingRequest } from './types.d.ts' */
 
 /** @typedef {{ ctx: ModuleContext, store: OAuthStore }} ConsentDeps */
+
+/**
+ * What an answer without the dashboard page's key is told: the browser holds
+ * a session cookie, but not what the dashboard keeps beside it.
+ */
+const SIGN_IN_AGAIN =
+  'Sign in to the dashboard in this browser again, then start again from the application.';
 
 /** What the person is told when a consent answer finds no request. */
 const EXPIRED =
@@ -220,6 +229,8 @@ const consentPage = (reply, { client, id, pending }) => {
 <strong>${escapeHtml(destination)}</strong>.</p>
 <form method="post" action="/oauth/authorize">
   <input type="hidden" name="request" value="${escapeHtml(id)}" />
+  <input type="hidden" name="page_key" />
+  <script type="module" src="/ui/js/consent-key.mjs"></script>
   <fieldset>
     <legend>What it may do</legend>
     <p>The client can read what you can read. Tick any extra permissions it needs.
@@ -442,6 +453,31 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, form }) => {
 };
 
 /**
+ * The dashboard session a consent answer is made in: the form carries the
+ * key of the page whose session cookie it came with, or the request's header
+ * does.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @param {string | undefined} field - The form's key
+ * @returns {Auth | null} The session, or null
+ */
+const dashboardAuth = (ctx, request, field) => {
+  const { auth } = request;
+
+  if (auth?.via !== 'web') {
+    return null;
+  }
+
+  const { webSessions } = ctx.services;
+  const sessionId = sessionIdOf(request) ?? '';
+
+  const key = field ?? request.headers[PAGE_KEY_HEADER];
+
+  return matchesKey(key, webSessions.browserKeys(sessionId).key) ? auth : null;
+};
+
+/**
  * `POST /oauth/authorize`: the consent form's answer. Only the dashboard
  * session that saw the page may answer it, once; the global same-origin
  * check has already refused a form sent from another site.
@@ -453,18 +489,15 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, form }) => {
  */
 export const answerConsent = async ({ ctx, store }, request, reply) => {
   const form = readParams(consentForm, request.body);
-  const { auth } = request;
-
-  if (auth?.via !== 'web') {
-    return sendError(
-      reply,
-      401,
-      'Sign in to the dashboard, then start again from the application.'
-    );
-  }
 
   if (!form) {
     return sendError(reply, 400, EXPIRED);
+  }
+
+  const auth = dashboardAuth(ctx, request, form.page_key);
+
+  if (!auth) {
+    return sendError(reply, 401, SIGN_IN_AGAIN);
   }
 
   const refused = consentRefusal(auth);

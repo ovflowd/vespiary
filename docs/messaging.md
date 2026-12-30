@@ -35,7 +35,8 @@ vespiary people link alice telegram 123456789
 Platform ids are hard to find, so let people link themselves: `vespiary people link-code bob` prints
 a one-time code that Bob sends to the bot as `/link <code>`, in a private message. A code sent to
 the group stops working. That is the only message Vespiary reads from strangers. Everything else they
-send is dropped unread. Demoting or removing an owner ends every open code.
+send is dropped unread. Demoting or removing an owner ends every open code, and so does removing a
+passkey or moving it to another person.
 
 An identity on a platform with no channel reaches nothing until you add one. The dashboard's person
 form asks for ids only on platforms that have a channel, and marks an identity on any other, which

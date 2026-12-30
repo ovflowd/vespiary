@@ -60,12 +60,12 @@ before(async () => {
     name: 'Olga',
     roles: ['owner'],
   });
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId: 'cred-olga',
     personId: id,
     userLabel: 'Laptop',
   });
-  owner = { cookie, origin: ORIGIN };
+  owner = { ...signed, origin: ORIGIN };
   const created = await d.services.tokens.create({
     label: 'ci',
     role: 'admin',
@@ -146,13 +146,13 @@ describe('who may loosen the landing approval rule', () => {
     const unchanged = await rule();
     assert.equal(unchanged.countOwnApprovals, false);
     const [{ id: personId }] = await d.services.people.list();
-    const { cookie } = await testSession(d.services, {
+    const { headers: signed } = await testSession(d.services, {
       credentialId: 'cred-olga-2',
       personId,
       userLabel: 'Desk',
     });
     const confirmed = await send(
-      { cookie, origin: ORIGIN },
+      { ...signed, origin: ORIGIN },
       'PATCH',
       '/api/v1/settings/landing',
       LOOSER
@@ -256,12 +256,12 @@ describe('who may loosen the landing approval rule', () => {
       'Delete the project strict, which has a landing approval rule of its own'
     );
     const [{ id: personId }] = await d.services.people.list();
-    const { cookie } = await testSession(d.services, {
+    const { headers: signed } = await testSession(d.services, {
       credentialId: 'cred-olga-3',
       personId,
       userLabel: 'Tablet',
     });
-    const confirmed = await send({ cookie, origin: ORIGIN }, 'DELETE', url);
+    const confirmed = await send({ ...signed, origin: ORIGIN }, 'DELETE', url);
     assert.equal(confirmed.status, 204, JSON.stringify(confirmed.body));
   });
 
@@ -306,12 +306,12 @@ for (const caller of [
           ? { groups: [{ group: 'admin', projects: [project] }] }
           : { roles: ['observer'] }),
       });
-      const { cookie } = await testSession(d.services, {
+      const { headers: signed } = await testSession(d.services, {
         credentialId: caller,
         personId: id,
         userLabel: caller,
       });
-      headers = { cookie, origin: ORIGIN };
+      headers = { ...signed, origin: ORIGIN };
     }
     const url = `/api/v1/projects/${project}/check-rules`;
     const view = await send(headers, 'GET', url);

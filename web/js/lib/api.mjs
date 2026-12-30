@@ -1,4 +1,5 @@
 import { API_BASE } from './constants.mjs';
+import { keepKeys, keyHeaders } from './page-key.mjs';
 import { LiveSocket } from './socket.mjs';
 import { askConfirmation } from './sudo.mjs';
 import {
@@ -93,6 +94,7 @@ const requestInit = (method, body, options) => {
   /** @type {Record<string, string>} */
   const headers = {
     accept: 'application/json, text/plain;q=0.9',
+    ...keyHeaders(),
     ...options.headers,
   };
   // A file goes as its raw bytes (uploads to a node's inbox), anything else
@@ -286,6 +288,7 @@ const requestOnce = async (method, path, body, options = {}) => {
     requestInit(method, body, headers ? { ...options, headers } : options)
   );
   noteSession(path, response.status);
+  keepKeys(response.headers);
 
   if (response.status === 304 && kept) {
     return JSON.parse(kept.text);

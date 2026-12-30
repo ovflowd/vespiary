@@ -8,6 +8,7 @@ import { actionsNamed, actionsReading } from '#web/lib/audit-actions.mjs';
 import { CHANGE_AREAS } from './changes.mjs';
 import { publicEventData, scrubActor, scrubText } from './logs/redaction.mjs';
 import { clampLimit } from './pagination.mjs';
+import { asServer } from './people-basics.mjs';
 
 /**
  * Extract a person id from a trusted principal used by approvals.
@@ -48,9 +49,8 @@ const toEntry = row => ({
 });
 
 /**
- * Records an administrative action. `data` passes through the redactor:
- * anything under a key that looks like a credential is masked. Pages that
- * show what the action is about are told to read it again.
+ * Writes one audit entry and tells the pages that show what it is about to
+ * read it again.
  *
  * @param {ServiceDeps} deps - The store, the clock and the transactor
  * @param {{ actor: string, actorPersonId?: string | null, tokenId?: string | null, via: string,
@@ -58,7 +58,7 @@ const toEntry = row => ({
  * what, with which API token, through which surface, to what
  * @returns {Promise<string>} The entry's id
  */
-export const record = async ({ store, clock, tx }, entry) => {
+const append = async ({ store, clock, tx }, entry) => {
   const id = newId(ID_PREFIX.audit);
 
   await store.run(
@@ -90,6 +90,18 @@ export const record = async ({ store, clock, tx }, entry) => {
 
   return id;
 };
+
+/**
+ * Records an administrative action. `data` passes through the redactor:
+ * anything under a key that looks like a credential is masked. What it records
+ * has often happened already, so no check of a request's caller may keep it
+ * out.
+ *
+ * @param {ServiceDeps} deps - The store, the clock and the transactor
+ * @param {Parameters<typeof append>[1]} entry - As `append` takes it
+ * @returns {Promise<string>} The entry's id
+ */
+export const record = (deps, entry) => asServer(() => append(deps, entry));
 
 /**
  * @typedef {{ area?: 'integrations', action?: string, actor?: string, search?: string,

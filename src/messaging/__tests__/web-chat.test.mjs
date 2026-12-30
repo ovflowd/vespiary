@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it, mock } from 'node:test';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { storeNewerChat } from '#test/newer-chat.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { webHeaders } from '../../api/auth/__tests__/session-case.mjs';
 import {
   REQUEST_MESSAGE_NAMESPACE,
   WEB_CHANNEL_ID,
@@ -77,7 +77,7 @@ const signIn = async (name, person = {}) => {
   return {
     id,
     headers: {
-      cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+      ...webHeaders(d.services, session.sessionId),
       origin: ORIGIN,
     },
   };
@@ -1298,7 +1298,7 @@ describe('dashboard chat', () => {
     const listen = async headers => {
       const controller = new AbortController();
       const response = await d.httpFetch('/api/v1/events', {
-        headers: { cookie: headers.cookie ?? '' },
+        headers,
         signal: controller.signal,
       });
       let text = '';

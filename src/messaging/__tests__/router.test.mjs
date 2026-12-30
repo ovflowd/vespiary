@@ -1635,6 +1635,57 @@ describe('messaging router', () => {
       }
     });
 
+    it('ends a code shown in a group without /link, whoever shows it and how', async () => {
+      const erin = await h.services.people.create({
+        name: 'Erin',
+        roles: ['member'],
+      });
+      /** @type {((code: string) => Parameters<typeof h.receive>[0])[]} */
+      const shown = [
+        code => ({ from: PHONES.stranger, text: code }),
+        code => ({
+          from: PHONES.alice,
+          text: `mine is ${code.toLowerCase()}`,
+        }),
+        code => ({
+          from: PHONES.stranger,
+          text: 'look',
+          forwarded: [{ from: null, text: code }],
+        }),
+        code => ({
+          from: PHONES.stranger,
+          text: 'this one',
+          quoted: { messageId: 'q1', text: code, fromBot: false },
+        }),
+      ];
+      for (const message of shown) {
+        const { code } = await h.services.people.createLinkCode(erin.id);
+        await h.receive(message(code));
+        assert.match(groupTexts(h).at(-1) ?? '', /no longer works/);
+        const linked = await h.services.people.redeemLinkCode(
+          code,
+          'whatsapp',
+          PHONES.stranger
+        );
+        assert.equal(linked, null, message('CODE').text);
+      }
+
+      // Nobody else reads a private message.
+      const { code } = await h.services.people.createLinkCode(erin.id);
+      await h.receive({
+        from: PHONES.stranger,
+        chatKind: 'dm',
+        chatId: PHONES.stranger,
+        text: code,
+      });
+      const linked = await h.services.people.redeemLinkCode(
+        code,
+        'whatsapp',
+        PHONES.stranger
+      );
+      assert.equal(linked?.id, erin.id);
+    });
+
     it('ends a code that a linked account sends', async () => {
       const erin = await h.services.people.create({
         name: 'Erin',

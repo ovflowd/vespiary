@@ -10,11 +10,14 @@ import { assertAllowedOrigin, assertInGroup } from './auth/guard.mjs';
 import { revocationKeys } from './auth/rights.mjs';
 import {
   LIVE_FRAME_MAX,
+  LIVE_KEY_PROTOCOL,
   LIVE_MAX_SOCKETS,
   LIVE_MAX_STREAMS,
   LIVE_MISSED_PONGS,
   LIVE_PATH,
+  LIVE_PROTOCOL,
   LIVE_WINDOW_BYTES,
+  PAGE_KEY_HEADER,
   SSE_KEEPALIVE_MS,
 } from './constants.mjs';
 import { toErrorResponse } from './errors.mjs';
@@ -86,7 +89,35 @@ const FORWARDED = [
   'x-forwarded-for',
   'x-forwarded-host',
   'x-forwarded-proto',
+  PAGE_KEY_HEADER,
 ];
+
+/**
+ * @param {Set<string>} offered - The subprotocols a page offers
+ * @returns {string | false} The one answered: never the one with its key
+ */
+const answeredProtocol = offered => offered.has(LIVE_PROTOCOL) && LIVE_PROTOCOL;
+
+/**
+ * The upgrade's headers its streams' requests carry. A browser sets no header
+ * on a WebSocket, so a page offers its key as a subprotocol.
+ *
+ * @param {IncomingMessage} req - The upgrade request
+ * @returns {Record<string, string>} The headers
+ */
+const pageHeaders = req => {
+  const headers = forwardedHeaders(req, FORWARDED);
+  const offered = req.headers['sec-websocket-protocol']
+    ?.split(',')
+    .map(protocol => protocol.trim())
+    .find(protocol => protocol.startsWith(LIVE_KEY_PROTOCOL));
+
+  if (offered) {
+    headers[PAGE_KEY_HEADER] = offered.slice(LIVE_KEY_PROTOCOL.length);
+  }
+
+  return headers;
+};
 
 /**
  * The routes a page may open, and no other. Ids are plain words, so no path
@@ -356,7 +387,7 @@ const upgrade = async (state, { req, socket, head }) => {
   state.sockets.add(socket);
   socket.once('close', () => state.sockets.delete(socket));
 
-  const headers = forwardedHeaders(req, FORWARDED);
+  const headers = pageHeaders(req);
   /** @type {LiveCall} */
   const call = {};
 
@@ -413,6 +444,7 @@ export const createLiveHub = (app, ctx) => {
       clientTracking: false,
       maxPayload: LIVE_FRAME_MAX,
       perMessageDeflate: false,
+      handleProtocols: answeredProtocol,
     }),
     connections: new Set(),
     sockets: new Set(),

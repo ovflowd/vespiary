@@ -30,7 +30,11 @@ export interface RelyingParty {
 export interface SessionCookie {
   request: FastifyRequest;
   sessionId: string;
+  /** What the page sends beside the cookie, and in addresses it loads. */
+  keys: { key: string; view: string };
   ttlMs: number;
+  /** `dashboard.origins`, for a request that sends no `Origin`. */
+  origins?: string[];
 }
 
 export interface PublicSite {

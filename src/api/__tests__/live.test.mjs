@@ -267,7 +267,8 @@ const upgradeStatus = async options => {
 describe('opening the socket', () => {
   it('takes a signed-in dashboard page and no other caller', async () => {
     const { headers } = await signIn('Opener');
-    const { cookie, origin } = headers;
+    const { origin, ...signed } = headers;
+    const { cookie } = signed;
     const { token } = await d.services.tokens.create({
       label: 'script',
       role: 'admin',
@@ -290,13 +291,14 @@ describe('opening the socket', () => {
         { origin },
         `${LIVE_PATH}?token=${token}&access_token=${token}`,
       ],
-      ['no origin', 403, { cookie }],
-      ['a foreign origin', 403, { cookie, origin: 'https://evil.example' }],
+      ['no origin', 403, signed],
+      ['a foreign origin', 403, { ...signed, origin: 'https://evil.example' }],
       [
         'another port of this host',
         403,
-        { cookie, origin: 'http://127.0.0.1:1' },
+        { ...signed, origin: 'http://127.0.0.1:1' },
       ],
+      ["a session's cookie without its page's key", 401, { cookie, origin }],
     ];
 
     for (const [who, status, sent, path] of callers) {
@@ -364,6 +366,7 @@ describe('opening the socket', () => {
     const { sessionId } = await signIn('Proxied', { base: proxied });
     const forwarded = {
       cookie: `${SESSION_COOKIE}=${sessionId}`,
+      'x-vespiary-key': proxied.services.webSessions.browserKeys(sessionId).key,
       origin: 'https://hive.example',
       'x-forwarded-for': '203.0.113.9',
       'x-forwarded-proto': 'https',

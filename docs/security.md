@@ -357,16 +357,28 @@ on: no `VESPIARY_TRUST_PROXY`, no public address in `instance.publicUrl` or `das
 forwarding header and a loopback `Host`. A scraper on the host of a published instance sends an
 `observer` token.
 
-Sessions are `HttpOnly`, `SameSite=Strict` cookies, `Secure` over HTTPS. A browser sends a cookie to
-every port of its host name. So on plain `http://localhost`, a page on another port of `localhost`,
-such as one that a job serves or that you forward from another machine, can get the session cookie
-whenever that browser shows it, even if a link led there. Keep the dashboard in a browser profile of
-its own, and open such pages in another one. Behind an HTTPS proxy that `listen.trustProxy` names
-and that sends `X-Forwarded-Proto: https`, the cookie travels over HTTPS only, but still to every
-port of that name, so don't serve a job's pages under it. One lasts
-`dashboard.sessionTtlHours` from its last use, and at most 30 days from when its passkey was last
-used. Requests that change something must come from an origin in `dashboard.origins`, or from
-loopback when that list is empty. `vespiary auth logout-all` ends every session, and
+A session has two halves, and a request needs both. One is an `HttpOnly`, `SameSite=Strict` cookie,
+`Secure` over HTTPS. A browser sends a cookie to every port of its host name, so a page that a job
+serves on another port of `localhost`, or one you forward there from another machine, may be handed
+it. The other half is a key that the dashboard keeps in its browser storage, which stays with its own
+port, and sends as the `x-vespiary-key` header. The cookie alone signs nothing in and learns no key.
+
+- **What a browser loads by itself** sends no header: a picture, a download or an event stream. Those
+  reads take a second key in their address (`view=`), which opens nothing else and nothing without
+  the cookie. A proxy that logs addresses logs it.
+- **The live socket** takes the key as a subprotocol.
+- **The API reference** at `/api/docs`, which holds nothing of your installation, and the page where
+  an MCP client asks for access need only the cookie to open. Approving a client needs the key.
+- **Both keys come from the master key,** so a restart, another member of the cluster and a passkey
+  confirmation keep them. Signing in makes new ones.
+
+Another port of the same host name can still replace or delete your cookie, which signs you out.
+
+A session lasts `dashboard.sessionTtlHours` from its last use, and at most 30 days from when its
+passkey was last used. Requests that change something must come from an origin in
+`dashboard.origins`, or from loopback when that list is empty. A change whose caller lost access
+while it was on its way is refused when it first writes. `vespiary auth logout-all` ends every
+session, and
 `vespiary auth revoke <id>` removes a passkey and its sessions. Adding, changing and removing
 passkeys, invites and people is audited, with the person each passkey belongs to. The log names a
 dashboard user `passkey:<name>`, so renaming or moving a passkey records its old name and person
@@ -393,7 +405,9 @@ sign-in and unsubscribes if the server says it does not belong to the signed-in 
 that person is in no group or the passkey is linked to nobody.
 A failed check leaves it in place. The sign-in page also lets anyone stop local delivery.
 
-Vespiary reads only `__Host-vsp_session` over HTTPS and only `vsp_session` over HTTP.
+Vespiary reads only `__Host-vsp_session` over HTTPS and only `vsp_session` over HTTP, as
+`listen.trustProxy` tells them apart. Behind an HTTPS proxy it does not name, the cookie is still
+`Secure`, and `vespiary doctor` warns.
 Authenticated API responses default to `Cache-Control: no-store`. Event streams also disallow
 transformation by proxies. Request logs use route templates and omit path values and queries.
 
@@ -410,8 +424,8 @@ and the audit log) over one WebSocket at `/api/v1/live`. It opens those four and
 gives no access a stream over HTTP does not:
 
 - **Only a signed-in dashboard page opens it.** Browsers let any website open a WebSocket, so the
-  upgrade needs the session cookie and an `Origin` from `dashboard.origins`, by the same rule as a
-  change. A token gets 403, in the URL it is ignored, and the unix socket takes no upgrade.
+  upgrade needs the session cookie, the page's key and an `Origin` from `dashboard.origins`, by the
+  same rule as a change. A token gets 403, in the URL it is ignored, and the unix socket takes no upgrade.
 - **Every stream goes through its own route,** as a request of that page: the same sign-in, role and
   project checks, validation and rate limit, and the same check every 15 seconds.
 - **It ends at once,** with every stream on it, when its session or passkey is revoked or its person
@@ -430,9 +444,8 @@ gives no access a stream over HTTP does not:
 Being signed in is not enough for these. They need a passkey of the same person, used **in the last
 ten minutes, in the same browser session**. Signing in counts. After that, every action on the list
 works without another prompt until the ten minutes are over. Using the dashboard does not prolong
-them. A stolen session cookie can therefore do none of this, unless it was taken in those ten
-minutes. When its person confirms again, the browser gets a new cookie and the stolen one stops
-working.
+them. A stolen session can therefore do none of this, unless it was taken in those ten minutes. When
+its person confirms again, the browser gets a new cookie and the stolen one stops working.
 
 | Actions                                                                                                                                                                                                                                                                                                                                                                                                                                                             | With a full-power token |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |

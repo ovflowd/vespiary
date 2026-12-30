@@ -436,12 +436,12 @@ describe('SSE events', () => {
  *
  * @param {string} name - The person's name
  * @param {Record<string, unknown>} [person] - Their roles and permissions
- * @returns {Promise<{ personId: string, sessionId: string, cookie: string }>}
- * The person, the raw session id and the cookie
+ * @returns {Promise<{ personId: string, sessionId: string, signed: Record<string, string> }>}
+ * The person, the raw session id and the headers of their browser
  */
 const signIn = async (name, person = { roles: ['member'] }) => {
   const created = await d.services.people.create({ name, ...person });
-  const { sessionId, cookie } = await testSession(d.services, {
+  const { sessionId, headers: signed } = await testSession(d.services, {
     credentialId: `cred-${name}`,
     personId: created.id,
     userLabel: `${name}'s laptop`,
@@ -450,7 +450,7 @@ const signIn = async (name, person = { roles: ['member'] }) => {
   return {
     personId: created.id,
     sessionId,
-    cookie,
+    signed,
   };
 };
 
@@ -480,7 +480,7 @@ const streamAcross = async (t, init, change) => {
 describe('change signals', () => {
   it('reach dashboard sessions, and no token or CLI', async () => {
     const env = { VESPIARY_SOCKET: d.socket };
-    const { cookie } = await signIn('Watcher');
+    const { signed } = await signIn('Watcher');
     const limited = await signIn('Limited Watcher', {
       roles: ['member'],
       permissions: { actions: ['ask'], projects: [] },
@@ -498,10 +498,10 @@ describe('change signals', () => {
     const since = await d.services.eventsLog.maxId();
     // A session that resumes after an event, as a browser does.
     const session = await d.httpFetch('/api/v1/events', {
-      headers: { cookie, 'last-event-id': String(since) },
+      headers: { ...signed, 'last-event-id': String(since) },
     });
     const limitedSession = await d.httpFetch('/api/v1/events', {
-      headers: { cookie: limited.cookie },
+      headers: limited.signed,
     });
     const script = await d.httpFetch('/api/v1/events', { token });
     const bus = d.daemon.ctx.events;
@@ -535,26 +535,20 @@ describe('an open stream ends once its caller may no longer read it', () => {
   it('ends at sign-out, at logout-all, and once the person is removed', async t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
     const out = await signIn('Leaver');
-    const signedOut = await streamAcross(
-      t,
-      { headers: { cookie: out.cookie } },
-      () => d.services.webSessions.revoke(out.sessionId)
+    const signedOut = await streamAcross(t, { headers: out.signed }, () =>
+      d.services.webSessions.revoke(out.sessionId)
     );
     assert.doesNotMatch(signedOut, /after the change/);
 
     const all = await signIn('Everyone');
-    const loggedOut = await streamAcross(
-      t,
-      { headers: { cookie: all.cookie } },
-      () => d.services.webSessions.revokeAll()
+    const loggedOut = await streamAcross(t, { headers: all.signed }, () =>
+      d.services.webSessions.revokeAll()
     );
     assert.doesNotMatch(loggedOut, /after the change/);
 
     const gone = await signIn('Gone');
-    const removed = await streamAcross(
-      t,
-      { headers: { cookie: gone.cookie } },
-      () => d.services.people.remove(gone.personId)
+    const removed = await streamAcross(t, { headers: gone.signed }, () =>
+      d.services.people.remove(gone.personId)
     );
     assert.doesNotMatch(removed, /after the change/);
   });
@@ -568,10 +562,8 @@ describe('an open stream ends once its caller may no longer read it', () => {
     });
     const owner = await signIn('Demoted', { roles: ['owner'] });
     await signIn('Stays Owner', { roles: ['owner'] });
-    const demoted = await streamAcross(
-      t,
-      { headers: { cookie: owner.cookie } },
-      () => d.services.people.update(owner.personId, { roles: ['member'] })
+    const demoted = await streamAcross(t, { headers: owner.signed }, () =>
+      d.services.people.update(owner.personId, { roles: ['member'] })
     );
     assert.doesNotMatch(demoted, /after the change/);
 
@@ -587,13 +579,10 @@ describe('an open stream ends once its caller may no longer read it', () => {
     assert.doesNotMatch(byToken, /after the change/);
 
     const member = await signIn('Limited');
-    const limited = await streamAcross(
-      t,
-      { headers: { cookie: member.cookie } },
-      () =>
-        d.services.people.update(member.personId, {
-          permissions: { actions: ['ask'], projects: ['only-this'] },
-        })
+    const limited = await streamAcross(t, { headers: member.signed }, () =>
+      d.services.people.update(member.personId, {
+        permissions: { actions: ['ask'], projects: ['only-this'] },
+      })
     );
     assert.doesNotMatch(limited, /after the change/);
   });
@@ -611,7 +600,7 @@ describe('an open stream ends once its caller may no longer read it', () => {
 
     const kept = await signIn('Unchanged', { roles: ['owner'] });
     const response = await d.httpFetch('/api/v1/events?types=alert', {
-      headers: { cookie: kept.cookie },
+      headers: kept.signed,
     });
     const reading = readEvents(response, 1);
     t.mock.timers.tick(EVENT_SCOPE_RECHECK_MS + 1);
@@ -626,7 +615,7 @@ describe('an open stream ends once its caller may no longer read it', () => {
     t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() });
     const quiet = await signIn('Quiet');
     const response = await d.httpFetch('/api/v1/events', {
-      headers: { cookie: quiet.cookie },
+      headers: quiet.signed,
     });
     assert.equal(response.status, 200);
     const text = response.text();

@@ -136,7 +136,7 @@ const sessions = {};
  */
 const sessionOf = async (name, person) => {
   const created = await d.services.people.create({ name, ...person });
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId: `cred-${name}`,
     personId: created.id,
     userLabel: `${name}'s laptop`,
@@ -144,7 +144,7 @@ const sessionOf = async (name, person) => {
 
   return {
     id: created.id,
-    headers: { cookie },
+    headers: signed,
   };
 };
 

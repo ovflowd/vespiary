@@ -426,18 +426,21 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/jobs/:id/output',
+    config: { sessionProof: 'view' },
     preHandler: ownJob,
     handler: readJobFile('output'),
   },
   {
     method: 'GET',
     url: '/jobs/:id/log',
+    config: { sessionProof: 'view' },
     preHandler: ownJob,
     handler: readJobFile('log'),
   },
   {
     method: 'GET',
     url: '/jobs/:id/setup',
+    config: { sessionProof: 'view' },
     preHandler: ownJob,
     handler: readJobFile('setup'),
   },

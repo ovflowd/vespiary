@@ -669,7 +669,7 @@ async function checkRuleRoutes() {
       '--session',
       '-',
     ],
-    { stdin: 'fake-session' }
+    { stdin: 'fake-session~fake-key' }
   );
   assert.equal(result.code, 0, result.stderr);
 }

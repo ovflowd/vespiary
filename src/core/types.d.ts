@@ -39,6 +39,8 @@ export interface Secrets {
   /** Seals into the compact `v1.<nonce>.<ciphertext>.<tag>` form. */
   sealToString(plaintext: string | Buffer, aad?: string): string;
   openString(text: string, aad?: string): Buffer;
+  /** A keyed digest of a value for one use, the same wherever the key is. */
+  mac(use: string, value: string): string;
   /** The first 8 hex characters of sha256(key). */
   keyId: string;
   /**

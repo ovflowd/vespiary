@@ -282,7 +282,7 @@ const registerControls = (app, ctx, fleet, mount) => {
 
   app.get(
     `${prefix}/pane/stream`,
-    { preHandler: requireAdmin() },
+    { config: { sessionProof: 'view' }, preHandler: requireAdmin() },
     async (request, reply) => {
       const id = idOf(request);
       const size = viewerSize(request);

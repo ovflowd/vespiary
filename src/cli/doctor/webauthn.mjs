@@ -5,6 +5,11 @@ import { LOOPBACK_LISTEN_HOSTS } from '../constants.mjs';
 /** @import { Check, Listen } from '../types.d.ts' */
 
 /**
+ * @typedef {Listen & { trustProxy?: boolean | string | string[] }} ServedAt
+ * Where the API listens, and the proxies it believes
+ */
+
+/**
  * The same suffix rule browsers apply: the relying party id is the origin's
  * host or a parent domain of it.
  *
@@ -45,7 +50,7 @@ const originFailures = (origin, rpId) => {
 /**
  * Settings that work but leave the dashboard unreachable or inconsistent.
  *
- * @param {{ origins: string[], publicUrl: string | null, listen: Listen }}
+ * @param {{ origins: string[], publicUrl: string | null, listen: ServedAt }}
  * options - The origins, the public URL and the listen address
  * @returns {string[]} The warnings
  */
@@ -68,6 +73,17 @@ const originWarnings = ({ origins, publicUrl, listen }) => {
     );
   }
 
+  const behindProxy = [...origins, publicUrl].some(url =>
+    url?.startsWith('https://')
+  );
+
+  // The daemon serves plain HTTP, so HTTPS is a proxy's.
+  if (behindProxy && ![listen.trustProxy].flat().some(Boolean)) {
+    warnings.push(
+      "HTTPS ends at a proxy that listen.trustProxy does not name: set it (or VESPIARY_TRUST_PROXY) to the proxy's address, or everybody behind it shares one sign-in limit"
+    );
+  }
+
   return warnings;
 };
 
@@ -78,7 +94,7 @@ const originWarnings = ({ origins, publicUrl, listen }) => {
  * @param
  * {{ dashboard: { rpId: string | null, origins: string[] }, instance: { publicUrl: string | null } }}
  * settings - The dashboard and instance settings
- * @param {Listen} listen - The API's listen address
+ * @param {ServedAt} listen - The API's listen address
  * @returns {Check} A fail, warn or ok check
  */
 export const webauthnCheck = (settings, listen) => {

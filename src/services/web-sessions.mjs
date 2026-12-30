@@ -102,6 +102,22 @@ const keyOf = sessionId => {
 };
 
 /**
+ * What a browser must send beside a session's cookie. A cookie goes to every
+ * port of its host name, while what a page stores stays with its own port.
+ * Both come from the master key, so nothing more is stored and they hold on
+ * every member, after a restart and after a passkey confirmation.
+ *
+ * @param {ServiceDeps} deps - The installation's key
+ * @param {string} sessionId - The raw session id from the cookie
+ * @returns {{ key: string, view: string }} The key every request sends, and
+ * the one that only reads, for the addresses a browser loads by itself
+ */
+const browserKeys = ({ secrets }, sessionId) => ({
+  key: secrets.mac('dashboard-page', keyOf(sessionId)),
+  view: secrets.mac('dashboard-view', keyOf(sessionId)),
+});
+
+/**
  * Starts a dashboard session; only the SHA-256 of its id is stored.
  *
  * @param {ServiceDeps} deps - The store and clock
@@ -379,7 +395,8 @@ const pruneExpired = async ({ store, clock }) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ people: PeopleService }} services - The people passkeys and
  * invites belong to
- * @returns {BoundOperations<{ create: typeof create, confirm: typeof confirm,
+ * @returns {BoundOperations<{ browserKeys: typeof browserKeys, create: typeof
+ * create, confirm: typeof confirm,
  * verify: typeof verify, lookup: typeof lookup, revoke: typeof revoke,
  * revokeByHash: typeof revokeByHash, revokeAll: typeof revokeAll, list: typeof
  * list, pruneExpired: typeof pruneExpired, setupState: typeof setupState,
@@ -398,6 +415,7 @@ export const createWebSessionsService = (deps, { people }) =>
   bindOperations(
     { ...deps, people },
     {
+      browserKeys,
       create,
       confirm,
       verify,

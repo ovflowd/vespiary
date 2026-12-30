@@ -255,6 +255,7 @@ const nodeFileRoutes = () => {
     {
       method: 'GET',
       url: '/nodes/:id/files/content',
+      config: { sessionProof: 'view' },
       preHandler: admin,
       handler: download,
     },

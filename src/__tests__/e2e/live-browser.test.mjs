@@ -82,7 +82,7 @@ const orchestrator = {
     }));
     app.get(
       '/orchestrators/:id/pane/stream',
-      { preHandler: requireAdmin() },
+      { config: { sessionProof: 'view' }, preHandler: requireAdmin() },
       async (request, reply) => {
         if (refusals > 0) {
           refusals -= 1;
@@ -184,6 +184,11 @@ const openTabs = async (t, { url = daemon.url, session = sessionId } = {}) => {
   await context.addCookies([
     { name: SESSION_COOKIE_INSECURE, value: session, url },
   ]);
+  // What the dashboard keeps beside the cookie, as its sign-in would.
+  await context.addInitScript(({ key, view }) => {
+    localStorage.setItem('vespiary.key', key);
+    localStorage.setItem('vespiary.view', view);
+  }, daemon.ctx.services.webSessions.browserKeys(session));
   await context.addInitScript(() => {
     const Real = globalThis.EventSource;
     Object.assign(globalThis, {

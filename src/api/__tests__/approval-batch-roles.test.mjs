@@ -77,14 +77,14 @@ const ownerSession = async (roles = ['owner']) => {
     roles,
   });
   const credentialId = `cred-${host}`;
-  const { cookie } = await testSession(d.services, {
+  const { headers: signed } = await testSession(d.services, {
     credentialId,
     personId: person.id,
     userLabel: 'A laptop',
   });
 
   return {
-    cookie,
+    ...signed,
     origin: 'https://hive.example',
   };
 };
@@ -179,13 +179,13 @@ const memberOf = async (group, project) => {
   });
   /** @returns {Promise<Record<string, string>>} Headers of a new session */
   const again = async () => {
-    const { cookie } = await testSession(d.services, {
+    const { headers: signed } = await testSession(d.services, {
       credentialId: `cred-${++host}`,
       personId: person.id,
       userLabel: 'A laptop',
     });
 
-    return { cookie, origin: 'https://hive.example' };
+    return { ...signed, origin: 'https://hive.example' };
   };
   const headers = await again();
 

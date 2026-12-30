@@ -6,7 +6,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { webHeaders } from '../auth/__tests__/session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -200,7 +200,7 @@ const addCaller = async (name, person, permissions) => {
       });
 
       return {
-        cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+        ...webHeaders(d.services, sessionId),
         origin: ORIGIN,
       };
     },

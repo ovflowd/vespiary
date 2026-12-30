@@ -1849,6 +1849,7 @@ describe('sudo mode: what counts as a confirmation', () => {
     for (const [name, value] of browser.jar) {
       thief.jar.set(name, value);
     }
+    thief.key = browser.key;
     const early = await inBrowser(thief)('POST', '/tokens', probe);
     asks(early);
 
@@ -1862,6 +1863,7 @@ describe('sudo mode: what counts as a confirmation', () => {
     for (const [name, value] of browser.jar) {
       tab.jar.set(name, value);
     }
+    tab.key = browser.key;
     const there = await inBrowser(tab)('POST', '/tokens', probe);
     assert.equal(there.status, 201, JSON.stringify(there.body));
     const later = await d.services.webSessions.list();
@@ -2388,22 +2390,13 @@ const callTool = async (client, name, args) => {
   };
 };
 
-/**
- * The cookies a browser sends.
- *
- * @param {TestBrowser} target - The browser
- * @returns {string} The header
- */
-const cookieOf = target =>
-  [...target.jar].map(([name, value]) => `${name}=${value}`).join('; ');
-
 describe('sudo mode over MCP', () => {
   it('goes on in the same MCP session once its person has confirmed', async () => {
     await age(11 * MINUTE_MS);
-    const headers = { cookie: cookieOf(browser), origin: browser.origin };
+    const headers = { ...browser.headers(), origin: browser.origin };
     const client = await mcpClient(headers);
     await confirm(browser, olive.passkey);
-    headers.cookie = cookieOf(browser);
+    Object.assign(headers, browser.headers());
     const answer = await callTool(client, 'git_policy', {});
     assert.equal(answer.isError, false, answer.text);
     await client.close();
@@ -2412,7 +2405,7 @@ describe('sudo mode over MCP', () => {
   it('does not let an old browser session around the prompt', async () => {
     await age(11 * MINUTE_MS);
     const client = await mcpClient({
-      cookie: cookieOf(browser),
+      ...browser.headers(),
       origin: browser.origin,
     });
     const earlier = await d.services.settings.get('gitPolicy');

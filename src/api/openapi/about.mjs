@@ -16,9 +16,9 @@ export const INFO_DESCRIPTION = `Anything the dashboard or the CLI does, a scrip
 | --------------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
 | Unix socket     | Connect to \`$VESPIARY_HOME/run/vespiary.sock\` | \`admin\`                                                               |
 | Token           | \`Authorization: Bearer vsp_...\`               | What its list allows of what its person may, or its role                |
-| Passkey session | The dashboard's cookie                          | \`admin\` for an owner's passkey, else \`observer\` and the person's actions |
+| Passkey session | The dashboard's cookie and its page's key       | \`admin\` for an owner's passkey, else \`observer\` and the person's actions |
 
-Everybody makes tokens for themselves on the dashboard, under Profile; on the server, \`vespiary tokens create --for <name> --allow <permissions>\` makes one. It is shown once. A passkey session must also send an \`Origin\` from \`dashboard.origins\` on every change; with none set, changes are accepted only from loopback, with the page's own origin.
+Everybody makes tokens for themselves on the dashboard, under Profile; on the server, \`vespiary tokens create --for <name> --allow <permissions>\` makes one. It is shown once. A passkey session is two things a signed-in browser holds: the cookie, and in the \`x-vespiary-key\` header the key the dashboard stores as \`vespiary.key\` (answers that set the cookie carry it). The cookie alone signs nothing in. A passkey session must also send an \`Origin\` from \`dashboard.origins\` on every change; with none set, changes are accepted only from loopback, with the page's own origin.
 
 A token acts as its person: it can never do more than they can at that moment, nor what its list leaves out. The list limits what is done with it; what it reads is what its person may, but for their private notes and the pages of owners. With \`owner\` in its list it does what an owner's session does. Tokens from before 0.2.0 have a role instead, and stop working with 0.3.0.
 

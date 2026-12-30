@@ -47,6 +47,18 @@ export const SESSION_COOKIE = '__Host-vsp_session';
  */
 export const SESSION_COOKIE_INSECURE = 'vsp_session';
 
+/**
+ * What a dashboard page sends beside the cookie, which every port of the host
+ * name receives. An answer that sets the cookie carries it, with the one for
+ * the addresses a browser loads by itself (`?view=`, see `sessionProof`).
+ */
+export const PAGE_KEY_HEADER = 'x-vespiary-key';
+export const VIEW_KEY_HEADER = 'x-vespiary-view';
+
+/** The live socket's subprotocol, and how a page's key goes along with it. */
+export const LIVE_PROTOCOL = 'vespiary';
+export const LIVE_KEY_PROTOCOL = 'vespiary.key.';
+
 export const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export const BODY_LIMIT = 1024 * 1024;

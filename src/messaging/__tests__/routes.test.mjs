@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { openStore } from '#store/index.mjs';
@@ -10,6 +9,7 @@ import { ageSessions } from '#test/sessions.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { webHeaders } from '../../api/auth/__tests__/session-case.mjs';
 import { createMessagingModule } from '../index.mjs';
 import { createPlatform as createMemoryPlatform } from '../platforms/memory.mjs';
 import { describeChannel } from '../routes/channel-store.mjs';
@@ -300,7 +300,7 @@ describe('messaging routes', () => {
      */
     const read = async () => {
       const response = await d.httpFetch(`${API}/channels/wa/qr`, {
-        headers: { cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}` },
+        headers: webHeaders(d.services, session.sessionId),
       });
       const body = await response.json();
 

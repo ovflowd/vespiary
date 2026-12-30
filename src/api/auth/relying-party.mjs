@@ -1,8 +1,14 @@
 import { isIP } from 'node:net';
 
 import { forbidden, invalid } from '#core/errors.mjs';
+import { isLoopbackAddress } from '#core/net.mjs';
 
-import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import {
+  PAGE_KEY_HEADER,
+  SESSION_COOKIE,
+  SESSION_COOKIE_INSECURE,
+  VIEW_KEY_HEADER,
+} from '../constants.mjs';
 import { assertSameOrigin, sessionCookieName } from './guard.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
@@ -75,19 +81,59 @@ export const resolveRelyingParty = (request, dashboard) => {
 };
 
 /**
- * Sets the session cookie for the request's protocol.
+ * Whether the browser reached the dashboard over HTTPS. A proxy that
+ * `listen.trustProxy` does not name leaves the request looking like plain
+ * HTTP: the page's origin says more then. A read sends none, but passkeys
+ * work over plain HTTP on this machine's own names only, so any other name
+ * is HTTPS, as is all of it where every configured origin is.
+ *
+ * @param {FastifyRequest} request - The request
+ * @param {string[]} origins - `dashboard.origins`
+ * @returns {boolean} True for HTTPS
+ */
+const reachedByHttps = (request, origins) => {
+  const { origin } = request.headers;
+
+  if (request.protocol === 'https') {
+    return true;
+  }
+
+  if (origin) {
+    return origin.startsWith('https://');
+  }
+
+  const { hostname } = request;
+  const local =
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    isLoopbackAddress(hostname);
+
+  return (
+    !local ||
+    (origins.length > 0 && origins.every(one => one.startsWith('https://')))
+  );
+};
+
+/**
+ * Sets the session cookie for the request's protocol, and hands the page its
+ * keys, without which the cookie counts for nothing.
  *
  * @param {FastifyReply} reply - The reply to set it on
- * @param {SessionCookie} session - The request, the session id and how long
- * the cookie lives
+ * @param {SessionCookie} session - The request, the session id, its keys, how
+ * long the cookie lives and `dashboard.origins`
  * @returns {void}
  */
-export const setSessionCookie = (reply, { request, sessionId, ttlMs }) => {
+export const setSessionCookie = (
+  reply,
+  { request, sessionId, keys, ttlMs, origins = [] }
+) => {
   reply.setCookie(sessionCookieName(request), sessionId, {
     ...COOKIE_OPTIONS,
-    secure: request.protocol === 'https',
+    secure: reachedByHttps(request, origins),
     maxAge: Math.floor(ttlMs / 1000),
   });
+  reply.header(PAGE_KEY_HEADER, keys.key);
+  reply.header(VIEW_KEY_HEADER, keys.view);
 };
 
 /**

@@ -101,7 +101,7 @@ const addPerson = async (name, person) => {
     userLabel: name,
   });
   people[name] = id;
-  callers[name] = { cookie: session.cookie, origin: d.url };
+  callers[name] = { ...session.headers, origin: d.url };
 };
 
 before(async () => {

@@ -550,6 +550,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/events',
+    config: { sessionProof: 'view' },
     preHandler: requireRead(),
     handler: streamEvents,
   },

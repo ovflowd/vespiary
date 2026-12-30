@@ -1,3 +1,4 @@
+import { REF_ALPHABET } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { newShortCode } from '#core/ids.mjs';
 
@@ -52,22 +53,31 @@ const keepConflict = error => {
 /**
  * @param {ServiceDeps} deps - The store
  * @param {string} text - A message, which may hold codes in any case
- * @returns {Promise<void>} Once no code in it works
+ * @returns {Promise<number>} How many codes it held, none of which works now
  */
 const discardLinkCode = async (deps, text) => {
   const words = new Set(
     text
       .toUpperCase()
       .match(/[A-Z\d]+/g)
-      ?.filter(word => word.length === LINK_CODE_LENGTH)
+      // Only what a code can be, so chat about other things writes nothing.
+      ?.filter(
+        word =>
+          word.length === LINK_CODE_LENGTH &&
+          [...word].every(letter => REF_ALPHABET.includes(letter))
+      )
   );
 
-  if (words.size > 0) {
-    await deps.store.run(
-      `DELETE FROM link_codes WHERE code IN (${[...words].map(() => '?')})`,
-      [...words]
-    );
+  if (words.size === 0) {
+    return 0;
   }
+
+  const { changes } = await deps.store.run(
+    `DELETE FROM link_codes WHERE code IN (${[...words].map(() => '?')})`,
+    [...words]
+  );
+
+  return changes;
 };
 
 /**
@@ -79,7 +89,7 @@ const discardLinkCode = async (deps, text) => {
  * string }>, redeemLinkCode: (deps: ServiceDeps, code: string, platform:
  * Platform, sender: string | { id: string, channelId: string, chatId: string })
  * => Promise<Person | null>, discardLinkCode: (deps: ServiceDeps, text: string)
- * => Promise<unknown> }} The linking flow, and the end of an exposed code.
+ * => Promise<number> }} The linking flow, and the end of an exposed code.
  */
 export const linkCodes = (get, link) => {
   /**

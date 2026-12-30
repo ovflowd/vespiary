@@ -55,6 +55,55 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
+    it('ends link codes with the passkey that may have confirmed them', async () => {
+      const { people, webSessions } = t.services;
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      const bob = await people.create({ name: 'Bob', roles: ['owner'] });
+      for (const end of [
+        () => webSessions.removeCredential('gone'),
+        () => webSessions.updateCredential('gone', { personId: bob.id }),
+      ]) {
+        await webSessions.addCredential({
+          id: 'gone',
+          userLabel: 'laptop',
+          personId: ana.id,
+          publicKey: new Uint8Array([1]),
+        });
+        const { code } = await people.createLinkCode(ana.id);
+        await end();
+        const linked = await people.redeemLinkCode(code, 'telegram', '42');
+        assert.equal(linked, null);
+        await webSessions.removeCredential('gone').catch(() => {});
+      }
+    });
+
+    it('keeps what a page sends beside its cookie across confirmations and members', async () => {
+      const { people, webSessions } = t.services;
+      const ana = await people.create({ name: 'Ana', roles: ['owner'] });
+      await webSessions.addCredential({
+        id: 'key',
+        userLabel: 'laptop',
+        personId: ana.id,
+        publicKey: new Uint8Array([1]),
+      });
+      const { sessionId } = await webSessions.create({
+        credentialId: 'key',
+        ttlMs: 60_000,
+      });
+      const renewed = await webSessions.confirm(sessionId, {
+        personId: ana.id,
+        ttlMs: 60_000,
+      });
+      assert.ok(renewed);
+      const held = webSessions.browserKeys(sessionId);
+      assert.deepEqual(webSessions.browserKeys(renewed.sessionId), held);
+      assert.notEqual(held.key, held.view);
+      // Nothing of it is kept, so a restart or another member finds the same.
+      const again = await createTestServices({ driver });
+      assert.deepEqual(again.services.webSessions.browserKeys(sessionId), held);
+      await again.cleanup();
+    });
+
     it('hashed sessions with sliding expiry, setup code, invites and credentials', async () => {
       const owner = await t.services.people.create({
         name: 'Owner',

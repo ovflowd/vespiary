@@ -15,6 +15,15 @@ import type { ModuleContext } from '#src/types.d.ts';
 import type { ROLES } from './constants.mjs';
 
 declare module 'fastify' {
+  interface FastifyContextConfig {
+    /**
+     * What a session cookie needs here besides the page's key in its header,
+     * for what a browser loads by itself: `view`, the key that only reads in
+     * the address, or `cookie`, nothing more.
+     */
+    sessionProof?: 'view' | 'cookie';
+  }
+
   interface FastifyRequest {
     auth: Auth | null;
     isSocket: boolean;

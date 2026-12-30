@@ -8,7 +8,7 @@ import { call as callTool, connect, toolNames } from '#test/mcp-client.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { webHeaders } from '../auth/__tests__/session-case.mjs';
 import { ADMIN_ROUTES } from './fixtures/roles/admin.mjs';
 import { REST_ROUTES } from './fixtures/roles/rest.mjs';
 import { TOOL_ROUTES } from './fixtures/roles/tools.mjs';
@@ -157,7 +157,7 @@ const addPersona = async ({ name, group, everywhere }) => {
     });
 
     return {
-      cookie: `${SESSION_COOKIE_INSECURE}=${sessionId}`,
+      ...webHeaders(d.services, sessionId),
       origin: ORIGIN,
     };
   });

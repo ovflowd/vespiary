@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { api, ApiError } from '../../lib/api.mjs';
 import { bytes, clock, dateTime } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
+import { viewUrl } from '../../lib/page-key.mjs';
 import { href } from '../../lib/router.mjs';
 import { useApprovalFacts } from '../../lib/use-approval-facts.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -24,7 +25,7 @@ import { Tooltip } from '../tooltip.mjs';
  * @returns {string} Its URL
  */
 export const uploadUrl = id =>
-  `/api/v1/messaging/web/uploads/${encodeURIComponent(id)}`;
+  viewUrl(`/messaging/web/uploads/${encodeURIComponent(id)}`);
 
 /**
  * A read-only preview linking to the dashboard decision flow.
