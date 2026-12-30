@@ -23,6 +23,7 @@ import {
   dispatch,
   escalate,
 } from './request-dispatch.mjs';
+import { MISSED, missedFollowUp } from './request-follow-up.mjs';
 import { alertBlocker, closeObsolete } from './request-maintenance.mjs';
 import { countGroups, countMatching } from './request-query.mjs';
 import {
@@ -316,6 +317,29 @@ const reopenQueue = async (deps, row) => {
 };
 
 /**
+ * Locks a request for a change of its status, and says whether whoever closes
+ * it has not heard its requester yet.
+ *
+ * @param {RequestDeps} deps - The store and clock
+ * @param {string} id - The request id
+ * @param {Partial<Actor> & { agentOnly?: boolean }} closer - Who closes it
+ * @returns {Promise<{ row: Row, untold: boolean }>} The row and the answer
+ */
+const lockThread = async (deps, id, closer) => {
+  const { store } = deps;
+  const row = await store.get(
+    `SELECT * FROM requests WHERE id = ?${forUpdate(store)}`,
+    [id]
+  );
+  if (!row) {
+    throw notFound(`request ${id} not found`);
+  }
+  const untold = await missedFollowUp(deps, row, closer);
+
+  return { row, untold };
+};
+
+/**
  * Closes an open request, or reopens a closed one, recording who closed it.
  *
  * @param {RequestDeps} deps - The store, transactor and clock
@@ -328,14 +352,11 @@ const setStatus = async (deps, id, actor, status) => {
   const { store, tx, clock } = deps;
   const closing = status === 'closed';
 
-  await tx.run(async () => {
+  const missed = await tx.run(async () => {
     const now = clock.now();
-    const row = await store.get(
-      `SELECT * FROM requests WHERE id = ?${forUpdate(store)}`,
-      [id]
-    );
-    if (!row) {
-      throw notFound(`request ${id} not found`);
+    const { row, untold } = await lockThread(deps, id, closing ? actor : {});
+    if (untold) {
+      return true;
     }
     const waitingOn = await (closing
       ? Promise.resolve(/** @type {const} */ ('none'))
@@ -375,7 +396,14 @@ const setStatus = async (deps, id, actor, status) => {
     if (row.kind === 'blocker' && waitingOn === 'human') {
       await alertBlocker(deps, id);
     }
+
+    return false;
   });
+
+  // Thrown outside: what was noted about telling the orchestrator stays.
+  if (missed) {
+    throw conflict(MISSED);
+  }
 
   return get(deps, id);
 };

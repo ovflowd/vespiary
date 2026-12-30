@@ -5819,7 +5819,7 @@
           "Requests"
         ],
         "summary": "Answer a request",
-        "description": "Roles: `admin`, `orchestrator`, or a person who may `manage` in every project, for a request that does not wait for an owner.\n\nWith `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.",
+        "description": "Roles: `admin`, `orchestrator`, or a person who may `manage` in every project, for a request that does not wait for an owner.\n\nWith `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers. A person's reply on the request they wrote in chat or on the dashboard does not answer it: it goes to the orchestrator as their next message and its `deliveredAt` is `0`. An agent answering before the orchestrator was told of that reply gets 409 once.",
         "parameters": [
           {
             "name": "id",

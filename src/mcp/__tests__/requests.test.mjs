@@ -192,6 +192,36 @@ describe('MCP server', () => {
     assert.ok(Number(answered.revision) > Number(item.revision));
   });
 
+  it("takes a person's token replying on its own request as their next message", async () => {
+    const { requests, people, tokens } = d.services;
+    const person = await people.create({ name: 'Own MCP', roles: ['owner'] });
+    const { token } = await tokens.createFor({
+      label: 'own-mcp',
+      personId: person.id,
+      permissions: ['request', 'ask', 'steer', 'manage'],
+    });
+    const mine = await connect(d.url, token);
+    const { id } = await requests.post({
+      source: 'chat',
+      channelId: 'web',
+      chatKind: 'dm',
+      chatId: `web:${person.id}`,
+      personId: person.id,
+      fromLabel: 'Own MCP via Dashboard chat',
+      text: 'Ship it?',
+    });
+
+    await ok(mine, 'request_reply', { id, text: 'Only the docs' });
+    await mine.close();
+    const listed = await ok(clients.orchestrator, 'list_requests', {
+      waiting_on: 'agent',
+    });
+
+    const item = await requests.get(id);
+    assert.equal(item.waitingOn, 'agent');
+    assert.match(listed.text, /reply by "person:pe_\w+": "Only the docs"/);
+  });
+
   for (const requester of /** @type {const} */ (['member', 'owner'])) {
     for (const tool of ['request_reply', 'reply']) {
       it(`delivers an orchestrator ${tool} that ends in a question to a ${requester} and keeps the request open`, async () => {

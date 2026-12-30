@@ -13,7 +13,7 @@ import {
 } from '#services/requests.mjs';
 
 import { audit } from '../audit.mjs';
-import { actorOf, authOf } from '../auth/caller.mjs';
+import { actorOf, authOf, sessionPerson } from '../auth/caller.mjs';
 import {
   callerRef,
   jobFor,
@@ -179,6 +179,7 @@ const replyToRequest = async (ctx, request, reply) => {
     close: body.close,
     projectId: body.projectId,
     agentOnly: authOf(request).role !== 'admin',
+    present: sessionPerson(authOf(request)) !== null,
   });
 
   await audit(ctx.services, request, {

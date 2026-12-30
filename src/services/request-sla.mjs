@@ -1,9 +1,10 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
-import { sqlList, whereClause } from '#store/sql.mjs';
+import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
 
 import { LATE_NOTE, PRIVATE_DECISION } from './constants.mjs';
+import { MISSED, missedFollowUp } from './request-follow-up.mjs';
 import { countRequests, readableChats } from './request-query.mjs';
 import { requestTextSchema } from './request-thread.mjs';
 
@@ -88,9 +89,18 @@ export const recordWake = async ({ store, clock }, requests) => {
  * @param {Actor} actor - Authenticated sender
  * @returns {Promise<void>} Settles once the request waits for a human.
  */
-export const handOff = ({ store, tx, clock }, id, reason, actor) => {
+export const handOff = async (deps, id, reason, actor) => {
+  const { store, tx, clock } = deps;
   const text = parseInput(requestTextSchema, reason, 'escalation reason');
-  return tx.run(async () => {
+  const heard = await tx.run(async () => {
+    const row = await store.get(
+      `SELECT * FROM requests WHERE id = ?${forUpdate(store)}`,
+      [id]
+    );
+    const untold = await missedFollowUp(deps, row, { agentOnly: true });
+    if (untold) {
+      return false;
+    }
     /** @param {string} where - Which requests may move
      * @returns {Promise<number | bigint>} Whether this one did */
     const take = async where => {
@@ -110,14 +120,20 @@ export const handOff = ({ store, tx, clock }, id, reason, actor) => {
       if (!taken) {
         throw conflict('expected a request waiting for the orchestrator');
       }
-      return;
+      return true;
     }
     await tx.append(
       'request.escalated',
       { kind: 'request', id },
       { requestId: id, by: actor.by, waitingOn: 'human' }
     );
+
+    return true;
   });
+
+  if (!heard) {
+    throw conflict(MISSED);
+  }
 };
 
 /** Give the orchestrator back what earlier versions took from it when it was

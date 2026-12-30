@@ -1527,6 +1527,48 @@ describe('private conversations', () => {
     const unrelated = await d.services.requests.get(rows[2].requestId);
     assert.doesNotMatch(unrelated.text, /On track/);
   });
+  it('takes a reply from the Requests page as the next message of its asker', async () => {
+    const { id, headers } = await signIn('Page replier', { roles: ['owner'] });
+    const created = await change(headers, { action: 'create', title: 'Docs' });
+    const conversationId = created.body.id;
+    await send(headers, 'POST', '/messages', {
+      json: { conversationId, text: 'What is left?' },
+    });
+    const [asked] = await threadUntil(id, rows => rows[0]?.requestId);
+    /** @type {any[]} */
+    const told = [];
+    const stop = d.daemon.ctx.events.on('webchat.message', event =>
+      told.push(event.data)
+    );
+
+    const answer = await send(
+      headers,
+      'POST',
+      `/api/v1/requests/${asked.requestId}/reply`,
+      { json: { text: 'Only the docs' } }
+    );
+    await module.hub()?.sweepReplies();
+    stop();
+
+    assert.equal(answer.status, 201);
+    assert.deepEqual(told, [{ personId: id }]);
+    const path = `/messages?conversationId=${conversationId}`;
+    const page = await send(headers, 'GET', path);
+    assert.deepEqual(
+      page.body.messages.map((/** @type {any} */ row) => [
+        row.direction,
+        row.text,
+      ]),
+      [
+        ['in', 'What is left?'],
+        ['in', 'Only the docs'],
+      ]
+    );
+    assert.equal(page.body.waiting.requestId, asked.requestId);
+    const request = await d.services.requests.get(asked.requestId);
+    assert.equal(request.waitingOn, 'agent');
+  });
+
   it('clears only dialogue, including file access, and keeps pending requests separate', async () => {
     const { id, headers } = await signIn('Clear history', { roles: ['owner'] });
     const file = await send(headers, 'PUT', '/uploads', {

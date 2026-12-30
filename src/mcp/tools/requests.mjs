@@ -122,6 +122,28 @@ const readsOf = auth => ({
   dmReader: dmReaderOf(auth),
 });
 
+/**
+ * What was said last on a request that waits for the orchestrator again, such
+ * as its requester writing more.
+ *
+ * @param {HumanRequest} request - The request
+ * @returns {string} The lines, empty when there is nothing to show
+ */
+const latestReplies = ({ waitingOn, replies = [] }) =>
+  waitingOn === 'agent'
+    ? [
+        ...(replies.length > 3
+          ? [`\n${replies.length - 3} earlier replies: get_replies has them`]
+          : []),
+        ...replies
+          .slice(-3)
+          .map(
+            reply =>
+              `\nreply by ${quoteData(reply.by)}: ${clip(reply.text, 4000, { where: 'get_replies has the whole text', wrap: quoteData })}`
+          ),
+      ].join('')
+    : '';
+
 const listRequestsInput = z.strictObject({
   offset: z.number().int().min(0).max(2147483647).default(0),
   before: idCursor
@@ -323,7 +345,7 @@ export const requestTools = [
         return (
           `## ${request.id} [${request.status}, waiting on ${request.waitingOn}, p${request.priority}, ${request.kind}] ${quoteData(request.title)}\nfrom ${quoteData(request.fromLabel)} via ` +
           `${request.source}, ${ago(request.updatedAt, now)}, ${request.replies?.length ?? 0} replies${handled}${parent}${who}\n` +
-          `${contexts.get(request.id) ?? ''}text: ${clip(request.text, 4000, { where: 'the Requests page has the whole text', wrap: quoteData })}`
+          `${contexts.get(request.id) ?? ''}text: ${clip(request.text, 4000, { where: 'the Requests page has the whole text', wrap: quoteData })}${latestReplies(request)}`
         );
       });
 

@@ -272,7 +272,9 @@ Vespiary checks each message in this order:
    role or permission as above.
 3. **Requests:** anything else in a direct message, or in the group when it mentions the bot or
    replies to it, goes to the orchestrator. Project-scoped replies go by DM, with access checked
-   on each delivery attempt. Other replies come back to the originating chat.
+   on each delivery attempt. Other replies come back to the originating chat. What you write on your
+   own request from the Requests page is your next message to the orchestrator, and is not sent to
+   your chat ([dashboard.md](dashboard.md#requests)).
    One from a direct message is read by you and the orchestrator alone, not by owners
    ([private chats](security.md#private-chats)).
 
