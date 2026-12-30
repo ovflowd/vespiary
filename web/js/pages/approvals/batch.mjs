@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { NoteDialog } from '../../components/note-dialog.mjs';
@@ -157,6 +158,21 @@ function effect(row, command) {
 }
 
 /** @param {Command} command - Shared decision
+ * @param {boolean} passkey - Whether this decision requires a passkey
+ * @param {string} note - Draft included with the decision
+ * @returns {Markup} Details of the decision
+ */
+function decisionNotes({ action, reviewChoice }, passkey, note) {
+  return html`<div class="bulk-note">
+    Decisions are final, and requests that fail checks stay open.
+    ${action === 'approve' && ' Each request uses its default option.'}
+    ${reviewChoice === 'land' && ' Accept the findings, file follow-ups and queue these exact commits. Required checks and landing approvals still apply.'}
+    ${passkey && ' A passkey is required.'}
+    ${note && html`<p class="data-string">Note: ${note}</p>`}
+  </div>`;
+}
+
+/** @param {Command} command - Shared decision
  * @param {any[]} rows - Eligible for submission
  * @returns {boolean} Whether any of them needs a note for this choice */
 const requiresNote = ({ option }, rows) =>
@@ -208,13 +224,6 @@ function useBatchNote() {
   return { ask, dialog };
 }
 
-/** @param {{command:Command}} props - Shared decision
- * @returns {Markup} What else to know before confirming it */
-const Warnings = ({ command: { action, reviewChoice } }) =>
-  html`${action === 'dismiss' && html`<p>Nothing is approved. Whatever waits on these takes it as no: a held job is cancelled and a review loop stops.</p>`}
-  ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
-  ${reviewChoice === 'land' && html`<p>Accept the findings, file follow-ups and queue these exact commits. Required checks and landing approvals still apply.</p>`}`;
-
 /** @param {Command} command - Shared decision
  * @param {any[]} rows - Eligible for submission
  * @param {ReturnType<typeof useBatchNote>['ask']} ask - Opens the note
@@ -239,17 +248,21 @@ async function submit(command, rows, ask) {
   }
   const note = noted ? requestDraft(draft).text.trim() : '';
   const confirmed = await confirmAction({
-    title: `${label} (${rows.length})?`,
+    title: `${label}?`,
     danger: true,
-    confirmLabel: passkey ? 'Confirm with passkey' : 'Confirm',
-    body: html`<p>
-        Decisions cannot be undone. Requests that fail checks stay open.
-      </p>
-      <${Warnings} command=${command} />
-      <ul>
-        ${rows.map(row => html`<li key=${row.id}><strong>${row.ref}</strong> ${effect(row, command)} ${type === 'land' && html`<${LandingChange} change=${changeOf(row)} commits=${commitsOf(row)} />`}</li>`)}
-      </ul>
-      ${note && html`<p class="data-string">Note: ${note}</p>`}`,
+    confirmLabel: `${label} · ${bulkQuantity(rows.length, 'request')}`,
+    bulk: {
+      description:
+        action === 'dismiss'
+          ? 'Dismiss these requests, cancelling held jobs and stopping the review loops that are waiting on them.'
+          : 'Apply these decisions to eligible requests.',
+      items: rows.map(row => ({
+        title: row.title ?? row.ref,
+        detail: html`${effect(row, command)}
+        ${type === 'land' && html`<${LandingChange} change=${changeOf(row)} commits=${commitsOf(row)} />`}`,
+      })),
+    },
+    body: decisionNotes(command, passkey, note),
   });
   if (!confirmed) {
     return null;

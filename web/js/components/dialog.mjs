@@ -17,6 +17,7 @@ import { classes, html } from '../lib/html.mjs';
 import { useModalFocus } from '../lib/use-modal-focus.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { newSubmitState, useSubmit } from '../lib/use-submit.mjs';
+import { BulkFooter, BulkTargets } from './bulk-confirmation.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
 import { FormActions } from './fields/form-actions.mjs';
 import { FormLock } from './fields/form-lock.mjs';
@@ -24,6 +25,7 @@ import { FormLock } from './fields/form-lock.mjs';
 export { openDialogs } from '../lib/use-modal-focus.mjs';
 
 /** @import { RefObject } from 'preact' */
+/** @import { BulkConfirmationProps } from './bulk-confirmation.mjs' */
 /** @import { Signal } from '@preact/signals' */
 /** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */
 
@@ -349,6 +351,36 @@ export const DialogActions = ({ onCancel, label, disabled }) =>
   <//>`;
 
 /**
+ * @param {BulkConfirmationProps} props - Reviewed targets and the action they will receive
+ * @returns {Markup} A compact confirmation for a group of targets
+ */
+export function BulkConfirmation(props) {
+  const descriptionId = usePrefixedId('bulk-effect');
+  const { close, dismissLabel = 'Cancel' } = props;
+  return html`<${Modal}
+    open
+    focusTitle
+    role=${props.role}
+    class="bulk-confirmation"
+    title=${props.title}
+    describedBy=${descriptionId}
+    busy=${props.busy ?? false}
+    onClose=${close}
+    onSubmit=${props.submit}
+  >
+    <p id=${descriptionId} class="bulk-effect">${props.description}</p>
+    ${props.scope}
+    <${BulkTargets} ...${props} />
+    ${props.children}
+    ${props.error && html`<p class="error bulk-effect" role="alert">${props.error}</p>`}
+    <${BulkFooter}
+      ...${props}
+      cancel=${html`<${CancelButton} onCancel=${close}>${dismissLabel}<//>`}
+    />
+  <//>`;
+}
+
+/**
  * @param {ConfirmRequest|null} request - Active request
  * @param {string} typed - Current input
  * @returns {boolean} Whether the check passes for current input.
@@ -412,32 +444,6 @@ const ConfirmBody = ({ request, bodyId, typed, setTyped }) =>
   ${request.typed ? html`<${TypedConfirmation} text=${request.typed} value=${typed} onInput=${setTyped} />` : null}`;
 
 /**
- * The buttons of a confirmation. It starts on the safe one, unless there is
- * something to fill in first.
- *
- * @param {{ request: ConfirmRequest, blocked: boolean, onCancel: () => void }} props
- * - The request, whether something is missing, and what backs out
- * @returns {Markup} The button row
- */
-const ConfirmButtons = ({ request, blocked, onCancel }) =>
-  html`<${FormActions}>
-    <button
-      type="button"
-      autofocus=${!request.typed && !request.checkbox}
-      onClick=${onCancel}
-    >
-      ${request.dismissLabel ?? 'Cancel'}
-    </button>
-    <button
-      type="submit"
-      class=${request.danger ? 'danger solid' : 'primary'}
-      disabled=${blocked}
-    >
-      ${request.confirmLabel ?? 'Confirm'}
-    </button>
-  <//>`;
-
-/**
  * Renders the confirmation dialog requested through `confirmAction`. Mount
  * once.
  *
@@ -469,11 +475,23 @@ export const ConfirmHost = () => {
 
   const blocked = needsConfirmation(request, typed);
   const bodyId = usePrefixedId('confirm');
-  /**
-   * Backs out.
-   * @returns {void} No return value.
-   */
-  const cancel = () => finish(false);
+  const cancel = finish.bind(null, false);
+
+  if (request?.bulk) {
+    return html`<${BulkConfirmation}
+      ...${request.bulk}
+      role=${request.danger ? 'alertdialog' : undefined}
+      title=${request.title}
+      confirmLabel=${request.confirmLabel ?? 'Confirm'}
+      dismissLabel=${request.dismissLabel}
+      danger=${request.danger}
+      disabled=${blocked}
+      close=${cancel}
+      submit=${() => !blocked && finish(true)}
+    >
+      <${ConfirmBody} ...${{ request, bodyId, typed, setTyped }} />
+    <//>`;
+  }
 
   return html`<${Modal}
     open=${Boolean(request)}
@@ -483,6 +501,16 @@ export const ConfirmHost = () => {
     role=${request?.danger ? 'alertdialog' : undefined}
     describedBy=${request?.body ? bodyId : undefined}
   >
-    ${request && html`<${ConfirmBody} ...${{ request, bodyId, typed, setTyped }} /><${ConfirmButtons} ...${{ request, blocked, onCancel: cancel }} />`}
+    ${
+      request &&
+      html`<${ConfirmBody}
+          ...${{ request, bodyId, typed, setTyped }}
+        /><${BulkFooter}
+          confirmLabel=${request.confirmLabel ?? 'Confirm'}
+          danger=${request.danger}
+          disabled=${blocked}
+          cancel=${html`<button type="button" autofocus=${!needsConfirmation(request, '')} onClick=${cancel}>${request.dismissLabel ?? 'Cancel'}</button>`}
+        />`
+    }
   <//>`;
 };

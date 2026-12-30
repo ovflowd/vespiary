@@ -1264,12 +1264,13 @@ export const BulkMerge = {
     await userEvent.click(canvas.getByRole('menuitem', { name: 'Merge 1' }));
     const modal = await canvas.findByRole('dialog');
     const dialog = within(modal);
-    await userEvent.click(
-      dialog.getByRole('button', { name: /All 3 matching/ })
-    );
+    const matching = await dialog.findByRole('radio', {
+      name: 'All matching filters 2',
+    });
+    await userEvent.click(matching);
     const skipped = await dialog.findByText(/1 record skipped/);
     await expect(skipped).toBeVisible();
-    await readySubmit(dialog, 'Merge 2');
+    await readySubmit(dialog, 'Merge 2 suggestions');
   },
 };
 
@@ -1285,10 +1286,11 @@ export const BulkRequest = {
     await userEvent.click(canvas.getByRole('menuitem', { name: 'Merge 1' }));
     const modal = await canvas.findByRole('dialog');
     const dialog = within(modal);
-    await userEvent.click(
-      dialog.getByRole('button', { name: /All 3 matching/ })
-    );
-    const submit = await readySubmit(dialog, 'Merge 2');
+    const matching = await dialog.findByRole('radio', {
+      name: 'All matching filters 2',
+    });
+    await userEvent.click(matching);
+    const submit = await readySubmit(dialog, 'Merge 2 suggestions');
     await userEvent.click(submit);
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     await expect(api.post).toHaveBeenCalledWith(
@@ -1340,7 +1342,7 @@ export const BulkConflict = {
       await userEvent.click(canvas.getByRole('menuitem', { name }));
       const modal = await canvas.findByRole('dialog');
       const dialog = within(modal);
-      const submit = await readySubmit(dialog, name);
+      const submit = await readySubmit(dialog, `${name} suggestions`);
       await userEvent.click(submit);
       await waitFor(() =>
         expect(api.post).toHaveBeenLastCalledWith(
@@ -1359,5 +1361,33 @@ export const BulkConflict = {
       await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
     }
     await expect(api.post).toHaveBeenCalledTimes(2);
+  },
+};
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const BulkEquivalentScopes = {
+  args: {
+    ...selection,
+    pages: {
+      ...selection.pages,
+      total: 2,
+      read: async () => ({ items: [second], next: null }),
+      items: [match],
+    },
+    items: [match],
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    await userEvent.click(canvas.getByLabelText(`Select ${match.title}`));
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(canvas.getByRole('menuitem', { name: 'Merge 1' }));
+    const modal = await canvas.findByRole('dialog');
+    const dialog = within(modal);
+    await readySubmit(dialog, 'Merge suggestion');
+    await waitFor(() =>
+      expect(dialog.queryByText('Checking scope…')).toBeNull()
+    );
+    await expect(dialog.queryByRole('radio')).toBeNull();
+    await expect(dialog.getByRole('listitem')).toHaveTextContent(match.title);
   },
 };

@@ -201,7 +201,17 @@ export function bulkActions(selected, { run, lane }, eligible, selection) {
       )}
     actions=${commands(selected, run, selection)}
     remove=${{
-      description: `Remove entries from the merge queue for ${lane.name} → ${lane.base}. Jobs and branches are kept.`,
+      label: 'Remove',
+      noun: 'entry',
+      plural: 'entries',
+      description: `Entries leave the merge queue for ${lane.name} → ${lane.base}, keeping their jobs and branches.`,
+      /** @param {boolean} all - Include all eligible lane entries
+       * @returns {{title:string,detail:string}[]} Entries in the chosen scope */
+      items: all =>
+        (all ? eligible : selected).map(entry => ({
+          title: mergeEntryName(entry),
+          detail: entry.state,
+        })),
       /** @param {boolean} all - Entire lane */
       run: async all => {
         await run('removeConfirmed', all ? eligible : selected);
