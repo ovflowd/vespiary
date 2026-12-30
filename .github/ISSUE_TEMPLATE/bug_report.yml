@@ -30,7 +30,7 @@ body:
     id: environment
     attributes:
       label: Node version, operating system and cluster mode
-      placeholder: Node 24.12, Debian 13, standalone
+      placeholder: Node 26.15, Debian 13, standalone
     validations:
       required: true
   - type: input

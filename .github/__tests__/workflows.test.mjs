@@ -294,7 +294,10 @@ describe('GitHub workflows', () => {
     const { scripts } = JSON.parse(raw);
     const [coverage, options] = scripts['test:ci'].split(' node --test ');
     const { shard: shards } = ci.jobs.test.strategy.matrix;
-    assert.deepEqual(shards, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.deepEqual(
+      shards,
+      Array.from({ length: 14 }, (_, i) => i + 1)
+    );
     assert.equal(
       scripts['test:ci:shard'],
       `node scripts/shard.mjs "$SHARD/${shards.length}" ${options}`
@@ -307,10 +310,10 @@ describe('GitHub workflows', () => {
     );
     assert.equal(ci.jobs.coverage.needs, 'test');
     // Branch protection names both. Each fails unless every shard passed.
-    assert.equal(ci.jobs.coverage.name, 'Node 24');
-    assert.equal(ci.jobs['latest-node'].name, 'Node 26');
-    assert.equal(ci.jobs['latest-node'].needs, 'test');
-    for (const name of ['coverage', 'latest-node']) {
+    assert.equal(ci.jobs.coverage.name, 'Node 26');
+    assert.equal(ci.jobs['node-24'].name, 'Node 24');
+    assert.equal(ci.jobs['node-24'].needs, 'test');
+    for (const name of ['coverage', 'node-24']) {
       const job = ci.jobs[name];
       assert.equal(job.if, 'always()');
       assert.ok(
@@ -321,16 +324,15 @@ describe('GitHub workflows', () => {
         )
       );
     }
-    // One version collects coverage, without what the report ignores.
+    // The shards collect coverage, without what the report ignores.
     const [test, pack, upload] = ci.jobs.test.steps.slice(-3);
     assert.equal(
       test.env.NODE_V8_COVERAGE,
-      "${{ matrix.node == '24' && format('{0}/coverage/tmp', github.workspace) || '' }}"
+      '${{ github.workspace }}/coverage/tmp'
     );
     assert.match(pack.run, /^node scripts\/trim-coverage\.mjs coverage\/tmp\n/);
-    assert.equal(pack.if, "matrix.node == '24'");
-    assert.equal(upload.if, pack.if);
-    // The report needs every shard of the version that collects coverage.
+    assert.equal(upload.with.name, 'raw-${{ matrix.shard }}');
+    // The report needs every shard.
     const merge = ci.jobs.coverage.steps.find((/** @type {any} */ step) =>
       step.run?.includes('test:ci:report')
     );
@@ -348,9 +350,12 @@ describe('GitHub workflows', () => {
     }
   });
 
-  it('tests on Node 24 and 26 with the PostgreSQL image of the Compose file, which Dependabot bumps', async () => {
+  it('tests on Node 26 with the PostgreSQL image of the Compose file, which Dependabot bumps', async () => {
     const ci = await readYaml('.github/workflows/ci.yml');
-    assert.deepEqual(ci.jobs.test.strategy.matrix.node, ['24', '26']);
+    const node = ci.jobs.test.steps.find((/** @type {any} */ step) =>
+      step.uses?.startsWith('actions/setup-node@')
+    );
+    assert.equal(node.with['node-version'], '26');
     assert.equal(
       ci.jobs.test.services,
       undefined,
@@ -399,7 +404,7 @@ describe('GitHub workflows', () => {
     assert.doesNotMatch(script, /\bsudo\b|\bdocker\b/);
     assert.match(script, /MIN_GIT_VERSION/);
     const { shard } = job.strategy.matrix;
-    assert.deepEqual(shard, [1, 2, 3, 4, 5]);
+    assert.deepEqual(shard, [1, 2, 3, 4, 5, 6, 7]);
     assert.ok(
       script.includes(`node scripts/shard.mjs "$SHARD/${shard.length}" `)
     );
