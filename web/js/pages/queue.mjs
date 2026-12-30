@@ -1,5 +1,6 @@
 import { useRef, useState } from 'preact/hooks';
 
+import { bulkQuantity } from '../components/bulk-confirmation.mjs';
 import { ActionButton } from '../components/buttons/action-button.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
@@ -61,8 +62,14 @@ const clearQueue = async ({ project, name, state }) => {
   const data = await api.post('/queue/clear', { ...filter, preview: true });
   const ok = await confirmAction({
     title: project ? `Clear the queue of ${name}?` : 'Clear the whole queue?',
-    body: `${project ? `Project ID: ${project}. ` : ''}${plural(data.count, `${state} job`)} will be cancelled. Running jobs keep running.`,
-    confirmLabel: 'Clear queue',
+    bulk: {
+      description:
+        'The waiting jobs will be cancelled and running jobs will continue.',
+      items: data.items,
+      count: data.count,
+    },
+    confirmLabel: `Cancel ${bulkQuantity(data.count, `${state} job`)}`,
+    dismissLabel: 'Keep jobs',
     danger: true,
     typed: 'clear',
   });

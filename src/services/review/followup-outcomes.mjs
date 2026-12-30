@@ -113,6 +113,24 @@ function outcomeCards({ deps: { store }, root }, source, ref) {
   );
 }
 
+/** Resolve explicit open outcomes before refreshing a linked report.
+ * @param {Context} ctx - Locked work item
+ * @param {Round} round - Valid review
+ * @returns {Promise<Set<string>>} Cards unambiguously named by open outcomes */
+export async function openOutcomeCards(ctx, round) {
+  const source = digest(ctx.project.source);
+  const open = new Set();
+  for (const [ref, outcome] of followupOutcomes(round.report ?? '')) {
+    if (outcome.status === 'open') {
+      const rows = await outcomeCards(ctx, source, ref);
+      if (rows.length === 1) {
+        open.add(String(rows[0].id));
+      }
+    }
+  }
+  return open;
+}
+
 /** @param {Context} ctx - Locked work item
  * @param {Row} row - Canonical card named in the current review
  * @returns {string[]} Its references from earlier rounds */

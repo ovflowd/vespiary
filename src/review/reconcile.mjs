@@ -109,32 +109,35 @@ export function reconcile(item, history, { head, base, followupId }) {
   return linkDecision(item, result, history.length >= 2, links);
 }
 
-/** Prefer a completed observation of this head, retaining the latest attempt
- * for diagnostics when neither observation can establish a result.
- * @param {Pick<FindingDecision,'comparison'|'priorComparison'>} item - Current and historical observations
+/** A passing observation cannot erase a failure while the finding is unresolved.
+ * Retain a diagnostic attempt when no observation completed on the pinned head.
+ * @param {FindingDecision} item - Current and historical observations
  * @param {string} head - Trusted reviewed commit
- * @returns {Finding['comparison']} Best comparison evidence on this head */
-export function comparisonEvidence({ comparison, priorComparison }, head) {
-  const attempts = [comparison, priorComparison];
-  return (
-    attempts.find(
-      attempt => attempt?.head.sha === head && attempt.head.exit !== null
-    ) ??
-    comparison ??
-    priorComparison
+ * @returns {{primary:Finding['comparison'],passing:Finding['comparison']}} Retained evidence */
+export function comparisonEvidence(item, head) {
+  const { comparison, priorComparison, priorPassingComparison } = item;
+  const pinned = [comparison, priorComparison, priorPassingComparison].filter(
+    attempt => attempt?.head.sha === head
   );
+  const failure = pinned.find(attempt => attempt?.head.exit === 1);
+  const pass = pinned.find(attempt => attempt?.head.exit === 0);
+  return {
+    primary: failure ?? pass ?? comparison ?? priorComparison,
+    passing: failure ? pass : undefined,
+  };
 }
 
-/** Retain the strongest comparison from this pin as historical evidence.
+/** Keep both completed outcomes from this pin available for independent review.
  * @param {FindingDecision|undefined} prior - Matched finding at the same head
  * @param {Round|undefined} linked - Review that first supplied the current link
  * @param {Pick<FindingDecision,'followupId'>} registry - Visible follow-up link
  * @param {string} head - Trusted reviewed commit
- * @returns {Pick<FindingDecision,'priorComparison'|'linkedReview'|'followupId'>} Evidence links */
+ * @returns {Pick<FindingDecision,'priorComparison'|'priorPassingComparison'|'linkedReview'|'followupId'>} Evidence links */
 function linkedEvidence(prior, linked, registry, head) {
-  const priorComparison = prior && comparisonEvidence(prior, head);
+  const evidence = prior && comparisonEvidence(prior, head);
   return {
-    ...(priorComparison && { priorComparison }),
+    ...(evidence?.primary && { priorComparison: evidence.primary }),
+    ...(evidence?.passing && { priorPassingComparison: evidence.passing }),
     ...(linked && { linkedReview: linked.reviewId }),
     ...registry,
   };

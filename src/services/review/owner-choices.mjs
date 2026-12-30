@@ -1,9 +1,8 @@
 import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
-import { queueAddress } from '#git/branches/work-target.mjs';
 import { assertIdle } from '#git/queue/edit-entry.mjs';
 import { addReviewed } from '#git/queue/enrollment-commands.mjs';
 import { checkAddition } from '#git/queue/hygiene.mjs';
-import { digest, policyFor as queuePolicy } from '#git/queue/policy.mjs';
+import { digest, enrollmentTarget } from '#git/queue/policy.mjs';
 import { approves, reviewExpired } from '#git/queue/review-approval.mjs';
 import {
   landingHead,
@@ -14,8 +13,7 @@ import { advertisedReviewTip } from '#git/review-target.mjs';
 
 import { workRoot } from '../decisions.mjs';
 import { get as getJob } from '../job-read.mjs';
-import { latestRound } from '../merge-policy.mjs';
-import { outsideQueue, workBases } from '../work-base.mjs';
+import { latestRound, reviewQueueContext } from '../merge-policy.mjs';
 import { partialFixReview } from './children.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import { latestPinnedReview } from './dispatch.mjs';
@@ -119,15 +117,10 @@ export async function checkQueue({ deps, root, project, work }, review) {
       'Request a fresh review of the complete change on this head.'
     );
   }
-  const ctx = { services: deps };
-  const queue = await queuePolicy(ctx, project);
-  const bases = await workBases(deps, project, [work.id]);
-  const base = bases.get(work.id);
-  const address = base && queueAddress(queue.bases, base);
+  const ctx = reviewQueueContext(deps);
+  const { address, reason } = await enrollmentTarget(ctx, project, work.id);
   if (!address) {
-    throw conflict(
-      outsideQueue(base, queue.bases) ?? 'Choose a configured base'
-    );
+    throw conflict(reason ?? 'Choose a configured base');
   }
   const { lane, policy } = await laneWithPolicy(ctx, project, address, {
     autopilot: true,
@@ -174,13 +167,14 @@ export async function probeSource({ deps, project, work }) {
     return { pin: sourcePin(project, work), tip: undefined };
   }
   const tip = await advertisedReviewTip(deps, project, branch);
-  const queue = await queuePolicy({ services: deps }, project);
-  const bases = await workBases(deps, project, [work.id]);
-  const base = bases.get(work.id);
-  const address = base && queueAddress(queue.bases, base);
+  const { address, builtFor } = await enrollmentTarget(
+    reviewQueueContext(deps),
+    project,
+    work.id
+  );
   let target;
-  if (address) {
-    target = await advertisedReviewTip(deps, project, address);
+  if (builtFor && address) {
+    target = await advertisedReviewTip(deps, project, builtFor);
   }
   return { pin: sourcePin(project, work), tip, target };
 }

@@ -5,12 +5,13 @@ import { batchOptions, useBulk } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { memoryCommand } from '../lib/memory-filters.mjs';
-import { BulkDialog } from './bulk-action-bar.mjs';
-import { Snippet } from './snippet.mjs';
+import { BulkDialog } from './bulk-dialog.mjs';
 
 /** @import {ListProps} from './memory-list.mjs' */
-/** @import {BulkAction,Removal,Preview} from './bulk-action-bar.mjs' */
-/** @import {Markup} from '../types.d.ts' */
+/** @import {BulkAction} from './bulk-action-bar.mjs' */
+/** @import {Removal,Preview} from './bulk-dialog.mjs' */
+/** @import { Markup } from '../types.d.ts' */
+/** @import { BulkItem } from './bulk-confirmation.d.ts' */
 
 const commands = {
   approve: {
@@ -52,17 +53,8 @@ const eligible = (action, rows) =>
  * @returns {Markup} Contents and destinations, including off-page suggestions
  */
 function review(action, targets, skipped) {
-  return html`${skipped || action === 'merge' ? `${plural(skipped, 'record')} skipped. Only writable suggestions${action === 'merge' ? ' with a match' : ''} qualify.` : ''}
-  ${action !== 'reject' && targets.some(item => item.reviewerId) && html`<strong>Check for personal details. These suggestions may share information from Mine with others.</strong>`}
-  ${targets.map(
-    item =>
-      html`<details class="break-anywhere">
-        <summary>
-          ${item.title}${action === 'merge' ? ` → ${item.repeats.title}` : ''}
-        </summary>
-        <${Snippet} text=${item.body} caption="Exact text" compact />
-      </details>`
-  )}`;
+  return html`${skipped ? `${plural(skipped, 'record')} skipped. Only writable suggestions${action === 'merge' ? ' with a match' : ''} qualify.` : ''}
+  ${action !== 'reject' && targets.some(item => item.reviewerId) && html`<strong>Check for personal details. These suggestions may share information from Mine with others.</strong>`} `;
 }
 
 /** @param {ListProps} props - Visible rows and permissions
@@ -119,7 +111,7 @@ export function useMemorySelection({
   return {
     check: bulk.check,
     bar: html`${bulk.bar(actions, remove)}
-    ${action && html`<${BulkDialog} count=${bulk.selected.length} total=${pages?.total ?? items.length} remove=${dialog(action)} close=${() => choose(null)} />`}`,
+    ${action && html`<${BulkDialog} count=${bulk.selected.length} total=${bulk.total} more=${bulk.more} remove=${dialog(action)} close=${() => choose(null)} />`}`,
   };
 }
 
@@ -152,6 +144,20 @@ export async function changeMemories(action, items) {
   }
 }
 
+/**
+ * @param {Command} command - Requested operation
+ * @param {any} item - A reviewed memory
+ * @returns {BulkItem} Title and the text or merge destination
+ */
+const reviewedMemory = (command, item) => ({
+  title: item.title,
+  detail:
+    command === 'merge'
+      ? `Adds to ${item.repeats.title}
+${item.body}`
+      : item.body,
+});
+
 /** @param {Command} command - Requested operation
  * @param {ReturnType<typeof useBulk<any>>} bulk - Current selection
  * @param {(row:any)=>boolean} writable - Caller permissions
@@ -160,10 +166,8 @@ export async function changeMemories(action, items) {
 function scope(command, bulk, writable, { items, applyBatch }) {
   return {
     label: commands[command].label,
-    title:
-      command === 'delete'
-        ? undefined
-        : `${commands[command].label} suggestions?`,
+    noun: command === 'delete' ? 'memory' : 'suggestion',
+    plural: command === 'delete' ? 'memories' : 'suggestions',
     danger: command === 'delete' || command === 'reject',
     description: commands[command].description,
     allReason:
@@ -188,6 +192,7 @@ function scope(command, bulk, writable, { items, applyBatch }) {
       return {
         count: targets.length,
         expected: JSON.stringify(targets),
+        items: targets.map(item => reviewedMemory(command, item)),
         note:
           command === 'delete'
             ? ''

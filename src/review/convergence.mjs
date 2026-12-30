@@ -11,7 +11,7 @@ const releaseClasses = new Set([
   'failing-check',
 ]);
 
-/** @typedef {Finding & {blocks:boolean,rule:string,linkedReview?:string,followupId?:string,priorComparison?:Finding["comparison"]}} FindingDecision */
+/** @typedef {Finding & {blocks:boolean,rule:string,linkedReview?:string,followupId?:string,priorComparison?:Finding["comparison"],priorPassingComparison?:Finding["comparison"]}} FindingDecision */
 
 /** Whether a later finding is a blocker of the previous round. A claimed
  * origin alone is not enough: it must stay in the same file and keep either

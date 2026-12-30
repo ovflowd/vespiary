@@ -261,7 +261,7 @@ export const Dismiss = {
     );
     const confirm = await canvas.findByRole('alertdialog');
     await userEvent.click(
-      within(confirm).getByRole('button', { name: 'Dismiss' })
+      within(confirm).getByRole('button', { name: 'Dismiss 2 alerts' })
     );
     await waitFor(() =>
       expect(args.dismiss).toHaveBeenCalledWith([
@@ -376,7 +376,7 @@ export const SelectMatching = {
     );
     const confirm = await canvas.findByRole('alertdialog');
     await userEvent.click(
-      within(confirm).getByRole('button', { name: 'Dismiss' })
+      within(confirm).getByRole('button', { name: 'Dismiss alert' })
     );
     await waitFor(() =>
       expect(args.dismiss).toHaveBeenCalledWith(
@@ -427,7 +427,9 @@ export const DismissWhileHistoryIsUnavailable = {
     );
     const confirm = await canvas.findByRole('alertdialog');
     await userEvent.click(
-      within(confirm).getByRole('button', { name: 'Dismiss' })
+      within(confirm).getByRole('button', {
+        name: /^Dismiss (?:alert|\d+ alerts)$/,
+      })
     );
     const error = await canvas.findByText('History is unavailable');
     await expect(error).toBeVisible();

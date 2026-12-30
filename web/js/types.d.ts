@@ -1,5 +1,7 @@
 import type { ComponentChildren } from 'preact';
 
+import type { BulkReview } from './components/bulk-confirmation.d.ts';
+
 /** Whatever a component renders: htm output, text, arrays or nothing. */
 export type Markup = ComponentChildren;
 
@@ -343,6 +345,7 @@ export interface ConfirmOptions {
   checkbox?: string;
   title: string;
   body?: Markup;
+  bulk?: BulkReview;
   confirmLabel?: string;
   danger?: boolean;
   /** The user must type this text to confirm (destructive actions). */

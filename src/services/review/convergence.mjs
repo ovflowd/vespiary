@@ -178,7 +178,7 @@ export function blocksTriageAcceptance(item, answer, round, history) {
   if (answer.reachable !== 'theoretical' && isSerious(confirmed)) {
     return true;
   }
-  const observation = comparisonEvidence(item, round.head)?.head;
+  const observation = comparisonEvidence(item, round.head).primary?.head;
   const reproduced = observation
     ? observation.sha === round.head && observation.exit === 1
     : Boolean(item.reproduction);

@@ -645,53 +645,89 @@ it('records settled findings and follow-up outcomes before the opinion', async t
 });
 
 it('refreshes linked follow-ups through the deduplicating report path', async t => {
-  for (const blocking of [false, true]) {
-    await t.test(`matching open line, blocking=${blocking}`, async () => {
-      await using db = await createTestServices();
-      const { followups, jobs } = db.services;
-      const first = finding({
-        class: 'upgrade-break',
-        severity: 'medium',
-        origin: 'out-of-scope',
-        blocking: false,
-      });
-      const later = {
-        ...first,
-        origin: /** @type {const} */ ('pre-existing-in-branch'),
-        blocking,
-        severity: /** @type {const} */ ('high'),
-        suggestion: 'New evidence from the verification report.',
-      };
-      const scope = { projects: null, private: true };
-      /** @type {{ id: string, seenAt: number }[]} */
-      const records = [];
-      const id = await verify(db, [later], {
-        setupFindings: [first],
-        prefix: `Follow-up ${refOf(first.id)} open: still reproducible on the reviewed head
+  for (const [symbol, reference, scoped] of /** @type {const} */ ([
+    ['save', 'canonical', false],
+    ['save.items', 'canonical', false],
+    ['save.items', 'alias', false],
+    ['save.items', 'canonical', true],
+  ])) {
+    await t.test(
+      `symbol=${symbol}, reference=${reference}, scoped=${scoped}`,
+      async () => {
+        await using db = await createTestServices();
+        const { followups, jobs, reviews } = db.services;
+        const first = finding({
+          class: 'upgrade-break',
+          severity: 'medium',
+          origin: 'out-of-scope',
+          blocking: false,
+        });
+        const later = finding({
+          ...first,
+          location: { ...first.location, symbol },
+          origin: 'pre-existing-in-branch',
+          blocking: true,
+          severity: 'high',
+          comparison: scoped ? uncertain.comparison : undefined,
+          suggestion: 'New evidence from the verification report.',
+        });
+        const projectId = await landRegistryFinding(db, first);
+        if (symbol === 'save.items') {
+          await seedRegistryAlias(db, first.id, later.id, undefined);
+        }
+        const scope = { projects: null, private: true };
+        /** @type {{ id: string, seenAt: number }[]} */
+        const records = [];
+        const id = await verify(db, [later], {
+          projectId,
+          prefix: `Follow-up ${refOf(reference === 'canonical' ? first.id : later.id)} open: still reproducible on the reviewed head
 
 `,
-        afterStart: async () => {
-          const registry = await followups.list(scope, { limit: 10 });
-          records.push(...registry.items);
-          db.clock.advance(1000);
-        },
-      });
-      const [previousRecord] = records;
-      assert.ok(previousRecord);
-      const registry = await followups.list(scope, { limit: 10 });
-      assert.equal(registry.items.length, 1);
-      const [record] = registry.items;
-      const saved = await jobs.get(id);
-      const round = saved.autopilot?.history?.at(-1);
-      assert.equal(record.id, previousRecord.id);
-      assert.equal(record.finding.severity, 'high');
-      assert.equal(record.finding.suggestion, later.suggestion);
-      assert.equal(record.seenAt, previousRecord.seenAt + 1000);
-      assert.equal(record.reviewId, round?.reviewId);
-      assert.equal(round?.findings?.[0].followupId, record.id);
-    });
+          afterStart: async () => {
+            const registry = await followups.list(scope, { limit: 10 });
+            records.push(...registry.items);
+            db.clock.advance(1000);
+          },
+        });
+        const [previousRecord] = records;
+        assert.ok(previousRecord);
+        const registry = await followups.list(scope, { limit: 10 });
+        assert.equal(registry.items.length, 1);
+        const [record] = registry.items;
+        const saved = await jobs.get(id);
+        const round = saved.autopilot?.history?.at(-1);
+        assert.equal(round?.findings?.[0].blocks, true);
+        assert.equal(record.id, previousRecord.id);
+        assert.equal(record.finding.severity, 'high');
+        assert.equal(record.finding.suggestion, later.suggestion);
+        assert.equal(record.seenAt, previousRecord.seenAt + 1000);
+        assert.equal(record.reviewId, round?.reviewId);
+        assert.equal(round?.findings?.[0].followupId, record.id);
+        if (scoped) {
+          await finish(db, opinion('upheld', later), {
+            baseCommit: next,
+            model: 'second',
+          });
+          await reviews.tick();
+          const settled = await followups.list(scope, { limit: 10 });
+          assert.deepEqual(settled.items, registry.items);
+        }
+      }
+    );
   }
 });
+
+const differentPass = {
+  ...comparison,
+  command: 'test empty quantity',
+  head: run(next, 0),
+};
+const retryComparisons = {
+  absent: undefined,
+  timeout: { ...comparison, head: run(next, null) },
+  'wrong pin': { ...comparison, head: run(base, 0) },
+  'different pass': differentPass,
+};
 
 /** @param {TestServices} db - Series waiting on a pinned retry
  * @param {string} id - Root job ID
@@ -766,6 +802,7 @@ it('keeps unresolved evidence through pinned retries', async t => {
     ['movedSave', ['absent']],
     ['save', ['timeout', 'absent']],
     ['save', ['wrong pin', 'timeout', 'absent']],
+    ['save', ['different pass', 'absent']],
   ])) {
     await t.test(
       `symbol=${symbol}, comparisons=${retries.join(' → ')}`,
@@ -775,14 +812,10 @@ it('keeps unresolved evidence through pinned retries', async t => {
         const id = await verify(db, [uncertain], {
           review: { autoFix: false },
         });
+        /** @type {Finding['comparison']} */
+        let earlierPass;
         for (const retry of retries) {
-          const fresh =
-            retry === 'absent'
-              ? undefined
-              : {
-                  ...comparison,
-                  head: retry === 'timeout' ? run(next, null) : run(base, 0),
-                };
+          const fresh = retryComparisons[retry];
           await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
           await reviews.tick();
           const before = await jobs.get(id);
@@ -808,12 +841,20 @@ it('keeps unresolved evidence through pinned retries', async t => {
           assert.equal(recorded.linkedReview, previousReview);
           assert.deepEqual(recorded.comparison, fresh);
           assert.deepEqual(recorded.priorComparison, uncertain.comparison);
+          assert.deepEqual(recorded.priorPassingComparison, earlierPass);
           const [triage] = await queue.list({ state: 'queued' });
           assert.ok(
             triage.prompt.includes(
               `"priorComparison":${JSON.stringify(uncertain.comparison)}`
             )
           );
+          assert.equal(
+            triage.prompt.includes('"priorPassingComparison"'),
+            Boolean(earlierPass)
+          );
+          if (retry === 'different pass') {
+            earlierPass = fresh;
+          }
           assert.equal(latest.reviewId, review.id);
         }
         await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
@@ -828,6 +869,10 @@ it('keeps unresolved evidence through pinned retries', async t => {
         assert.deepEqual(
           request.detail.uncertain[0].priorComparison,
           uncertain.comparison
+        );
+        assert.deepEqual(
+          request.detail.uncertain[0].priorPassingComparison,
+          earlierPass
         );
         assert.deepEqual(request.detail.choices, [
           'another',
@@ -952,6 +997,7 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
     ['scoped', 'wrong-result', 'high'],
     ['scoped', 'wrong-result', 'high', 'timeout'],
     ['scoped', 'wrong-result', 'high', 'wrong pin'],
+    ['scoped', 'wrong-result', 'high', 'different pass'],
     ['boolean', 'wrong-result', 'medium'],
     ['boolean', 'decision-violation', 'medium'],
     ['boolean', 'wrong-result', 'high'],
@@ -977,10 +1023,7 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
           await retryPinned(db, id);
           const repeated = {
             ...item,
-            comparison: {
-              ...comparison,
-              head: retry === 'timeout' ? run(next, null) : run(base, 0),
-            },
+            comparison: retryComparisons[retry],
           };
           await finish(db, report(next, [repeated]), {
             baseCommit: next,
@@ -1005,7 +1048,8 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
                   : { ship: true }),
                 severity,
                 reachable: 'ordinary single-user flow',
-                justification: 'Saving two items returns one in a single tab.',
+                justification:
+                  'The original quantity check still fails: saving two items returns one in a single tab.',
               },
             ],
           }),

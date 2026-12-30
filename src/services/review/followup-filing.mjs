@@ -7,9 +7,12 @@ import { assignments, sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { matchingReport } from './followup-match.mjs';
-import { recordOutcomes, recordVerifiedFix } from './followup-outcomes.mjs';
 import {
-  followupOutcomes,
+  openOutcomeCards,
+  recordOutcomes,
+  recordVerifiedFix,
+} from './followup-outcomes.mjs';
+import {
   KEEPER,
   KNOWN_CHECK,
   refOf,
@@ -279,16 +282,18 @@ export async function fileSettled(ctx, round, items) {
       await recordVerifiedFix(ctx, round, item, { detail, hidden });
     }
   }
-  const outcomes = followupOutcomes(round.report ?? '');
+  /** @type {Set<string>|undefined} */
+  let open;
+  if (items.some(item => item.blocks && item.followupId)) {
+    open = await openOutcomeCards(ctx, round);
+  }
   const updates = items.filter(item => {
     if (['already-fixed', 'not-reproduced'].includes(item.rule)) {
       return false;
     }
     if (item.blocks) {
       return (
-        item.followupId &&
-        !round.filed?.[item.id] &&
-        outcomes.get(refOf(item.id))?.status === 'open'
+        item.followupId && !round.filed?.[item.id] && open?.has(item.followupId)
       );
     }
     return (
