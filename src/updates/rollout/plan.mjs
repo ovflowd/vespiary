@@ -4,11 +4,12 @@ import { z } from 'zod';
 
 import { nodeHealth } from '#cluster/health.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
+import { MIN_NODE_VERSION, nodeVersionOk } from '#core/node-version.mjs';
 import { VERSION } from '#core/version.mjs';
 
-import { KV_NAMESPACE } from '../constants.mjs';
+import { KV_NAMESPACE, SYSTEM_NODE_TARGET } from '../constants.mjs';
 import { getReport } from '../state.mjs';
-import { compareVersions } from '../versions.mjs';
+import { compareVersions, extractVersion } from '../versions.mjs';
 import { channel } from './node.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -65,6 +66,22 @@ const steps = (kind, version, change) => {
 };
 
 /**
+ * Why a satellite's Node.js cannot run what the primary runs. Its own helper
+ * may be too old to check, and would undo the update only after the drain.
+ * @param {ModuleContext} ctx - Primary
+ * @param {string} id - Satellite
+ * @returns {Promise<string|undefined>} What to do there, if its last report shows an old one
+ */
+const oldNode = async (ctx, id) => {
+  const report = await getReport(ctx.services, id);
+  const item = report?.items.find(entry => entry.id === SYSTEM_NODE_TARGET);
+  const found = extractVersion(item?.installed);
+  return found && !nodeVersionOk(found)
+    ? `It runs Node.js ${found}. Move it to Node.js ${MIN_NODE_VERSION.join('.')} or later (docs/updates.md#move-to-nodejs-26) and plan again two minutes later.`
+    : undefined;
+};
+
+/**
  * Freezes a node's current version and supported channel.
  * @param {ModuleContext} ctx - Primary
  * @param {NodeInfo} node - Registered node
@@ -90,6 +107,11 @@ const planNode = async (ctx, node, version) => {
   ) {
     state = 'offline';
   }
+  let detail;
+  if (!self && state === 'waiting') {
+    detail = await oldNode(ctx, node.id);
+    state = detail ? 'blocked' : state;
+  }
   return {
     id: node.id,
     name: node.name,
@@ -97,11 +119,12 @@ const planNode = async (ctx, node, version) => {
     channel: kind,
     attempt: randomUUID(),
     state,
-    steps: ['current', 'offline'].includes(state)
+    steps: ['current', 'offline', 'blocked'].includes(state)
       ? []
       : steps(kind, version, !current),
     since: 0,
     restore: false,
+    detail,
   };
 };
 /**

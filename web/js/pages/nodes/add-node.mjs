@@ -188,7 +188,7 @@ export const JoinCommand = ({ created, onDone }) =>
       label="Copy command"
       filename="Linux · installed CLI"
     />
-    <p>These installers join with Files only. Use Node.js 24.12 or newer.</p>
+    <p>These installers join with Files only. Use Node.js 26.13 or newer.</p>
     <${Snippet}
       filename="macOS · Terminal"
       label="Copy macOS installer"

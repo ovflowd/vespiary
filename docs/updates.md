@@ -60,6 +60,67 @@ so the updater will not offer the first release. Install 0.1.0 explicitly.
    If Claude Code blocks every Bash call, check for a [stale hook](security.md#recovering-a-stale-hook).
    Undrain each ready node with `vespiary nodes undrain <id>`.
 
+## Move to Node.js 26
+
+Vespiary 0.3.0 needs Node.js 26.13 or later. The Docker image has it, so Docker, Compose and Helm
+need nothing. Everywhere else, move to Node.js 26 before you update Vespiary. The version you have
+runs on it too.
+
+1. Drain the node with `vespiary nodes drain <id>` on the primary and wait until it runs nothing.
+2. Install Node.js 26 the way you installed Node.js 24. The **Update** button for Node.js stays
+   within the installed major version, so it cannot do this. On Debian and Ubuntu, the build from
+   nodejs.org also needs `apt-get install -y libatomic1`. If `/usr/local/bin/node` links to a
+   [release folder](#nodejs), unpack the new folder beside the old one and point the links for
+   `node`, `npm` and `npx` to it.
+3. With nvm, or if `readlink -f "$(command -v vespiary)"` names a folder of the old Node.js, that
+   folder holds Vespiary too. [Install it again](#vespiary-in-the-folder-of-the-old-nodejs) with
+   the new one.
+4. If `node` has another path now, repeat what wrote the old one down, with the options you used
+   before: `vespiary install service`, and as root `vespiary install system-updates` and the unit of
+   the [signer](deployment/bare-metal.md#commit-signing), which
+   `vespiary signer setup --print-unit --group vespiary` prints.
+5. Restart Vespiary with `sudo systemctl restart vespiary`, and `vespiary-signer` too if you have it.
+   **Updates** shows the Node.js that Vespiary runs.
+6. Update Vespiary as usual, unless step 3 did, and undrain the node.
+
+For [Coder on Azure](deployment/coder.md#upgrades), push the new template before a workspace starts
+again, and raise `node_version` if you set it. The old template installs Node.js 24 on every start.
+If its `vespiary_version` is `latest`, it also installs the new Vespiary, which does not run there.
+
+If you update on an older Node.js anyway:
+
+- The installers and `npm install --engine-strict` change nothing if the `node` on your PATH is too
+  old. They do not see which one the service starts. If only that one is old, Vespiary does not start
+  after the update.
+- A [cluster update](#cluster-update) leaves a satellite with an old Node.js as it is and says so. A
+  machine that updates itself puts the previous version back and restarts it.
+- `npm install` without `--engine-strict` only warns. While the old daemon still runs, its agents are
+  blocked. After a restart Vespiary does not start.
+
+Whenever Vespiary does not start, its log says why and its data is unchanged: install Node.js 26,
+repeat step 4 and start it again.
+
+A folder or a shell can keep an older Node.js for a project. Commands typed there need the full path
+of a newer one in front, such as `/usr/local/bin/node /usr/local/bin/vespiary queue ls`. For an MCP
+client, see [Claude Code](mcp.md#claude-code).
+
+### Vespiary in the folder of the old Node.js
+
+nvm keeps the global packages of each Node.js apart, so the new one has no `vespiary`. Install the
+new release with it, as the user you installed it with, and let the service start that copy:
+
+```sh
+nvm install 26
+nvm alias default 26
+curl -fsSLo install.sh https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh
+sh install.sh --no-init
+vespiary install service --systemd-user   # with the options you used before
+systemctl --user restart vespiary
+```
+
+Without nvm, leave out its two lines. The old copy stays in the old folder. Install agent CLIs you
+had there with npm again too.
+
 ## Where the versions come from
 
 | Component                          | Installed                                                                        | Latest                                                                                                                                             |
@@ -378,8 +439,9 @@ not there fails with the key's id: refresh the keys, upgrade Vespiary and instal
 | Vespiary on Kubernetes                            | Upgrade the Helm release using [the deployment's image pin](#upgrade-a-helm-deployment).                                                                                                                                                                                                                         |
 
 The Vespiary command follows the [manual install](../README.md#quick-start). The tarball command
-verifies the exact download before installing it and quotes shell paths. If you run npm directly,
-run `umask go-w` first so Vespiary trusts the installed hooks.
+verifies the exact download before installing it and quotes shell paths. With `--engine-strict`, npm
+changes nothing if the `node` on your PATH is too old. If you run npm directly, run `umask go-w` first so
+Vespiary trusts the installed hooks.
 
 For Compose, use the Compose files from the target release and prepare the host for
 [review isolation](deployment/docker.md#review-isolation) before running the command.

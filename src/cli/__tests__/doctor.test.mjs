@@ -22,7 +22,7 @@ import {
 } from '../doctor/agents.mjs';
 import { resolveEnvironment } from '../doctor/daemon-environment.mjs';
 import { daemonChecks, storeFilesCheck } from '../doctor/daemon.mjs';
-import { gateCheck, nodeVersionOk } from '../doctor/environment.mjs';
+import { gateCheck } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
 import { webauthnCheck } from '../doctor/webauthn.mjs';
 import { parseSse } from '../sse.mjs';
@@ -130,13 +130,6 @@ describe('doctor checks', () => {
     const unsafe = await gateCheck(home.path);
     assert.equal(unsafe.status, 'fail');
     await assert.rejects(readFile(marker), { code: 'ENOENT' });
-  });
-
-  it('compares Node versions against the minimum', () => {
-    assert.equal(nodeVersionOk('24.12.0'), true);
-    assert.equal(nodeVersionOk('24.11.9'), false);
-    assert.equal(nodeVersionOk('26.0.0'), true);
-    assert.equal(nodeVersionOk('22.20.0'), false);
   });
 
   it('accepts localhost without origins and HTTPS origins covered by the rpId', () => {

@@ -59,7 +59,7 @@ export async function cluster(t, test, policy, userName = 'Author') {
   const relay = createServer({ allowHalfOpen: true }, client => {
     /** @type {Buffer[]} */
     const chunks = [];
-    client.on('data', chunk => chunks.push(chunk));
+    client.on('data', chunk => chunks.push(/** @type {Buffer} */ (chunk)));
     client.on('end', async () => {
       try {
         const { id: jobId, leaseToken: held } = /** @type {any} */ (seen.job);

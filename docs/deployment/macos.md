@@ -1,6 +1,6 @@
 # macOS file satellite
 
-Use a normal login account and Node.js 24.12 or newer on PATH. Homebrew is fine. In **Nodes →
+Use a normal login account and Node.js 26.13 or newer on PATH. Homebrew is fine. In **Nodes →
 Add node** on the primary, copy the Mac command. It installs the checked GitHub release under
 `~/.local`, enrolls the Mac and starts a LaunchAgent. Add `~/.local/bin` to PATH. The satellite
 opens an outbound HTTPS tunnel. You need no incoming firewall rule or root account.

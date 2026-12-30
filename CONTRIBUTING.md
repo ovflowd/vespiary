@@ -6,7 +6,7 @@ change.
 
 ## Setup
 
-You need Node.js 24.12 or later, for `node:sqlite`.
+You need Node.js 26.13 or later, for `node:sqlite`.
 
 ```sh
 git clone https://github.com/ovflowd/vespiary.git

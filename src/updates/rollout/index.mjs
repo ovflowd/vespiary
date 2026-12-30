@@ -128,6 +128,10 @@ const start = async (ctx, { behind, ...input }, actor) => {
   if (input.node && plan.nodes.some(row => row.state === 'offline')) {
     throw conflict('This satellite is offline. Update it once it is back');
   }
+  const blocked = plan.nodes.find(row => row.state === 'blocked');
+  if (input.node && blocked) {
+    throw conflict(`${blocked.name} cannot update. ${blocked.detail}`);
+  }
   plan.status = 'running';
   plan.behind = behind;
   await save(ctx, plan, 'start');

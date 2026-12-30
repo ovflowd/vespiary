@@ -39,8 +39,11 @@ claude mcp add --transport http vespiary https://vespiary.example.com/mcp \
   --header "Authorization: Bearer <token>"
 
 # On the daemon's machine, over the unix socket (as an operator)
-claude mcp add vespiary -- vespiary mcp serve --stdio
+claude mcp add vespiary -- "$(command -v node)" "$(command -v vespiary)" mcp serve --stdio
 ```
+
+The last command writes down the full path of the Node.js this shell uses. With `vespiary` alone, a
+project that uses an older Node.js would start the server with that one, and it would refuse to run.
 
 A Claude Code version that supports MCP elicitation asks you to confirm destructive steps in the
 terminal; otherwise they wait for an approval ([confirmations](#confirmations)). Claude Code keeps a
@@ -62,12 +65,14 @@ To run Vespiary as a local server of Claude Desktop instead, on the daemon's mac
 {
   "mcpServers": {
     "vespiary": {
-      "command": "vespiary",
-      "args": ["mcp", "serve", "--stdio"]
+      "command": "/usr/local/bin/node",
+      "args": ["/usr/local/bin/vespiary", "mcp", "serve", "--stdio"]
     }
   }
 }
 ```
+
+Put in the paths that `command -v node vespiary` prints on that machine.
 
 ### Codex
 
@@ -80,7 +85,8 @@ bearer_token_env_var = "VESPIARY_MCP_TOKEN"
 ```
 
 Or leave the token out and sign in with `codex mcp login vespiary`. On the daemon's machine, use
-`command = "vespiary"` and `args = ["mcp", "serve", "--stdio"]` instead of `url`.
+`command = "/usr/local/bin/node"` and `args = ["/usr/local/bin/vespiary", "mcp", "serve", "--stdio"]`
+instead of `url`, with the paths that `command -v node vespiary` prints.
 
 ### Cursor
 

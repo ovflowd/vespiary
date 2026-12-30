@@ -61,7 +61,7 @@ See how it [compares with other agent orchestrators](docs/comparison.md).
 > and prompt injection, not an attacker who already runs code as the agents'
 > user. Read [Running it safely](docs/security.md#running-it-safely) first.
 
-You need Linux (x64 or arm64) with Node.js 24.12 or later, Git 2.43 or later and
+You need Linux (x64 or arm64) with Node.js 26.13 or later, Git 2.43 or later and
 tmux, and at least one [agent CLI](docs/providers.md) with an account for it.
 Reviews also need [Bubblewrap](docs/getting-started.md#what-you-need).
 
@@ -98,7 +98,7 @@ work=$(mktemp -d) &&
     gh attestation verify "$tarball" --repo ovflowd/vespiary \
       --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
       --source-ref "refs/tags/v$version"; } &&
-  NODE_DISABLE_COMPILE_CACHE=1 npm install --global "./$tarball"
+  NODE_DISABLE_COMPILE_CACHE=1 npm install --global --engine-strict "./$tarball"
 ```
 
 Then run `vespiary init`.
@@ -116,7 +116,7 @@ git clone https://github.com/ovflowd/vespiary.git
 cd vespiary
 export NODE_DISABLE_COMPILE_CACHE=1
 npm pack --ignore-scripts
-npm install --global ./vespiary-*.tgz
+npm install --global --engine-strict ./vespiary-*.tgz
 ```
 
 Then run `vespiary init`.

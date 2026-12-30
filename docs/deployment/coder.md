@@ -36,7 +36,7 @@ identity, a service principal in `ARM_*` variables, or the Azure CLI. Other vari
 | `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                       |
 | `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                             |
 | `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.1.3`), installed from its GitHub release tarball, or `main`, packed from a clone |
-| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`     |
+| `vm-azure` | `node_version`     | `26.15.1`                         | An exact version, 26.13.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`     |
 
 ## Parameters
 
@@ -310,6 +310,7 @@ page cache already keeps what the VM reads again.
 ## Upgrades
 
 If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+On Azure, a template that installs Node.js 24 [needs an update first](../updates.md#move-to-nodejs-26).
 
 A workspace installs Vespiary when it starts. On Azure, that is the release `vespiary_version`
 names, and `latest` installs the newest one, so a node that restarts for any reason can upgrade

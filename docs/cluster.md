@@ -443,7 +443,7 @@ does, create a token once as that user, with `vespiary tokens create --for <your
 and give it to your CLI in `VESPIARY_URL` and `VESPIARY_TOKEN`
 ([local and remote](cli.md#local-and-remote)).
 
-The machine needs systemd, Node.js 24.12 or later, npm and git. You need no root there. It opens the
+The machine needs systemd, Node.js 26.13 or later, npm and git. You need no root there. It opens the
 primary at `instance.publicUrl`, or at the address you give with `--join-url`. If there is no address
 that it can open, the primary [connects to the machine](#a-primary-that-its-nodes-cannot-open)
 instead, and you have nothing to choose. The command

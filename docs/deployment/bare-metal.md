@@ -15,7 +15,8 @@ As root, download the tarball from the [GitHub release](https://github.com/ovflo
 and check its checksum before installing it.
 
 Before installing Vespiary by hand with npm, run `umask go-w` so its hooks pass permission checks.
-Set `NODE_DISABLE_COMPILE_CACHE=1` when root runs npm.
+Set `NODE_DISABLE_COMPILE_CACHE=1` when root runs npm. With `--engine-strict`, npm changes nothing
+if your Node.js is too old.
 
 To also verify build provenance for the release workflow and tag, change `verify_provenance`
 to `yes` in the block below. This option requires an authenticated GitHub CLI.
@@ -23,7 +24,7 @@ To check the [SBOM attestation](../security.md#supply-chain) in place of build p
 add `--predicate-type https://spdx.dev/Document/v2.3` to the `gh` command.
 
 ```sh
-# Node.js 24.12 or later from your distribution or nodejs.org, then:
+# Node.js 26.13 or later from your distribution or nodejs.org, then:
 export NODE_DISABLE_COMPILE_CACHE=1
 apt-get install -y git tmux bubblewrap       # Git 2.43 or later; Bubblewrap for its sandbox, reviews and Codex
 apt-get install -y libatomic1                # Node.js 26 from nodejs.org needs it
@@ -40,7 +41,7 @@ work=$(mktemp -d) &&
     gh attestation verify "$tarball" --repo ovflowd/vespiary \
       --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
       --source-ref "refs/tags/v$version"; } &&
-  npm install --global "./$tarball"
+  npm install --global --engine-strict "./$tarball"
 ```
 
 The tarball puts a copy under `/usr/local`, where the service and the signer can run it and an
@@ -60,7 +61,7 @@ only links to the clone.
 git clone https://github.com/ovflowd/vespiary.git /usr/local/src/vespiary
 cd /usr/local/src/vespiary
 export NODE_DISABLE_COMPILE_CACHE=1
-npm pack --ignore-scripts && npm install --global ./vespiary-*.tgz && rm vespiary-*.tgz
+npm pack --ignore-scripts && npm install --global --engine-strict ./vespiary-*.tgz && rm vespiary-*.tgz
 ```
 
 Then, as `vespiary`:
@@ -550,6 +551,7 @@ Remove them again, and delete at its host any token that must not work any more.
 ## Upgrades
 
 If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+If the machine has Node.js 24, first [move to Node.js 26](../updates.md#move-to-nodejs-26).
 
 Back up the database, key and configuration first as in [Backups](#backups). Use `pg_dump` for
 PostgreSQL. For SQLite use `vespiary backup`, since the running daemon owns the database files.

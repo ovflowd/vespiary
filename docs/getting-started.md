@@ -5,7 +5,7 @@ Set up Vespiary on one Linux machine or VM. To use a container instead, see
 
 ## What you need
 
-- Linux (x64 or arm64) with Node.js 24.12 or later, Git 2.43 or later (see
+- Linux (x64 or arm64) with Node.js 26.13 or later, Git 2.43 or later (see
   [older distributions](deployment/bare-metal.md#git-version)) and tmux.
 - [Bubblewrap](security.md#agent-user) for reviews of finished jobs. Ubuntu 24.04 and later also
   need an [AppArmor profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu).

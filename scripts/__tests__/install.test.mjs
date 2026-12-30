@@ -80,7 +80,7 @@ after(async () => {
  * read the recorded calls
  */
 const sandbox = async ({
-  nodeVersion = '24.12.0',
+  nodeVersion = '26.13.0',
   readOnlyPrefix = false,
 } = {}) => {
   const dir = await mkdtemp(join(tmpdir(), 'vespiary-install-'));
@@ -484,19 +484,19 @@ describe('scripts/install.sh', () => {
     ]);
   });
 
-  it('refuses Node older than 24.12 before downloading anything', async () => {
-    for (const version of ['22.20.0', '24.11.1']) {
+  it('refuses Node older than 26.13 before downloading anything', async () => {
+    for (const version of ['24.24.0', '26.12.1']) {
       const old = await released({ nodeVersion: version });
       const result = await old.run([]);
       assert.equal(result.code, 1);
-      assert.match(result.stderr, /too old/);
+      assert.match(result.stderr, /too old: Vespiary needs 26\.13 or later/);
       const calls = await old.calls();
       assert.deepEqual(calls, []);
     }
   });
 
   it('accepts newer majors', async () => {
-    const newer = await released({ nodeVersion: '26.0.0' });
+    const newer = await released({ nodeVersion: '27.0.0' });
     const result = await newer.run(['--no-init']);
     assert.equal(result.code, 0, result.stderr);
   });

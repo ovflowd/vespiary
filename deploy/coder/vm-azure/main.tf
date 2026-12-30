@@ -50,11 +50,11 @@ variable "runner_version" {
 
 variable "node_version" {
   type        = string
-  default     = "24.24.0"
+  default     = "26.15.1"
   description = "Node.js version installed from nodejs.org on every boot (checked against its SHASUMS256.txt)."
   validation {
-    condition     = can(regex("^(24\\.(1[2-9]|[2-9][0-9]|[1-9][0-9]{2,})|2[5-9]\\.[0-9]+|[3-9][0-9]\\.[0-9]+)\\.[0-9]+$", var.node_version))
-    error_message = "Use an exact Node.js version, 24.12.0 or later."
+    condition     = can(regex("^(26\\.(1[3-9]|[2-9][0-9]|[1-9][0-9]{2,})|2[7-9]\\.[0-9]+|[3-9][0-9]\\.[0-9]+)\\.[0-9]+$", var.node_version))
+    error_message = "Use an exact Node.js version, 26.13.0 or later."
   }
 }
 

@@ -238,7 +238,7 @@ describe('inspectNode', () => {
         'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/vespiary-0.2.0.tgz',
         'curl -fsSLO https://github.com/ovflowd/vespiary/releases/download/v0.2.0/SHA256SUMS',
         "awk -v file=vespiary-0.2.0.tgz 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict",
-        'sudo env NODE_DISABLE_COMPILE_CACHE=1 npm install --global --prefix /usr ./vespiary-0.2.0.tgz',
+        'sudo env NODE_DISABLE_COMPILE_CACHE=1 npm install --global --engine-strict --prefix /usr ./vespiary-0.2.0.tgz',
       ]
     );
     assert.equal(
@@ -254,7 +254,7 @@ describe('inspectNode', () => {
     const steps = String(owned.get('vespiary')?.command).split(' && ');
     assert.equal(
       steps.slice(-3, -1).join(' && '),
-      '(umask go-w && npm install --global --prefix /home/v/.local ./vespiary-0.2.0.tgz)',
+      '(umask go-w && npm install --global --engine-strict --prefix /home/v/.local ./vespiary-0.2.0.tgz)',
       'no sudo for a prefix the daemon owns'
     );
   });

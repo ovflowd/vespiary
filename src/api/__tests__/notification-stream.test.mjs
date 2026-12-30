@@ -41,6 +41,7 @@ const first = async response => {
   let text = '';
   let event;
   while (!event) {
+    /** @type {ReadableStreamReadResult<Uint8Array>} */
     const chunk = await reader.read();
     assert.ok(!chunk.done);
     text += decoder.decode(chunk.value, { stream: true });

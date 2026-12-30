@@ -239,6 +239,58 @@ it('skips a satellite that is offline and updates it once it is back', async () 
   );
 });
 
+it('leaves a satellite with an old Node.js alone, says why and updates the others', async () => {
+  await using f = await fixture();
+  /**
+   * Reports the Node.js of the first satellite.
+   *
+   * @param {string} installed - Its version
+   * @returns {Promise<void>}
+   */
+  const report = installed =>
+    f.services.kv.set('updates', `report:${first}`, {
+      items: [{ id: 'system:node', installed }],
+    });
+  await report('24.24.0-1nodesource1');
+  await assert.rejects(
+    control(f.ctx, { action: 'start', node: first }, 'owner'),
+    /n_aaaaaaaaaa cannot update\. It runs Node\.js 24\.24\.0-1nodesource1\. Move it to Node\.js 26\.13 or later/
+  );
+  await f.services.settings.update('updates', {
+    cluster: { auto: 'after-primary', window: '00:00-00:00' },
+  });
+  await f.tick();
+  const plan = await f.act('status');
+  assert.deepEqual(
+    plan.nodes.map(row => row.state),
+    ['waiting', 'blocked', 'waiting']
+  );
+  assert.deepEqual(plan.nodes[1]?.steps, []);
+
+  await reportHealthyAfterDrain(f, second);
+  await f.services.nodes.register({
+    id: second,
+    name: second,
+    role: 'satellite',
+    version: VERSION,
+  });
+  for (let round = 0; round < 4; round += 1) {
+    await f.tick();
+  }
+  const end = await f.act('status');
+  assert.equal(end.status, 'complete', 'no new plan for it alone');
+  const old = await f.services.nodes.get(first);
+  assert.equal(old.draining, false);
+
+  await report('26.13.0');
+  await f.tick();
+  const next = await f.act('status');
+  assert.deepEqual(
+    next.nodes.map(row => row.state),
+    ['waiting', 'waiting', 'current']
+  );
+});
+
 it('skips a satellite that goes to sleep during the plan', async () => {
   for (const state of ['waiting', 'draining']) {
     await using f = await fixture();

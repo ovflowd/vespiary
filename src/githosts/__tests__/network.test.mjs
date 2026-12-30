@@ -18,7 +18,7 @@ mock.module('node:https', {
      * @param {URL} _url - Requested endpoint
      * @param {{headers:Record<string,string>,lookup:typeof resolver}} options - Request options
      * @param {(response:object)=>void} answer - Response handler
-     * @returns {EventEmitter<[never]> & { end: () => void; }}
+     * @returns {EventEmitter & { end: () => void; }}
      */
     request: (_url, { headers, lookup }, answer) =>
       Object.assign(new EventEmitter(), {

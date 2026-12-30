@@ -201,7 +201,7 @@ const releaseInstallExample = async source => {
     block.code.includes(`version=${version}`)
   );
   const install = blocks.findIndex(block =>
-    block.code.includes('npm install --global "./$tarball"')
+    block.code.includes('npm install --global --engine-strict "./$tarball"')
   );
   assert.ok(download >= 0 && install >= download, source);
   return blocks
@@ -252,7 +252,10 @@ it('scopes published attestations to the release workflow and version tag', asyn
       });
       assert.ifError(result.error);
       if (!sbom) {
-        assert.match(result.stdout, /^install --global \.\/vespiary-/m);
+        assert.match(
+          result.stdout,
+          /^install --global --engine-strict \.\/vespiary-/m
+        );
       }
       assert.equal(result.status, 0, result.stderr);
       const args = result.stdout
@@ -311,7 +314,7 @@ it('installs only after successful downloads and verification of the exact tarba
           tarball,
           'SHA256SUMS'
         ),
-        `npm install --global ./${tarball}`,
+        `npm install --global --engine-strict ./${tarball}`,
       ].join(' && ');
     } else {
       script = await releaseInstallExample(source);
@@ -358,7 +361,10 @@ it('installs only after successful downloads and verification of the exact tarba
           assert.ifError(result.error);
           if (scenario === 'matching checksum') {
             assert.equal(result.status, 0, result.stderr);
-            assert.match(result.stdout, /^install --global \.\/vespiary-/m);
+            assert.match(
+              result.stdout,
+              /^install --global --engine-strict \.\/vespiary-/m
+            );
           } else {
             assert.notEqual(result.status, 0, result.stdout);
             assert.doesNotMatch(result.stdout, /^install --global/m);

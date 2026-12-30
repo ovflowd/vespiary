@@ -106,7 +106,7 @@ describe(
         assert.deepEqual(result, {
           id: 'next',
           ok: false,
-          rolledBack: false,
+          rolledBack: true,
           error: 'Error: Invalid release',
         });
       });

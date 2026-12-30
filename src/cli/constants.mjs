@@ -45,9 +45,6 @@ export const MODEL_PULL_TIMEOUT_MS = 3 * 60 * 60_000;
 /** How long `uv tool dir --bin` or `pipx environment` may take to answer. */
 export const TOOL_QUERY_TIMEOUT_MS = 15_000;
 
-/** The oldest Node.js release (major, minor) Vespiary runs on. */
-export const MIN_NODE_VERSION = Object.freeze([24, 12]);
-
 export const GIB = 1024 ** 3;
 
 /** Free disk below which `doctor` warns, in GiB (below one GiB it fails). */

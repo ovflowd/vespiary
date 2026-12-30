@@ -468,12 +468,12 @@ describe('vespiary nodes add --ssh', () => {
     ],
     [
       'Node.js is missing',
-      /needs Node\.js 24\.12 or later/,
+      /needs Node\.js 26\.13 or later/,
       machine => rm(join(machine.bin, 'node')),
     ],
     [
       'Node.js is too old',
-      /has Node\.js 24\.9\.1.*24\.12 or later/s,
+      /has Node\.js 24\.9\.1.*26\.13 or later/s,
       machine => probeFinds(machine, 's/process\\.versions\\.node/"24.9.1"/'),
     ],
     [

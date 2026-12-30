@@ -167,7 +167,8 @@ const switchRelease = async ({ active, request, pointer, home, restart }) => {
     result = {
       id,
       ok: false,
-      rolledBack: changed,
+      // The previous release still runs, or runs again.
+      rolledBack: true,
       error: cutText(String(error), 500),
     };
   }
