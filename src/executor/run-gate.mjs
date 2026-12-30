@@ -1,4 +1,5 @@
-import { open } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
@@ -13,13 +14,18 @@ import { correctedFence } from '#src/review/contract.mjs';
 import { summarizeGateFailure } from '#web/lib/gate-failure.mjs';
 
 import { changedFiles, checkCommand } from './check-command.mjs';
-import { resumeArgs } from './completion-gate.mjs';
+import {
+  correctedReport,
+  repairEvidence,
+  resumeArgs,
+} from './completion-gate.mjs';
 import { STOP_FILE } from './constants.mjs';
 import { repairTurn, feedbackFile, repairBudget } from './first-fix.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
 /** @import {WrapperRun,Supervisor,AgentIo,ChildExit,ChildrenEnd} from './types.d.ts' */
+/** @import {Turn} from './first-fix.mjs' */
 
 /** How much of the end of an output is kept and read. */
 const TAIL_LIMIT = 48 * 1024;
@@ -381,41 +387,80 @@ function checkOutcome(record, result, supervisor) {
       );
 }
 
-/** @param {WrapperRun} run - Current review
+/**
+ * Give a reviewer one turn to correct JSON syntax within the original timeout.
+ * Keep the original prose, including any dispute rulings. The daemon still
+ * validates the entire report against its own checkout evidence.
+ * @param {Turn} turn - Launch that resumes the session
+ * @param {NonNullable<ReturnType<typeof repairEvidence>>} evidence - What the report proves
+ * @returns {Promise<ChildExit>} Exit of the correction
+ */
+async function finishReport({ run, supervisor, io, runAgent }, evidence) {
+  const { collector } = io;
+  const before = collector.result();
+  const prompt = join(run.files.dir, `report-${randomUUID()}`);
+  await using stdin = await open(prompt, 'wx+', 0o600);
+  await rm(prompt);
+  await stdin.write(
+    `The final ${evidence.tag} block contained invalid JSON. Return only that fenced block with valid JSON. Preserve the status, inspection evidence, findings and decisions exactly. Do not run tools or repeat the review.\n`,
+    0
+  );
+  collector.resetTurn();
+  const resumed = await runAgent(run, supervisor, { ...io, stdin });
+  const failed = resumed.code !== 0 || resumed.configurationError;
+  const report = correctedReport(evidence, before, collector.result());
+  collector.setReport(failed ? before.finalText : report);
+  return resumed;
+}
+
+/** Correct at most one report, either its JSON or its fence, in the time that
+ * is left of the review.
+ * @param {WrapperRun} run - Current review
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Agent output
  * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner
  * @returns {Promise<{exit:ChildExit,setupError:string|null}>} A single correction or the original outcome */
 async function reviewTurn(run, supervisor, io, runAgent) {
+  const deadline = Date.now() + run.spec.timeoutMs;
   let exit = await firstTurn(run, supervisor, io, runAgent);
-  if (run.spec.review && canCheck(exit, io, supervisor)) {
-    const { commit, files, resumeArgs: template } = run.spec.review;
-    const { sessionId, finalText } = io.collector.result();
-    const args = resumeArgs(template ?? [], sessionId);
-    const expected = args && correctedFence(finalText, commit, files);
-    if (args && expected) {
-      const prompt = await feedbackFile(run, {
-        judgment: true,
-        feedback:
-          'Correct only the terminal JSON fence to use ```vespiary-review and a closing ```. Preserve every other character of your previous response, including the prose, JSON and all findings. Do not review again.',
-      });
-      await using stdin = await open(prompt, 'r');
-      io.collector.resetTurn();
-      exit = await runAgent(
-        { ...run, spec: { ...run.spec, args } },
-        supervisor,
-        { ...io, stdin }
-      );
-      if (
-        canCheck(exit, io, supervisor) &&
-        io.collector.result().finalText !== expected
-      ) {
-        return {
-          exit: { ...exit, code: 1 },
-          setupError: 'Review format correction changed the report.',
-        };
-      }
-    }
+  if (!run.spec.review || !canCheck(exit, io, supervisor)) {
+    return { exit, setupError: null };
+  }
+  const { commit, files, resumeArgs: template } = run.spec.review;
+  const { sessionId, finalText } = io.collector.result();
+  const args = resumeArgs(template ?? [], sessionId);
+  const evidence = repairEvidence(finalText);
+  const expected = correctedFence(finalText, commit, files);
+  if (!args || !(evidence || expected)) {
+    return { exit, setupError: null };
+  }
+  const timeoutMs = deadline - Date.now();
+  if (timeoutMs <= 0) {
+    supervisor.stop('timeout');
+    return { exit, setupError: null };
+  }
+  const launch = { ...run, spec: { ...run.spec, args, timeoutMs } };
+  if (evidence) {
+    const turn = { run: launch, supervisor, io, runAgent };
+    exit = await finishReport(turn, evidence);
+    return { exit, setupError: null };
+  }
+  const prompt = await feedbackFile(run, {
+    judgment: true,
+    feedback:
+      'Correct only the terminal JSON fence to use ```vespiary-review and a closing ```. Preserve every other character of your previous response, including the prose, JSON and all findings. Do not review again.',
+  });
+  await using stdin = await open(prompt, 'r');
+  io.collector.resetTurn();
+  exit = await runAgent(launch, supervisor, { ...io, stdin });
+  if (
+    canCheck(exit, io, supervisor) &&
+    io.collector.result().finalText !== expected
+  ) {
+    return {
+      exit: { ...exit, code: 1 },
+      setupError: 'Review format correction changed the report.',
+    };
   }
   return { exit, setupError: null };
 }

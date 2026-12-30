@@ -1,0 +1,303 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+import { onOneLine } from '#core/text.mjs';
+
+import {
+  MessageCheckFailure,
+  NoRequiredChecks,
+  RequiredCIFailed,
+} from '../required-ci.mjs';
+import { checkReader } from '../required-reader.mjs';
+import { resetCheckWait } from './edit-entry.mjs';
+import { digest } from './policy.mjs';
+import { transient } from './retry.mjs';
+import { failureText } from './summary.mjs';
+
+/** @import { CheckReader } from '../required-reader.mjs' */
+/** @import { Observation, Requirement } from '../required-ci.mjs' */
+/** @import { Entry, Lane } from './types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { Clock } from '#core/types.d.ts' */
+
+const hint =
+  'Run its workflow on pushes to vespiary/** and vespiary-* branches.';
+const missingPrefix = 'Required check not reported for ';
+
+/** @param {Entry} entry - Current work
+ * @returns {string|undefined} Description from the last complete missing report */
+export const missingCheckReason = ({ checksWait, reason }) =>
+  checksWait?.missingReason ??
+  (reason?.startsWith(missingPrefix) ? reason : undefined);
+
+/** Record when a poll ended without changing the last complete report.
+ * @param {Entry} entry - Current work
+ * @param {Clock} clock - Leader time
+ * @returns {boolean} Whether a known missing report still holds the entry */
+export function keepMissingCheckWait(entry, clock) {
+  const wait = entry.checksWait;
+  if (wait?.missingAt === undefined) {
+    return false;
+  }
+  wait.polledAt = clock.now();
+  entry.reason = missingCheckReason(entry);
+  return true;
+}
+
+/** @param {Requirement} check - Host requirement or selected name
+ * @returns {string} Stable identity without storing host text */
+const key = ({ context, app_id }) =>
+  digest(JSON.stringify([context, Number(app_id) > 0 ? app_id : null]));
+
+/** @param {Requirement[]} checks - Unreported checks
+ * @returns {string} Bounded list for the queue and alerts */
+const names = checks =>
+  onOneLine(
+    failureText([...new Set(checks.map(check => check.context))].join(', '))
+  );
+
+/** Keep observations separate from proof, which always needs a fresh read.
+ * @param {Lane} lane - Current queue
+ * @param {Requirement[]} reported - Checks observed on a candidate */
+function remember(lane, reported) {
+  if (reported.length) {
+    lane.reportedChecks = [
+      ...new Set([...(lane.reportedChecks ?? []), ...reported.map(key)]),
+    ].slice(-500);
+  }
+}
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} entry - Leader of the tested work
+ * @param {{candidate:string,clock:Clock,named?:boolean}} target - Exact tip and grant requirement
+ * @returns {(result:Observation)=>void} Record absence only after a complete read */
+export function observeChecks(lane, entry, { candidate, clock, named }) {
+  return ({ missing, reported, any }) => {
+    remember(lane, reported);
+    resetCheckWait(entry, candidate);
+    if (!missing.length) {
+      if (entry.checksWait?.missingAt !== undefined) {
+        delete entry.reason;
+        delete entry.checksWait.missingAt;
+        delete entry.checksWait.missingReason;
+        delete entry.checksWait.polledAt;
+      }
+      return;
+    }
+    const now = clock.now();
+    const wait = (entry.checksWait ??= { candidate, since: now });
+    if (named) {
+      wait.protected = true;
+    }
+    if (
+      any ||
+      now - wait.since >= 5 * MINUTE_MS ||
+      wait.missingAt !== undefined
+    ) {
+      wait.missingAt = now;
+      wait.polledAt = now;
+      wait.missingReason = `${missingPrefix}${candidate}: ${names(missing)}. ${hint}`;
+      entry.reason = wait.missingReason;
+      lane.yieldCheckPoll = true;
+    }
+  };
+}
+
+/** Warn when this queue has no evidence of a workflow covering candidates.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Git project
+ * @param {Lane} lane - Queue receiving the grant
+ * @param {string[]} [selected] - Additional project requirements */
+export async function warnUnseen(ctx, project, lane, selected = []) {
+  /** @type {Requirement[]} */
+  const checks = selected.map(context => ({ context, app_id: null }));
+  try {
+    const read = await checkReader(ctx, project, lane.base);
+    if (read.requirements) {
+      const protectedChecks = await read.requirements();
+      checks.push(...protectedChecks);
+      // A queue upgraded with work in progress has no observations yet.
+      const candidate = lane.entries.find(item => item.candidate)?.candidate;
+      if (
+        candidate &&
+        checks.some(check => !lane.reportedChecks?.includes(key(check)))
+      ) {
+        /** @param {Observation} result - Candidate reports read during preflight */
+        const observe = ({ reported }) => {
+          remember(lane, reported);
+        };
+        await read(candidate, true, selected, { observe });
+      }
+    }
+  } catch {
+    // The preflight is advisory. Landing still needs live proof.
+  }
+  const unseen = checks.filter(
+    check => !lane.reportedChecks?.includes(key(check))
+  );
+  if (unseen.length) {
+    await ctx.services.eventsLog.append('alert', {
+      subject: { kind: 'project', id: project.id },
+      data: {
+        kind: 'merge.unseen-check',
+        projectId: project.id,
+        level: 'warn',
+        alertTitle: 'Required check with no retained candidate report',
+        text: `${lane.name}/${lane.base} has no retained report for this required check on a candidate branch: ${names(unseen)}. ${hint}`,
+      },
+    });
+  }
+}
+
+const waits = 'The standing approval waits for the required checks of';
+const selectedWait = 'Waiting for successful GitHub checks';
+const reportsWait = 'Waiting for GitHub check reports on';
+
+/** @param {Entry} entry - Queue entry
+ * @returns {boolean} Whether its standing approval waits for checks */
+export const waitsForChecks = ({ reason }) =>
+  Boolean(reason?.startsWith(waits));
+
+/** @param {Entry} entry - Queue entry
+ * @returns {boolean} Whether the current reason is a required check wait */
+export const hasCheckWaitReason = entry =>
+  waitsForChecks(entry) ||
+  [selectedWait, reportsWait].some(start => entry.reason?.startsWith(start));
+
+/** @typedef {{lane:Lane,entry:Entry,candidate:string,items:Entry[],named:boolean,mandatory?:boolean,grant:boolean,selected?:string[],rebuild?:boolean}} CheckTarget */
+
+/** @param {CheckTarget} target - Exact tip and checks
+ * @returns {string} What the entry waits for */
+function waitingFor({ grant, mandatory, selected, candidate }) {
+  if (grant) {
+    return `${waits} ${candidate}`;
+  }
+  if (selected?.length) {
+    return `${selectedWait}: ${selected.join(', ')}`;
+  }
+  return mandatory
+    ? `${selectedWait} on ${candidate}`
+    : `${reportsWait} ${candidate}`;
+}
+
+/** Remove the obsolete missing-check report after a definitive protection read.
+ * @param {CheckTarget} target - Exact tip and checks */
+function forgetMissing({ entry, items, mandatory }) {
+  for (const item of new Set([entry, ...items])) {
+    if (mandatory && item.checksWait) {
+      delete item.checksWait.missingAt;
+      delete item.checksWait.missingReason;
+      delete item.checksWait.polledAt;
+    } else {
+      delete item.checksWait;
+    }
+    delete item.reason;
+  }
+}
+
+/** Protected CI may disappear after a candidate started to wait.
+ * @param {CheckReader} ready - Branch check reader
+ * @param {CheckTarget} target - Exact tip and checks
+ * @param {Clock} clock - Check completion time
+ * @returns {Promise<boolean>} Whether this read satisfies the applicable checks */
+async function checkTip(ready, target, clock) {
+  const { lane, entry, candidate, named, grant, mandatory, selected } = target;
+  try {
+    return await ready(candidate, named, selected, {
+      observe: observeChecks(lane, entry, { candidate, clock, named }),
+      presenceOnly: named && !grant && !mandatory,
+      protectedCI: mandatory,
+    });
+  } catch (error) {
+    if (!(error instanceof NoRequiredChecks)) {
+      throw error;
+    }
+    forgetMissing(target);
+    if (!named || grant) {
+      throw error;
+    }
+    if (mandatory) {
+      const passed = await ready(candidate);
+      if (!passed) {
+        return false;
+      }
+    }
+    return selected?.length
+      ? ready(candidate, false, selected, {
+          observe: observeChecks(lane, entry, { candidate, clock }),
+        })
+      : true;
+  }
+}
+
+/** A mandatory failure fails the work, and a single candidate that only fails
+ * on messages is rebuilt.
+ * @param {CheckTarget} target - Exact tip and checks
+ * @param {unknown} error - Failed read
+ * @returns {boolean} Whether no approval request may answer it */
+const callersToSettle = ({ mandatory, rebuild }, error) =>
+  Boolean(mandatory && error instanceof RequiredCIFailed) ||
+  Boolean(rebuild && error instanceof MessageCheckFailure);
+
+/** Recheck protected reports and require success when the policy calls for it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned project
+ * @param {CheckTarget} target - Exact tip and checks
+ * @returns {Promise<boolean>} Whether this push must wait */
+export async function holdChecks(ctx, project, target) {
+  const { lane, entry, candidate, items, named, grant } = target;
+  const waiting = waitingFor(target);
+  let reason = waiting;
+  let refused = false;
+  try {
+    const ready = await checkReader(ctx, project, lane.base);
+    const passed = await checkTip(ready, target, ctx.clock);
+    if (passed) {
+      for (const item of items) {
+        if (
+          item.reason?.startsWith(selectedWait) ||
+          item.reason?.startsWith(reportsWait)
+        ) {
+          delete item.reason;
+        }
+      }
+      return false;
+    }
+  } catch (error) {
+    if (callersToSettle(target, error)) {
+      throw error;
+    }
+    refused = grant && !transient(error);
+    const why = onOneLine(failureText(error));
+    reason = refused
+      ? `The standing approval does not apply, so a person has to approve this. ${why}`
+      : `${waiting}. ${why}`;
+  }
+  // A definitive refusal outranks a report that is still missing.
+  if (refused) {
+    forgetMissing(target);
+  } else if (keepMissingCheckWait(entry, ctx.clock)) {
+    entry.reason ??= reason;
+    return true;
+  }
+  recordWait(items, {
+    reason,
+    refused,
+    named,
+    candidate,
+    now: ctx.clock.now(),
+  });
+  return true;
+}
+
+/** @param {Entry[]} items - Entries waiting for checks
+ * @param {{reason:string,refused:boolean,named:boolean,candidate:string,now:number}} result - Outcome of the host read */
+function recordWait(items, { reason, refused, named, candidate, now }) {
+  for (const item of items) {
+    item.reason = reason;
+    if (refused) {
+      item.unproven = item.candidate;
+    } else if (named && item.checksWait?.candidate !== candidate) {
+      item.checksWait = { candidate, since: now };
+    }
+  }
+}

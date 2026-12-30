@@ -217,11 +217,11 @@ it('takes the last message of a job of the agent user from its output, not from 
     shared: true,
   });
 
-  const mask = process.umask();
+  const umask = process.umask();
   try {
     await runExecWrapper({ home, jobId, env: { PATH: process.env.PATH } });
   } finally {
-    process.umask(mask);
+    process.umask(umask);
   }
   const status = await readJson(files.status, null);
   assert.equal(status.resultText, 'BLOCKER: no');

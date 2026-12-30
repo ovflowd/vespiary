@@ -223,6 +223,7 @@ const registerValueCommands = (io, config) => {
     'vespiary config set swarm.maxConcurrentJobs 4',
     'vespiary config set dashboard.origins https://vespiary.example.com',
     'vespiary config set messaging.channels.telegram.enabled off',
+    'vespiary config set messaging.notifications.reminderMinutes 60 # repeat pending decision reminders (0 turns them off)',
   ]);
   set.option('--accept-terms', 'accept local model terms');
   bind(io, clientOptions(set, { yes: true }), setSetting);

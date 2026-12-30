@@ -7,7 +7,11 @@ import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
 import { mayDecide } from './approval-decision.mjs';
 import { DECISION_KIND } from './constants.mjs';
-import { isChecksProposal, STALE_DECISION_MS } from './decision-input.mjs';
+import {
+  DECISION_OVERDUE,
+  isChecksProposal,
+  STALE_DECISION_MS,
+} from './decision-input.mjs';
 import { changeNotice } from './landing-notice.mjs';
 import { retained } from './notification-groups.mjs';
 import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
@@ -224,7 +228,7 @@ const approvalItems = async (s, scope, approvals, now) => {
     rows.push({
       ...item('approval', approval.id, [
         approval.summary,
-        isOverdue(approval, now) ? 'Decision overdue' : approval.kind,
+        isOverdue(approval, now) ? DECISION_OVERDUE : approval.kind,
         approval.createdAt,
         `/approvals?ref=${encodeURIComponent(approval.ref)}`,
         'warning',

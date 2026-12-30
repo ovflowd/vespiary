@@ -37,12 +37,14 @@ import { landingMethod } from './reviewed-range.mjs';
 import { saveStopped } from './revocation.mjs';
 import { ciReady } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
+import { retryMessages, retryHostMessages } from './subjects.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
-import { restack, prepareFollowers } from './train.mjs';
+import { restack, prepareFollowers, selectWork } from './train.mjs';
 
 /** @import { RepairRequest, Lane, Entry, QueuePosition } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
+/** @typedef {QueueWork & {waiting:Set<string>}} SelectedWork */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { QueueWork } from './land.mjs' */
 
@@ -99,7 +101,7 @@ async function land(ctx, p, work, policy) {
     throw conflict('Missing checks');
   }
   if (policy.waitForRequiredCI) {
-    const ready = await ciReady(ctx, p, lane, fresh);
+    const ready = await ciReady(ctx, p, { lane, entry: fresh });
     if (!ready) {
       throw conflict('Required checks no longer pass');
     }
@@ -117,7 +119,7 @@ async function land(ctx, p, work, policy) {
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {QueueWork} work - Current entry and resources held until persistence
+ * @param {SelectedWork} work - Current entry, the work passed over for it, and resources held until persistence
  * @returns {Promise<void>}
  */
 const advance = async (ctx, p, work) => {
@@ -243,7 +245,8 @@ async function processLane(ctx, p, { base, id }) {
   await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
-  const entry = await takeNext(ctx, p, lane, policy);
+  const first = await takeNext(ctx, p, lane, policy);
+  const { entry, waiting } = selectWork(ctx, lane, first);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
       await saveLane(ctx, old, lane);
@@ -262,7 +265,7 @@ async function processLane(ctx, p, { base, id }) {
   }
   try {
     assertReady(entry);
-    await advance(ctx, p, { lane, entry, cleanup });
+    await advance(ctx, p, { lane, entry, cleanup, waiting });
   } catch (error) {
     const again = await startsOver(ctx, p, { lane, entry }, error);
     if (again) {
@@ -275,7 +278,7 @@ async function processLane(ctx, p, { base, id }) {
   }
   restack(lane);
   // A batch prepares its own followers.
-  if (nextEntry(lane) === entry && !entry.batch) {
+  if (nextEntry(lane, waiting) === entry && !entry.batch) {
     await prepareFollowers(
       ctx,
       p,
@@ -389,7 +392,7 @@ async function drain(ctx, signal) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {QueueWork} work - Active entry
+ * @param {SelectedWork} work - Active entry
  * @param {Pick<RepairRequest,'source'|'policy'>} inputs - Current requirements
  * @returns {Promise<void>}
  */
@@ -401,6 +404,9 @@ async function decide(ctx, p, work, { source, policy }) {
     } catch (error) {
       if (failedGate(error) !== 'regression') {
         throw error;
+      }
+      if (retryMessages(lane, e, policy.checks)) {
+        return;
       }
       if (e.repair?.pending) {
         const reason = failureText(error);
@@ -419,5 +425,7 @@ async function decide(ctx, p, work, { source, policy }) {
     }
   }
   await verifyRepair(ctx, e);
-  await settleAlone(ctx, p, work, policy);
+  await settleAlone(ctx, p, work, policy).catch(error =>
+    retryHostMessages(work, error)
+  );
 }

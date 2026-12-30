@@ -64,26 +64,22 @@ const DOCK_ID = 'chat-dock';
 /** The most unread answers the button counts; more show as 9+. */
 const UNREAD_CAP = 9;
 
-/** @returns {number} Page width excluding the fixed desktop sidebar */
-const usableWidth = () => {
-  const sidebar = document.querySelector('.shell > .sidebar');
-  const occupied =
-    sidebar && getComputedStyle(sidebar).position !== 'fixed'
-      ? sidebar.getBoundingClientRect().width
-      : 0;
-  return document.documentElement.clientWidth - occupied;
-};
+/** The space to leave for the page when chat docks, in pixels. */
+const PAGE_MIN_WIDTH = 400;
 
 /**
  * The edge that resizes the panel, by pointer or by the arrow keys, Home and
  * End.
  *
- * @param {{ width: number, onResize: (width: number) => void }} props - The
+ * @param {{ width: number, max: number, onResize: (width: number) => void }} props - The
  * width, and what sets it
  * @returns {Markup} The separator
  */
-const ResizeHandle = ({ width, onResize }) => {
-  const max = clampWidth(Number.MAX_SAFE_INTEGER, usableWidth());
+const ResizeHandle = ({ width, max, onResize }) => {
+  /** @param {number} next - The requested width */
+  const resize = next => {
+    onResize(Math.min(max, Math.max(MIN_WIDTH, next)));
+  };
 
   /** @param {PointerEvent} event - The press on the edge */
   const onPointerDown = event => {
@@ -95,10 +91,7 @@ const ResizeHandle = ({ width, onResize }) => {
      * @param {PointerEvent} move - The pointer moving
      * @returns {void} No return value.
      */
-    const onMove = move =>
-      onResize(
-        clampWidth(width + direction * (move.clientX - start), usableWidth())
-      );
+    const onMove = move => resize(width + direction * (move.clientX - start));
     handle.setPointerCapture(event.pointerId);
 
     /** Stops following the pointer. */
@@ -125,7 +118,7 @@ const ResizeHandle = ({ width, onResize }) => {
 
     if (next !== undefined) {
       event.preventDefault();
-      onResize(clampWidth(next, usableWidth()));
+      resize(next);
     }
   };
 
@@ -275,7 +268,7 @@ export const ChatPanel = props => {
 const savedWidth = () => {
   const saved = Number(chatPreference(WIDTH_KEY));
 
-  return clampWidth(saved || DEFAULT_WIDTH, usableWidth());
+  return saved || DEFAULT_WIDTH;
 };
 
 /**
@@ -286,30 +279,60 @@ const savedWidth = () => {
 const closeChat = () => toggleChat(false);
 
 /**
- * Restores the preferred width when the window can fit it again.
- *
- * @returns {{ width: number, resize: (next: number) => void }} Dock sizing
+ * Fits chat to the shell as the sidebar or the page's scrollbar changes.
+ * @param {boolean} open - Whether chat now reserves a scrollbar gutter
+ * @returns {{ width: number, max: number, overlay: boolean, resize: (next: number) => void }} Dock sizing
  */
-const useDockWidth = () => {
-  const [width, setWidth] = useState(savedWidth);
+const useDockWidth = open => {
+  const [preferred, setPreferred] = useState(savedWidth);
+  const [{ max, overlay }, setSpace] = useState({
+    max: DEFAULT_WIDTH,
+    overlay: false,
+  });
   useLayoutEffect(() => {
-    /**
-     * Rechecks the viewport limit.
-     * @returns {void} No return value.
-     */
-    const updateWidth = () => setWidth(savedWidth());
-    updateWidth();
-    window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
-  }, []);
+    const shell = document.querySelector('.shell');
+    const sidebar = shell?.querySelector(':scope > .sidebar');
+    const area = shell ?? document.documentElement;
+    /** Reads the space available for chat and the page. */
+    const update = () => {
+      const drawer = sidebar && getComputedStyle(sidebar).position === 'fixed';
+      const occupied =
+        sidebar && !drawer ? sidebar.getBoundingClientRect().width : 0;
+      const available = area.clientWidth - occupied;
+      const dockLimit = Math.floor(available - PAGE_MIN_WIDTH);
+      const needsOverlay = !!(shell && (drawer || dockLimit < MIN_WIDTH));
+      const shareLimit = clampWidth(Number.MAX_SAFE_INTEGER, available);
+      const limit =
+        shell && !needsOverlay ? Math.min(shareLimit, dockLimit) : shareLimit;
+      setSpace(previous =>
+        previous.max === limit && previous.overlay === needsOverlay
+          ? previous
+          : { max: limit, overlay: needsOverlay }
+      );
+    };
+
+    // Opening chat can reserve the gutter before an observer notification.
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    if (sidebar) {
+      observer.observe(sidebar);
+    }
+    return () => observer.disconnect();
+  }, [open]);
 
   /** @param {number} next - The new width */
   const resize = next => {
-    setWidth(next);
+    setPreferred(next);
     saveChatPreference(WIDTH_KEY, String(next));
   };
 
-  return { width, resize };
+  return {
+    width: Math.min(max, Math.max(MIN_WIDTH, preferred)),
+    max,
+    overlay,
+    resize,
+  };
 };
 
 /**
@@ -321,18 +344,19 @@ const useDockWidth = () => {
  */
 export const ChatDock = () => {
   const narrow = useNarrow();
-  const { width, resize } = useDockWidth();
   const slot = useRef(/** @type {HTMLElement | null} */ (null));
   const input = useRef(/** @type {HTMLTextAreaElement | null} */ (null));
   const open = chatOpen.value;
+  const { width, max, overlay, resize } = useDockWidth(open);
 
   const mounted = useDockTransition(open, narrow, slot);
   useOpenFocus(open, input);
   useLayoutEffect(() => {
     if (slot.current) {
       slot.current.style.setProperty('--chat-width', `${width}px`);
+      slot.current.style.setProperty('--chat-max', `${max}px`);
     }
-  }, [width, open, narrow]);
+  }, [width, max, open, narrow]);
 
   if (!open && (inboxOpen.value || narrow || !mounted)) {
     return null;
@@ -364,9 +388,10 @@ export const ChatDock = () => {
     onClose=${closeChat}
     slot=${slot}
     labelledBy="chat-title"
+    dockClass=${overlay ? 'chat-overlay' : undefined}
   >
     ${panel}
-    ${!narrow && html`<${ResizeHandle} width=${width} onResize=${resize} />`}
+    ${!narrow && html`<${ResizeHandle} width=${width} max=${max} onResize=${resize} />`}
   <//>`;
 };
 

@@ -183,7 +183,8 @@ const requestApproval = async (ctx, request, reply) => {
 /**
  * What approving a request does that is on the list of sensitive actions.
  * One's own system upgrade needs a confirmation newer than the request, so
- * that asking for it and approving it are two decisions.
+ * that asking for it and approving it are two decisions. So do the open findings
+ * of a review: a passkey from before says nothing about them.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -207,7 +208,9 @@ const approves = async (ctx, request) => {
     auth.personId &&
     pending.requesterPersonId === auth.personId;
 
-  return action && own ? { ...action, since: pending.createdAt } : action;
+  return action && (own || reviewChoice === 'land')
+    ? { ...action, since: pending.createdAt }
+    : action;
 };
 
 /**

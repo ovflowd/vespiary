@@ -164,7 +164,7 @@ it('does not change the switch if a pass saves the queue at the same time', asyn
   assert.equal(recorded.length, 1);
 });
 
-it('has the switch only where approved work joins by itself', async () => {
+it('has one switch for the project, which every branch shows', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, {
     ...perEntry,
@@ -177,13 +177,19 @@ it('has the switch only where approved work joins by itself', async () => {
     queues.map(({ base, automatic }) => [base, automatic]),
     [
       ['main', true],
-      ['release', undefined],
+      ['release', true],
     ]
   );
-  await assert.rejects(
-    control(ctx, { action: 'manual', id: p.id, base: 'release' }, 'o', true),
-    /only joins main by itself/
-  );
+  const off = { action: /** @type {const} */ ('manual'), id: p.id };
+  await control(ctx, { ...off, base: 'release' }, 'o', true);
   const project = await t.services.projects.get(p.id);
-  assert.deepEqual(project.providerOverrides, p.providerOverrides);
+  assert.deepEqual(project.providerOverrides.mergeQueue, {
+    .../** @type {object} */ (p.providerOverrides.mergeQueue),
+    queueReviewedWork: false,
+  });
+  const after = await lanes(ctx);
+  assert.deepEqual(
+    after.map(({ automatic }) => automatic),
+    [false, false]
+  );
 });

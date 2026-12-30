@@ -17,7 +17,8 @@ import { iconLink, laneRights } from './merge-actions.mjs';
 
 /** @typedef {(action:string,items?:any[],extra?:object)=>Promise<void>} Run */
 
-/** Whether reviewed work joins by itself. Only one branch of a project has it.
+/** Whether reviewed work joins by itself. A project has one switch, which each
+ * of its queues shows.
  * @param {{lane:any,run:Run}} props - Queue and its commands
  * @returns {Markup} The toggle for queueing reviewed work automatically
  */
@@ -78,32 +79,43 @@ export function MergeHead(props) {
   const updating = owner ? `Landing · ${owner}` : 'Landing';
   const status = landing ? updating : 'Active';
   const tone = landing ? 'info' : 'ok';
+  const grant = ['standing', 'automatic'].includes(lane.approvalMode);
+  const policies = rules(lane, grant);
   return html`<div class="merge-toolbar merge-head">
-    <div class="merge-name">
-      <h2 class="job-line">
-        <${ProjectLink} project=${project} fallback=${lane.name} /> →
-        <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
-      </h2>
-      <${Badge}
-        tone=${paused ? 'warn' : tone}
-        detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}
-        >${paused ? 'Paused' : status}<//
-      >
+    <div class="merge-heading">
+      <div class="row merge-name">
+        <h2 class="job-line">
+          <${ProjectLink} project=${project} fallback=${lane.name} /> →
+          <${TruncatedText} text=${lane.base}><span>${lane.base}</span><//>
+        </h2>
+        <${Badge}
+          tone=${paused ? 'warn' : tone}
+          detail=${blocked ? 'Needs owner reconciliation' : lane.pauseReason}
+          >${paused ? 'Paused' : status}<//
+        >
+      </div>
+      ${!approvals && html`<div class="row control-row merge-heading-actions" data-size="small"><${Controls} ...${{ lane, run, paused, blocked }} /></div>`}
     </div>
-    ${!approvals && lane.automatic !== undefined && laneRights(lane).manages && html`<${Automatic} ...${{ lane, run }} />`}
-    ${!approvals && html`<div class="merge-controls control-row" data-size="small"><${Controls} ...${{ lane, run, paused, blocked }} /></div>`}
-    <div class="merge-rules">${rules(lane)}</div>
-    ${['standing', 'automatic'].includes(lane.approvalMode) && html`<div class="merge-grant"><${GrantControls} lane=${lane} reload=${props.reload} /></div>`}
+    ${grant ? html`<${GrantControls} lane=${lane} reload=${props.reload} rules=${policies} blocked=${blocked} />` : policies}
+    ${
+      !approvals &&
+      lane.automatic !== undefined &&
+      laneRights(lane).manages &&
+      html`<div class="row control-row merge-controls" data-size="small">
+        <${Automatic} ...${{ lane, run }} />
+      </div>`
+    }
   </div>`;
 }
 
 /**
  * @param {any} lane - Current grant and required checks
+ * @param {boolean} grant - Whether the lane uses grant-based approval
  * @returns {Markup} The lane's approval and branch protection badges
  */
-function rules(lane) {
-  return html`
-    ${!['standing', 'automatic'].includes(lane.approvalMode) && html`<${Badge} plain detail="An owner must approve each candidate before landing.">Per-entry approval<//>`}
+function rules(lane, grant) {
+  return html`<div class="row merge-rules">
+    ${!grant && html`<${Badge} plain detail="An owner must approve each candidate before landing.">Per-entry approval<//>`}
     <${Badge}
       plain
       detail=${lane.requireSignature ? 'Unsigned candidates cannot land.' : undefined}
@@ -112,7 +124,7 @@ function rules(lane) {
     <${Badge}
       plain
       detail=${lane.checks.map((/** @type {string[]} */ c) => c.join(' ')).join(', ')}
-      >${plural(lane.checks.length, 'check')}<//
+      >${lane.checks.length ? plural(lane.checks.length, 'local check') : 'No local checks run'}<//
     >
-  `;
+  </div>`;
 }

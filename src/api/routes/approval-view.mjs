@@ -33,6 +33,9 @@ const GONE =
  * @param {Approval} approval - Visible approval
  * @returns {Promise<Approval & Viewed>} The approval, with the reason if this caller cannot land its work */
 export const viewLanding = async (ctx, auth, approval) => {
+  if (approval.kind === 'approval' && approval.state === 'pending') {
+    return ctx.services.approvals.reviewOffer(approval);
+  }
   if (
     approval.state !== 'pending' ||
     !isDecision(approval) ||

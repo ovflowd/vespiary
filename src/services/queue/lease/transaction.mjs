@@ -10,6 +10,7 @@ import { lockNodeLeases, runsAgents, runsProviderJobs } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
 import { heartbeat } from '../active.mjs';
 import { noteFinalCommits } from '../final-commits-note.mjs';
+import { resolveFollowupDependencies } from '../followup-dependency.mjs';
 import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
 import { leaseTurns } from '../lease-turns.mjs';
@@ -303,6 +304,7 @@ export const lease = (deps, request) =>
   deps.tx.run(async () => {
     await parkBlocked(deps);
     await freeNodes(deps);
+    await resolveFollowupDependencies(deps);
     const job = await leaseInTx(deps, request);
     return withPreviousReview(deps, job);
   });

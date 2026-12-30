@@ -254,6 +254,28 @@ export const Fixes = {
 };
 
 /** @type {StoryObj} */
+export const RepairingFailed = {
+  parameters: {
+    entries: [
+      entry('j_30', 'repairing', {
+        title: 'Sync the settings',
+        reason: lost,
+        tries: { used: 1, limit: 4 },
+        work: work('fix', 'queued', 'Fix waiting for a node'),
+      }),
+    ],
+  },
+  play: async ({ canvas, canvasElement }) => {
+    const repairing = row(canvas, 'Sync the settings');
+    await expect(
+      repairing.getByRole('link', { name: 'Fix waiting for a node' })
+    ).toBeVisible();
+    await expect(repairing.queryByText(/needs a person/)).toBeNull();
+    await expectNoOverflow(canvasElement);
+  },
+};
+
+/** @type {StoryObj} */
 export const NeedsPerson = {
   parameters: { entries: stuck, query: '&state=failed' },
   play: async ({ canvas, canvasElement }) => {

@@ -1,5 +1,7 @@
 import type { z } from 'zod';
 
+import type { TargetDeps } from '#git/review-target.mjs';
+
 import type {
   channelAction,
   checksAction,
@@ -38,6 +40,7 @@ export type DecisionDetail = Pick<
     commits?: { base?: string; head?: string };
     quoted?: boolean;
     commitOnly?: boolean;
+    branchWarning?: { version: number; branches: string };
   };
   /** Chosen with a passkey, by a Vespiary that asks for one. */
   confirmed?: boolean;
@@ -89,7 +92,8 @@ export interface ApprovalDecision {
   permissions?: PersonPermissions | null;
 }
 
-export interface ApprovalsDeps extends ServiceDeps, Pick<Services, 'kv'> {
+export interface ApprovalsDeps
+  extends ServiceDeps, Pick<Services, 'kv'>, TargetDeps {
   removeEntry: (approval: import('./types.d.ts').Approval) => Promise<void>;
   verifyTerms: (id: string, person: string, since: number) => Promise<boolean>;
   queue: BoundOperations<{

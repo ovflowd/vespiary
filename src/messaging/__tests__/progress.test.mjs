@@ -99,7 +99,7 @@ describe('progress reporter', () => {
   });
 
   it('reports the gate summary with a link to the stored output', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     await h.services.settings.update('instance', {
       publicUrl: 'https://hive.example',
     });
@@ -170,7 +170,7 @@ describe('progress reporter', () => {
   });
 
   it('reports orchestrator state changes once', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'quiet' } } });
     await emit(h, 'orchestrator.state', { state: 'stale' });
     await emit(h, 'orchestrator.state', { state: 'stale' });
     await h.hub.progress.idle();
@@ -253,7 +253,9 @@ describe('progress reporter', () => {
   });
 
   it('sends alerts by level to owners privately', async () => {
-    h = await createHarness();
+    h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+    });
     await emit(h, 'alert', {
       level: 'error',
       kind: 'disk',
@@ -541,6 +543,11 @@ describe('daily brief', () => {
     await h.services.nodes.heartbeat('n2', {
       stats: { dataDisk: { mount: '/', pct: 40 } },
     });
+    await h.services.approvals.create({
+      kind: 'command',
+      summary: 'Pending command',
+      requestedBy: 'orchestrator',
+    });
     const text = await buildBrief(h.services, {
       now: h.clock.now(),
       timezone: 'UTC',
@@ -551,6 +558,7 @@ describe('daily brief', () => {
     );
     assert.match(text, /\*\*Orchestrator\*\* working/);
     assert.match(text, /0 running, 1 queued, 0 parked/);
+    assert.doesNotMatch(text, /Approvals|Pending command/);
     assert.match(text, /\*\*Alerts \(24 h\)\*\* close to the limit x1/);
     assert.match(text, /Working on the release/);
   });

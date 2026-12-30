@@ -1,6 +1,7 @@
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
+import { FreshReview } from '../../components/review-decisions.mjs';
 import { ActionsCell, RowActions } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
@@ -41,7 +42,7 @@ const tones = {
 /** How many review loops the card shows. */
 const PREVIEWS = 5;
 
-/** @typedef {{id:string,projectId?:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,findings:number,round?:number}} ReviewLoop */
+/** @typedef {{id:string,projectId?:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,refusedReviewId?:string,findings:number,round?:number}} ReviewLoop */
 /** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
 /** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
 
@@ -118,11 +119,27 @@ const guidance = {
 };
 
 /**
+ * @param {{item:ReviewLoop,reload:()=>void}} props - Review loop row
+ * @returns {Markup} The row's rerun or recovery action.
+ */
+function LoopRunAgain({ item, reload }) {
+  if (item.refusedReviewId && may('queue', { id: item.projectId })) {
+    return html`<${FreshReview} id=${item.refusedReviewId} reload=${reload} />`;
+  }
+  return html`<${RelatedRunAgain} id=${item.refusedReviewId ?? item.id} />`;
+}
+
+/**
  * @param {{item:ReviewLoop,held?:boolean}} props - Current state of one loop
  * @returns {Markup} The next review step or completion status, when available
  */
 function LoopStatus({ item, held }) {
   if (item.needsAction) {
+    if (item.refusedReviewId) {
+      return html`<span class="review-next"
+        >Report refused. Run the review again</span
+      >`;
+    }
     const next = item.unpublished
       ? 'Check why the branch could not be published'
       : guidance[item.status];
@@ -184,7 +201,7 @@ function Chains({ items, reload, all, paused }) {
           />
           <${LoopStatus} item=${item} held=${held} />
           ${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}
-          <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
+          <${RowActions}><${LoopRunAgain} item=${item} reload=${reload} /><//>
         </li>`;
       })}
     </ul> `;
@@ -294,8 +311,9 @@ function LoopTable({ items, paused, reload, active, check }) {
             />
           </td>
           <${ActionsCell}
-            >${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}<${RelatedRunAgain}
-              id=${item.id}
+            >${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}<${LoopRunAgain}
+              item=${item}
+              reload=${reload}
           /><//>
         </tr>`
     )}

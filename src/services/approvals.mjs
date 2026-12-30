@@ -3,6 +3,7 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { toJson } from '#store/columns.mjs';
 
+import { probeReviewed } from './approval-acceptance.mjs';
 import { create } from './approval-create.mjs';
 import {
   assertAnswersSome,
@@ -36,6 +37,7 @@ import {
   staleDecisions,
 } from './decisions.mjs';
 import { settleRequest } from './request-thread.mjs';
+import { reviewOffer } from './review/owner-choices.mjs';
 import { assertOwnerChoice } from './review/owner.mjs';
 import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
 
@@ -51,6 +53,7 @@ import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
  *   SettingsService,
  * } from './types.d.ts'
  */
+/** @import {TargetDeps} from '#git/review-target.mjs' */
 /** @import { BoundOperations } from './types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
@@ -65,6 +68,23 @@ const isRemoval = (approval, decision) =>
     approval.detail.tool === 'merge_queue_add' &&
     approval.detail.removal
   );
+
+/**
+ * @param {Approval} approval - The pending approval
+ * @param {ApprovalDecision} decision - The decision
+ * @returns {Approval['detail']} What the decided approval keeps
+ */
+const decidedDetail = ({ kind, detail }, decision) =>
+  kind === 'approval'
+    ? {
+        ...detail,
+        choice: decision.approve
+          ? (decision.reviewChoice ?? 'another')
+          : 'cancel',
+        ...(decision.via === 'web' &&
+          decision.passkeyConfirmed && { passkeyConfirmed: true }),
+      }
+    : detail;
 
 /**
  * Records a decision on a pending approval, inside the caller's transaction.
@@ -91,16 +111,7 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
       decision.via,
       decision.personId ?? null,
       clock.now(),
-      toJson(
-        approval.kind === 'approval'
-          ? {
-              ...approval.detail,
-              choice: decision.approve
-                ? (decision.reviewChoice ?? 'another')
-                : 'cancel',
-            }
-          : approval.detail
-      ),
+      toJson(decidedDetail(approval, decision)),
       approval.id,
     ]
   );
@@ -149,6 +160,8 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
  * @returns {Promise<Approval & { selfDecision: boolean }>} The decision and its audit flag
  */
 const decide = async (deps, ref, given) => {
+  const source = await probeReviewed(deps, ref, given);
+
   const decided = await deps.tx.run(async () => {
     const decision = await withCurrentRights(deps, given);
 
@@ -172,7 +185,7 @@ const decide = async (deps, ref, given) => {
     const selfDecision = checkSelfDecision(approval, row, decision);
     await assertNotOwnProgram(deps, row, decision);
 
-    await assertOwnerChoice(deps, approval, decision);
+    await assertOwnerChoice(deps, approval, decision, source);
     await recordDecision(deps, approval, decision, row.review_series_id);
 
     return { id: approval.id, selfDecision };
@@ -399,11 +412,11 @@ export const cancel = async (deps, idOrRef, actor) => {
  * Approvals: actions an agent or Vespiary may only take once a trusted human
  * agrees, over chat or the dashboard.
  *
- * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @param {ServiceDeps & TargetDeps} deps - The store and review transport
  * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'], removeEntry: ApprovalsDeps['removeEntry'] }} services - Settings and queue
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
- * @returns {BoundOperations<{ get: typeof get, askedBy: typeof askedBy, create:
+ * @returns {BoundOperations<{ get: typeof get, reviewOffer: typeof reviewOffer, askedBy: typeof askedBy, create:
  * typeof create, createDecision: typeof createDecision, reviewAllowance: typeof
  * reviewAllowance, staleDecisions: typeof staleDecisions, decisionAnswers:
  * typeof decisionAnswers, recordDecisionWake: typeof recordDecisionWake, list:
@@ -433,6 +446,7 @@ export const createApprovalsService = (
     },
     {
       get,
+      reviewOffer,
       askedBy,
       create,
       createDecision,

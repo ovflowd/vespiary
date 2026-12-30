@@ -59,15 +59,19 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '078_followup_triage',
   '079_approvals_in_dm_notice',
   '080_perplexity_opt_in',
-  '081_access_groups',
-  '082_person_tokens',
-  '083_person_git',
-  '084_landing_rules',
-  '085_confirming_passkey',
-  '086_approval_project',
-  '087_chat_conversations',
-  '088_push_devices',
-  '089_first_fix',
+  '081_enqueue_default',
+  '082_checked_out_base',
+  '083_followup_identity',
+  '084_followup_alias_sources',
+  '085_access_groups',
+  '086_person_tokens',
+  '087_person_git',
+  '088_landing_rules',
+  '089_confirming_passkey',
+  '090_approval_project',
+  '091_chat_conversations',
+  '092_push_devices',
+  '093_first_fix',
 ]);
 
 const TABLES = [
@@ -348,7 +352,7 @@ for (const driver of DRIVERS) {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
       const index = MIGRATIONS.findIndex(
-        m => m.id === '087_chat_conversations'
+        m => m.id === '091_chat_conversations'
       );
       await migrate(store, { migrations: MIGRATIONS.slice(0, index) });
       await store.run(
@@ -386,7 +390,8 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '089_first_fix');
+      assert.equal(applied.at(-1), '093_first_fix');
+      await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -473,7 +478,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '089_first_fix']
+        ['030_audit_publication', '093_first_fix']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -564,7 +569,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '089_first_fix');
+          assert.equal(applied.at(-1), '093_first_fix');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -577,6 +582,29 @@ for (const driver of DRIVERS) {
         assert.deepEqual(repeated, []);
       });
     }
+
+    it('adds the fixes of 0.1.3 to a database of a 0.2.0 build', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      const release = MIGRATIONS.findIndex(m => m.id === '081_enqueue_default');
+      const ours = MIGRATIONS.slice(release + 4, release + 12);
+      await migrate(store, {
+        migrations: [
+          ...MIGRATIONS.slice(0, release),
+          ...ours.map(m => ({ ...m, id: String(m.developmentId) })),
+        ],
+      });
+      const applied = await migrate(store);
+      assert.deepEqual(applied, [
+        '081_enqueue_default',
+        '082_checked_out_base',
+        '083_followup_identity',
+        '084_followup_alias_sources',
+        '093_first_fix',
+      ]);
+      const repeated = await migrate(store);
+      assert.deepEqual(repeated, []);
+    });
 
     it('resumes migrations after 032_git_host_grants', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });

@@ -343,6 +343,8 @@ Fix the bug.
       });
       assert.match(text, /vespiary-review/);
       assert.match(text, /Each finding has class, severity/);
+      assert.match(text, /Omit the id/);
+      assert.doesNotMatch(text, /SHA-256/);
       assert.doesNotMatch(text, FIRST_LINE_RULE);
       assert.doesNotMatch(text, /VERDICT: APPROVED abc123/);
     });

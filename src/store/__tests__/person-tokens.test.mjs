@@ -6,7 +6,7 @@ import { createTestStore, DRIVERS } from '#test/stores.mjs';
 import { migrate } from '../migrate.mjs';
 import { MIGRATIONS } from '../migrations/index.mjs';
 
-const ID = '082_person_tokens';
+const ID = '086_person_tokens';
 
 for (const driver of DRIVERS) {
   it(`leaves approvals from before the update to whoever asked for them (${driver})`, async () => {

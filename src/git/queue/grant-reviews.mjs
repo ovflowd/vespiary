@@ -1,0 +1,146 @@
+import { conflict, hasErrorCode } from '#core/errors.mjs';
+import { branchWarning } from '#services/work-base.mjs';
+
+import { contributors, ownPart } from '../contributors.mjs';
+import { turnedDownBy } from './approvals.mjs';
+import { candidateGrantReason, carried, reviewKey } from './grant-cover.mjs';
+import { origins } from './repair-origin.mjs';
+import { group } from './summary.mjs';
+
+/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {Entry,Lane} from './types.d.ts' */
+/** @import { Policy } from './grant-cover.mjs' */
+
+/** @param {Entry} entry - Reviewed work
+ * @returns {boolean} Whether the grant command can include this row */
+export const canInclude = entry =>
+  ['Waiting', 'Landing'].includes(group(entry)) && !entry.approved;
+
+/** @param {Lane} lane - Current queue
+ * @returns {Entry[]} Active work that still awaits personal approval */
+export const waitingReviews = lane => lane.entries.filter(canInclude);
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Work whose reviews a grant would rely on
+ * @returns {Promise<{warning?:string,reason?:string}|undefined>} Why the work
+ * needs a person: the branch it was built for, or its review history */
+export async function reviewDecisionReason(ctx, lane, entry) {
+  const { jobs, projects } = ctx.services;
+  const project = await projects.get(lane.project);
+  const parts = new Set([entry, ...carried(lane, entry)]);
+  for (const part of parts) {
+    const bases = await jobs.workBases(project, [part.id]);
+    const warning = branchWarning(bases.get(part.id), lane.base);
+    if (warning) {
+      return { warning };
+    }
+    const independent = await jobs.independentReview(part);
+    if (!independent) {
+      const latest = await jobs.latestReview(part.id);
+      if (latest?.metadata.verdict === 'CHANGES REQUESTED') {
+        return { reason: 'A later review asked for changes.' };
+      }
+      if (latest && latest.id !== part.review) {
+        return { reason: 'A newer review superseded this approval.' };
+      }
+      return { reason: 'Review history requires individual approval.' };
+    }
+    for (const origin of origins(lane, part)) {
+      parts.add(origin);
+    }
+  }
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {string} actor - Owner viewing or granting coverage
+ * @param {Policy} policy - Current landing policy
+ * @returns {Promise<{id:string,key:string,reason?:string}[]>} Waiting review choices */
+export async function grantReviews(ctx, lane, actor, policy) {
+  const items = [];
+  for (const entry of waitingReviews(lane)) {
+    const reason = await waitingReason(ctx, lane, entry, { actor, policy });
+    items.push({ id: entry.id, key: reviewKey(entry), reason });
+  }
+  return items;
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Waiting work
+ * @param {{actor:string,policy:Policy}} grant - Owner and current landing policy
+ * @returns {Promise<string|undefined>} Why the work is outside this grant */
+async function waitingReason(ctx, lane, entry, { actor, policy }) {
+  const found = await reviewDecisionReason(ctx, lane, entry);
+  if (found) {
+    return found.warning ?? found.reason;
+  }
+  // A grant must cover each carried review separately. Replaced entries
+  // cannot be selected as waiting work, even if they were reviewed independently.
+  if (carried(lane, entry).length) {
+    return 'This work carries an earlier review that cannot be included. Approve this landing separately.';
+  }
+  const { jobs } = ctx.services;
+  const people = await (entry.people ?? contributors(ctx, lane, entry));
+  const own = ownPart({ ...entry, people }, actor);
+  if (own) {
+    return `${own}.`;
+  }
+  try {
+    const job = await jobs.get(entry.id);
+    const latest = await jobs.latestRound(job);
+    if (job.id !== latest.id || entry.supersededBy) {
+      return 'A newer round superseded this work.';
+    }
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_NOT_FOUND')) {
+      throw error;
+    }
+    return 'The reviewed work is unavailable.';
+  }
+  const individual = candidateGrantReason(lane, entry, policy);
+  if (individual) {
+    return individual;
+  }
+  const { all } = await turnedDownBy(ctx, lane, entry);
+  return all.length
+    ? 'A request to land this work was answered without approving it.'
+    : undefined;
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {Policy} policy - Saved rules
+ * @param {{actor:string,includeWaiting:boolean,reviewKeys?:string[]}} choice - Confirmed selection
+ * @returns {Promise<Pick<NonNullable<Lane['grant']>, 'covered'|'excluded'> | undefined>} Coverage for the exact earlier reviews */
+export async function grantCoverage(
+  ctx,
+  lane,
+  policy,
+  { actor, includeWaiting, reviewKeys }
+) {
+  if (!includeWaiting) {
+    if (reviewKeys) {
+      throw conflict(
+        'Select Include waiting work to authorize earlier reviews'
+      );
+    }
+    return;
+  }
+  const earlier = await grantReviews(ctx, lane, actor, policy);
+  const eligible = new Set(
+    earlier.filter(item => !item.reason).map(item => item.key)
+  );
+  const covered = new Set(reviewKeys ?? eligible);
+  if ([...covered].some(key => !eligible.has(key))) {
+    throw conflict(
+      'Waiting reviews changed. Refresh the queue and select them again'
+    );
+  }
+  // An unticked review can share the grant's timestamp.
+  const excluded = earlier
+    .map(item => item.key)
+    .filter(key => !covered.has(key));
+  return { covered: [...covered].toSorted(), excluded: excluded.toSorted() };
+}

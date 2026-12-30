@@ -1,5 +1,6 @@
 import {
   addBody,
+  dropBody,
   orchestratorIdParams,
   nudgeBody,
   paneQuery,
@@ -98,9 +99,37 @@ const controls = named => {
       person: OPERATES,
       body: /** @type {const} */ ('none'),
     })),
+    ...messages(base, suffix, common, which),
     nudge({ base, suffix, which, common }),
   ];
 };
+
+/**
+ * @param {string} base - Route prefix
+ * @param {string} suffix - Operation ID suffix
+ * @param {Pick<Operation,'tag'|'roles'|'params'>} common - Shared permissions
+ * @param {string} which - Instance description
+ * @returns {Operation[]} Message controls
+ */
+const messages = (base, suffix, common, which) => [
+  {
+    method: 'GET',
+    path: `${base}/messages`,
+    id: `listOrchestratorMessages${suffix}`,
+    ...common,
+    summary: `List queued messages for ${which}`,
+    description:
+      'Returns IDs, kinds, character counts and delivery states. A message is typed at most once: an `unconfirmed` one is never typed again and stays until it is seen submitted or dropped.',
+  },
+  {
+    method: 'POST',
+    path: `${base}/messages/drop`,
+    id: `dropOrchestratorMessage${suffix}`,
+    ...common,
+    summary: `Drop one queued message for ${which}`,
+    body: dropBody,
+  },
+];
 
 /** @type {Operation[]} */
 export const ORCHESTRATOR_OPERATIONS = [

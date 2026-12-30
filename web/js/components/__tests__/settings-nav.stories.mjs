@@ -7,6 +7,7 @@ import { searchSettings, settingsIndex } from '../../lib/settings-search.mjs';
 import { SchemaForm, SettingsMatches } from '../schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../settings-nav.mjs';
 import { Card } from '../ui/card.mjs';
+import { main } from './card-spacing.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -132,6 +133,7 @@ const shown = root =>
 /** @type {Meta<typeof SettingsSearch>} */
 export default {
   title: 'Navigation/SettingsSearch',
+  decorators: [main],
   component: SettingsSearch,
   subcomponents: { SettingsNav },
   args: { query: '' },

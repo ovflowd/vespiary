@@ -496,11 +496,15 @@ it('keeps one pull request and one notice for all rounds of a job', async () => 
 
   merged = next;
   const quick = await deliver(ctx, rounds[1], name, next);
-  assert.deepEqual(quick, { number: 12, state: 'merged' });
+  assert.deepEqual(quick, { number: 12, state: 'merged', mergedHead: next });
   await refreshPulls(ctx);
   for (const { id } of rounds) {
     const { metadata } = await t.services.jobs.get(id);
-    assert.equal(metadata.pullRequest.state, 'merged');
+    assert.deepEqual(metadata.pullRequest, {
+      number: 12,
+      state: 'merged',
+      mergedHead: next,
+    });
   }
   const notices = await t.services.eventsLog.list({ types: ['alert'] });
   assert.equal(notices.length, 1);

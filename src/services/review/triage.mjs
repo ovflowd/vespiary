@@ -1,6 +1,7 @@
 import { parseTriage } from '#src/review/triage.mjs';
 
 import { inheritContext } from '../queue/continuation.mjs';
+import { partialFixReview } from './children.mjs';
 import {
   canShipAfterTriage,
   independentReviewer,
@@ -8,7 +9,8 @@ import {
 } from './convergence.mjs';
 import { refreshReview, resultText } from './decision.mjs';
 import { declinedProviders, queueFix } from './dispatch.mjs';
-import { approve, escalate, reviewForDecision } from './owner.mjs';
+import { reviewForDecision } from './owner-choices.mjs';
+import { approve, escalate } from './owner.mjs';
 import { failedReview } from './retry.mjs';
 import { save } from './state.mjs';
 
@@ -101,7 +103,7 @@ function triageComplete(job) {
 /** @param {Context} ctx - Locked decision
  * @param {Job} job - Triage attempt
  * @param {Round} round - Findings being triaged
- * @param {string} report - Reviewer response
+ * @param {string} report - Reviewer output
  * @returns {ReturnType<typeof parseTriage>} The verdict
  * per finding; undefined if the evidence is unusable.
  */
@@ -110,6 +112,7 @@ function readTriage(ctx, job, round, report) {
   if (
     job.state !== 'succeeded' ||
     declinedProviders(ctx.data).has(job.provider) ||
+    partialFixReview(ctx, job) ||
     !independentReviewer(round, reviewerEvidence(job)) ||
     job.metadata.baseCommit !== work.metadata.commit ||
     job.metadata.reviewCommit !== work.metadata.commit ||

@@ -25,7 +25,10 @@ In a review export Vespiary sets `VESPIARY_GATE_REPO` to the read-only checkout 
 compares the reviewed files even when the export has different agent instructions.
 
 The changed gate compares the working tree (including untracked files) with the merge base of
-HEAD and `origin/0.2.0` (on this branch). Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node
+HEAD and `origin/0.2.0` (on this branch), or `origin/main` if that is absent, falling back to
+local `main` when neither is there.
+For a pending merge the comparison includes the merge parent alongside HEAD.
+Set `VESPIARY_TEST_BASE` for another base. The gate follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
 read the whole source tree are listed in `scripts/affected.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
@@ -33,8 +36,11 @@ Documents, style sheets, workflow files and type files run what names them (the 
 table there), and a style sheet every story. Shared setup, preview dependencies, package or
 selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
 An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
+The changeset check still requires a shared commit. If none is available, restore
+`refs/remotes/origin/0.2.0` or `refs/remotes/origin/main` and its history or set `VESPIARY_TEST_BASE` to an available
+target ref or commit that shares history with HEAD.
 
-The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
+The gate runs `changesets`, `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
 `test` and `test:storybook`. It finishes all steps and exits nonzero for
 unexpected failures. For quick feedback use `npm run gate -- --only lint,test`,
 `--skip-storybook`. Use `npm run --silent gate -- --json` for JSON on stdout.
@@ -230,6 +236,26 @@ Read [docs/architecture.md](docs/architecture.md) first, then:
 - Dependabot does not bump `node_version` in `deploy/coder/vm-azure/main.tf`. Change it whenever
   you change the Dockerfile's Node.js version.
 
+## Changesets
+
+For each change, add one file with a unique descriptive name such as
+`.changeset/keep-queue-position.md`. Only release preparation edits `CHANGELOG.md`.
+This replaces the changelog instruction in the agent guides. Reviewers should check
+that the note matches the change and covers any upgrade steps, including node order.
+
+```md
+---
+"vespiary": patch
+---
+
+Keep a job's queue position when retrying it.
+```
+
+Use `patch`, `minor` or `major` as appropriate. Write the note as prose without a leading
+bullet. The release script supplies it and indents continued lines. The gate checks
+the files against the same merge base as the changed tests, even in a full run.
+Use `node scripts/changesets.mjs --check` to run just this check.
+
 ## Releasing
 
 Vespiary is not published to npm: GitHub releases are where it is installed from. A `v*` tag runs
@@ -248,22 +274,27 @@ To release:
    and `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries,
    replace the old version in the install guides and `deploy/compose/.env.example`, which
-   `git grep -n <old version>` finds, and turn the Unreleased section of `CHANGELOG.md` into
-   `## <version> (date)` above a new, empty Unreleased. Commit that to `main`.
-2. Wait for CI to pass on that commit.
-3. On a node that runs that commit, check the providers for real with
+   `git grep -n <old version>` finds.
+2. Run `node scripts/changesets.mjs --release`. It uses the package version and UTC date,
+   carries forward existing Unreleased notes, adds changesets in filename order and removes
+   the consumed files. Review the new `## <version> (date)` section, add upgrade guidance
+   and leave Unreleased empty. Commit the release including the deletions to `main`.
+3. Wait for CI to pass on that commit.
+4. On a node that runs that commit, check the providers for real with
    `vespiary providers conform claude --account <account>`, the same for `codex`, and
    `vespiary providers conform ollama:<model>`. This spends tokens of those accounts
    ([what it checks](docs/providers.md#checking-a-provider-for-real)). On an x86-64 Linux with KVM and
    QEMU, `TMPDIR=/var/tmp node scripts/try-node-vm.mjs` tries the
    [setup script for cloud machines](docs/deployment/cloud.md) on a real Ubuntu.
-4. Tag that commit with a signed tag and push the tag:
+5. Tag that commit with a signed tag and push the tag:
    `git tag -s v<version> -m v<version> && git push origin v<version>`.
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`
-with the Unreleased items, then each pre-release's section demoted to a `###` heading. Its notes
-then cover everything since the last release.
+with the newly collected items, then each pre-release's section demoted to a `###` heading. Its notes
+then cover everything since the last release. When there are no new notes, the script
+creates an empty stable section so you can add the intro, upgrade guidance and
+pre-release notes before running CI.
 
 ## AI assistants
 

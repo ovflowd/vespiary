@@ -60,12 +60,15 @@ export function manualCutoff({ store, tx }, id) {
   });
 }
 
-/** Work with accepted findings still needs an approved review.
+/** Automatic triage alone cannot authorize queue enrollment.
  * @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds
  * @returns {boolean} Whether the latest verdict approves the work. */
 const canLand = (status, data) =>
-  status === 'approved' && data?.history?.at(-1)?.verdict === 'APPROVED';
+  status === 'approved' &&
+  (data?.ownerDecision
+    ? !data.ownerDecisionNeedsReview
+    : data?.history?.at(-1)?.verdict === 'APPROVED');
 
 /** @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds
@@ -82,7 +85,7 @@ function reviewDetails(status, data, settled) {
   } else if (canLand(status, data)) {
     cta = 'Land';
   } else if (!settled && !automatic.includes(status)) {
-    cta = 'Review';
+    cta = refusedReview(status, data) ? 'Review again' : 'Review';
   }
   return {
     level: cta && cta !== 'Land' ? 'warn' : 'info',
@@ -298,3 +301,10 @@ export function resetFailures(data) {
   delete data.contractFailures;
   delete data.retryAt;
 }
+
+/** @param {string} status - Loop phase
+ * @param {Partial<Series>} [data] - Last transition
+ * @returns {boolean} Whether a fresh review can replace a refused report */
+export const refusedReview = (status, data) =>
+  status === 'stuck' &&
+  Boolean(data?.reason?.startsWith('Review report refused'));

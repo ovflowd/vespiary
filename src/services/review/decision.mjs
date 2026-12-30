@@ -2,6 +2,7 @@ import { testPath } from '#src/review/convergence.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { inheritContext } from '../queue/continuation.mjs';
+import { partialFixReview } from './children.mjs';
 import { mentionedFiles, recurring } from './consolidation.mjs';
 import {
   independentReviewer,
@@ -52,7 +53,8 @@ export async function verifyFix(ctx) {
     );
   }
   if (data.baseRefreshId === work.id) {
-    return reviewOrRefresh(ctx);
+    delete data.reason;
+    return requestReview(ctx);
   }
   const prior = data.history.findLast(r => r.reviewedSha);
   const { testsOnlyFix, testsKept } = work.metadata;
@@ -63,7 +65,7 @@ export async function verifyFix(ctx) {
     );
   }
   if (!prior) {
-    return reviewOrRefresh(ctx);
+    return requestReview(ctx);
   }
   await inheritContext(ctx.deps, ctx.root.id, new Set([work.id]));
   const text = await resultText(ctx, work);
@@ -96,7 +98,7 @@ export async function verifyFix(ctx) {
   ) {
     return escalate(ctx, 'Fix returned a previously reviewed commit.');
   }
-  return reviewOrRefresh(ctx);
+  return requestReview(ctx);
 }
 
 /** @param {Round|undefined} prior - Last complete review
@@ -113,15 +115,6 @@ function testBlockers(prior) {
         const files = mentionedFiles(text);
         return files.length > 0 && files.every(testPath);
       });
-}
-
-/** @param {Context} ctx - Work ready for verification
- * @returns {Promise<void>} Refresh known conflicts before leasing a reviewer. */
-function reviewOrRefresh(ctx) {
-  const conflicts = ctx.work.metadata.targetConflicts;
-  return Array.isArray(conflicts) && conflicts.length
-    ? refreshReview(ctx, ctx.work)
-    : requestReview(ctx);
 }
 
 /** @param {Context} ctx - Locked series
@@ -175,6 +168,9 @@ export async function decide(ctx, job) {
   }
   if (job.error?.startsWith('blocked: stale base')) {
     return refreshReview(ctx, job);
+  }
+  if (partialFixReview(ctx, job)) {
+    return requestReview(ctx, true);
   }
   round.reviewFailure = reviewFailure(sent, job, round);
   if (round.reviewFailure) {
@@ -299,18 +295,11 @@ function hasSweepCoverage(report, sites) {
  * @returns {Promise<void>} Settles once a base refresh is queued or the series
  * is blocked. */
 export async function refreshReview(ctx, job) {
-  const { data, work } = ctx;
+  const { data } = ctx;
   delete data.triageId;
   delete data.triageFailures;
   delete data.retryAt;
   data.failures = 0;
   await retireParked(ctx, job);
-  if (!ctx.policy.autoFix || data.baseRefreshId === work.id) {
-    return save(
-      ctx,
-      'blocked',
-      'Merge the current target into the work branch, resolve any conflicts and request a review of the new commit.'
-    );
-  }
   return queueFix(ctx, true);
 }

@@ -10,12 +10,14 @@ import {
   rewrite,
 } from './conflict-hunks.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';
+import { copyCommit } from './copy-commit.mjs';
 import { PermanentJobError } from './errors.mjs';
 import {
   assertCommit,
   assertReviewed,
   mergeReviewed,
 } from './landing-rule.mjs';
+import { listDocuments } from './markdown-list-edits.mjs';
 import { protectIgnored } from './merge-work.mjs';
 import { compare } from './replay-compare.mjs';
 import { committerSettings, SAME_CANDIDATE } from './same-commit.mjs';
@@ -24,10 +26,11 @@ import { sharedVersion } from './shared-version.mjs';
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
 /** @import {Run,ReplayReport} from './conflict-hunks.mjs' */
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
-/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[]}} Session */
+/** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[],listsOnly:boolean,subjects?:Record<string,string>}} Session */
 
 /** @param {Session} session - Failed three-way application */
-const conflicts = async ({ run, root, report, generated, answers }) => {
+const conflicts = async session => {
+  const { run, root, report, generated, answers } = session;
   const list = await run(['diff', '--name-only', '--diff-filter=U', '-z']);
   if (!list) {
     throw conflict('Replay failed without text conflicts');
@@ -35,14 +38,24 @@ const conflicts = async ({ run, root, report, generated, answers }) => {
   for (const path of list.split('\0').filter(Boolean)) {
     const stages = await run(['ls-files', '-u', '--', path]);
     const mode = mergedMode(stages);
+    const entries = stages.trimEnd().split('\n');
+    session.listsOnly &&=
+      /\.md$/i.test(path) &&
+      entries.length === 3 &&
+      entries.every(entry => entry.startsWith('100644 '));
     report.files.push(path);
     if (generated.has(path)) {
       report.generate = true;
       await run(['restore', '--ours', '--', path]);
     } else {
+      /** @type {string[]|undefined} */
+      let originals;
+      if (session.listsOnly) {
+        originals = await listDocuments(run, path, entries);
+      }
       await run(['restore', '--merge', '--conflict=zdiff3', '--', path]);
       await rewrite(root, path, text =>
-        resolveHunks(text, path, report.hunks, answers)
+        resolveHunks(text, path, report.hunks, { answers, originals })
       );
     }
     await run(['update-index', '--', path]);
@@ -85,7 +98,7 @@ const applyRange = async (session, { base, head, shared, method }) => {
         const tree = await run(['write-tree']);
         await commitMerge(run, { base, head, tree });
       } else {
-        await run(['commit', '--allow-empty', '-C', linear ? commit : head]);
+        await copyCommit(run, linear ? commit : head, session.subjects, true);
         if (linear) {
           report.applied = [...(report.applied ?? []), commit];
         }
@@ -172,15 +185,16 @@ export async function replay(context, input, options) {
   const rules = policy.regenerate.filter(
     rule => !m.generateFrom || rule.paths.some(p => report.files.includes(p))
   );
-  const generated = new Set(rules.flatMap(rule => rule.paths));
   const answers = z
     .array(z.string().max(16000))
     .max(64)
     .default([])
     .parse(m.answers);
   const session = {
+    subjects: m.subjects,
+    listsOnly: !m.generateFrom && !answers.length,
     run,
-    generated,
+    generated: new Set(rules.flatMap(rule => rule.paths)),
     answers,
     report,
     root: input.workspace.root,
@@ -191,18 +205,14 @@ export async function replay(context, input, options) {
     const shared = await sharedVersion(run, { base, head, fork });
     await protect(context, input, options, [base, head, `${shared}..${head}`]);
     await run(['reset', '--hard', base]);
-    await applyRange(session, {
-      base,
-      head,
-      shared,
-      method: policy.mergeMethod,
-    });
+    const range = { base, head, shared, method: policy.mergeMethod };
+    await applyRange(session, range);
     await describeTarget(run, report, { base, fork });
     if (report.hunks.some(h => h.resolution === undefined)) {
       return report;
     }
   }
-  return compare(run, report, { base, head, fork });
+  return compare(run, report, { base, head, fork }, session.listsOnly);
 }
 /** Whoever repairs a conflict also needs to know why the target changed.
  * @param {Run} run - Protected Git
@@ -247,7 +257,7 @@ export async function applyApproved(context, input, options) {
       await run(['cherry-pick', '--no-commit', commit]);
       const staged = await run(['diff', '--cached', '--raw']);
       if (staged) {
-        await run(['commit', '-C', commit]);
+        await copyCommit(run, commit, m.subjects);
       }
       await assertCommit(run, commit, 'HEAD', staged ? 'HEAD^' : 'HEAD');
     }
@@ -339,7 +349,7 @@ export async function repairCommit(context, input, options) {
     throw conflict('The repair undoes the approved change');
   }
   await run(['reset', '--soft', base]);
-  await run(['commit', '-C', head]);
+  await copyCommit(run, head, m.subjects);
 }
 
 /** @param {WorkspaceContext} context - Git runner

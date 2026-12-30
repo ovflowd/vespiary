@@ -1474,7 +1474,14 @@ describe('sudo mode: actions on the list', () => {
       }
     }
 
-    assert.deepEqual(asked, []);
+    // Open findings take a passkey from after the request.
+    const newer = cases().filter(
+      ({ body }) => /** @type {any} */ (body)?.reviewChoice === 'land'
+    );
+    assert.deepEqual(
+      asked,
+      newer.map(({ route }) => route)
+    );
     // The others fail for a reason of their own: no such package, host or
     // runner here.
     assert.ok(done.length > 25, `only ${done.join(', ')} went through`);

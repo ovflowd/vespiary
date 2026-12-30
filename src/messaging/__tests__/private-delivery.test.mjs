@@ -76,7 +76,12 @@ describe('private delivery', () => {
     assert.doesNotMatch(JSON.stringify(h.sent('wa')), /SYNTHETIC|privateField/);
   });
   it('budgets explicit web DMs, exempts alerts and retries once', async () => {
-    h = await createHarness({ messaging: { rateLimit: { perHour: 1 } } });
+    h = await createHarness({
+      messaging: {
+        notifications: { defaults: { errors: 'immediate' } },
+        rateLimit: { perHour: 1 },
+      },
+    });
     const person = await h.services.people.create({ name: 'WebOnly' });
     for (const text of ['one', 'two', 'alert']) {
       await notify(h, {
@@ -118,7 +123,10 @@ describe('private delivery', () => {
 for (const interruption of ['shutdown', 'leadership loss']) {
   it(`retries an interrupted outbox delivery after ${interruption}`, async () => {
     h = await createHarness({
-      messaging: { web: { enabled: false } },
+      messaging: {
+        notifications: { defaults: { errors: 'immediate' } },
+        web: { enabled: false },
+      },
       channels: [
         { id: 'wa', platform: 'whatsapp', group: GROUP },
         { id: 'dc', platform: 'discord', secrets: { botToken: 'test' } },
@@ -278,7 +286,10 @@ for (const [platform, path] of /** @type {const} */ ([
         }
       }
       h = await createHarness({
-        messaging: { web: { enabled: false } },
+        messaging: {
+          notifications: { defaults: { errors: 'immediate' } },
+          web: { enabled: false },
+        },
         channels: [
           { id: 'wa', platform: 'whatsapp', group: GROUP },
           { id: 'bot', platform, secrets: { botToken: '123:abc' } },
@@ -511,6 +522,7 @@ for (const [platform, boundary, change] of /** @type {const} */ ([
 ])) {
   it(`authorizes outbox dispatch after ${boundary}: ${change}`, async test => {
     h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
       channels: [
         {
           id: 'chat',

@@ -29,6 +29,7 @@ import { doctorChecks } from './doctor.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { accountView } from './job-tools.mjs';
 import { projectRows } from './mapping-routes.mjs';
+import { publications } from './queue/publications.mjs';
 import { manageRoutes } from './routes-manage.mjs';
 import { personalRoutes } from './routes-personal.mjs';
 import { signForJob } from './signing.mjs';
@@ -54,7 +55,7 @@ export const signBody = z.strictObject({
 export const grantBody = z.strictObject({
   jobId: z.string().min(1).max(100),
   leaseToken: z.string().min(1).max(200),
-  purpose: z.enum(['job', 'push', 'commit']).default('job'),
+  purpose: z.enum(['job', 'push', 'commit', 'publications']).default('job'),
 });
 
 export const releaseBody = z.strictObject({
@@ -155,6 +156,14 @@ const nodeGrant = async (ctx, request, reply) => {
   );
   if (!job) {
     throw conflict(`job ${body.jobId} is not leased with this token`);
+  }
+  if (body.purpose === 'publications') {
+    if (job.mode !== 'rw') {
+      throw conflict('Only writable jobs can verify a push');
+    }
+    const project = await ctx.services.projects.get(job.projectId);
+    reply.header('cache-control', 'no-store');
+    return publications(ctx.services.kv, project.id, project.source);
   }
   const grant = await buildGrant(grantDeps(ctx, nodeId, body), {
     jobId: body.jobId,

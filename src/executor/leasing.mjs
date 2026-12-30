@@ -5,7 +5,7 @@ import { isTokenRefusal } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
-import { accountReasons } from '#services/queue/fallbacks.mjs';
+import { accountReasons } from '#services/queue/availability.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
 import { launch } from './launch.mjs';

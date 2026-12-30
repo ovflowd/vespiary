@@ -10,9 +10,16 @@ const candidate =
   'The integration branch kept changing. Retry to build a new one.';
 const checksLost = 'The checks reported no result. Retry to run them again.';
 
+/** @type {[RegExp, string]} */
+const missingGrantCheck = [
+  /^The standing approval does not apply, so a person has to approve this\. The protection of .+ names no required check\. Add a required status check\b.*/,
+  'GitHub reported no required status checks at the last check for this candidate.',
+];
+
 /** Stored failures, including texts that earlier releases left on entries.
  * @type {[RegExp, string][]} */
 const failures = [
+  missingGrantCheck,
   [
     /^Automatic reintegration disabled/,
     'The target moved and automatic rebuilding is off. Retry to rebuild, or turn on “Requeue when the base moves” in settings.',
@@ -205,6 +212,11 @@ export const plainReason = reason => {
   return translate(failures, text) ?? text;
 };
 
+/** @param {string} [reason] - Saved reason a grant could not apply
+ * @returns {string|undefined} The observed missing-check result */
+export const lastMissingGrantCheck = reason =>
+  translate([missingGrantCheck], bareReason(reason));
+
 /** The server refuses to retry an entry until its fix failed or was cancelled.
  * @param {any} e - Queue entry
  * @returns {boolean} Whether a fix stands in for it */
@@ -304,6 +316,20 @@ const stepReason = e => {
   return step && (e.work ? '' : step);
 };
 
+/** Waits whose stored reason says more than the state of the entry. */
+const checkWait =
+  /^(?:The standing approval|Waiting for successful GitHub checks)/;
+
+/** @param {any} e - Entry that waits for a person
+ * @returns {string} Who or what it waits for */
+const decisionReason = e =>
+  checkWait.test(e.reason ?? '')
+    ? plainReason(e.reason)
+    : (e.landingDenied ??
+      e.short ??
+      e.grantReason ??
+      'Waiting for an owner to approve landing');
+
 /** @param {any} e - Entry that has not retired
  * @param {Map<string,any>} [entries] - The lane by ID
  * @returns {string} What happens now or what went wrong */
@@ -311,19 +337,11 @@ export const statusReason = (e, entries = new Map()) => {
   if (['unknown: verify', 'needs verification'].includes(e.state)) {
     return 'The queue could not tell whether this landed. Check the remote history before anything else lands.';
   }
+  if (e.reason?.startsWith('Required check not reported for ')) {
+    return plainReason(e.reason);
+  }
   if (e.state === 'needs decision') {
-    if (
-      e.reason?.startsWith('The standing approval') ||
-      e.reason?.startsWith('Waiting for successful GitHub checks')
-    ) {
-      return plainReason(e.reason);
-    }
-    return (
-      e.landingDenied ??
-      e.short ??
-      e.grantReason ??
-      'Waiting for an owner to approve landing'
-    );
+    return decisionReason(e);
   }
   if (e.state === 'failed') {
     return failedReason(e);
@@ -364,19 +382,15 @@ export const retirements = (audit, lane) => {
       latest.set(key, row);
     }
   }
-  return new Map(
-    lane.entries.flatMap((/** @type {any} */ e) => {
-      const row = latest.get(`${retiringActions[e.state]} ${e.id}`);
-      return row
-        ? [
-            [
-              e.id,
-              { at: row.at, actor: row.actor, personId: row.actorPersonId },
-            ],
-          ]
-        : [];
-    })
-  );
+  const found = new Map();
+  for (const { id, state } of lane.entries) {
+    const row = latest.get(`${retiringActions[state]} ${id}`);
+    if (row) {
+      const { at, actor, actorPersonId: personId } = row;
+      found.set(id, { at, actor, personId });
+    }
+  }
+  return found;
 };
 
 /** Newest first. Older entries have neither an audit record nor a stored time,

@@ -37,6 +37,18 @@ export function carried(lane, { range, repairs, ...entry }) {
   );
 }
 
+/** @param {Entry} entry - Reviewed work
+ * @param {NonNullable<Lane['grant']>} grant - Current authorization
+ * @returns {boolean} Whether the grant covers this review. One left unticked
+ * can share its timestamp, so it is named */
+export const includesReview = (entry, grant) => {
+  const key = reviewKey(entry);
+  return (
+    !grant.excluded?.includes(key) &&
+    (grant.since <= entry.reviewedAt || Boolean(grant.covered?.includes(key)))
+  );
+};
+
 /** Only checks can tell whether what a queue fix wrote works, and only usage
  * whether another model reviewed it.
  * @param {Entry} entry - Work that would land
@@ -53,10 +65,10 @@ function outsideGrant(parts, grant) {
     if (ownPart(part, grant.actor)) {
       return 'The owner who granted approval contributed to this work.';
     }
-    if (
-      grant.since > part.reviewedAt &&
-      !grant.covered?.includes(reviewKey(part))
-    ) {
+    if (grant.excluded?.includes(reviewKey(part))) {
+      return 'This review was excluded from the grant.';
+    }
+    if (!includesReview(part, grant)) {
       return 'Reviewed before approval. Include waiting work or approve this landing separately.';
     }
   }
@@ -74,6 +86,23 @@ function needsPerson({ repair, candidate }, parts, policy) {
     parts.some(part => unconfirmed(part, policy)) ||
     (!policy.autoLandAfterRepair && repaired)
   );
+}
+
+/** What keeps any grant from covering a candidate, whoever gives it and when.
+ * @param {Granted} lane - Current queue
+ * @param {Entry} entry - Work needing approval
+ * @param {Policy} policy - Queue requirements
+ * @returns {string|undefined} Why it needs an individual approval */
+export function candidateGrantReason(lane, entry, policy) {
+  if (entry.unproven && entry.unproven === entry.candidate) {
+    return entry.reason || 'A person must approve this candidate.';
+  }
+  if (inherited(entry, policy)) {
+    return 'Checks that also fail on the target need individual approval.';
+  }
+  return needsPerson(entry, [entry, ...carried(lane, entry)], policy)
+    ? 'This repair needs individual approval.'
+    : undefined;
 }
 
 /** A grant must cover the entry and all that lands with it. It never covers
@@ -95,16 +124,10 @@ export function grantReason(lane, entry, now, policy) {
   if (grant.until <= now) {
     return 'The approval window expired.';
   }
-  if (entry.unproven && entry.unproven === entry.candidate) {
-    return entry.reason || 'A person must approve this candidate.';
-  }
-  if (inherited(entry, policy)) {
-    return 'Checks that also fail on the target need individual approval.';
-  }
-  const parts = [entry, ...carried(lane, entry)];
-  return needsPerson(entry, parts, policy)
-    ? 'This repair needs individual approval.'
-    : outsideGrant(parts, grant);
+  return (
+    candidateGrantReason(lane, entry, policy) ??
+    outsideGrant([entry, ...carried(lane, entry)], grant)
+  );
 }
 
 /** @param {Granted} lane - Current queue and grant

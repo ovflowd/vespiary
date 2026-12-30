@@ -1,6 +1,6 @@
 import { conflict } from '#core/errors.mjs';
 
-import { resetEntry } from './edit-entry.mjs';
+import { resetCheckWait, resetEntry } from './edit-entry.mjs';
 import { unapprove } from './entry-approvals.mjs';
 
 /** @import { Entry, Lane } from './types.d.ts' */
@@ -127,6 +127,17 @@ export function batchBinding(lane, e) {
     ? [batch.passed?.base ?? '', batch.passed?.head ?? '', ...batch.ids]
     : [];
 }
+
+/** @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {string} What else the same push would land */
+export const batchNotice = (lane, entry) => {
+  const { batch } = leaderOf(lane, entry);
+
+  return batch && batch.ids.length > 1
+    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')} if each of them is approved, and without whatever still waits if not. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
+    : '';
+};
 
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Member
@@ -276,8 +287,9 @@ export function settleBatches(lane) {
         opened: batch.opened,
         sealed: batch.sealed,
       };
+      const tip = units.at(-1);
       for (const item of units) {
-        undecide(item);
+        undecide(item, tip);
       }
     }
     for (const item of units) {
@@ -294,8 +306,9 @@ export function settleBatches(lane) {
   }
 }
 
-/** @param {Entry} e - Member whose tested commit changed */
-function undecide(e) {
+/** @param {Entry} e - Member whose tested commit changed
+ * @param {Entry|undefined} tip - New last member of the batch */
+function undecide(e, tip) {
   if (e.state !== 'rebasing') {
     e.state = 'checking';
   }
@@ -306,6 +319,7 @@ function undecide(e) {
   delete e.ready;
   delete e.decisionRef;
   // The batch gets another tip, which has checks of its own.
+  resetCheckWait(e, tip?.candidate);
   delete e.unproven;
   delete e.checkedHead;
   delete e.checkedBase;

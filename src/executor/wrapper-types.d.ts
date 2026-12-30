@@ -178,6 +178,7 @@ export interface OutputCollector {
   /** Notes an error the wrapper ran into, unless the agent reported one. */
   noteError(message: string): void;
   resetTurn(separate?: boolean): void;
+  setReport(text: string): void;
   result(): CollectedOutput;
 }
 

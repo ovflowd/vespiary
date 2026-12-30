@@ -135,8 +135,13 @@ export const reviewAllowance = async (deps, id) => {
 export const staleDecisions = (deps, scope = {}) =>
   countPending(deps, { ...scope, staleDecisions: true });
 
-/** @param {ServiceDeps} deps - Approval store and clock */
+/** @param {ApprovalsDeps} deps - Approval store, clock and live settings */
 export const remindDecisions = async deps => {
+  const { notifications } = await deps.settings.get('messaging');
+  if (!notifications?.reminderMinutes) {
+    return;
+  }
+
   const now = deps.clock.now();
   await deps.tx.run(async () => {
     const rows = await deps.store.all(

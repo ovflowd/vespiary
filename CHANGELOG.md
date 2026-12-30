@@ -4,116 +4,69 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
-### Changed
+## 0.1.3 (2026-12-30)
 
-- Jobs can recover unfinished edits on the same node or start fresh, and agents leave automatic
-  checks to Vespiary. Update the primary first. **Start fresh** works on a node once it is updated.
-- The server supports opt-in Web Push notifications per browser, with details kept in the dashboard. Update the primary first.
-- Projects can choose the first model to fix failed job checks and see costs including fallback in Usage. Update the primary first. Older workers keep using the author.
-- Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
-  keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
-- Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.
-- Reviews assign finding IDs, refresh known conflicts, switch providers after declines and verify test fixes automatically. Update the primary before workers.
-- Owners can create, copy from built-ins, edit and delete custom groups on People or with `vespiary groups`. Update nodes in any order.
-- People, Profile, Security, Memory, standing approvals, capacity and waiting files now follow changes made elsewhere. Update the primary first.
-- Job output and reports highlight shell commands and unified diffs, with additions in green and removals in red.
-- Set CPU cores and affinity per job or project and see measured limits. Jobs without a limit start and run as before. Update the primary first, then workers and their system units.
-  Projects ignore legacy `cpu` values that do not match the new settings. A job that times out during preparation releases its CPU reservation.
-- Job pushes and landings no longer use the name of a person who connected a Git account, unless it is their job or the project's profile. Satellites still push unchecked. Squashes keep the reviewed author. Update the primary first, then workers.
-- Dashboard chat now keeps separate private conversations you can name, switch, clear or delete. Update the primary first.
-- Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
-- Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.
+Fewer stalls, a quieter chat and a calmer dashboard. 0.1.3 is the last 0.1 release.
 
-- New built-in groups: **Admin**, **Developer**, **Write** and **SRE**, and **Owner** can now be
-  held for some projects only. Nobody is moved into them, and nobody's rights change. Their
-  `approve` never answers what belongs to no job, such as a system upgrade
-  ([docs/messaging.md](docs/messaging.md#groups)). Tokens can name `steer`, `operate`, `manage`
-  and `own`.
-- The dashboard shows each person the controls of their roles, in the projects they have them for.
-  A project's **Members** and the People page choose roles per project, as do
-  `vespiary people groups`, `people roles` and `projects members`. The API reference says who else
-  than an admin may call each operation.
-- Administration and operations open to the new groups; machines, secrets, accounts, backups and
-  updates stay with owners, as does every setting or project field that runs a command or weakens a
-  protection. **SRE** and **Admin** drain machines, run runner pools, start, stop and nudge the
-  orchestrator and run the janitor, when they have the group for every project. Only an owner sends
-  it a message with a nudge, and the audit log keeps its text. **Admin** for every project also adds
-  and removes people, adds projects from other Git hosts, changes the open settings and reads the
-  audit log; invite links stay with owners. **Admin** for one project changes its open settings and
-  gives and takes its groups, up to **Developer**; only an **Owner** of the project chooses its
-  admins or deletes it ([docs/api.md](docs/api.md)).
-- An invite link for somebody else stops working once whoever made it is no owner any more.
-- A custom group named `developer` or `sre`, made before those were built in, is again the one that
-  name means.
-- Alerts about security, terms and chat senders are for owners, and an API token reads only the
-  alerts its own list allows. Nobody dismisses an alert they may not read.
-- **The built-in groups now work inside their projects.** `queue` or `operate` changes jobs,
-  `steer` runs review loops, stacks, pushes, follow-ups and CI, `operate` runs the merge queue,
-  `manage` deletes finished jobs and decides stuck reviews, and Developers, project admins,
-  project owners and global admins approve landings there with their own passkey. What belongs to
-  no project takes the permission in every project.
-- **Who confirms a destructive tool call changed.** An owner or admin of the project it acts on
-  confirms it, and a global owner or admin one of no project. Whoever only has `approve`, the
-  older Approver role included, can no longer approve one; they can still deny it. A call that
-  changes what is for owners takes an owner. An API token needs `manage` besides `approve` for
-  it. Confirmations waiting during the upgrade name no
-  project, so a global owner or admin decides them. Update all cluster members: one on an older
-  release still lets whoever may approve confirm them.
-- Every answer to a landing decision, **Keep parked** included, takes the right to approve that
-  landing, and so does dismissing its request. Who loses that right in a project counts as an
-  approver there for another day.
-- `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
-  user, as the log does at each start, and names their paths.
-- One passkey confirmation now covers every sensitive action for ten minutes in that browser
-  session, landing and bulk approval included, where each took a sign-in of its own before. Letting
-  the merge queue land for some hours asks first instead.
-- Two new settings decide who approves a landing, for all projects and per project: **Approvals
-  needed** (1 to 5) and **Approvals of people who had a part count**. An upgraded installation
-  starts with 1 and off, which is what it did before; a new one starts with it on. Only owners
-  change them. Loosening one asks for a passkey, and so does giving a project a value of its own
-  other than 5 approvals or No, removing one that equals the default, deleting a project with such
-  a value or a stricter one, and putting a project with a looser rule on its repository.
-- Automatic landing that an owner turned on in 0.1.2 ends with the upgrade, because that release kept
-  no record of the passkey. An alert names each queue. An owner has to turn it on again in the merge
-  queue. Changing the approval settings above also ends it, even if they are changed back.
-- Removing an entry from the merge queue on a program's request is refused once that program or its
-  person lost access. The audit log names both.
-- Approving, then losing the right or the passkey, takes the approval back, also a standing one.
-  A standing approval also ends when one of these settings changes.
-- A request to land that somebody answers with anything but yes now holds the job against every
-  approval, until that person approves it or an owner selects **Withdraw rejection**. Before, it
-  only stopped standing approvals. An owner who had a part in the work can withdraw another
-  person's only where they could approve it.
-- Releases up to 0.1.0 ignore the two settings. So do the original 0.3.0 release
-  candidates through 0.3.0-rc.12, published before version numbering restarted. Set **Approvals needed** back to 1 before
-  you go back to one of these, and update all cluster members before you raise it. A member on one
-  that joins later raises an alert.
-- Work that waits for a person no longer holds up its branch. It steps aside, the rest lands, and
-  only work that depends on it waits. It is not rebuilt or checked again until it is approved.
-  Work that an agent repaired still holds up its branch.
-- An approval now counts for the reviewed commit, not for one tested candidate. When the target
-  moves, the queue builds the work again, runs the checks again and lands it without asking again,
-  unless an agent or a command had to change something to make it fit, a merge driver such as
-  `union` was needed to avoid a conflict, or the target was rewritten. If there are no local
-  checks and required CI names no checks or is off, the queue asks again.
-- In a batch, approved work no longer waits for members that are not approved. It leaves the batch
-  and is tested without them.
-- A return to 0.1.0 counts only approvals given for exactly the commit an entry has, so work that
-  was rebuilt after its approval is asked about again there.
+### Upgrading
 
-### Fixed
+Back up first (`vespiary backup <file>` for SQLite, `pg_dump` for PostgreSQL) with the key and
+configuration. Update the primary first, then every node before it can take over. Database
+migrations 081 to 084 run at start. Service units did not change, so `vespiary install service` is
+not needed.
 
-- Retrying a job preserves upstream files and unresolved conflicts. A fresh start or a return from
-  another node keeps the old working files, index and its staged content under the job folder.
-  When replacement stops partway through, the next retry restores the draft or finishes the reset.
-  A plain retry keeps ignored files where they are.
+- Chat is quiet by default under the `attention` preset: approvals once, questions, direct messages
+  and mentions. Turn other categories on in **Settings → Messaging → Notifications**. Saved rules,
+  the `quiet`, `normal` and `verbose` presets and saved personal subscriptions keep what they send;
+  change them there, or in your profile's delivery settings, to hear less.
+- Repeat reminders for pending decisions are off unless you saved a positive interval.
+- Findings you accepted with follow-ups on an earlier version need a fresh review before they land.
+- Older jobs without a record of their branch may need your approval to land.
+- A queued follow-up fix that depends on an earlier one waits until that fix and its review finish.
 
-- Keep commit-only landing decisions on their tested commit. Ask again if required CI stops naming checks before rebuilt work lands and there are no local checks. Update the primary first.
+Rolling back to 0.1.2 needs no restore, with two exceptions. If you set the reminder interval to
+`0`, first set it to a positive number or remove it, or 0.1.2 cannot read any messaging setting.
+A follow-up fix waiting on an earlier one never starts on 0.1.2: cancel it and queue the follow-up
+again.
 
-- Ask again when rebuilt work has no local check or named required CI check, recognise GitHub repository aliases, accept newly numbered 0.3.0 release candidates for landing rules, mask unclosed quoted passwords in browser logs, and reuse the file browser for installation review.
+### Merge queue
 
-- Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
-  sessions that another passkey opened.
+- Work waiting for an owner or for a missing GitHub check is set aside, so the others keep landing.
+  A check that never arrives raises one alert: wait for it or remove the entry.
+- A failed entry whose fix or repair is queued or running shows as repairing, outside the Failed
+  list and its bulk actions.
+- Commits Vespiary writes no longer carry job labels in their subject, and a candidate that fails
+  only commit message checks is rebuilt once without a model.
+- Simple Markdown list conflicts skip the lightweight review and the approval of the repair when
+  both additions are kept exactly.
+- Known conflicts are checked against the live target first, and fixes that only had an incremental
+  review get a full one.
+- Branch creation retries when the queue lands work at the same time.
+- Approved work joins only the queue of its base branch.
+
+### Reviews and follow-ups
+
+- Accepting findings with an owner passkey files the follow-ups and queues the reviewed commit.
+- A stuck review loop is reviewed once more after Vespiary or the project setup changes.
+- A refused or malformed report is retried with a correction or another model instead of looping,
+  and a finished review is no longer lost to report bookkeeping.
+- Automatic reviews cover the same diff that the report is checked against after a branch merges a
+  newer target.
+- The same problem found again stays on one follow-up.
+
+### Chat and orchestrator
+
+- Pending approvals are announced once, not repeated.
+- A queued orchestrator message is typed at most once, across restarts too. Long messages that show
+  as a paste chip are submitted; one that is not seen submitted raises an alert and is held.
+
+### Dashboard
+
+- The merge queue header groups the standing approval, lane rules and blockers. Confirming a grant
+  shows the local checks, the target branch's GitHub status and the reviews it covers.
+- Pages reflow beside the chat panel.
+- Badges, inputs, busy buttons and notification actions keep their alignment.
+- The branch cleanup preview can be filtered.
 
 ## 0.1.2 (2026-12-28)
 
@@ -228,6 +181,11 @@ coverage: run `vespiary messaging progress attention` to get only what needs you
   eligible channel. Daily items stay due across quiet hours.
   Progress digests keep their own hourly limit, including after delivery resumes.
   Held approvals recheck owner and decision permissions before delivery.
+  Human decision notices and reminders stay private even with group approval summaries enabled.
+  Update the messaging leader and any node that can take over to apply this to queued notices.
+  Early decision reminders wait for their destination's delivery gap. Persistent store and
+  terms notices keep their first-seen time across inbox sweeps. Queued warnings retain the
+  previous version's preset behavior after rollback.
   A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
 - Chat messages share one layout: a header per category, the same state words, a `To do:` line
   when you have to act and times in the instance time zone. The orchestrator's notes and mentions

@@ -12,11 +12,13 @@ import {
   recordRetirement,
   resolveApproval,
 } from './alerts.mjs';
+import { checkIncident } from './check-incidents.mjs';
 import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from './constants.mjs';
 import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
 import { missingOrConflict } from './errors.mjs';
 import { dismiss } from './gate-workers.mjs';
 import { digest, joinsByItself, laneFor } from './policy.mjs';
+import { acceptedFindings, approves } from './review-approval.mjs';
 import { group } from './summary.mjs';
 import { settingsChanged, underTerms } from './terms.mjs';
 
@@ -157,6 +159,21 @@ const closeRequests = async ({ services: { approvals } }, old, next) => {
 
 /** @param {LaneContext} ctx - Daemon
  * @param {Lane} old - Snapshot
+ * @param {Lane} next - Updated copy, which may hold newly reviewed work */
+async function recordArrivals(ctx, old, next) {
+  const existing = new Map(old.entries.map(e => [e.id, e.review]));
+  for (const entry of next.entries) {
+    if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
+      await recordRetirement(ctx, next, entry);
+      await resolveApproval(ctx, next, entry);
+    } else if (existing.get(entry.id) !== entry.review) {
+      await joined(ctx, entry);
+    }
+  }
+}
+
+/** @param {LaneContext} ctx - Daemon
+ * @param {Lane} old - Snapshot
  * @param {Lane} next - Updated copy */
 export async function saveLane(ctx, old, next) {
   const { kv } = ctx.services;
@@ -182,17 +199,10 @@ export async function saveLane(ctx, old, next) {
   tally(old, next, now);
   await kv.transaction(async () => {
     await incidents(ctx, old, next);
+    await checkIncident(ctx, (stored ?? old).entries, next);
     await sendDigest(ctx, old, next);
     await closeRequests(ctx, stored ?? old, next);
-    const existing = new Map(old.entries.map(e => [e.id, e.review]));
-    for (const entry of next.entries) {
-      if (entry.state === 'landed-equivalent' && !existing.has(entry.id)) {
-        await recordRetirement(ctx, next, entry);
-        await resolveApproval(ctx, next, entry);
-      } else if (existing.get(entry.id) !== entry.review) {
-        await joined(ctx, entry);
-      }
-    }
+    await recordArrivals(ctx, old, next);
     const saved = await kv.compareAndSet(
       QUEUE_NAMESPACE,
       old.key,
@@ -314,8 +324,13 @@ export async function currentApproval(ctx, p, job, expected) {
   if (!review || review.projectId !== p.id || review.mode !== 'ro') {
     throw conflict('Missing read-only review');
   }
-  await ownerDecision(ctx, job, review, expected?.autopilot ? p : undefined);
-  if (!approves(review, m)) {
+  const accepted = await ownerDecision(
+    ctx,
+    job,
+    review,
+    expected?.autopilot ? p : undefined
+  );
+  if (!approves(review, m, accepted)) {
     throw conflict('Latest review must approve this exact head');
   }
   if (expected) {
@@ -341,7 +356,8 @@ function checkEnrollment(expected, job, review) {
 /** @param {ModuleContext} ctx - Daemon
  * @param {Job} job - Work
  * @param {Job} review - Latest attempt
- * @param {Project} [enrolling] - Automatic enrollment request for this project */
+ * @param {Project} [enrolling] - Automatic enrollment request for this project
+ * @returns {Promise<boolean>} Whether an owner accepted this review's findings */
 async function ownerDecision(ctx, job, review, enrolling) {
   const m = job.metadata;
   let root = job;
@@ -359,11 +375,11 @@ async function ownerDecision(ctx, job, review, enrolling) {
   }
   const pilot = root.autopilot;
   if (!pilot) {
-    return;
+    return false;
   }
   const fresh = await ctx.services.reviews.freshAfterLoop(root, job, review);
   if (fresh) {
-    return;
+    return false;
   }
   if (pilot.status !== 'approved') {
     throw conflict(
@@ -386,26 +402,5 @@ async function ownerDecision(ctx, job, review, enrolling) {
       throw conflict('Review approval requires manual queue enrollment');
     }
   }
-}
-
-/** @param {Job} review - Latest attempt
- * @param {Job['metadata']} m - Work evidence
- * @returns {boolean}
- * True only when the successful review accepts this published commit.
- */
-function approves(review, m) {
-  const pin = review.metadata.reviewCommit;
-  const legacy =
-    pin === undefined &&
-    /^APPROVED(?:\r?\n|$)/.test(review.resultSummary ?? '');
-
-  return (
-    (legacy || pin === m.commit) &&
-    review.state === 'succeeded' &&
-    review.metadata.reviewBlocked !== true &&
-    review.metadata.baseCommit === m.commit &&
-    review.metadata.mergeSource === m.mergeSource &&
-    review.metadata.verdict === 'APPROVED' &&
-    review.metadata.reviewedSha === m.commit
-  );
+  return acceptedFindings(ctx, root, job, review);
 }

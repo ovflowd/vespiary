@@ -7,8 +7,10 @@ import { conflict } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
+import { qualifiedBranchName, queueAddress } from '../branches/work-target.mjs';
 import { installationBase, relativeRepository } from '../hosts.mjs';
 import { parseRemote, repositoryHost, repoWebUrl } from '../remote.mjs';
+import { QUEUE_NAMESPACE } from './constants.mjs';
 import { standingTerms } from './standing-terms.mjs';
 
 /** @import {z} from 'zod' */
@@ -23,6 +25,43 @@ import { standingTerms } from './standing-terms.mjs';
  * @returns {string} The lowercase hexadecimal SHA-256 digest.
  */
 export const digest = s => hash('sha256', s, 'hex');
+
+/** @param {Project} p - Git project
+ * @param {string} base - Queue branch
+ * @returns {string} Persistent identity of the lane */
+export const laneKey = (p, base) =>
+  `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
+
+/** @param {QueueSettingsContext} ctx - Queue storage
+ * @param {Project} p - Git project
+ * @param {z.output<typeof landPolicy>} policy - Queue settings
+ * @returns {Promise<string[]>} Its implicit lane, if configured */
+async function implicitBases(ctx, p, policy) {
+  const { defaultBranch } = p;
+  if (!defaultBranch) {
+    return [];
+  }
+  const branch = qualifiedBranchName(defaultBranch);
+  if (branch !== defaultBranch) {
+    // Keep an existing lane addressable under its original branch and terms.
+    const stored = await ctx.services.kv.get(
+      QUEUE_NAMESPACE,
+      laneKey(p, defaultBranch)
+    );
+    if (stored) {
+      return [defaultBranch];
+    }
+    const formerKey = digest(
+      JSON.stringify(pinnedTerms(p, defaultBranch, policy))
+    );
+    const former = await ctx.services.kv.get(QUEUE_NAMESPACE, formerKey);
+    if (former) {
+      return [defaultBranch];
+    }
+  }
+  return [branch];
+}
+
 /** The project's queue settings with the branches it lands on.
  * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project
@@ -32,11 +71,10 @@ export const digest = s => hash('sha256', s, 'hex');
 export async function policyFor(ctx, p) {
   const defaults = await ctx.services.settings.get('mergeQueue');
   const policy = resolveQueue(defaults, p.providerOverrides);
-  const fallback = p.defaultBranch ? [p.defaultBranch] : [];
-  const bases = policy.baseBranches.length
-    ? [...new Set(policy.baseBranches)]
-    : fallback;
-
+  if (policy.baseBranches.length) {
+    return { ...policy, bases: [...new Set(policy.baseBranches)] };
+  }
+  const bases = await implicitBases(ctx, p, policy);
   return { ...policy, bases };
 }
 /** Whether approved work joins the queue by itself. Autopilot asks for that
@@ -92,37 +130,12 @@ async function grantTerms(ctx, p, policy) {
   }
   return standing;
 }
-/** `key` names the queue of one remote branch, whatever its settings. `terms`
- * stands for the settings that decide what may land, so an approval or a check
- * result can only count under those it was given under. `formerKey` is the
- * digest that releases up to 0.3.0-rc.5 stored the queue under. It leaves out
- * what counts for a standing grant alone and must stay the same.
- * @param {QueueSettingsContext} ctx - Queue settings
- * @param {Project} p - Git project
- * @param {string} [target] - Requested branch
- * @returns {Promise<{ policy: EffectivePolicy; key: string; terms: string; formerKey: string; base: string; }>}
- * Current and legacy keys plus the terms used to compare decisions.
- */
-export async function laneFor(ctx, p, target) {
-  const policy = await policyFor(ctx, p);
-  const base = target ?? policy.bases[0];
-  // No setting of the queue can change this, so it comes before those.
-  if (p.sourceKind === 'path') {
-    throw conflict(FOLDER_QUEUE);
-  }
-  if (
-    p.sourceKind !== 'git' ||
-    !p.pushBranches ||
-    !policy.enabled ||
-    !base ||
-    !policy.bases.includes(base)
-  ) {
-    throw conflict(
-      'Enable the Git merge queue and branch pushes and choose a configured base'
-    );
-  }
-  const key = `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
-  const pinned = [
+/** @param {Project} p - Git project
+ * @param {string} base - Stored lane address
+ * @param {z.output<typeof landPolicy>} policy - Queue settings
+ * @returns {unknown[]} Terms also used for the former storage key */
+function pinnedTerms(p, base, policy) {
+  return [
     'pinned-v1',
     p.id,
     p.source,
@@ -136,6 +149,37 @@ export async function laneFor(ctx, p, target) {
     policy.approvalMode,
     policy.approvalHours,
   ];
+}
+
+/** `key` names the queue of one remote branch, whatever its settings. `terms`
+ * stands for the settings that decide what may land, so an approval or a check
+ * result can only count under those it was given under. `formerKey` is the
+ * digest that releases up to 0.3.0-rc.5 stored the queue under. It leaves out
+ * what counts for a standing grant alone and must stay the same.
+ * @param {QueueSettingsContext} ctx - Queue settings
+ * @param {Project} p - Git project
+ * @param {string} [target] - Requested branch
+ * @returns {Promise<{ policy: EffectivePolicy; key: string; terms: string; formerKey: string; base: string; }>}
+ * Current and legacy keys plus the terms used to compare decisions.
+ */
+export async function laneFor(ctx, p, target) {
+  const policy = await policyFor(ctx, p);
+  const base =
+    target === undefined
+      ? policy.bases[0]
+      : (policy.bases.find(address => address === target) ??
+        queueAddress(policy.bases, qualifiedBranchName(target)));
+  // No setting of the queue can change this, so it comes before those.
+  if (p.sourceKind === 'path') {
+    throw conflict(FOLDER_QUEUE);
+  }
+  if (p.sourceKind !== 'git' || !p.pushBranches || !policy.enabled || !base) {
+    throw conflict(
+      'Enable the Git merge queue and branch pushes and choose a configured base'
+    );
+  }
+  const key = laneKey(p, base);
+  const pinned = pinnedTerms(p, base, policy);
   const formerKey = digest(JSON.stringify(pinned));
   const standing = await grantTerms(ctx, p, policy);
   const terms = digest(

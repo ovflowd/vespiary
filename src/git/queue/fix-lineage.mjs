@@ -36,25 +36,35 @@ export async function fixLineage(get, job, review) {
   if (!job.metadata.mergeFix) {
     return;
   }
-  const reviewer = author(review);
+  const eligible = await independentOfWriters(get, job);
+  return eligible(author(review)) ? 'independent' : 'unconfirmed';
+}
+
+/** Use the same writer evidence for dispatch and for the final usage check.
+ * @param {(id:string)=>Promise<Job>} get - Job lookup
+ * @param {Job} job - Latest queue fix
+ * @returns {Promise<(model:string|undefined)=>boolean>} Whether a release is independent */
+export async function independentOfWriters(get, job) {
+  /** @type {(string|undefined)[]} */
+  const models = [];
   let work = job;
   const seen = new Set();
   while (work.metadata.mergeFix && !seen.has(work.id)) {
     seen.add(work.id);
-    const independent = writers(work).every(
-      writer => writer && reviewer && distinct(reviewer, writer)
-    );
-    if (!independent) {
-      return 'unconfirmed';
-    }
+    models.push(...writers(work));
     if (!work.parentId) {
       break;
     }
     try {
       work = await get(work.parentId);
     } catch {
-      return 'unconfirmed';
+      return () => false;
     }
   }
-  return 'independent';
+  return reviewer =>
+    Boolean(
+      reviewer &&
+      models.length &&
+      models.every(writer => writer && distinct(reviewer, writer))
+    );
 }

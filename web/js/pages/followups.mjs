@@ -25,6 +25,7 @@ import { useDebounced } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { FindingActions, maySteer } from './followups/actions.mjs';
 import { CleanUps } from './followups/cleanup.mjs';
+import { followupEvents } from './followups/events.mjs';
 import { defaults, filterFindings } from './followups/filters.mjs';
 import { FindingGroup, occurrences } from './followups/finding-row.mjs';
 import { FindingFilters } from './followups/toolbar.mjs';
@@ -146,8 +147,6 @@ function Header({ id, reload }) {
   /><//>`;
 }
 
-const events = ['job.review', 'job.updated', 'job.queued', 'settings.changed'];
-
 /**
  * @param {{id:string}} props - One follow-up, with its evidence open
  * @returns {Markup} The selected finding with loading and error feedback
@@ -157,7 +156,7 @@ function Detail({ id }) {
   const { data, error, loading, reload } = useResource(
     signal => api.get(`/followups/${encodeURIComponent(id)}`, { signal }),
     [id],
-    { events }
+    { events: followupEvents }
   );
   return html`<${Header} id=${id} reload=${reload} />
     <${ErrorNotice} error=${error} />
@@ -209,7 +208,7 @@ function Registry({ view }) {
   const { data, error, loading, reload } = useResource(
     signal => api.get(`/followups?grouped=page&${params}`, { signal }),
     [String(params)],
-    { events }
+    { events: followupEvents }
   );
   useClamp(query, data?.total);
   const empty = data?.facets?.project.length === 0;

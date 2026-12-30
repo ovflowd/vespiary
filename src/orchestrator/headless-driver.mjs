@@ -428,7 +428,7 @@ export class HeadlessDriver {
       await runtime.raise(action);
     } else if (action.type === 'restart') {
       await startFresh(this, session.provider, action.reason);
-    } else if (action.type !== 'queued') {
+    } else {
       startWake(this, action, planned);
     }
   }

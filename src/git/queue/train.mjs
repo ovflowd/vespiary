@@ -1,6 +1,9 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
 import { settleBatches } from './batch.mjs';
 import { isAside, resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
+import { nextEntry } from './merge.mjs';
 import { transient } from './retry.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -8,9 +11,26 @@ import { transient } from './retry.mjs';
 /** @import {QueueWork} from './land.mjs' */
 /** @import { Entry, Lane } from './merge.mjs' */
 
+/** Nothing is built on work that waits for a person or for a check that never
+ * reported.
+ * @param {Entry} previous - Work below
+ * @param {Entry} e - Follower
+ * @param {Set<string>} waiting - Work passed over this time
+ * @returns {boolean} Whether the follower still stands on it */
+const holds = (previous, e, waiting) =>
+  !isAside(previous) &&
+  // A conflict repair and its review belong to this exact predecessor.
+  // Keep that evidence until the predecessor lands or changes.
+  (!waiting.has(previous.id) || Boolean(e.repair)) &&
+  previous.candidate === e.base &&
+  ['checking', 'needs decision', 'approved', 'landing'].includes(
+    previous.state
+  );
+
 /** Promote a follower only on the exact commit it prepared against.
- * @param {Lane} lane - Current queue */
-export function restack(lane) {
+ * @param {Lane} lane - Current queue
+ * @param {Set<string>} [waiting] - Build independently of these predecessors */
+export function restack(lane, waiting = new Set()) {
   settleBatches(lane);
   const byId = new Map(lane.entries.map(e => [e.id, e]));
   for (const [index, e] of lane.entries.entries()) {
@@ -29,21 +49,69 @@ export function restack(lane) {
       delete e.deferred;
       continue;
     }
-    // Nothing is built on work that waits for a person.
-    if (
-      previous &&
-      !isAside(previous) &&
-      previous.candidate === e.base &&
-      ['checking', 'needs decision', 'approved', 'landing'].includes(
-        previous.state
-      )
-    ) {
+    if (previous && holds(previous, e, waiting)) {
       continue;
     }
     const reset = resetEntry(e);
     lane.entries[index] = reset;
     byId.set(e.id, reset);
   }
+}
+
+/** @param {Entry} entry - Work waiting for a missing report
+ * @returns {number|undefined} When its most recent poll finished */
+const lastCheckPoll = ({ checksWait }) =>
+  checksWait?.polledAt ?? checksWait?.missingAt;
+
+/** Let independent work pass an entry whose required check never reported,
+ * without building on it. Work that waits for a person has stepped aside before
+ * this. A repair counts only on its target, so repaired work holds the branch.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Leased queue
+ * @param {Entry|undefined} first - Next in line
+ * @returns {{entry:Entry|undefined,waiting:Set<string>}} Selected work and what it passes */
+export function selectWork(ctx, lane, first) {
+  /** @type {Set<string>} */
+  const waiting = new Set();
+  let entry = first;
+  while (
+    entry &&
+    !entry.inFlight &&
+    !entry.repair &&
+    ['needs decision', 'approved', 'checking'].includes(entry.state)
+  ) {
+    const polled = lastCheckPoll(entry);
+    // A long worker interval can consume the whole cooldown. Still give
+    // independent work a turn between polls when there is any.
+    if (
+      polled === undefined ||
+      !(lane.yieldCheckPoll || ctx.clock.now() - polled < MINUTE_MS)
+    ) {
+      break;
+    }
+    waiting.add(entry.id);
+    entry = nextEntry(lane, waiting);
+  }
+  if (waiting.size) {
+    restack(lane, waiting);
+    entry = nextEntry(lane, waiting);
+  }
+  if (!entry && first) {
+    // Poll the oldest missing report when everyone is waiting.
+    entry =
+      lane.entries
+        .filter(item => waiting.has(item.id))
+        .toSorted(
+          (a, b) => Number(lastCheckPoll(a)) - Number(lastCheckPoll(b))
+        )[0] ?? first;
+    waiting.delete(entry.id);
+  }
+  if (entry?.checksWait?.missingAt !== undefined) {
+    lane.yieldCheckPoll = true;
+  } else {
+    delete lane.yieldCheckPoll;
+  }
+  return { entry, waiting };
 }
 
 /** Extend the train only while each predecessor has a concrete SHA.

@@ -98,6 +98,10 @@ export const ADMIN_ROUTES = {
   'GET /api/v1/orchestrators/:id/doctor': 'read@S',
   'POST /api/v1/orchestrators/:id/nudge': 'operate@S',
   'GET /api/v1/orchestrators/:id/pane': 'owner',
+  'GET /api/v1/orchestrator/messages': 'owner',
+  'GET /api/v1/orchestrators/:id/messages': 'owner',
+  'POST /api/v1/orchestrator/messages/drop': 'owner',
+  'POST /api/v1/orchestrators/:id/messages/drop': 'owner',
   'GET /api/v1/orchestrators/:id/pane/stream': {
     needs: 'owner',
     refusedOnly: true,

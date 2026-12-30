@@ -2,7 +2,7 @@ import { trend } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
-import { waiting } from './state.mjs';
+import { refusedReview, waiting } from './state.mjs';
 
 /** @import {Deps,Series} from './autopilot.mjs' */
 /** @import {ServiceDeps} from '../types.d.ts' */
@@ -47,6 +47,17 @@ export function seriesMetrics(data) {
   return { counts, trend: trend(counts) };
 }
 
+/** @param {Partial<Series>} data - Stored work item
+ * @returns {{reports:number,declined:number}} Finished review reports, and those whose reviewer declined */
+function declines({ history = [] }) {
+  return {
+    reports: history.filter(
+      round => round.reviewedSha || round.declined !== undefined
+    ).length,
+    declined: history.filter(round => round.declined).length,
+  };
+}
+
 /** @param {Deps} deps - Services
  * @param {readonly string[]|null} projects - Visible projects
  * @returns {Promise<{ paused: boolean, items: any[], stuck: number, converging:
@@ -67,12 +78,9 @@ export async function reviewMetrics(deps, projects) {
   let refused = 0;
   const items = rows.map(row => {
     const data = /** @type {Series} */ (fromJson(row.review_data, {}));
-    for (const round of data.history ?? []) {
-      reports += Number(
-        Boolean(round.reviewedSha) || round.refused !== undefined
-      );
-      refused += Number(round.refused === true);
-    }
+    const counts = declines(data);
+    reports += counts.reports;
+    refused += counts.declined;
     return {
       id: String(row.id),
       projectId: String(row.project_id),
@@ -80,6 +88,9 @@ export async function reviewMetrics(deps, projects) {
       status: String(row.review_status),
       needsAction: needsAction.includes(row.review_status),
       dismissible: canDismiss(row.review_status, paused),
+      ...(refusedReview(row.review_status, data) && {
+        refusedReviewId: data.reviewId,
+      }),
       unpublished:
         row.review_status === 'stuck' &&
         /^Could not publish /i.test(data.reason ?? ''),

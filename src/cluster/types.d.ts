@@ -226,6 +226,8 @@ export interface RemoteQueueClient {
     leaseToken: string,
     purpose: GrantPurpose
   ): Promise<GitGrant>;
+  /** Confirmed pushes for this lease's repository, validated by the executor. */
+  gitPublications(id: string, leaseToken: string): Promise<unknown>;
   /** Revokes the git tokens the primary minted for a job. */
   gitRelease(id: string, leaseToken: string): Promise<{ revoked: number }>;
   usage: { record(input: unknown): Promise<string> };

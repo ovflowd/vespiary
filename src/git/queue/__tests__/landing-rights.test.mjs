@@ -19,12 +19,13 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { requiredCheckReader } from '../../required-reader.mjs';
 import { control } from '../control.mjs';
+import { eachQueue } from '../each-queue.mjs';
 import {
   assertMayDismissLanding,
   fileDecision,
   landingDecision,
 } from '../landing-decision.mjs';
-import { processProject } from '../processor.mjs';
+import { processProject, tick } from '../processor.mjs';
 import { replaced } from '../range-approval.mjs';
 import { tidy } from '../retention.mjs';
 import { readLane, saveLane } from '../state.mjs';
@@ -186,7 +187,7 @@ const losses = /** @type {[string,(t:TestServices)=>Promise<unknown>][]} */ ([
 /** A GitHub repository whose branch rule and check results a test sets, read by
  * the real reader. The queue's own remote stays a folder.
  * @param {Lab} repo - Fixture
- * @returns {Promise<{ answer: { total: number | undefined; status: number; message: string; rules: unknown[]; checks: { context: string; app_id: null; }[]; conclusion: string | null | undefined; }; asked: () => string[]; }>}
+ * @returns {Promise<{ answer: { total: number | undefined; status: number; message: string; rules: unknown[]; build?: boolean; checks: { context: string; app_id: null; }[]; conclusion: string | null | undefined; }; asked: () => string[]; }>}
  */
 const github = async repo => {
   const { projects, git } = repo.t.services;
@@ -211,6 +212,7 @@ const github = async repo => {
     message: 'Branch not protected',
     /** @type {unknown[]} */
     rules: [],
+    build: false,
     checks: [{ context: 'test', app_id: null }],
     /** @type {string|null|undefined} */
     conclusion: 'success',
@@ -247,7 +249,11 @@ const github = async repo => {
               ],
       },
     }),
-    [`${base}/commits/SHA/status`]: () => ({ body: { statuses: [] } }),
+    [`${base}/commits/SHA/status`]: () => ({
+      body: {
+        statuses: answer.build ? [{ context: 'build', state: 'success' }] : [],
+      },
+    }),
   };
   const host = createFakeHost(
     new Proxy(routes, {
@@ -871,6 +877,29 @@ for (const driver of DRIVERS) {
       }
     }
 
+    it('fails work that stands aside once mandatory CI turns red', async () => {
+      await using t = await createUpgradedServices({ driver });
+      const repo = await queued(t, ['one', 'two'], {
+        approvalMode: 'per-entry',
+        waitForRequiredCI: true,
+        requiredChecks: ['test'],
+      });
+      const { answer } = await github(repo);
+      const before = await main(repo);
+      await passes(repo);
+      const waiting = await entry(repo);
+      assert.equal(waiting.aside, true);
+      assert.equal(waiting.state, 'needs decision');
+
+      answer.conclusion = 'failure';
+      await passes(repo, 4);
+      const failed = await entry(repo);
+      assert.equal(failed.state, 'failed');
+      assert.match(String(failed.reason), /^Required CI failed/);
+      const after = await main(repo);
+      assert.equal(after, before);
+    });
+
     it('asks after missing protection but keeps mandatory CI even for a person', async () => {
       await using t = await createUpgradedServices({ driver });
       const repo = await queued(t, ['one'], { waitForRequiredCI: true });
@@ -917,6 +946,12 @@ for (const driver of DRIVERS) {
           const held = await main(repo);
           assert.equal(held, before);
           Object.assign(answer, passing);
+          if (!waitForRequiredCI) {
+            await passes(repo, 1);
+            const ready = await entry(repo);
+            assert.equal(ready.state, 'landing');
+            assert.equal(ready.reason, undefined);
+          }
           await passes(repo);
           const done = await entry(repo);
           assert.equal(done.state, 'landed');
@@ -1462,7 +1497,7 @@ for (const driver of DRIVERS) {
 
     for (const approvalMode of ['standing', 'automatic']) {
       describe(`Refused decisions for ${approvalMode}`, () => {
-        it('lands nothing on a grant once a person said no', async () => {
+        it('only lands unrelated work on a grant once a person said no', async () => {
           await using t = await createUpgradedServices({ driver });
           const repo = await longWait(t, ['one', 'two'], { approvalMode });
           const first = await entry(repo);
@@ -1478,6 +1513,8 @@ for (const driver of DRIVERS) {
           assert.equal(behind.state, 'landed', behind.reason);
           const after = await main(repo);
           assert.notEqual(after, before);
+          const files = await repo.run('diff', '--name-only', before, 'main');
+          assert.equal(files, 'two');
           await moveTarget(repo);
           const still = await entry(repo);
           assert.equal(still.candidate, first.candidate);
@@ -1739,6 +1776,74 @@ for (const driver of DRIVERS) {
       assert.equal(left.length, 0);
     });
 
+    it('clears the check wait on every member of a mixed-approval batch', async () => {
+      await using t = await createUpgradedServices({ driver });
+      const repo = await lab(t, {
+        batchSize: 3,
+        batchWaitSeconds: 0,
+        waitForRequiredCI: false,
+        requiredChecks: [],
+      });
+      await addOwner(t, 'ada');
+      const start = await main(repo);
+      await repo.work('switch', '-qC', 'one', start);
+      await repo.commit('one', { one: 'one\n' });
+      const first = await repo.submit(start);
+      await repo.review(first);
+      t.clock.advance(1);
+      await activateGrant(repo, ADA);
+      const covered = await submitAll(repo, ['two', 'three']);
+      const batch = { ...repo, ids: { one: first.id, ...covered } };
+      const before = await main(repo);
+
+      repo.hooks.required = async () => false;
+      await passes(repo);
+      t.clock.advance(31 * MINUTE_MS);
+      await passes(repo, 3);
+      const oldest = await entry(batch);
+      assert.ok(oldest.decisionRef);
+      const two = await entry(batch, 'two');
+      const three = await entry(batch, 'three');
+      assert.match(String(two.reason), WAITS);
+      assert.match(String(three.reason), WAITS);
+
+      await approve(batch, ADA, 'two');
+      const approved = await entry(batch, 'two');
+      assert.equal(approved.approved, ADA);
+      assert.match(String(approved.reason), WAITS);
+
+      /** @type {string[]} */
+      const reads = [];
+      repo.hooks.required = async sha => {
+        reads.push(sha);
+        return true;
+      };
+      await passes(repo);
+      assert.ok(reads.length);
+      for (const name of ['one', 'two', 'three']) {
+        const member = await entry(batch, name);
+        assert.doesNotMatch(String(member.reason), WAITS, name);
+      }
+      const pending = await entry(batch);
+      assert.equal(pending.state, 'needs decision');
+      const asked = await openRequests(batch);
+      assert.equal(asked.length, 1);
+      assert.equal(pending.approved, undefined);
+      // The waiting member is set aside, so approved and covered work lands.
+      const landedTwo = await entry(batch, 'two');
+      assert.equal(landedTwo.state, 'landed');
+      const landedThree = await entry(batch, 'three');
+      assert.equal(landedThree.state, 'landed');
+      await repo.work('fetch', '-q', 'origin');
+      const after = await main(repo);
+      const landed = await repo.work(
+        'log',
+        '--format=%s',
+        `${before}..${after}`
+      );
+      assert.deepEqual(String(landed).trim().split('\n'), ['three', 'two']);
+    });
+
     it('shows a check name from the host as plain text', async () => {
       await using t = await createUpgradedServices({ driver });
       const repo = await queued(t);
@@ -1773,5 +1878,520 @@ for (const driver of DRIVERS) {
       const done = await entry(repo);
       assert.equal(done.state, 'landed');
     });
+  });
+}
+
+for (const approvalMode of ['standing', 'automatic']) {
+  it(`lets independent work pass an owner-only fix under ${approvalMode} approval`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, ['one', 'two'], {
+      approvalMode,
+      checks: [['npm', 'test']],
+      preparationConcurrency: 2,
+    });
+    const old = await readLane(repo.ctx, repo.p);
+    const lane = structuredClone(old);
+    lane.entries[0].mergeFix = 'unconfirmed';
+    await saveLane(repo.ctx, old, lane);
+    await passes(repo, 18);
+    const second = await entry(repo, 'two');
+    const first = await entry(repo);
+    assert.equal(second.state, 'landed');
+    assert.equal(first.state, 'needs decision');
+    // It stepped aside, so it is only built again once somebody approved it.
+    assert.equal(first.aside, true);
+    assert.ok(first.decisionRef);
+    await choose(repo, 'ada', 'Land tested commit');
+    await passes(repo, 16);
+    const landed = await entry(repo);
+    assert.equal(landed.state, 'landed');
+  });
+}
+
+for (const waitForRequiredCI of [false, true]) {
+  it(`names missing checks once and yields until they report (mandatory CI ${waitForRequiredCI})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, ['one', 'two'], {
+      approvalMode: 'automatic',
+      waitForRequiredCI,
+    });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await activateGrant(repo, ADA);
+    await passes(repo, 14);
+    for (const name of ['one', 'two']) {
+      const row = await entry(repo, name);
+      assert.match(String(row.reason), /build.*vespiary\/\*\*.*vespiary-\*/);
+    }
+    const alerts = await t.services.eventsLog.list({ types: ['alert'] });
+    for (const kind of ['merge.unseen-check', 'merge.missing-check']) {
+      const warnings = alerts.filter(row => row.data.kind === kind);
+      assert.equal(warnings.length, 1);
+      assert.match(String(warnings[0].data.text), /build/);
+    }
+    answer.build = true;
+    t.clock.advance(2 * MINUTE_MS);
+    await passes(repo, 16);
+    const done = await entry(repo);
+    assert.equal(done.state, 'landed');
+    await activateGrant(repo, ADA);
+    const after = await t.services.eventsLog.list({ types: ['alert'] });
+    assert.equal(
+      after.filter(row => row.data.kind === 'merge.unseen-check').length,
+      1
+    );
+  });
+}
+
+it('waits five minutes for a silent candidate and never treats owner approval as the missing report', async () => {
+  await using t = await createUpgradedServices();
+  const repo = await queued(t);
+  const { answer } = await github(repo);
+  answer.conclusion = undefined;
+  await passes(repo);
+  const before = await entry(repo);
+  assert.match(String(before.reason), WAITS);
+  t.clock.advance(5 * MINUTE_MS);
+  await passes(repo);
+  const missing = await entry(repo);
+  assert.match(String(missing.reason), /not reported.*test/);
+  await approve(repo, ADA);
+  await passes(repo);
+  const held = await main(repo);
+  assert.equal(held, before.base);
+  answer.conclusion = 'success';
+  await passes(repo);
+  const landed = await entry(repo);
+  assert.equal(landed.state, 'landed');
+});
+
+it('still pauses for a red base when a candidate check is missing', async () => {
+  await using t = await createUpgradedServices();
+  const repo = await queued(t, ['one', 'two'], {
+    waitForRequiredCI: true,
+    pauseOnRedBase: true,
+  });
+  const base = await main(repo);
+  repo.ctx.requiredChecks =
+    async () => async (sha, _named, _selected, options) => {
+      if (sha === base) {
+        throw conflict('Required CI failed: build');
+      }
+      options?.observe?.({
+        missing: [{ context: 'build', app_id: null }],
+        reported: [],
+        any: true,
+      });
+      return false;
+    };
+  await passes(repo);
+  const lane = await readLane(repo.ctx, repo.p);
+  assert.equal(lane.paused, true);
+  const after = await main(repo);
+  assert.equal(after, base);
+});
+
+for (const batchSize of [1, 2]) {
+  const names = ['one', 'two'].slice(0, batchSize);
+
+  it(`lands individually approved work once a pending protected check reports (batch size ${batchSize})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, names, {
+      batchSize,
+      waitForRequiredCI: false,
+    });
+    const { answer } = await github(repo);
+    answer.conclusion = undefined;
+    await passes(repo, 12);
+    t.clock.advance(5 * MINUTE_MS);
+    await passes(repo);
+    const missing = await entry(repo);
+    assert.match(String(missing.reason), /not reported.*test/);
+    const tip = await entry(repo, names.at(-1));
+    for (const name of names) {
+      await approve(repo, ADA, name);
+    }
+    await passes(repo);
+    const held = await main(repo);
+    assert.equal(held, missing.base);
+
+    answer.conclusion = null;
+    await passes(repo);
+    const landed = await main(repo);
+    assert.equal(landed, tip.candidate);
+    for (const name of names) {
+      const row = await entry(repo, name);
+      assert.equal(row.state, 'landed');
+    }
+  });
+
+  it(`asks for individual approval when the last protected check is removed (batch size ${batchSize})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, names, {
+      batchSize,
+      waitForRequiredCI: false,
+      requiredChecks: ['build'],
+    });
+    const { answer } = await github(repo);
+    answer.conclusion = undefined;
+    await passes(repo, 12);
+    t.clock.advance(5 * MINUTE_MS);
+    await passes(repo);
+    const missing = await entry(repo);
+    assert.match(String(missing.reason), /not reported.*test/);
+
+    answer.checks = [];
+    t.clock.advance(31 * MINUTE_MS);
+    await passes(repo);
+    for (const name of names) {
+      const row = await entry(repo, name);
+      assert.ok(row.decisionRef);
+      assert.doesNotMatch(String(row.reason), /not reported.*test/);
+      await approve(repo, ADA, name);
+    }
+    await passes(repo);
+    const held = await main(repo);
+    assert.equal(held, missing.base);
+    answer.build = true;
+    await passes(repo);
+    for (const name of names) {
+      const row = await entry(repo, name);
+      assert.equal(row.state, 'landed');
+    }
+  });
+}
+
+for (const change of [
+  'switch to per-entry approval',
+  'remove the named candidate',
+]) {
+  it(`reconciles an open missing-check alert when you ${change}`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, ['one', 'two'], { waitForRequiredCI: false });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo, 14);
+    const first = await entry(repo);
+    const second = await entry(repo, 'two');
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const original = before.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.equal(original.length, 1);
+    assert.ok(String(original[0].data.text).includes(String(first.candidate)));
+
+    if (change === 'switch to per-entry approval') {
+      const { providerOverrides } = repo.p;
+      await t.services.projects.update(repo.p.id, {
+        providerOverrides: {
+          ...providerOverrides,
+          mergeQueue: { approvalMode: 'per-entry' },
+        },
+      });
+      const project = await t.services.projects.get(repo.p.id);
+      await processProject(repo.ctx, project);
+    } else {
+      await control(repo.ctx, { action: 'remove', id: first.id }, ADA, true);
+    }
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    const missing = after.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    if (change === 'switch to per-entry approval') {
+      assert.equal(missing.length, 0);
+    } else {
+      assert.equal(missing.length, 1);
+      assert.ok(
+        String(missing[0].data.text).includes(String(second.candidate))
+      );
+    }
+  });
+}
+
+for (const gap of [1, 61_000]) {
+  it(`gives independent work a turn after a 61-second poll (worker gap ${gap} ms)`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, ['one', 'two'], { waitForRequiredCI: true });
+    const base = await main(repo);
+    let completed = 0;
+    repo.ctx.requiredChecks =
+      async () => async (sha, _named, _selected, options) => {
+        const first = await entry(repo);
+        if (sha !== first.candidate || sha === base) {
+          return true;
+        }
+        t.clock.advance(61_000);
+        completed = t.clock.now();
+        options?.observe?.({
+          missing: [{ context: 'build', app_id: null }],
+          reported: [{ context: 'test', app_id: null }],
+          any: true,
+        });
+        return false;
+      };
+    for (let pass = 0; pass < 12; pass++) {
+      await passes(repo, 1);
+      const first = await entry(repo);
+      if (first.checksWait?.missingAt !== undefined) {
+        assert.equal(first.checksWait.missingAt, completed);
+      }
+      t.clock.advance(gap);
+    }
+    const second = await entry(repo, 'two');
+    assert.ok(completed);
+    assert.equal(second.state, 'landed');
+  });
+}
+
+for (const { mode, batchSize, missingFirst, selected } of [
+  { mode: 'standing', batchSize: 1, missingFirst: false, selected: false },
+  { mode: 'standing', batchSize: 1, missingFirst: true, selected: false },
+  { mode: 'standing', batchSize: 2, missingFirst: false, selected: false },
+  { mode: 'standing', batchSize: 2, missingFirst: true, selected: false },
+  { mode: 'per-entry', batchSize: 1, missingFirst: false, selected: true },
+]) {
+  it(`fails mandatory CI while build is absent (${mode}, batch size ${batchSize}, missing first ${missingFirst}, selected build ${selected})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, ['one', 'two'].slice(0, batchSize), {
+      approvalMode: mode,
+      waitForRequiredCI: true,
+      batchSize,
+      batchWaitSeconds: 0,
+      requiredChecks: selected ? ['build'] : [],
+    });
+    const { answer } = await github(repo);
+    if (!selected) {
+      const build = { context: 'build', app_id: null };
+      answer.checks.splice(missingFirst ? 0 : 1, 0, build);
+    }
+    answer.conclusion = 'failure';
+    await passes(repo, 12);
+    const failed = await entry(repo);
+    assert.equal(failed.state, 'failed');
+    assert.match(String(failed.reason), /Required CI failed: test/);
+  });
+}
+
+for (const { mode, mandatory, batchSize, legacy } of [
+  { mode: 'standing', mandatory: false, batchSize: 1, legacy: false },
+  { mode: 'standing', mandatory: true, batchSize: 1, legacy: false },
+  { mode: 'standing', mandatory: true, batchSize: 1, legacy: true },
+  { mode: 'standing', mandatory: true, batchSize: 2, legacy: false },
+  { mode: 'per-entry', mandatory: true, batchSize: 1, legacy: false },
+]) {
+  it(`keeps the missing build incident through HTTP 503 (${mode}, mandatory CI ${mandatory}, batch size ${batchSize}, legacy observation ${legacy})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, ['one', 'two'].slice(0, batchSize), {
+      approvalMode: mode,
+      waitForRequiredCI: mandatory,
+      batchSize,
+      batchWaitSeconds: 0,
+    });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo, 10);
+    if (legacy) {
+      const old = await readLane(repo.ctx, repo.p);
+      const lane = structuredClone(old);
+      assert.ok(lane.entries[0].checksWait);
+      delete lane.entries[0].checksWait.missingReason;
+      await saveLane(repo.ctx, old, lane);
+    }
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const original = before.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.ok(original);
+    assert.match(String(original.data.text), /build/);
+
+    answer.status = 503;
+    await passes(repo, 1);
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    const missing = after.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.deepEqual(
+      missing.map(row => [row.id, row.data.text]),
+      [[original.id, original.data.text]]
+    );
+    answer.status = 200;
+    await passes(repo, 1);
+    const recovered = await t.services.eventsLog.recent({ alerts: 'open' });
+    const incident = recovered.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.equal(incident?.id, original.id);
+  });
+}
+
+for (const change of [
+  'disable queue',
+  'remove target',
+  'disable branch pushes',
+  'replace repository',
+  'keep active target',
+]) {
+  it(`reconciles missing-check alerts against effective lanes (${change})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t);
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo);
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const original = before.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.ok(original);
+    const override = {
+      'disable queue': { enabled: false },
+      'remove target': { baseBranches: ['release'] },
+      'disable branch pushes': {},
+      'replace repository': {},
+      'keep active target': {},
+    }[change];
+    assert.ok(override);
+    await t.services.projects.update(repo.p.id, {
+      pushBranches: change !== 'disable branch pushes',
+      source:
+        change === 'replace repository' ? `${repo.p.source}-new` : undefined,
+      providerOverrides: { ...repo.p.providerOverrides, mergeQueue: override },
+    });
+    await tick(repo.ctx);
+    await t.services.eventsLog.sweepAlerts();
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    const missing = after.filter(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.deepEqual(
+      missing.map(row => row.id),
+      change === 'keep active target' ? [original.id] : []
+    );
+
+    /** @type {string[]} */
+    const visited = [];
+    await eachQueue(repo.ctx, async (_, project, base) => {
+      if (project.id === repo.p.id) {
+        visited.push(base);
+      }
+    });
+    const expected = {
+      'disable queue': [],
+      'remove target': ['release'],
+      'disable branch pushes': [],
+      'replace repository': ['main'],
+      'keep active target': ['main'],
+    }[change];
+    assert.deepEqual(visited, expected);
+
+    if (change !== 'keep active target') {
+      await t.services.projects.update(repo.p.id, {
+        pushBranches: true,
+        source: repo.p.source,
+        providerOverrides: { ...repo.p.providerOverrides, mergeQueue: {} },
+      });
+      t.clock.advance(MINUTE_MS);
+      await tick(repo.ctx);
+      const restored = await t.services.eventsLog.recent({ alerts: 'open' });
+      const incident = restored.find(
+        row => row.data.kind === 'merge.missing-check'
+      );
+      assert.ok(incident);
+      assert.notEqual(incident.id, original.id);
+      assert.equal(incident.data.text, original.data.text);
+    }
+  });
+}
+
+for (const change of ['bisect a failed batch', 'remove its last member']) {
+  it(`closes the missing-check incident when a batch changes tip (${change})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t, ['one', 'two'], {
+      waitForRequiredCI: true,
+      batchSize: 2,
+      batchWaitSeconds: 0,
+    });
+    const { answer } = await github(repo);
+    answer.checks.push({ context: 'build', app_id: null });
+    await passes(repo, 10);
+    const leader = await entry(repo);
+    const tip = await entry(repo, 'two');
+    const before = await t.services.eventsLog.recent({ alerts: 'open' });
+    const incident = before.find(
+      row => row.data.kind === 'merge.missing-check'
+    );
+    assert.equal(leader.checksWait?.candidate, tip.candidate);
+    assert.ok(incident);
+    assert.match(String(incident.data.text), /build/);
+
+    if (change === 'bisect a failed batch') {
+      answer.conclusion = 'failure';
+      await passes(repo, 1);
+      const probing = await entry(repo);
+      assert.equal(probing.batch?.probe, 1);
+    } else {
+      await control(repo.ctx, { action: 'remove', id: tip.id }, ADA, true);
+    }
+    const after = await t.services.eventsLog.recent({ alerts: 'open' });
+    assert.ok(!after.some(row => row.id === incident.id));
+
+    answer.conclusion = 'success';
+    await passes(repo, 5);
+    const current = await entry(repo);
+    const reports = await t.services.eventsLog.recent({ alerts: 'open' });
+    assert.equal(current.checksWait?.candidate, current.candidate);
+    assert.ok(
+      reports.some(
+        row =>
+          row.data.kind === 'merge.missing-check' &&
+          String(row.data.text).includes(String(current.candidate))
+      )
+    );
+  });
+}
+
+it('holds a legacy cross-branch entry through retry until a person approves the tested candidate', async () => {
+  await using t = await createUpgradedServices();
+  const repo = await queued(t);
+  const before = await main(repo);
+  await t.store.run("UPDATE jobs SET base_ref='integration' WHERE id=?", [
+    repo.ids.one,
+  ]);
+  const lane = await readLane(repo.ctx, repo.p);
+  const failed = structuredClone(lane);
+  failed.entries[0].state = 'failed';
+  await saveLane(repo.ctx, lane, failed);
+  await control(repo.ctx, { action: 'retry', id: repo.ids.one }, ADA, true);
+  await passes(repo);
+  const held = await entry(repo);
+  assert.equal(held.state, 'needs decision');
+  const current = await main(repo);
+  assert.equal(current, before);
+  const request = await t.services.approvals.get(String(held.decisionRef));
+  assert.match(String(request.detail.context), /integration.*main/);
+  await approve(repo, ADA);
+  await passes(repo);
+  const landed = await entry(repo);
+  assert.equal(landed.state, 'landed');
+});
+
+for (const missingFirst of [false, true]) {
+  it(`asks a person when a protected check failed while another never reports (missing first ${missingFirst})`, async () => {
+    await using t = await createUpgradedServices();
+    const repo = await queued(t);
+    const { answer } = await github(repo);
+    const build = { context: 'build', app_id: null };
+    answer.checks.splice(missingFirst ? 0 : 1, 0, build);
+    await passes(repo);
+    answer.conclusion = 'failure';
+    t.clock.advance(6 * MINUTE_MS);
+    await passes(repo, 16);
+    const stopped = await entry(repo);
+    assert.equal(stopped.state, 'needs decision');
+    assert.match(String(stopped.reason), /Required CI failed: test/);
+    assert.equal(stopped.checksWait?.missingAt, undefined);
+    const asked = await open(repo);
+    assert.equal(asked, 1);
+    const alerts = await t.services.eventsLog.recent({ alerts: 'open' });
+    assert.ok(!alerts.some(row => row.data.kind === 'merge.missing-check'));
   });
 }

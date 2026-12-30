@@ -258,6 +258,31 @@ describe('orchestrator module routes', () => {
     assert.equal(badView.status, 400);
   });
 
+  it('lets an admin identify and drop a queued message without exposing its contents', async () => {
+    tmux.state.pane = 'working\n* Thinking (esc to interrupt)\n';
+    const sent = await post('/orchestrator/nudge', { text: 'private text' });
+    assert.equal(sent.status, 200);
+    const list = await daemon.adminFetch('/api/v1/orchestrators/main/messages');
+    const data = await list.text();
+    assert.doesNotMatch(data, /private text/u);
+    const [entry] = JSON.parse(data).messages;
+    assert.equal(entry.state, 'queued');
+    const invalid = await post('/orchestrator/messages/drop', {
+      messageId: 'guard',
+    });
+    assert.equal(invalid.status, 400);
+    const body = { messageId: entry.id };
+    const drop = await post('/orchestrators/main/messages/drop', body);
+    assert.equal(drop.status, 200);
+    const missing = await post('/orchestrator/messages/drop', body);
+    assert.equal(missing.status, 404);
+    const observed = await daemon.httpFetch('/api/v1/orchestrator/messages', {
+      token: observerToken,
+    });
+    assert.equal(observed.status, 403);
+    tmux.state.pane = '> \n';
+  });
+
   it('takes a message from an owner alone, and records it', async () => {
     const { id } = await daemon.services.people.create({
       name: 'Sam',

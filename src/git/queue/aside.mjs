@@ -1,10 +1,15 @@
 // Work that waits for a person steps aside, so the rest of its branch lands.
 // It is neither built nor checked again until enough people approved it.
 
-import { NoRequiredChecks } from '../required-ci.mjs';
+import { NoRequiredChecks, RequiredCIFailed } from '../required-ci.mjs';
 import { approver } from './approvals.mjs';
 import { landingUnits, releaseAll } from './batch.mjs';
-import { isAside, needsReconciliation, resetEntry } from './edit-entry.mjs';
+import {
+  isAside,
+  needsReconciliation,
+  resetCheckWait,
+  resetEntry,
+} from './edit-entry.mjs';
 import { givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { remote } from './land.mjs';
 import { landingDecision, requestLanding } from './landing-decision.mjs';
@@ -18,6 +23,7 @@ import { ciReady, holdGranted } from './standing-grant.mjs';
 /** @import { QueueWork } from './land.mjs' */
 /** @import { Entry, Lane, QueuePosition } from './types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
+/** @typedef {QueuePosition & {waiting?:Set<string>}} Selected */
 
 const again = 'Approved. The checks run again on the target before it lands';
 
@@ -49,18 +55,38 @@ export function allowLanding(leader, units, actors) {
   }
 }
 
+/** A definitive failure of mandatory CI is for `ciReady` to raise, once it knows
+ * that the base is not red too.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Selected} work - Checked entry
+ * @param {Policy} policy - Queue policy
+ * @returns {Promise<{held:boolean,failure?:RequiredCIFailed}>} Whether it must not land now */
+async function holdAlone(ctx, p, work, policy) {
+  try {
+    const held = await holdGranted(ctx, p, { ...work, rebuild: true }, policy);
+    return { held };
+  } catch (error) {
+    if (!(error instanceof RequiredCIFailed)) {
+      throw error;
+    }
+    return { held: false, failure: error };
+  }
+}
+
 /** Ask about an entry outside a batch once required CI allows it, and let it
  * land or step aside.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {QueuePosition} work - Checked entry
+ * @param {Selected} work - Checked entry, and what it passed over
  * @param {Policy} policy - Queue policy */
 export async function settleAlone(ctx, p, work, policy) {
   const { lane, entry } = work;
-  const held = await holdGranted(ctx, p, work, policy);
+  const { held, failure } = await holdAlone(ctx, p, work, policy);
+  const missing = held && entry.checksWait?.missingAt !== undefined;
   if (policy.waitForRequiredCI) {
     try {
-      const ready = await ciReady(ctx, p, lane, entry);
+      const ready = await ciReady(ctx, p, work, failure ?? missing);
       if (!ready) {
         entry.state = 'checking';
         return;
@@ -74,23 +100,27 @@ export async function settleAlone(ctx, p, work, policy) {
         throw error;
       }
       await landingDecision(ctx, lane, entry);
-      conclude(lane, entry, { who, held });
+      conclude(work, { who, held });
       return;
     }
   }
+  if (missing) {
+    // No answer of a person stands in for the report. Independent work passes
+    // this entry meanwhile (`selectWork`).
+    return;
+  }
   await requestLanding(ctx, { ...work, held }, policy);
   const who = await approver(ctx, lane, entry, policy);
-  conclude(lane, entry, { who, held });
+  conclude(work, { who, held });
 }
 
-/** @param {Lane} lane - Current queue
- * @param {Entry} entry - Entry that was just checked
+/** @param {Selected} work - Entry that was just checked, and what it passed over
  * @param {{who:string|undefined,held:boolean}} standing - Who allows it to
  * land, and whether that still waits for checks */
-function conclude(lane, entry, { who, held }) {
+function conclude({ lane, entry, waiting }, { who, held }) {
   if (!who) {
     stepAside(entry);
-  } else if (!held && nextEntry(lane) === entry) {
+  } else if (!held && nextEntry(lane, waiting) === entry) {
     allowLanding(entry, [entry], [who]);
   }
 }
@@ -169,6 +199,8 @@ export function stepOut(lane, units, actors) {
       delete item.checkedHead;
       delete item.checkedBase;
       item.solo = true;
+      // It can still tell of a check that never reported on the batch.
+      resetCheckWait(item, item.candidate);
     }
     stepAside(item);
   }
@@ -240,6 +272,11 @@ async function tendAside(ctx, p, lane, policy) {
         units.forEach(item => (item.state = 'approved'));
       }
     } catch (error) {
+      if (error instanceof RequiredCIFailed) {
+        // Back in line it fails with this reason, or is built again.
+        leader.state = 'checking';
+        continue;
+      }
       // The others must land all the same.
       ctx.log.warn(
         { err: error, job: leader.id },

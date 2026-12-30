@@ -136,7 +136,10 @@ const alertBody = async (deps, event, data, category) => {
  * @returns {'questions'|'usage'|'errors'|'warnings'|'info'} Chat category
  */
 const alertCategory = (source, level) => {
-  if (source === 'request.blocker') {
+  if (
+    source === 'request.blocker' ||
+    /^orchestrator\.(?:needs_login|needs_setup|prompt|dialog)$/.test(source)
+  ) {
     return 'questions';
   }
   if (
@@ -149,9 +152,7 @@ const alertCategory = (source, level) => {
   if (
     level === 0 ||
     /^messaging\.(?:ambiguous|unchecked|unnamed)_sender$/.test(source) ||
-    /^orchestrator\.(?:needs_login|needs_setup|blocked|prompt|dialog|failed|stale)$/.test(
-      source
-    )
+    /^orchestrator\.(?:blocked|failed|stale)$/.test(source)
   ) {
     return 'errors';
   }
@@ -179,7 +180,9 @@ const onAlert = async (deps, event) => {
   }
 
   const project = await alertProject(deps.services, event);
+  const projectId = project?.id;
   const text = await alertBody(deps, event, data, category);
+  const { cause, base } = data.details ?? {};
   const kind = classify(
     String(data.kind ?? 'Alert'),
     String(data.text ?? ''),
@@ -189,6 +192,20 @@ const onAlert = async (deps, event) => {
     deps.services,
     {
       kind: 'alert',
+      warningKey:
+        category === 'warnings'
+          ? JSON.stringify([
+              projectId,
+              source,
+              event.subjectKind,
+              event.subjectId,
+              data.accountId,
+              data.orchestratorId,
+              cause,
+              text,
+              ...(base === undefined ? [] : [base]),
+            ])
+          : undefined,
       category,
       presets,
       requestId: source === 'request.blocker' ? data.requestId : undefined,
@@ -197,7 +214,7 @@ const onAlert = async (deps, event) => {
       text,
       to: alertLevel === 0 && !project ? ['role:owner'] : [],
       ownerOnly: !project,
-      projectId: project?.id,
+      projectId,
       requiredPermission: project ? `notifications.receive:${kind}` : undefined,
     },
     deps.clock.now()
@@ -259,10 +276,9 @@ const progressLine = async (deps, state, event) => {
     const groupText = groupLine(event);
     const settings = deps.hub.messagingSettings();
     const category = lineCategory(event.type, described[0]);
-    const presets = presetsWhere(preset =>
-      preset === 'attention'
-        ? described[0] === 0 || event.type === 'job.failed'
-        : described[0] <= PROGRESS_LEVELS[preset]
+    const presets = presetsWhere(
+      preset =>
+        preset !== 'attention' && described[0] <= PROGRESS_LEVELS[preset]
     );
     const enabled = presets.includes(settings.progress.level);
     if (settings.notifications) {
@@ -563,9 +579,10 @@ const alertPolicy = (deps, data) => {
   const category = alertCategory(source, alertLevel);
   const presets = presetsWhere(preset =>
     preset === 'attention'
-      ? category === 'questions' || category === 'errors'
+      ? category === 'questions'
       : alertLevel <= PROGRESS_LEVELS[preset] || data.broadcast === true
   );
-  const enabled = presets.includes(deps.hub.messagingSettings().progress.level);
+  const { level } = deps.hub.messagingSettings().progress;
+  const enabled = presets.includes(level);
   return { name, alertLevel, source, category, presets, enabled };
 };

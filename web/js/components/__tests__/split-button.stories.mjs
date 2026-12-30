@@ -1,6 +1,7 @@
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { Icon } from '../icons.mjs';
 import { SplitButton } from '../split-button.mjs';
 
 /** @import { VNode } from 'preact' */
@@ -78,6 +79,39 @@ export const Variants = {
     </div>`,
   play: async ({ canvas }) => {
     for (const group of canvas.getAllByRole('group')) {
+      await checkSeam(group);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof SplitButton>} */
+export const Busy = {
+  args: { onClick: () => new Promise(() => {}) },
+  render: args =>
+    html`<div class="row control-row" data-size="small">
+      <${Example} ...${args} />
+      <${Example}
+        ...${args}
+        iconOnly
+        label="Refresh"
+        menuLabel="Refresh options"
+        children=${html`<${Icon} name="refresh" />`}
+      />
+    </div>`,
+  play: async ({ canvas }) => {
+    for (const group of canvas.getAllByRole('group')) {
+      const buttons = within(group).getAllByRole('button');
+      const [action, toggle] = buttons;
+      const before = buttons.map(button =>
+        button.getBoundingClientRect().toJSON()
+      );
+      action.click();
+      await waitFor(() => expect(action).toHaveAttribute('aria-busy', 'true'));
+      await expect(action.querySelector('.spinner')).toBeVisible();
+      await expect(toggle).toBeEnabled();
+      await expect(
+        buttons.map(button => button.getBoundingClientRect().toJSON())
+      ).toEqual(before);
       await checkSeam(group);
     }
   },

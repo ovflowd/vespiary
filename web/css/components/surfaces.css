@@ -39,8 +39,7 @@
   margin: 0;
   font-size: 1rem;
 }
-.card > header > :is(h2, .control-row),
-.card > header > .control-row > a:has(> .badge) {
+.card > header > :is(h2, .control-row) {
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -150,6 +149,7 @@ form.row:not(.control-row) {
   border-radius: var(--radius);
   background: var(--surface-2);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
   overflow-wrap: anywhere;
 }

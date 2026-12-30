@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
 import { askerOf } from '#access/principal.mjs';
-import { assertConfirmed, counted } from '#access/sensitive.mjs';
+import { assertConfirmed, counted, isConfirmed } from '#access/sensitive.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import {
@@ -132,6 +132,32 @@ export const approvesMany = (_ctx, request) => {
 };
 
 /**
+ * The selected requests that the caller may see.
+ *
+ * @param {RouteContext} ctx - Services
+ * @param {Auth} auth - Caller
+ * @param {string[]} ids - The selection
+ * @returns {Promise<Approval[]>} The requests
+ */
+const selectedApprovals = async (ctx, auth, ids) => {
+  const found = [];
+
+  for (const id of new Set(ids)) {
+    try {
+      const pending = await visibleApproval(ctx.services, auth, id);
+      found.push(pending);
+    } catch (error) {
+      // The batch itself reports an id that names nothing.
+      if (!isVespiaryError(error) || error.code !== 'E_NOT_FOUND') {
+        throw error;
+      }
+    }
+  }
+
+  return found;
+};
+
+/**
  * How many of the selected decisions this option would land.
  *
  * @param {RouteContext} ctx - Services
@@ -141,27 +167,16 @@ export const approvesMany = (_ctx, request) => {
  * @returns {Promise<number>} The count
  */
 const countLandings = async (ctx, auth, { ids, option }) => {
-  let count = 0;
+  const selected = await selectedApprovals(ctx, auth, ids);
 
-  for (const id of new Set(ids)) {
-    try {
-      const pending = await visibleApproval(ctx.services, auth, id);
-      const lands =
-        isDecision(pending) &&
-        decisionDetail(pending).options.some(
-          ({ label, action }) =>
-            action?.type === 'land' && (!option || label === option)
-        );
-      count += lands ? 1 : 0;
-    } catch (error) {
-      // The batch itself reports an id that names nothing.
-      if (!isVespiaryError(error) || error.code !== 'E_NOT_FOUND') {
-        throw error;
-      }
-    }
-  }
-
-  return count;
+  return selected.filter(
+    pending =>
+      isDecision(pending) &&
+      decisionDetail(pending).options.some(
+        ({ label, action }) =>
+          action?.type === 'land' && (!option || label === option)
+      )
+  ).length;
 };
 
 /**
@@ -175,15 +190,18 @@ const countLandings = async (ctx, auth, { ids, option }) => {
  */
 export const landsMany = async (ctx, request) => {
   const input = validate(bulkDecisionBody, request.body, 'body');
+  const auth = authOf(request);
 
   if (input.action === 'review' && input.reviewChoice === 'land') {
+    const selected = await selectedApprovals(ctx, auth, input.ids);
+
     return {
       line: 'landing',
+      since: Math.max(...selected.map(({ createdAt }) => createdAt)),
       sentence: `Accept the open findings of ${counted(new Set(input.ids).size, 'review')}`,
     };
   }
 
-  const auth = authOf(request);
   // Anybody else is refused request by request, with the reason.
   if (!['choose', 'land'].includes(input.action) || auth.via !== 'web') {
     return null;
@@ -383,6 +401,22 @@ async function dismissSelected(ctx, request, pending, batch) {
   return pending.ref;
 }
 
+/** Accepting open findings takes a confirmation newer than the request.
+ * @param {Auth} auth - Caller
+ * @param {Approval} pending - Selected review
+ * @param {string|undefined} choice - Review action
+ * @param {number} now - When the batch was sent
+ * @returns {boolean} Whether a passkey confirmed that the review lands */
+function confirmsReview(auth, pending, choice, now) {
+  if (choice !== 'land') {
+    return false;
+  }
+  if (!isConfirmed(auth, now, pending.createdAt)) {
+    throw forbidden('Confirm with your passkey after the review request.');
+  }
+  return true;
+}
+
 /** @type {RouteSpec['handler']} */
 export const bulkDecide = async (ctx, request) => {
   const auth = authOf(request);
@@ -394,6 +428,8 @@ export const bulkDecide = async (ctx, request) => {
     throw forbidden(refusal(auth, missing));
   }
   const now = ctx.clock.now();
+  const reviewChoice =
+    input.action === 'review' ? input.reviewChoice : undefined;
   /** @type {{type:string|undefined}|undefined} */
   let effect;
   /**
@@ -413,11 +449,8 @@ export const bulkDecide = async (ctx, request) => {
       if (effect.type !== type) {
         throw conflict('This option does something else on this decision');
       }
-      const answer = await answerDecision(ctx, auth, pending, {
-        option,
-        note,
-        now,
-      });
+      const given = { option, note, now };
+      const answer = await answerDecision(ctx, auth, pending, given);
       return answer.ref;
     }
     if (input.action === 'dismiss') {
@@ -426,8 +459,7 @@ export const bulkDecide = async (ctx, request) => {
     if (isDecision(pending)) {
       throw conflict('Choose one of the decision options');
     }
-    const reviewChoice =
-      input.action === 'review' ? input.reviewChoice : undefined;
+    const confirmed = confirmsReview(auth, pending, reviewChoice, now);
     if (input.action === 'cancel') {
       if (pending.kind === 'approval' || pending.kind === 'land') {
         throw conflict('This request cannot be withdrawn in bulk');
@@ -437,6 +469,7 @@ export const bulkDecide = async (ctx, request) => {
     } else {
       await ctx.services.approvals.decide(pending.id, {
         reviewChoice,
+        passkeyConfirmed: confirmed,
         approve: input.action === 'review',
         by: auth.actor,
         principal: askerOf(auth),

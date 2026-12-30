@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { z } from 'zod';
 
-import { affected, base, changes, git } from './affected.mjs';
+import { affected, changes, comparisonBase, git } from './affected.mjs';
 
 /**
  * @param {string} line - Summary output
@@ -277,7 +277,7 @@ if (import.meta.main) {
       },
     },
   });
-  const commit = base();
+  const commit = comparisonBase();
   const files = positionals.length ? positionals : select(changes(commit));
   await rm(output, { recursive: true, force: true });
   if (files?.length === 0) {

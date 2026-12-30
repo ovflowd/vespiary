@@ -87,6 +87,9 @@ button.ghost.flush-start {
   line-height: 1.4;
   resize: none;
 }
+.launch-row input {
+  height: var(--control-sm);
+}
 .launch-row textarea[rows='1'] {
   overflow: hidden;
 }

@@ -111,12 +111,14 @@ still points to the listed commit. Each removal records `git.branch.deleted`.
 Each sweep removes up to 20 branches. Cleanup observes GitHub account cooldowns. After three
 consecutive errors it pauses that project and sends one alert. Correct the problem and
 confirm a fresh preview to resume. If there is nothing to delete, the dashboard offers
-**Resume automatic cleanup** instead.
+**Resume automatic cleanup** if it is paused, and **Close** dismisses the preview.
 
 Before deletion the daemon keeps a copy of each branch in the `branch-archive` directory of
 its node. For 30 days, use **Restore branches** in the preview or run
 `vespiary projects policy demo --restore vespiary/JOB_ID` on the same primary. Restoring
-never overwrites an existing branch and starts the retention again.
+never overwrites an existing branch and starts the retention again. Use **Filter branches**
+to find kept or archived branches by name, or archived branches by commit hash. Hover over
+an abbreviated hash or use its copy button to get the full value.
 
 ## Hooks and landing
 

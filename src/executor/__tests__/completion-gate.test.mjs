@@ -572,15 +572,25 @@ it('settles quota text from a failing check without provider failover', async t 
   );
 });
 
-for (const [list, enabled, own] of /** @type {const} */ ([
-  ['jobChecks', true, false],
-  ['checks', false, false],
-  ['jobChecks', true, true],
+for (const [
+  list,
+  enabled,
+  { own, baseRef, literal } = {},
+] of /** @type {[string,boolean,{own?:boolean,baseRef?:string,literal?:boolean}?][]} */ ([
+  ['jobChecks', true],
+  ['checks', false],
+  ['jobChecks', true, { own: true }],
+  ['checks', true, { baseRef: 'origin/main', literal: true }],
+  ['checks', true, { baseRef: 'origin/main' }],
+  ['jobChecks', true, { baseRef: 'refs/remotes/origin/main', literal: true }],
 ])) {
-  it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'}${own ? ', with the checks of its node' : ''}`, async t => {
+  it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'} (${baseRef ?? 'default'}, literal branch ${Boolean(literal)})${own ? ', with the checks of its node' : ''}`, async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
+    if (literal) {
+      git(source, ['branch', 'origin/main']);
+    }
     const executor = h.executor();
     cleanupExecutors(t, h, executor);
     const ran = join(h.paths.home, 'ran');
@@ -604,7 +614,13 @@ for (const [list, enabled, own] of /** @type {const} */ ([
       },
     });
     const job = await h.services.queue.enqueue(
-      { project: 'demo', provider: 'claude', title: 'Work', prompt: 'edit' },
+      {
+        project: 'demo',
+        provider: 'claude',
+        title: 'Work',
+        prompt: 'edit',
+        baseRef,
+      },
       { by: 'test' }
     );
     if (own) {

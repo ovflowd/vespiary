@@ -269,8 +269,8 @@ const openGitHubPull = async (
  * @param {CompletingJob} job - Completing job
  * @param {string} branch - Published ref
  * @param {string} commit - Verified tip
- * @returns {Promise<{ number: number; state: 'open' | 'closed' | 'merged'; } | null>}
- * The host's PR number and state, or null if no PR was delivered.
+ * @returns {Promise<{number:number,state:'open'|'closed'|'merged',mergedHead?:string}|null>}
+ * The host's PR number, state and merged head when available.
  */
 export const deliver = async (ctx, job, branch, commit) => {
   const result = await openPull(ctx, job, branch, commit);
@@ -278,7 +278,14 @@ export const deliver = async (ctx, job, branch, commit) => {
     const project = await ctx.services.projects.get(job.projectId);
     await recordPull(ctx, { job, project, branch, commit }, result);
   }
-  return result ? { number: result.number, state: result.state } : null;
+  return result
+    ? {
+        number: result.number,
+        state: result.state,
+        ...(result.state === 'merged' &&
+          result.head && { mergedHead: result.head }),
+      }
+    : null;
 };
 
 /**
@@ -302,11 +309,15 @@ export const refreshPulls = async ctx => {
       if (project.source !== record.source) {
         continue;
       }
-      const state = await currentPullState(ctx, project, record, branchReads);
-      if (!state || state === 'open') {
+      const current = await currentPullState(ctx, project, record, branchReads);
+      if (!current || current.state === 'open') {
         continue;
       }
-      const changed = await jobs.recordPullState(id, record.number, state);
+      const { state, head } = current;
+      const changed = await jobs.recordPullState(id, record.number, {
+        state,
+        head,
+      });
       if (changed) {
         const pullId = `${project.id}#${record.number}`;
         if (!announced.has(pullId)) {
@@ -344,7 +355,7 @@ export const refreshPulls = async ctx => {
  * @param {Project} project - Saved source
  * @param {{branch:string,base?:string,number:number,native?:string}} record - Verified delivery
  * @param {(() => Promise<unknown>)[]} branchReads - Gets the check of the source branch
- * @returns {Promise<'open'|'closed'|'merged'|null>} Host state
+ * @returns {Promise<{state:'open'|'closed'|'merged',head?:string|null}|null>} Host snapshot
  */
 const currentPullState = async (ctx, project, record, branchReads) => {
   let current;
@@ -364,6 +375,6 @@ const currentPullState = async (ctx, project, record, branchReads) => {
   }
   return matchesPull(current, record.branch, record.base) &&
     current.number === record.number
-    ? current.state
+    ? current
     : null;
 };

@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { isGranted } from '#access/groups.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
+import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
 import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { listView, viewJobs } from '#services/list-view.mjs';
+import { outsideQueue } from '#services/work-base.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
@@ -255,9 +257,23 @@ const getJob = async (ctx, request) => {
       accountHold = await ctx.services.queue.jobHold(id, nodes);
     }
   }
+  let queueTarget;
+  if (
+    job.state === 'succeeded' &&
+    (job.kind === 'agent' || job.kind === 'review')
+  ) {
+    const project = await ctx.services.projects.get(job.projectId);
+    if (project.sourceKind === 'git') {
+      const bases = await ctx.services.jobs.workBases(project, [job.id]);
+      const base = bases.get(job.id);
+      const policy = await queuePolicy(ctx, project);
+      queueTarget = { base, reason: outsideQueue(base, policy.bases) };
+    }
+  }
   const resultSummary = await ctx.services.jobs.reportPreview(job);
   return {
     ...decorated,
+    queueTarget,
     resultSummary,
     ...(accountHold && { accountHold, accountHoldUntil }),
     stack,

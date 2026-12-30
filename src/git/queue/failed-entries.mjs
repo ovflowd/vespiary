@@ -1,6 +1,8 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { edit, sortEntries } from './edit-entry.mjs';
+import { activeWork, effortsOf } from './entry-work.mjs';
+import { policyFor } from './policy.mjs';
 import { reviewed, saveLane } from './state.mjs';
 
 /** @import {z} from 'zod' */
@@ -45,7 +47,13 @@ export async function changeFailed(
 ) {
   const action = input.action === 'retry-failed' ? 'retry' : 'remove';
   const failed = [];
-  for (const e of lane.entries.filter(row => row.state === 'failed')) {
+  const policy = await policyFor(ctx, p);
+  const efforts = await effortsOf(ctx, lane, policy);
+  // The dashboard does not list work that somebody is on as failed.
+  const idle = lane.entries.filter(
+    row => row.state === 'failed' && !activeWork(efforts.get(row.id)?.work)
+  );
+  for (const e of idle) {
     let ready = true;
     if (action === 'retry') {
       ready = await approved(ctx, p, e);

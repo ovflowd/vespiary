@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { landingView } from '#api/routes/landing-view.mjs';
-import * as migration from '#store/migrations/084_landing_rules.mjs';
+import * as migration from '#store/migrations/088_landing_rules.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 

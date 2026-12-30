@@ -1,5 +1,6 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 
+import { decisionNotice } from './approval-notices.mjs';
 import { BODY_LIMITS } from './format.mjs';
 import { postNotice } from './group-notices.mjs';
 import { budgetOf, retryAt, takeBudget } from './notification-budget.mjs';
@@ -8,6 +9,7 @@ import {
   due,
   frequencyFor,
   remember,
+  reminderKey,
   silent,
 } from './schedule.mjs';
 import { headerKey, marked, todo } from './style.mjs';
@@ -34,12 +36,22 @@ const digest = (first, text) => ({
   groupText: first.person ? undefined : text,
 });
 
-/** @param {OutboundMessage} message - One original
- * @param {string|undefined} text - Its body for this destination
+/** @param {Pending} item - Original and its destination
+ * @param {string|null} publicUrl - Dashboard address
  * @returns {string} The body behind its category's emoji
  */
-const entry = (message, text) =>
-  marked(headerKey(message), text ?? todo('open Approvals on the dashboard.'));
+const entry = ({ message, person, decision }, publicUrl) => {
+  let text = message.groupText;
+  if (person && decision) {
+    text = decisionNotice(decision, publicUrl, message.reminder === true);
+  } else if (person && !message.approvalId) {
+    text = message.text;
+  }
+  return marked(
+    headerKey(message),
+    text ?? todo('open Approvals on the dashboard.')
+  );
+};
 
 /** @param {HubDeps} deps - Leader
  * @param {Pending} first - Destination
@@ -94,29 +106,55 @@ const standalone = (deps, first) =>
         first.person ? first.message.text : (first.message.groupText ?? '')
       )) && !deliveredOffset(first);
 
+/** Keep matching warnings on one line when it can be delivered whole.
+ * @param {HubDeps} deps - Leader
+ * @param {Pending[]} items - One audience and interval
+ * @param {string|null} publicUrl - Dashboard address
+ * @returns {Generator<{originals:Pending[],line:string}>} Lines and the notices they cover
+ */
+function* digestLines(deps, items, publicUrl) {
+  const groups = Map.groupBy(
+    items,
+    item => item.message.approvalId ?? item.message.warningKey ?? item
+  );
+  for (const originals of groups.values()) {
+    const [item] = originals;
+    const { message } = item;
+    const line = entry(item, publicUrl);
+    if (!message.warningKey || originals.length === 1) {
+      yield { originals, line };
+      continue;
+    }
+    const counted = `${line} (${originals.length} occurrences)`;
+    if (fits(deps, item, counted) && !originals.some(deliveredOffset)) {
+      yield { originals, line: counted };
+      continue;
+    }
+    // A partial line must retain its original text and offset across retries.
+    for (const original of originals) {
+      yield { originals: [original], line: entry(original, publicUrl) };
+    }
+  }
+}
+
 /** Pack whole originals together. A long original travels alone, with its
  * successful prefix recorded per destination across retries and route changes.
  * @param {HubDeps} deps - Leader
  * @param {Pending[]} items - One audience and interval
+ * @param {string|null} publicUrl - Dashboard address
  * @returns {Generator<Chunk>} Submissions in delivery order
  */
-function* chunks(deps, items) {
+function* chunks(deps, items, publicUrl) {
   const [first] = items;
   if (items.length === 1 && standalone(deps, first)) {
     yield { items, message: first.message };
     return;
   }
-  const lines = Map.groupBy(items, item => item.message.approvalId ?? item);
   let text = '';
   /** @type {Pending[]} */
   let batch = [];
-  for (const originals of lines.values()) {
+  for (const { originals, line } of digestLines(deps, items, publicUrl)) {
     const [item] = originals;
-    const { message, person } = item;
-    const line = entry(
-      message,
-      person && !message.approvalId ? message.text : message.groupText
-    );
     let start = deliveredOffset(item);
     const combined = `${text}\n${line.slice(start)}`;
     if (batch.length && fits(deps, first, combined)) {
@@ -224,7 +262,7 @@ const retry = (deps, item) => {
  * @param {Chunk} chunk - Delivered content
  */
 const acknowledge = async (deps, chunk) => {
-  const delivered = [];
+  const reminders = new Set();
   for (const { done, message, target } of chunk.items) {
     const prefix = `offset:${target}:`;
     for (const key of done) {
@@ -236,11 +274,12 @@ const acknowledge = async (deps, chunk) => {
       done.add(`${prefix}${chunk.offset}`);
     } else {
       done.add(target);
-      delivered.push({ message, target });
+      const key = reminderKey(message, target);
+      if (key && !reminders.has(key)) {
+        reminders.add(key);
+        await remember(deps, message, target);
+      }
     }
-  }
-  for (const { message, target } of delivered) {
-    await remember(deps, message, target);
   }
 };
 
@@ -272,9 +311,14 @@ const flushGroup = async (deps, items, send, fallback) => {
  * @param {Pending[]} fallback - Alternate routes to try next
  */
 const sendChunks = async (deps, dueItems, send, fallback) => {
+  let publicUrl = null;
+  if (dueItems.some(item => item.decision)) {
+    const instance = await deps.services.settings.get('instance');
+    publicUrl = instance.publicUrl;
+  }
   // A failed prefix also holds back the remaining parts of that original.
   const failed = new Set();
-  for (const chunk of chunks(deps, dueItems)) {
+  for (const chunk of chunks(deps, dueItems, publicUrl)) {
     if (failed.has(chunk.items[0])) {
       continue;
     }

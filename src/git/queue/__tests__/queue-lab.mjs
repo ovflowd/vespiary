@@ -297,7 +297,7 @@ const createWorkers = (
  * check results are scripted.
  * @param {TestServices} t - Scratch home
  * @param {object} policy - Queue settings
- * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string, metadata?: Record<string, string>) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string, reportedModel?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string, metadata?: Record<string, string>, message?:string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string, reportedModel?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
  */
 export async function lab(t, policy) {
   const repo = await repository(t.paths.home);
@@ -352,16 +352,22 @@ export async function lab(t, policy) {
    * @param {string} [parentId] - Continued work
    * @returns {Promise<{ id: string; head: string; }>}
    * @param {Record<string,string>} [metadata] - Recorded job evidence
+   * @param {string} [message] - Simulate an executor commit after enqueue
    */
-  const submit = async (baseCommit, parentId, metadata) => {
-    const head = await work('rev-parse', 'HEAD');
+  const submit = async (baseCommit, parentId, metadata, message) => {
     const job = await queue.enqueue(
       { project: p.id, title: 'work', prompt: 'edit', parentId, metadata },
       actor
     );
+    if (message) {
+      await commit(`${message}\n\nVespiary-Job: ${job.id}`, { change: 'work' });
+    }
+    const head = await work('rev-parse', 'HEAD');
     const branch = `vespiary/${job.id}`;
     await work('push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
     await finish('Done', {
+      committed: Boolean(message),
+      subjectBody: message,
       commit: head,
       baseCommit,
       pushed: true,

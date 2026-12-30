@@ -150,14 +150,14 @@ function registerBulk(io, approvals) {
     .option('--note <text>', 'note for each decision option')
     .option(
       '--session <source>',
-      'for land, fresh owner passkey session from -, @file or env:NAME'
+      'for land, fresh passkey session from -, @file or env:NAME'
     )
     .description('apply one explicit decision to selected requests');
   bind(io, clientOptions(decide), async (ctx, action, ids) => {
     const client = await ctx.client();
     const { reviewChoice, option, note } = ctx.opts;
     let options;
-    if (action === 'land') {
+    if (action === 'land' || (action === 'review' && reviewChoice === 'land')) {
       options = await passkeyOptions(ctx, client);
     }
     const result = await client.post(
@@ -199,11 +199,15 @@ function registerDecisions(io, approvals) {
 
     if (name === 'approve') {
       command
+        .option(
+          '--session <source>',
+          'for --land-as-is, fresh passkey session from -, @file or env:NAME'
+        )
         .option('--three-rounds', 'allow three more review rounds')
         .option('--class-sweep', 'authorize a review class sweep')
         .option(
           '--land-as-is',
-          'accept the findings on this review head and file MINOR follow-ups'
+          'accept findings, file follow-ups and queue this commit with --session'
         );
     }
     bind(io, clientOptions(command), async (ctx, ref) => {
@@ -214,9 +218,20 @@ function registerDecisions(io, approvals) {
         ['classSweep', 'sweep'],
       ]);
       const reviewAction = flags.find(([flag]) => ctx.opts[flag])?.[1];
+      let options;
+      let confirm;
+      const path = `/approvals/${enc(ref)}`;
+      if (reviewAction === 'land') {
+        options = await passkeyOptions(ctx, client);
+        const pending = await client.request('GET', path, options);
+        confirm = pending.ref;
+      }
       const approval = await client.post(
-        `/approvals/${enc(ref)}/${name}`,
-        reviewAction ? { reviewChoice: reviewAction } : undefined
+        `${path}/${name}`,
+        reviewAction
+          ? { reviewChoice: reviewAction, ...(options && { confirm }) }
+          : undefined,
+        options
       );
 
       ctx.out.result(approval, () =>

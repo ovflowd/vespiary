@@ -107,7 +107,10 @@ function FailedActions({ entries, lane, run }) {
     return null;
   }
   const retry = failed.filter(e => !beingFixed(e));
-  return html`<div class="row merge-failed-actions">
+  return html`<div
+    class="row control-row merge-failed-actions"
+    data-size="small"
+  >
     ${
       retry.length > 0 &&
       html`<${RowAction}

@@ -1,6 +1,8 @@
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
+import { checkIncident } from './check-incidents.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
 import { sortEntries } from './edit-entry.mjs';
 import { digest, laneFor } from './policy.mjs';
@@ -111,7 +113,10 @@ async function leftBehind(ctx, p, { base, formerKey }) {
   for (const key of keys.filter(name => former.test(name))) {
     /** @type {Lane|undefined} */
     const lane = await kv.get(QUEUE_NAMESPACE, key);
-    if (lane?.project !== p.id || lane.base !== base) {
+    if (
+      lane?.project !== p.id ||
+      qualifiedBranchName(base) !== qualifiedBranchName(lane.base)
+    ) {
       continue;
     }
     // Only the current settings lead to a key that names this remote.
@@ -197,10 +202,10 @@ const settleAlerts = async (ctx, lanes, entries) => {
  * changed the settings. Only the holder of the worker lease may do this.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {string} base - Target branch */
-export async function adoptQueues(ctx, p, base) {
+ * @param {string} target - Target branch */
+export async function adoptQueues(ctx, p, target) {
   const { kv, eventsLog } = ctx.services;
-  const { key, terms, formerKey } = await laneFor(ctx, p, base);
+  const { key, terms, formerKey, base } = await laneFor(ctx, p, target);
   const rows = await leftBehind(ctx, p, { base, formerKey });
   if (!rows.length) {
     return;
@@ -219,6 +224,7 @@ export async function adoptQueues(ctx, p, base) {
   /** @type {Lane} */
   const next = {
     ...first,
+    base,
     key,
     paused: flags.some(lane => lane.paused),
     pauseReason: flags.find(lane => lane.pauseReason)?.pauseReason,
@@ -229,6 +235,11 @@ export async function adoptQueues(ctx, p, base) {
   };
   await kv.transaction(async () => {
     await settleAlerts(ctx, lanes, next.entries);
+    const prior = [
+      ...(stored?.entries ?? []),
+      ...rows.flatMap(row => row.entries),
+    ];
+    await checkIncident(ctx, prior, next);
     const saved = await kv.compareAndSet(QUEUE_NAMESPACE, key, stored, next);
     if (!saved) {
       throw conflict('Queue changed');

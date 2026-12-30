@@ -5,8 +5,11 @@ Use this prompt format for strict reviews. For the default converge mode, see th
 
 Version 1 lives in `src/review/review-prompt.mjs`. The daemon supplies the exact checkout,
 comparison base, project guidance, triage rules, previous report and any fix outcomes.
-The reviewer reads the checkout and uses scratch space for local tests. If the code
-cannot be inspected, omit the verdict. Check permissions, ownership, path containment,
+Use the diff base specified in the checkout instructions when one is provided.
+After a branch takes in a newer target, this base excludes inherited target changes
+from the review. Use the same comparison for the review and any inspection evidence.
+Read the checkout and use scratch space for local tests. If the code cannot be
+inspected, omit the verdict. Check permissions, ownership, path containment,
 job isolation and secrets in logs. A loosened test is a release blocker. Report
 which checks you skipped when the prompt lists passing checks on the same commit
 for work that lands through the merge queue.

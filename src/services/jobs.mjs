@@ -48,6 +48,7 @@ import { clampLimit } from './pagination.mjs';
 import { refusals } from './refusals.mjs';
 import { reviewContext } from './review/context.mjs';
 import { outsideReview } from './review/state.mjs';
+import { workBases } from './work-base.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Paths } from '#core/types.d.ts' */
@@ -431,8 +432,8 @@ const removeOne = async (deps, id, actor, options) => {
  * @param {ServiceDeps & { paths: Paths }} deps - The store, transactor,
  * clock and the home's paths
  * @param {{ projects: ProjectsService }} services - The projects service
- * @returns {BoundOperations<{ get: typeof get, tree: typeof tree, setStack:
- * typeof setStack, mergeLabels: typeof mergeLabels, projectsOf: typeof
+ * @returns {BoundOperations<{ workBases: typeof workBases, get: typeof get, tree:
+ * typeof tree, setStack: typeof setStack, mergeLabels: typeof mergeLabels, projectsOf: typeof
  * projectsOf, branchHistory: typeof branchHistory, continuedWork: typeof
  * continuedWork, workRoot: typeof workRoot, reviewContext: typeof
  * reviewContext, independentReview: typeof independentReview, latestReview:
@@ -451,6 +452,7 @@ export const createJobsService = (deps, { projects }) =>
   bindOperations(
     { ...deps, projects },
     {
+      workBases,
       get,
       tree,
       setStack,

@@ -236,7 +236,7 @@ function useBatchNote() {
 const Warnings = ({ command: { action, reviewChoice } }) =>
   html`${action === 'dismiss' && html`<p>Nothing is approved. Whatever waits on these takes it as no: a held job is cancelled and a review loop stops.</p>`}
   ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
-  ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of each.</p>`}`;
+  ${reviewChoice === 'land' && html`<p>Accept the findings, file follow-ups and queue these exact commits. Required checks and landing approvals still apply.</p>`}`;
 
 /** @param {Command} command - Shared decision
  * @param {any[]} rows - Eligible for submission
@@ -249,7 +249,8 @@ const Warnings = ({ command: { action, reviewChoice } }) =>
  */
 async function submit(command, rows, ask) {
   const { action, reviewChoice, option, type, label, withNote } = command;
-  const passkey = action === 'approve' || type === 'land';
+  const passkey =
+    action === 'approve' || type === 'land' || reviewChoice === 'land';
   const noted = Boolean(option) && (withNote || requiresNote(command, rows));
   const ids = rows.map(row => row.id);
   const draft = batchDraftKey(option, ids);

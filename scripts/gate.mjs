@@ -26,6 +26,7 @@ const diagnose = (...args) => process.stderr.write(`${format(...args)}\n`);
 const printLine = line => process.stdout.write(`${line}\n`);
 
 const steps = [
+  'changesets',
   'format:check',
   'lint',
   'typecheck',
@@ -140,7 +141,10 @@ const unaffected = step => ({
  * The step's recorded outcome, including an explicit skip if unaffected.
  */
 async function run(step, selected, known) {
-  const args = command(step, selected);
+  const args =
+    step === 'changesets'
+      ? ['scripts/changesets.mjs', '--check']
+      : command(step, selected);
   if (!args.length) {
     return unaffected(step);
   }

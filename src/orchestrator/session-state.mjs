@@ -2,6 +2,7 @@ import { createKeyedLocks } from '#core/schedule.mjs';
 
 import { initialGuardState } from './guard.mjs';
 import { settingsFor } from './instances.mjs';
+import { holdTyped } from './message-queue.mjs';
 import { directRoute } from './provider-route.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -11,6 +12,7 @@ import { directRoute } from './provider-route.mjs';
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Coordinator } from './coordinator.mjs' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { ProviderRoute } from './failover-types.d.ts' */
 /**
  * @import {
@@ -163,6 +165,8 @@ export const SessionState = class SessionState {
         selfTyped: false,
         lastActivityAt: this.clock.now(),
       };
+      const self = /** @type {unknown} */ (this);
+      await holdTyped(/** @type {OrchestratorRuntime} */ (self));
     }
 
     const stoppedFlag = await this.kvGet('manualStop');

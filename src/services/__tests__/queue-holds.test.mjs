@@ -5,7 +5,7 @@ import { satelliteReadiness } from '#cluster/lease-terms.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
-import { accountReasons } from '../queue/fallbacks.mjs';
+import { accountReasons } from '../queue/availability.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @import { createTestServices } from '#test/services.mjs' */

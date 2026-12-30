@@ -20,6 +20,7 @@ import {
 } from '../../lib/merge-queue.mjs';
 import {
   bareReason,
+  lastMissingGrantCheck,
   plainReason,
   reasonSummary,
   retirement,
@@ -69,15 +70,17 @@ export function workCell(props) {
   </th>`;
 }
 
-/** The stored message stays available where the row shows plainer words.
+/** Use historical wording for a saved check result. Keep other stored messages
+ * available where the row shows plainer words.
  * @param {any} e - Queue entry
  * @returns {(string|false|undefined)[]} Failure lines */
 const failureLines = e => {
   const text = bareReason(e.reason);
   const plain = plainReason(e.reason);
-  const original = text !== plain && `Original message: ${text}`;
+  const savedCheck = lastMissingGrantCheck(e.reason);
+  const original = !savedCheck && text !== plain && `Original message: ${text}`;
   if (e.category !== 'Retired') {
-    return [original];
+    return [savedCheck ?? original];
   }
   // Every other retirement replaces the failure with its own reason.
   return e.state === 'removed' && text
@@ -177,17 +180,20 @@ const tones = /** @type {Record<string,string>} */ ({
   approved: 'ok',
 });
 
+/** @param {any} e - Queue entry
+ * @returns {boolean} Whether it cannot go on by itself */
+const isBlocked = e =>
+  needsReconciliation(e) ||
+  e.state === 'needs decision' ||
+  (e.state === 'waiting' && e.status?.startsWith('Blocked'));
+
 /**
  * @param {RowProps & {active:boolean}} props - Entry and whether it runs now
  * @returns {Markup} The merge state cell with its badge and details
  */
 export function statusCell({ e, active, byId }) {
-  const blocked =
-    needsReconciliation(e) ||
-    e.state === 'needs decision' ||
-    (e.state === 'waiting' && e.status?.startsWith('Blocked'));
   const visible = queued(e) ? 'waiting' : e.state;
-  const status = blocked ? 'blocked' : visible;
+  const status = isBlocked(e) ? 'blocked' : visible;
   const reason = statusReason(e, byId);
   const link = reasonLink(e);
   const tries = triesText(e, Date.now());
@@ -202,6 +208,7 @@ export function statusCell({ e, active, byId }) {
       >
       ${tries && html`<span>${tries}</span>`}
     </div>
+    ${e.branchWarning && html`<strong>${e.branchWarning}</strong>`}
     ${reason && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} whole=${Boolean(e.needsPerson || e.landingDenied)} />`}
     ${approvals && html`<div class="small muted">${approvals}</div>`}
     ${link && html`<div class="small">${link}</div>`}

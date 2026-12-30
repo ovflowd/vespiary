@@ -349,7 +349,8 @@ channel. Turning off progress also stops group progress and the daily brief. If 
 post, for example because the bot was removed or the group deleted, that notice goes out privately
 instead. Lost connections, timeouts and rate limits are retried in the group.
 
-Groups get approval references, job and system events, alert categories and daily counts.
+Groups get routine approval references, job and system events, alert categories and daily counts.
+Human decisions and their reminders go only to eligible people in private.
 Open Approvals to review the details before answering by reference. Group summaries do not accept
 reactions or quoted answers. The same permissions, project limits and expiry apply to answers.
 Commands awaiting approval, agent text, the board, personal messages, sign-in links, setup codes,
@@ -368,28 +369,44 @@ or [phone](assets/screenshots/notifications-phone-light.png), also in dark mode 
 [desktop](assets/screenshots/notifications-desktop-dark.png) and
 [phone](assets/screenshots/notifications-phone-dark.png).
 
-The **Needs attention only** preset (`attention`) is the default for new configurations.
+Chat is quiet by default. Under the **Needs attention only** preset (`attention`), which applies
+until you choose another, it sends the first notice of an approval, questions, direct messages and
+mentions. Everything else waits for a rule you set.
 
-| Category    | What it covers                                                                                                        | Default                       |
-| ----------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `approvals` | Pending approvals, decisions and their reminders                                                                      | Immediate                     |
-| `questions` | Questions and blockers sent to people, including requests handed to a human                                           | Immediate                     |
-| `errors`    | Critical and error alerts, WhatsApp identity problems, failed or stale orchestrators and prompts needing intervention | Immediate                     |
-| `failed`    | Failed or parked jobs                                                                                                 | Immediate except manual holds |
-| `finished`  | Successful jobs                                                                                                       | Never                         |
-| `progress`  | Other job and system progress, general announcements                                                                  | Never                         |
-| `warnings`  | Warning alerts                                                                                                        | Never                         |
-| `info`      | Informational alerts                                                                                                  | Never                         |
-| `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never                         |
-| `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never                         |
-| `messages`  | Notes the orchestrator or an admin addresses to people, and mentions                                                  | Immediate                     |
+| Category    | What it covers                                                                                                        | Default   |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | --------- |
+| `approvals` | Pending approvals, decisions and their reminders                                                                      | Immediate |
+| `questions` | Questions and blockers sent to people, including human-owned requests                                                 | Immediate |
+| `messages`  | Notes the orchestrator or an admin addresses to people, and mentions                                                  | Immediate |
+| `errors`    | Critical and error alerts, WhatsApp identity problems, failed or stale orchestrators and prompts needing intervention | Never     |
+| `failed`    | Failed or parked jobs                                                                                                 | Never     |
+| `finished`  | Successful jobs                                                                                                       | Never     |
+| `progress`  | Other job and system progress, general announcements                                                                  | Never     |
+| `warnings`  | Non-urgent warning alerts                                                                                             | Never     |
+| `info`      | Informational alerts                                                                                                  | Never     |
+| `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never     |
+| `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never     |
+
+To turn something back on, set its rule under **Settings → Messaging → Notifications** or with the
+CLI. Errors include prompts and sign-ins that stop the orchestrator, so consider turning them on:
+
+```sh
+vespiary config set messaging.notifications.defaults.errors immediate
+vespiary config set messaging.notifications.defaults.failed immediate
+vespiary config set messaging.notifications.defaults.warnings 60m
+vespiary config set messaging.notifications.defaults.brief daily
+```
+
+A saved `warnings` rule also applies to terms reviews. With no such rule, subscribed terms
+reviews are immediate.
 
 Use `immediate`, an interval such as `30m` (1–1440 minutes), `daily` or `never`.
 An interval starts with the first waiting item. Notices for the same destination and interval
-share a digest, checked each minute. Daily items go out at `messaging.progress.dailyBrief`
-(11:00 by default), even if the full overview is off. Set the time to `null` to disable daily
-delivery. The overview is generated once a day. Choosing an interval for it delays that copy.
-The overview has its own setting and includes job counts and alert summaries.
+share a digest, checked each minute. Repeats of the same warning in a digest share one line
+with an occurrence count. Daily items go out at `messaging.progress.dailyBrief` in the
+instance time zone. Set the time to `null` to turn off the overview and deliver other daily
+items at 11:00. The overview needs a `brief` rule under the `attention` preset.
+It is generated once a day, and choosing an interval for it delays that copy. The overview has its own setting and includes job counts and alert summaries.
 Long digests arrive in several messages. If a private delivery fails, Vespiary tries the
 next eligible channel on that channel’s schedule. If the channel or schedule changes partway
 through a long notice, delivery resumes at the first unsent part.
@@ -398,14 +415,26 @@ Quiet hours use `instance.timezone` and can cross midnight. From the start until
 **all scheduled notices wait, including approvals and errors**. Equal times turn quiet hours
 off. Daily items due during quiet hours wait until quiet hours end, even across midnight.
 A delayed approval can expire before delivery. Digests direct you to Approvals for review.
-The same decision cannot remind the same destination within `reminderMinutes` of its last
-delivery. A longer digest interval delays reminders too. Delayed items expire after three days.
+Vespiary sends one first notice per decision. Private notices name the choice and link to it
+when `instance.publicUrl` is set. Repeat reminders for pending decisions are off by default.
+Set **Decision reminders (minutes)** in **Settings → Messaging → Notifications**
+or set `messaging.notifications.reminderMinutes` with the CLI to enable them.
+The interval sets the starting gap between deliveries about the same decision to the same
+destination. In the `attention` preset, the gap doubles after each successful reminder, up to
+24 hours or the configured starting gap if it is longer. Other presets keep the gap fixed.
+Delivery rules and quiet hours still apply. Set the interval to `0` to turn reminders off.
+Delayed items expire after three days.
+
+The orchestrator leaves lists and counts of pending approvals out of chat, board updates and
+briefs unless the owner asks. If new information affects a choice, it reports only what changed.
 
 Only answers to what you wrote, `vespiary messaging brief --send` and channel tests go out
 regardless of these rules. Personal inbox subscriptions choose what you get, and the rules above
 still decide when: a category set to `never` is left out, intervals and daily delivery hold
-entries back, and nothing goes out in the instance's quiet hours. Browser notifications follow
-`defaults` and the quiet hours too. The hourly rate limit still
+entries back, and nothing goes out in the instance's quiet hours. A subscription is how you turn
+chat on for yourself, so with no rule it gets what you chose at once, except that `attention` sends
+warnings as a 60-minute digest. A new subscription starts with approvals and requests. Browser
+notifications follow `defaults` and the quiet hours too. The hourly rate limit still
 applies separately to progress and ordinary messages. A digest uses one slot from each
 limit it covers. Approvals and alerts are exempt.
 
@@ -414,11 +443,12 @@ including usage recovery and provider broadcasts, and the daily overview unless 
 It also sends errors and jobs parked after their last attempt. Normal adds successful and
 failed jobs and warnings. Verbose adds starts, retries, cancellations and agent progress.
 Without custom rules, normal and verbose retain the old batched progress and waiting-request
-reminders. Choose `attention` to stop routine broadcasts. Existing explicit rules still apply.
+reminders. Choose `attention` to receive only what asks you to act or is addressed to you.
+Existing explicit rules still apply.
 
 ```sh
 vespiary messaging progress attention --brief 09:00
-vespiary config set messaging.notifications.defaults.finished never
+vespiary config set messaging.notifications.defaults.brief daily
 vespiary config set messaging.notifications.channels.wa.dm.finished 30m
 vespiary config set messaging.notifications.channels.wa.group.warnings daily
 vespiary config set messaging.notifications.quietStart 22:00
@@ -435,7 +465,8 @@ Messages can address names or roles.
 Use `role:owner` to select owners. Vespiary resolves names when it queues a message and checks
 access before sending it privately.
 `vespiary messaging notify` without `--to`, `--dm` or a kind such as `question` or `alert` counts
-as `progress`. The default preset leaves that out, although the command reports it as queued.
+as `progress`, and an `alert` counts as `errors`, even when addressed. The default preset leaves
+both out, although the command reports them as queued.
 
 ## The dashboard's own chat
 

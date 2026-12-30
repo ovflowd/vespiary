@@ -421,7 +421,7 @@ working.
 | **Ways in, and what speaks in one's name:** passkeys, sign-in links, chat identities and codes that link one, Git accounts and their credentials, signing keys                                                                                                                                                                                                                                                                                                      | no                      |
 | **Turning on browser notifications**                                                                                                                                                                                                                                                                                                                                                                                                                                | no                      |
 | **Tokens and MCP clients**                                                                                                                                                                                                                                                                                                                                                                                                                                          | no                      |
-| **Accepting a review's open findings.** And [landing](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                                                           | no                      |
+| **Accepting a review's open findings,** with a passkey used after the request. And [landing](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                    | no                      |
 | **Approvals only owners may give:** new MCP servers, unsigned skills and [an agent's questions about changing Vespiary itself](#the-confirmation-gate). Also adding [checks an agent proposes](merge-queue.md#let-agents-propose-checks), approving many requests at once, and standing approvals. One more review round, a write to an issue and [a job's call of an MCP tool](mcp-servers.md#tool-approvals) are not on the list                                  | no                      |
 | **Commands and protections:** settings that run a program, decide who can sign in, or guard something; folders of this server as projects, a project's setup command and the rules it lands by; secrets; MCP servers and skills; fetching a local model, which brings instructions of its own; runner pools; the server a chat bot talks to, and linking its WhatsApp phone; new machines, and [connecting to a node](#ssh-connections-to-nodes) at another address | yes                     |
 | **Updates** of Vespiary, agent CLIs, system packages and Node.js, and the approval of a system upgrade                                                                                                                                                                                                                                                                                                                                                              | yes                     |
@@ -899,10 +899,17 @@ fix of that work goes to a new branch, `vespiary/<job-id>-r1`. The executor chec
 leases the full destination against the advertised commit or absence. For branch creation it
 requests symbolic targets for all refs, then checks again after the push. The destination must
 resolve directly to the pushed commit and all advertised protected refs, including configured
-bases, must remain unchanged.
-A failed verification triggers an owner alert and fails the job without automatic retry or
-rollback. Inspect the remote before taking further action. Concurrent base updates can also
-trigger this alert.
+bases, must remain unchanged unless the merge queue published the exact advance.
+
+The executor checks the queue's confirmed pushes for the same project, remote and branch
+during the check. Each push must start at the previous tip and end at a descendant the queue
+verified before landing. The chain must reach the exact new ID. A change to `HEAD` must
+mirror its unchanged symbolic target. The executor then reads the refs again automatically
+without repeating the push. The queue rebuilds stale candidates on the new base.
+
+Missing proof, a foreign push or a failed verification triggers an owner alert and fails the
+job without automatic retry or rollback. The alert lists the old and new values of changed
+protected refs. Inspect the remote before taking further action.
 
 For GitHub job and integration branches, Vespiary checks the
 [active rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch) and classic
@@ -949,7 +956,10 @@ individual authorization checks and audit entry.
 Use `vespiary approvals bulk-decide deny REF1 REF2` to reject requests, or
 replace `deny` with `cancel` to withdraw them, or with `dismiss` to close them unanswered. For review loops use
 `bulk-decide review REF1 REF2 --review-choice another` (also `three`, `sweep`
-or `land`). For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
+or `land`). Accepting findings with `land` or `approve REF --land-as-is` requires `manage`
+in the project and a passkey session from after the request. Supply it with [the dashboard URL and session](cli.md#merge-queue).
+Acceptance covers only the reviewed commit. The merge queue checks that person’s rights again and
+still requires any separate authorization for the tested candidate. For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
 Add `--note "…"` for a shared note, required for clarification. The
 dashboard skips cards with unsent notes and leaves credential and terms
 dialogs on individual cards. Choosing takes what the option needs, dismissing what answering takes,

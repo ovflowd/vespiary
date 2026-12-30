@@ -14,7 +14,7 @@ import { AccountHoldError } from '#executor/errors.mjs';
 import { stateFile } from '#executor/state.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { registerLoginSessions } from '#providers/primary-logins.mjs';
-import { accountReasons } from '#services/queue/fallbacks.mjs';
+import { accountReasons } from '#services/queue/availability.mjs';
 import { isolatedExecutor } from '#test/agent-launcher.mjs';
 import {
   createExecutorHarness,

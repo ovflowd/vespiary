@@ -1,14 +1,18 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { minimalEnv } from '#core/process.mjs';
+import { requestedBranch } from '#git/branches/work-target.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { grokChecks } from '#providers/grok/permissions.mjs';
+import { malformedJson, readBlock } from '#src/review/contract.mjs';
 
 import { readerFor } from './check-report.mjs';
 import { SETUP_ENV } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 
 /** @import {Settings} from '#config/types.d.ts' */
-/** @import {ExecJob, LaunchSpecInput, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
+/** @import {CollectedOutput, ExecJob, LaunchSpecInput, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
 
 /** Integration jobs have their own baseline-aware checks after integration. An
  * agent that repairs one runs those that the queue saw pass on the target. Other
@@ -71,7 +75,16 @@ function pushHooks({ state: { job, push } }, workspace, defaults) {
  * @returns {{commands:string[][],prePush:NonNullable<LaunchSpec['prePush']>,blocking:string[][]}}
  * The checks, the hooks after them, and every command that can stop the commit */
 export function requirements(item, workspace, all) {
-  const commands = completionChecks(item.state.job, all);
+  const { job } = item.state;
+  // The queue of another branch may never run the full list on this work.
+  const ref = job.baseRef ?? job.project?.defaultBranch ?? '';
+  if (
+    !workspace.checkedOutBase ||
+    workspace.checkedOutBase !== requestedBranch(ref)
+  ) {
+    job.jobChecks = undefined;
+  }
+  const commands = completionChecks(job, all);
   const prePush = pushHooks(item, workspace, all.gitPolicy);
   const strict = prePush.filter(hook => hook.failure === 'block');
   return {
@@ -191,4 +204,58 @@ export function comparisonFor({ job, project, workspace }, commands, all) {
       : undefined,
     allowInherited: policy.allowBaselineFailures && !policy.pauseOnRedBase,
   };
+}
+
+const reportTags = /^```(vespiary-review|vespiary-triage)\r?$/gm;
+
+/** Parse the original tokens with just the omitted outer brace added.
+ * @param {string} report - Original reviewer output
+ * @returns {{ tag:string, fence:string, prefix:string, value:unknown }|undefined}
+ * The terminal block and its provable contents
+ */
+export function repairEvidence(report) {
+  const opening = [...report.matchAll(reportTags)].at(-1);
+  if (!opening || readBlock(report, opening[1]).reason !== malformedJson) {
+    return;
+  }
+  const tag = opening[1];
+  const appended = report.trimEnd().replace(/```$/, '}\n```');
+  const expected = readBlock(appended, tag);
+  if (!expected.reason) {
+    return {
+      tag,
+      fence: opening[0].trimEnd(),
+      prefix: report.slice(0, opening.index),
+      value: expected.value,
+    };
+  }
+}
+
+/** Check the whole retained report, including prose and the combined size.
+ * @param {NonNullable<ReturnType<typeof repairEvidence>>} evidence - Original evidence
+ * @param {string} reply - Correction from the same session
+ * @returns {boolean} Whether the reply only repairs the JSON syntax
+ */
+function preservesReport({ tag, fence, prefix, value }, reply) {
+  const corrected = readBlock(prefix + reply, tag);
+  return (
+    reply.split(/\r?\n/, 1)[0] === fence &&
+    [...reply.matchAll(reportTags)].length === 1 &&
+    !corrected.reason &&
+    isDeepStrictEqual(value, corrected.value)
+  );
+}
+
+/** Put a correction into the report, if it is one.
+ * @param {NonNullable<ReturnType<typeof repairEvidence>>} evidence - Original evidence
+ * @param {CollectedOutput} before - The review
+ * @param {CollectedOutput} reply - The turn after it
+ * @returns {string} The corrected report, or the original one
+ */
+export function correctedReport(evidence, before, reply) {
+  const same =
+    !reply.isError &&
+    reply.sessionId === before.sessionId &&
+    preservesReport(evidence, reply.finalText);
+  return same ? evidence.prefix + reply.finalText : before.finalText;
 }

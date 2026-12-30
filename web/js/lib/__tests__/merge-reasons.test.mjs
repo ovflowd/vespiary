@@ -469,3 +469,11 @@ it('summarizes a lightweight review refusal even after repair attempts', () => {
     false
   );
 });
+
+it('shows missing workflow instructions while waiting for CI or approval', () => {
+  const reason =
+    'Required check not reported for abc: build. Run its workflow on pushes to vespiary/** and vespiary-* branches.';
+  for (const state of ['checking', 'approved', 'needs decision']) {
+    assert.equal(statusReason({ state, reason }), reason);
+  }
+});

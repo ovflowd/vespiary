@@ -181,6 +181,7 @@ export const publish = async input => {
       start: input.start,
       commit,
       ref,
+      landings: input.landings,
       observe,
       destination: { url, branch, protection: project.protection, account },
       branchRules: input.branchRules ?? [],

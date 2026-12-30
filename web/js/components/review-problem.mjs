@@ -5,8 +5,10 @@ import { href, jobPath } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
 import { Disclosure } from './disclosure.mjs';
+import { Ago } from './exact-time.mjs';
 import { PushBranch } from './job-actions.mjs';
 import { Notice } from './notice.mjs';
+import { FreshReview } from './review-decisions.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /**
@@ -78,19 +80,38 @@ ${parts.map((part, i) => (i % 2 ? html`<code>${node?.id === part ? node.name : p
 }
 
 /**
+ * @param {{series:any}} props - Stuck review series
+ * @returns {Markup} When the review failed and on which version.
+ */
+function FailedOn({ series }) {
+  const { failureAt, failureVersion, history } = series;
+  const at = failureAt ?? history?.at(-1)?.finishedAt;
+  return html`<p class="muted">
+    Failed ${at ? html`<${Ago} at=${at} />` : 'at an unknown time'} on
+    ${failureVersion ? ` Vespiary ${failureVersion}` : ' a version that was not recorded'}.
+  </p>`;
+}
+
+/**
  * @param {{job:any,owner:boolean,publish:boolean,reload:()=>void}} props - Loop diagnostic
  * @returns {Markup} Markup for “Publish failed”, or no content when hidden.
  */
 export function ReviewProblem({ job, owner, publish, reload }) {
   const { reason, status: phase } = job.autopilot;
-  // The card already says why it stopped.
-  if (!reason || phase === 'stopped') {
+  // The review card already explains these outcomes.
+  if (!reason || phase === 'stopped' || phase === 'approved') {
     return null;
   }
   if (publish) {
     return html`<${Notice} tone="warn" title="Publish failed"
       ><${Recovery} key=${reason} reason=${reason} job=${job} reload=${reload}
     /><//>`;
+  }
+  if (phase === 'stuck' && reason.startsWith('Review report refused')) {
+    return html`<${Notice} tone="warn" title="Review report refused">
+      <p>${reason}</p>
+      ${may('queue', { id: job.projectId }) && html`<${FreshReview} id=${job.autopilot.reviewId} reload=${reload} />`}
+    <//>`;
   }
   const summary = reason.split(/(?<=\.)\s/)[0];
   return html`<${Notice}
@@ -100,6 +121,7 @@ export function ReviewProblem({ job, owner, publish, reload }) {
     <p>
       ${summary.length > 140 || /[jn]_[a-z0-9]{10,}|[a-f0-9]{40}/i.test(summary) ? 'See details for the full review report.' : summary}
     </p>
+    ${phase === 'stuck' && html`<${FailedOn} series=${job.autopilot} />`}
     ${owner && html`<p>Check the latest review and resolve outstanding blockers before landing.</p>`}
     <${Details} reason=${reason} />
   <//>`;

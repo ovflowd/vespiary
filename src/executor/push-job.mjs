@@ -10,6 +10,7 @@ import { jobBranchOwner, watchPush } from '#git/branches/ownership.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
+import { watchLandings } from '#git/queue/publications.mjs';
 import { DEFAULT_BRANCH_PREFIX } from '#services/constants.mjs';
 import {
   allowsJobBranch,
@@ -325,6 +326,7 @@ async function sendSaved(
       names: { services, job, identity: grant.identity },
       project: grant.pushProject,
       owner: jobBranchOwner(services.kv, project.id, id),
+      landings: watchLandings(services.kv, project.id, grant.pushProject),
       observe: watchPush(services, project.id, id, grant),
       branchRules: grant.branchRules,
       account: grant.transport,

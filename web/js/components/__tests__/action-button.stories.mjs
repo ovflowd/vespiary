@@ -91,6 +91,33 @@ export const IconSizes = {
 };
 
 /** @type {StoryObj<typeof ActionButton>} */
+export const WrappedLabel = {
+  render: () =>
+    html`<div class="row control-row" data-size="small" style="width: 7rem">
+      <${ActionButton} class="small wrap-label" onClick=${slow}
+        >Review production deployment details<//
+      >
+    </div>`,
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', {
+      name: 'Review production deployment details',
+    });
+    const bounds = button.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const lines = [...range.getClientRects()];
+    await expect(lines.length).toBeGreaterThan(1);
+    await expect(button.scrollWidth).toBe(button.clientWidth);
+    for (const line of lines) {
+      await expect(line.left).toBeGreaterThan(bounds.left);
+      await expect(line.right).toBeLessThan(bounds.right);
+      await expect(line.top).toBeGreaterThan(bounds.top);
+      await expect(line.bottom).toBeLessThan(bounds.bottom);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof ActionButton>} */
 export const Disabled = { args: { disabled: true } };
 
 /** @type {StoryObj<typeof ActionButton>} */
@@ -98,6 +125,44 @@ export const Busy = {
   args: { onClick: () => new Promise(() => {}) },
   play: async ({ canvasElement }) => {
     canvasElement.querySelector('button')?.click();
+  },
+};
+
+/** @type {StoryObj<typeof ActionButton>} */
+export const BusyInLine = {
+  args: { onClick: () => new Promise(() => {}) },
+  render: ({ onClick }) =>
+    html`<div class="stack">
+      <div class="control-row" data-size="small">
+        <${ActionButton} onClick=${slow}>Revoke<//>
+        <${ActionButton} onClick=${onClick}>
+          <span>Include waiting work</span>
+        <//>
+      </div>
+      <div class="control-row" data-size="small">
+        <${ActionButton} onClick=${onClick}>
+          <${Icon} name="refresh" /><span>Refresh</span>
+        <//>
+        <${IconActionButton} icon="pause" label="Pause" onClick=${onClick} />
+      </div>
+    </div>`,
+  play: async ({ canvas }) => {
+    const buttons = canvas.getAllByRole('button');
+    const labels = ['Include waiting work', 'Refresh'].map(label =>
+      canvas.getByText(label)
+    );
+    const controls = [...buttons, ...labels];
+    const before = controls.map(control =>
+      control.getBoundingClientRect().toJSON()
+    );
+    for (const button of buttons.slice(1)) {
+      button.click();
+      await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
+      await expect(button.querySelector('.spinner')).toBeVisible();
+      await expect(
+        controls.map(control => control.getBoundingClientRect().toJSON())
+      ).toEqual(before);
+    }
   },
 };
 

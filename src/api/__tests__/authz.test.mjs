@@ -320,6 +320,8 @@ const NOT_SENSITIVE = {
     'GET /api/v1/orchestrator/pane/stream',
     'GET /api/v1/orchestrators/:id/pane',
     'GET /api/v1/orchestrators/:id/pane/stream',
+    'GET /api/v1/orchestrator/messages',
+    'GET /api/v1/orchestrators/:id/messages',
   ]),
   ...reasons('takes something away, which must be quick', [
     'DELETE /api/v1/secrets/:id',
@@ -351,6 +353,8 @@ const NOT_SENSITIVE = {
     'POST /api/v1/messaging/channels/:id/disconnect',
     'POST /api/v1/messaging/channels/:id/logout',
     'DELETE /api/v1/orchestrators/:id',
+    'POST /api/v1/orchestrator/messages/drop',
+    'POST /api/v1/orchestrators/:id/messages/drop',
     'POST /api/v1/models/remove',
   ]),
   ...reasons('deletes a group nobody is in, so nobody gains or loses a right', [

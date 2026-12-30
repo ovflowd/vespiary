@@ -10,6 +10,8 @@ import { findingsVerdict, structuredVerdict } from './review/reports.mjs';
 import { parseVerdict } from './review/verdict.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { Round } from './review/prompts.mjs' */
+/** @import { FindingDecision } from '#src/review/convergence.mjs' */
 /** @import { Job, JobResult, JobState, LeasedJob } from './types.d.ts' */
 
 /**
@@ -192,7 +194,7 @@ export const toJob = row => ({
   updatedAt: Number(row.updated_at),
   startedAt: num(row.started_at),
   finishedAt: num(row.finished_at),
-  availableAt: num(row.available_at),
+  availableAt: row.followup_wait_for ? null : num(row.available_at),
   leaseNode: row.lease_node ?? null,
   leaseExpiresAt: num(row.lease_expires_at),
   exitCode: num(row.exit_code),
@@ -234,14 +236,15 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
  * @param {Row} row - Leased job
  * @param {JobResult} result - Executor outcome
  * @returns {{ branch: string | null, metadata: Record<string, any>, pushError:
- * string | null, pushSkipped: 'project-disabled' | null }} The branch, metadata
- * and push outcome
+ * string | null, pushSkipped: 'project-disabled' | null, round?: Round }} The
+ * outcome and any structured review findings for completion
  */
 export function completionOutcome(row, result) {
   const previous = fromJson(row.metadata, {});
   const metadata = {
     ...previous,
     ...result.metadata,
+    automaticReviewFormat: previous.automaticReviewFormat,
     accountFailover: previous.accountFailover,
     usedAccountId: previous.usedAccountId,
     usedAccountLabel: previous.usedAccountLabel,
@@ -284,10 +287,15 @@ export function completionOutcome(row, result) {
     delete metadata.comparison;
   }
 
-  if (row.kind === 'review') {
-    recordReviewOutcome(row, result, metadata, previous.reviewCommit);
-  }
-  return { ...branchOutcome(metadata), branch: pushedBranch(row, metadata) };
+  const round =
+    row.kind === 'review'
+      ? recordReviewOutcome(row, result, metadata, previous.reviewCommit)
+      : undefined;
+  return {
+    ...branchOutcome(metadata),
+    branch: pushedBranch(row, metadata),
+    round,
+  };
 }
 
 /** Records the review verdict using the commit from stored evidence.
@@ -295,6 +303,7 @@ export function completionOutcome(row, result) {
  * @param {JobResult} result - Executor outcome
  * @param {Record<string,unknown>} metadata - Output metadata
  * @param {unknown} reviewCommit - Stored review commit
+ * @returns {Round|undefined} Validated findings for completion
  */
 const recordReviewOutcome = (row, result, metadata, reviewCommit) => {
   const text = result.resultText || result.resultSummary || '';
@@ -303,19 +312,29 @@ const recordReviewOutcome = (row, result, metadata, reviewCommit) => {
       ? result.metadata.reviewAccountId
       : null;
   metadata.reviewCommit = reviewCommit;
-  const parsed = parseReview(
+  const { findings, ...parsed } = reviewEvidence(
     { ...row, reviewFiles: metadata.reviewFiles },
     text,
     metadata.reviewCommit,
     metadata.baseCommit
   );
   delete metadata.reviewFailure;
+  delete metadata.ignoredReviewFiles;
   Object.assign(metadata, parsed);
   delete metadata.classifiedReview;
   metadata.reviewBlocked =
     (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
     parsed.blockers.length > 0 ||
     Boolean(metadata.reviewCommit && !parsed.reviewedSha);
+  if (findings && parsed.reviewedSha) {
+    return {
+      ...parsed,
+      findings,
+      reviewId: row.id,
+      workId: row.parent_id,
+      head: parsed.reviewedSha,
+    };
+  }
 };
 
 /**
@@ -324,13 +343,14 @@ const recordReviewOutcome = (row, result, metadata, reviewCommit) => {
  * @param {string} text - Full report or stored summary
  * @param {unknown} expected - Reviewed head
  * @param {unknown} actual - Executor checkout
- * @returns {{ verdict: string, reviewedSha: string | null, blockers: string[],
- * minors: string[] }} The verdict with its findings
+ * @returns {ReturnType<typeof parseVerdict> & {findings?: FindingDecision[]}}
+ * The verdict with any validated findings
  */
-export function parseReview(row, text, expected, actual) {
+function reviewEvidence(row, text, expected, actual) {
   if (
     row.review_root ||
     row.created_by === 'review-autopilot' ||
+    fromJson(row.metadata, {}).automaticReviewFormat === true ||
     /(?:^|\n)VERDICT: /.test(text)
   ) {
     if (
@@ -342,4 +362,20 @@ export function parseReview(row, text, expected, actual) {
     return structuredVerdict(text, expected, actual);
   }
   return parseVerdict(text, expected, actual);
+}
+
+/** Read the verdict fields kept with a review result.
+ * @param {Row & {reviewFiles?:unknown}} row - Review job and its executor diff
+ * @param {string} text - Full report or stored summary
+ * @param {unknown} expected - Reviewed head
+ * @param {unknown} actual - Executor checkout
+ * @returns {ReturnType<typeof parseVerdict>} The verdict with its findings as text */
+export function parseReview(row, text, expected, actual) {
+  const { findings: _, ...verdict } = reviewEvidence(
+    row,
+    text,
+    expected,
+    actual
+  );
+  return verdict;
 }

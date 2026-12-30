@@ -2,7 +2,7 @@ import type { z } from 'zod';
 
 import type { ReplayReport, Hunk } from '#executor/conflict-hunks.mjs';
 import type { Range } from '#executor/shared-version.mjs';
-import type { SettingsService, Job } from '#services/types.d.ts';
+import type { SettingsService, KvService, Job } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { Batch } from './batch.mjs';
@@ -112,6 +112,8 @@ export type Entry = {
   series?: string;
   supersededBy?: string;
   history?: string[];
+  subjects?: Record<string, string>;
+  messageRetry?: boolean;
   direct?: boolean;
   stackedOn?: string;
   repair?: Repair;
@@ -129,7 +131,14 @@ export type Entry = {
   leader?: string;
   solo?: boolean;
   unproven?: string;
-  checksWait?: { candidate: string; since: number };
+  checksWait?: {
+    candidate: string;
+    since: number;
+    missingAt?: number;
+    missingReason?: string;
+    polledAt?: number;
+    protected?: boolean;
+  };
   gate?: Gate;
   comparedAt?: number;
   overlap?: Coverage;
@@ -142,6 +151,8 @@ export type Entry = {
 };
 
 export type Lane = {
+  reportedChecks?: string[];
+  yieldCheckPoll?: boolean;
   project: string;
   name: string;
   base: string;
@@ -161,6 +172,7 @@ export type Lane = {
     automatic?: boolean;
     authorityRevision?: number;
     covered?: string[];
+    excluded?: string[];
   };
   digest?: Digest;
 };
@@ -211,7 +223,7 @@ export interface QueuePosition {
   entry: Entry;
 }
 export interface QueueSettingsContext {
-  services: { settings: SettingsService };
+  services: { settings: SettingsService; kv: Pick<KvService, 'get'> };
 }
 export interface QueueControl {
   input: z.infer<typeof controls>;
@@ -241,6 +253,7 @@ export type Work = Range & {
   replays?: boolean;
   leader?: boolean;
   title?: string;
+  subjects?: Record<string, string>;
   unsigned?: boolean;
 };
 

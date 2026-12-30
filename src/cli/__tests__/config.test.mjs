@@ -496,6 +496,13 @@ describe('messaging', () => {
       'messaging.notifications.channels.telegram.dm.finished'
     );
     assert.equal(cadence, '45m');
+    const reminderMinutes = 'messaging.notifications.reminderMinutes';
+    await ok(['config', 'set', reminderMinutes, '60']);
+    const enabled = await setting(reminderMinutes);
+    assert.equal(enabled, 60);
+    await ok(['config', 'set', reminderMinutes, '0']);
+    const disabled = await setting(reminderMinutes);
+    assert.equal(disabled, 0);
     await ok(['messaging', 'progress', 'verbose', '--brief', 'off']);
     await ok(['messaging', 'approvals', '--timeout', '15m', '--in-dm', 'on']);
     await ok([

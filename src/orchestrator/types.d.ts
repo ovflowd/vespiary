@@ -187,7 +187,6 @@ export interface GuardState {
     attempted: boolean;
     alerted: boolean;
     empty?: boolean;
-    messageKey?: string;
   } | null;
   wakeReason: string | null;
   lastNudgeAt: number;
@@ -272,7 +271,6 @@ export interface PaneObservation {
 }
 
 export type GuardAction =
-  | { type: 'queued'; messageKey: string; recover: string }
   | {
       type: 'nudge';
       usageRetry?: number;

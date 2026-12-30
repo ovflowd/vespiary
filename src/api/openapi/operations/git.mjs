@@ -269,7 +269,7 @@ export const GIT_OPERATIONS = [
     tag: 'Cluster',
     summary: "Get a satellite job's git grant",
     description:
-      'For a trusted satellite daemon holding the job lease. GitHub App credentials are short-lived and repository-scoped. Other methods may return a long-lived transport credential, including managed PATs and OAuth access tokens.',
+      'For a trusted satellite daemon holding the job lease. The publications purpose returns only recent confirmed base updates for a writable job. GitHub App credentials are short-lived and repository-scoped. Other methods may return a long-lived transport credential, including managed PATs and OAuth access tokens.',
     roles: NODE,
     body: grantBody,
   },

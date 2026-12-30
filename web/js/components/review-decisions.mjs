@@ -1,6 +1,7 @@
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { decideApproval } from './decide-approval.mjs';
 
@@ -29,10 +30,18 @@ export function OwnerActions({ approval, reload }) {
 }
 
 /**
- * @param {{id:string,reload:()=>void}} props - Last review of the accepted commit
- * @returns {Markup} Markup for the action button.
+ * @param {{id:string,reload:()=>void}} props - Last review of the commit
+ * @returns {Markup} The action button, or nothing once that review is deleted.
  */
 export function FreshReview({ id, reload }) {
+  const source = useResource(
+    signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
+    [id],
+    { events: ['job.updated'] }
+  );
+  if (!source.data) {
+    return null;
+  }
   return html`<${ActionButton}
     class="small primary"
     onClick=${async () => {

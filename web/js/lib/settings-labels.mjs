@@ -118,7 +118,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'messaging.approvals.timeoutSec':
     'An approval nobody answers in time counts as no.',
   'messaging.progress.dailyBrief':
-    'HH:MM in the instance time zone. Leave empty to turn the daily brief off.',
+    'HH:MM in the instance time zone. Under Needs attention only, the overview also needs a Daily brief rule. Leave empty to turn it off and keep daily digests at 11:00.',
   'messaging.approvals.inDm':
     'Approvals arrive as direct messages. When this is off, answer them in the group or on the Approvals page.',
   'messaging.attachments.maxBytes': 'Larger attachments are refused.',

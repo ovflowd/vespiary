@@ -19,6 +19,7 @@
   display: flex;
   overflow: clip;
   width: 0;
+  max-width: var(--chat-max, none);
   height: 100dvh;
   transition: width 200ms ease-out;
 }
@@ -57,20 +58,42 @@
 .chat-slot:has(.chat-resize:active, .chat-resize:focus-visible) {
   transition: none;
 }
+/* A dock can make the page scroll by making it narrower. Keep its width
+   stable so gaining a scrollbar cannot bounce chat between dock and overlay. */
+@media (width > 900px) {
+  html:has(.shell[data-chat='open']) {
+    scrollbar-gutter: stable;
+  }
+}
 /* Too narrow to share: the panel lies over the page, which keeps its width. */
-@media (max-width: 80rem) {
-  .shell > .chat-slot[data-open='true'] {
+.shell > .chat-slot:has(> .chat-overlay) {
+  z-index: 25;
+  width: 0;
+  overflow: visible;
+  transition: none;
+}
+.shell > .chat-slot > .chat-overlay {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  box-shadow: var(--dialog-shadow);
+}
+/* Notifications keep room for their inline actions at laptop widths. */
+@media (width <= 80rem) {
+  .shell > .chat-slot[data-open='true']:has(> .inbox-panel) {
     z-index: 25;
     width: 0;
     overflow: visible;
   }
-  .shell > .chat-slot > .chat-dock {
+  .shell > .chat-slot > .inbox-panel {
     position: absolute;
     inset-block: 0;
     inset-inline-start: 0;
     box-shadow: var(--dialog-shadow);
   }
-  .shell > .chat-slot.sheet-right > .chat-dock {
+}
+@media (width <= 960px) {
+  .shell > .chat-slot.sheet-right > .inbox-panel {
     inset-inline: auto 0;
   }
 }

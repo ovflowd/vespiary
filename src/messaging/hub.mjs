@@ -25,7 +25,7 @@ import { deliverPush } from './push/delivery.mjs';
 import { createRateLimiter } from './ratelimit.mjs';
 import { createReplyRelay } from './replies.mjs';
 import { createRouter } from './router.mjs';
-import { wanted, REMINDERS } from './schedule.mjs';
+import { pruneReminders, wanted } from './schedule.mjs';
 import { runDetached } from './task-runners.mjs';
 import { createTranscriber } from './voice.mjs';
 import { channelsWithWeb, pruneWebChat, webIdTaken } from './web-chat.mjs';
@@ -684,7 +684,7 @@ export class Hub {
     const before = this.#ctx.clock.now() - MESSAGE_MAP_TTL_MS;
     const { kv, settings } = this.#ctx.services;
 
-    await kv.prune(REMINDERS, before);
+    await pruneReminders(kv, before);
     await kv.prune(REQUEST_MESSAGE_NAMESPACE, before);
     await kv.prune(APPROVAL_MESSAGES_NAMESPACE, before);
 

@@ -166,9 +166,10 @@ const recordMetadata = (item, status, metadata) => {
   }
 
   const job = item.state.job;
-  metadata.baseCommit =
-    integrationBase(job) || item.state.workspace?.baseCommit;
-  metadata.mergeBranch = item.state.workspace?.branch;
+  const { baseCommit, checkedOutBase, branch } = item.state.workspace ?? {};
+  metadata.baseCommit = integrationBase(job) || baseCommit;
+  metadata.checkedOutBase = checkedOutBase;
+  metadata.mergeBranch = branch;
   metadata.mergeSource = createHash('sha256')
     .update(item.state.job.project?.source ?? '')
     .digest('hex');

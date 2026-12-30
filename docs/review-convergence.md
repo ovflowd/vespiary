@@ -67,9 +67,10 @@ decide when independent evidence is unavailable. Triage returns severity, reacha
 decision for each remaining blocker. When every answer recommends shipping,
 the owner can accept the findings, run another fix round, request a class sweep
 or cancel. `swarm.review.autoShipWhenTriaged` defaults to false. Enabling it
-records approval and files follow-ups on the exact triaged commit. The merge
-queue still applies its landing policy and required checks. To add approved work
-yourself, turn off [its switch](merge-queue.md#queue-and-review).
+records the triage outcome and files follow-ups on the exact triaged commit. Automatic triage
+cannot put changes-requested work in the queue. Somebody who may answer the review loop has to accept the
+findings with a passkey, or a new review has to approve the commit. The merge queue still applies its landing policy and required checks. To add
+approved work yourself, turn off [its switch](merge-queue.md#queue-and-review).
 
 The daemon retries failed fixes and reviews twice with backoff and marks the work
 item stuck if recovery fails. A finished fix that could not be committed, for
@@ -96,14 +97,16 @@ found no issues.
 - Set `sha` to the same full SHA as `head`.
 - List distinct repository-relative paths actually opened in `files`. The
   executor collects changed paths with Git before starting the reviewer.
-  Every listed file must be in that diff. Reviews must cover every changed
-  file. Independent triage requires at least half, rounded up. Verification uses the changes
-  since the last commit with a completed review, without what the branch took in
-  from the target. If no review was completed yet, or for an unchanged disputed
-  commit, use the original branch base. If the executor names another base for
-  the diff, use that. For large diffs, `files` can instead contain
-  distinct zero-based indices of opened paths in the output of
-  `git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD --`.
+  Reviews must cover every changed file. The daemon records and ignores extra
+  paths outside the diff. They cannot make up for a missing changed file.
+  Duplicate entries and out-of-range indices still invalidate the report.
+  Independent triage accepts only changed files and requires at least half,
+  rounded up. Use the diff base
+  specified in the checkout instructions when one is provided. Otherwise use the
+  comparison base in the review task. For large diffs, `files` can instead contain
+  distinct zero-based indices of opened paths. Use the same base as the review and
+  the order from `git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD --`
+  at the repository root.
 - Include at least one entry in `checks`, with the actual `command` and
   its nonempty `result`, for example
   `{"command":"git diff --check BASE HEAD","result":"exit 0, no whitespace errors"}`.
@@ -134,9 +137,12 @@ for work introduced on this branch before the current fix. Reserve `test-gap`
 for missing coverage alone. Report a regression under its own class even if it
 also lacks a test.
 
-Vespiary computes each finding ID from the file, symbol and class and ignores any
-ID in the report. Duplicate sites with the same class are invalid. Triage still
-answers by ID. Use stable symbols and component names across rounds. Line numbers may change.
+Omit `id` from findings. The daemon computes it as the lowercase SHA-256 digest of
+the UTF-8 bytes of `JSON.stringify([location.file, location.symbol, class])` after
+validation. It ignores IDs supplied by older reviewers and rejects duplicate sites.
+Use stable symbols and component names across rounds. Line numbers may change.
+Triage answers still need the exact IDs in the triage request.
+
 Report every finding and use an empty array after completing a review with no
 findings. Set `status` to `complete` only after inspecting the code and
 finishing the review. Use `incomplete` if you cannot finish. Triage uses the
@@ -166,8 +172,14 @@ missing tests and findings nobody can reach. A later round can still fix those.
   as a known problem of its project. Open it in **Projects** or use
   `vespiary followups ls --for checks`.
 
-A project has one record per class, file and symbol. Another report of the same
-place, from any work item, updates its text and raises its count. The highest
+A project tracks a finding by class, file and symbol. A reviewer might name
+a function in one report and a field inside it in another. For open findings
+and fixes waiting to land, those reports share a record when the source, class,
+file, component and enclosing function match and the reports give both the
+same suggestion and the same prose reproduction steps. Reports that name
+sibling fields must name both fields in the reproduction steps. Distinct
+findings in one review keep separate cards.
+Another work item reporting it updates the text and raises the count. The highest
 severity any report gave stays. If you dismissed it or exported it as an issue,
 it stays off the list until a report is more severe than the one you saw. A
 report from work that read personal notes never replaces the text of a record
@@ -209,6 +221,18 @@ decide: critical and high severity security, data loss, lost draft and upgrade
 problems, and questions an agent asked. Fix it with an agent, with a note if
 you like, or dismiss it to accept it. The sidebar and Overview count only these. A review loop that
 waits for a decision is not a follow-up: **Needs you** links to **Review loops** when there are any.
+
+The finding appears first on the card. Under **For agents**, choose **Job queued**
+to see the fix job and its status. A repeat report stays with that job. If the
+fix's own review still reports the defect, the same card returns to the open
+list when the branch lands.
+
+**Fix with an agent** adds a separate case in the same function to a fix that
+has yet to start. Once the job is running, the next job waits for it and
+continues from its branch. A waiting job uses the final commit once automatic
+review releases the branch. If you request a continuation while an automatic
+review controls the branch, try again after it finishes. Queue cases with
+different continuation sources separately. Each case keeps its own outcome.
 
 **For agents** has the rest. **Clean up** queues one job for up to 20 related
 follow-ups of a project. The job checks each one against the target, closes what
@@ -336,10 +360,28 @@ fixes are enabled. The refresh merges the target without rewriting commits and h
 conflicts to the author. The refreshed branch must pass the gate before review. That review
 covers everything since the last completed one, not only the resolved conflicts.
 
-Failed reviewer jobs and invalid output can get up to two fresh attempts after
-15 and 30 seconds. A decline or missing inspection evidence requires another
-provider. Explicitly incomplete reports, insufficient diff coverage, changed
-corrections and exhausted retries leave the series stuck.
+If the final fenced review or triage block is missing its outer JSON brace, the
+executor asks the same session once for the corrected block when the provider
+supports resuming it. This turn shares the job deadline. Vespiary accepts the
+correction only if it preserves the original JSON values, then validates the
+original prose and corrected block against the pinned commit and changed paths.
+An unverifiable correction or other malformed JSON triggers a fresh review.
+A job gets one correction, either of its JSON or of its fence.
+
+[Provider policy refusals](review-autopilot.md#follow-a-work-item) get at most one
+alternate model. Other failed reviewer jobs and invalid reports get up to two
+retries, with delays of 15 and 30 seconds. A reviewer that declines the inspection or
+leaves out its evidence requires another provider. Explicitly incomplete reports,
+insufficient diff coverage and fence corrections that change the report leave the
+series stuck without a retry, and so do exhausted retries.
+
+A refused report sends the reason and the
+changed paths back to the reviewer. If the list is unavailable or too large for the
+prompt, the reviewer uses the checkout diff. After two refused reports the final
+retry prefers another configured reviewer model when available. Account pins and
+independent tie-break rules still apply. If the last report is refused, the alert
+explains why and links to the work. Choose **Request a fresh review** on the review
+loop to try again.
 
 Only valid reviews spend rounds. A reproducible new test failure triggers the
 usual automatic fix within those limits. If every blocker is in a test, a fix

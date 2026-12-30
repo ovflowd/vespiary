@@ -21,7 +21,7 @@ function stuckCause({ kind, data }) {
     return 'publication';
   }
   if (
-    /^(?:Review (?:infrastructure failed|declined|format correction changed)|Invalid review output)\b/i.test(
+    /^(?:Review (?:infrastructure failed|report refused|declined|format correction changed)|Invalid review output)\b/i.test(
       reason
     )
   ) {

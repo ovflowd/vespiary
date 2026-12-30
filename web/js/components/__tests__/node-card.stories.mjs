@@ -1,14 +1,23 @@
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
+import {
+  chatPreference,
+  OPEN_KEY,
+  saveChatPreference,
+} from '../../lib/chat/preferences.mjs';
+import { chatCommands, chatMessages, chatOpen } from '../../lib/chat/state.mjs';
 import { html } from '../../lib/html.mjs';
+import { status } from '../../lib/status.mjs';
 import { NodeDialog } from '../../pages/nodes.mjs';
 import { NodeCapabilities } from '../../pages/nodes/capabilities.mjs';
 import { NodeActions } from '../../pages/nodes/node-actions.mjs';
 import { reachBadge } from '../../pages/nodes/reach.mjs';
 import { NodeInfo } from '../../pages/nodes/versions.mjs';
 import { Hosts } from '../../pages/overview.mjs';
+import { LineChart } from '../chart.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import { Shell } from '../layout.mjs';
 import { ListCard } from '../list-card.mjs';
 import { NodeCard, NodeReadings } from '../node-card.mjs';
 import { Badge } from '../ui/badge.mjs';
@@ -18,6 +27,10 @@ import styles from './node-card.module.css';
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const GIB = 1024 ** 3;
+const LONG_JOB_TITLE =
+  'Fix the flaky lock test across concurrent workers and verify that the queue recovers after a restart';
+const SAMPLE_TIMES = Array.from({ length: 5 }, (_, i) => Date.now() + i * 1000);
+const CPU_SAMPLES = [{ label: 'CPU', values: [23, 18, 74, 35, 23] }];
 
 /**
  * A node as /cluster/status lists it.
@@ -66,7 +79,7 @@ const NODES = [
       {
         id: 'j_1',
         state: 'running',
-        title: 'Fix the flaky lock test',
+        title: LONG_JOB_TITLE,
         provider: 'codex',
         startedAt: Date.now() - 60_000,
       },
@@ -110,9 +123,13 @@ export default {
           reload=${() => {}}
           status=${badge ? html`<${Badge} tone=${badge.tone} detail=${badge.detail}>${badge.text}<//>` : null}
         >
-          <figure class="chart-figure">
-            <div class="chart spark"></div>
-          </figure>
+          <${LineChart}
+            x=${SAMPLE_TIMES}
+            series=${CPU_SAMPLES}
+            summary="CPU history"
+            height=${56}
+            spark
+          />
           <${NodeCapabilities} node=${item} reload=${async () => {}} />
           <${NodeActions}
             node=${item}
@@ -124,6 +141,84 @@ export default {
         <//>`;
       })}
     </div>`,
+};
+
+/**
+ * Open chat after the cards have already measured their charts. The phone
+ * uses a sheet and the desktop gives part of the page's width to the dock.
+ *
+ * @type {StoryObj<typeof NodeCard>}
+ */
+export const ReflowWithChat = {
+  parameters: { layout: 'fullscreen' },
+  decorators: [
+    story =>
+      html`<div data-motion="reduce">
+        <${Shell}>
+          <h1>Nodes</h1>
+          <h2 class="sr-only">Cluster members</h2>
+          ${story()}
+        <//>
+      </div>`,
+  ],
+  beforeEach: () => {
+    const previousStatus = status.value;
+    const savedOpen = chatPreference(OPEN_KEY);
+    status.value = /** @type {any} */ ({
+      node: { leader: true, name: 'Hive', version: '0.1.2' },
+      jobs: {},
+      requests: {},
+      approvals: {},
+      chat: { enabled: true },
+    });
+    saveChatPreference(OPEN_KEY, 'false');
+    chatOpen.value = false;
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path === '/messaging/web/commands') {
+        return { commands: [] };
+      }
+      return { messages: [], readId: 0 };
+    });
+
+    return () => {
+      get.mockRestore();
+      status.value = previousStatus;
+      chatOpen.value = false;
+      chatCommands.value = null;
+      chatMessages.value = [];
+      if (savedOpen === null) {
+        localStorage.removeItem(`${OPEN_KEY}.person_story`);
+      } else {
+        saveChatPreference(OPEN_KEY, savedOpen);
+      }
+    };
+  },
+  play: async ({ canvas }) => {
+    const page = canvas.getByRole('main');
+    const card = canvas.getByRole('article', { name: 'node-2' });
+    const closedWidth = page.clientWidth;
+    await waitFor(() => expect(card.querySelector('.uplot')).not.toBeNull());
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Chat' }));
+    await canvas.findByRole('textbox');
+    await waitFor(async () => {
+      if (matchMedia('(width <= 960px)').matches) {
+        await expect(page.clientWidth).toBe(closedWidth);
+      } else {
+        await expect(page.clientWidth).toBeLessThan(closedWidth);
+      }
+
+      await expect(page.scrollWidth).toBeLessThanOrEqual(page.clientWidth);
+      for (const nodeCard of page.querySelectorAll('.node-card')) {
+        await expect(nodeCard.scrollWidth).toBeLessThanOrEqual(
+          nodeCard.clientWidth
+        );
+      }
+      const title = card.querySelector('.active-job a.truncate');
+      await expect(title).toHaveTextContent(LONG_JOB_TITLE);
+      await expect(title?.scrollWidth).toBeGreaterThan(title?.clientWidth ?? 0);
+    });
+  },
 };
 
 /**

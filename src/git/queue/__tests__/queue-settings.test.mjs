@@ -7,13 +7,15 @@ import {
   createTestServices,
   createUpgradedServices,
 } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
 
 import { control } from '../control.mjs';
+import { grantReviews } from '../grant-reviews.mjs';
 import { checkLandingChoice } from '../landing-decision.mjs';
 import { lanes } from '../merge.mjs';
 import { digest, laneFor } from '../policy.mjs';
 import { processProject, tick } from '../processor.mjs';
-import { readLane, saveLane } from '../state.mjs';
+import { laneWithPolicy, readLane, saveLane } from '../state.mjs';
 import {
   activateGrant,
   entriesOf,
@@ -569,12 +571,16 @@ for (const approvalMode of ['standing', 'automatic']) {
     await reach(repo, one, 'needs decision');
     const [lane] = await lanes(ctx);
     assert.match(String(lane.entries[0].grantReason), /Reviewed before/);
+    assert.equal(lane.entries[0].grantReview, 'waiting');
     await control(
       ctx,
       { ...grant, includeWaiting: true, scope: lane.waitingScope },
       owner,
       true
     );
+    const [included] = await lanes(ctx);
+    assert.equal(included.entries[0].grantReview, 'covered');
+    assert.equal(included.entries[0].grantReason, undefined);
     if (approvalMode === 'automatic') {
       t.clock.advance(169 * 3600000);
     }
@@ -616,6 +622,7 @@ for (const includeWaiting of [true, false]) {
 
     t.clock.advance(1000);
     const [visible] = await lanes(ctx);
+    assert.equal(visible.entries[0].grantReview, 'covered');
     await control(
       ctx,
       {
@@ -917,3 +924,178 @@ it('restoring ownership cannot revive a landing grant', async test => {
     }
   }
 });
+
+for (const driver of DRIVERS) {
+  for (const approvalMode of ['standing', 'automatic']) {
+    it(`excludes a continuation with an unselectable earlier review for ${approvalMode} landing on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, perEntry);
+      const { ctx, p, work, commit, submit, review } = repo;
+      await configure(repo, { approvalMode });
+      const { first } = await submitAll(repo, ['first']);
+      await work('switch', '-q', 'first');
+      const head = await work('rev-parse', 'HEAD');
+      await commit('more', { more: 'more\n' });
+      const next = await submit(head, first);
+      await review(next);
+
+      const actor = 'person:operator';
+      const [snapshot] = await lanes(ctx);
+      const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+      assert.equal(
+        lane.entries.find(entry => entry.id === first)?.supersededBy,
+        next.id
+      );
+      const choices = await grantReviews(ctx, lane, actor, policy);
+      assert.deepEqual(
+        choices.map(entry => entry.id),
+        [next.id]
+      );
+      const [choice] = choices;
+      assert.match(
+        String(choice.reason),
+        /carries an earlier review that cannot be included/
+      );
+      const passkey = await addPasskey(t.services, 'operator');
+      const input = {
+        action: /** @type {const} */ ('grant'),
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        passkey,
+      };
+      await assert.rejects(
+        control(ctx, { ...input, reviewKeys: [choice.key] }, actor, true),
+        /Waiting reviews changed/
+      );
+      await control(ctx, input, actor, true);
+      const saved = await readLane(ctx, p);
+      assert.deepEqual(saved.grant?.covered, []);
+      assert.deepEqual(saved.grant?.excluded, [choice.key]);
+    });
+  }
+
+  it(`rejects a stale waiting selection after a later review asks for changes on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    const [snapshot] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+    const actor = 'person:operator';
+    const [choice] = await grantReviews(ctx, lane, actor, policy);
+    assert.equal(choice.reason, undefined);
+    const head = lane.entries[0].head;
+    await repo.review(
+      { id: one, head },
+      'CHANGES REQUESTED\nBLOCKER: Broken save'
+    );
+
+    const [rejected] = await grantReviews(ctx, lane, actor, policy);
+    assert.equal(rejected.reason, 'A later review asked for changes.');
+    const passkey = await addPasskey(t.services, 'operator');
+    const input = {
+      action: /** @type {const} */ ('grant'),
+      id: p.id,
+      includeWaiting: true,
+      scope: snapshot.waitingScope,
+      passkey,
+    };
+    await assert.rejects(
+      control(ctx, { ...input, reviewKeys: [choice.key] }, actor, true),
+      /Waiting reviews changed/
+    );
+    await control(ctx, input, actor, true);
+    const granted = await readLane(ctx, p);
+    assert.deepEqual(granted.grant?.covered, []);
+    await settle(repo);
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
+
+  it(`keeps an unticked review out of a grant even at the grant timestamp on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    await patch(repo, entries => {
+      for (const entry of entries) {
+        entry.reviewedAt = t.clock.now();
+      }
+    });
+    const [snapshot] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+    const actor = 'person:operator';
+    const reviews = await grantReviews(ctx, lane, actor, policy);
+    const [unchecked] = reviews;
+    assert.equal(unchecked.reason, undefined);
+    const passkey = await addPasskey(t.services, 'operator');
+    await control(
+      ctx,
+      {
+        action: 'grant',
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        reviewKeys: [],
+        passkey,
+      },
+      actor,
+      true
+    );
+    const granted = await readLane(ctx, p);
+    assert.deepEqual(granted.grant?.covered, []);
+    assert.deepEqual(granted.grant?.excluded, [unchecked.key]);
+    await reach(repo, one, 'needs decision');
+    const [visible] = await lanes(ctx);
+    assert.match(
+      String(visible.entries[0].grantReason),
+      /excluded from the grant/
+    );
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
+
+  it(`stops covered waiting work when a later review rejects it before the push on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    const [snapshot] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, snapshot.base);
+    const actor = 'person:operator';
+    const [choice] = await grantReviews(ctx, lane, actor, policy);
+    const passkey = await addPasskey(t.services, 'operator');
+    await control(
+      ctx,
+      {
+        action: 'grant',
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        reviewKeys: [choice.key],
+        passkey,
+      },
+      actor,
+      true
+    );
+    await reach(repo, one, 'landing');
+    repo.hooks.authorize = async () => {
+      delete repo.hooks.authorize;
+      await repo.review(
+        { id: one, head: lane.entries[0].head },
+        'CHANGES REQUESTED\nBLOCKER: Broken save'
+      );
+    };
+    await processProject(ctx, p);
+    assert.equal(repo.hooks.authorize, undefined);
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
+}

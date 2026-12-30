@@ -1,6 +1,13 @@
+import { z } from 'zod';
+
 import { isGranted } from '#access/groups.mjs';
 import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
+import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { forbidden } from '#core/errors.mjs';
+import {
+  qualifiedBranchName,
+  queueAddress,
+} from '#git/branches/work-target.mjs';
 import { NEEDS_OWNER, withoutPasskeys } from '#git/queue/approvals.mjs';
 import { OPERATORS } from '#git/queue/constants.mjs';
 import {
@@ -9,8 +16,12 @@ import {
   projectActions,
   publicActions,
 } from '#git/queue/control.mjs';
+import { grantReviews } from '#git/queue/grant-reviews.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 import { policyFor } from '#git/queue/policy.mjs';
+import { grantScope } from '#git/queue/standing-grant.mjs';
+import { laneWithPolicy } from '#git/queue/state.mjs';
+import { grantChecks } from '#git/required-reader.mjs';
 
 import { batchAudit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
@@ -129,6 +140,10 @@ export const assertMayCommand = async (ctx, auth, { action, id }) => {
   return { project, owner: ownsQueue(auth) };
 };
 
+export const mergeQueueQuery = z.object({
+  grantProject: z.string().min(1).max(100).optional(),
+  grantBase: baseBranch.optional(),
+});
 /** @type {RouteSpec[]} */
 export const MERGE_ROUTES = [
   {
@@ -139,12 +154,19 @@ export const MERGE_ROUTES = [
      * Lists queues.
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Who looks at them
-     * @returns {Promise<QueueView[]>}
+     * @returns {Promise<(QueueView & {grantPreview?: Awaited<ReturnType<typeof grantPreview>>})[]>}
      * Entries include check status and available owner decisions.
      */
     async handler(ctx, request) {
+      const query = validate(mergeQueueQuery, request?.query, 'query');
+      const auth = authOf(request);
       const all = await lanes(ctx);
-      const queues = operated(authOf(request), all);
+      const queues = operated(auth, all);
+      const selected = queues.find(
+        queue =>
+          queue.project === query.grantProject && queue.base === query.grantBase
+      );
+      const preview = await previewOf(ctx, auth, selected);
       const results = await ctx.services.ci.results(
         queues.flatMap(queue => queue.entries.map(entry => entry.head))
       );
@@ -163,18 +185,18 @@ export const MERGE_ROUTES = [
         );
 
         for (const entry of undecided) {
-          const view = await landingView(ctx, authOf(request), queue, entry);
+          const view = await landingView(ctx, auth, queue, entry);
           views.set(queue.key + entry.id, view);
         }
       }
 
-      return queues.map(withoutPasskeys).map((queue, i) => ({
-        ...queue,
-        // Approved work goes to the first branch of its project.
+      return queues.map(queue => ({
+        ...withoutPasskeys(queue),
+        ...(queue === selected && { grantPreview: preview }),
         refused: refused.filter(
-          r => i === queues.findIndex(other => other.project === r.project)
+          r => queue.project === r.project && queue.base === r.base
         ),
-        entries: queue.entries.map(entry => {
+        entries: withoutPasskeys(queue).entries.map(entry => {
           const landing = views.get(queue.key + entry.id);
           const job = labels.get(entry.id);
 
@@ -238,15 +260,77 @@ export const MERGE_ROUTES = [
     },
   },
 ];
+/** @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - Who wants the preview
+ * @param {QueueLane|undefined} selected - Target branch, if requested
+ * @returns {ReturnType<typeof grantPreview>} Preview of the selected target */
+const previewOf = async (ctx, auth, selected) =>
+  selected && grantPreview(ctx, auth, selected);
+
+/**
+ * @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - Owner viewing the grant
+ * @param {QueueLane} queue - Queue just displayed
+ * @returns {Promise<{reviews: Awaited<ReturnType<typeof grantReviews>>, github: Awaited<ReturnType<typeof grantChecks>>}|undefined>} Current coverage and branch status
+ */
+async function grantPreview(ctx, auth, queue) {
+  // Only an owner can give the grant, unlike seeing the queue.
+  if (
+    auth.role !== 'admin' ||
+    auth.via !== 'web' ||
+    !auth.credentialId ||
+    !auth.personId
+  ) {
+    throw forbidden('Use an owner passkey session to preview a landing grant');
+  }
+  const project = await ctx.services.projects.get(queue.project);
+  const { lane, policy } = await laneWithPolicy(ctx, project, queue.base);
+  if (
+    grantScope(lane, true) !== queue.waitingScope ||
+    policy.approvalMode === 'per-entry'
+  ) {
+    return;
+  }
+  const actor = `person:${auth.personId}`;
+  const [github, reviews] = await Promise.all([
+    grantChecks(ctx, project, {
+      base: qualifiedBranchName(lane.base),
+      selected: policy.requiredChecks,
+    }),
+    grantReviews(ctx, lane, actor, policy),
+  ]);
+  return { github, reviews };
+}
 /**
  * @param {ModuleContext} ctx - Daemon
  * @param {Awaited<ReturnType<typeof lanes>>} queues - Every queue
- * @returns {ReturnType<ModuleContext['services']['jobs']['refusals']>} Approved
+ * @returns {Promise<(Awaited<ReturnType<ModuleContext['services']['jobs']['refusals']>>[number] & {base?:string})[]>} Approved
  * work outside the queues, which must not hide them if it fails
  */
 async function readRefusals(ctx, queues) {
   try {
-    return await ctx.services.jobs.refusals(queues);
+    const refused = await ctx.services.jobs.refusals(queues);
+    const result = [];
+    for (const [id, items] of Map.groupBy(refused, item => item.project)) {
+      const addresses = queues
+        .filter(queue => queue.project === id)
+        .map(queue => queue.base);
+      if (!addresses.length) {
+        continue;
+      }
+      const project = await ctx.services.projects.get(id);
+      const bases = await ctx.services.jobs.workBases(
+        project,
+        items.map(item => item.id)
+      );
+      for (const item of items) {
+        result.push({
+          ...item,
+          base: queueAddress(addresses, bases.get(item.id)),
+        });
+      }
+    }
+    return result;
   } catch (err) {
     ctx.log.warn({ err }, 'Could not read why the merge queue refused work');
     return [];

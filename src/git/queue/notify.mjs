@@ -1,3 +1,4 @@
+import { queueAddress } from '../branches/work-target.mjs';
 import { control } from './control.mjs';
 import { fixLimit, fixesOf } from './entry-work.mjs';
 import { policyFor } from './policy.mjs';
@@ -8,7 +9,7 @@ import { policyFor } from './policy.mjs';
 
 /** Failures of a conflict that only another agent or a person can end. */
 const STOPPED_CONFLICT =
-  /^(?:\w*Error: )*(?:Repair attempts exhausted|No eligible review model|Conflicts with |Reviewed changes conflict with target|Conflict exceeds|Unsupported conflict|Binary conflict|Unsafe conflict|Ambiguous nested)/;
+  /^(?:\w*Error: )*(?:Repair attempts exhausted|No eligible review model|Conflicts with |Reviewed changes conflict with target|Conflict exceeds|Unsupported deletion or mode conflict|Unsupported conflict|Binary conflict|Unsafe conflict|Ambiguous nested)/;
 
 /** A refused result counts only if an agent wrote a part of it. */
 const REFUSED =
@@ -16,14 +17,20 @@ const REFUSED =
 
 /** @param {Entry} entry - Failed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue settings
- * @returns {boolean} Whether a fix job takes this conflict over */
-const takesOver = (entry, policy) => {
+ * @returns {boolean} Whether preflight or repair stopped on a conflict */
+const stoppedConflict = (entry, policy) => {
   const reason = entry.reason ?? '';
+  // The final ancestry check can reject a stored fast-forward too. In
+  // that case a fresh candidate can still land under the current policy.
+  const missingParent =
+    policy.mergeMethod === 'keep' &&
+    !entry.candidate &&
+    Boolean(entry.settled) &&
+    /^(?:\w*Error: )*Keeping both parents/.test(reason);
   return (
-    policy.conflicts &&
-    !policy.parkStoppedConflicts &&
-    (STOPPED_CONFLICT.test(reason) ||
-      (Boolean(entry.repair?.attempts.length) && REFUSED.test(reason)))
+    missingParent ||
+    STOPPED_CONFLICT.test(reason) ||
+    (Boolean(entry.repair?.attempts.length) && REFUSED.test(reason))
   );
 };
 
@@ -43,18 +50,10 @@ const wantsFix = (entry, policy) => {
   ) {
     return false;
   }
-  if (takesOver(entry, policy)) {
-    return true;
+  if (stoppedConflict(entry, policy)) {
+    return policy.conflicts && !policy.parkStoppedConflicts;
   }
-  // The alert already reports a stopped repair, and only an owner continues it.
-  return (
-    !entry.repair &&
-    Boolean(
-      policy.queueFixOnFailure ||
-      (entry.rebases &&
-        entry.reason?.includes('Reviewed changes conflict with target'))
-    )
-  );
+  return !entry.repair && policy.queueFixOnFailure;
 };
 
 /** A fix has to be able to change the outcome, and a change that breaks every
@@ -66,6 +65,11 @@ const wantsFix = (entry, policy) => {
 export async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
   if (wantsFix(entry, policy) && fixesOf(lane, entry) < fixLimit(policy)) {
+    const bases = await ctx.services.jobs.workBases(p, [entry.id]);
+    const base = bases.get(entry.id);
+    if (!base || !queueAddress([lane.base], base)) {
+      return;
+    }
     await control(
       ctx,
       { action: 'fix', id: entry.id, base: lane.base },

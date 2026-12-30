@@ -4,13 +4,17 @@ import {
   FALLBACK_BRANCH_PREFIX,
 } from '#services/constants.mjs';
 
-import { branchName, jobBranch } from './branches/work-target.mjs';
+import {
+  branchJob,
+  queueAddress,
+  requestedBranch,
+} from './branches/work-target.mjs';
 import { effectivePolicy } from './policy.mjs';
 import { joinsByItself, laneFor, policyFor } from './queue/policy.mjs';
 
-/** @import {Job, Project, SettingsService} from '#services/types.d.ts' */
-/** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'>} Work */
-/** @typedef {{settings:SettingsService,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>}}} Lookup */
+/** @import {Job, Project, SettingsService, KvService, JobsService} from '#services/types.d.ts' */
+/** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'> & Partial<Pick<Job,'id'|'state'>>} Work */
+/** @typedef {{settings:SettingsService,kv:Pick<KvService,'get'>,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>,workBases?:JobsService['workBases']}}} Lookup */
 
 /** Somebody can merge a pull request on the host, and a branch that a person
  * named may have one. The branch tells, since the job that opened the pull
@@ -47,8 +51,14 @@ async function targetOf(services, project, job) {
   const seen = new Set();
   let work = job;
   while (true) {
-    const ref = branchName(work.baseRef ?? project.defaultBranch ?? '');
-    const below = jobBranch.exec(ref)?.[1];
+    const ref = requestedBranch(work.baseRef ?? project.defaultBranch ?? '');
+    if (!ref) {
+      return;
+    }
+    const below =
+      ref === requestedBranch(project.defaultBranch ?? '')
+        ? undefined
+        : branchJob(ref);
     const own = await stays(services, project, work, ref);
     if (!own || seen.has(below)) {
       return;
@@ -61,6 +71,22 @@ async function targetOf(services, project, job) {
   }
 }
 
+/** @param {Lookup} services - Job records, when preparing an actual job
+ * @param {Project} project - Its repository
+ * @param {Work} job - The proposed work
+ * @param {string} target - Queue branch inferred for the work
+ * @returns {Promise<boolean>} Whether this is the checkout or its recorded queue target */
+async function agreesWithEnrollment({ jobs }, project, job, target) {
+  if (!job.state) {
+    return true;
+  }
+  if (!job.id || !jobs.workBases) {
+    return false;
+  }
+  const recorded = await jobs.workBases(project, [job.id]);
+  return recorded.get(job.id) === target;
+}
+
 /** @param {Lookup} services - Settings and jobs
  * @param {Project} project - The job's project
  * @param {Work} [job] - The job
@@ -68,7 +94,7 @@ async function targetOf(services, project, job) {
  * @throws When the target has no queue that is on */
 async function checksBeforeQueue(services, project, job) {
   const { settings } = services;
-  const ctx = { services: { settings } };
+  const ctx = { services };
   const policy = await policyFor(ctx, project);
   if (!job || !policy.checks.length) {
     return;
@@ -79,8 +105,13 @@ async function checksBeforeQueue(services, project, job) {
     return;
   }
   const target = await targetOf(services, project, job);
-  if (target) {
-    await laneFor(ctx, project, target);
+  const address = target && queueAddress(policy.bases, target);
+  if (!target || !address) {
+    return;
+  }
+  const agrees = await agreesWithEnrollment(services, project, job, target);
+  if (agrees) {
+    await laneFor(ctx, project, address);
     return policy;
   }
 }

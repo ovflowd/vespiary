@@ -209,7 +209,8 @@ export const writeLaunchSpec = async (runtime, item, input) => {
       ? {
           ...reviewSpec(item, workspace),
           files: workspace.reviewFiles,
-          resumeArgs: input.reviewResume,
+          resumeArgs:
+            invocation.stdin === 'prompt' ? input.reviewResume : undefined,
         }
       : undefined,
     stdin: invocation.stdin,

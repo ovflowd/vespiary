@@ -35,6 +35,12 @@ const SCANS = {
  */
 const ASSETS = [
   {
+    files: /^\.changeset\/[\w-]+\.md$/,
+    /** @returns {RegExp} Readers of changeset files */
+    names: () => /\.changeset\b/,
+    tests: ['scripts/__tests__/changesets.test.mjs'],
+  },
+  {
     files:
       /^(docs\/[\w./-]+\.(md|json|png|svg)|(README|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|CHANGELOG)\.md)$/,
     /**
@@ -126,34 +132,50 @@ export function git(...args) {
 }
 
 /**
- * Changes on main after this branch left it are not this branch's.
- *
- * @returns {string} The commit where this branch left it.
- */
-export const base = () =>
-  git(
-    'merge-base',
-    'HEAD',
-    // On the 0.2.0 branch. Back to origin/main before it merges there.
-    process.env.VESPIARY_TEST_BASE || 'origin/0.2.0'
-  ).trim();
-
-/**
  * Include staged, unstaged and newly created files.
- * @param {string} commit - Commit to compare the working tree with
- * @returns {string[]} Repository-relative paths from the working tree and index.
+ *
+ * @param {string} [base] - Shared commit
+ * @returns {string[]}
+ * Repository-relative paths from the working tree and index.
  */
-export function changes(commit) {
-  const tracked = git(
-    'diff',
-    '--name-only',
-    '--no-renames',
-    '-z',
-    commit,
-    '--'
-  );
+export function changes(base = comparisonBase()) {
+  const tracked = git('diff', '--name-only', '--no-renames', '-z', base, '--');
   const added = git('ls-files', '--others', '--exclude-standard', '-z');
   return (tracked + added).split('\0').filter(Boolean);
+}
+
+/** Changes on the target after this branch left it are not this branch's.
+ * @returns {string} Commit shared by the change and its target */
+export function comparisonBase() {
+  // On the 0.2.0 branch. Drop its ref before it merges to main.
+  const remotes = ['refs/remotes/origin/0.2.0', 'refs/remotes/origin/main'];
+  const known = git('for-each-ref', '--format=%(refname)', ...remotes).split(
+    '\n'
+  );
+  const ref =
+    process.env.VESPIARY_TEST_BASE ||
+    (remotes.find(remote => known.includes(remote)) ?? 'refs/heads/main');
+  try {
+    const tip = git(
+      'rev-parse',
+      '--verify',
+      '--end-of-options',
+      `${ref}^{commit}`
+    );
+    // Include the pending target parent when checking an uncommitted merge.
+    const root = process.env.VESPIARY_GATE_REPO || process.cwd();
+    const mergeHead = resolve(
+      root,
+      git('rev-parse', '--git-path', 'MERGE_HEAD').trim()
+    );
+    const parents = existsSync(mergeHead) ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
+    return git('merge-base', tip.trim(), ...parents).trim();
+  } catch (cause) {
+    throw new Error(
+      `Cannot find a comparison base with ${ref}. Make ${remotes.join(' or ')} and its history available or set VESPIARY_TEST_BASE to a target ref or commit with shared history.`,
+      { cause }
+    );
+  }
 }
 
 /**
@@ -339,7 +361,7 @@ export function selection() {
     return null;
   }
   try {
-    return affected(changes(base()));
+    return affected(changes());
   } catch {
     return null;
   }

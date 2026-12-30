@@ -6,11 +6,13 @@ import { createProject } from '#test/services.mjs';
 
 import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { enqueueNotification } from '../outbox.mjs';
-import { createHarness } from './fixtures/harness.mjs';
+import { createHarness, PHONES } from './fixtures/harness.mjs';
 
 for (const reused of [false, true]) {
   it(`drops a deleted project alert and drains the reminder (name reused: ${reused})`, async () => {
-    const h = await createHarness();
+    const h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+    });
     try {
       const { services, clock, hub } = h;
       const project = await createProject(services, 'retired');
@@ -63,6 +65,7 @@ for (const reused of [false, true]) {
 for (const platform of /** @type {const} */ (['telegram', 'discord'])) {
   it(`delivers a project CI alert privately to the current audience on ${platform}`, async () => {
     const h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
       channels: [
         {
           id: 'chat',
@@ -123,3 +126,42 @@ for (const platform of /** @type {const} */ (['telegram', 'discord'])) {
     }
   });
 }
+
+it('asks only the people who can answer about a blocker', async () => {
+  const h = await createHarness();
+  try {
+    const { services } = h;
+    const project = await createProject(services, 'private');
+    const job = await services.queue.enqueue(
+      { project: project.id, title: 'Private build', prompt: 'work' },
+      { by: 'test' }
+    );
+    await services.people.update('Carol', {
+      permissions: { actions: ['ask', 'request'], projects: [project.id] },
+    });
+    const request = await services.requests.post({
+      text: 'May I deploy?',
+      source: 'mcp',
+      fromLabel: 'worker',
+    });
+    await services.eventsLog.append('alert', {
+      subject: { kind: 'job', id: job.id },
+      data: {
+        level: 'warn',
+        kind: 'request.blocker',
+        requestId: request.id,
+        text: 'Which branch?',
+      },
+    });
+    await h.settle();
+    const blockers = h
+      .sent()
+      .filter(item => 'text' in item && item.text.includes('Which branch?'));
+    assert.deepEqual(
+      blockers.map(item => ('to' in item ? item.to : null)),
+      [PHONES.alice]
+    );
+  } finally {
+    await h.stop();
+  }
+});
