@@ -63,6 +63,47 @@ function comparePrevious({ head: now, previous: before }, previous) {
   return now.output === before.output ? 'branch-defect' : 'inconclusive';
 }
 
+/** Prefer an exact blocker before using the carried-finding fallback.
+ * @param {Finding} item - Current report
+ * @param {FindingDecision[]} prior - Previous blockers
+ * @returns {number} Index of the matching blocker
+ */
+function matchingBlocker(item, prior) {
+  const exact = prior.findIndex(entry => entry.id === item.id);
+  return exact === -1
+    ? prior.findIndex(entry => carried(item, [entry]))
+    : exact;
+}
+
+/** Find whether review two's blocker is still linked on the same head.
+ * @param {FindingDecision} item - Finding being assessed
+ * @param {Round} round - Review being assessed
+ * @param {Round[]} history - Series history including this review
+ * @returns {boolean} Whether the second-review release threshold applies
+ */
+export function secondReviewThreshold(item, round, history) {
+  const structured = history.filter(
+    entry => entry.reviewedSha && entry.findings
+  );
+  const index = structured.findIndex(
+    entry => entry.reviewId === round.reviewId
+  );
+  let current = item;
+  for (let i = index - 1; i >= 1; i--) {
+    const prior = structured[i];
+    if (prior.head !== round.head || prior.reviewId !== current.linkedReview) {
+      return false;
+    }
+    const blockers = (prior.findings ?? []).filter(entry => entry.blocks);
+    const match = matchingBlocker(current, blockers);
+    if (match === -1) {
+      return false;
+    }
+    current = blockers[match];
+  }
+  return index >= 1;
+}
+
 /** Reconcile a report against completed structured reviews only. A passing
  * reproduction contradicting a still-open blocker needs a second opinion.
  * @param {Finding} item - Validated finding
@@ -80,8 +121,7 @@ export function reconcile(item, history, { head, base, followupId }) {
     round.findings?.some(entry => entry.id === item.id)
   );
   const index = prior.findIndex(entry => entry.id === item.id);
-  const matched =
-    index === -1 ? prior.findIndex(entry => carried(item, [entry])) : index;
+  const matched = matchingBlocker(item, prior);
   const pending =
     previous.head === head && prior[matched]?.rule === 'inconclusive';
   const result =

@@ -207,11 +207,18 @@ export async function recordOutcomes(ctx, round, hidden) {
  * @param {FindingDecision} item - Verified finding
  * @param {{detail:string,hidden:boolean}} evidence - Privacy-aware fix evidence */
 export async function recordVerifiedFix(ctx, round, item, evidence) {
-  const rows = await outcomeCards(
-    ctx,
-    digest(ctx.project.source),
-    refOf(item.id)
+  const source = digest(ctx.project.source);
+  // Filing establishes the alias before resolving outcome references.
+  const match = await matchingReport(
+    ctx.deps,
+    { project: ctx.root.projectId, source },
+    item,
+    round.findings ?? []
   );
+  if (match?.id !== item.followupId) {
+    return;
+  }
+  const rows = await outcomeCards(ctx, source, refOf(item.id));
   const row = rows.find(card => card.id === item.followupId);
   if (row) {
     await recordOutcome(ctx, round, row, { status: 'fixed', ...evidence });

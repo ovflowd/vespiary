@@ -1,16 +1,18 @@
 import { conflict } from '#core/errors.mjs';
+import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { findingJson } from './followup-rules.mjs';
-import { workStates } from './followup-work.mjs';
+import { reportersOf, workStates } from './followup-work.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Followup} from './followups.mjs' */
+/** @import {Context} from './followup-filing.mjs' */
 
 /** @param {Finding} finding - Review report
  * @returns {string} Enclosing function, without a reviewer's field suffix */
@@ -68,13 +70,14 @@ function sameProblem(a, b) {
 /** @param {ServiceDeps['store']} store - Transaction
  * @param {{project:string,source:string}} scope - Project id and repository digest
  * @param {string[]} refs - Finding fingerprints
+ * @param {string} lock - Row lock clause when filing
  * @returns {Promise<Row[]>} Same-source cards and the aliases that name them */
-function aliasReports(store, { project, source }, refs) {
+function aliasReports(store, { project, source }, refs, lock) {
   return store.all(
     `SELECT f.*,a.fingerprint AS alias_fingerprint FROM review_followup_aliases a JOIN review_followups f ON f.id=a.followup_id
      WHERE a.project_id=? AND a.source_digest=? AND a.fingerprint IN ${sqlList(refs)}
      AND f.project_id=a.project_id AND f.source_digest=a.source_digest
-     AND f.duplicate=0${forUpdate(store)}`,
+     AND f.duplicate=0${lock}`,
     [project, source, ...refs]
   );
 }
@@ -82,21 +85,22 @@ function aliasReports(store, { project, source }, refs) {
 /** Look beyond exact fingerprints only for unresolved findings. Serialize
  * filing with claims so two first reports cannot both create a card.
  * @param {ServiceDeps} deps - Transaction
- * @param {{project:string,source:string}} scope - Project id and repository digest
+ * @param {{project:string,source:string,registerAlias?:boolean}} scope - Repository and whether to save new aliases
  * @param {Finding} item - New report
  * @param {Finding[]} findings - All findings in this validated review
  * @returns {Promise<Row|undefined>} Original record, if any */
 export async function matchingReport(
   { store },
-  { project, source },
+  { project, source, registerAlias = true },
   item,
   findings
 ) {
-  await store.get(`SELECT id FROM projects WHERE id=?${forUpdate(store)}`, [
-    project,
-  ]);
+  const lock = registerAlias ? forUpdate(store) : '';
+  if (registerAlias) {
+    await store.get(`SELECT id FROM projects WHERE id=?${lock}`, [project]);
+  }
   const exact = await store.get(
-    `SELECT * FROM review_followups WHERE project_id=? AND fingerprint=? AND duplicate=0${forUpdate(store)}`,
+    `SELECT * FROM review_followups WHERE project_id=? AND fingerprint=? AND duplicate=0${lock}`,
     [project, item.id]
   );
   if (exact?.source_digest === source) {
@@ -104,10 +108,12 @@ export async function matchingReport(
   }
   const siblings = findings.filter(other => other.id !== item.id);
   const reserved = new Set(siblings.map(other => other.id));
-  const aliases = await aliasReports(store, { project, source }, [
-    item.id,
-    ...reserved,
-  ]);
+  const aliases = await aliasReports(
+    store,
+    { project, source },
+    [item.id, ...reserved],
+    lock
+  );
   const reservedCards = new Set(
     aliases.filter(row => row.alias_fingerprint !== item.id).map(row => row.id)
   );
@@ -123,7 +129,7 @@ export async function matchingReport(
   const rows = await store.all(
     `SELECT f.* FROM review_followups f WHERE f.project_id=? AND f.source_digest=?
      AND f.duplicate=0 AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.export_started_at IS NULL
-     AND ${json}->>'class'=? AND (${json}->'location')->>'file'=?${forUpdate(store)}`,
+     AND ${json}->>'class'=? AND (${json}->'location')->>'file'=?${lock}`,
     [project, source, item.class, item.location.file]
   );
   const matches = rows.filter(row => {
@@ -134,15 +140,50 @@ export async function matchingReport(
       !siblings.some(other => sameProblem(prior, other))
     );
   });
-  if (matches.length === 1) {
-    const [match] = matches;
+  const match = matches.length === 1 ? matches[0] : undefined;
+  if (match && registerAlias) {
     await store.run(
       `INSERT INTO review_followup_aliases (project_id, source_digest, fingerprint, followup_id)
        VALUES (?,?,?,?) ON CONFLICT (project_id, source_digest, fingerprint)
        DO UPDATE SET followup_id=excluded.followup_id`,
       [project, source, item.id, match.id]
     );
-    return match;
+  }
+  return match;
+}
+
+/** Link newly discovered aliases for focused verification. Use the same
+ * visibility as existing links and leave alias registration to filing.
+ * @param {Pick<Context,'deps'|'root'|'project'>} ctx - Locked work
+ * @param {Finding[]} findings - Validated report
+ * @param {Map<string,string>} links - Known registry links to extend
+ */
+export async function linkVerificationAliases(
+  { deps, root, project },
+  findings,
+  links
+) {
+  const source = digest(project.source);
+  for (const item of findings) {
+    if (!item.comparison || links.has(item.id)) {
+      continue;
+    }
+    const row = await matchingReport(
+      deps,
+      { project: root.projectId, source, registerAlias: false },
+      item,
+      findings
+    );
+    if (
+      row?.source_digest === source &&
+      Number(row.private_context) === 0 &&
+      row.dismissed_at === null &&
+      row.issue_url === null &&
+      row.export_started_at === null &&
+      (Number(row.landed) === 1 || reportersOf(row).includes(root.id))
+    ) {
+      links.set(item.id, String(row.id));
+    }
   }
 }
 

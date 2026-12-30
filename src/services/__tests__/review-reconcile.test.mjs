@@ -990,20 +990,23 @@ it('checks independently confirmed draft-loss reachability before accepting tria
 });
 
 it('keeps reproduced release blockers through both triage protocols', async t => {
-  for (const [protocol, kind, severity, retry] of /** @type {const} */ ([
+  for (const [protocol, kind, severity, retries] of /** @type {const} */ ([
     ['scoped', 'logic', 'high'],
     ['scoped', 'wrong-result', 'medium'],
     ['scoped', 'decision-violation', 'medium'],
     ['scoped', 'wrong-result', 'high'],
-    ['scoped', 'wrong-result', 'high', 'timeout'],
-    ['scoped', 'wrong-result', 'high', 'wrong pin'],
-    ['scoped', 'wrong-result', 'high', 'different pass'],
+    ['scoped', 'wrong-result', 'high', ['timeout']],
+    ['scoped', 'wrong-result', 'high', ['wrong pin']],
+    ['scoped', 'wrong-result', 'high', ['different pass']],
+    ['scoped', 'wrong-result', 'medium', ['different pass']],
+    ['scoped', 'decision-violation', 'medium', ['different pass']],
+    ['scoped', 'decision-violation', 'medium', ['different pass', 'absent']],
     ['boolean', 'wrong-result', 'medium'],
     ['boolean', 'decision-violation', 'medium'],
     ['boolean', 'wrong-result', 'high'],
   ])) {
     await t.test(
-      `protocol=${protocol}, class=${kind}, severity=${severity}, retry=${retry ?? 'none'}`,
+      `protocol=${protocol}, class=${kind}, severity=${severity}, retry=${retries?.join(' → ') ?? 'none'}`,
       async () => {
         await using db = await createTestServices();
         const { reviews, jobs, queue, followups } = db.services;
@@ -1015,9 +1018,13 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
           comparison: scoped ? uncertain.comparison : undefined,
         });
         const id = await verify(db, [item], {
-          review: { autoShipWhenTriaged: true, softLimit: 2, autoFix: !retry },
+          review: {
+            autoShipWhenTriaged: true,
+            softLimit: 2,
+            autoFix: !retries,
+          },
         });
-        if (retry) {
+        for (const retry of retries ?? []) {
           await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
           await reviews.tick();
           await retryPinned(db, id);
@@ -1148,6 +1155,27 @@ async function seedRegistryAlias(db, canonical, alias, excluded) {
   }
 }
 
+/** Prepare the alias and card visibility for a verification case.
+ * @param {TestServices} db - Test store
+ * @param {string} canonical - Canonical finding fingerprint
+ * @param {string} alias - Alias fingerprint
+ * @param {{firstTime:boolean,excluded?:string}} options - Alias state and why it may not link */
+async function prepareRegistryAlias(
+  db,
+  canonical,
+  alias,
+  { firstTime, excluded }
+) {
+  if (!firstTime) {
+    await seedRegistryAlias(db, canonical, alias, excluded);
+  } else if (excluded === 'private') {
+    await db.store.run(
+      'UPDATE review_followups SET private_context=1 WHERE fingerprint=?',
+      [canonical]
+    );
+  }
+}
+
 /** Check the canonical card before and after the reviewed work lands.
  * @param {TestServices} db - Test store
  * @param {Round} round - Final review
@@ -1198,6 +1226,37 @@ async function assertRegistryLanding(
   assert.equal(closed.dismissal_reason, `Fixed by “work”. ${detail}`);
 }
 
+/** Build canonical and verification reports for the requested registry case.
+ * @param {string} source - Evidence and whether the alias already exists
+ * @returns {{first:Finding,item:Finding,focused:boolean,alias:boolean,firstTime:boolean}} Findings and match type */
+function registryReports(source) {
+  const firstTime = source.includes('first-time');
+  const reproduction = firstTime
+    ? 'Saving two items returns a count of one.'
+    : wrong.reproduction;
+  const first = finding({
+    ...wrong,
+    reproduction,
+    comparison: undefined,
+    origin: 'out-of-scope',
+    severity: 'high',
+    blocking: false,
+  });
+  const focused = !source.includes('independent opinion');
+  const alias = source.includes('alias');
+  const item = finding({
+    ...(focused
+      ? {
+          ...wrong,
+          comparison: { ...comparison, head: run(next, 0) },
+        }
+      : uncertain),
+    reproduction,
+    location: { ...wrong.location, symbol: alias ? 'save.items' : 'save' },
+  });
+  return { first, item, focused, alias, firstTime };
+}
+
 it('closes linked verified fixes on landing with privacy-aware evidence', async t => {
   for (const [source, hidden, detail, excluded] of /** @type {const} */ ([
     [
@@ -1222,11 +1281,22 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
       'Focused reproduction passed on the reviewed head: ok',
     ],
     [
+      'landed registry first-time alias',
+      false,
+      'Focused reproduction passed on the reviewed head: ok',
+    ],
+    [
+      'landed registry first-time alias, independent opinion',
+      false,
+      'The pinned head returns the expected count.',
+    ],
+    [
       'landed registry alias, independent opinion',
       false,
       'The pinned head returns the expected count.',
     ],
     ['landed registry alias, private card', false, null, 'private'],
+    ['landed registry first-time alias, private card', false, null, 'private'],
     ['landed registry alias, old source', false, null, 'old source'],
     ['landed registry alias, unlanded card', false, null, 'unlanded'],
     [
@@ -1238,13 +1308,8 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
     await t.test(`source=${source}, private=${hidden}`, async () => {
       await using db = await createTestServices();
       const { reviews, jobs, queue } = db.services;
-      const first = finding({
-        ...wrong,
-        comparison: undefined,
-        origin: 'out-of-scope',
-        severity: 'high',
-        blocking: false,
-      });
+      const { first, item, focused, alias, firstTime } =
+        registryReports(source);
       const crossSeries =
         source.startsWith('landed registry') ||
         source === 'registry already assigned';
@@ -1253,19 +1318,11 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
       if (crossSeries) {
         projectId = await landRegistryFinding(db, first);
       }
-      const focused = !source.includes('independent opinion');
-      const alias = source.includes('alias');
-      const item = finding({
-        ...(focused
-          ? {
-              ...wrong,
-              comparison: { ...comparison, head: run(next, 0) },
-            }
-          : uncertain),
-        location: { ...wrong.location, symbol: alias ? 'save.items' : 'save' },
-      });
       if (alias) {
-        await seedRegistryAlias(db, first.id, item.id, excluded);
+        await prepareRegistryAlias(db, first.id, item.id, {
+          firstTime,
+          excluded,
+        });
       }
       const blocker = finding({ class: 'upgrade-break' });
       const prefix = crossSeries

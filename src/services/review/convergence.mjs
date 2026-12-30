@@ -6,10 +6,12 @@ import {
   previousComparisonHead,
   reconcile,
   reproducedReleaseRule,
+  secondReviewThreshold,
 } from '#src/review/reconcile.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { tracked } from './followup-filing.mjs';
+import { linkVerificationAliases } from './followup-match.mjs';
 import { structuredVerdict } from './reports.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -62,6 +64,7 @@ export async function readRound(ctx, job, report) {
       ctx,
       findings.map(item => item.id)
     );
+    await linkVerificationAliases(ctx, findings, links);
     round.findings = findings.map(item =>
       reconcile(item, history, {
         head,
@@ -182,9 +185,15 @@ export function blocksTriageAcceptance(item, answer, round, history) {
   const reproduced = observation
     ? observation.sha === round.head && observation.exit === 1
     : Boolean(item.reproduction);
-  const second =
-    history.filter(entry => entry.reviewedSha && entry.findings).length === 2;
-  return reproduced && Boolean(reproducedReleaseRule(confirmed, second));
+  return (
+    reproduced &&
+    Boolean(
+      reproducedReleaseRule(
+        confirmed,
+        secondReviewThreshold(item, round, history)
+      )
+    )
+  );
 }
 
 /**
