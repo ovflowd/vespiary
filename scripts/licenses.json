@@ -64,6 +64,38 @@
       "source": "Vespiary dashboard branch cleanup preview with demo data",
       "license": "BUSL-1.1"
     },
+    "docs/assets/screenshots/bulk-confirmation/one-item-desktop-dark.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/bulk-confirmation/one-item-desktop-light.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/bulk-confirmation/one-item-phone-dark.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/bulk-confirmation/one-item-phone-light.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/bulk-confirmation/two-scopes-desktop-dark.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/bulk-confirmation/two-scopes-desktop-light.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/bulk-confirmation/two-scopes-phone-dark.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/bulk-confirmation/two-scopes-phone-light.png": {
+      "source": "Vespiary dashboard Storybook with demo data",
+      "license": "BUSL-1.1"
+    },
     "docs/assets/screenshots/integrations-add-dark.png": {
       "source": "Vespiary dashboard with demo data",
       "license": "BUSL-1.1"

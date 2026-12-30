@@ -485,16 +485,23 @@ export const Reorder = {
 export const RetryAllCounts = {
   parameters: { entries: fixes, query: '&state=failed' },
   decorators: [story => html`${story()}<${ConfirmHost} />`],
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValue({ entries: [fixes[2]] });
+    return () => post.mockRestore();
+  },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.queryByText(/failed entr/)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Retry all' }));
     const screen = within(canvasElement.ownerDocument.body);
     const dialog = await screen.findByRole('dialog', {
-      name: 'Retry 1 failed entry?',
+      name: 'Retry failed entry?',
     });
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Cancel' })
-    );
+    const review = within(dialog);
+    await expect(review.getAllByRole('listitem')).toHaveLength(1);
+    await expect(
+      review.getByRole('button', { name: 'Retry failed entry' })
+    ).toBeVisible();
+    await userEvent.click(review.getByRole('button', { name: 'Cancel' }));
   },
 };
 

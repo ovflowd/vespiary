@@ -144,7 +144,7 @@ const deleteJob = async (ctx, request) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string}>} The deleted jobs
+ * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string, items: {title:string,detail:string}[]}>} The deleted jobs
  */
 const deleteJobs = async (ctx, request) => {
   const body = validate(removeSchema, request.body, 'body');
