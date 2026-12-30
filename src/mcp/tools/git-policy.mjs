@@ -24,6 +24,17 @@ const gitPolicyInput = z.strictObject({
   set: z.record(z.string(), z.unknown()).optional(),
 });
 
+/**
+ * @param {any} project - The project, none for the defaults
+ * @param {object} set - The policy fields to change
+ * @returns {boolean} Whether only an owner may confirm the change
+ */
+const isForOwners = (project, set) =>
+  !project ||
+  protectedProjectFields(project, {
+    providerOverrides: { ...project.providerOverrides, gitPolicy: set },
+  }).length > 0;
+
 export const gitPolicyTools = [
   defineTool({
     name: 'git_policy',
@@ -88,20 +99,13 @@ export const gitPolicyTools = [
       if (!args.set) {
         return act();
       }
-      const owner =
-        !project ||
-        protectedProjectFields(/** @type {any} */ (project), {
-          providerOverrides: {
-            ...project.providerOverrides,
-            gitPolicy: args.set,
-          },
-        }).length > 0;
       return confirmIfPerson(call, {
         projectId: project?.id,
-        owner,
+        owner: isForOwners(project, args.set),
         tool: 'git_policy',
         target: project?.id ?? null,
         summary: `Change Git policy for ${project?.name ?? 'all projects'} to ${JSON.stringify(args.set)}`,
+        whole: true,
         args: { id: project?.id ?? null, set: args.set },
         ref: args.approval_ref,
         waitSec: args.wait_sec,

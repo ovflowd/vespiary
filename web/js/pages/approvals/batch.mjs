@@ -38,7 +38,10 @@ const options = row => (row.kind === DECISION_KIND ? row.detail.options : []);
 /** @param {any} row - Selected approval
  * @param {Command} command - Shared decision
  * @returns {string|undefined} Why this person cannot take it for this row */
-const refusal = (row, { action, type, option }) => {
+export const refusal = (row, { action, type, option }) => {
+  if (action === 'approve' && row.approveDenied) {
+    return row.approveDenied;
+  }
   if (row.may && !allowed(row, { action, option })) {
     return row.kind === DECISION_KIND && action === 'deny'
       ? 'Choose one of the decision options'

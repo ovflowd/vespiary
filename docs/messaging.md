@@ -237,14 +237,23 @@ Vespiary checks each message in this order:
    `approve` permission for the approval's project (owners and approvers by default), and only for a
    pending approval that has not expired. To accept answers only in the group, set
    `messaging.approvals.inDm` off (`vespiary messaging approvals --in-dm off`). To ignore reactions,
-   set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`). A file
-   project's write back or a command that the announcement does not show whole can only be denied
-   here: read all of it on the dashboard or with `vespiary approvals show`, and approve it there or
-   with `vespiary approvals approve`. A system upgrade, a new MCP server, an unsigned skill and an
-   agent's question about changing Vespiary itself can also only be denied here, however short:
-   approving them needs [a passkey](security.md#sensitive-actions) on the dashboard. Text
-   acknowledgments in the group are generic. Receipt details go by DM while the sender still has
-   access.
+   set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`). Chat
+   approves only what one message shows whole. Everything else can only be denied here: read all
+   of it on the dashboard or with `vespiary approvals show`, and approve it there or with
+   `vespiary approvals approve`. That is so for anything cut, masked or holding an invisible
+   character, a link or a spoiler, and for:
+   - a [file edit](security.md#the-confirmation-gate) and a file project's write back that adds or
+     changes files, since no message holds the contents
+   - a [tool call](mcp-servers.md#tool-approvals) with arguments, whose values no message holds
+   - a job [held for a runner](runners.md), whose prompt `vespiary queue show` prints
+   - a [confirmation](mcp.md#confirmations) whose summary leaves something out, such as a
+     cancellation's reason
+   - a request by an agent with a detail that the message does not list
+
+   A system upgrade, a new MCP server, an unsigned skill and an agent's question about changing
+   Vespiary itself can also only be denied here, however short: approving them needs
+   [a passkey](security.md#sensitive-actions) on the dashboard. Text acknowledgments in the group are generic. Receipt details go by DM while the
+   sender still has access.
 
    A yes counts only on its own: `yes K7Q2`, or a bare `yes` as a reply to the approval message. Any
    more, such as "ok, what does K7Q2 do?" or "yes K7Q2, but not AB23", decides nothing. Neither does

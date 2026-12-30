@@ -2,6 +2,7 @@ import { can, projectResource } from '#access/index.mjs';
 import { approvalAction, refuseElsewhere } from '#access/sensitive.mjs';
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isForOwners } from '#services/approval-decision.mjs';
+import { lacksChange } from '#services/approval-input.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
@@ -67,11 +68,12 @@ const answererOf = ({ runtime, person }) => ({
 
 /**
  * Decides an approval for a person and records it. A write back whose change
- * list, or a command, that chat could not show in full is approved only where
- * it can be read, so a yes or a 👍 here is refused with E_FORBIDDEN. So is one
- * that needs a passkey, which chat cannot ask for: whoever runs the bot could
- * show something harmless here for it. That refusal names only the ref: an
- * agent's words could bring a link of their own to where the passkey is asked.
+ * list, a command, an edit, or a tool call, that chat could not show in full is
+ * approved only where it can be read, so a yes or a 👍 here is refused with
+ * E_FORBIDDEN. So is one that needs a passkey, which chat cannot ask for:
+ * whoever runs the bot could show something harmless here for it. That refusal
+ * names only the ref: an agent's words could bring a link of their own to where
+ * the passkey is asked.
  *
  * @param {HubDeps} deps - Services
  * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
@@ -101,7 +103,8 @@ const decide = async (deps, who, approval, approve) => {
       sentence: `Approve ${approval.ref}`,
     });
   }
-  if (approve && !approvableInChat(approval)) {
+  // An edit without its change is refused by the decision itself, everywhere.
+  if (approve && !lacksChange(approval) && !approvableInChat(approval)) {
     throw forbidden(
       `${approval.ref} holds more than a chat message shows; read it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\``
     );

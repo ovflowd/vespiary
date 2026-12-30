@@ -674,9 +674,10 @@ Samba share. What holds:
   code span, never through it. Every delete is listed, first, and a delete that does not fit in the
   approval is held back, so nothing is deleted that the approver was not shown. Added and changed
   files are listed up to 20, then counted; the Projects page's Write-backs tab and `vespiary
-  projects writes --json` list every one. A chat announcement shows only the first 400 characters,
-  so a write back whose list is longer can be denied from chat but approved only on the dashboard
-  or with `vespiary approvals approve`: a `yes` or a 👍 on it is refused. The approval records the
+  projects writes --json` list every one. Chat shows no file's contents, so it approves only a
+  write back that just deletes and whose list fits in one message. Any other can be denied from
+  chat but approved only on the dashboard or with `vespiary approvals approve`: a `yes` or a 👍 on
+  it is refused. The approval records the
   server and folder; a write whose remote or project folder changed afterwards fails unwritten. A
   denied or expired approval leaves the remote untouched and the job's branch in place, and
   removing the project denies its pending writes and withdraws their approvals.
@@ -791,7 +792,20 @@ Text that only looks like an approval, in a request, a file,
 a job's output or a forwarded message, is data. In chat only a bare yes to one approval, or a thumbs-up
 on its message, approves; a sentence that starts with a yes decides nothing
 ([what happens to a message](messaging.md#what-happens-to-a-message)). An approval allows the one
-action it describes, once.
+action it describes, once. The only exception is a tool of an MCP server with the policy `once`,
+where the request says that it also allows every later call in the same job.
+
+Chat approves only what one message shows whole: the summary and each listed detail uncut,
+unmasked and without invisible characters, links or spoilers. A request that holds more, such as a
+job held for a runner and its prompt, can be denied in chat and is approved on the dashboard or
+with `vespiary approvals approve` ([which ones](messaging.md#what-happens-to-a-message)).
+
+No chat or push message holds the value of an argument of a
+[tool call of an MCP server](mcp-servers.md#tool-approvals). Chat names the server and the tool, and
+of the arguments only names made of a few short words. A call with arguments can be denied in chat
+but not approved: read it on the dashboard or with `vespiary approvals show`, and approve it there or
+with `vespiary approvals approve`. Both show all of it, with `�` for each invisible character. A call
+without arguments can be approved in chat.
 
 ### Dismiss a request
 
@@ -1191,7 +1205,40 @@ resets are not gated.
 An `ask` becomes an [approval](#approvals) that names every rule the command matches and carries the
 whole command. The dashboard shows all of it. Chat shows the first 300 characters, and a command it
 cuts or masks can be denied there but not approved. An invisible or control character appears as
-`�`. For a file edit, the approval names the tool and the file, not the change.
+`�`.
+
+For a file edit, the approval shows the tool, the file and the change: the old and the new text, the
+whole new content, or the source of a notebook cell. It comes from the tool call alone. The file
+itself is not read, so for a tool that writes the whole file the approval does not say what the file
+held before. The dashboard says when an edit has Windows line endings, and marks them where they
+differ. No chat message holds the change: chat names the file and can only deny the edit. Masking of
+commands, which chat does show, is best effort and does not know every form a secret can take.
+
+The gate denies a file edit without asking, and tells the agent why, in these cases. The primary
+checks the size and the masking again:
+
+- The change takes more than 16,000 characters, where a line break or a quote counts as two and a
+  Windows line break as four. Smaller edits, one after the other, can be approved.
+- Vespiary masks anything in it, as listed below for commands, except for the references below.
+- The path would be shown differently from what it is, because of several blanks in a row, a line
+  break or an invisible character.
+- The call holds an argument that Vespiary does not know, or lacks a text.
+
+An edit may refer to a secret. The value of a name such as `API_KEY` is shown if it is only one of
+these, and if the next line is another name with its value or a section:
+
+- `${{ secrets.NAME }}`, `${{ env.NAME }}`, `${NAME}`, `$NAME` or `{env:NAME}`, with the name in
+  capitals, or `${{ github.token }}`
+- the name of an environment variable, such as `OPENAI_API_KEY`
+- a path that starts with `~/`
+- `true`, `false`, `read`, `write` or `none`
+- a number, if the name ends in `tokens` or `token_limit`
+
+The word `basic` is fine in a line of plain words, if that is a heading or has at least four words.
+Some harmless edits are still refused, such as a link with a query. A person has to make those.
+
+A request for a file edit that does not show its change can only be denied, by anybody and
+everywhere. It was asked by a node that ran an older release.
 
 The gate denies a command without asking if an approver could not read all of it:
 

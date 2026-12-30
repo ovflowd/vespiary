@@ -176,7 +176,8 @@ describe('messaging router', () => {
           new RegExp(`Queued by ${name} while a remote runner session had`)
         );
         assert.match(text, new RegExp(`Requested by ${name}`));
-        assert.match(text, new RegExp(`yes ${held.approvalRef}`));
+        assert.doesNotMatch(text, new RegExp(`yes ${held.approvalRef}`));
+        assert.match(text, /the job's prompt with `vespiary queue show j_/);
       }
     });
 
@@ -767,7 +768,7 @@ describe('messaging router', () => {
         assert.doesNotMatch(announcement, /redacted/);
         assert.match(
           announcement,
-          /To approve it, use your passkey on the dashboard, under Approvals: /
+          /To approve it, (read the whole of it and )?use your passkey on the dashboard, under Approvals: /
         );
         assert.ok(announcement.includes(link), announcement);
         assert.doesNotMatch(announcement, new RegExp(`yes ${approval.ref}`));
@@ -818,7 +819,7 @@ describe('messaging router', () => {
       ],
       [
         'names what chat masks',
-        false,
+        true,
         { kind: 'mcp-server', summary: 'Basic tools', detail: secretive },
       ],
     ])) {
@@ -870,6 +871,7 @@ describe('messaging router', () => {
         {
           kind: 'issue.write',
           summary: 'Comment on #12',
+          detail: { whole: true },
           requestedBy: 'token:orchestrator',
         },
         { system: true }

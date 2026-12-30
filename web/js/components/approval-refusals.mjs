@@ -26,7 +26,8 @@ const forOwners = ({ kind, detail }) =>
 
 /**
  * Why each answer is refused. The server says what this viewer `may` do; a
- * reason handed in only words a refusal then.
+ * reason handed in only words a refusal then. What nobody may approve has a
+ * reason of its own.
  *
  * @param {any} approval - A pending approval
  * @param {string | null} [denied] - Why the viewer may not decide
@@ -43,7 +44,7 @@ export const refusals = (approval, denied) => {
   }
   const reason = denied ?? 'Your roles don’t let you decide this.';
   return {
-    approve: may.approve ? null : reason,
+    approve: may.approve ? null : (approval.approveDenied ?? reason),
     deny: may.deny ? null : reason,
   };
 };

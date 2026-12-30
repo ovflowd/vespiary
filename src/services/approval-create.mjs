@@ -5,9 +5,17 @@ import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { displayCommand } from '#security/call-text.mjs';
+import { MAX_APPROVAL_CHANGE } from '#security/constants.mjs';
+import {
+  changeSize,
+  displayChange,
+  editChangeSchema,
+  maskChange,
+} from '#security/edit-change.mjs';
 import { MASKED_TOKEN } from '#security/patterns.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
+import { isGateEdit } from '#web/lib/file-edits.mjs';
 
 import { expireRow } from './approval-expiry.mjs';
 import {
@@ -30,6 +38,7 @@ import {
 
 /** @import { z } from 'zod' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { EditChange } from '#security/types.d.ts' */
 /** @import { Approval, ApprovalsDeps, ServiceDeps } from './types.d.ts' */
 
 /**
@@ -89,6 +98,46 @@ const assertJobExists = async ({ store }, jobId) => {
 };
 
 /**
+ * What the gate's question about an edit changes, as it is stored and shown.
+ * The hook checked the same, but a satellite's may be older, and any agent can
+ * send a request of its own.
+ *
+ * @param {z.output<typeof createApprovalSchema>} data - Validated input
+ * @returns {EditChange | undefined} The change; none for another request, and
+ * for one of an older hook, which can only be denied (`lacksChange`)
+ */
+const shownChange = ({ kind, detail }) => {
+  const { change, command } = detail;
+
+  if (!isGateEdit({ kind, detail }) || change === undefined) {
+    return undefined;
+  }
+
+  const { data } = editChangeSchema.safeParse(change);
+
+  if (!data || !command || displayCommand(String(command)) !== command) {
+    throw invalid(
+      'detail.change must say what the edit changes, and detail.command in which file, as it is shown'
+    );
+  }
+
+  const shown = displayChange(data);
+
+  if (changeSize(shown) > MAX_APPROVAL_CHANGE) {
+    throw invalid(
+      `the change is longer than an approver is shown (${MAX_APPROVAL_CHANGE} characters): make smaller edits`
+    );
+  }
+  if (!isDeepStrictEqual(maskChange(shown), shown)) {
+    throw invalid(
+      'an approver would not see the whole change. Leave out what looks like a secret'
+    );
+  }
+
+  return shown;
+};
+
+/**
  * Masks what a caller asks for. A command that masking would hide a part of is
  * refused instead: whoever asked may run all of it after a yes. So is one
  * whose token the gate hook of an older satellite has masked itself. That hook
@@ -103,7 +152,12 @@ const scrubRequest = data => {
     data.kind = gateKind(data.detail);
   }
   const { command } = data.detail;
+  const change = shownChange(data);
   scrubApproval(data);
+
+  if (change) {
+    data.detail.change = change;
+  }
 
   if (command === undefined || command === null) {
     return;

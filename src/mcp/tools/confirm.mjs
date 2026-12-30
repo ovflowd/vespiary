@@ -6,6 +6,7 @@ import { askerOf } from '#access/principal.mjs';
 import { isPerson, principalOf } from '#api/auth/rights.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
 import { audit } from './audit.mjs';
@@ -37,6 +38,8 @@ import { result } from './result.mjs';
  * @property {string} [ref] - The approval the caller presents
  * @property {number} waitSec - How long to wait for a decision
  * @property {{expected: string, count: number}} [snapshot] - Jobs shown at confirmation
+ * @property {boolean} [whole] - Whether the summary names all that a yes does,
+ * so that chat may approve it
  * @property {(expected?: string) => Promise<ToolResult>} act - The action
  */
 
@@ -261,6 +264,11 @@ export const confirmThen = async (call, action) => {
       target: action.target,
       ...(action.removal && { removal: action.removal }),
       ...(action.snapshot && { ...action.snapshot, filter: action.args }),
+      // Masking cuts the stored summary, so it would no longer say all.
+      ...(action.whole &&
+        scrubText(action.summary, Infinity) === action.summary && {
+          whole: true,
+        }),
     },
     match,
     decisionKey: action.removal

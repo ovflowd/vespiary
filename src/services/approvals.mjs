@@ -12,6 +12,7 @@ import {
   scopeOf,
 } from './approval-decision.mjs';
 import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
+import { LACKS_CHANGE, lacksChange } from './approval-input.mjs';
 import { projectOf } from './approval-query.mjs';
 import {
   toApproval,
@@ -152,7 +153,8 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
 /**
  * Approves or denies an approval. Only a pending, unexpired approval can be
  * decided, and only by someone its kind and project allow (`mayDecide`); one
- * found expired is marked so and refused.
+ * found expired is marked so and refused. An edit whose change nobody was shown
+ * can only be denied, wherever the answer comes from.
  *
  * @param {ApprovalsDeps} deps - The approvals and queue dependencies
  * @param {string} ref - The ref (any case) or id
@@ -180,6 +182,10 @@ const decide = async (deps, ref, given) => {
       await expireRow(deps, approval);
 
       return { expired: approval.ref };
+    }
+
+    if (decision.approve && lacksChange(approval)) {
+      throw forbidden(`${approval.ref}: ${LACKS_CHANGE}`);
     }
 
     const selfDecision = checkSelfDecision(approval, row, decision);

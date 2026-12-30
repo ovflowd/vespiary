@@ -1,6 +1,7 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { forbidden, VespiaryError } from '#core/errors.mjs';
 import { collapseWhitespace, truncate } from '#core/text.mjs';
+import { lacksChange } from '#services/approval-input.mjs';
 import {
   GATE_OWNER_KIND,
   OWNER_APPROVAL_KINDS,
@@ -285,17 +286,21 @@ const approvalSentence = ({ kind, ref, detail }) => {
     return `Allow the unsigned skill ${quoted(detail.name)} from ${quoted(detail.hub)}`;
   }
 
-  return kind === GATE_OWNER_KIND
-    ? `Let an agent go ahead with ${commandWords(detail.command)}`
-    : `Approve the request ${ref}`;
+  if (kind !== GATE_OWNER_KIND) {
+    return `Approve the request ${ref}`;
+  }
+
+  const change = detail.change ? ' (read the change in the details first)' : '';
+
+  return `Let an agent go ahead with ${commandWords(detail.command)}${change}`;
 };
 
 /**
  * What approving a request does that is on the list, or null for one that is
  * not: denying never is, nor is one more review round, nor one tool call of an
  * MCP server that is allowed already. Neither is what only owners may give, for
- * anybody else: no passkey helps them, and the decision itself says so
- * (`approvals.decide`).
+ * anybody else, nor an edit that does not show its change: no passkey helps
+ * them, and the decision itself says so (`approvals.decide`).
  *
  * @param {Pick<Approval, 'kind' | 'ref' | 'detail'>} approval - The request
  * @param {Pick<ApprovalDecision, 'approve' | 'reviewChoice'> & { owner?: boolean }}
@@ -311,7 +316,7 @@ export const approvalAction = (approval, decision) => {
     where: 'Approvals',
   };
 
-  if (!approve) {
+  if (!approve || lacksChange(approval)) {
     return null;
   }
 

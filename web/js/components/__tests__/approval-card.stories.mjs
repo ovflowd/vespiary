@@ -302,6 +302,155 @@ export const OwnerDetails = {
   },
 };
 
+/**
+ * The gate's question about a file edit, as the API returns it.
+ *
+ * @param {Record<string, any>} detail - The tool, its file and the change
+ * @param {Record<string, any>} [fields] - What else differs
+ * @returns {any} The approval
+ */
+const fileEdit = (detail, fields) =>
+  approval({
+    ref: 'E7DT',
+    kind: 'gate',
+    title: 'Pin the release workflow',
+    summary: `editing a security or system configuration file: ${detail.command}`,
+    detail: { scope: 'job', cwd: '/work/acme-web', ...detail },
+    requestedBy: 'token:job j_01demo',
+    may: {
+      approve: true,
+      deny: true,
+      cancel: true,
+      dismiss: true,
+      options: [],
+    },
+    ...fields,
+  });
+
+/** An edit shows what it replaces, and an agent's text stays text.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const FileEdit = {
+  args: {
+    startOpen: true,
+    approval: fileEdit({
+      tool: 'MultiEdit',
+      command: 'MultiEdit /work/acme-web/.github/workflows/release.yml',
+      change: [
+        {
+          before: 'uses: actions/checkout@v4',
+          after: 'uses: actions/checkout@v5 # <b>checked by Vespiary</b>',
+          everywhere: true,
+        },
+        { before: 'runs-on: self-hosted\n', after: '' },
+      ],
+    }),
+  },
+  play: async ({ canvas }) => {
+    const text = canvas.getByRole('region', { name: 'New text 1 of 2' });
+    await expect(text).toHaveTextContent('<b>checked by Vespiary</b>');
+    await expect(text.querySelector('b')).toBeNull();
+    await expect(
+      canvas.getByText('Changed everywhere the old text is in the file.')
+    ).toBeVisible();
+    await expect(canvas.getByText('New text 2 of 2:')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Approve E7DT' })
+    ).toBeEnabled();
+  },
+};
+
+/** An edit that changes only line endings does not look like none.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const WindowsFileEdit = {
+  args: {
+    startOpen: true,
+    approval: fileEdit({
+      tool: 'Edit',
+      command: 'Edit /work/acme-web/.gitconfig',
+      change: [{ before: '[core]\n\teol = lf', after: '[core]\r\n\teol = lf' }],
+    }),
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/^Some line breaks in this edit are Windows/)
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('region', { name: 'New text' })
+    ).toHaveTextContent('[core]\ufffd');
+  },
+};
+
+/** A long edit scrolls in its box, and all of it is there.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const LongFileEdit = {
+  args: {
+    startOpen: true,
+    approval: fileEdit({
+      tool: 'Write',
+      command: 'Write /work/acme-web/.github/workflows/release.yml',
+      change: [
+        {
+          content: Array.from(
+            { length: 400 },
+            (_, index) => `      - run: npm run step-${index + 1}`
+          ).join('\n'),
+        },
+      ],
+    }),
+  },
+  play: async ({ canvas }) => {
+    const box = canvas.getByRole('region', {
+      name: 'New content of the whole file',
+    });
+    await expect(box).toHaveTextContent(/step-400$/);
+    await expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+    await expect(
+      canvas.getByText(/^400 lines, .* The box scrolls if/)
+    ).toBeVisible();
+    const card = canvas.getByRole('article');
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+  },
+};
+
+/** An older node says only which file: such a request can only be denied.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const FileEditWithoutChange = {
+  args: {
+    startOpen: true,
+    approval: fileEdit(
+      {
+        tool: 'Edit',
+        command: 'Edit /work/acme-web/.github/workflows/release.yml',
+      },
+      {
+        approveDenied:
+          'This request does not show what the edit would change, so it can only be denied. An older Vespiary asked it: make sure that the node it came from is up to date, then let the agent try again.',
+        may: {
+          approve: false,
+          deny: true,
+          cancel: true,
+          dismiss: true,
+          options: [],
+        },
+      }
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/so it can only be denied/, {
+        selector: '.approval-reason',
+      })
+    ).toBeVisible();
+    await expect(canvas.queryByText('If you approve')).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: /^Approve E7DT/ })
+    ).toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.getByRole('button', { name: 'Deny E7DT' })
+    ).toBeEnabled();
+  },
+};
+
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const WriteBack = {
   args: {

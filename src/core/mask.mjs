@@ -1,4 +1,4 @@
-import { KNOWN_TOKENS } from './scrub.mjs';
+import { KNOWN_TOKENS } from './known-tokens.mjs';
 
 /** Shorter stored values, such as `admin`, are in any code. */
 const MIN_STORED = 8;

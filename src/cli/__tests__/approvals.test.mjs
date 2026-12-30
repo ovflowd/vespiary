@@ -90,4 +90,53 @@ describe('queue, jobs, requests, approvals and board', () => {
     const imitated = await shownLines(asked.ref);
     assert.ok(!imitated.some(line => line.startsWith('See the change')));
   });
+
+  it('prints what an edit changes, and why one without a change cannot be approved', async () => {
+    const detail = { scope: 'job', tool: 'Edit', command: 'Edit /w/ci.yml' };
+    const asked = {
+      kind: 'gate',
+      summary: 'editing a file: Edit /w/ci.yml',
+      requestedBy: 'token:job x',
+    };
+    const { approvals } = d.services;
+    const edit = await approvals.create({
+      ...asked,
+      detail: { ...detail, change: [{ before: 'on: push', after: 'on: tag' }] },
+    });
+    const shown = await shownLines(edit.ref);
+    for (const line of ['before: "on: push"', 'after: "on: tag"']) {
+      assert.ok(
+        shown.some(text => text.endsWith(line)),
+        shown.join('\n')
+      );
+    }
+
+    const old = await approvals.create({ ...asked, detail });
+    const { stdout } = await ok(['approvals', 'ls']);
+    const reason = `${old.ref}: This request does not show what the edit would change`;
+    assert.ok(stdout.includes(reason), stdout);
+    assert.ok(!stdout.includes(`${edit.ref}: This request`));
+    const refused = await fails(['approvals', 'approve', old.ref]);
+    assert.match(refused, /can only be denied/);
+    await ok(['approvals', 'deny', old.ref]);
+    await ok(['approvals', 'approve', edit.ref]);
+  });
+
+  it('prints the arguments of a tool call with nothing hidden in them', async () => {
+    const { ref } = await d.services.approvals.create(
+      {
+        kind: 'mcp-server',
+        summary: 'Allow github.delete_repo this time?',
+        detail: {
+          server: 'github',
+          tool: 'delete_repo',
+          arguments: { repo: 'web\u202E\u200B' },
+        },
+        requestedBy: 'j_1',
+      },
+      { system: true }
+    );
+    const shown = await shownLines(ref);
+    assert.ok(shown.some(line => line.endsWith('repo: web\uFFFD\uFFFD')));
+  });
 });

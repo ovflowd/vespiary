@@ -127,6 +127,14 @@ export const UNANSWERED_SHOWN = 6;
 export const ANNOUNCED_KEPT = 500;
 export const APPROVAL_DETAIL_SHOWN = 300;
 
+/** What an announcement needs besides its description: the line on how to
+ * answer it, and room for an issue link base of this length. */
+export const CHAT_ANSWER_ROOM = 450;
+export const CHAT_ISSUE_BASE_ROOM = 80;
+
+/** How many argument names of a tool call a chat message lists. */
+export const NAMED_ARGUMENTS = 8;
+
 /** Bus events the progress reporter listens to. */
 export const PROGRESS_EVENT_PATTERNS = Object.freeze([
   'job.*',
