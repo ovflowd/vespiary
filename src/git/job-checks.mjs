@@ -13,7 +13,7 @@ import { laneFor, policyFor } from './queue/policy.mjs';
 
 /** @import {Job, Project, SettingsService, KvService, JobsService} from '#services/types.d.ts' */
 /** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'> & Partial<Pick<Job,'id'|'state'>>} Work */
-/** @typedef {{settings:SettingsService,kv:Pick<KvService,'get'>,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>,workBases?:JobsService['workBases']}}} Lookup */
+/** @typedef {{settings:SettingsService,kv:Pick<KvService,'get'> & Partial<Pick<KvService,'keys'>>,jobs:{get:(id:string)=>Promise<Work>,hasPull:(project:string,branches:string[])=>Promise<boolean>,workBases?:JobsService['workBases']}}} Lookup */
 
 /** Somebody can merge a pull request on the host, and a branch that a person
  * named may have one. The branch tells, since the job that opened the pull
