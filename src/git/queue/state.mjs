@@ -17,13 +17,20 @@ import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from './constants.mjs';
 import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
 import { missingOrConflict } from './errors.mjs';
 import { dismiss } from './gate-workers.mjs';
-import { digest, joinsByItself, laneFor } from './policy.mjs';
+import {
+  acceptsEnrollment,
+  digest,
+  laneBases,
+  laneFor,
+  laneKey,
+  policyFor,
+} from './policy.mjs';
 import { acceptedFindings, approves } from './review-approval.mjs';
 import { group } from './summary.mjs';
 import { settingsChanged, underTerms } from './terms.mjs';
 
-/** @import { Project, Job, Services } from '#services/types.d.ts' */
-/** @import { LaneContext } from './types.d.ts' */
+/** @import { Project, Job } from '#services/types.d.ts' */
+/** @import { LaneContext, QueueSettingsContext } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Lane, Entry, Enrollment } from './types.d.ts' */
 
@@ -81,7 +88,7 @@ export async function withdrawRequests({ services: { approvals } }, refs) {
 }
 
 /** Resolve the lane under the same policy for owner decisions and queue requests.
- * @param {{services: Pick<Services, 'settings'|'kv'>}} ctx - Queue settings and storage
+ * @param {QueueSettingsContext} ctx - Queue settings and storage
  * @param {Project} p - Project
  * @param {string} [target] - Requested branch
  * @param {Pick<Enrollment, 'autopilot'>} [enrollment] - Automatic enrollment request
@@ -92,8 +99,37 @@ export async function readLane(ctx, p, target, enrollment) {
   return lane;
 }
 
+/** Resolve an omitted branch from the job's active queue entries.
+ * @param {Parameters<typeof readLane>[0]} ctx - Queue settings and storage
+ * @param {Project} p - Project
+ * @param {string} id - Work
+ * @param {string} [target] - Explicit branch
+ * @returns {Promise<Lane>} The matched queue */
+export async function readWorkLane(ctx, p, id, target) {
+  if (target !== undefined) {
+    return readLane(ctx, p, target);
+  }
+  const policy = await policyFor(ctx, p);
+  const matches = [];
+  for (const base of laneBases(policy)) {
+    /** @type {Lane|undefined} */
+    const lane = await ctx.services.kv.get(QUEUE_NAMESPACE, laneKey(p, base));
+    if (
+      lane?.entries.some(entry => entry.id === id && group(entry) !== 'Retired')
+    ) {
+      matches.push(base);
+    }
+  }
+  if (matches.length > 1) {
+    throw conflict(
+      'This job is in several merge queues. Specify the target branch with --base.'
+    );
+  }
+  return readLane(ctx, p, matches[0]);
+}
+
 /** Keep the rules shown in a confirmation and its digest from the same read.
- * @param {{services:Pick<Services,'settings'|'kv'>}} ctx - Settings and storage
+ * @param {QueueSettingsContext} ctx - Settings and storage
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch
  * @param {Pick<Enrollment,'autopilot'>} [enrollment] - Automatic enrollment request
@@ -102,10 +138,7 @@ export async function laneWithPolicy(ctx, p, target, enrollment) {
   const { key, terms, base, policy } = await laneFor(ctx, p, target);
   const stored = await ctx.services.kv.get(QUEUE_NAMESPACE, key);
   const lane = stored && underTerms(stored, terms);
-  if (
-    enrollment &&
-    !(lane?.automatic ?? joinsByItself(p, policy, enrollment.autopilot))
-  ) {
+  if (enrollment && !acceptsEnrollment(p, policy, lane, enrollment.autopilot)) {
     throw conflict('Enable automatic enrollment for this merge queue');
   }
   return {

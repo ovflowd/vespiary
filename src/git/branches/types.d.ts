@@ -19,7 +19,7 @@ export type Settings = {
   policy: Policy;
   rules: string[];
   pulls: Set<string>;
-  base: string;
+  workBases: Services['jobs']['workBases'];
   now: number;
   skip: string | null;
 };

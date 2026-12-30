@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
-import { liveReviewTarget } from '#git/review-target.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
@@ -12,7 +11,7 @@ import { fromJson } from '#store/columns.mjs';
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
-import { getValue } from '../kv.mjs';
+import { getValue, keys } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
@@ -22,11 +21,13 @@ import {
 } from '../queue/refusal-targets.mjs';
 import { workBases } from '../work-base.mjs';
 import { matchesReview, partialFixReview } from './children.mjs';
+import { attachReview } from './completion.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
 import { reviewChoice } from './reviewer-choice.mjs';
 import { retireParked, save } from './state.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
 /** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
@@ -83,7 +84,11 @@ async function childSpec(ctx, kind, node) {
       workBases: workBases.bind(null, deps),
     };
     const shorter = await jobChecksFor(
-      { settings: deps.settings, kv: { get: getValue.bind(null, deps) }, jobs },
+      {
+        settings: deps.settings,
+        kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
+        jobs,
+      },
       project,
       { ...work, baseRef: fixBase(work) ?? null }
     );
@@ -215,6 +220,22 @@ export async function latestPinnedReview(deps, work) {
   }
 }
 
+/** Attach a newer pinned review that finished while the series was waiting.
+ * @param {Context} ctx - Locked series
+ * @param {Row} row - Locked root
+ * @returns {Promise<boolean>} Whether a review was attached */
+export async function reattach({ deps, work, data }, row) {
+  if (work.state !== 'succeeded' || !(data.reviewId || data.approvalId)) {
+    return false;
+  }
+  const latest = await latestPinnedReview(deps, work);
+  if (!latest || latest.id === data.reviewId || data.triageId) {
+    return false;
+  }
+  await attachReview(deps, row, work, latest.id);
+  return true;
+}
+
 /** @param {Context['data']} data - Series awaiting reviewer evidence
  * @returns {'tie-break' | 'reviewing'} A disputed blocker makes the next review
  * a tie-break. */
@@ -225,21 +246,6 @@ export function reviewStage(data) {
   return tie ? 'tie-break' : 'reviewing';
 }
 
-/** @param {Context} ctx - Work to review
- * @returns {Promise<boolean>} Whether recorded conflicts apply to the live target */
-async function stillConflicts({ work, deps, project }) {
-  const { targetCommit, targetConflicts } = work.metadata;
-  if (
-    typeof targetCommit !== 'string' ||
-    !Array.isArray(targetConflicts) ||
-    !targetConflicts.length
-  ) {
-    return false;
-  }
-  const live = await liveReviewTarget(deps, project, work.baseRef);
-  return live === targetCommit;
-}
-
 /** @param {Context} ctx - Current series
  * @param {boolean} [retry] - Fresh attempt
  * @returns {Promise<boolean>} False when no reviewer could be dispatched. */
@@ -247,12 +253,9 @@ export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
   let child = await latestPinnedReview(ctx.deps, ctx.work);
-  if (!child) {
-    const conflicted = await stillConflicts(ctx);
-    if (conflicted) {
-      await queueFix(ctx, true);
-      return true;
-    }
+  if (!child && ctx.targetConflicted) {
+    await queueFix(ctx, true);
+    return true;
   }
   if (child && partialFixReview(ctx, child)) {
     data.reason =
