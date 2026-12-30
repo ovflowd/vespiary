@@ -121,12 +121,13 @@ const NO_UPKEEP = ['-c', 'maintenance.auto=false'];
  *
  * @param {string} cwd - Working directory
  * @param {string[]} args - Git arguments
+ * @param {Record<string, string>} [env] - More variables, such as a fixed date
  * @returns {string} Trimmed standard output
  */
-export const git = (cwd, args) =>
+export const git = (cwd, args, env) =>
   execFileSync('git', [...NO_UPKEEP, ...GIT_IDENTITY, ...args], {
     cwd,
-    env: GIT_ENV,
+    env: { ...GIT_ENV, ...env },
     encoding: 'utf8',
   }).trim();
 

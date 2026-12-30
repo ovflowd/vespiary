@@ -756,21 +756,27 @@ for (const method of ['keep', 'direct', 'rebase', 'squash']) {
     const reviewed = git(cwd, ['rev-parse', 'HEAD']);
     git(cwd, ['reset', '--hard', start]);
     const range = { method, reviewed, reviewedBase: start };
+    // A replayed commit keeps the time of its original.
+    const written = git(cwd, ['log', '-1', '--format=%aI', reviewed]);
     /** @param {string[]} parents - Commits below it
      * @param {string} message - What it says
      * @returns {string} A candidate */
     const build = (parents, message) =>
-      git(cwd, [
-        '-c',
-        'author.name=Alice',
-        '-c',
-        'author.email=alice@example.org',
-        'commit-tree',
-        `${start}^{tree}`,
-        ...parents.flatMap(parent => ['-p', parent]),
-        '-m',
-        message,
-      ]);
+      git(
+        cwd,
+        [
+          '-c',
+          'author.name=Alice',
+          '-c',
+          'author.email=alice@example.org',
+          'commit-tree',
+          `${start}^{tree}`,
+          ...parents.flatMap(parent => ['-p', parent]),
+          '-m',
+          message,
+        ],
+        { GIT_AUTHOR_DATE: written }
+      );
     git(cwd, ['commit', '--allow-empty', '-m', 'target moved']);
     const moved = git(cwd, ['rev-parse', 'HEAD']);
     const expected = method === 'direct' ? start : moved;
