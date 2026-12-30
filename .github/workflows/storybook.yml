@@ -2,7 +2,8 @@ name: Storybook
 
 on:
   push:
-    branches: [main]
+    # The branch of each coming version, such as 0.3.0, is checked like main.
+    branches: [main, '[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 

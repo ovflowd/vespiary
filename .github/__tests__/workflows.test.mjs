@@ -98,7 +98,10 @@ describe('GitHub workflows', () => {
       'storybook.yml is missing'
     );
     const storybook = await readYaml('.github/workflows/storybook.yml');
-    assert.deepEqual(storybook.on.push.branches, ['main']);
+    assert.deepEqual(storybook.on.push.branches, [
+      'main',
+      '[0-9]+.[0-9]+.[0-9]+',
+    ]);
     assert.ok('pull_request' in storybook.on);
     const runs = jobsOf(storybook).flatMap(([, job]) =>
       (job.steps ?? []).map((/** @type {any} */ step) => step.run)
