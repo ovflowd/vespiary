@@ -90,6 +90,8 @@ export interface StepRun {
   file: string;
   url: string;
   failing: boolean;
+  /** What started it. */
+  event: string;
 }
 /** One red step: a job, or a whole run without a failed job when it is empty. */
 export interface StepFailure {
@@ -119,12 +121,31 @@ export interface StepRecord extends StepFailure {
   /** What a person reads in place of GitHub's cause. */
   reason?: string;
 }
+/** How one job of a finished run went, for the history of checks. */
+export interface RunResult {
+  run: string;
+  sha: string;
+  /** The watched branch it ran on. */
+  branch: string;
+  event: string;
+  at: number;
+  step: import('#services/check-results.mjs').StepResult;
+}
+/** One finished job of a run. */
+export interface StepJob {
+  id: number;
+  name: string;
+  failing: boolean;
+  ran: boolean;
+  /** What it says about its step, if it ran at all. */
+  result?: 'passed' | 'failed' | 'unclear';
+  start: number | null;
+  end: number | null;
+}
 /** What the records of red steps are made from. */
 export interface StepHost {
   finished(branch: string, workflows: string[]): Promise<StepRun[]>;
-  jobs(
-    run: StepRun
-  ): Promise<{ id: number; name: string; failing: boolean; ran: boolean }[]>;
+  jobs(run: StepRun): Promise<StepJob[]>;
   workflow(run: StepRun): Promise<string>;
   cause(failure: { id: number; ran: boolean }): Promise<Cause>;
   contains(branch: string, sha: string): Promise<boolean>;

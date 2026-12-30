@@ -7,12 +7,14 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
+import { repositoryOf } from '#git/remote.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 import { toFlag, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
+import { forgetResults } from './check-history.mjs';
 import { operations } from './check-shadow.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
@@ -319,6 +321,12 @@ const update = (deps, idOrName, patch, options = {}) =>
         [...changes.map(([, value]) => value), current.id]
       );
       await deps.tx.changed('project');
+    }
+    if (
+      data.source !== undefined &&
+      repositoryOf(data.source) !== repositoryOf(current.source)
+    ) {
+      await forgetResults(deps, current.id);
     }
 
     return get(deps, current.id, { idOnly: true });

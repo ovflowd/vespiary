@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { withoutMarks } from '#core/text.mjs';
-import { inProjects, sqlList } from '#store/sql.mjs';
+import { repositoryOf } from '#git/remote.mjs';
+import { forUpdate, inProjects, sqlList } from '#store/sql.mjs';
 
+import { rowsOf, saveResults } from './check-history.mjs';
 import { compareAndSet, getValue } from './kv.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
-/** @import { Cause, Run, Snapshot, StepFailure, StepRecord } from '#git/ci/types.d.ts' */
+/** @import { Cause, Run, RunResult, Snapshot, StepFailure, StepRecord } from '#git/ci/types.d.ts' */
 /** @typedef {{config:string,branches:Record<string,string[]>}} Seen */
 /** @typedef {{closed:string[],failed:StepFailure[]}} Changes */
 
@@ -131,13 +133,36 @@ async function putStep({ store, clock }, { project, config }, failure, notice) {
   );
 }
 
+/** GitHub takes its time, and the project can have got another repository. The
+ * lock makes such a change wait, which then deletes what is written here.
+ * @param {ServiceDeps} deps - Transaction
+ * @param {string} project - Project id
+ * @param {RunResult[]} results - How the jobs of new runs went
+ * @param {string} source - Repository that was read */
+async function keepResults(deps, project, results, source) {
+  if (!results.length) {
+    return;
+  }
+  const row = await deps.store.get(
+    `SELECT source FROM projects WHERE id=?${forUpdate(deps.store)}`,
+    [project]
+  );
+  if (row && repositoryOf(row.source) === repositoryOf(source)) {
+    const rows = results.flatMap(({ step, ...result }) =>
+      rowsOf({ ...result, project, job: null, node: '', landed: true }, [step])
+    );
+    await saveResults(deps, rows);
+  }
+}
+
 /** Save one pass over all watched branches, unless another daemon did meanwhile.
  * @param {ServiceDeps} deps - Database
  * @param {{project:string,config:string}} scope - Project and what its records are about
  * @param {{stored:Seen|undefined,open:StepRecord[]}} before - What the pass started from
- * @param {{branches:Seen['branches'],changes:Changes}} pass - Runs seen on each watched branch, and what they changed */
-export async function saveSteps(deps, scope, before, { branches, changes }) {
+ * @param {{branches:Seen['branches'],changes:Changes,results?:RunResult[],source?:string}} pass - Runs seen on each watched branch, what they changed, how their jobs went and in which repository */
+export async function saveSteps(deps, scope, before, pass) {
   const { store, tx } = deps;
+  const { branches, changes, results = [], source = '' } = pass;
   const { project, config } = scope;
   const { stored } = before;
   const { closed, failed } = changes;
@@ -182,6 +207,7 @@ export async function saveSteps(deps, scope, before, { branches, changes }) {
       const notice = noticeOf(failure, record, shared);
       await putStep(deps, scope, failure, notice);
     }
+    await keepResults(deps, project, results, source);
     if (changed || gone.changes) {
       await tx.append(
         'ci.updated',

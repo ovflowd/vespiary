@@ -11,6 +11,7 @@ import {
 
 import { checkName } from '../check-name.mjs';
 import { forPerson, passing } from './failure-cause.mjs';
+import { fingerprintsOf, unrun } from './fingerprints.mjs';
 import { rawReport, unconfirmed } from './summary.mjs';
 import { assertJudged, withoutReport } from './unjudged.mjs';
 
@@ -35,10 +36,6 @@ export const failedGate = error =>
   isVespiaryError(error) ? /** @type {any} */ (error.details)?.gate : undefined;
 
 const problemTexts = z.array(z.string().max(300)).max(64);
-
-/** @param {string} [report] - Result of a check
- * @returns {boolean} Whether the check could not run */
-const unrun = report => /^12[67]-/.test(report ?? '');
 
 /** A check that could not run on the candidate never passes, even if it cannot
  * run on the target either. Nodes from before 0.3.0-rc.6 only send the exit
@@ -177,12 +174,9 @@ function unfinished({ error, failureKind }, part) {
  * @param {{ref:string|undefined,count:number,sourceHash:string}} expected - Tested commit, number of checks and original remote
  * @returns {string[]|undefined} One result per check, if it has them all for this commit */
 function reportOf({ metadata }, { ref, count, sourceHash }) {
-  const report = z
-    .array(z.string().regex(/^(?:ok|[1-9]\d*-[a-f0-9]{64})$/))
-    .length(count)
-    .safeParse(metadata.mergeReport);
+  const report = fingerprintsOf(metadata.mergeReport, count);
   return metadata.baseCommit === ref && metadata.mergeSource === sourceHash
-    ? report.data
+    ? report
     : undefined;
 }
 

@@ -42,6 +42,7 @@ export const reportSchema = z.object({
       samples: rows,
       audit: rows,
       tunnelSessions: rows.optional(),
+      checkHistory: rows.optional(),
     })
     .nullable(),
   alert: z.string().max(1000),

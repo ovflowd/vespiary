@@ -4,10 +4,11 @@ import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { policyFor } from '../queue/policy.mjs';
 import { Limited, reasonOf } from './client.mjs';
 import { Unread } from './github.mjs';
+import { runResults } from './step-history.mjs';
 import { stepReaders } from './step-reads.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
-/** @import { Cause, CiHost, Context, StepFailure, StepHost, StepRecord, StepRun } from './types.d.ts' */
+/** @import { Cause, CiHost, Context, RunResult, StepFailure, StepHost, StepRecord, StepRun } from './types.d.ts' */
 /** @typedef {{closed:string[],failed:StepFailure[]}} Changes */
 /** @typedef {{name:string,failing:boolean,id:number|null,ran:boolean}} Step */
 /** @typedef {(error:unknown)=>void} Report */
@@ -219,18 +220,26 @@ async function queueBranches(ctx, project) {
 /** @param {Look} look - Watched branch
  * @param {{workflows:string[],seen?:string[],open:StepRecord[]}} known - Selection, runs looked at and open records
  * @param {Report} report - Say what could not be read
- * @returns {Promise<Changes & {seen?:string[]}>} What changes, and the runs looked at now */
+ * @returns {Promise<Changes & {seen?:string[],results:RunResult[]}>} What changes, the runs looked at now and how their jobs went */
 async function readBranch(look, { workflows, seen, open }, report) {
   /** @type {Changes} */
   const changes = { closed: [], failed: [] };
+  /** @type {RunResult[]} */
+  const results = [];
   let runs;
   try {
     runs = await look.host.finished(look.branch, workflows);
   } catch (error) {
     report(error);
-    return { ...changes, seen };
+    return { ...changes, seen, results };
   }
   const marks = new Set(runs.map(markOf));
+  /** @param {StepRun} run - Finished run
+   * @returns {ReturnType<StepHost['jobs']>} Its jobs, if it counts */
+  const read = async run => {
+    const here = await isOnBranch(look, run.sha);
+    return here ? readOr(() => look.host.jobs(run), []) : [];
+  };
   for (const [id, group] of Map.groupBy(runs, r => r.workflowId)) {
     // Old failures are history on the first look.
     const fresh = seen
@@ -240,12 +249,40 @@ async function readBranch(look, { workflows, seen, open }, report) {
     const found = await changesOf(look, group, known, report);
     changes.closed.push(...found.closed);
     changes.failed.push(...found.failed);
-    found.unfinished.forEach(run => marks.delete(markOf(run)));
+    const again = new Set(found.unfinished);
+    const own = fresh.filter(run => !again.has(run));
+    const red = [...known.open, ...found.failed];
+    const history = await runResults(read, own, red, report);
+    for (const result of history.results) {
+      results.push({ ...result, branch: look.branch });
+    }
+    for (const run of [...again, ...history.unfinished]) {
+      marks.delete(markOf(run));
+    }
   }
-  return { ...changes, seen: [...marks] };
+  return { ...changes, seen: [...marks], results };
 }
 
-/** Open and close the records of red steps on every branch work lands on.
+/** The records and the history read the same jobs, so each run is asked for once.
+ * @param {StepHost} host - Read-only adapter
+ * @returns {StepHost} It, for one pass */
+function readingOnce(host) {
+  /** @type {Map<number,ReturnType<StepHost['jobs']>>} */
+  const asked = new Map();
+  return {
+    ...host,
+    /** @param {StepRun} run - Finished run
+     * @returns {ReturnType<StepHost['jobs']>} Its jobs */
+    jobs: run => {
+      const jobs = asked.get(run.id) ?? host.jobs(run);
+      asked.set(run.id, jobs);
+      return jobs;
+    },
+  };
+}
+
+/** Open and close the records of red steps on every branch work lands on, and
+ * keep how each step went.
  * @param {Context} ctx - Daemon
  * @param {Project} project - Watched project
  * @param {{host:CiHost,tip:{sha:string,branch:string},workflows:string[]}} options - Read-only adapter, default branch and selection
@@ -253,7 +290,7 @@ async function readBranch(look, { workflows, seen, open }, report) {
  * @returns {Promise<boolean>} Whether a record changed */
 export async function watchSteps(ctx, project, options, report) {
   const { tip, workflows } = options;
-  const host = stepReaders(options.host);
+  const host = readingOnce(stepReaders(options.host));
   const { ci } = ctx.services;
   const scope = { project: project.id, config: stepConfig(project) };
   const before = await ci.readSteps(scope);
@@ -263,6 +300,8 @@ export async function watchSteps(ctx, project, options, report) {
   const branches = {};
   /** @type {Changes} */
   const changes = { closed: [], failed: [] };
+  /** @type {RunResult[]} */
+  const results = [];
   /** @type {Limited[]} */
   const limits = [];
   /** Every read after a rate limit fails without a request, so the pass ends by
@@ -293,8 +332,10 @@ export async function watchSteps(ctx, project, options, report) {
     }
     changes.closed.push(...found.closed);
     changes.failed.push(...found.failed);
+    results.push(...found.results);
   }
-  await ci.saveSteps(scope, before, { branches, changes });
+  const { source } = project;
+  await ci.saveSteps(scope, before, { branches, changes, results, source });
   if (limits.length > 0) {
     throw limits[0];
   }

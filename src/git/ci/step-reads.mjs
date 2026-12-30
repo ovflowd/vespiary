@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { failed, jobs, normalize, pages, part } from './github.mjs';
 
 /** @import { HostRun } from './github.mjs' */
-/** @import { Cause, CiHost, StepHost, StepRun } from './types.d.ts' */
+/** @import { Cause, CiHost, StepHost, StepJob, StepRun } from './types.d.ts' */
 
 /** GitHub's own sentences by their start: it can change the advice after it.
  * @type {[string,Cause][]} */
@@ -40,6 +40,23 @@ const isOwn = item =>
   Boolean(item.repository) &&
   item.head_repository?.id === item.repository?.id;
 
+/** A job that lost its runner or took too long has no step that failed. One
+ * without steps never started.
+ * @param {z.infer<typeof jobs>['jobs'][number]} job - Finished job
+ * @returns {StepJob['result']} What it says about its step */
+const resultOf = ({ conclusion, steps }) => {
+  if (conclusion === 'success') {
+    return 'passed';
+  }
+  if (!steps?.length) {
+    return;
+  }
+  return conclusion === 'failure' &&
+    steps.some(step => step.conclusion === 'failure')
+    ? 'failed'
+    : 'unclear';
+};
+
 /** @param {CiHost['client']} client - GitHub
  * @param {HostRun} item - Workflow run
  * @returns {StepRun[]} Nothing while it runs, if it was cancelled or
@@ -61,6 +78,7 @@ const verdictOf = (client, item) => {
       file: item.path?.split('@')[0].split('/').at(-1) ?? '',
       url,
       failing,
+      event: item.event ?? '',
     },
   ];
 };
@@ -96,6 +114,9 @@ export const stepReaders = ({ client, recent }) => ({
         name: client.clean(j.name),
         failing: j.conclusion !== 'success',
         ran: Boolean(j.steps?.length),
+        result: resultOf(j),
+        start: j.started_at,
+        end: j.completed_at,
       }));
   },
   /** The name of a run can hold its branch, a commit title or a person.

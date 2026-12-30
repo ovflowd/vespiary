@@ -1,12 +1,13 @@
 import { readerFor, checkRunsSchema } from '#executor/check-report.mjs';
 
+import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { MERGE_QUEUE_ACTOR, NO_SLOT } from './constants.mjs';
 import { compare } from './evidence.mjs';
 import { digest } from './policy.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Job, Project } from '#services/types.d.ts' */
-/** @import { Entry } from './types.d.ts' */
+/** @import { Entry, Lane } from './types.d.ts' */
 /** @import { Policy } from './retry.mjs' */
 /** @import { Wanted } from '#executor/rule-proof.mjs' */
 
@@ -127,6 +128,66 @@ export async function judge(ctx, p, e, policy) {
   const unknown = await compare(ctx, e, policy, digest(p.source));
   if (unknown) {
     await checkTarget(ctx, p, e, policy);
+  }
+}
+
+/** Remember how the checks of commits on the branch went, also those before a
+ * retry. No result is worth stopping the queue for.
+ * @param {ModuleContext} ctx - Leader
+ * @param {{project:string,base:string}} lane - Where the queue lands
+ * @param {string[]} commits - What is on that branch
+ * @param {string[]} own - Check jobs that are known */
+export async function countChecks({ services, log }, lane, commits, own) {
+  const { jobs, checkHistory } = services;
+  const branch = qualifiedBranchName(lane.base);
+  try {
+    const earlier = await checkHistory.waitingJobs(lane.project, commits);
+    for (const id of new Set([...own, ...earlier])) {
+      // Its record can be deleted.
+      const job = await jobs.get(id).catch(() => undefined);
+      if (job) {
+        await checkHistory.countLanded(job, branch, commits);
+      }
+    }
+    await checkHistory.countWaiting(lane.project, branch, commits);
+  } catch (error) {
+    log.warn({ err: error }, 'Could not keep check results');
+  }
+}
+
+/** @param {Entry} e - Work with check jobs
+ * @returns {boolean} Whether its results are compared, for what it is now */
+const isJudged = e =>
+  Boolean(e.base) && e.checkedHead === e.candidate && e.checkedBase === e.base;
+
+/** The target counts once the change was compared with it. Below work that has
+ * not landed it is no commit of the branch yet.
+ * @param {ModuleContext} ctx - Leader
+ * @param {{project:string,base:string}} lane - Where the queue lands
+ * @param {Entry} e - Judged work */
+export async function countTarget(ctx, lane, e) {
+  const [target, change] = e.checks ?? [];
+  if (change && e.base && isJudged(e) && !e.stackedOn) {
+    await countChecks(ctx, lane, [e.base], [target]);
+  }
+}
+
+/** Judge work outside a batch, which is done once its state or an error says so.
+ * Work that waits for the host is judged in every pass, and counts once.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {{lane:Lane,entry:Entry}} work - Entry with check jobs
+ * @param {Policy} policy - Checks */
+export async function judgeAlone(ctx, p, { lane, entry }, policy) {
+  const known = isJudged(entry);
+  try {
+    await judge(ctx, p, entry, policy);
+  } catch (error) {
+    await countTarget(ctx, lane, entry);
+    throw error;
+  }
+  if (!known && entry.state !== 'checking') {
+    await countTarget(ctx, lane, entry);
   }
 }
 

@@ -33,6 +33,7 @@ export interface PrunedRows {
   samples: number | null;
   audit: number | null;
   tunnelSessions?: number | null;
+  checkHistory?: number | null;
 }
 
 export interface JanitorReport {
