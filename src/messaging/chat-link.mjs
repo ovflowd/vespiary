@@ -25,8 +25,6 @@ import { platformLabel } from './model.mjs';
  */
 const redeem = async ({ services }, { runtime, message }, code) => {
   try {
-    const adapter = message.chatKind === 'dm' ? runtime.platform : null;
-    const phoneLid = await adapter?.resolveDmAccount?.(message.chatId);
     return await services.people.redeemLinkCode(
       code,
       /** @type {PersonPlatform} */ (runtime.config.platform),
@@ -36,7 +34,7 @@ const redeem = async ({ services }, { runtime, message }, code) => {
             channelId: runtime.id,
             chatId: message.chatId,
             lid: message.sender.lid,
-            phoneLid,
+            phoneLid: message.sender.phoneLid,
           }
         : message.sender.platformId
     );

@@ -352,6 +352,7 @@ const clearAlert = async ({ services, clock }, personId, action, key) => {
     services,
     {
       person,
+      recipientId: personId,
       projectIds: null,
       owner: `person:${personId}`,
       admin: true,
@@ -416,84 +417,161 @@ for (const action of ['unread', 'read', 'dismiss', 'access revoked']) {
   });
 }
 
-for (const state of [
-  'unread',
-  'read',
-  'dismiss',
-  'access revoked',
-  'recovered',
-]) {
-  it(`keeps queued alerts past 500 newer alerts according to current state: ${state}`, async t => {
-    const h = await createHarness({ messaging: { web: { enabled: true } } });
-    t.after(() => h.stop());
-    const { services, clock, hub } = h;
-    const person = await services.people.get('Alice');
-    const deps = {
-      services,
-      clock,
-      hub,
-      log: createLogger({ level: 'silent' }),
-    };
-    await services.kv.set('notification-delivery', `person:${person.id}`, {
-      action: 'delivery',
-      channels: ['web'],
-      kinds: [],
-      start: 0,
-      end: 0,
-      byChannel: { web: { kinds: ['alert'], intervalMinutes: 15 } },
+/**
+ * Add an occurrence to the source whose recent window the case fills.
+ * @param {Awaited<ReturnType<typeof createHarness>>['services']} services - Notice sources
+ * @param {{source:string,personId:string,text:string,occurrence?:string,ownerOnly?:boolean}} post - Occurrence to add
+ */
+const rolloverNotice = async (
+  services,
+  { source, personId, text, occurrence = 'hooks.failed', ownerOnly }
+) => {
+  if (source === 'event alert') {
+    await services.eventsLog.append('alert', {
+      data: { kind: occurrence, level: 'error', text },
     });
+    return;
+  }
+  const progress = source === 'Dashboard progress';
+  const heading = occurrence === 'orchestrator.stale' ? occurrence : 'Error';
+  await services.webChat.append({
+    personId,
+    direction: 'out',
+    kind: progress ? 'progress' : 'notice',
+    text: `**${progress ? 'Progress' : heading}**\n${text}`,
+    ownerOnly,
+  });
+};
+
+/**
+ * Record a recovery, then fill the Dashboard activity window before sweeping.
+ * @param {Awaited<ReturnType<typeof createHarness>>['services']} services - Notice sources
+ * @param {string} personId - Dashboard recipient
+ * @param {string} source - Source of the stale alert
+ */
+const recoverQueuedNotice = async (services, personId, source) => {
+  if (source === 'event alert') {
     await services.eventsLog.append('alert', {
       data: {
-        kind: state === 'recovered' ? 'orchestrator.stale' : 'hooks.failed',
-        level: 'error',
-        text: 'First queued alert',
+        kind: 'orchestrator.recovered',
+        level: 'info',
+        text: 'Recovered',
       },
     });
-    const { items } = await inboxOf(services, person, clock.now());
-    const first = items.find(row => row.detail === 'First queued alert');
-    assert.ok(first);
-    await deliverInbox(deps);
-    const pending = await services.kv.get(
-      'notification-pending',
-      `person:${person.id}:web`
-    );
-    assert.equal(pending?.[first.key], first.at);
-    clock.advance(MINUTE_MS);
-    if (state === 'recovered') {
-      await services.eventsLog.append('alert', {
-        data: {
-          kind: 'orchestrator.recovered',
-          level: 'info',
-          text: 'Recovered',
-        },
+  } else {
+    await services.webChat.append({
+      personId,
+      direction: 'out',
+      kind: 'notice',
+      text: '**orchestrator.recovered**\nRecovered',
+    });
+    // Force the recovery outside the independently paged activity window.
+    for (let i = 0; i < 50; i += 1) {
+      await services.webChat.append({
+        personId,
+        direction: 'out',
+        kind: 'progress',
+        text: `**Progress**\nRecovery context filler ${i}`,
       });
     }
-    await services.kv.transaction(async () => {
-      for (let i = 0; i < 500; i += 1) {
-        await hookError(services, `Newer hook alert ${i}`);
+  }
+};
+
+for (const [source, newer, interval, states] of /** @type {const} */ ([
+  [
+    'event alert',
+    500,
+    15,
+    ['unread', 'read', 'dismiss', 'access revoked', 'recovered'],
+  ],
+  [
+    'Dashboard progress',
+    50,
+    1440,
+    ['unread', 'read', 'dismiss', 'access revoked'],
+  ],
+  ['Dashboard action', 1000, 1440, ['unread', 'recovered']],
+])) {
+  const sourceKind = source === 'Dashboard progress' ? 'activity' : 'alert';
+  const step = (interval === 15 ? 1 : 60) * MINUTE_MS;
+  for (const state of states) {
+    it(`keeps queued ${source} past ${newer} newer entries: ${state}`, async t => {
+      const h = await createHarness({ messaging: { web: { enabled: true } } });
+      t.after(() => h.stop());
+      const { services, clock, hub } = h;
+      const person = await services.people.get('Alice');
+      const deps = {
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      };
+      const name = 'First queued occurrence';
+      await services.kv.set('notification-delivery', `person:${person.id}`, {
+        action: 'delivery',
+        channels: ['web'],
+        kinds: [],
+        start: 0,
+        end: 0,
+        byChannel: { web: { kinds: [sourceKind], intervalMinutes: interval } },
+      });
+      const occurrence =
+        state === 'recovered' ? 'orchestrator.stale' : 'hooks.failed';
+      await rolloverNotice(services, {
+        source,
+        personId: person.id,
+        occurrence,
+        text: name,
+        ownerOnly: true,
+      });
+      const { items } = await inboxOf(services, person, clock.now());
+      const first = items.find(row => row.detail === name);
+      assert.ok(first);
+      await deliverInbox(deps);
+      const queueId = `person:${person.id}:web`;
+      const pending = await services.kv.get('notification-pending', queueId);
+      assert.equal(pending?.[first.key], first.at);
+      clock.advance(step);
+      if (state === 'recovered') {
+        await recoverQueuedNotice(services, person.id, source);
       }
-    });
-    if (state === 'read' || state === 'dismiss') {
-      await clearAlert(h, person.id, state, first.key);
-    } else if (state === 'access revoked') {
-      await services.people.update('Bob', { roles: ['owner'] });
-      await services.people.update(person.id, { roles: ['observer'] });
-    }
-    clock.advance(14 * MINUTE_MS);
-    await deliverInbox(deps);
-    const messages = await services.webChat.list(person.id);
-    if (state === 'unread') {
-      const sent = await services.kv.get(
-        'notification-sent',
-        `person:${person.id}:web`
+      for (let batch = 0; batch < 2; batch += 1) {
+        await services.kv.transaction(async () => {
+          for (let i = 0; i < newer / 2; i += 1) {
+            await rolloverNotice(services, {
+              source,
+              personId: person.id,
+              text: `Newer entry ${batch}-${i}`,
+            });
+          }
+        });
+        await deliverInbox(deps);
+        clock.advance(step);
+      }
+      const rolled = await services.kv.get('notification-pending', queueId);
+      assert.equal(
+        rolled?.[first.key],
+        state === 'recovered' ? undefined : first.at
       );
-      assert.ok(sent?.includes(first.key));
-      assert.equal(messages.length, 1);
-      assert.match(messages[0].text, /First queued alert/);
-    } else {
-      assert.deepEqual(messages, []);
-    }
-  });
+      if (state === 'read' || state === 'dismiss') {
+        await clearAlert(h, person.id, state, first.key);
+      } else if (state === 'access revoked') {
+        await services.people.update('Bob', { roles: ['owner'] });
+        await services.people.update(person.id, { roles: ['member'] });
+      }
+      clock.advance(interval * MINUTE_MS - 3 * step);
+      await deliverInbox(deps);
+      const sent = await services.kv.get('notification-sent', queueId);
+      const remaining = await services.kv.get('notification-pending', queueId);
+      const messages = await services.webChat.list(person.id);
+      assert.equal(sent?.includes(first.key) ?? false, state === 'unread');
+      assert.equal(remaining?.[first.key], undefined);
+      assert.equal(
+        messages.some(row => / · .* · First queued occurrence/.test(row.text)),
+        state === 'unread'
+      );
+    });
+  }
 }
 
 for (const change of [

@@ -386,15 +386,57 @@ const alertVisible = (scope, kind, project) =>
     : scope.projectIds === null;
 
 /**
+ * Strip the transport timestamp and lines from recovered episodes.
+ * @param {{text:string,at:number}} post - Stored post
+ * @param {string} source - Post heading
+ * @param {Set<string>} restored - Recoveries seen after the post
+ * @param {ReturnType<typeof recoveries>} recovered - State lookup
+ * @returns {Promise<{title:string,detail:string}|null>} Current post content
+ */
+const webNoticeContent = async ({ text, at }, source, restored, recovered) => {
+  const [title, ...body] = text
+    .trim()
+    .replace(/\n+_(?:(ref [^\n]+) · )?\d{2}:\d{2} [^_\n]+_$/, '\n$1')
+    .split('\n');
+  const lines = [];
+  for (const line of body) {
+    // The line may stand behind the emoji of its category, or an older one.
+    const match =
+      /^(?:[^\p{L}\p{N}\s]+ )?Orchestrator(?: ([\w-]+))? stale(?:$|:)/u.exec(
+        line
+      );
+    if (source === 'orchestrator.stale' || match) {
+      const id = match?.[1] ?? 'main';
+      const resolved = await recovered(id, at);
+      if (restored.has(id) || resolved) {
+        restored.add(id);
+        continue;
+      }
+    }
+    lines.push(line);
+  }
+  const detail = lines.join('\n').trim();
+  if (!detail && body.length) {
+    return null;
+  }
+  return { title, detail };
+};
+
+/**
  * Strip only the transport timestamp. The dashboard renders the stored
  * instant in the reader's locale, and keeps any reference in the message.
  * @param {Services} s - Live sources
  * @param {string} recipient - Signed-in person
  * @param {Item[]} rows - Scoped inbox
- * @param {ReturnType<typeof recoveries>} recovered - State lookup
+ * @param {{recovered:ReturnType<typeof recoveries>,pending?:Record<string,number>}} options - Recovery lookup and retained occurrences
  */
-export const webNotices = async (s, recipient, rows, recovered) => {
-  const posts = await s.webChat.notices(recipient);
+export const webNotices = async (
+  s,
+  recipient,
+  rows,
+  { recovered, pending = {} }
+) => {
+  const posts = await s.webChat.notices(recipient, pending);
   const restored = new Set();
   for (const post of posts) {
     const source = heading(post.text);
@@ -402,31 +444,17 @@ export const webNotices = async (s, recipient, rows, recovered) => {
     if (source === 'orchestrator.recovered') {
       restored.add('main');
     }
-    const [title, ...body] = post.text
-      .trim()
-      .replace(/\n+_(?:(ref [^\n]+) · )?\d{2}:\d{2} [^_\n]+_$/, '\n$1')
-      .split('\n');
-    const lines = [];
-    for (const line of body) {
-      // The line may stand behind the emoji of its category, or an older one.
-      const match =
-        /^(?:[^\p{L}\p{N}\s]+ )?Orchestrator(?: ([\w-]+))? stale(?:$|:)/u.exec(
-          line
-        );
-      if (source === 'orchestrator.stale' || match) {
-        const id = match?.[1] ?? 'main';
-        const resolved = await recovered(id, at);
-        if (restored.has(id) || resolved) {
-          restored.add(id);
-          continue;
-        }
-      }
-      lines.push(line);
-    }
-    const detail = lines.join('\n').trim();
-    if (!detail && body.length) {
+    if (
+      post.outsideWindow &&
+      !Object.hasOwn(pending, itemKey('notice', String(post.id)))
+    ) {
       continue;
     }
+    const content = await webNoticeContent(post, source, restored, recovered);
+    if (!content) {
+      continue;
+    }
+    const { title, detail } = content;
     const notice = item(
       kind,
       String(post.id),

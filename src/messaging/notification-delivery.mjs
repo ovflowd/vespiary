@@ -279,7 +279,11 @@ const pendingGroups = (
         const time = waiting?.[occurrence.key] ?? Math.min(now, occurrence.at);
         queue[occurrence.key] = time;
         keys.push(occurrence.key);
-        if (row.activity === 'finished' && time < at) {
+        const individual =
+          occurrence.activity === 'finished' ||
+          (occurrence.kind === 'activity' &&
+            occurrence.initiallyRead !== undefined);
+        if (individual && time < at) {
           headline = { ...row, ...occurrence };
         }
         at = Math.min(at, time);

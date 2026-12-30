@@ -71,6 +71,8 @@ export interface Sender {
   displayName: string | null;
   /** WhatsApp account resolved to this number by its directory. */
   lid?: string;
+  /** Current account from the server for a phone-addressed private link. */
+  phoneLid?: string;
   /** The sender's handle, without `@`, where the platform has one. */
   username?: string | null;
 }
@@ -219,8 +221,6 @@ export interface Platform {
   listGroups(): Promise<GroupInfo[]>;
   listMembers(): Promise<MemberInfo[]>;
   canDm?(id: string): Promise<boolean>;
-  /** Resolve a phone-addressed private chat to its current WhatsApp account. */
-  resolveDmAccount?(chatId: string): Promise<string | undefined>;
   /** Looks a user up in the platform's directory; null when it cannot. */
   describeUser?(platformId: string): Promise<UserNames | null>;
   /** Opens a pairing window and waits briefly for a QR (or a phone-number code). */

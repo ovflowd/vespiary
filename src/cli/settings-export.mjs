@@ -3,6 +3,7 @@ import { isPlainObject } from '#config/plain-object.mjs';
 import { secretPaths, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
+import { isLegacyCi } from '#services/merge-policy.mjs';
 import { isFileProject } from '#services/projects.mjs';
 import { isSecretRef } from '#services/secrets.mjs';
 
@@ -102,17 +103,22 @@ const exportSettings = async (client, { withSecretRefs, warn }) => {
  * @param {any} project - The project
  * @returns {Record<string, unknown>} The seed entry
  */
-const projectSeed = project => ({
-  name: project.name,
-  sourceKind: project.sourceKind,
-  source: project.source,
-  defaultBranch: project.defaultBranch,
-  setupCommand: project.setupCommand,
-  reviewInstall: project.reviewInstall,
-  pushBranches: project.pushBranches,
-  labels: project.labels,
-  providerOverrides: project.providerOverrides,
-});
+const projectSeed = project => {
+  const { ci, ...otherOverrides } = project.providerOverrides ?? {};
+  const legacy = isLegacyCi(ci);
+  return {
+    name: project.name,
+    sourceKind: project.sourceKind,
+    source: project.source,
+    defaultBranch: project.defaultBranch,
+    setupCommand: project.setupCommand,
+    reviewInstall: project.reviewInstall,
+    pushBranches: project.pushBranches,
+    labels: project.labels,
+    providerOverrides: legacy ? otherOverrides : project.providerOverrides,
+    ...(legacy && { legacyCi: ci }),
+  };
+};
 
 /**
  * A person as a seed entry, their projects by name and without deleted ones:

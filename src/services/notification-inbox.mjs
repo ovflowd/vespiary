@@ -303,7 +303,7 @@ const otherSources = async (s, scope, now, { rows, keep, pending }) => {
   }
   await alertNotices(s, now, rows, { recovered, scope, keep, pending });
   if (scope.recipientId) {
-    await webNotices(s, scope.recipientId, rows, recovered);
+    await webNotices(s, scope.recipientId, rows, { recovered, pending });
   }
 };
 

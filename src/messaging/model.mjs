@@ -23,6 +23,10 @@ const sender = z.strictObject({
     .string()
     .regex(/^[1-9]\d*@lid$/)
     .optional(),
+  phoneLid: z
+    .string()
+    .regex(/^[1-9]\d*@lid$/)
+    .optional(),
   displayName: z.string().max(200).nullable(),
   username: z.string().max(200).nullable().optional(),
 });

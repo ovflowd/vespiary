@@ -220,7 +220,7 @@ const digestLines = async (deps, person, lines) => {
     const { items } = await deps.inbox(person);
     for (const row of items) {
       lines.set(row.key, digestLine(row));
-      if (row.activity === 'finished') {
+      if (row.kind === 'activity') {
         for (const entry of row.history ?? []) {
           lines.set(entry.key, digestLine({ ...row, ...entry }));
         }
@@ -358,29 +358,51 @@ export const readState = async (deps, personId, view = 'all') => {
 
 /**
  * Page activity independently so progress can't push an action out of the inbox.
+ * Fetch older queued posts and intervening recoveries under the same visibility
+ * predicate. The inbox matches the older posts to their original keys.
  * @param {ChatDeps} deps - Services
  * @param {string} personId - Thread owner
+ * @param {Record<string,number>} [pending] - Retained occurrences by time
  * @returns {Promise<{ id: number, text: string, kind: string, read: boolean,
- * at: number }[]>} The newest activity and actions
+ * at: number, outsideWindow: boolean }[]>} Recent posts and retention candidates
  */
-export const notices = async (deps, personId) => {
+export const notices = async (deps, personId, pending) => {
   const { sql, params } = await visibility(deps, personId, 'notifications');
   const fields = 'id, text, notification_kind, notification_read, created_at';
-  const recent = await deps.store.all(
-    `SELECT ${fields} FROM web_chat_messages WHERE ${sql}
-      AND notification_kind = 'activity' ORDER BY id DESC LIMIT 50`,
-    params
+  const since = Object.values(pending ?? {}).reduce(
+    (first, at) => Math.min(first, at),
+    Infinity
   );
-  const actions = await deps.store.all(
-    `SELECT ${fields} FROM web_chat_messages WHERE ${sql}
-      AND notification_kind <> 'activity' ORDER BY id DESC LIMIT 1000`,
-    params
-  );
-  return [...recent, ...actions].map(row => ({
-    id: Number(row.id),
-    text: String(row.text),
-    kind: String(row.notification_kind),
-    read: Boolean(row.notification_read),
-    at: Number(row.created_at),
-  }));
+  const posts = [];
+  for (const [operator, limit] of /** @type {const} */ ([
+    ['=', 50],
+    ['<>', 1000],
+  ])) {
+    const query = `SELECT ${fields} FROM web_chat_messages WHERE ${sql}
+      AND notification_kind ${operator} 'activity'`;
+    const recent = await deps.store.all(`${query} ORDER BY id DESC LIMIT ?`, [
+      ...params,
+      limit,
+    ]);
+    posts.push(...recent.map(row => ({ row, outsideWindow: false })));
+    if (recent.length === limit && Number.isFinite(since)) {
+      const older = await deps.store.all(
+        `${query} AND id < ? AND created_at >= ? ORDER BY id DESC`,
+        [...params, recent.at(-1)?.id, since]
+      );
+      for (const row of older) {
+        posts.push({ row, outsideWindow: true });
+      }
+    }
+  }
+  return posts
+    .map(({ row, outsideWindow }) => ({
+      id: Number(row.id),
+      text: String(row.text),
+      kind: String(row.notification_kind),
+      read: Boolean(row.notification_read),
+      at: Number(row.created_at),
+      outsideWindow,
+    }))
+    .toSorted((a, b) => b.id - a.id);
 };
