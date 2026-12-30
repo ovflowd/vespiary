@@ -1340,7 +1340,10 @@ describe('OAuth for /mcp', () => {
       },
     };
 
-    await refreshGrant({ ...deps, store: paused }, client, fields);
+    await assert.rejects(
+      refreshGrant({ ...deps, store: paused }, client, fields),
+      { error: 'invalid_grant' }
+    );
 
     const refused = /** @type {any} */ (await replay);
     assert.equal(refused?.error, 'invalid_grant');

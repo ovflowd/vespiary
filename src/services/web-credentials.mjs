@@ -168,6 +168,26 @@ const endConfirmations = async (
 };
 
 /**
+ * Ends the confirmations a passkey's move to another person makes stale: those
+ * it may have given, and those of its own sessions, which act as the new person
+ * from now on, whichever passkey confirmed.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {WebAuthnCredential} passkey - The passkey as it was
+ * @returns {Promise<void>}
+ */
+const endMovedConfirmations = async (deps, passkey) => {
+  await endConfirmations(deps, passkey);
+
+  const old = deps.clock.now() - CONFIRMED_MS - 1;
+
+  await deps.store.run(
+    'UPDATE web_sessions SET created_at = ? WHERE created_at > ? AND credential_id = ?',
+    [old, old, passkey.id]
+  );
+};
+
+/**
  * Renames a passkey, or gives it to another person, whose roles then decide
  * what it may do. With `keepLast`, the last owner's passkey stays an owner's.
  * Whoever gets one from somebody else loses their stored Git accounts.
@@ -200,6 +220,14 @@ export const updateCredential = (deps, id, patch, options = {}) => {
       await assertPerson(deps, data.personId);
     }
 
+    const moved =
+      data.personId !== undefined && data.personId !== current.personId;
+
+    // One order of row locks everywhere: sessions, then passkeys, then browsers.
+    if (moved) {
+      await endMovedConfirmations(deps, current);
+    }
+
     await keepingOwnerAccess(
       deps,
       options.keepLast ? `moving passkey ${current.userLabel}` : null,
@@ -218,19 +246,12 @@ export const updateCredential = (deps, id, patch, options = {}) => {
     /** @type {GitGone} */
     let git = { accounts: 0, logins: [] };
 
-    if (after?.personId && after.personId !== current.personId) {
+    if (moved && after?.personId) {
       await endLinkCodes(deps);
       await deps.store.run('DELETE FROM push_devices WHERE credential_id = ?', [
         id,
       ]);
       await withdrawOwnLinks(deps, current.personId);
-      await endConfirmations(deps, current);
-      // Its sessions act as the new person now, whichever passkey confirmed.
-      const old = deps.clock.now() - CONFIRMED_MS - 1;
-      await deps.store.run(
-        'UPDATE web_sessions SET created_at = ? WHERE created_at > ? AND credential_id = ?',
-        [old, old, id]
-      );
       git = await guardNewPasskey(deps, {
         personId: after.personId,
         by: options.by,
@@ -357,16 +378,18 @@ export const removeCredential = async (deps, id, options = {}) => {
       deps,
       options.keepLast ? `removing passkey ${credential.userLabel}` : null,
       async () => {
+        // One order of row locks everywhere: sessions, then passkeys, then
+        // browsers, which the passkey's delete takes along.
         await deps.store.run(
           'DELETE FROM web_sessions WHERE credential_id = ?',
           [id]
         );
+        await endConfirmations(deps, credential);
         await deps.store.run('DELETE FROM webauthn_credentials WHERE id = ?', [
           id,
         ]);
         await withdrawOwnLinks(deps, credential.personId);
         await endLinkCodes(deps);
-        await endConfirmations(deps, credential);
       }
     );
 

@@ -1,9 +1,11 @@
 import { hash } from 'node:crypto';
 
+import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 
 import {
   CODE_TTL_MS,
+  GRANT_ID_PREFIX,
   KV,
   REFRESH_TTL_MS,
   REQUEST_TTL_MS,
@@ -279,15 +281,31 @@ const putRequest = async ({ services }, id, request) => {
 const takeRequest = (deps, id) => take(deps, KV.requests, id);
 
 /**
- * Keeps a code's grant under the code's digest.
+ * Keeps a code's grant under the code's digest, with the id of the grant it
+ * will start: every request that presents the code has to end the same one.
  *
  * @param {StoreDeps} deps - The services
  * @param {string} code - The code
  * @param {CodeRecord} record - What it grants
  * @returns {Promise<void>}
  */
-const putCode = async ({ services }, code, record) => {
-  await services.kv.set(KV.codes, digest(code), record);
+const putCode = async ({ services, clock }, code, record) => {
+  const grantId = newId(GRANT_ID_PREFIX, clock.now());
+
+  await services.kv.set(KV.codes, digest(code), { ...record, grantId });
+};
+
+/**
+ * Reads a code's grant without using it up.
+ *
+ * @param {StoreDeps} deps - The services
+ * @param {string} code - The code
+ * @returns {Promise<CodeRecord | null>} What it grants
+ */
+const findCode = async ({ services }, code) => {
+  const record = await services.kv.get(KV.codes, digest(code));
+
+  return record ?? null;
 };
 
 /**
@@ -344,13 +362,17 @@ const deleteRefresh = ({ services }, token) =>
   services.kv.delete(KV.refresh, digest(token));
 
 /**
- * Deletes every refresh token of a grant.
+ * Ends a grant: marks it ended, then deletes every refresh token of it.
  *
  * @param {StoreDeps} deps - The services
  * @param {string} grantId - The grant
  * @returns {Promise<RefreshRecord[]>} The refresh tokens it had
  */
 const dropGrant = async (deps, grantId) => {
+  // Safe beside a token request: this marks first and lists after, `issue`
+  // stores its token first and reads the mark after, so one sees the other.
+  await deps.services.kv.set(KV.used, `ended:${grantId}`, { grantId });
+
   const found = await entries(deps, KV.refresh);
   const own = found.filter(entry => entry.value.grantId === grantId);
 
@@ -359,6 +381,19 @@ const dropGrant = async (deps, grantId) => {
   }
 
   return own.map(entry => /** @type {RefreshRecord} */ (entry.value));
+};
+
+/**
+ * Whether a grant has ended, so no token request may add to it.
+ *
+ * @param {StoreDeps} deps - The services
+ * @param {string} grantId - The grant
+ * @returns {Promise<boolean>} Whether it ended
+ */
+const grantEnded = async ({ services }, grantId) => {
+  const mark = await services.kv.get(KV.used, `ended:${grantId}`);
+
+  return Boolean(mark);
 };
 
 /**
@@ -405,12 +440,14 @@ const findUsed = async ({ services }, kind, value) => {
  * putRequest: typeof putRequest,
  * takeRequest: typeof takeRequest,
  * putCode: typeof putCode,
+ * findCode: typeof findCode,
  * takeCode: typeof takeCode,
  * putRefresh: typeof putRefresh,
  * takeRefresh: typeof takeRefresh,
  * findRefresh: typeof findRefresh,
  * deleteRefresh: typeof deleteRefresh,
  * dropGrant: typeof dropGrant,
+ * grantEnded: typeof grantEnded,
  * putUsed: typeof putUsed,
  * findUsed: typeof findUsed,
  * sweep: typeof sweep
@@ -440,12 +477,14 @@ export const createOAuthStore = deps =>
     putRequest,
     takeRequest,
     putCode,
+    findCode,
     takeCode,
     putRefresh,
     takeRefresh,
     findRefresh,
     deleteRefresh,
     dropGrant,
+    grantEnded,
     putUsed,
     findUsed,
     sweep,

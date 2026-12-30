@@ -6,12 +6,13 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { registerClient } from '../clients.mjs';
 import { OAuthError } from '../errors.mjs';
-import { parseParams, tokenForm } from '../forms.mjs';
+import { parseParams, revokeForm, tokenForm } from '../forms.mjs';
 import {
   challengeOf,
   exchangeCode,
   followApprover,
   refreshGrant,
+  revokeToken,
   tokenScope,
 } from '../grants.mjs';
 import { createOAuthStore } from '../store.mjs';
@@ -97,12 +98,22 @@ for (const driver of DRIVERS) {
         expiresAt: now + 60_000,
       });
 
-      return exchangeCode(
+      return redeem(using);
+    };
+
+    /**
+     * Presents the code.
+     *
+     * @param {GrantDeps} [using] - Services and store, the real ones by
+     * default
+     * @returns {ReturnType<typeof exchangeCode>} The tokens
+     */
+    const redeem = (using = deps) =>
+      exchangeCode(
         using,
         client,
         parseParams(tokenForm, { code: 'code', code_verifier: VERIFIER })
       );
-    };
 
     /**
      * Refreshes.
@@ -273,6 +284,76 @@ for (const driver of DRIVERS) {
       await assertEnds(
         signedIn.refresh_token,
         changingAt('once the refresh token is stored', replayThenDemote)
+      );
+    });
+
+    for (const moment of MOMENTS) {
+      it(`ends a grant whose refresh token is presented again ${moment}`, async () => {
+        const signedIn = await signIn();
+        const again = () =>
+          assert.rejects(refresh(signedIn.refresh_token), isInvalidGrant);
+        await assertEnds(signedIn.refresh_token, changingAt(moment, again));
+      });
+
+      it(`ends a grant whose code is presented again ${moment}`, async () => {
+        const again = () => assert.rejects(redeem(), isInvalidGrant);
+        await assert.rejects(signIn(changingAt(moment, again)), isInvalidGrant);
+        const roles = await liveRoles();
+        assert.deepEqual(roles, []);
+        const grants = await store.grantsOf(client.id);
+        assert.deepEqual(grants, []);
+      });
+    }
+
+    it('ends a grant whose code is presented again as soon as it is taken', async () => {
+      const taken = {
+        ...deps,
+        store: {
+          ...store,
+          /** @type {OAuthStore['takeCode']} */
+          takeCode: async code => {
+            const record = await store.takeCode(code);
+            await assert.rejects(redeem(), isInvalidGrant);
+
+            return record;
+          },
+        },
+      };
+      await assert.rejects(signIn(taken), isInvalidGrant);
+      const roles = await liveRoles();
+      assert.deepEqual(roles, []);
+    });
+
+    it('ends the grant of the request that got a code that two presented', async () => {
+      /** @type {Awaited<ReturnType<typeof redeem>> | undefined} */
+      let first;
+      const late = {
+        ...deps,
+        store: {
+          ...store,
+          /** @type {OAuthStore['putUsed']} */
+          putUsed: async (kind, value, record) => {
+            first = await redeem();
+            await store.putUsed(kind, value, record);
+          },
+        },
+      };
+      await assert.rejects(signIn(late), isInvalidGrant);
+      assert.ok(first, 'the other request got the tokens');
+      await assertEnds(first.refresh_token, deps);
+    });
+
+    it('ends a grant the client revokes while it refreshes', async () => {
+      const signedIn = await signIn();
+      const revoke = () =>
+        revokeToken(
+          deps,
+          client,
+          parseParams(revokeForm, { token: signedIn.refresh_token })
+        );
+      await assertEnds(
+        signedIn.refresh_token,
+        changingAt('before the access token is stored', revoke)
       );
     });
 

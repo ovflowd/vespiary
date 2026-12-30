@@ -12,6 +12,7 @@ import {
   USER_AGENT_MAX,
 } from './constants.mjs';
 import { readMemberships } from './memberships.mjs';
+import { lockPeople } from './people-checks.mjs';
 import {
   addCredential,
   getCredential,
@@ -135,6 +136,12 @@ const create = async ({ store, clock, events }, input) => {
   const previous = input.previous ? hash('sha256', input.previous) : null;
   const next = hash('sha256', sessionId);
   await store.tx(async () => {
+    // One order of row locks everywhere: sessions, then passkeys, then
+    // browsers. The insert locks the passkey, so the old session goes first.
+    if (previous) {
+      await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [previous]);
+    }
+
     await store.run(
       `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -150,7 +157,6 @@ const create = async ({ store, clock, events }, input) => {
     );
 
     if (previous) {
-      await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [previous]);
       // The old session can already have expired. Its devices still know who
       // owned it, even when the browser signs in with a different passkey.
       await store.run(
@@ -174,7 +180,7 @@ const create = async ({ store, clock, events }, input) => {
  * Renews a live session after its person confirmed with a passkey: it counts
  * as signed in now, under a new id. The old id ends at once, or a copy of the
  * cookie taken long ago would be confirmed too. Only a session of that same
- * person is renewed.
+ * person is renewed, and only while the confirming passkey is still theirs.
  *
  * @param {ServiceDeps} deps - The store, clock and event bus
  * @param {string} sessionId - The raw session id
@@ -191,10 +197,15 @@ const confirm = async (deps, sessionId, confirmed) => {
   const now = clock.now();
   const expiresAt = now + Math.min(ttlMs, SESSION_MAX_AGE_MS);
   const renewed = await store.tx(async () => {
+    // Every removal and move of a passkey holds this lock, so the conditions
+    // below see it, and none starts before this commits. `changes` is checked.
+    await lockPeople(deps);
+
     const result = await store.run(
       `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?
      WHERE id_hash = ? AND expires_at > ?
-       AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
+       AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)
+       AND COALESCE(?, credential_id) IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
       [
         hash('sha256', renewedId),
         now,
@@ -203,6 +214,8 @@ const confirm = async (deps, sessionId, confirmed) => {
         credentialId ?? null,
         idHash,
         now,
+        personId,
+        credentialId ?? null,
         personId,
       ]
     );
@@ -339,8 +352,12 @@ const revoke = (deps, sessionId) =>
  * @param {ServiceDeps} deps - The store
  * @returns {Promise<number>} How many sessions ended
  */
-const revokeAll = async ({ store, events }) => {
+const revokeAll = async deps => {
+  const { store, events } = deps;
   const result = await store.tx(async () => {
+    // Takes many session rows: the lock keeps a removal, which does too, out.
+    await lockPeople(deps);
+
     const removed = await store.run('DELETE FROM web_sessions');
     await store.run('DELETE FROM push_devices');
     return removed;

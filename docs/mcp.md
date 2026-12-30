@@ -315,7 +315,8 @@ a client chooses its own name. Only a passkey assigned to a person can connect a
   lists it, and it works on `/mcp` only. A refresh token lasts 30 days and is replaced every time it
   is used; the access token it replaces is revoked then. A code or refresh token presented again
   after it was used means someone else holds a copy: every token of that sign-in is revoked, and
-  the client signs in again (RFC 9700 §4.14).
+  the client signs in again (RFC 9700 §4.14). A client that revokes its refresh token at
+  `/oauth/revoke` ends that whole sign-in too.
 - `vespiary mcp clients ls` lists the clients and their grants, and
   `vespiary mcp clients rm <id>` removes one and revokes every token it holds. A client that
   registered but never got a token is forgotten a day later: every node drops it, with expired
