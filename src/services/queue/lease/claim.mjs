@@ -1,10 +1,11 @@
 import { isProofRun } from '#executor/integration-job.mjs';
 
-import { ACTIVE_STATES_SQL, LEASE_CANDIDATES } from '../../constants.mjs';
+import { LEASE_CANDIDATES } from '../../constants.mjs';
 import { toJob } from '../../job-model.mjs';
 import { list as listNodes } from '../../nodes.mjs';
 import { fallbackPolicy } from '../availability.mjs';
 import { claimFitting } from '../claim-fitting.mjs';
+import { cancel } from '../control.mjs';
 import { parkTarget } from '../failure.mjs';
 import { routeJob } from '../fallbacks.mjs';
 import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
@@ -13,6 +14,7 @@ import { schedulingMetadata } from '../metadata.mjs';
 import { fleetReader, leftToOthers } from '../own-review.mjs';
 import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
+import { lockJob } from '../rows.mjs';
 import { findCandidates } from './candidates.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -21,24 +23,18 @@ import { findCandidates } from './candidates.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof leaseTurns>>} Turns */
 
-/** The proof of a check rule can run for hours. So a node runs one at a time,
- * and with more than one slot it keeps one free for other work.
- * @param {QueueDeps} deps - Store
- * @param {Pick<LeaseRequest,'nodeId'|'capacity'|'ruleProof'>} request - Node
- * @returns {Promise<boolean>} Whether it may take one now */
-const mayProve = async ({ store }, { nodeId, capacity, ruleProof }) => {
-  if (!ruleProof) {
-    return false;
+/** Without the code for it, the proof of a check rule would run as ordinary
+ * checks of the target.
+ * @param {QueueDeps} deps - Transaction
+ * @param {Row} candidate - Job that a development build of 0.3.0 queued */
+const endProof = async (deps, { id }) => {
+  const { state } = await lockJob(deps, String(id));
+  if (state === 'queued') {
+    await cancel(deps, String(id), {
+      by: 'merge-queue',
+      reason: 'Vespiary no longer proves check rules',
+    });
   }
-  const active = await store.all(
-    `SELECT * FROM jobs WHERE lease_node = ? AND state IN ${ACTIVE_STATES_SQL}`,
-    [nodeId]
-  );
-  const slots = capacity ?? 1;
-  return (
-    !active.some(row => isProofRun(toJob(row))) &&
-    (slots <= 1 || active.length + 1 < slots)
-  );
 };
 
 /**
@@ -53,10 +49,8 @@ const canClaim = async (deps, candidate, scheduling) => {
   const { request, paused } = scheduling;
   const { nodeId } = request;
   if (isProofRun(toJob(candidate))) {
-    const free = await mayProve(deps, request);
-    if (!free) {
-      return false;
-    }
+    await endProof(deps, candidate);
+    return false;
   }
   const avoids = await avoidsNode(deps, candidate, nodeId);
   if (avoids) {

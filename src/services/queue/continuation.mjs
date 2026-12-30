@@ -410,12 +410,12 @@ export async function lockForResume(deps, id) {
   return row;
 }
 
-/** Only the action for check rules starts a proof, as it asks an admin.
+/** Its copy would run as ordinary work.
  * @param {Job} job - Job to run again */
 export function assertRepeatable(job) {
   if (isProofRun(job)) {
     throw conflict(
-      'The proof of a check rule cannot run again. Start a new one on Projects, under Check rules'
+      'This job was to prove a check rule. Vespiary no longer does that, so it cannot run again'
     );
   }
 }

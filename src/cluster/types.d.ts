@@ -164,8 +164,6 @@ export interface LeaseRequest {
   unavailable?: Record<string, string>;
   /** Most jobs of a provider the node runs at once (local models) */
   providerLimits?: Record<string, number>;
-  /** The node can prove check rules. */
-  ruleProof?: boolean;
 }
 
 export type Failure = JobFailure;

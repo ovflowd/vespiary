@@ -1,15 +1,11 @@
 import { z } from 'zod';
 
-import { grantsOf } from '#access/groups.mjs';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { conflict, forbidden, notFound } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
 import { commitRoot } from '#git/queue/policy.mjs';
 import { repositoryOf } from '#git/remote.mjs';
-import { startProof } from '#git/rule-proof.mjs';
-import { decision } from '#services/check-shadow.mjs';
 import { withCi } from '#services/ci.mjs';
-import { splitLegacyCheckSelection } from '#services/merge-policy.mjs';
 import { createSchema } from '#services/projects.mjs';
 import {
   ownerNewProjectFields,
@@ -23,7 +19,7 @@ import {
   requireEverywhere,
   requireRead,
 } from '../auth/guard.mjs';
-import { assertMayIn, holdsEverywhere, principalOf } from '../auth/rights.mjs';
+import { assertMayIn, holdsEverywhere } from '../auth/rights.mjs';
 import { readScope, visibleProject } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { checkProjectFolder, registerProject } from '../project-folders.mjs';
@@ -41,23 +37,6 @@ import { confirmLoosening, ownerLoosening } from './landing-confirm.mjs';
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({ includeLegacyCi: queryFlag });
-export const writeQuery = z.object({ restoreLegacyCheckSelection: queryFlag });
-
-/** @param {FastifyRequest} request - Project write
- * @returns {boolean} Whether this is an authorized seed restore */
-function restoreLegacy(request) {
-  const { restoreLegacyCheckSelection } = validate(
-    writeQuery,
-    request.query,
-    'query'
-  );
-  if (restoreLegacyCheckSelection && authOf(request).role !== 'admin') {
-    throw forbidden(
-      'Only a server admin may restore legacy check selection data'
-    );
-  }
-  return restoreLegacyCheckSelection;
-}
 
 /**
  * Every project, for readers; the caller's, when it is limited to some.
@@ -162,8 +141,7 @@ const assertMayAdd = async (ctx, auth, project) => {
  * @returns {Promise<SensitiveAction | null>} The action
  */
 const addsFolder = async (ctx, request) => {
-  const seed = splitLegacyCheckSelection(request.body, restoreLegacy(request));
-  const project = validate(createSchema, seed.input, 'project');
+  const project = validate(createSchema, request.body, 'project');
 
   // Before any passkey is asked for.
   await assertMayAdd(ctx, authOf(request), project);
@@ -182,21 +160,19 @@ const addsFolder = async (ctx, request) => {
 const createProject = async (ctx, request, reply) => {
   const body = /** @type {any} */ (request.body ?? {});
   const auth = authOf(request);
-  const restore = restoreLegacy(request);
 
   if (auth.role !== 'admin') {
     await assertMayAdd(ctx, auth, validate(createSchema, body, 'project'));
   }
 
   const project = await registerProject(ctx, body, {
-    restoreLegacyCheckSelection: restore,
     confirmLoosening: ownerLoosening(ctx, auth),
   });
 
   await audit(ctx.services, request, {
     action: 'project.create',
     target: project.id,
-    data: splitLegacyCheckSelection(body, restore).input,
+    data: request.body,
   });
 
   reply.status(201);
@@ -251,7 +227,6 @@ const updateProject = async (ctx, request) => {
   const current = await visibleProject(ctx.services, auth, id);
 
   assertMayIn(auth, 'manage', current);
-  const restore = restoreLegacy(request);
 
   // What the folder check below says of this server is for who may set it.
   if (auth.role !== 'admin' && body.source !== undefined) {
@@ -269,7 +244,6 @@ const updateProject = async (ctx, request) => {
 
   const { rules } = /** @type {any} */ (current.providerOverrides);
   const project = await ctx.services.projects.update(current.id, body, {
-    restoreLegacyCheckSelection: restore,
     revision: expectedVersion(request),
     check: confirmedChange(ctx, auth),
     confirmLoosening: ownerLoosening(ctx, auth),
@@ -279,9 +253,7 @@ const updateProject = async (ctx, request) => {
     action: 'project.update',
     target: project.id,
     data: {
-      .../** @type {Record<string, unknown>} */ (
-        splitLegacyCheckSelection(body, restore).input
-      ),
+      .../** @type {Record<string, unknown>} */ (request.body),
       ...(rules && { rulesBefore: rules }),
     },
   });
@@ -323,86 +295,8 @@ const deleteProject = async (ctx, request, reply) => {
   reply.status(204);
 };
 
-/**
- * @param {Auth} auth - Request identity
- * @param {Project} project - Visible project
- * @returns {boolean} A person with the built-in project role */
-function canDecideCheck(auth, project) {
-  return (
-    auth.via === 'web' &&
-    (auth.role === 'admin' ||
-      grantsOf(principalOf(auth)).some(
-        g =>
-          (g.group === 'owner' || g.group === 'admin') &&
-          (!g.projects ||
-            g.projects.includes(project.id) ||
-            g.projects.includes(project.name))
-      ))
-  );
-}
-
-/** @param {RouteContext} ctx - Daemon
- * @param {FastifyRequest} request - Scoped read
- * @returns {Promise<unknown>} Last observed rules and proof */
-async function listRules(ctx, request) {
-  const { id } = validate(idParams, request.params, 'params');
-  const auth = authOf(request);
-  const project = await visibleProject(ctx.services, auth, id);
-  const rules = await ctx.services.projects.checkRules(project.id);
-  return { rules, canDecide: canDecideCheck(auth, project) };
-}
-
-/** @param {RouteContext} ctx - Daemon
- * @param {FastifyRequest} request - Confirmed decision
- * @returns {Promise<unknown>} Updated rules */
-async function decideRule(ctx, request) {
-  const auth = authOf(request);
-  if (auth.via !== 'web') {
-    throw forbidden('A project admin must confirm with a passkey');
-  }
-  const { id } = validate(idParams, request.params, 'params');
-  const change = validate(decision, request.body, 'decision');
-  const project = await visibleProject(ctx.services, auth, id);
-  /** @param {Project} current - Locked project */
-  const confirm = async current => {
-    assertMayIn(auth, 'manage', current);
-    if (!canDecideCheck(auth, current)) {
-      throw forbidden('A project admin must confirm with a passkey');
-    }
-    await assertConfirmed(ctx, auth, {
-      line: 'landing',
-      sessionOnly: true,
-      sentence: `Confirm ${change.action} for a check rule in ${current.name}`,
-    });
-  };
-  if (change.action === 'probe') {
-    await startProof(ctx, project, change.digest, confirm);
-  } else {
-    await ctx.services.projects.decideCheck(project.id, change, confirm);
-  }
-  await audit(ctx.services, request, {
-    action: 'project.check-rule',
-    target: project.id,
-    data: change,
-  });
-  return listRules(ctx, request);
-}
-
 /** @type {RouteSpec[]} */
 const ROUTES = [
-  {
-    method: 'GET',
-    url: '/projects/:id/check-rules',
-    preHandler: requireRead(),
-    handler: listRules,
-  },
-  {
-    method: 'POST',
-    url: '/projects/:id/check-rules',
-    preHandler: requireAction('manage'),
-    sensitive: { lines: ['landing'] },
-    handler: decideRule,
-  },
   {
     method: 'GET',
     url: '/projects',

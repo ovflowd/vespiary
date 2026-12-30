@@ -46,12 +46,9 @@ export interface LeaseRequest {
    * jobs of projects that have them stay for a node that can.
    */
   noGitHooks?: boolean;
-  /** The node can prove check rules. An older one would only run the checks. */
-  ruleProof?: boolean;
 }
 
 export interface JobFailure {
-  shadow?: import('#executor/check-selection.mjs').Shadow;
   /** What ended the job, if it was not its own work. */
   kind?: FailureKind;
   /** The satellite wrapper whose final usage may still be in flight. */
@@ -72,7 +69,6 @@ export interface JobFailure {
 }
 
 export interface JobResult {
-  shadow?: import('#executor/check-selection.mjs').Shadow;
   /** The satellite wrapper whose final usage may still be in flight. */
   attempt?: string;
   memory?: import('zod').output<

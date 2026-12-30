@@ -15,7 +15,6 @@ import {
   JobPage,
   ResultBody,
 } from '../../pages/job.mjs';
-import { CheckShadow } from '../../pages/job/check-shadow.mjs';
 import { JobComments } from '../../pages/job/comments.mjs';
 import {
   JobDetails,
@@ -1330,14 +1329,3 @@ export const CopyWorktreeWithChat1100 = copyWorktreeWithChat(1100);
 
 /** @type {StoryObj<typeof JobHeader>} */
 export const CopyWorktreeWithChat1280 = copyWorktreeWithChat(1280);
-
-/** @type {StoryObj<typeof JobHeader>} */
-export const ShadowMiss = {
-  render: () =>
-    html`<${CheckShadow}
-      shadow=${{ reason: 'untrusted rule', savedMs: 1200, proposal: { mode: 'selected', selected: [{ name: 'unit', files: ['./docs.test.mjs'] }] }, misses: [{ rule: 'docs', check: 'upgrade' }] }}
-    />`,
-  play: async ({ canvas }) => {
-    await expect(canvas.getByText('docs missed upgrade')).toBeVisible();
-  },
-};

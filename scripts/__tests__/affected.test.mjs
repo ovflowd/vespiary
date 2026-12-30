@@ -72,6 +72,36 @@ for (const [path, reader] of [
   });
 }
 
+const changedModule = 'src/next/errors.mjs';
+const directTest = 'src/direct.test.mjs';
+
+it('reads sources made to slow it down', () => {
+  const files = Array.from({ length: 500 }, (_, i) => `src/${i}/x/index.mjs`);
+  const tree = new Map([
+    [changedModule, ''],
+    [directTest, "import './next/errors.mjs';"],
+    ['.storybook/preview.mjs', ''],
+    ['web/js/components/__tests__/demo.stories.mjs', ''],
+    ['src/long.test.mjs', `const a = '${'/** '.repeat(500_000)}';`],
+    ['src/many.test.mjs', "f('x/index.mjs');".repeat(100_000)],
+    ...files.map(file => /** @type {const} */ ([file, ''])),
+  ]);
+  const selected = affected([changedModule], tree);
+  assert.deepEqual(selected?.test, [directTest]);
+});
+
+it('gives up on a tree made to fill the memory', () => {
+  const files = Array.from({ length: 1100 }, (_, i) => `src/${i}.test.mjs`);
+  const text = files.map(file => `f('${file}');`).join('');
+  const tree = new Map([
+    [changedModule, ''],
+    ['.storybook/preview.mjs', ''],
+    ['web/js/components/__tests__/demo.stories.mjs', ''],
+    ...files.map(file => /** @type {const} */ ([file, text])),
+  ]);
+  assert.throws(() => affected([changedModule], tree), /Too many names/);
+});
+
 it('includes the tests that scan the changed tree', () => {
   const story = 'web/js/components/__tests__/disclosure.stories.mjs';
   assert.deepEqual(affected([story])?.test.toSorted(), [
@@ -99,6 +129,8 @@ it('runs full suites for shared, missing and unknown inputs', () => {
     'src/__tests__/fixtures/machine.mjs',
     '.storybook/preview.mjs',
     'scripts/affected.mjs',
+    'scripts/node-es-modules.mjs',
+    'scripts/check-paths.mjs',
     'web/js/lib/session.mjs',
     'src/setup.mjs',
     'src/missing.mjs',

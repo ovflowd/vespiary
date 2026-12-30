@@ -95,34 +95,6 @@ for (const driver of DRIVERS) {
     return { t, enqueue, enqueueBig, repairInput, next };
   };
 
-  it(`gives out the proof of a check rule after all other work (${driver})`, async () => {
-    const { t, enqueue, next } = await setup();
-    await using _ = t;
-    const proof = {
-      mode: 'ro',
-      metadata: { ...check, ruleProof: { digest: 'a', probes: 1 } },
-    };
-    await enqueue('proof', { ...proof, priority: 900 });
-    await enqueue('work', { priority: -900 }, 'test');
-    await enqueue('check', { mode: 'ro', metadata: check });
-    await enqueue('second proof', proof);
-    const offer = { ruleProof: true, capacity: 9 };
-    const titles = [];
-    for (let i = 0; i < 4; i++) {
-      const title = await next(offer);
-      titles.push(title);
-    }
-    // One proof at a time.
-    assert.deepEqual(titles, ['check', 'work', 'proof', undefined]);
-    await enqueue('more', {}, 'test');
-    const two = { nodeId: 'n3', ruleProof: true, capacity: 2 };
-    const more = await next(two);
-    const full = await next(two);
-    assert.deepEqual([more, full], ['more', undefined], 'the last free slot');
-    const alone = await next({ nodeId: 'n2', ruleProof: true, capacity: 1 });
-    assert.equal(alone, 'second proof', 'a node with one slot has no other');
-  });
-
   it(`goes past a job that does not fit, then holds back for it (${driver})`, async () => {
     const { t, enqueue, enqueueBig, next } = await setup();
     await using _ = t;

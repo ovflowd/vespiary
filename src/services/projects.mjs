@@ -15,13 +15,11 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { forgetResults } from './check-history.mjs';
-import { operations } from './check-shadow.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
 import {
   projectOverrideFields,
   serializeOverrides,
-  splitLegacyCheckSelection,
   singleCiOverride,
   validSettings,
   invalidSettings,
@@ -36,7 +34,6 @@ import {
 } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import { validateProjectTargets } from './queue/model.mjs';
-import { probeCheck } from './rule-proof.mjs';
 import { changed as writeChanged } from './source-writes.mjs';
 
 /** @import { ProjectDeps as ImportedProjectDeps } from './push-default.mjs' */
@@ -147,7 +144,7 @@ export const isFileProject = project =>
  * Lists every project, by name.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ includeLegacyCi?: boolean }} [options] - Include legacy CI and check selection overrides
+ * @param {{ includeLegacyCi?: boolean }} [options] - Include the original CI override
  * @returns {Promise<Project[]>} The projects
  */
 const list = async ({ store }, { includeLegacyCi } = {}) => {
@@ -211,17 +208,12 @@ const get = async (deps, idOrName, options) => {
  *
  * @param {ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
- * @param {{ confirmLoosening?: ConfirmLoosening, restoreLegacyCheckSelection?: boolean }} [options] - As of `update`
+ * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - As of `update`
  * @returns {Promise<Project>} The project
  */
-const create = async (
-  deps,
-  input,
-  { confirmLoosening, restoreLegacyCheckSelection = false } = {}
-) => {
+const create = async (deps, input, { confirmLoosening } = {}) => {
   const { store, tx, clock } = deps;
-  const seed = splitLegacyCheckSelection(input, restoreLegacyCheckSelection);
-  const data = parseInput(createSchema, seed.input, 'project');
+  const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
   /** @type {{ enabled: boolean, accountId: string | null }} */
@@ -254,7 +246,7 @@ const create = async (
         toFlag(data.reviewInstall ?? false),
         toFlag(push.enabled),
         toJson(data.labels ?? []),
-        serializeOverrides(data, seed.legacy) ?? '{}',
+        serializeOverrides(data) ?? '{}',
         remoteId,
         toJson('sync' in data ? (data.sync ?? {}) : {}),
         clock.now(),
@@ -275,7 +267,7 @@ const create = async (
  * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
- * @param {{ revision?: number, check?: ProjectCheck, confirmLoosening?: ConfirmLoosening, restoreLegacyCheckSelection?: boolean }} [options] - The
+ * @param {{ revision?: number, check?: ProjectCheck, confirmLoosening?: ConfirmLoosening }} [options] - The
  * revision it was made from, for a conditional update, what must hold of the
  * change, checked inside the write before anything is stored, and how to ask an
  * owner before the landing approval rule gets looser
@@ -283,14 +275,8 @@ const create = async (
  */
 const update = (deps, idOrName, patch, options = {}) =>
   deps.tx.run(async () => {
-    const {
-      revision,
-      check,
-      confirmLoosening,
-      restoreLegacyCheckSelection = false,
-    } = options;
-    const seed = splitLegacyCheckSelection(patch, restoreLegacyCheckSelection);
-    const data = parseInput(updateSchema, seed.input, 'project update');
+    const { revision, check, confirmLoosening } = options;
+    const data = parseInput(updateSchema, patch, 'project update');
     const current = await get(deps, idOrName, {
       lock: true,
       includeLegacyCi: true,
@@ -310,10 +296,7 @@ const update = (deps, idOrName, patch, options = {}) =>
     await check?.(current, data);
     await assertProjectRules(deps, current, data, confirmLoosening);
 
-    const changes = changedColumns(data, {
-      ...current.providerOverrides,
-      ...seed.legacy,
-    });
+    const changes = changedColumns(data, current.providerOverrides);
 
     if (changes.length > 0) {
       await deps.store.run(
@@ -454,20 +437,23 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
     return project;
   });
 
-const actions = {
-  ...operations,
-  probeCheck,
-  credentialProjects,
-  invalidSettings,
-  list,
-  get,
-  find,
-  create,
-  update,
-  remove,
-};
-/** The repositories and directories jobs run in.
+/**
+ * The repositories and directories jobs run in.
+ *
  * @param {ProjectDeps} deps - Project and Git services
- * @returns {BoundOperations<typeof actions>} Project operations */
+ * @returns {BoundOperations<{ credentialProjects: typeof credentialProjects,
+ * invalidSettings: typeof invalidSettings, list: typeof list, get: typeof get,
+ * find: typeof find, create: typeof create, update: typeof update, remove:
+ * typeof remove }>} The project operations bound to these dependencies.
+ */
 export const createProjectsService = deps =>
-  bindOperations({ ...deps, getProject: get.bind(null, deps) }, actions);
+  bindOperations(deps, {
+    credentialProjects,
+    invalidSettings,
+    list,
+    get,
+    find,
+    create,
+    update,
+    remove,
+  });

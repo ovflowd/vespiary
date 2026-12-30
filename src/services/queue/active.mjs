@@ -8,7 +8,6 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { recordFailures, recordLost } from '../check-history.mjs';
-import { recordShadow } from '../check-shadow.mjs';
 import { published } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome, toJob } from '../job-model.mjs';
@@ -17,7 +16,6 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
 import { fileKnownChecks } from '../review/known-checks.mjs';
 import { sha } from '../review/verdict.mjs';
-import { recordProof } from '../rule-proof.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { applyFailure } from './failure.mjs';
 import { nodeNames } from './job-node.mjs';
@@ -253,7 +251,7 @@ export const complete = async (deps, id, token, result = {}) => {
     const { issueText, checkedOutBase, ...rest } = result.metadata ?? {};
     const input = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, round, ...push } = completionOutcome(row, input);
-    await recordChecks(deps, row, result, metadata);
+    await recordChecks(deps, row, metadata);
 
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
@@ -330,12 +328,6 @@ export const fail = async (deps, id, token, failure) => {
     }
     const evidence = failure.checkRuns;
     const runs = await fileKnownChecks(deps, row, evidence);
-    const checkShadow = await recordShadow(
-      deps,
-      row,
-      failure.shadow,
-      failure.checkRuns
-    );
     // Its insert shares a lock on the project that the calls above want alone.
     await recordFailures(deps, row, {
       evidence,
@@ -344,7 +336,6 @@ export const fail = async (deps, id, token, failure) => {
       failed: true,
     });
     await applyFailure(deps, row, {
-      checkShadow,
       error: failure.error,
       checkRuns: failure.checkRuns,
       gateFailureSummary: failure.gateFailureSummary,
@@ -453,19 +444,11 @@ async function drainIssues(deps, id) {
 
 /** @param {QueueDeps} deps - Primary
  * @param {Row} row - Locked job
- * @param {JobResult} result - Executor outcome
  * @param {Row} metadata - Stored job evidence */
-async function recordChecks(deps, row, result, metadata) {
+async function recordChecks(deps, row, metadata) {
   const { checkRuns: evidence, baseCommit: tested } = metadata;
   const { mergeReport: verdicts } = metadata;
   const runs = await fileKnownChecks(deps, row, evidence);
-  metadata.proofResult = await recordProof(deps, row, metadata.proofResult);
-  metadata.checkShadow = await recordShadow(
-    deps,
-    row,
-    result.shadow,
-    metadata.checkRuns
-  );
   // Last, for the same reason as in `fail`.
   await recordFailures(deps, row, { evidence, runs, tested, verdicts });
 }

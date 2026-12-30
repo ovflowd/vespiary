@@ -31,7 +31,6 @@ import { isAdmin, may, mayEverywhere } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { AddButton } from './projects/add-button.mjs';
-import { CheckRules } from './projects/check-rules.mjs';
 import { EditProject } from './projects/edit-project.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
 import { MembersDialog } from './projects/members.mjs';
@@ -81,13 +80,12 @@ const ProjectRow = ({ project, active, check, icon, git, onEdit, onRemove }) =>
     ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
       <${ProjectLink} project=${project} icon=${icon} />
-      <div class="row small">
+      <div class="small">
         <a
           href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
           aria-label=${`Jobs for ${project.name}`}
           >Jobs</a
         >
-        ${project.providerOverrides?.checkSelection && html`<a href=${href(`/projects?checks=${encodeURIComponent(project.id)}`)} aria-label=${`Check rules for ${project.name}`}>Check rules</a>`}
       </div>
     </th>
     <td class="small" data-label="Source">
@@ -394,7 +392,6 @@ function CiDialogs({ list }) {
   const runs = list.find(p => p.ci && p.id === query.get('ci'));
   const failing = list.find(p => p.id === query.get('problems'));
   return html`
-    <${CheckRules} list=${list} />
     <${Modal}
       open=${Boolean(runs)}
       title=${`CI · ${runs?.name ?? ''}`}

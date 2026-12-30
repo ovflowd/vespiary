@@ -445,22 +445,6 @@ const asksPasskey = key => {
 };
 
 /**
- * Check session eligibility separately while comparing the entire token response.
- * @param {string} name - The person
- * @param {string} key - The route
- * @param {Answer} answer - The session response
- * @returns {Answer} Expected response for the person's token
- */
-function expectedForToken(name, key, answer) {
-  if (key !== 'GET /api/v1/projects/:id/check-rules' || answer.status !== 200) {
-    return answer;
-  }
-  const body = /** @type {{rules:unknown[],canDecide:boolean}} */ (answer.body);
-  assert.equal(body.canDecide, name === 'owner');
-  return { ...answer, body: { ...body, canDecide: false } };
-}
-
-/**
  * What a route answers a session and a token of the same person, where they
  * differ.
  *
@@ -477,8 +461,7 @@ const compare = async (name, key, place) => {
   // Each caller gets their own things where the call may change them.
   const theirs = reads ? mine : other;
   const cookie = await session();
-  const answer = await call(key, place, cookie, mine);
-  const wanted = expectedForToken(name, key, answer);
+  const wanted = await call(key, place, cookie, mine);
   const got = await call(key, place, token, theirs);
 
   // What was refused is as it was.

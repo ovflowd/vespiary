@@ -1,5 +1,4 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { splitLegacyCheckSelection } from '#services/merge-policy.mjs';
 import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 
 import { enc } from './arguments.mjs';
@@ -118,16 +117,6 @@ const collectionOver = (client, collection) => ({
 });
 
 /**
- * Only request legacy restore when the seed needs it.
- * @param {unknown} input - Project seed
- * @returns {{query:{restoreLegacyCheckSelection:boolean}}|undefined} Admin import option
- */
-const seedProjectOptions = input =>
-  splitLegacyCheckSelection(input, true).legacy
-    ? { query: { restoreLegacyCheckSelection: true } }
-    : undefined;
-
-/**
  * The subset of `Services` that `applySeed` uses, implemented over the REST
  * API. Lets `vespiary config import` and a re-run of `vespiary init` go
  * through a running daemon, whose settings cache would not see direct store
@@ -180,7 +169,7 @@ export const createApiServices = (client, reviewed = new Map()) => ({
      * @param {unknown} input - The new project
      * @returns {Promise<any>} The stored project
      */
-    create: input => client.post('/projects', input, seedProjectOptions(input)),
+    create: input => client.post('/projects', input),
     /**
      * Changes a project through `PATCH /projects/<id>`.
      *
@@ -188,8 +177,7 @@ export const createApiServices = (client, reviewed = new Map()) => ({
      * @param {unknown} patch - The changes
      * @returns {Promise<any>} The stored project
      */
-    update: (id, patch) =>
-      client.patch(`/projects/${enc(id)}`, patch, seedProjectOptions(patch)),
+    update: (id, patch) => client.patch(`/projects/${enc(id)}`, patch),
   },
   people: collectionOver(client, 'people'),
   accounts: collectionOver(

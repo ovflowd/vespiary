@@ -8,7 +8,6 @@ import {
 } from '#config/sections/capacity.mjs';
 import { NODE_NAME_MAX } from '#core/node-name.mjs';
 import { checkRunsSchema } from '#executor/check-report.mjs';
-import { shadowSchema } from '#executor/check-selection.mjs';
 import { launchLimits } from '#executor/controls.mjs';
 import { FAILURE_KINDS, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { forwardTarget } from '#services/forwards.mjs';
@@ -36,6 +35,9 @@ export const joinBody = z.strictObject({
 });
 
 export const swapBody = z.strictObject({});
+
+// Development builds of 0.3.0 still send these. Refusing them would lose a job.
+const ignored = z.unknown().optional();
 
 export const leaseBody = z.strictObject({
   protocol: z.number().int().positive().optional(),
@@ -67,7 +69,7 @@ export const leaseBody = z.strictObject({
   providerLimits: z
     .record(z.string().min(1).max(32), z.number().int().min(0).max(1000))
     .optional(),
-  ruleProof: z.boolean().optional(),
+  ruleProof: ignored,
 });
 
 const leaseRef = {
@@ -88,7 +90,7 @@ export const runningBody = z.strictObject({
 });
 
 export const completeBody = z.strictObject({
-  shadow: shadowSchema.optional(),
+  shadow: ignored,
   memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,
@@ -99,7 +101,7 @@ export const completeBody = z.strictObject({
 });
 
 export const failBody = z.strictObject({
-  shadow: shadowSchema.optional(),
+  shadow: ignored,
   memory: memoryOutcomeSchema.optional(),
   ...leaseRef,
   attempt: runningBody.shape.attempt,

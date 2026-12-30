@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { affected } from '#executor/node-es-modules.mjs';
+import { affected } from './node-es-modules.mjs';
 export { affected };
 
 // The full suite can take close to an hour on a small job node.

@@ -313,7 +313,6 @@ const leaseJob = async (ctx, request) => {
       wait.cpuBlocked = true;
     },
     ...nodeAbilities(node),
-    ruleProof: body.ruleProof,
     projects: body.projects,
     unavailable: body.unavailable,
     signedOut: body.signedOut,

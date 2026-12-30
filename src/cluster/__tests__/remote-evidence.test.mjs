@@ -15,7 +15,6 @@ import { createRemoteQueueClient } from '../remote-queue.mjs';
 it('drops test reports that do not fit a request to the primary', async t => {
   /** @type {any[]} */
   const bodies = [];
-  const shadow = { reason: 'full', rules: [], paths: [], guards: [] };
   const server = createServer(async (request, response) => {
     const reading = request.method === 'POST' ? json(request) : undefined;
     const sent = await reading;
@@ -56,13 +55,8 @@ it('drops test reports that do not fit a request to the primary', async t => {
       metadata: { checkRuns, model: 'made-up' },
     });
     const done = bodies.at(-1).metadata;
-    await client.fail('j', 'lease', {
-      error: filler || 'x',
-      checkRuns,
-      shadow,
-    });
+    await client.fail('j', 'lease', { error: filler || 'x', checkRuns });
     const [failed] = bodies.at(-1).checkRuns;
-    assert.equal(bodies.at(-1).shadow, undefined);
     for (const run of [done.checkRuns[0], failed]) {
       assert.equal(Boolean(run.compact), kept);
       assert.equal(run.oversize, kept ? undefined : true);

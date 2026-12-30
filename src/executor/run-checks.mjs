@@ -3,7 +3,6 @@ import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { checkCommand } from './check-command.mjs';
 import { checkProblem } from './check-problem.mjs';
 import { metFullDisk } from './failure-kind.mjs';
-import { runProof } from './run-proof.mjs';
 
 /** @import { AgentIo, ChildExit, Supervisor, WrapperRun } from './types.d.ts' */
 
@@ -18,9 +17,6 @@ export async function runChecks(run, supervisor, { output, collector }) {
   const { spec } = run;
   if (spec.queueIntegration) {
     return { code: 0, signal: null, spawnError: null };
-  }
-  if (spec.proof) {
-    return runProof(run, supervisor, { output, collector });
   }
   /** @type {ChildExit} */
   let exit = { code: null, signal: null, spawnError: null };

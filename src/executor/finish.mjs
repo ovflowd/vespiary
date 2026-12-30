@@ -8,7 +8,6 @@ import { mainModel } from '#providers/usage.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
-import { collectShadow } from './check-snapshot.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
 import { fail, keepStopped, wasSignedOut } from './finish-failure.mjs';
 import {
@@ -175,7 +174,6 @@ const recordMetadata = (item, status, metadata) => {
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.checkRuns = status.checkRuns;
-  metadata.proofResult = status.proofResult;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
   metadata.gatePassed = status.gatePassed ?? false;
@@ -258,7 +256,6 @@ const succeed = async (runtime, item, { status, metadata }) => {
   if (!failure) {
     failure = await saveBranch(runtime, item, metadata, target.unasked);
   }
-  const shadow = await collectShadow(runtime, item, metadata.commit);
   if (failure) {
     await holdUnsaved(runtime, item, failure);
     await releaseGit(runtime, item);
@@ -267,7 +264,6 @@ const succeed = async (runtime, item, { status, metadata }) => {
         ...usage,
         retryable: false,
         ...failure,
-        shadow,
         checkRuns: status.checkRuns,
         exitCode: 0,
         memory: completedMemory(item, status),
@@ -287,7 +283,6 @@ const succeed = async (runtime, item, { status, metadata }) => {
       exitCode: 0,
       resultSummary: result.trim().slice(0, RESULT_SUMMARY_CHARS) || null,
       resultText: result,
-      shadow,
       metadata,
       memory: completedMemory(item, status),
     })
