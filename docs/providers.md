@@ -23,6 +23,8 @@ Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary do
 to check namespace support. Bubblewrap must be able to mount a fresh `/proc` in the
 review's PID namespace. If the mount fails or `/proc/self` reports a different PID,
 the review stops before exporting the commit. Use a worker that passes the probe.
+Doctor reports this as a parent-review warning when Codex's user namespace probe
+passes. Failure to create a user namespace still fails doctor on nodes with a Codex role.
 Providers run in a writable export of the parent commit.
 After setup, checks in the export can read Git history at the reviewed commit. The
 export has a private read-only index, branches and tags from the checkout, and no

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { accessSync, constants } from 'node:fs';
 
-import { probeSandbox } from '#executor/sandbox-probe.mjs';
+import { probeReviewSandbox } from '#executor/sandbox-probe.mjs';
 
 /**
  * Names why Bubblewrap cannot run here, so that its tests can be skipped.
@@ -32,7 +32,7 @@ export async function reviewSandboxProblem() {
   if (reason) {
     return reason;
   }
-  const probe = await probeSandbox(process.env);
+  const probe = await probeReviewSandbox(process.env);
   return probe.code === 0
     ? null
     : probe.stderr || 'Bubblewrap user namespace probe failed';

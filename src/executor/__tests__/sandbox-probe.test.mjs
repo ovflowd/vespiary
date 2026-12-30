@@ -23,6 +23,7 @@ import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
 import { sandboxHint } from '../sandbox-hint.mjs';
 import {
+  probeReviewSandbox,
   probeSandbox,
   sandboxedCommand,
   PROC_SCRIPT,
@@ -82,7 +83,7 @@ describe('sandbox probe', () => {
 
   it('probes the namespace and mounts used by parent reviews', async () => {
     const bin = await fakeBwrap(join(dir, 'ok'), 'exit 0');
-    const probe = await probeSandbox({ PATH: bin });
+    const probe = await probeReviewSandbox({ PATH: bin });
     assert.deepEqual(probe, { code: 0, errorCode: null, stderr: '' });
     const args = await readFile(join(bin, 'args'), 'utf8');
     assert.equal(
@@ -95,38 +96,58 @@ describe('sandbox probe', () => {
     [
       'denied proc mount',
       'bwrap: Cannot mount proc on /proc: Operation not permitted',
+      0,
       /fresh \/proc.*PID namespace/,
       /worker service permits a fresh \/proc/,
     ],
     [
       'mismatched PID namespace',
       '/proc/self does not match the PID namespace',
+      0,
       /fresh \/proc.*PID namespace/,
       /worker service permits a fresh \/proc/,
     ],
     [
       'denied UID map',
       'bwrap: setting up uid map: Permission denied',
+      1,
       /requires working bubblewrap isolation/,
       /apparmor_parser/,
     ],
   ]);
-  for (const [kind, message, requirement, hint] of failures) {
-    it(`refuses the export and diagnoses ${kind}`, async () => {
+  for (const [kind, message, userCode, requirement, hint] of failures) {
+    it(`separates Codex health from review isolation for ${kind}`, async t => {
       const bin = await fakeBwrap(
         join(dir, kind),
         `
+if [ "${userCode}" -ne 0 ]; then echo '${message}' >&2; exit 1; fi
 case "$*" in
   *"--proc /proc"*) echo '${message}' >&2; exit 1 ;;
-  *) exit 0 ;;
+  *"--unshare-user"*"/bin/true") exit 0 ;;
+  *) exit 2 ;;
 esac`
       );
-      const probe = await probeSandbox({ PATH: bin });
+      const env = { PATH: bin };
+      const sandbox = await probeSandbox(env);
+      assert.equal(sandbox.code, userCode);
+      const probe = await probeReviewSandbox(env);
       assert.equal(probe.code, 1);
       assert.equal(probe.stderr, message);
       assert.match(sandboxHint(probe.stderr, false) ?? '', hint);
+      const socket = socketPath(
+        dir,
+        `case-${failures.findIndex(entry => entry[0] === kind)}`
+      );
+      const server = await startLauncher(socket, bin);
+      t.after(() => server.close());
+      const launcherCodex = await requestAgent(socket, { op: 'sandbox' });
+      const launcherReview = await requestAgent(socket, {
+        op: 'reviewSandbox',
+      });
+      assert.deepEqual(launcherCodex.sandbox, sandbox);
+      assert.deepEqual(launcherReview.sandbox, probe);
       await assert.rejects(
-        sandboxedCommand([dir], { command: 'git', args: [] }, { PATH: bin }),
+        sandboxedCommand([dir], { command: 'git', args: [] }, env),
         requirement
       );
     });

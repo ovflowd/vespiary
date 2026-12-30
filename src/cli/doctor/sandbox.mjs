@@ -1,7 +1,7 @@
 import { pathExists } from '#core/file-entry.mjs';
 import { requestAgent } from '#executor/isolation.mjs';
 import { sandboxHint } from '#executor/sandbox-hint.mjs';
-import { probeSandbox } from '#executor/sandbox-probe.mjs';
+import { probeReviewSandbox, probeSandbox } from '#executor/sandbox-probe.mjs';
 import { inContainer } from '#updates/system.mjs';
 
 import { nodeRoles } from './agents.mjs';
@@ -33,22 +33,23 @@ import { nodeRoles } from './agents.mjs';
  *
  * @param {BootstrapConfig | null} config - The bootstrap config
  * @param {NodeJS.ProcessEnv} env - The environment for a local run
+ * @param {'sandbox' | 'reviewSandbox'} op - The capability to check
  * @returns {Promise<{ who: string, probe: SandboxProbe | null, problem:
  * string | null }>} Who bwrap ran as, how it went, or why it could not run
  */
-const runProbe = async (config, env) => {
+const runProbe = async (config, env, op) => {
   const agentUser = config?.executor.agentUser;
   if (!agentUser) {
-    const probe = await probeSandbox(env);
+    const probe = await (op === 'sandbox'
+      ? probeSandbox(env)
+      : probeReviewSandbox(env));
 
     return { who: 'this user', probe, problem: null };
   }
 
   const who = `the agent user (${agentUser})`;
   try {
-    const reply = await requestAgent(config.executor.agentSocket, {
-      op: 'sandbox',
-    });
+    const reply = await requestAgent(config.executor.agentSocket, { op });
 
     return {
       who,
@@ -60,6 +61,38 @@ const runProbe = async (config, env) => {
   } catch (error) {
     return { who, probe: null, problem: /** @type {Error} */ (error).message };
   }
+};
+
+/**
+ * Reports review isolation separately once the Codex user namespace works.
+ * @param {Pick<SandboxCheckOptions, 'config' | 'env' | 'exists'>} options - Where to run
+ * @param {string} who - The user that ran the probe
+ * @returns {Promise<Pick<Check, 'status' | 'detail' | 'data'>>} The result
+ */
+const checkReview = async ({ config, env, exists = pathExists }, who) => {
+  const { probe, problem } = await runProbe(config, env, 'reviewSandbox');
+  const userNamespace = `bwrap creates a user namespace as ${who}`;
+  if (!probe) {
+    return {
+      status: 'warn',
+      detail: `${userNamespace}; could not check parent review isolation: ${problem}`,
+    };
+  }
+  if (probe.code === 0) {
+    return {
+      status: 'ok',
+      detail: `${userNamespace} and isolates parent reviews`,
+    };
+  }
+  const { stderr, code } = probe;
+  const said = stderr.split('\n')[0] || `exit code ${code}`;
+  const container = await inContainer({ env, exists });
+  const hint = sandboxHint(stderr, container);
+  return {
+    status: 'warn',
+    detail: `${userNamespace}; parent review isolation failed: ${said}${hint ? `; ${hint}` : ''}`,
+    data: { ...probe },
+  };
 };
 
 /**
@@ -94,7 +127,7 @@ export const sandboxCheck = async ({
     platform,
   };
   const usesCodex = settings ? nodeRoles(settings, node).has('codex') : false;
-  const { who, probe, problem } = await runProbe(config, env);
+  const { who, probe, problem } = await runProbe(config, env, 'sandbox');
   if (!probe) {
     return {
       ...check,
@@ -114,11 +147,8 @@ export const sandboxCheck = async ({
   }
 
   if (probe.code === 0) {
-    return {
-      ...check,
-      status: 'ok',
-      detail: `bwrap creates a user namespace as ${who}`,
-    };
+    const review = await checkReview({ config, env, exists }, who);
+    return { ...check, ...review };
   }
 
   const said = probe.stderr.split('\n')[0] || `exit code ${probe.code}`;

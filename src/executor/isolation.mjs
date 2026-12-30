@@ -23,7 +23,7 @@ import { probeGpu } from './gpu.mjs';
 import { killGroup } from './job-group.mjs';
 import { isPortRefused } from './port-probe.mjs';
 import { clearReviews } from './review-scratch.mjs';
-import { probeSandbox } from './sandbox-probe.mjs';
+import { probeReviewSandbox, probeSandbox } from './sandbox-probe.mjs';
 import { agentReplySchema, agentRequestSchema } from './schemas.mjs';
 import { runExecWrapper } from './wrapper.mjs';
 
@@ -222,6 +222,10 @@ const runProbe = async (request, { env, gpuProbe }) => {
   switch (request.op) {
     case 'sandbox': {
       const sandbox = await probeSandbox(env);
+      return { sandbox };
+    }
+    case 'reviewSandbox': {
+      const sandbox = await probeReviewSandbox(env);
       return { sandbox };
     }
     case 'gpu': {

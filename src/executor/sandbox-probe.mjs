@@ -186,14 +186,14 @@ export const sandboxedCommand = async (
 };
 
 /**
- * Runs bubblewrap, Codex's sandbox, as the current user, to see whether it can
- * create a user namespace here.
+ * Runs a Bubblewrap capability check with the current user's privileges.
  *
+ * @param {string[]} args - Bubblewrap arguments for the check
  * @param {NodeJS.ProcessEnv} env - The environment, for PATH
  * @returns {Promise<SandboxProbe>} How bwrap exited, and what it printed
  */
-export const probeSandbox = async env => {
-  const result = await runCommand('bwrap', restrictWrites([], PROC_CHECK), {
+const runProbe = async (args, env) => {
+  const result = await runCommand('bwrap', args, {
     env: minimalEnv(env),
     timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
   });
@@ -206,3 +206,31 @@ export const probeSandbox = async env => {
       .slice(0, SANDBOX_PROBE_STDERR_MAX),
   };
 };
+
+/**
+ * Tests the user namespace Codex needs. The command is trusted and requires
+ * no procfs in a new PID namespace.
+ * @param {NodeJS.ProcessEnv} env - The environment, for PATH
+ * @returns {Promise<SandboxProbe>} The user namespace result
+ */
+export const probeSandbox = env =>
+  runProbe(
+    [
+      '--die-with-parent',
+      '--unshare-user',
+      '--ro-bind',
+      '/',
+      '/',
+      '--',
+      '/bin/true',
+    ],
+    env
+  );
+
+/**
+ * Tests the PID and mount isolation required for untrusted parent reviews.
+ * @param {NodeJS.ProcessEnv} env - The environment, for PATH
+ * @returns {Promise<SandboxProbe>} The review sandbox result
+ */
+export const probeReviewSandbox = env =>
+  runProbe(restrictWrites([], PROC_CHECK), env);

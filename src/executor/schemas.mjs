@@ -155,6 +155,7 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
   // `vespiary doctor`: runs bubblewrap as the agent user, in the agent unit's
   // sandbox, where Codex runs it.
   z.strictObject({ op: z.literal('sandbox') }),
+  z.strictObject({ op: z.literal('reviewSandbox') }),
   // `vespiary doctor`: runs a GPU container as the agent user, with the Docker
   // that user's jobs reach.
   z.strictObject({ op: z.literal('gpu') }),

@@ -10,7 +10,7 @@ import { runCommand } from '#core/process.mjs';
 import { pinFolder, readPinned } from './checkout-files.mjs';
 import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
-import { probeSandbox, sandboxedCommand } from './sandbox-probe.mjs';
+import { probeReviewSandbox, sandboxedCommand } from './sandbox-probe.mjs';
 
 /** Linux opens no longer path, and neither does npm. */
 const MAX_PATH = 4096;
@@ -134,7 +134,7 @@ export const reviewInvocation = async (
         args: landlockArgs([dir, tmp], ['npm', ...args]),
       };
     }
-    const probe = await probeSandbox(env);
+    const probe = await probeReviewSandbox(env);
     if (probe.code === 0) {
       const boxed = await sandboxedCommand(
         [dir, tmp],
