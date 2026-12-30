@@ -301,6 +301,10 @@ for landing requires automatic enrollment on that branch. The branch is the job'
 `--base-ref`, or the project default recorded when the job was queued. A missing base stays
 unknown even if the project later gets a default. A fix, follow-up, sub-job or new run of
 succeeded work inherits the original branch. If its recorded checkout and the original branch disagree, the branch is unknown.
+It is also unknown when you name another base than the branch of the source, so that work waits for
+a person. A sub-job or a new run queued under the branch's name keeps it after you remove its
+source from the history. A fix, a follow-up and a run on the same commit wait for a person then.
+The name a node reports for its checkout counts only when it is a spelling of the job's own base.
 If `--base-ref origin/main` checks out the literal branch `origin/main`, the job is built for
 `origin/main`. If checkout falls back to tracking `main`, the job is built for `main`.
 Older runs with that shorthand need checkout evidence to identify their branch. For work
@@ -315,6 +319,7 @@ unknown or the queue does not serve it, the work stays reviewed. The job and rev
 There is no landing alert and no need to port the work.
 When selecting review follow-ups for one job, choose work from one known branch.
 Automatic clean-up groups follow-ups by branch and leaves those with unknown bases open.
+Both apply to Git projects and to path projects that have a default branch.
 
 `mergeQueue.queueReviewedWork` decides for a project whether approved work joins by itself.
 **Queue reviewed work** at the head of the queue sets it, and so do `vespiary merge-queue automatic`

@@ -26,6 +26,7 @@ import { pinReview } from '../merge-policy.mjs';
 import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
+import { keepSourceBases } from '../work-base.mjs';
 import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
@@ -192,7 +193,7 @@ export const enqueue = async (deps, input, actor) => {
       links,
     ]);
     await recordIssueRequest(deps, id, actor);
-    await lineage(deps, data, { id, project, actor, managed }, linked.sources);
+    await lineage(deps, data, { id, project, actor, origin }, linked.sources);
     await tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
       projectId: project.id,
@@ -318,11 +319,22 @@ async function prepare(deps, data) {
   return { project, swarm, provider, mode: data.mode };
 }
 
+/** @param {z.output<typeof enqueueSchema>} data - Linked job
+ * @param {string|undefined} rerunId - Verified source of a copy
+ * @returns {(string|null|undefined)[]} The sub-job or copy source. Fixes and
+ * reviews take their target from the job they continue. */
+const madeFrom = (data, rerunId) => {
+  const child = data.kind === 'agent' && !data.metadata.fixOf;
+  return [data.parent, rerunId, child ? data.parentId : undefined];
+};
+
 /** @param {QueueDeps} deps - Transaction
  * @param {z.output<typeof enqueueSchema>} data - Work
- * @param {{id:string,project:Project,actor:Actor,managed:boolean}} created - Job
+ * @param {{id:string,project:Project,actor:Actor,origin:{managed:boolean,rerunId?:string}}} created - Job
  * @param {Set<unknown>} sources - Personal context sources */
-async function lineage(deps, data, { id, project, actor, managed }, sources) {
+async function lineage(deps, data, created, sources) {
+  const { id, project, actor, origin } = created;
+  await keepSourceBases(deps, project, id, madeFrom(data, origin.rerunId));
   await recordRelations(deps, data, id, {
     project: project.id,
     actor: actor.by,
@@ -330,7 +342,7 @@ async function lineage(deps, data, { id, project, actor, managed }, sources) {
   if (data.parent || data.followUpOf) {
     sources.add(data.parent ?? data.followUpOf);
   }
-  await startReview(deps, id, data, managed);
+  await startReview(deps, id, data, origin.managed);
   await inheritContext(deps, id, sources);
 }
 

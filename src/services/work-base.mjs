@@ -6,9 +6,11 @@ import {
   queueAddress,
   requestedBranch,
 } from '#git/branches/work-target.mjs';
+import { fromJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
-import { DELETE_CHUNK } from './constants.mjs';
+import { DELETE_CHUNK, JOB_SOURCE_BASES_NAMESPACE } from './constants.mjs';
+import { setValue } from './kv.mjs';
 
 /** @import {Project,ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -125,15 +127,17 @@ async function namedBase(store, project, row, ref) {
   return { from: sources[0].id };
 }
 
-/** @typedef {{base?:string,sources:string[]}} Evidence */
+/** @typedef {{base?:string,sources:string[],kept:Record<string,string>}} Evidence */
 
 /** @param {Map<string,Evidence>} evidence - Recorded branches and dependencies
+ * @param {Set<string>} found - Jobs still in the history
  * @param {string[]} ids - Requested jobs
  * @returns {Map<string,string>} Only unambiguous branches */
-function agreedBases(evidence, ids) {
+function agreedBases(evidence, found, ids) {
   /** @type {Map<string,string|undefined>} */
   const resolved = new Map();
   /** A cycle, missing source or disagreement leaves the whole chain unknown.
+   * A removed source can still confirm the branch a job itself names.
    * @param {string} id - Job in this project
    * @returns {string|undefined} Branch supported by all evidence */
   function resolve(id) {
@@ -144,7 +148,8 @@ function agreedBases(evidence, ids) {
     resolved.set(id, undefined);
     let branch = item.base;
     for (const source of item.sources) {
-      const other = resolve(source);
+      const removed = item.base && !found.has(source);
+      const other = removed ? item.kept[source] : resolve(source);
       if (!other || (branch && branch !== other)) {
         return;
       }
@@ -172,6 +177,8 @@ function agreedBases(evidence, ids) {
 export async function workBases({ store }, project, ids) {
   /** @type {Map<string,Evidence>} */
   const evidence = new Map();
+  /** @type {Set<string>} */
+  const found = new Set();
   const pending = new Set(ids);
   const seen = new Set(ids);
   while (pending.size) {
@@ -185,11 +192,13 @@ export async function workBases({ store }, project, ids) {
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='followUpOf' LIMIT 1) AS follow_up,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='fixOf' LIMIT 1) AS fix,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='rerunOf' LIMIT 1) AS rerun,
-        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='parent' LIMIT 1) AS parent
+        (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='parent' LIMIT 1) AS parent,
+        (SELECT value FROM kv WHERE namespace='${JOB_SOURCE_BASES_NAMESPACE}' AND key=jobs.id) AS source_bases
         FROM jobs WHERE project_id=? AND id IN ${sqlList(chunk)}`,
         [project.id, ...chunk]
       );
       for (const row of jobs) {
+        found.add(row.id);
         const { from, base } = await step(store, project.id, row);
         if (!from && !base) {
           continue;
@@ -203,7 +212,8 @@ export async function workBases({ store }, project, ids) {
             )
           ),
         ];
-        evidence.set(row.id, { base, sources });
+        const kept = fromJson(row.source_bases, {});
+        evidence.set(row.id, { base, sources, kept });
         for (const source of sources.filter(id => !seen.has(id))) {
           seen.add(source);
           pending.add(source);
@@ -211,7 +221,28 @@ export async function workBases({ store }, project, ids) {
       }
     }
   }
-  return agreedBases(evidence, ids);
+  return agreedBases(evidence, found, ids);
+}
+
+/** Removing a source from the history must not take the branch of the work made
+ * from it, so record what the sources were for while they are there.
+ * @param {ServiceDeps} deps - The transaction that queues the job
+ * @param {Project} project - Repository
+ * @param {string} id - The new job
+ * @param {(string|null|undefined)[]} sources - Jobs it was made from */
+export async function keepSourceBases(deps, project, id, sources) {
+  const ids = sources.filter(source => typeof source === 'string');
+  if (!ids.length) {
+    return;
+  }
+  const bases = await workBases(deps, project, ids);
+  if (bases.size) {
+    await setValue(deps, {
+      namespace: JOB_SOURCE_BASES_NAMESPACE,
+      key: id,
+      value: Object.fromEntries(bases),
+    });
+  }
 }
 
 /** @param {string} base - Resolved branch

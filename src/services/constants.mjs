@@ -298,6 +298,9 @@ export const MCP_CONFIRM_KIND = 'mcp.confirm';
 /** Internal request attribution keyed by job id. */
 export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
 
+/** What each source of a job was for when the job was queued. */
+export const JOB_SOURCE_BASES_NAMESPACE = 'job.source-bases';
+
 export const ISSUE_WRITE_KIND = 'issue.write';
 /**
  * An approval Vespiary files for every upgrade of a node's system packages

@@ -9,6 +9,7 @@ import {
   DELETE_CHUNK,
   HISTORY_STATES,
   ISSUE_REQUESTS_NAMESPACE,
+  JOB_SOURCE_BASES_NAMESPACE,
   MAX_DELETE_IDS,
   MAX_JOB_SEARCH,
 } from './constants.mjs';
@@ -88,8 +89,8 @@ export const deleteJobRows = async (deps, ids) => {
       chunk
     );
     await store.run(
-      `DELETE FROM kv WHERE namespace = ? AND key IN ${inChunk}`,
-      [ISSUE_REQUESTS_NAMESPACE, ...chunk]
+      `DELETE FROM kv WHERE namespace IN (?, ?) AND key IN ${inChunk}`,
+      [ISSUE_REQUESTS_NAMESPACE, JOB_SOURCE_BASES_NAMESPACE, ...chunk]
     );
     await store.run(
       `DELETE FROM jobs WHERE id IN ${inChunk} AND state IN ${sqlList(HISTORY_STATES)}`,

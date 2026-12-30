@@ -1860,39 +1860,44 @@ for (const [entry, base] of /** @type {const} */ ([
   });
 }
 
-for (const ref of ['refs/tags/v1', null, 'next']) {
-  it(`ranks cleanup within known branches (${ref})`, async () => {
-    await using t = await createTestServices();
-    const { projects, followups, jobs } = t.services;
-    await projects.create({
-      name: 'demo',
-      sourceKind: 'git',
-      source: 'https://example.test/owner/demo.git',
-      defaultBranch: 'main',
-      providerOverrides: { review: converge },
+for (const [sourceKind, source] of /** @type {const} */ ([
+  ['git', 'https://example.test/owner/demo.git'],
+  ['path', '/srv/demo'],
+])) {
+  for (const ref of ['refs/tags/v1', null, 'next']) {
+    it(`ranks cleanup within known branches (${sourceKind}, ${ref})`, async () => {
+      await using t = await createTestServices();
+      const { projects, followups, jobs } = t.services;
+      await projects.create({
+        name: 'demo',
+        sourceKind: /** @type {'git'} */ (sourceKind),
+        source,
+        defaultBranch: 'main',
+        providerOverrides: { review: converge },
+      });
+      const first = await reviewed(t, [outside('older')]);
+      await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [ref, first]);
+      t.clock.advance(1000);
+      const second = await reviewed(t, [outside('newer')], { branch: 'other' });
+      const items = await listed(t);
+      await assert.rejects(
+        followups.queueJob(
+          all,
+          items.map(item => item.id),
+          by
+        ),
+        /one known base/
+      );
+      const { jobId, count } = await followups.cleanUp(all, 'demo', by);
+      assert.equal(count, 1);
+      const job = await jobs.get(jobId);
+      assert.equal(job.baseRef, ref === 'next' ? 'next' : 'main');
+      const records = await listed(t);
+      assert.equal(
+        records.find(item => item.workId === (ref === 'next' ? second : first))
+          ?.jobId,
+        null
+      );
     });
-    const first = await reviewed(t, [outside('older')]);
-    await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [ref, first]);
-    t.clock.advance(1000);
-    const second = await reviewed(t, [outside('newer')], { branch: 'other' });
-    const items = await listed(t);
-    await assert.rejects(
-      followups.queueJob(
-        all,
-        items.map(item => item.id),
-        by
-      ),
-      /one known base/
-    );
-    const { jobId, count } = await followups.cleanUp(all, 'demo', by);
-    assert.equal(count, 1);
-    const job = await jobs.get(jobId);
-    assert.equal(job.baseRef, ref === 'next' ? 'next' : 'main');
-    const records = await listed(t);
-    assert.equal(
-      records.find(item => item.workId === (ref === 'next' ? second : first))
-        ?.jobId,
-      null
-    );
-  });
+  }
 }

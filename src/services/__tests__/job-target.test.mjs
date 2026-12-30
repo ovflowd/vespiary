@@ -52,6 +52,14 @@ const again = async source => {
   return job;
 };
 
+/** @param {Job} job - Work
+ * @returns {Promise<string|undefined>} The branch it can join the queue of */
+const queuedFor = async job => {
+  const project = await t.services.projects.get(job.projectId);
+  const bases = await workBases({ store: t.store }, project, [job.id]);
+  return bases.get(job.id);
+};
+
 queueSuite(
   enqueue => {
     for (const sourceKind of ['path', 'git']) {
@@ -277,6 +285,142 @@ function targets(enqueue, sourceKind) {
         assert.equal(made.baseRef, baseRef);
       }
     });
+  });
+
+  describe('after the source is removed from the history', () => {
+    beforeEach(async () => {
+      const [project] = await t.services.projects.list();
+      await t.services.projects.update(project.id, { defaultBranch: 'main' });
+    });
+
+    for (const [name, make] of /** @type {const} */ ([
+      [
+        'sub-job',
+        (/** @type {Job} */ source, /** @type {Fields} */ extra) =>
+          enqueue('made', { mode: 'rw', parent: source.id, ...extra }),
+      ],
+      [
+        'child of waiting work',
+        (/** @type {Job} */ source, /** @type {Fields} */ extra) =>
+          enqueue('made', { mode: 'rw', parentId: source.id, ...extra }),
+      ],
+    ])) {
+      for (const branch of ['main', 'next']) {
+        it(`still knows the branch of a ${name} for ${branch}`, async () => {
+          const source = await enqueue('source', {
+            mode: 'rw',
+            baseRef: branch,
+          });
+          const made = await make(source, {});
+          await t.services.queue.cancel(made.id, by);
+          await finish(source);
+          await t.services.jobs.remove({ ids: [source.id] }, by);
+          const known = await queuedFor(made);
+          assert.equal(known, branch);
+        });
+      }
+
+      it(`keeps a person for another branch of a ${name}`, async () => {
+        const source = await enqueue('source', {
+          mode: 'rw',
+          baseRef: 'next',
+        });
+        const made = await make(source, { baseRef: 'other' });
+        await t.services.queue.cancel(made.id, by);
+        await finish(source);
+        const before = await queuedFor(made);
+        assert.equal(before, undefined);
+        await t.services.jobs.remove({ ids: [source.id] }, by);
+        const known = await queuedFor(made);
+        assert.equal(known, undefined);
+      });
+    }
+
+    it('keeps a person for another branch of a follow-up', async () => {
+      const source = await enqueue('source', { mode: 'rw', baseRef: 'next' });
+      const made = await enqueue('made', {
+        mode: 'rw',
+        baseRef: 'other',
+        followUpOf: source.id,
+      });
+      const known = await queuedFor(made);
+      assert.equal(known, undefined);
+    });
+
+    it('still knows the branch of a copy', async () => {
+      const source = await enqueue('source', { mode: 'rw', baseRef: 'next' });
+      const done = await finish(source);
+      const copy = await again(done);
+      await t.services.jobs.remove({ ids: [source.id] }, by);
+      const known = await queuedFor(copy);
+      assert.equal(known, 'next');
+    });
+
+    it('still knows the branch of a sub-job of a removed sub-job', async () => {
+      const source = await enqueue('source', { mode: 'rw', baseRef: 'next' });
+      const part = await enqueue('part', { mode: 'rw', parent: source.id });
+      const piece = await enqueue('piece', { mode: 'rw', parent: part.id });
+      for (const { id } of [source, part, piece]) {
+        await t.services.queue.cancel(id, by);
+      }
+      await t.services.jobs.remove({ ids: [source.id, part.id] }, by);
+      const known = await queuedFor(piece);
+      assert.equal(known, 'next');
+    });
+
+    it('forgets what it recorded together with the job', async () => {
+      const source = await enqueue('source', { mode: 'rw', baseRef: 'next' });
+      const part = await enqueue('part', { mode: 'rw', parent: source.id });
+      for (const { id } of [source, part]) {
+        await t.services.queue.cancel(id, by);
+      }
+      const recorded = async () => {
+        const row = await t.store.get(
+          "SELECT COUNT(*) AS n FROM kv WHERE namespace='job.source-bases'"
+        );
+        return Number(row?.n);
+      };
+      const before = await recorded();
+      assert.equal(before, 1);
+      await t.services.jobs.remove({ ids: [source.id, part.id] }, by);
+      const after = await recorded();
+      assert.equal(after, 0);
+    });
+
+    it('asks a person about a job with no record of its source', async () => {
+      const source = await enqueue('source', { mode: 'rw', baseRef: 'next' });
+      const part = await enqueue('part', { mode: 'rw', parent: source.id });
+      for (const { id } of [source, part]) {
+        await t.services.queue.cancel(id, by);
+      }
+      // As an earlier version queued it.
+      await t.store.run("DELETE FROM kv WHERE namespace='job.source-bases'");
+      await t.services.jobs.remove({ ids: [source.id] }, by);
+      const known = await queuedFor(part);
+      assert.equal(known, undefined);
+    });
+  });
+
+  describe('the branch a node reports for its checkout', () => {
+    for (const [asked, reported, expected] of /** @type {const} */ ([
+      ['next', 'main', 'next'],
+      ['refs/heads/next', 'next', 'next'],
+      ['origin/next', 'next', 'next'],
+      ['origin/next', 'origin/next', 'origin/next'],
+      ['origin/next', 'main', undefined],
+      ['d'.repeat(40), 'main', undefined],
+    ])) {
+      it(`does not choose the target (${asked}, ${reported})`, async () => {
+        const { projects } = t.services;
+        const [project] = await projects.list();
+        await projects.update(project.id, { defaultBranch: 'main' });
+        const source = await enqueue('source', { mode: 'rw', baseRef: asked });
+        await finish(source, { checkedOutBase: reported });
+        const after = await projects.get(source.projectId);
+        const bases = await workBases({ store: t.store }, after, [source.id]);
+        assert.equal(bases.get(source.id), expected);
+      });
+    }
   });
 
   describe('sources that name their target', () => {

@@ -113,7 +113,8 @@ async function assertQuotable({ store }, items) {
 /** @param {Deps} deps - Services
  * @param {Followup[]} items - Open records of one project
  * @returns {Promise<Targets & {required:boolean}>}
- * Their project and known branches. Only a Git project has to have one for each. */
+ * Their project and known branches. Only a path project without a default
+ * branch may go without: there is no branch such a job could go to wrongly. */
 async function targetsOf(deps, items) {
   const project = await deps.projects.get(items[0].projectId);
   const bases = await workBases(
@@ -121,7 +122,9 @@ async function targetsOf(deps, items) {
     project,
     items.map(item => item.workId)
   );
-  return { project, bases, required: project.sourceKind === 'git' };
+  const required =
+    project.sourceKind === 'git' || Boolean(project.defaultBranch);
+  return { project, bases, required };
 }
 
 /** @param {Awaited<ReturnType<typeof targetsOf>>} targets - Known branches

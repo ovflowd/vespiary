@@ -35,7 +35,8 @@ you name another one with `--base-ref` (`baseRef` in the API, **Base branch** in
 on top of another job's `vespiary/` branch that is the branch below both. If a job started from a
 commit, a tag or an unknown job branch, Vespiary cannot tell what it is for. It then refuses new work
 that changes files until you name the branch. Read-only work, and work that a running worker asks
-for, starts where the source started.
+for, starts where the source started. If you name another branch than the one of the source, the
+[merge queue](merge-queue.md#queue-and-review) does not take the work by itself.
 
 Add `dependsOn` with an array of existing job IDs in the same project. Only new jobs
 can acquire dependencies, preventing cycles. Each dependency must succeed before
