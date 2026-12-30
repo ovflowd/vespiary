@@ -290,11 +290,11 @@ const ack = (deps, ids, actor) =>
 export { bulkFields, removeSchema } from './job-set.mjs';
 
 /**
- * Counts the complete target set without paging or resolving names.
+ * Captures the complete target set and a bounded list for review.
  *
  * @param {JobsDeps} deps - The store and projects
  * @param {z.input<typeof removeSchema> | {project?: string, state?: 'queued' | 'parked'}} input - The resolved operation
- * @returns {Promise<{count: number, expected: string}>} The confirmation snapshot
+ * @returns {Promise<{count: number, expected: string, items: {title:string,detail:string}[]}>} The confirmation snapshot
  */
 const preview = async (deps, input) => {
   const query =
@@ -313,10 +313,20 @@ const preview = async (deps, input) => {
     ...(conditions ?? []),
     ('ids' in input || 'all' in input) && outsideReview,
   ]);
-  const rows = await deps.store.all(`SELECT id FROM jobs ${where}`, params);
+  const rows = await deps.store.all(
+    `SELECT id, title, state FROM jobs ${where} ORDER BY created_at DESC, id`,
+    params
+  );
   const ids = rows.map(row => /** @type {string} */ (row.id));
 
-  return { count: ids.length, expected: jobDigest(ids) };
+  return {
+    count: ids.length,
+    expected: jobDigest(ids),
+    items: rows.slice(0, 100).map(row => ({
+      title: String(row.title),
+      detail: String(row.state),
+    })),
+  };
 };
 
 /**

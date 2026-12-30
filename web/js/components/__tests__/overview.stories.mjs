@@ -453,7 +453,9 @@ export const DismissLoops = {
       const bulk = canvas.getByRole('button', { name: 'Actions' });
       await userEvent.click(bulk);
       await userEvent.click(canvas.getByRole('menuitem', { name: /Dismiss/ }));
-      const confirm = await canvas.findByRole('button', { name: 'Dismiss' });
+      const confirm = await canvas.findByRole('button', {
+        name: 'Dismiss 3 review loops',
+      });
       await userEvent.click(confirm);
       await waitFor(() =>
         expect(post).toHaveBeenCalledWith('/review/loops/dismiss', {
@@ -572,7 +574,7 @@ export const PausedReviewsPage = {
         name: 'Dismiss 4 review loops?',
       });
       await userEvent.click(
-        within(confirm).getByRole('button', { name: 'Dismiss' })
+        within(confirm).getByRole('button', { name: 'Dismiss 4 review loops' })
       );
       await waitFor(() =>
         expect(post).toHaveBeenCalledWith('/review/loops/dismiss', {

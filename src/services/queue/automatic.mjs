@@ -58,7 +58,8 @@ export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
       }
       if (
         offer.reportsAvailability &&
-        satelliteReady?.(provider, null) !== false
+        // A poll checks terms after routing so it can report the hold.
+        (nodeId || satelliteReady?.(provider, null) !== false)
       ) {
         available.add(provider);
       }

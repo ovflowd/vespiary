@@ -15,6 +15,76 @@ import { addFile, patches, setup } from './train-fixture.mjs';
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry } from '../merge.mjs' */
 
+for (const stage of ['first repair', 'retry after an invalid answer']) {
+  it(`queues the ${stage} while the only Ollama slot is occupied`, async () => {
+    await using t = await createTestServices();
+    const { queue, nodes, jobs } = t.services;
+    const { add, run, step, finish, moved, input } = await setup(t, {
+      requireLightweightReview: false,
+      checks: [['npm', 'test']],
+      repairModels: ['ollama:qwen:8b'],
+      maxRepairAttempts: 2,
+    });
+    const worker = await nodes.register({
+      id: 'node',
+      name: 'worker',
+      role: 'member',
+      version: '1',
+      platform: 'linux',
+    });
+    await nodes.heartbeat(worker.id, { stats: { arch: 'x64' } });
+    await add();
+    await run('branch', '-f', 'main', moved);
+    await step();
+    const replay = {
+      files: ['a'],
+      intent: 'both',
+      hunks: [
+        { path: 'a', before: '', after: '', main: 'one', incoming: 'two' },
+      ],
+    };
+    await finish('INTEGRATED', { baseCommit: moved, committed: false, replay });
+    const retry = stage === 'retry after an invalid answer';
+    const offer = { nodeId: worker.id, providerLimits: { ollama: 1 } };
+    if (retry) {
+      const first = await step();
+      const lease = await queue.lease(offer);
+      assert.ok(lease);
+      assert.equal(lease.id, first.repair?.active);
+      await queue.complete(lease.id, lease.leaseToken, {
+        resultSummary: 'not JSON',
+      });
+    }
+    const unrelated = await queue.enqueue(
+      { ...input, mode: 'ro', provider: 'ollama', model: 'qwen:8b' },
+      { by: 'test' }
+    );
+    const occupied = await queue.lease(offer);
+    assert.ok(occupied);
+    assert.equal(occupied.id, unrelated.id);
+    const repairing = await step();
+    assert.equal(repairing.state, 'rebasing', repairing.reason);
+    const repair = repairing.repair;
+    assert.ok(repair?.active, repairing.reason);
+    assert.deepEqual(
+      repair.attempts.map(attempt => attempt.status),
+      retry ? ['invalid', 'running'] : ['running']
+    );
+    const held = await queue.lease(offer);
+    assert.equal(held, null);
+    const queued = await jobs.get(repair.active);
+    assert.equal(queued.state, 'queued');
+    const reason = await queue.jobHold(repair.active, [worker]);
+    assert.match(reason ?? '', /no free provider slot/);
+    const summary = await queue.holds([worker]);
+    assert.equal(summary.total, 1);
+    await queue.complete(occupied.id, occupied.leaseToken, {});
+    const resumed = await queue.lease(offer);
+    assert.equal(resumed?.id, repair.active);
+    assert.equal(resumed.provider, 'ollama');
+  });
+}
+
 for (const outage of ['is signed out', 'is unavailable']) {
   it(`keeps a proposed repair while its only reviewer ${outage}`, async () => {
     await using t = await createTestServices();

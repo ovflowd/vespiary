@@ -75,7 +75,7 @@ export const resolveIndependentTarget = (deps, project, row, input) =>
       canRun(
         deps,
         { ...row, model: target.model, node_targets: target.targets },
-        true
+        { remoteOnly: true }
       ),
   });
 
@@ -120,11 +120,11 @@ export async function selectProvider(
     : resolveTarget(deps, project.providerOverrides, provider, input);
   const target = await resolve;
   if ((choose && (automatic || swarm.fallbacks.length)) || repair) {
-    const ready = await canRun(deps, {
-      ...row,
-      model: target.model,
-      node_targets: target.targets,
-    });
+    const ready = await canRun(
+      deps,
+      { ...row, model: target.model, node_targets: target.targets },
+      { allowBusy: repair }
+    );
     if (!ready && repair) {
       throw unavailable(`No worker can run ${provider} for conflict repair`);
     }

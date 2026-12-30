@@ -165,7 +165,7 @@ credentials. Automatic reviews prefer eligible subscription logins to metered AP
 retain usage-limit failover. A provider refusal retry considers the same configured
 reviewer choices when queued and when leased, and excludes the refused targets at
 both steps. Leasing respects node and account pins. It waits through a pinned
-account's cooldown and asks the owner when no eligible node can run the retry
+account's cooldown or a replacement login's pending terms, and asks the owner when no eligible node can run the retry
 with the configured account policy.
 
 Automatic reviews, fixes and triage check recent worker heartbeats and the providers

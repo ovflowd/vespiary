@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { satelliteReadiness } from '#cluster/lease-terms.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { refreshPulls } from '#git/delivery.mjs';
@@ -1240,6 +1241,12 @@ for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
     true,
   ],
   ['standalone Grok terms pending', 'ready', 'grok', false],
+  [
+    'standalone Grok terms pending with legacy exclusions',
+    'ready',
+    'grok',
+    false,
+  ],
   ['Perplexity Sonar cannot review', 'ready', 'perplexity', false],
 ])) {
   it(`routes a refusal retry with the worker offer (${scenario})`, async () => {
@@ -1289,20 +1296,21 @@ for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
         [retry.id]
       );
     }
+    const pending = scenario.includes('Grok terms pending');
     const nextOffer = {
       ...offer,
       // The refused Codex is also ready and must remain excluded.
       unavailable: unavailableExcept('codex', provider),
-      pendingTerms:
-        scenario === 'standalone Grok terms pending' ? ['grok'] : [],
+      pendingTerms: pending ? ['grok'] : [],
     };
+    const { satelliteReady, held } = satelliteReadiness(nextOffer.pendingTerms);
     const recorded = await queue.lease({ ...nextOffer, capacity: 0 });
     assert.equal(recorded, null);
     const hold = await queue.jobHold(retry.id, [worker]);
     const summary = await queue.holds([worker]);
     assert.equal(Boolean(hold), !ready);
     assert.equal(summary.total, ready ? 0 : 1);
-    const lease = await queue.lease(nextOffer);
+    const lease = await queue.lease({ ...nextOffer, satelliteReady });
     if (ready) {
       assert.equal(lease?.id, retry.id);
       assert.equal(lease.provider, provider);
@@ -1310,6 +1318,19 @@ for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
       assert.equal(lease.accountId, null);
     } else {
       assert.equal(lease, null);
+    }
+    if (pending) {
+      assert.deepEqual([...held], ['grok']);
+      const queued = await jobs.get(retry.id);
+      assert.equal(queued.state, 'queued');
+      await reviews.tick();
+      const series = await jobs.get(root.id);
+      assert.equal(series.autopilot?.status, 'reviewing');
+      const resumed = await queue.lease({ ...nextOffer, pendingTerms: [] });
+      assert.equal(resumed?.id, retry.id);
+      assert.equal(resumed.provider, 'grok');
+      const clear = await queue.holds([worker]);
+      assert.equal(clear.total, 0);
     }
   });
 }

@@ -87,10 +87,11 @@ export const recordOffer = async (deps, request) => {
 /**
  * Share node offers across all jobs in a queue snapshot.
  * @param {QueueDeps} deps - Queue store
+ * @param {boolean} [allowBusy] - Ignore occupied slots when selecting a target to queue
  * @returns {(nodeId: string) => Promise<(LeaseOffer & {full:string[]}) | undefined>} A cached
  * reader of node offers.
  */
-export const offerReader = deps => {
+export const offerReader = (deps, allowBusy = false) => {
   /** @type {Map<string, (LeaseOffer & {full:string[]}) | undefined>} */
   const cache = new Map();
   /**
@@ -102,9 +103,10 @@ export const offerReader = deps => {
     if (!cache.has(nodeId)) {
       /** @type {LeaseOffer|undefined} */
       const offer = await getValue(deps, LEASE_OFFERS, nodeId);
+      // Zero-slot providers are still excluded by the recorded offer.
       const full = await fullProviders(deps, {
         nodeId,
-        providerLimits: offer?.providerLimits,
+        providerLimits: allowBusy ? undefined : offer?.providerLimits,
       });
       cache.set(nodeId, offer && { ...offer, full });
     }

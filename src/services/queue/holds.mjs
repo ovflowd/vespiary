@@ -61,7 +61,12 @@ const noMatchingNode = (row, { nodes, live }, now) => {
       runsAgents(node) && !online(node, now) ? 'is offline' : 'runs no jobs';
     return { reason: `${node.name} ${state}`, node };
   }
-  if ((!node && row.node_affinity) || !nodes.length) {
+  if (row.node_affinity && !node) {
+    return {
+      reason: `waiting for pinned node ${row.node_affinity} to register`,
+    };
+  }
+  if (!nodes.length) {
     return null;
   }
   const eligible = matching(nodes.filter(runsAgents), row, true);

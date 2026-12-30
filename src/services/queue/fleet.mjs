@@ -35,9 +35,9 @@ export const matching = (nodes, row, fallbacks = false) => {
 /** Check the exact target without letting a fallback stand in for it.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Proposed target and job constraints
- * @param {boolean} [remoteOnly] - Require a satellite that reported the provider available
+ * @param {{remoteOnly?:boolean,allowBusy?:boolean}} [options] - Require an explicit satellite offer or allow waiting for a slot
  * @returns {Promise<boolean>} Whether a worker can take it, or the fleet is still unknown */
-export async function canRun(deps, row, remoteOnly = false) {
+export async function canRun(deps, row, { remoteOnly, allowBusy } = {}) {
   const nodes = await list(deps);
   if (!nodes.length) {
     return remoteOnly ? false : readyWithoutWorkers(deps, row);
@@ -55,7 +55,7 @@ export async function canRun(deps, row, remoteOnly = false) {
   }
   const accounts = await deps.accounts.list();
   const policy = {
-    offerOf: offerReader(deps),
+    offerOf: offerReader(deps, allowBusy),
     hookedOn: hookReader(deps),
     accounts,
     now,

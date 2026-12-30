@@ -189,7 +189,12 @@ export async function workBases({ store }, project, ids) {
         }
         const sources = [
           ...new Set(
-            [from, row.follow_up, row.fix, row.review_root].filter(Boolean)
+            [
+              from,
+              row.follow_up,
+              row.fix,
+              row.review_root === row.id ? undefined : row.review_root,
+            ].filter(Boolean)
           ),
         ];
         evidence.set(row.id, { base, sources });

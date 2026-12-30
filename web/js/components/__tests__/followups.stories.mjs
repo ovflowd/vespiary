@@ -5,8 +5,10 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { setQuery } from '../../lib/router.mjs';
+import { toasts } from '../../lib/toast.mjs';
 import { FollowupsList, FollowupsPage } from '../../pages/followups.mjs';
-import { ConfirmHost } from '../dialog.mjs';
+import { ConfirmHost, openDialogs } from '../dialog.mjs';
+import { Toasts } from '../toasts.mjs';
 import { expectAttached } from './attached-pager.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 
@@ -472,9 +474,9 @@ export const Repeated = {
       canvas.getByRole('button', { name: 'Dismiss editor.mjs:12' })
     );
     await expect(
-      canvas.getByRole('button', { name: 'Dismiss 2' })
+      canvas.getByRole('button', { name: 'Dismiss 2 follow-ups' })
     ).toBeVisible();
-    await userEvent.keyboard('{Escape}');
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
     await canvas.findByRole('button', { name: 'Select' });
     await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     await userEvent.click(canvas.getByLabelText('Select group editor.mjs:12'));
@@ -497,6 +499,166 @@ export const NarrowGroup = {
   ...Repeated,
   globals: { viewport: { value: 'compact' } },
 };
+
+/**
+ * @param {'group'|'selection'} scope - Where the dismissal starts
+ * @returns {StoryObj} Partial failure feedback after the group collapses
+ */
+function partialDismissal(scope) {
+  const first = { ...item, groupId: 'g' };
+  const second = {
+    ...first,
+    id: 'b'.repeat(64),
+    workTitle: 'Surviving finding',
+  };
+  return {
+    beforeEach: () => {
+      // The toast host follows the top dialog. Start with this story's canvas.
+      openDialogs.value = [];
+      toasts.value = [];
+      return () => {
+        toasts.value = [];
+      };
+    },
+    render: function PartialDismissal() {
+      const [items, setItems] = useState([first, second]);
+      return html`<${FollowupsList}
+          items=${items}
+          refresh=${() => setItems([second])}
+          admin
+        /><${Toasts} />`;
+    },
+    play: async ({ canvas, userEvent }) => {
+      const post = spyOn(api, 'post');
+      post
+        .mockResolvedValueOnce({})
+        .mockRejectedValueOnce(new Error('Dismissal refused'));
+      try {
+        await expect(canvas.getByText('2 findings')).toBeVisible();
+        if (scope === 'group') {
+          await userEvent.click(
+            canvas.getByRole('button', { name: 'Dismiss editor.mjs:12' })
+          );
+        } else {
+          await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+          await userEvent.click(canvas.getByLabelText('Select page'));
+          await userEvent.click(
+            canvas.getByRole('button', { name: 'Actions' })
+          );
+          await userEvent.click(
+            canvas.getByRole('menuitem', { name: 'Dismiss 2' })
+          );
+        }
+        await userEvent.click(
+          canvas.getByRole('button', { name: 'Dismiss 2 follow-ups' })
+        );
+        await waitFor(() =>
+          expect(canvas.queryByText('2 findings')).toBeNull()
+        );
+        const messages = await canvas.findByRole('list', { name: 'Messages' });
+        const feedback = await within(messages).findByText(
+          /Item 2 of 2 failed\. 1 completed\. Dismissal refused/
+        );
+        await expect(feedback).toBeVisible();
+        await expect(post.mock.calls.map(([path]) => path)).toEqual([
+          `/followups/${first.id}/dismiss`,
+          `/followups/${second.id}/dismiss`,
+        ]);
+      } finally {
+        post.mockRestore();
+      }
+    },
+  };
+}
+
+export const PartialGroupDismissal = partialDismissal('group');
+export const PartialSelectionDismissal = partialDismissal('selection');
+
+/**
+ * @param {'group'|'page'|'all'} scope - How the compact selection is made
+ * @param {'Dismiss'|'Export as issue'|'Fix with an agent'} action - Action to review
+ * @returns {StoryObj} Each finding keeps its own location in the confirmation
+ */
+function compactConfirmation(scope, action) {
+  const secondId = 'b'.repeat(64);
+  const secondSite = scope === 'all' ? 'writer.mjs:34' : 'editor.mjs:34';
+  return {
+    beforeEach: () => {
+      const get = spyOn(api, 'get').mockImplementation(async path => {
+        const all = String(path).includes('grouped=selection');
+        const compact = all || scope !== 'all';
+        return {
+          items: [
+            {
+              ...item,
+              ...(scope !== 'all' && {
+                finding: {
+                  ...item.finding,
+                  location: { ...item.finding.location, symbol: 'save' },
+                },
+              }),
+              groupId: item.id,
+              selection: compact ? [item.id, secondId] : [item.id],
+              selectionSites: {
+                [item.id]: 'editor.mjs:12',
+                ...(compact && { [secondId]: secondSite }),
+              },
+            },
+          ],
+          total: scope === 'all' ? 26 : 1,
+          counts: { Open: 2 },
+        };
+      });
+      return () => get.mockRestore();
+    },
+    render: () => html`<${FollowupsPage} /><${ConfirmHost} />`,
+    play: async ({ canvas, userEvent }) => {
+      if (scope === 'group') {
+        const dismiss = await canvas.findByRole('button', {
+          name: 'Dismiss editor.mjs:save',
+        });
+        await userEvent.click(dismiss);
+      } else {
+        const select = await canvas.findByRole('button', { name: 'Select' });
+        await userEvent.click(select);
+        await userEvent.click(canvas.getByLabelText('Select page'));
+        if (scope === 'all') {
+          const all = canvas.queryByRole('button', {
+            name: 'Select all matching',
+          });
+          if (!all) {
+            await userEvent.click(
+              canvas.getByRole('button', { name: 'Actions' })
+            );
+          }
+          await userEvent.click(
+            all ?? canvas.getByRole('menuitem', { name: 'Select all matching' })
+          );
+        }
+        await canvas.findByText('2 selected');
+        await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+        await userEvent.click(
+          canvas.getByRole('menuitem', { name: `${action} 2` })
+        );
+      }
+      const affected = await canvas.findByRole('list', {
+        name: 'Affected items 2',
+      });
+      await expect(within(affected).getByText('editor.mjs:12')).toBeVisible();
+      await expect(within(affected).getByText(secondSite)).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    },
+  };
+}
+
+export const CompactGroupDismiss = compactConfirmation('group', 'Dismiss');
+export const CompactPageDismiss = compactConfirmation('page', 'Dismiss');
+export const AllMatchingDismiss = compactConfirmation('all', 'Dismiss');
+export const AllMatchingExport = compactConfirmation('all', 'Export as issue');
+export const AllMatchingAgentFix = compactConfirmation(
+  'all',
+  'Fix with an agent'
+);
 
 /** @type {StoryObj} */
 export const ServerGroup = {
@@ -579,7 +741,7 @@ function groupDismissalDraft(compact) {
       await userEvent.click(details);
       const draft = await open('3 findings');
       await userEvent.type(draft, 'Keep this draft');
-      await userEvent.keyboard('{Escape}');
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
       const individual = await open('Finding a');
       await expect(individual).toHaveValue('');
       await userEvent.click(
@@ -587,7 +749,7 @@ function groupDismissalDraft(compact) {
       );
       const restored = await open('2 findings');
       await expect(restored).toHaveValue('Keep this draft');
-      await userEvent.keyboard('{Escape}');
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
     },
   };
 }

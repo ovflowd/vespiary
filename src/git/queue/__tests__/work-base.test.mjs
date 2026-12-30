@@ -622,8 +622,7 @@ for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
           review: { enabled: false },
         },
       });
-      const address = storage === 'earlier terms' ? 'next' : base;
-      await adoptQueues(ctx, after, address);
+      await adoptQueues(ctx, after, base);
       const current = await readLane(ctx, after, 'next');
       for (const target of [
         'next',
@@ -631,11 +630,11 @@ for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
         'refs/remotes/origin/next',
       ]) {
         const resolved = await laneFor(ctx, after, target);
-        assert.equal(resolved.base, address, target);
+        assert.equal(resolved.base, base, target);
         assert.equal(resolved.key, current.key, target);
       }
+      assert.equal(current.key, legacy.key);
       if (storage !== 'earlier terms') {
-        assert.equal(current.key, legacy.key);
         assert.equal(current.terms, legacy.terms);
       }
       assert.equal(current.entries[0].id, work.id);
@@ -657,7 +656,7 @@ for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
       await discover(ctx);
 
       const [shown] = await lanes(ctx);
-      assert.equal(shown.base, address);
+      assert.equal(shown.base, base);
       const entry = shown.entries.find(item => item.id === fresh.id);
       assert.ok(entry);
       assert.equal(entry.branchWarning, undefined);

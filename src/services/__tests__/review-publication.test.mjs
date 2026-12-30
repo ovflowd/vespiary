@@ -2,6 +2,8 @@
 /** @import {TestServices} from '#test/types.d.ts' */
 
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { it } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 
@@ -10,7 +12,16 @@ import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { uncommittedNotice } from '#executor/unpushed.mjs';
 import { createServices } from '#services/index.mjs';
-import { by, finding, finish, head, report, setup } from '#test/review.mjs';
+import { git } from '#test/executor.mjs';
+import {
+  by,
+  finding,
+  finish,
+  head,
+  publishedReviewSource,
+  report,
+  setup,
+} from '#test/review.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 it('leaves a finished fix without a commit to the owner', async () => {
@@ -311,3 +322,135 @@ it('gives up on a retry whose daemon stopped', async context => {
   retry.end(false);
   await retry.pass;
 });
+
+it('allows store writes during the conflict probe and checks the work again', async () => {
+  await using t = await createTestServices();
+  const { projects, reviews, queue } = t.services;
+  const targetCommit = 'c'.repeat(40);
+  const original = JSON.stringify({
+    commit: head,
+    targetCommit,
+    targetConflicts: ['file'],
+  });
+  const changed = JSON.stringify({
+    commit: head,
+    targetCommit: 'd'.repeat(40),
+    targetConflicts: ['file'],
+  });
+  const server = createServer(async (_request, reply) => {
+    // The host can only answer after a separate store transaction completes.
+    try {
+      await t.store.tx(async db => {
+        await db.run('UPDATE jobs SET metadata=? WHERE id=?', [
+          changed,
+          root.id,
+        ]);
+      });
+      reply.setHeader('content-type', 'text/plain');
+      reply.end(`${targetCommit}\trefs/heads/main\n`);
+    } catch {
+      reply.destroy();
+    }
+  });
+  await using listener = server.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const address = listener.address();
+  assert.ok(address && typeof address !== 'string');
+  const project = await projects.create({
+    name: 'probe',
+    sourceKind: 'git',
+    source: `http://127.0.0.1:${address.port}/repo.git`,
+    defaultBranch: 'main',
+    providerOverrides: { review: { enabled: true, autoFix: true } },
+  });
+  const root = await queue.enqueue(
+    { project: project.id, title: 'work', prompt: 'edit' },
+    by
+  );
+  await finish(t, 'done', { commit: head, pushed: true });
+  await t.store.run("UPDATE jobs SET base_ref='main', metadata=? WHERE id=?", [
+    original,
+    root.id,
+  ]);
+
+  await reviews.tick();
+  const skipped = await queue.list({ state: 'queued' });
+  assert.equal(
+    skipped.length,
+    0,
+    'the probe no longer matches the locked work'
+  );
+  await reviews.tick();
+  const [review] = await queue.list({ state: 'queued' });
+  assert.equal(review?.kind, 'review');
+});
+
+for (const [evidence, current] of /** @type {const} */ ([
+  ['recorded checkout', true],
+  ['qualified original ref', true],
+  ['recorded checkout', false],
+])) {
+  it(`probes the immediate stack base (evidence ${evidence}, conflict tip current ${current})`, async () => {
+    await using t = await createTestServices();
+    const { projects, reviews, queue } = t.services;
+    const {
+      repo,
+      source,
+      commit: targetCommit,
+    } = await publishedReviewSource(t);
+    const project = await projects.create({
+      name: 'stack',
+      sourceKind: 'git',
+      source,
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: { review: { enabled: false, autoFix: true } },
+    });
+    const input = { project: project.id, title: 'work', prompt: 'edit' };
+    const lower = await queue.enqueue(input, by);
+    const lowerBranch = `vespiary/${lower.id}`;
+    const baseCommit = git(repo, ['rev-parse', 'main']);
+    git(repo, ['branch', lowerBranch, baseCommit]);
+    await finish(t, 'done', {
+      commit: baseCommit,
+      checkedOutBase: 'main',
+      pushed: true,
+    });
+    await projects.update(project.id, {
+      providerOverrides: { review: { enabled: true, autoFix: true } },
+    });
+    const recorded = evidence === 'recorded checkout';
+    const upper = await queue.enqueue(
+      {
+        ...input,
+        baseRef: recorded ? lowerBranch : `refs/heads/${lowerBranch}`,
+      },
+      by
+    );
+    git(repo, ['branch', '-f', lowerBranch, targetCommit]);
+    await finish(t, 'done', {
+      commit: head,
+      baseCommit,
+      ...(recorded && { checkedOutBase: lowerBranch }),
+      pushed: true,
+      targetCommit,
+      targetConflicts: ['file'],
+    });
+    if (!current) {
+      git(repo, ['switch', '--quiet', lowerBranch]);
+      git(repo, [
+        'commit',
+        '--quiet',
+        '--allow-empty',
+        '-m',
+        'Advance stack base',
+      ]);
+    }
+
+    await reviews.tick();
+    const [child] = await queue.list({ state: 'queued' });
+    assert.equal(child?.parentId, upper.id);
+    assert.equal(child?.mode, current ? 'rw' : 'ro');
+    assert.match(child.title, current ? /^Refresh base for / : /^Review /);
+  });
+}
