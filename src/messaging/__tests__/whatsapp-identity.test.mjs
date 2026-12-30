@@ -870,6 +870,7 @@ for (const [path, from, evidence] of /** @type {const} */ ([
       alerts,
       receive,
       stats,
+      eventsOf,
       personId,
     } = await redeemPrivateLink(t, from, evidence);
     if (evidence === 'account linked to Carol after confirmation') {
@@ -939,6 +940,13 @@ for (const [path, from, evidence] of /** @type {const} */ ([
       assert.deepEqual(
         sent.map(message => message.jid),
         [from, finalAccount, ALICE_LID]
+      );
+      const carol = await services.people.get('Carol');
+      assert.deepEqual(
+        eventsOf('messaging.inbound')
+          .filter(({ data }) => data.handledAs === 'command')
+          .map(({ data }) => data.personId),
+        [personId, personId, carol.id]
       );
       return;
     }
