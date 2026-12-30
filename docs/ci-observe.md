@@ -1,8 +1,8 @@
 # Observe GitHub CI
 
-Follow GitHub checks and Actions workflows for pushed jobs and the default branch. If the
-default branch fails, you can queue a fix for review. Observation never holds a merge or starts
-a job on its own.
+Follow GitHub checks and Actions workflows for pushed jobs, the default branch and every branch the
+[merge queue](merge-queue.md) lands on. If the default branch fails, you can queue a fix for review.
+Observation never holds a merge or starts a job on its own.
 
 ## Connect a project
 
@@ -17,8 +17,8 @@ needs only Actions.
 Open **Projects → Edit** as an administrator. **Observe CI** defaults on for GitHub projects.
 Leave **Workflows to watch** empty to include all workflows and checks. To narrow the result,
 add exact workflow names. A list excludes standalone checks because a check name does not
-identify its workflow. **Notify when main is red** defaults on and follows the project default
-branch, even when its name differs from `main`.
+identify its workflow. **Notify when main is red** defaults on and covers the project default
+branch, even when its name differs from `main`, and the other branches the merge queue lands on.
 
 ## Read a result
 
@@ -30,7 +30,7 @@ The daemon uses the configured default branch, or GitHub's default if the field 
 
 Vespiary schedules a read after publication and after a confirmed merge queue landing.
 It also checks the default branch tip every five minutes for direct pushes. A new tip replaces
-the previous observation. A short-lived intermediate tip can be missed. The daemon uses
+the previous observation. A short-lived intermediate tip can be missed, but not its failed runs. The daemon uses
 conditional reads and backs off for GitHub rate limits. It polls queued and running commits
 after 15 seconds, then 60 seconds, then every five minutes for at most two hours. Passing,
 failing and cancelled results stop run polling. **CI none** means GitHub returned no matching
@@ -46,13 +46,37 @@ that was read stays a failure, but **CI unknown** replaces a pass until everythi
 
 ## Respond to a failure
 
-Overview shows failing default branches you can read. The notification center keeps one
-incident per project until CI passes. A new failing commit updates the notice. To get it in chat
-too, open **Profile → Notifications**, choose your private channels and keep **Continuous
-integration** on. Job branch failures do not alert the project.
+Vespiary keeps one record for each red step, which is one job of one workflow on one branch. It
+reads the last 100 runs of every watched branch and opens a record for any run that failed, also
+while newer commits are still running. Only a later pass of the same step closes it. A run that
+skipped, cancelled or no longer has the step does not. So a job you renamed or removed while it was
+red stays open: dismiss its notice.
+
+Only runs of the repository itself count, started by a push, a schedule or by hand
+(`workflow_dispatch`), and only for a commit that is still on the branch. Runs of forks and pull
+requests, runs started by comments or by other workflows, GitHub's own runs such as the default
+setup of CodeQL, and checks of other apps open and close no record. If one of those fails on the
+newest commit of the default branch, you get one notice for the branch until CI passes. The same
+notice comes while Vespiary could not read which step of a failed run is red. On the other branches,
+a failure is missed if more than 100 newer runs come between two reads.
+
+Overview and the notification center show what is red on the branches you can read. Steps that fail
+in the same run for the same cause share one notice, which says how many they are. It has the name
+of the step, a link and what GitHub says about the cause:
+
+| Cause                                                             | When                                                                                            |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| A failed payment or a spending limit stopped GitHub from starting | GitHub says so about a job that never started. All steps of a project it stops share one notice |
+| GitHub lost contact with the self-hosted runner                   | GitHub says so about the job                                                                    |
+| Not known yet                                                     | Everything else                                                                                 |
+
+A later failure of the step updates the notice. It is a new notice only if a payment problem starts
+or ends. To get them in chat too, open **Profile → Notifications**, choose your private channels and
+keep **Continuous integration** on. Job branch failures do not alert the project.
 
 Select **Open run** to inspect GitHub. With queue permission, select **Create fix job** to queue
-a read-write job on the default branch. If the branch moved, refresh first. The job follows
+a read-write job on the default branch. It is offered for the newest commit of the default branch,
+and not for a payment or a lost runner. If the branch moved, refresh first. The job follows
 the usual review process. Vespiary records the action as `ci.fix` in the audit log.
 
 The daemon requests the first failing job's log only when you create a fix. It discards logs

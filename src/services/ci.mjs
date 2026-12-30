@@ -6,8 +6,11 @@ import { parseRemote } from '#git/remote.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList } from '#store/sql.mjs';
 
+import { incidentsOf, openSteps, readSteps, saveSteps } from './ci-steps.mjs';
+
 /** @import {Project,Job,ServiceDeps,Services} from './types.d.ts' */
 /** @import {Watch,Snapshot,Result} from '#git/ci/types.d.ts' */
+/** @typedef {ReturnType<typeof incidentsOf>[number] & {project:string,name:string}} Incident */
 
 export const ciSettings = z.strictObject({
   observe: z.boolean().default(true),
@@ -23,6 +26,7 @@ export const ciSettings = z.strictObject({
 const readCiSettings = value =>
   ciSettings.safeParse(value).data ?? ciSettings.parse({});
 
+/** @typedef {Parameters<typeof saveSteps> extends [any, any, ...infer P] ? P : never} StepPass */
 /** @typedef {Pick<Project,'source'|'defaultBranch'|'providerOverrides'> & {sourceKind:string}} Source */
 /**
  * @param {Source} p - Saved project
@@ -49,6 +53,13 @@ export function settingsFor(p) {
  */
 export const fingerprint = p =>
   JSON.stringify([p.source, p.defaultBranch, settingsFor(p)?.workflows]);
+
+/** What the records of red steps are about. They outlive another default branch,
+ * and `fingerprint` stays as older members of the cluster compute it.
+ * @param {Source} p - Project
+ * @returns {string} A key that changes with the repository or the selection */
+export const stepConfig = p =>
+  JSON.stringify([p.source, settingsFor(p)?.workflows]);
 
 /** An empty target tracks the moving default branch. Jobs pin the published SHA.
  * @param {Pick<ServiceDeps,'store'>} deps - Transaction
@@ -256,21 +267,37 @@ async function observed({ store }, ids) {
 /** Scope before loading any incident details.
  * @param {ServiceDeps} deps - Database
  * @param {string[]|null} ids - Readable projects
- * @param {boolean} notify - Apply notification setting
- * @returns {Promise<(NonNullable<Snapshot['red']> & { project: any, name: any,
- * branch: string | undefined })[]>} The open incidents of failing default
- * branches.
- */
+ * @param {boolean} notify - Only projects that notify
+ * @returns {Promise<Incident[]>} What is red on the branches work lands on */
 async function red(deps, ids, notify) {
   const mains = await observed(deps, ids);
-  return mains.flatMap(({ id, name, settings, snapshot: s }) =>
-    s.red &&
-    s.current?.state === 'failing' &&
-    s.current.sha === s.red.sha &&
-    (!notify || settings.notify)
-      ? [{ ...s.red, project: id, name, branch: s.branch }]
-      : []
+  const snapshots = new Map(mains.map(main => [main.id, main.snapshot]));
+  const steps = await openSteps(deps, ids);
+  const projects = Map.groupBy(steps, step => step.project);
+  const [where, ...params] = inProjects('id', ids) || ['1 = 1'];
+  const rows = await deps.store.all(
+    `SELECT id,name,source,source_kind,default_branch,provider_overrides FROM projects WHERE ${where}`,
+    params
   );
+  return rows.flatMap(row => {
+    const p = {
+      sourceKind: row.source_kind,
+      source: row.source,
+      defaultBranch: row.default_branch,
+      providerOverrides: fromJson(row.provider_overrides, {}),
+    };
+    const settings = settingsFor(p);
+    if (!settings?.observe || (notify && !settings.notify)) {
+      return [];
+    }
+    const config = stepConfig(p);
+    const own = projects.get(row.id)?.filter(s => s.config === config) ?? [];
+    return incidentsOf(own, snapshots.get(row.id)).map(incident => ({
+      ...incident,
+      project: row.id,
+      name: row.name,
+    }));
+  });
 }
 
 /** Default branches whose CI passes, and since when that is known: every run
@@ -302,6 +329,9 @@ export async function passing(deps, ids) {
  * | null, result?: Result) => ReturnType<typeof save>, due: () =>
  * Promise<Watch[]>, mains: (id?: string) => Promise<Map<string, Snapshot>>,
  * red: (ids: string[] | null, notify?: boolean) => ReturnType<typeof red>,
+ * readSteps: (scope: { project: string, config: string }) =>
+ * ReturnType<typeof readSteps>, saveSteps: (scope: { project: string, config:
+ * string }, ...pass: StepPass) => Promise<void>,
  * results: (commits: string[]) => ReturnType<typeof resultsFor> }} The CI
  * operations over this store.
  */
@@ -378,6 +408,13 @@ export function createCiService(deps) {
      * @returns {ReturnType<typeof red>} The incidents in scope.
      */
     red: (ids, notify = false) => red(deps, ids, notify),
+    /** @param {{project:string,config:string}} scope - What the records are about
+     * @returns {ReturnType<typeof readSteps>} What a pass starts from */
+    readSteps: ({ project, config }) => readSteps(deps, project, config),
+    /** @param {{project:string,config:string}} scope - What the records are about
+     * @param {StepPass} pass - What it started from and what it found
+     * @returns {Promise<void>} Settles once all of it is stored */
+    saveSteps: (scope, ...pass) => saveSteps(deps, scope, ...pass),
     /**
      * @param {string[]} commits - Visible merge heads
      * @returns {ReturnType<typeof resultsFor>} CI results by commit.

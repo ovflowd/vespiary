@@ -1,0 +1,134 @@
+import { z } from 'zod';
+
+import { failed, jobs, normalize, pages, part } from './github.mjs';
+
+/** @import { HostRun } from './github.mjs' */
+/** @import { Cause, CiHost, StepHost, StepRun } from './types.d.ts' */
+
+/** GitHub's own sentences by their start: it can change the advice after it.
+ * @type {[string,Cause][]} */
+const sentences = [
+  [
+    'The job was not started because recent account payments have failed',
+    'billing',
+  ],
+  ['The self-hosted runner lost communication with the server', 'runner'],
+];
+const annotations = z.array(
+  z.object({
+    message: z
+      .string()
+      .nullish()
+      .transform(
+        text => sentences.find(([start]) => text?.startsWith(start))?.[1]
+      ),
+  })
+);
+const workflow = z.object({ name: z.string().min(1) });
+const comparison = z.object({ status: z.string() });
+
+/** Events that need write access to the repository. */
+const trusted = new Set(['push', 'schedule', 'workflow_dispatch']);
+
+/** A fork can have a branch of the same name, and anybody can comment, so the
+ * branch in GitHub's list says nothing about who started a run.
+ * @param {HostRun} item - Workflow run
+ * @returns {boolean} Whether this repository itself started it */
+const isOwn = item =>
+  trusted.has(item.event ?? '') &&
+  Boolean(item.workflow_id) &&
+  Boolean(item.repository) &&
+  item.head_repository?.id === item.repository?.id;
+
+/** @param {CiHost['client']} client - GitHub
+ * @param {HostRun} item - Workflow run
+ * @returns {StepRun[]} Nothing while it runs, if it was cancelled or
+ * skipped, or if a stranger may have started it */
+const verdictOf = (client, item) => {
+  const { id, state, url, skipped } = normalize(client, item, 'workflow');
+  const failing = state === 'failing';
+  if (!isOwn(item) || (!failing && (state !== 'passing' || skipped))) {
+    return [];
+  }
+  const attempt = item.run_attempt ?? 1;
+  return [
+    {
+      id,
+      attempt,
+      sha: item.head_sha,
+      workflowId: item.workflow_id ?? 0,
+      // GitHub can add the ref the file was read from.
+      file: item.path?.split('@')[0].split('/').at(-1) ?? '',
+      url,
+      failing,
+    },
+  ];
+};
+
+/** @param {CiHost} host - Read-only adapter
+ * @returns {StepHost} What the records of red steps are made from */
+export const stepReaders = ({ client, recent }) => ({
+  /** @param {string} name - Watched branch
+   * @param {string[]} names - Workflow selection
+   * @returns {Promise<StepRun[]>} The repository's own runs that ended with
+   * a verdict, newest first */
+  async finished(name, names) {
+    const runs = await recent(name, names);
+    return runs
+      .toSorted((a, b) => b.id - a.id)
+      .flatMap(item => verdictOf(client, item));
+  },
+  /** @param {StepRun} item - Finished run
+   * @returns {ReturnType<StepHost['jobs']>} Its jobs with a verdict */
+  async jobs({ id }) {
+    const rows = await part(`Jobs of run ${id}`, () =>
+      pages(
+        client,
+        `/actions/runs/${id}/jobs?per_page=100`,
+        jobs,
+        page => page.jobs
+      )
+    );
+    return rows
+      .filter(j => failed(j) || j.conclusion === 'success')
+      .map(j => ({
+        id: j.id,
+        name: client.clean(j.name),
+        failing: j.conclusion !== 'success',
+        ran: Boolean(j.steps?.length),
+      }));
+  },
+  /** The name of a run can hold its branch, a commit title or a person.
+   * @param {StepRun} item - Finished run
+   * @returns {Promise<string>} The name of its workflow */
+  async workflow({ workflowId }) {
+    const { name } = await part('Workflow', () =>
+      client.get(`/actions/workflows/${workflowId}`, workflow)
+    );
+    return client.clean(name);
+  },
+  /** A workflow can print the same words, but not in a job that never ran.
+   * @param {{id:number,ran:boolean}} failure - Failed job
+   * @returns {Promise<Cause>} What GitHub itself says about it */
+  async cause({ id, ran }) {
+    const rows = await part('Annotations', () =>
+      client.get(`/check-runs/${id}/annotations?per_page=100`, annotations)
+    );
+    const said = new Set(rows.map(row => row.message));
+    if (said.has('billing') && !ran) {
+      return 'billing';
+    }
+    return said.has('runner') ? 'runner' : 'unknown';
+  },
+  /** Seen from the branch, a commit on it adds no files to the answer.
+   * @param {string} name - Watched branch
+   * @param {string} commit - Head of a run
+   * @returns {Promise<boolean>} Whether the branch still has it */
+  async contains(name, commit) {
+    const path = `/compare/${encodeURIComponent(name)}...${commit}?per_page=1`;
+    const { status } = await part(`Commit ${commit.slice(0, 7)}`, () =>
+      client.get(path, comparison)
+    );
+    return status === 'behind' || status === 'identical';
+  },
+});

@@ -6,6 +6,7 @@ import { connect, Limited, MissingAccess, reasonOf } from './client.mjs';
 /** @import { Project } from '#services/types.d.ts' */
 /** @import {Context,Gap,Run,Failure,Result,State,CiHost} from './types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof connect>>} Client */
+/** @typedef {z.infer<typeof run>} HostRun */
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 const branch = z
@@ -26,8 +27,15 @@ const job = detail.extend({
   id: z.int().positive(),
   steps: z.array(detail).nullish(),
 });
+const origin = z.object({ id: z.int() }).nullish();
 const run = detail.extend({
   id: z.int().positive(),
+  run_attempt: z.int().nullish(),
+  event: z.string().nullish(),
+  workflow_id: z.int().nullish(),
+  path: z.string().nullish(),
+  repository: origin,
+  head_repository: origin,
   status: z.string(),
   head_sha: sha,
   run_started_at: timestamp,
@@ -42,7 +50,10 @@ const checks = z.object({
   check_runs: z.array(run),
   total_count: z.int().optional(),
 });
-const jobs = z.object({ jobs: z.array(job), total_count: z.int().optional() });
+export const jobs = z.object({
+  jobs: z.array(job),
+  total_count: z.int().optional(),
+});
 const repository = z.object({ default_branch: branch });
 const head = z.object({ commit: z.object({ sha }) });
 const idle = new Set(['neutral', 'skipped']);
@@ -63,7 +74,7 @@ export class Unread extends Error {
  * @param {string} what - Part of the result
  * @param {() => Promise<T>} read - Request
  * @returns {Promise<T>} Its answer */
-async function part(what, read) {
+export async function part(what, read) {
   try {
     const answer = await read();
     return answer;
@@ -92,7 +103,7 @@ export function stateOf(item) {
  * @returns {boolean | '' | null | undefined}
  * A truthy result for a completed check that counts as a failure.
  */
-const failed = item =>
+export const failed = item =>
   item.conclusion &&
   item.conclusion !== 'cancelled' &&
   !success.has(item.conclusion);
@@ -123,7 +134,7 @@ async function failures(client, id) {
  * @param {z.infer<typeof run>} item - Host record
  * @param {Run['kind']} kind - Run type
  * @returns {Run} Public fields */
-function normalize(client, item, kind) {
+export function normalize(client, item, kind) {
   const state = stateOf(item);
   return {
     id: item.id,
@@ -140,6 +151,7 @@ function normalize(client, item, kind) {
         : null,
     failures: [],
     ...(idle.has(item.conclusion ?? '') && { skipped: true }),
+    ...(item.workflow_id && { workflowId: item.workflow_id }),
   };
 }
 
@@ -193,7 +205,7 @@ export function aggregate(commit, runs, missing = []) {
  * @param {(data:T)=>U[]} items - Extract the collection
  * @returns {Promise<U[]>} All rows
  */
-async function pages(client, endpoint, schema, items) {
+export async function pages(client, endpoint, schema, items) {
   const rows = [];
   const seen = new Set();
   for (let n = 1; n <= 10; n++) {
@@ -309,6 +321,23 @@ async function result(client, commit, names) {
  * @returns {Promise<CiHost>} Read-only CI adapter */
 export async function github(ctx, project) {
   const client = await part('Git account', () => connect(ctx, project));
+  /** @type {Map<string,Promise<z.infer<typeof workflows>>>} */
+  const lists = new Map();
+  /** The page and the red steps read the same list, so it is asked for once.
+   * @param {string} name - Branch
+   * @param {string[]} names - Workflow selection
+   * @returns {Promise<z.infer<typeof run>[]>} Its newest hundred runs */
+  const recent = async (name, names) => {
+    const path = `/actions/runs?branch=${encodeURIComponent(name)}&per_page=100`;
+    const list =
+      lists.get(name) ??
+      part(`Recent runs of ${name}`, () => client.get(path, workflows));
+    lists.set(name, list);
+    const page = await list;
+    return page.workflow_runs.filter(
+      item => !names.length || names.includes(item.name)
+    );
+  };
   return {
     /**
      * @param {string|null} configured - Project default
@@ -339,16 +368,14 @@ export async function github(ctx, project) {
      * Up to ten recent workflow runs matching the selected names.
      */
     async history(name, names) {
-      const path = `/actions/runs?branch=${encodeURIComponent(name)}&per_page=100`;
-      const page = await part('Recent runs', () => client.get(path, workflows));
-      return page.workflow_runs
-        .filter(item => !names.length || names.includes(item.name))
-        .slice(0, 10)
-        .map(item => ({
-          ...normalize(client, item, 'workflow'),
-          sha: item.head_sha,
-        }));
+      const runs = await recent(name, names);
+      return runs.slice(0, 10).map(item => ({
+        ...normalize(client, item, 'workflow'),
+        sha: item.head_sha,
+      }));
     },
+    client,
+    recent,
     log: client.log,
     diff: client.diff,
   };

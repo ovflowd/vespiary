@@ -33,6 +33,8 @@ export interface Run {
   failures: Failure[];
   /** It ended without a verdict, so it proves nothing. */
   skipped?: boolean;
+  /** Names the workflow, which the name of a run does not. */
+  workflowId?: number;
 }
 /** Parts of a result GitHub did not give. */
 export interface Gap {
@@ -76,7 +78,58 @@ export interface Watch {
   due: number;
   snapshot: Snapshot;
 }
+/** Why a step is red, as far as GitHub itself says it. */
+export type Cause = 'billing' | 'runner' | 'unknown';
+/** A finished run of a watched branch. */
+export interface StepRun {
+  id: number;
+  attempt: number;
+  sha: string;
+  /** What tells workflows apart: `run-name` can give their runs any name. */
+  workflowId: number;
+  file: string;
+  url: string;
+  failing: boolean;
+}
+/** One red step: a job, or a whole run without a failed job when it is empty. */
+export interface StepFailure {
+  branch: string;
+  workflowId: number;
+  /** Its name when the record opened, for people only. */
+  workflow: string;
+  job: string;
+  sha: string;
+  url: string;
+  runId: number;
+  attempt: number;
+  /** The Actions job, which is also its check run. */
+  jobId: number | null;
+  cause: Cause;
+}
+/** Open until the same step ran and passed. */
+export interface StepRecord extends StepFailure {
+  id: string;
+  /** Records with the same value are one message. */
+  notice: string;
+  openedAt: number;
+}
+/** What the records of red steps are made from. */
+export interface StepHost {
+  finished(branch: string, workflows: string[]): Promise<StepRun[]>;
+  jobs(
+    run: StepRun
+  ): Promise<{ id: number; name: string; failing: boolean; ran: boolean }[]>;
+  workflow(run: StepRun): Promise<string>;
+  cause(failure: { id: number; ran: boolean }): Promise<Cause>;
+  contains(branch: string, sha: string): Promise<boolean>;
+}
 export interface CiHost {
+  client: Awaited<ReturnType<typeof import('./client.mjs').connect>>;
+  /** The newest hundred runs of a branch. */
+  recent(
+    branch: string,
+    workflows: string[]
+  ): Promise<import('./github.mjs').HostRun[]>;
   head(branch: string | null): Promise<{ branch: string; sha: string }>;
   result(sha: string, workflows: string[]): Promise<Result>;
   history(

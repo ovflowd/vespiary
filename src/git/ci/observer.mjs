@@ -15,6 +15,7 @@ import {
   CI_INITIAL_POLLS_MS,
 } from './constants.mjs';
 import { github, Unread } from './github.mjs';
+import { watchSteps } from './steps.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -156,6 +157,12 @@ const withGap = (old, result, same) => {
   return { current: { ...result, gap: { ...gap, text } }, retries };
 };
 
+/** @param {Snapshot} old - Matching history
+ * @param {{sha:string,branch?:string}} tip - Commit to read
+ * @returns {boolean} Whether the last observation is about it */
+const isSameTip = (old, tip) =>
+  tip.sha === old.current?.sha && old.branch === tip.branch;
+
 /** @param {CiHost} host - Read-only adapter
  * @param {Watch} watch - Due target
  * @param {Project} project - Current project
@@ -172,6 +179,33 @@ const tipOf = async (host, watch, project) => {
 /** @param {Context} ctx - Daemon
  * @param {Project} project - Current project
  * @param {Watch} watch - Due target
+ * @param {{host:CiHost,tip:{sha:string,branch?:string},workflows:string[]}} options - Read-only adapter, commit to read and selection
+ * @returns {Promise<boolean>} Whether a record changed */
+const recordSteps = async (ctx, project, watch, { host, tip, workflows }) => {
+  const { sha, branch } = tip;
+  if (branch === undefined) {
+    return false;
+  }
+  /** @param {unknown} error - Failed read
+   * @returns {void} */
+  const failed = error =>
+    report(ctx, watch, detailOf(error), 'Could not read the failed CI steps');
+  try {
+    const options = { host, tip: { sha, branch }, workflows };
+    const changed = await watchSteps(ctx, project, options, failed);
+    return changed;
+  } catch (error) {
+    if (error instanceof Limited) {
+      throw error;
+    }
+    failed(error);
+    return false;
+  }
+};
+
+/** @param {Context} ctx - Daemon
+ * @param {Project} project - Current project
+ * @param {Watch} watch - Due target
  * @param {{old:Snapshot,workflows:string[]}} options - Matching history and selection */
 const observe = async (ctx, project, watch, { old, workflows }) => {
   const { ci } = ctx.services;
@@ -183,7 +217,14 @@ const observe = async (ctx, project, watch, { old, workflows }) => {
   }
   const host = await github(ctx, project);
   const tip = await tipOf(host, watch, project);
-  const same = tip.sha === old.current?.sha && old.branch === tip.branch;
+  // A rerun can change a record without a new commit, and then the page has to
+  // follow.
+  const changed = await recordSteps(ctx, project, watch, {
+    host,
+    tip,
+    workflows,
+  });
+  const same = !changed && isSameTip(old, tip);
   if (watch.due !== 0 && same && stopped(old, expired)) {
     await ci.save(watch, old, watch.target ? null : now + CI_DISCOVERY_MS);
     return;

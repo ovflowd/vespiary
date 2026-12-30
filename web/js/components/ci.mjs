@@ -21,7 +21,7 @@ import { Time } from './ui/time.mjs';
 /** @import { DraftForm } from './draft-status.mjs' */
 
 /** @typedef {{state:string,url?:string,failures?:string[]}} Chip */
-/** @typedef {{project:string,name:string,sha:string,url?:string}} Target */
+/** @typedef {{project:string,name:string,sha?:string,url?:string}} Target */
 /** @typedef {{observe:boolean,workflows:string[],notify:boolean}} Settings */
 /** @type {Record<string,Tone>} */
 const tones = {
@@ -124,7 +124,7 @@ export function KnownProblems({ project, onOpen }) {
 }
 
 /**
- * @param {{target?:Target}} props - Exact failing default branch commit
+ * @param {{target?:Target}} props - Failed run, with its commit if a job can fix it
  * @returns {Markup} Markup for the action button, or no content when hidden.
  */
 export function CiActions({ target }) {
@@ -141,7 +141,7 @@ export function CiActions({ target }) {
     navigate(jobPath(job.id));
   }
   return html`${target.url && html`<a href=${target.url} target="_blank" rel="noopener noreferrer">Open run</a>`}
-  ${!deniedReason('queue', { id: target.project, name: target.name }) && html`<${ActionButton} class="small" onClick=${create}>Create fix job<//>`}`;
+  ${sha && !deniedReason('queue', { id: target.project, name: target.name }) && html`<${ActionButton} class="small" onClick=${create}>Create fix job<//>`}`;
 }
 
 /**

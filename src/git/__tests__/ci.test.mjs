@@ -119,7 +119,7 @@ function fake() {
 
 /** @param {Services} s - Services
  * @param {string[]|null} [projectIds] - Visibility
- * @returns {Promise<{ actionable: boolean; read: boolean; occurrences: number; summary: string | undefined; history: { key: string; title: string; detail: string; path: string; at: number; }[] | undefined; key: string; kind: string; ci?: { project: string; name: string; sha: string; url?: string; }; title: string; detail: string; at: number; path: string; severity: string; ref?: string; change?: string[]; digest?: string; account?: Pick<Account, 'authKind' | 'provider' | 'lastErrorClass' | 'cooldownUntil'>; activity?: string; state?: string; initiallyRead?: boolean; projectId?: string; projectName?: string; personId?: string; personName?: string; requestedBy?: string; requesterPersonId?: string; review?: { id: string; kind: string; name: string; version: string; }; update?: { node: { id: string; name: string; }; item: { id: string; label: string; latest: string | null; }; }; }[]>}
+ * @returns {Promise<{ actionable: boolean; read: boolean; occurrences: number; summary: string | undefined; history: { key: string; title: string; detail: string; path: string; at: number; }[] | undefined; key: string; kind: string; ci?: { project: string; name: string; sha?: string; url?: string; }; title: string; detail: string; at: number; path: string; severity: string; ref?: string; change?: string[]; digest?: string; account?: Pick<Account, 'authKind' | 'provider' | 'lastErrorClass' | 'cooldownUntil'>; activity?: string; state?: string; initiallyRead?: boolean; projectId?: string; projectName?: string; personId?: string; personName?: string; requestedBy?: string; requesterPersonId?: string; review?: { id: string; kind: string; name: string; version: string; }; update?: { node: { id: string; name: string; }; item: { id: string; label: string; latest: string | null; }; }; }[]>}
  */
 async function inbox(s, projectIds = null) {
   const page = await notifications(
@@ -408,7 +408,9 @@ it('retries missing repository, branch and run resources', async t => {
       let requests = 0;
       const host = hostDeps(fixture, {
         fetch: async (url, init) => {
-          if (new URL(url).pathname.endsWith(resource)) {
+          const { pathname, search } = new URL(url);
+          // The records of red steps read the branch on their own.
+          if (pathname.endsWith(resource) && !search.includes('branch=')) {
             requests++;
             if (missing) {
               return new Response(null, { status: 404 });

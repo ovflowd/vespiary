@@ -79,7 +79,7 @@ export const setValue = async (
  * change - Where, what it must hold and what to write
  * @returns {Promise<boolean>} Whether it was written
  */
-const compareAndSet = async (
+export const compareAndSet = async (
   { store, clock },
   { namespace, key, expected, value }
 ) => {

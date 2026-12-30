@@ -77,6 +77,17 @@ export const Project = {
   },
   render: () => html`<${ProjectCi} project=${project} />`,
 };
+/** @type {StoryObj} A bill or a lost runner is nothing a job can fix. */
+export const NothingToFix = {
+  render: () =>
+    html`<${CiActions}
+      target=${{ project: 'p_1', name: 'demo', url: current.url }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('link', { name: 'Open run' })).toBeVisible();
+    await expect(canvas.queryByText('Create fix job')).toBeNull();
+  },
+};
 export const Settings = {
   render: () => html`<${CiSettings} value=${settings} onChange=${fn()} />`,
 };
