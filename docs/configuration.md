@@ -519,7 +519,8 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   turns it off). It always needs a separate review of the repaired commit.
 - Recovery includes `mergeQueue.requeueOnMovedBase`, `mergeQueue.maxRetries` and
   `mergeQueue.queueFixOnFailure`, which starts at most `mergeQueue.maxRepairAttempts` fix jobs for
-  the same work. A target that moved allows five rebuilds for each retry of `maxRetries`.
+  the same work, and no more than two when a check failed it. A target that moved allows five
+  rebuilds for each retry of `maxRetries`.
   Conflicts that repair cannot resolve get a fix job unless `mergeQueue.parkStoppedConflicts`
   is on. Set `mergeQueue.staleDays` to retire approvals after
   1 to 3650 days (default 30).

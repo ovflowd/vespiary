@@ -95,6 +95,8 @@ export type Entry = {
   decisionRef?: string;
   retries?: number;
   fix?: string;
+  /** A local check or a required one failed it, so it gets fewer fixes. */
+  checkFailed?: boolean;
   sourceBranch?: string;
   /** Starting revision of the change inspected by review. */
   reviewedBase?: string;

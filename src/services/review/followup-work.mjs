@@ -3,7 +3,7 @@ import { sqlList } from '#store/sql.mjs';
 
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,landedHeads:Map<string,string>,followups:boolean,dismissed:boolean,updatedAt:number}} Work */
+/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,landedHeads:Map<string,string>,followups:boolean,ran:boolean,dismissed:boolean,updatedAt:number}} Work */
 
 /** Reporters kept per record. Only one that still has a future matters. */
 const REPORTERS = 20;
@@ -178,6 +178,11 @@ export function pullLanded(row) {
   );
 }
 
+/** @param {Row} row - Job
+ * @returns {boolean} False for one that never got past the queue */
+const hasRun = ({ state, attempts, started_at }) =>
+  state === 'succeeded' || Number(attempts) > 0 || started_at !== null;
+
 /** Find out what became of work items, by the job ID of their first round.
  * Deleted jobs are left out: nothing is known about them.
  * @param {ServiceDeps} deps - Services
@@ -190,7 +195,7 @@ export async function workStates(deps, roots) {
   }
   const list = sqlList(roots);
   const rows = await deps.store.all(
-    `SELECT id, project_id, review_root, title, state, review_status, review_data, base_ref, metadata, updated_at FROM jobs
+    `SELECT id, project_id, review_root, title, state, attempts, started_at, review_status, review_data, base_ref, metadata, updated_at FROM jobs
      WHERE kind='agent' AND (id IN ${list} OR review_root IN ${list})`,
     [...roots, ...roots]
   );
@@ -238,6 +243,7 @@ export async function workStates(deps, roots) {
       dismissed: !canLand && rootData.dismissed === true,
       updatedAt: Number(root.updated_at),
       followups: fromJson(root.metadata, {}).followups === true,
+      ran: members.some(hasRun),
     });
   }
   return works;

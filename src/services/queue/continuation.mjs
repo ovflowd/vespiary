@@ -142,6 +142,16 @@ const recordReview = async (deps, data, work) => {
 const namesTarget = (data, defaultBranch) =>
   Boolean(data.parent || data.followUpOf) || data.baseRef === defaultBranch;
 
+/** @param {QueueDeps} deps - The store
+ * @param {string} projectId - Project
+ * @param {string} branch - Work branch
+ * @returns {Promise<Row|undefined>} The latest job that changed it */
+export const branchOwner = ({ store }, projectId, branch) =>
+  store.get(
+    "SELECT * FROM jobs WHERE project_id = ? AND branch = ? AND mode = 'rw' ORDER BY created_at DESC LIMIT 1",
+    [projectId, branch]
+  );
+
 /**
  * Separates the branch being continued from the new job's output branch.
  * A blocker may name the review as its parent, or just name the work branch.
@@ -160,7 +170,6 @@ const resolveWork = async (
   data,
   { integration, rerunId, defaultBranch }
 ) => {
-  const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
     const work = source && toJob(source);
@@ -178,10 +187,7 @@ const resolveWork = async (
     if (!requested) {
       continue;
     }
-    const owner = await store.get(
-      "SELECT * FROM jobs WHERE project_id = ? AND branch = ? AND mode = 'rw' ORDER BY created_at DESC LIMIT 1",
-      [projectId, requested]
-    );
+    const owner = await branchOwner(deps, projectId, requested);
     if (owner) {
       source = owner;
       break;

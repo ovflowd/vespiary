@@ -610,5 +610,10 @@ limits.
   person approves in chat, the dashboard or the CLI, since a confirmation in the client is only the
   client's word ([what a confirmation proves](#what-a-confirmation-proves)).
 - Return a secret, or store one passed as an argument.
+- Let the orchestrator run the same failed work again without end. `job_retry`, `job_rerun`,
+  `job_run_again` and `queue_resume` run it two more times, counted over the job, its copies and
+  new jobs that redo it (`queue_enqueue` naming it as `parent_id` or naming its branch,
+  `job_split`, unless they only read or review). Then they refuse, and one alert names the failed jobs. The same holds where the
+  orchestrator uses the HTTP API. People can still run it.
 - Change settings, accounts, secrets, tokens, people or projects. Those stay with the CLI, the
   dashboard and the REST API.

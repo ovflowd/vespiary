@@ -9,6 +9,7 @@ import {
 import {
   assertMayChangeJob,
   QUEUE_RUNNERS,
+  countedNew,
   mutationResult,
 } from '#api/routes/queue-again.mjs';
 import { assertPersonMayEnqueue } from '#api/routes/queue-enqueue.mjs';
@@ -222,10 +223,8 @@ export const queueTools = [
         delete input.accountFailover;
       }
       const actor = await authorizeEnqueue(call, args);
-      const { job, approvalRef } = await enqueueWatched(
-        call.services,
-        input,
-        actor
+      const { job, approvalRef } = await countedNew(call, input, () =>
+        enqueueWatched(call.services, input, actor)
       );
       const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'queue.enqueue', job.id, {

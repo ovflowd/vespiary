@@ -64,7 +64,10 @@ const wantsFix = (entry, policy) => {
  * @param {Entry} entry - Processed work */
 export async function notify(ctx, p, lane, entry) {
   const policy = await policyFor(ctx, p);
-  if (wantsFix(entry, policy) && fixesOf(lane, entry) < fixLimit(policy)) {
+  if (
+    wantsFix(entry, policy) &&
+    fixesOf(lane, entry) < fixLimit(entry, policy)
+  ) {
     const bases = await ctx.services.jobs.workBases(p, [entry.id]);
     const base = bases.get(entry.id);
     if (!base || !queueAddress([lane.base], base)) {

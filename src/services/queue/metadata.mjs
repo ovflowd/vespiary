@@ -47,6 +47,7 @@ export const initialMetadata = input => {
   delete metadata.askedFor;
   delete metadata.gateChecks;
   delete metadata.checkedOutBase;
+  delete metadata.agentTries;
   return metadata;
 };
 

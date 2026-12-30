@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { jobFor, assertCanReadJob } from '#api/auth/guard.mjs';
+import { counted } from '#api/routes/queue-again.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
 import { enqueueSchema } from '#services/queue/enqueue.mjs';
@@ -192,8 +193,11 @@ export const spawnTools = [
      */
     run(args, call) {
       // A refused part must not leave the parts before it queued.
-      return call.services.kv.transaction(() =>
-        spawn(call, args.job, args.parts, false)
+      const writes = args.parts.some(one => one.mode !== 'ro');
+      return counted(call, writes ? args.job : undefined, () =>
+        call.services.kv.transaction(() =>
+          spawn(call, args.job, args.parts, false)
+        )
       );
     },
   }),

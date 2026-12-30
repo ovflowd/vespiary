@@ -218,7 +218,7 @@ that says how many it closed.
 
 Open **Follow-ups** in the dashboard. **Needs you** has what a person must
 decide: critical and high severity security, data loss, lost draft and upgrade
-problems, and questions an agent asked. Fix it with an agent, with a note if
+problems, questions an agent asked, and what two tries did not fix. Fix it with an agent, with a note if
 you like, or dismiss it to accept it. The sidebar and Overview count only these. A review loop that
 waits for a decision is not a follow-up: **Needs you** links to **Review loops** when there are any.
 
@@ -239,6 +239,13 @@ follow-ups of a project. The job checks each one against the target, closes what
 is fixed already with its evidence, and fixes the rest on one branch that goes
 through the usual review. What it could not fix returns to the list. One such
 job runs per project at a time.
+
+A follow-up gets two tries. A try is a fix job that ran and left the finding in
+place, or one whose work was closed as the fix and a later review reported it
+again. A job cancelled before it ran does not count. After the second try no
+clean-up takes it, it moves to **Needs you**, and one alert names the jobs that
+tried. You can still queue a fix with a note, or dismiss it. Follow-ups that had
+two tries before an upgrade move there without an alert.
 
 Set `swarm.review.autoCleanUp` to `true` to start a clean-up by itself, at most
 once a day per project whose review loops are on. It is off by default because

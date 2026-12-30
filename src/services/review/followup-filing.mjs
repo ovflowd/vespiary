@@ -17,6 +17,7 @@ import {
   TRIAGED,
   worthFiling,
 } from './followup-rules.mjs';
+import { tellStuck, usedUp } from './followup-stuck.mjs';
 import { reportersOf, withReporter } from './followup-work.mjs';
 
 /** @import { Context as ImportedContext, Series } from './autopilot.mjs' */
@@ -83,11 +84,17 @@ export async function report({ deps, root, project }, round, item, options) {
   if (!saved) {
     return create(deps, latest, item, { projectId: root.projectId, announce });
   }
-  const { set, params } = assignments(updated(saved, latest, item));
+  const change = updated(saved, latest, item);
+  const { set, params } = assignments(change);
   await store.run(`UPDATE review_followups SET ${set} WHERE id=?`, [
     ...params,
     saved.id,
   ]);
+  if (usedUp(saved, change.tries)) {
+    const row = { ...saved, ...change };
+    const reported = 'It was closed as fixed and was reported again.';
+    await tellStuck(deps, [{ row, reported }]);
+  }
   return String(saved.id);
 }
 
@@ -185,6 +192,8 @@ function updated(saved, latest, item) {
     landed: fresh ? latest.landed : Number(saved.landed || latest.landed),
     ...withheld(saved, latest, JSON.stringify({ ...before, severity })),
     ...(reopens(saved, worse) && REOPENED),
+    // Vespiary closed it as the work of a job, so that job did not fix it.
+    ...(closed && saved.job_id && { tries: Number(saved.tries) + 1 }),
   };
 }
 

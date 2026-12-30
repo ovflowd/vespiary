@@ -1,3 +1,5 @@
+import { WORK_TRIES } from '#services/constants.mjs';
+
 import { leaderOf } from './batch.mjs';
 import { group } from './summary.mjs';
 import { lostJob, nodeOf } from './unjudged.mjs';
@@ -124,9 +126,15 @@ export const fixesOf = (lane, e) =>
     row => row.fix && (row === e || (e.series && row.series === e.series))
   ).length;
 
-/** @param {Pick<Policy,'maxRepairAttempts'>} policy - Repair budget
+/** A failed check gets fewer tries than a conflict, which another model may
+ * still solve.
+ * @param {Entry} e - Failed entry
+ * @param {Pick<Policy,'maxRepairAttempts'>} policy - Repair budget
  * @returns {number} Fix jobs the queue starts by itself for one change */
-export const fixLimit = policy => Math.max(1, policy.maxRepairAttempts);
+export const fixLimit = (e, policy) => {
+  const limit = Math.max(1, policy.maxRepairAttempts);
+  return e.checkFailed ? Math.min(WORK_TRIES, limit) : limit;
+};
 
 /** @param {number|undefined} used - Tries so far
  * @param {number|undefined} limit - Budget. A person may go beyond it
@@ -148,7 +156,7 @@ export function triesOf(lane, e, policy) {
   }
   const { gate, repair } = e;
   if (e.state === 'failed') {
-    const fixes = count(fixesOf(lane, e), fixLimit(policy));
+    const fixes = count(fixesOf(lane, e), fixLimit(e, policy));
     if (fixes) {
       return fixes;
     }

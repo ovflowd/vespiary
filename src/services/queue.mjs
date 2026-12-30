@@ -9,6 +9,7 @@ import {
   reclaimExpired,
   recordFinalCommit,
 } from './queue/active.mjs';
+import { limitTries, redone } from './queue/agent-tries.mjs';
 import { cancel, clear, park, resume, retry } from './queue/control.mjs';
 import { enqueue } from './queue/enqueue.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
@@ -63,7 +64,7 @@ const defaultBackoffMs = attempt =>
  * resetMemoryHistory, leasedBy: typeof leasedBy, cancelReviews: typeof
  * cancelReviews, cancel: typeof cancel, park:
  * typeof park, resume: typeof resume, retry: typeof retry, rerun: typeof rerun,
- * rerunInput: typeof rerunInput, move: typeof move, setPriority: typeof
+ * rerunInput: typeof rerunInput, limitTries: typeof limitTries, redone: typeof redone, move: typeof move, setPriority: typeof
  * setPriority, clear: typeof clear }>} The
  * bound queue operations
  */
@@ -103,6 +104,8 @@ export const createQueueService = (deps, services, options = {}) =>
       retry,
       rerun,
       rerunInput,
+      limitTries,
+      redone,
       move,
       setPriority,
       clear,

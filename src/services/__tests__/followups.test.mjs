@@ -1692,6 +1692,103 @@ ${report(head, [])}`,
     assert.equal(stillOne.length, 1);
   });
 
+  it(`stops after two failed tries at a follow-up and says so once (${driver})`, async () => {
+    await using t = await services();
+    const { settings, queue, followups } = t.services;
+    await reviewed(t, [minor('a', { origin: 'out-of-scope' })]);
+    await settings.update('swarm', { review: { autoCleanUp: true } });
+    const tried = [];
+    for (let day = 0; day < 4; day++) {
+      await pass(t);
+      const job = await queue.lease({ nodeId: 'primary' });
+      if (job) {
+        tried.push(job.id);
+        await queue.fail(job.id, job.leaseToken, {
+          error: 'blocked: gate failing',
+          retryable: false,
+        });
+        await pass(t);
+      }
+      t.clock.advance(DAY_MS);
+    }
+    assert.equal(tried.length, 2);
+    const [record] = await listed(t, 'person');
+    assert.equal(record.tries, 2);
+    assert.equal(
+      record.needsPerson,
+      'Vespiary tried to fix it 2 times and it is still there. Fix it with a note of your own, or dismiss it.'
+    );
+    const counts = await followups.counts(all);
+    assert.deepEqual(counts, { person: 1, agents: 0 });
+    await assert.rejects(
+      followups.cleanUp(all, 'demo', by),
+      /Nothing to clean/
+    );
+
+    const told = () =>
+      t.eventsOf('alert').filter(({ data }) => data.kind === 'followups.stuck');
+    assert.equal(told().length, 1);
+    for (const id of tried) {
+      assert.match(String(told()[0].data.text), new RegExp(String(id)));
+    }
+
+    // A person may still try, which starts nothing else and tells nothing new.
+    const { jobId } = await followups.queueJob(all, [record.id], by);
+    const job = await queue.lease({ nodeId: 'primary' });
+    assert.equal(job?.id, jobId);
+    await queue.fail(jobId, String(job?.leaseToken), {
+      error: 'no',
+      retryable: false,
+    });
+    await pass(t);
+    const [again] = await listed(t, 'person');
+    assert.equal(again.tries, 3);
+    assert.equal(told().length, 1);
+  });
+
+  it(`does not count a fix job that was cancelled before it ran (${driver})`, async () => {
+    await using t = await services();
+    const { queue, followups } = t.services;
+    await reviewed(t, [minor('a', { origin: 'out-of-scope' })]);
+    for (let i = 0; i < 3; i++) {
+      const { jobId } = await followups.cleanUp(all, 'demo', by);
+      await queue.cancel(jobId, by);
+      await pass(t);
+    }
+    const [record] = await listed(t, 'agents');
+    assert.deepEqual([record.jobId, record.tries], [null, 0]);
+  });
+
+  it(`asks a person when a finding comes back after two landed fixes (${driver})`, async () => {
+    await using t = await services();
+    const { followups, reviews } = t.services;
+    const item = minor('a', { origin: 'out-of-scope' });
+    await reviewed(t, [item]);
+    for (const round of [1, 2]) {
+      const [record] = await listed(t, 'agents');
+      const { jobId } = await followups.queueJob(all, [record.id], by);
+      await finish(t, `Follow-up ${refOf(item.id)} fixed: save.test.mjs`, {
+        commit: next,
+      });
+      await reviews.tick();
+      await finish(t, report(next, []), { baseCommit: next });
+      await reviews.tick();
+      await land(t, jobId);
+      await pass(t);
+      const [closed] = await listed(t);
+      assert.match(String(closed.dismissalReason), /Fixed by/);
+      await reviewed(t, [item], { branch: `again-${round}` });
+      const [back] = await listed(t);
+      assert.deepEqual([back.dismissedAt, back.tries], [null, round]);
+    }
+    const [asked] = await listed(t, 'person');
+    assert.match(String(asked.needsPerson), /2 times/);
+    const told = t
+      .eventsOf('alert')
+      .filter(({ data }) => data.kind === 'followups.stuck');
+    assert.equal(told.length, 1);
+  });
+
   it(`links to the file on every kind of git host (${driver})`, async () => {
     await using t = await services();
     await reviewed(t, [outside('save')]);

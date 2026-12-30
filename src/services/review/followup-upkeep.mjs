@@ -18,6 +18,7 @@ import {
   TRIAGED,
   worthFiling,
 } from './followup-rules.mjs';
+import { tellStuck, usedUp } from './followup-stuck.mjs';
 import { reportersOf, settledWork, workStates } from './followup-work.mjs';
 import { policyFor } from './policy.mjs';
 
@@ -65,12 +66,14 @@ const close = (reason, now) => ({
   dismissal_reason: reason,
 });
 
-/** @param {Row} row - Claimed record
+/** Only a job that was to fix it and ran counts as a try.
+ * @param {Row} row - Claimed record
+ * @param {Work|undefined} work - The job, unless it was deleted
  * @returns {Change} Gives it back to the list */
-const release = row => ({
+const release = (row, work) => ({
   job_id: null,
   evidence: null,
-  tries: Number(row.tries) + 1,
+  tries: Number(row.tries) + Number(!work || (work.followups && work.ran)),
 });
 
 /** @param {Work} work - Job that fixed it
@@ -110,14 +113,14 @@ function answered(row, work, answers, now) {
     return close(`Already fixed. ${detail}`, now);
   }
   if (outcome?.status === 'needs a person') {
-    return { ...release(row), question: detail, seen_at: now };
+    return { ...release(row, work), question: detail, seen_at: now };
   }
   if (outcome?.status === 'open') {
-    return { ...release(row), seen_at: now };
+    return { ...release(row, work), seen_at: now };
   }
   // A job queued before jobs answered per follow-up was about all of them.
   if (work.state === 'ended' || (!outcome && work.followups)) {
-    return release(row);
+    return release(row, work);
   }
   return work.state === 'landed'
     ? close(fixedBy(work, detail), now)
@@ -132,7 +135,7 @@ function answered(row, work, answers, now) {
  * @returns {Change} What changes */
 function settle(row, work, answers, now) {
   if (!work) {
-    return release(row);
+    return release(row, work);
   }
   const outcome = outcomesOf(row)[row.job_id];
   if (outcome) {
@@ -140,7 +143,7 @@ function settle(row, work, answers, now) {
       !work.dismissed &&
       now - work.updatedAt < EXPIRE_MS
       ? {}
-      : release(row);
+      : release(row, work);
   }
   if (work.finished && row.evidence === null) {
     return answered(row, work, answers, now);
@@ -153,7 +156,7 @@ function settle(row, work, answers, now) {
   return work.state === 'ended' ||
     work.dismissed ||
     now - work.updatedAt >= EXPIRE_MS
-    ? release(row)
+    ? release(row, work)
     : {};
 }
 
@@ -302,7 +305,7 @@ function siteOf(row, works) {
  * @param {ServiceDeps} deps - Services
  * @param {Inspect} inspect - Reads the target */
 async function sweep(deps, inspect) {
-  const { store, clock, tx } = deps;
+  const { store, clock } = deps;
   const rows = await store.all(
     `SELECT * FROM review_followups WHERE (dismissed_at IS NULL OR unlanded = 1)
      AND issue_url IS NULL AND checked_at<=? ORDER BY checked_at, id LIMIT ?`,
@@ -337,9 +340,24 @@ async function sweep(deps, inspect) {
     const facts = { work, place, green, now };
     return row.dismissed_at === null ? judge(row, facts) : revisit(row, facts);
   };
-  await tx.run(async () => {
+  /** @param {Row} row - Record given back by its job
+   * @returns {string} What that job said about it */
+  const reported = row => {
+    const work = works.get(row.job_id);
+    return work ? quote(row, work, reports.get(row.job_id)) : '';
+  };
+  await save(deps, rows, { decide, reported });
+}
+
+/** Save what was decided, and record it.
+ * @param {ServiceDeps} deps - Services
+ * @param {Row[]} rows - Judged records
+ * @param {{decide:(row:Row)=>Change,reported:(row:Row)=>string}} judged - Verdicts */
+async function save(deps, rows, { decide, reported }) {
+  await deps.tx.run(async () => {
     const dismissed = [];
     const reopened = [];
+    const stuck = [];
     const projects = new Map();
     for (const row of rows) {
       const change = decide(row);
@@ -348,6 +366,9 @@ async function sweep(deps, inspect) {
         continue;
       }
       projects.set(row.project_id, row.work_id);
+      if (usedUp(row, change.tries)) {
+        stuck.push({ row, reported: reported(row) });
+      }
       if (change.dismissed_at) {
         dismissed.push({ id: row.id, reason: change.dismissal_reason });
       } else if (change.dismissed_at === null) {
@@ -355,8 +376,9 @@ async function sweep(deps, inspect) {
       }
     }
     await recordChanges(deps, { dismiss: dismissed, reopen: reopened });
+    await tellStuck(deps, stuck);
     for (const [projectId, id] of projects) {
-      await tx.append('job.updated', { kind: 'job', id }, { projectId });
+      await deps.tx.append('job.updated', { kind: 'job', id }, { projectId });
     }
   });
 }

@@ -10,6 +10,8 @@ export const JOB_STATES = /** @type {const} */ ([
   'parked',
 ]);
 export const ACTIVE_STATES = /** @type {const} */ (['leased', 'running']);
+/** Tries of the same work after it failed, before a person decides. */
+export const WORK_TRIES = 2;
 /**
  * What ended a failed job besides its own work, kept in `failure_kind`:
  * `connection` the node went away or restarted, `process` the job's process

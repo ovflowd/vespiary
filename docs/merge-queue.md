@@ -393,7 +393,9 @@ fix again, open it from the row and choose **Run again**. With `queueFixOnFailur
 start fix jobs for other failures too. A stopped conflict parks when `parkStoppedConflicts` is on
 or `conflicts` is off, even with `queueFixOnFailure` on. A review that refuses a
 result which no repair wrote is not such a case, and the entry stays for a person. It stops after
-`maxRepairAttempts` fixes (default 4, at least 1) of the same work. You can still queue another.
+`maxRepairAttempts` fixes (default 4, at least 1) of the same work. When a local check or a
+required one failed the work, it stops after two, or one if `maxRepairAttempts` is lower. The
+alert for the failed entry names the fix jobs that tried. You can still queue another.
 
 A fix starts on the current target and is told where the approved change is and what stopped it.
 It runs with the review settings' fix model if one is set, else with the model of the original job,

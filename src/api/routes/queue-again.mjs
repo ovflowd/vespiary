@@ -12,7 +12,7 @@ import { visibleJob, withVisibleParents } from '../auth/scope/visibility.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { rerunActor } from './queue-links.mjs';
 
-/** @import { Job, Permission } from '#services/types.d.ts' */
+/** @import { Job, Permission, Services } from '#services/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
 
@@ -84,6 +84,32 @@ export function checkAccount(request, body) {
     throw forbidden('Only an owner can change accounts');
   }
 }
+/** Vespiary's own agent gets a fixed number of tries at failed work. People,
+ * and the programs they drive, decide for themselves.
+ * @template T
+ * @param {{services:Services,auth:{role:string}}} call - Who asks
+ * @param {string|null|undefined} id - Job that would run again
+ * @param {() => Promise<T>} run - What queues it
+ * @returns {Promise<T>} Its result */
+export const counted = ({ services, auth }, id, run) =>
+  id && auth.role === 'orchestrator'
+    ? /** @type {Promise<T>} */ (services.queue.limitTries(id, run))
+    : run();
+
+/** The same for a new job that does failed work again.
+ * @template T
+ * @param {{services:Services,auth:{role:string}}} call - Who asks
+ * @param {Record<string,unknown>} input - New job, not validated yet
+ * @param {() => Promise<T>} run - What queues it
+ * @returns {Promise<T>} Its result */
+export const countedNew = async (call, input, run) => {
+  if (call.auth.role !== 'orchestrator') {
+    return run();
+  }
+  const id = await call.services.queue.redone(input);
+  return counted(call, id, run);
+};
+
 export const againBody = z.strictObject({
   ...accountFields,
   startFresh: z.boolean().optional(),
@@ -104,14 +130,19 @@ export const againJob = async (ctx, request) => {
   await assertMayChangeJob(ctx, request, id);
   const auth = authOf(request);
   const actor = actorOf(request);
-  const { mode, job, approvalRef } = await runAgain(
-    ctx.services,
+  const { mode, job, approvalRef } = await counted(
+    { services: ctx.services, auth },
     id,
-    { actor, ...body, release: auth.role === 'admin' },
-    async input => {
-      const queuer = await rerunActor(ctx, auth, actor, input.project);
-      return enqueueFor(ctx.services, auth, input, queuer);
-    }
+    () =>
+      runAgain(
+        ctx.services,
+        id,
+        { actor, ...body, release: auth.role === 'admin' },
+        async input => {
+          const queuer = await rerunActor(ctx, auth, actor, input.project);
+          return enqueueFor(ctx.services, auth, input, queuer);
+        }
+      )
   );
   await audit(ctx.services, request, {
     action: 'job.run-again',

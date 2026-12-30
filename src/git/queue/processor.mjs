@@ -220,6 +220,11 @@ const park = ({ lane, entry }, policy, error) => {
   unapprove(entry);
   entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
+  // Required CI is read in many places, so its message is what they share.
+  entry.checkFailed =
+    Boolean(failedGate(error)) ||
+    /Required CI failed/.test(reason) ||
+    undefined;
 };
 
 /** @param {ModuleContext} ctx - Leader

@@ -460,7 +460,7 @@ function EmptyRegistry({ review, agents, waiting }) {
       ${
         agents === undefined
           ? 'Defects a review finds and its change does not fix show up here.'
-          : 'Serious security, data loss and upgrade problems show up here, and questions agents have.'
+          : 'Serious security, data loss and upgrade problems show up here, with questions agents have and what two tries did not fix.'
       }
     </p>
     ${Number(agents) > 0 && html`<p><a href=${href('/followups?view=agents')}>${agents} open for agents</a></p>`}

@@ -95,6 +95,10 @@ async function warn(ctx, lane, e) {
     }
   }
   e.alerted = cause;
+  const tried = lane.entries.flatMap(row =>
+    row.fix && e.series && row.series === e.series ? [row.fix] : []
+  );
+  const said = tried.length ? `. Fix jobs tried: ${tried.join(', ')}` : '';
   await eventsLog.append('alert', {
     subject: { kind: 'job', id: e.id },
     data: {
@@ -102,7 +106,7 @@ async function warn(ctx, lane, e) {
       kind: 'merge.failure',
       jobId: e.id,
       cta: 'Open job',
-      text: `${lane.name} ${e.id} ${e.state} ${e.reason ?? e.candidate}`,
+      text: `${lane.name} ${e.id} ${e.state} ${e.reason ?? e.candidate}${said}`,
       alertTitle: `Merge ${e.state}`,
       sha: e.candidate,
       details: { cause, base: lane.base, message: e.reason },

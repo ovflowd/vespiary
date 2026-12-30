@@ -1,5 +1,7 @@
 import { cutText } from '#core/text.mjs';
 
+import { WORK_TRIES } from '../constants.mjs';
+
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Store} from '#store/types.d.ts' */
 
@@ -58,10 +60,14 @@ const labels = /** @type {Record<string,string>} */ ({
 /** Say what a person has to decide, or null when agents can carry on.
  * @param {Finding} item - Open finding
  * @param {string|null} question - Asked by an agent
+ * @param {number} tries - Fix jobs that ran and left it in place
  * @returns {string|null} One sentence */
-export function decisionFor(item, question) {
+export function decisionFor(item, question, tries) {
   if (question) {
     return `An agent asks: ${question}`;
+  }
+  if (tries >= WORK_TRIES) {
+    return `Vespiary tried to fix it ${tries} times and it is still there. Fix it with a note of your own, or dismiss it.`;
   }
   return serious(item) && guarded.includes(item.class)
     ? `A ${item.severity}-severity ${labels[item.class]} problem. Fix it now or accept it.`
@@ -87,7 +93,7 @@ const quoted = values => values.map(value => `'${value}'`).join(',');
  * @returns {Record<Audience|'all',string>} One condition per part of the list */
 export function audiences(store) {
   const json = findingJson(store);
-  const decision = `(${open} AND (f.question IS NOT NULL OR (
+  const decision = `(${open} AND (f.question IS NOT NULL OR f.tries>=${WORK_TRIES} OR (
     ${json}->>'severity' IN ('critical','high') AND ${json}->>'class' IN (${quoted(guarded)}))))`;
   const all = `f.duplicate=0 AND f.reason<>'${KNOWN_CHECK}'`;
   return {

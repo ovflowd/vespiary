@@ -62,7 +62,7 @@ const record = row => ({
   question: /** @type {string|null} */ (row.question),
   evidence: /** @type {string|null} */ (row.evidence),
   needsPerson: isOpen(row)
-    ? decisionFor(fromJson(row.finding, {}), row.question)
+    ? decisionFor(fromJson(row.finding, {}), row.question, Number(row.tries))
     : null,
   dismissedAt: row.dismissed_at === null ? null : Number(row.dismissed_at),
   fileUrl: fileUrl(row),
