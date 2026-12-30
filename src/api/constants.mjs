@@ -51,6 +51,9 @@ export const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export const BODY_LIMIT = 1024 * 1024;
 
+/** The largest body read for a caller who needs no login. */
+export const PUBLIC_BODY_LIMIT = 64 * 1024;
+
 export const RATE_LIMIT = { max: 600, timeWindow: '1 minute' };
 
 export const SSE_KEEPALIVE_MS = 15_000;

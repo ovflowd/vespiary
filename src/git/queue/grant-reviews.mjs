@@ -125,13 +125,15 @@ export async function grantCoverage(
   policy,
   { actor, includeWaiting, reviewKeys }
 ) {
+  // What an owner left out stays out of the next grant, unless ticked then.
+  const before = lane.grant?.excludedCommits ?? [];
   if (!includeWaiting) {
     if (reviewKeys) {
       throw conflict(
         'Select Include waiting work to authorize earlier reviews'
       );
     }
-    return;
+    return before.length ? { excludedCommits: before } : undefined;
   }
   const earlier = await grantReviews(ctx, lane, actor, policy);
   const eligible = new Set(
@@ -145,13 +147,20 @@ export async function grantCoverage(
   }
   // An unticked review can share the grant's timestamp.
   const unticked = earlier.filter(item => !covered.has(item.key));
-  const ids = new Set(unticked.map(item => item.id));
-  const excludedCommits = lane.entries
-    .filter(entry => ids.has(entry.id))
-    .map(commitKey);
+  // Work that could not be ticked was not left out by choice.
+  const ids = new Set(
+    unticked.filter(item => !item.reason).map(item => item.id)
+  );
+  const ticked = new Set(
+    lane.entries.filter(entry => covered.has(reviewKey(entry))).map(commitKey)
+  );
+  const excludedCommits = new Set([
+    ...before.filter(key => !ticked.has(key)),
+    ...lane.entries.filter(entry => ids.has(entry.id)).map(commitKey),
+  ]);
   return {
     covered: [...covered].toSorted(),
     excluded: unticked.map(item => item.key).toSorted(),
-    excludedCommits: excludedCommits.toSorted(),
+    excludedCommits: [...excludedCommits].toSorted(),
   };
 }

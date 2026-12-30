@@ -1610,6 +1610,31 @@ describe('messaging router', () => {
       assert.equal(person, null);
     });
 
+    it('ends every code in a group link, whatever surrounds it', async () => {
+      const erin = await h.services.people.create({
+        name: 'Erin',
+        roles: ['member'],
+      });
+      /** @type {((code: string) => string)[]} */
+      const wraps = [
+        code => `<${code}>`,
+        code => `\`${code.toLowerCase()}\``,
+        code => `${code}.`,
+        code => `code ${code}`,
+        code => `"_${code}_",\nplease`,
+      ];
+      for (const wrap of wraps) {
+        const { code } = await h.services.people.createLinkCode(erin.id);
+        await h.receive({ from: PHONES.stranger, text: `/link ${wrap(code)}` });
+        const linked = await h.services.people.redeemLinkCode(
+          code,
+          'whatsapp',
+          PHONES.stranger
+        );
+        assert.equal(linked, null, wrap('CODE'));
+      }
+    });
+
     it('ends a code that a linked account sends', async () => {
       const erin = await h.services.people.create({
         name: 'Erin',

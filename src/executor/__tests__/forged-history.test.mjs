@@ -32,12 +32,12 @@ import {
   readGit,
   workspaceConfig,
 } from '../git.mjs';
-import { materialize } from '../review-export.mjs';
+import { materialize, settleExport } from '../review-export.mjs';
 import { pinnedEnv } from '../workspace-context.mjs';
 import { jailHome } from './fixtures/jail-home.mjs';
 
 /** @import { TestContext } from 'node:test' */
-/** @import { LaunchSpec, Supervisor } from '../types.d.ts' */
+/** @import { LaunchSpec, Supervisor, WrapperRun } from '../types.d.ts' */
 
 /**
  * A repository whose two commits each add a file, and whose indexes say that the
@@ -166,6 +166,43 @@ it('exports the files of the reviewed commit', async t => {
   await materialize(repo, head, scratch, process.env.PATH ?? '');
   const app = await readFile(join(scratch, 'export', 'app.js'), 'utf8');
   assert.equal(app, 'real();\n');
+});
+
+it('reads the objects in any Git in the review export', async t => {
+  const sandbox = await reviewSandbox(t);
+  if (!sandbox) {
+    return;
+  }
+  const { repo, head, tree, blob } = await fixture(t);
+  const scratch = await mkdtemp(join(tmpdir(), 'vespiary-export-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const root = join(scratch, 'export');
+  await mkdir(root);
+  const path = process.env.PATH ?? '';
+  await materialize(repo, head, scratch, path);
+  const attempt = /** @type {WrapperRun} */ (
+    /** @type {unknown} */ ({
+      spec: {
+        cwd: root,
+        review: { root: repo, commit: head, instructions: [] },
+      },
+      files: { scratch },
+      env: { PATH: path },
+    })
+  );
+
+  await settleExport(attempt);
+
+  // Without the reviewer's environment
+  const env = { PATH: path, HOME: scratch, GIT_CONFIG_NOSYSTEM: '1' };
+  /**
+   * @param {string[]} args - Git command
+   * @returns {string} What Git printed
+   */
+  const plain = args =>
+    execFileSync('git', args, { cwd: root, env, encoding: 'utf8' });
+  assert.equal(plain(['log', '-1', '--format=%T', head]).trim(), tree);
+  assert.equal(plain(['cat-file', 'blob', blob]), 'real();\n');
 });
 
 it('reads the objects in a pre-push hook', async t => {

@@ -1,4 +1,4 @@
-import { can, recipientsFor } from '#access/index.mjs';
+import { can, matchesRoles, recipientsFor } from '#access/index.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { gitHostNotices, ownGitNotices } from '#src/githosts/notices.mjs';
 import { senderText } from '#web/lib/actors.mjs';
@@ -59,7 +59,7 @@ const collect = async fetch => {
 const requestRows = (s, { personId, recipientId, person, admin }) => {
   const viewerId = recipientId ?? person?.id;
   // `admin` covers more people than the owners who read private chats.
-  const owner = person ? person.roles.includes('owner') : admin;
+  const owner = person ? matchesRoles(person, ['owner']) : admin;
   const dmReader = owner ? undefined : (viewerId ?? null);
 
   return collect(before =>

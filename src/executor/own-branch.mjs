@@ -210,7 +210,14 @@ export const assertMayMove = async (checkout, list) => {
  * default from where it is now
  */
 export const refMover = async (run, { commonDir, root, branch }, isolated) => {
-  const named = await run(['rev-parse', '--symbolic-full-name', 'HEAD']);
+  // Git names nothing for `HEAD` if it takes the name for ambiguous.
+  const named = await run([
+    '-c',
+    'core.warnAmbiguousRefs=false',
+    'rev-parse',
+    '--symbolic-full-name',
+    'HEAD',
+  ]);
   // `HEAD` itself for a checkout on no branch.
   const ref = named.trim();
   /** @returns {Promise<CommandResult>} All checkouts */

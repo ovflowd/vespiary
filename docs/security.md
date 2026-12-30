@@ -681,6 +681,8 @@ Samba share. What holds:
   server and folder; a write whose remote or project folder changed afterwards fails unwritten. A
   denied or expired approval leaves the remote untouched and the job's branch in place, and
   removing the project denies its pending writes and withdraws their approvals.
+- **A write back is only as trustworthy as the project's jobs.** Approve write backs only in file
+  projects where you trust every job, not only the one that made the change.
 - **No overwrite of someone else's change.** Before writing, the remote is read again, and any of
   these is a conflict, after which nothing is written: a file the job touched that changed there
   since the snapshot; a path at or under a link, device, unsafe name or unreadable file the pull

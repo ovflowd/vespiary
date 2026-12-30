@@ -536,5 +536,6 @@ export const LOGIN_ROUTES = [
     config: PUBLIC_LIMIT,
     handler: loginVerify,
   },
-  { method: 'POST', url: '/auth/logout', handler: logout },
+  // Logout sends nothing.
+  { method: 'POST', url: '/auth/logout', bodyLimit: 1024, handler: logout },
 ];

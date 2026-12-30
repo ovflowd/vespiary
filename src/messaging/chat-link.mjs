@@ -60,7 +60,7 @@ export const linkAccount = async (deps, inbound, code) => {
   const inGroup = message.chatKind !== 'dm';
 
   if (inGroup && code) {
-    await services.people.discardLinkCode(code);
+    await services.people.discardLinkCode(message.text);
   }
 
   const allowed = hub.limiter.take(

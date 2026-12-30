@@ -901,7 +901,8 @@ By default, the grant covers work reviewed from that moment, including any earli
 into a change only if its review also qualifies. The grant counts as the approval of its giver, so
 with two approvals needed one more person has to approve each job. **Include waiting work** also covers the earlier
 reviews selected in the confirmation. Untick any review to leave it for individual approval,
-which also holds after another review of the same commit.
+which also holds after another review of the same commit and when you replace or renew the grant,
+unless you tick it then. Revoking the grant forgets the choice.
 The list explains exclusions, such as a later review requesting changes, a superseded round,
 work the owner wrote or queued, or a continuation carrying an earlier review that cannot be
 selected. The list includes waiting reviews already covered, and the button counts only those

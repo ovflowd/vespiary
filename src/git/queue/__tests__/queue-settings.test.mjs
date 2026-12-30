@@ -1129,4 +1129,92 @@ for (const driver of DRIVERS) {
     const tip = await repo.run('rev-parse', 'main');
     assert.equal(tip, before);
   });
+
+  it(`covers work nobody could tick once a later review approves it on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const [{ entries }] = await lanes(ctx);
+    const [{ head }] = entries;
+    await repo.review({ id: one, head }, 'CHANGES REQUESTED');
+    const [asked] = await lanes(ctx);
+    const { lane, policy } = await laneWithPolicy(ctx, p, asked.base);
+    const [choice] = await grantReviews(ctx, lane, 'person:operator', policy);
+    assert.equal(choice.reason, 'A newer review superseded this approval.');
+    const [snapshot] = await lanes(ctx);
+    const passkey = await addPasskey(t.services, 'operator');
+    await control(
+      ctx,
+      {
+        action: 'grant',
+        id: p.id,
+        includeWaiting: true,
+        scope: snapshot.waitingScope,
+        passkey,
+      },
+      'person:operator',
+      true
+    );
+    t.clock.advance(60_000);
+    await repo.review({ id: one, head });
+    await reach(repo, one, 'landed');
+  });
+
+  for (const ticked of [false, true]) {
+    it(`${ticked ? 'covers a commit ticked' : 'keeps a commit left unticked out'} when a grant is renewed on ${driver}`, async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await lab(t, perEntry);
+      const { ctx, p } = repo;
+      await configure(repo, { approvalMode: 'standing', checks: [] });
+      const { one } = await submitAll(repo, ['one']);
+      const passkey = await addPasskey(t.services, 'operator');
+      /**
+       * @param {boolean} includeWaiting - Cover the waiting work too
+       * @param {string[]} [reviewKeys] - The reviews left ticked
+       */
+      const grant = async (includeWaiting, reviewKeys) => {
+        const [snapshot] = await lanes(ctx);
+        await control(
+          ctx,
+          {
+            action: 'grant',
+            id: p.id,
+            includeWaiting,
+            scope: includeWaiting ? snapshot.waitingScope : snapshot.scope,
+            reviewKeys,
+            passkey,
+          },
+          'person:operator',
+          true
+        );
+      };
+      await grant(true, []);
+      t.clock.advance(60_000);
+      // Twice: the list outlasts more than one renewal.
+      await grant(false);
+      await grant(ticked);
+      const [{ entries }] = await lanes(ctx);
+      const [{ head }] = entries;
+      if (ticked) {
+        await reach(repo, one, 'landed');
+        return;
+      }
+      t.clock.advance(60_000);
+      await repo.review({ id: one, head });
+      const reviewed = t.clock.now();
+      await settle(repo, async () => {
+        const entry = await entryOf(repo, one);
+        return (
+          entry.reviewedAt === reviewed && entry.state === 'needs decision'
+        );
+      });
+      const [visible] = await lanes(ctx);
+      assert.match(
+        String(visible.entries[0].grantReason),
+        /excluded from the grant/
+      );
+    });
+  }
 }

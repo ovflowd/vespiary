@@ -9,7 +9,7 @@ import { VERSION } from '#core/version.mjs';
 import { accountsToSend } from '#providers/node-accounts.mjs';
 import { TOKEN_PLATFORMS } from '#services/constants.mjs';
 
-import { boundNode, nodeOf, nodeOwner } from './binding.mjs';
+import { assertNodeToken, boundNode, nodeOf, nodeOwner } from './binding.mjs';
 import { PRIMARY_FEATURES } from './constants.mjs';
 import { forwardOf, forwardViews } from './forward-state.mjs';
 import { clusterView } from './health.mjs';
@@ -240,6 +240,9 @@ const joinCluster = async (ctx, request) => {
   const body = validate(joinBody, request.body, 'body');
   const auth = authOf(request);
   const tokenId = auth.tokenId ?? null;
+
+  await assertNodeToken(services, auth);
+
   const bound = await boundNode(services, auth);
 
   await assertJoinable(ctx, { nodeId: body.nodeId, tokenId, bound });

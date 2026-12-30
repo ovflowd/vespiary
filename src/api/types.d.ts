@@ -215,6 +215,8 @@ export interface RouteSpec<C = RouteContext> {
   /** Checks the caller. Runs before the body is read (`registerGuards`). */
   preHandler?: (request: FastifyRequest) => Promise<void>;
   config?: Record<string, unknown>;
+  /** The largest body this route reads, in bytes. */
+  bodyLimit?: number;
   /**
    * For a route on the list of sensitive actions
    * (`src/access/sensitive.mjs`): its lines, and what this request would do.

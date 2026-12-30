@@ -135,10 +135,15 @@ for (const layout of ['/home/vespiary', '/var/lib/vespiary']) {
         assert.equal(seen.env.GIT_ATTR_NOSYSTEM, '1');
         assert.equal(seen.env.GIT_CONFIG_VALUE_1, cwd);
         assert.equal(seen.env.GIT_CONFIG_VALUE_2, '/dev/null');
-        assert.equal(seen.env.GIT_CONFIG_KEY_4, 'core.excludesFile');
-        assert.equal(seen.env.GIT_CONFIG_VALUE_4, '/dev/null');
-        assert.equal(seen.env.GIT_CONFIG_KEY_5, 'core.attributesFile');
-        assert.equal(seen.env.GIT_CONFIG_VALUE_5, '/dev/null');
+        for (const [index, key, value] of [
+          [4, 'core.commitGraph', 'false'],
+          [5, 'core.multiPackIndex', 'false'],
+          [6, 'core.excludesFile', '/dev/null'],
+          [7, 'core.attributesFile', '/dev/null'],
+        ]) {
+          assert.equal(seen.env[`GIT_CONFIG_KEY_${index}`], key);
+          assert.equal(seen.env[`GIT_CONFIG_VALUE_${index}`], value);
+        }
         assert.equal(env.HOME, scratch);
         assert.notEqual(seen.env.HOME, seen.env.TMPDIR);
         for (const [key, dir] of Object.entries(run.checkDirs)) {

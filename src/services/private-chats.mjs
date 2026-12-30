@@ -51,13 +51,24 @@ const keepConflict = error => {
 
 /**
  * @param {ServiceDeps} deps - The store
- * @param {string} code - The code, in any case
- * @returns {Promise<unknown>} Once the code no longer works
+ * @param {string} text - A message, which may hold codes in any case
+ * @returns {Promise<void>} Once no code in it works
  */
-const discardLinkCode = (deps, code) =>
-  deps.store.run('DELETE FROM link_codes WHERE code = ?', [
-    code.trim().toUpperCase(),
-  ]);
+const discardLinkCode = async (deps, text) => {
+  const words = new Set(
+    text
+      .toUpperCase()
+      .match(/[A-Z\d]+/g)
+      ?.filter(word => word.length === LINK_CODE_LENGTH)
+  );
+
+  if (words.size > 0) {
+    await deps.store.run(
+      `DELETE FROM link_codes WHERE code IN (${[...words].map(() => '?')})`,
+      [...words]
+    );
+  }
+};
 
 /**
  * Keep link redemption and private chat confirmation in one transaction.
@@ -67,7 +78,7 @@ const discardLinkCode = (deps, code) =>
  * ttlMs?: number }) => Promise<{ code: string, expiresAt: number, personId:
  * string }>, redeemLinkCode: (deps: ServiceDeps, code: string, platform:
  * Platform, sender: string | { id: string, channelId: string, chatId: string })
- * => Promise<Person | null>, discardLinkCode: (deps: ServiceDeps, code: string)
+ * => Promise<Person | null>, discardLinkCode: (deps: ServiceDeps, text: string)
  * => Promise<unknown> }} The linking flow, and the end of an exposed code.
  */
 export const linkCodes = (get, link) => {

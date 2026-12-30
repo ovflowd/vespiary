@@ -99,7 +99,7 @@ const detailsShown = ({ kind, summary, detail }) => {
   const known = ['command', ...LISTED_DETAILS];
 
   // Words of the gate hook that its command and summary hold already.
-  if (kind === 'gate' || kind === GATE_OWNER_KIND) {
+  if (isGate(kind)) {
     known.push('scope', 'tool', 'why');
   }
   if (
@@ -124,26 +124,38 @@ const detailsShown = ({ kind, summary, detail }) => {
 const HIDING_MARKUP =
   /\]\(|\|\||<(?:a?:\w+:|t:|[@#])[^<>\s]*>|(?<![\p{L}\p{N}_])__/u;
 
+/** Where platforms disagree on what is code: chat cannot be checked past it. */
+const UNCLEAR_CODE = /``|\\`/;
+
+/**
+ * @param {string} kind - The kind of an approval
+ * @returns {boolean} Whether it is a question of the gate hook
+ */
+const isGate = kind => kind === 'gate' || kind === GATE_OWNER_KIND;
+
 /**
  * Whether the summary and the listed details read in chat as they are stored.
  *
  * @param {Approval} approval - The approval
  * @returns {boolean} True when nothing is cut, hidden or masked
  */
-const readsAsStored = ({ summary, detail }) => {
+const readsAsStored = ({ kind, summary, detail }) => {
   const listed = LISTED_DETAILS.map(key => detail[key]).filter(
     value => typeof value === 'string'
   );
   const command = typeof detail.command === 'string' ? detail.command : '';
-  // Code, and a command shown on its own line, are read there as they are.
-  const prose = summary.replaceAll(/`[^`\n]*`/g, '').replaceAll(command, '');
+  // Code, and the gate's command shown on its own line, are read there as they
+  // are.
+  const prose = summary
+    .replaceAll(/`[^`\n]*`/g, '')
+    .replaceAll(isGate(kind) ? command : '', '');
 
   return (
     summary.length <= SUMMARY_CHARS &&
     visibleText(summary) === summary &&
     !HIDING_MARKUP.test(prose) &&
-    // A fence drops the word after it on some platforms, code or not.
-    !summary.includes('```') &&
+    // This covers fences, which drop the word after them on some platforms.
+    !UNCLEAR_CODE.test(summary) &&
     listed.every(
       value =>
         value.length <= APPROVAL_DETAIL_SHOWN &&

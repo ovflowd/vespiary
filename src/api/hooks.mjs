@@ -114,7 +114,8 @@ const registerCallerCheck = (app, services) => {
   app.addHook('preHandler', async (request, reply) => {
     const { auth, method } = request;
 
-    if (!auth || SAFE_METHODS.has(method)) {
+    // A node is no person, and its routes check its token where they write.
+    if (!auth || auth.role === 'node' || SAFE_METHODS.has(method)) {
       return;
     }
 
