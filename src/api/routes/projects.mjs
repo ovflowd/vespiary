@@ -161,11 +161,17 @@ const createProject = async (ctx, request, reply) => {
   const body = /** @type {any} */ (request.body ?? {});
   const auth = authOf(request);
 
-  if (auth.role !== 'admin') {
-    await assertMayAdd(ctx, auth, validate(createSchema, body, 'project'));
-  }
+  const check =
+    auth.role === 'admin'
+      ? undefined
+      : () => assertMayAdd(ctx, auth, validate(createSchema, body, 'project'));
+
+  // Before the folder or the Git host is looked at. The write checks again,
+  // as only its SERIALIZABLE transaction holds against another one.
+  await check?.();
 
   const project = await registerProject(ctx, body, {
+    check,
     confirmLoosening: ownerLoosening(ctx, auth),
   });
 

@@ -245,14 +245,17 @@ const joinCluster = async (ctx, request) => {
 
   const bound = await boundNode(services, auth);
 
-  await assertJoinable(ctx, { nodeId: body.nodeId, tokenId, bound });
+  const claim = { nodeId: body.nodeId, tokenId, bound };
+  await assertJoinable(ctx, claim);
 
   const platform = await joinPlatform(ctx, { auth, body });
 
   // Also when bound: a member that knew no join codes may have done that, and
   // left the code's day on the token.
   if (tokenId) {
-    await services.joinCodes.bind(tokenId, body.nodeId);
+    await services.joinCodes.bind(tokenId, body.nodeId, () =>
+      assertJoinable(ctx, claim)
+    );
   }
 
   const node = await services.nodes.register(

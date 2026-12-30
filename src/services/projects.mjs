@@ -208,10 +208,12 @@ const get = async (deps, idOrName, options) => {
  *
  * @param {ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
- * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - As of `update`
+ * @param {{ check?: () => Promise<void>, confirmLoosening?: ConfirmLoosening }}
+ * [options] - What must hold of the other projects, checked inside the write,
+ * and as of `update`
  * @returns {Promise<Project>} The project
  */
-const create = async (deps, input, { confirmLoosening } = {}) => {
+const create = async (deps, input, { check, confirmLoosening } = {}) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
@@ -223,6 +225,10 @@ const create = async (deps, input, { confirmLoosening } = {}) => {
   }
 
   await tx.run(async () => {
+    // SERIALIZABLE: of two writes that both pass, one runs again and sees the
+    // other.
+    await check?.();
+
     const existing = await store.get('SELECT id FROM projects WHERE name = ?', [
       data.name,
     ]);

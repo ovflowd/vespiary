@@ -233,9 +233,11 @@ const endCode = async (deps, { id, join_code: joinCode }) => {
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
  * @param {string} id - The token
  * @param {string} nodeId - The node
+ * @param {() => Promise<void>} [check] - What must still hold of the join when
+ * it is stored
  * @returns {Promise<void>}
  */
-const bind = (deps, id, nodeId) =>
+const bind = (deps, id, nodeId, check) =>
   deps.tx.run(async () => {
     const row = await lockLive(deps, id);
     const bound = await getValue(deps, TOKEN_BINDINGS, id);
@@ -243,6 +245,10 @@ const bind = (deps, id, nodeId) =>
     if (bound && bound !== nodeId) {
       throw conflict(`this node token is bound to node ${bound}`);
     }
+
+    // lockLive took the people lock: joins take turns from here to the commit,
+    // so this sees every binding stored before.
+    await check?.();
 
     await setValue(deps, {
       namespace: TOKEN_BINDINGS,
