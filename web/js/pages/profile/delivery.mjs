@@ -89,7 +89,7 @@ const usePreferences = delivery => {
 };
 
 /** @typedef {ReturnType<typeof usePreferences>} Editor */
-/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],unconfirmedChats?:string[],refresh:()=>Promise<void>}} Props */
+/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],unconfirmedChats?:string[],refresh:()=>Promise<void>,children?:Markup}} Props */
 
 /** @param {{platform:string,name:string,refresh:Props['refresh']}} props - Private channel setup
  * @returns {Markup} Help for the signed-in person */
@@ -234,6 +234,7 @@ export const DeliverySettings = settings => {
       <span>Changes save automatically.</span
       ><strong role="status">${editor.status}</strong>
     </div>
+    ${settings.children}
     <${Channels} editor=${editor} settings=${settings} />
     <${Categories} editor=${editor} />
     <${QuietHours} editor=${editor} />

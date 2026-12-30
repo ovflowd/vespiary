@@ -32,6 +32,7 @@ const PUBLIC = {
   'GET /jobs/:id': 'redirect to the dashboard, no data',
   'GET /integrations/git': 'browser OAuth callback handoff',
   'GET /assets/:digest/*': 'dashboard files, no data',
+  'GET /push/*': 'static worker, manifest and icons, no subscription data',
   'GET /ui/*': 'dashboard files, no data',
   'GET /vendor/*': 'dashboard libraries, no data',
   'GET /api/v1/auth/state': 'whether to show sign-in or setup',

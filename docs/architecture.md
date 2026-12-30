@@ -19,7 +19,8 @@ orchestrator agent and starts one process per job.
   says that people reach it some other way. Then, and from anywhere else, it needs a read token.
   The dashboard has no build step. At start the daemon reads its files and serves them below
   `/assets/<digest>/`, named after their content, so browsers keep them for a year. `index.html` is
-  checked on every visit. It carries the import map, allowed by hash in the
+  checked on every visit. The notification worker, manifest and icons use stable URLs under
+  `/push/` and are revalidated on use. The worker’s scope excludes the dashboard. The page carries the import map, allowed by hash in the
   Content-Security-Policy, and a preload link for every module `main.mjs` imports.
 - **A unix socket** at `$VESPIARY_HOME/run/vespiary.sock`, mode 0600, for the local CLI. Whoever can
   open it is the admin, with no password or token.

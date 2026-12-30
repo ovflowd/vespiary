@@ -216,6 +216,18 @@
       "source": "Vespiary dashboard with demo data",
       "license": "BUSL-1.1"
     },
+    "web/push/180.png": {
+      "source": "Vespiary project artwork rendered from web/favicon.svg",
+      "license": "BUSL-1.1"
+    },
+    "web/push/192.png": {
+      "source": "Vespiary project artwork rendered from web/favicon.svg",
+      "license": "BUSL-1.1"
+    },
+    "web/push/512.png": {
+      "source": "Vespiary project artwork rendered from web/favicon.svg",
+      "license": "BUSL-1.1"
+    },
     "web/favicon.svg": {
       "source": "Vespiary project artwork",
       "license": "BUSL-1.1"

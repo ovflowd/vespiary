@@ -7,6 +7,7 @@ import {
 
 import { api, ApiError } from './api.mjs';
 import { clearReplyDrafts } from './draft-store.mjs';
+import { stopPushOrWarn } from './push.mjs';
 import { clearRequestDrafts, setRequestDraftOwner } from './request-drafts.mjs';
 import { clearRequestReplyDrafts } from './request-reply-drafts.mjs';
 
@@ -213,6 +214,7 @@ export const confirmPasskey = async () => {
  * @returns {Promise<void>}
  */
 export const signOut = async () => {
+  await stopPushOrWarn();
   await api.post('/auth/logout', {});
   await endSession();
 };

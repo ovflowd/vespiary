@@ -289,6 +289,7 @@ export const loadUi = async () => {
     const rel = urlPath(WEB_DIR, path);
     const served =
       rel !== 'index.html' &&
+      !rel.startsWith('push/') &&
       !isTestPath(rel) &&
       (!isVendoredPath(rel) || isMarkdownVendor(rel)) &&
       CONTENT_TYPES[extname(path)];

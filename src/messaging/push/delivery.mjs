@@ -29,6 +29,7 @@ function kindOf(item) {
  * @param {Services} services - Current daemon
  * @param {string} person - Current person
  * @param {string} id - Device
+ * @returns {Promise<boolean>} Whether the push service took it
  */
 export async function testDevice(services, person, id) {
   const sent = await services.withNotificationLock(person, null, async () => {
@@ -41,7 +42,8 @@ export async function testDevice(services, person, id) {
       keys: [],
     });
   });
-  await sent?.complete();
+  const accepted = await sent?.complete();
+  return accepted === true;
 }
 
 /** Resolve one live inbox and apply a separate history and cooldown per device.
