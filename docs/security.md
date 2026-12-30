@@ -1492,6 +1492,13 @@ project's host where its branches are, starts and compares work from that answer
 the clone for the jobs' own use. If a file, lock or link there keeps it from writing, the job fails
 with an error that names it. Use a branch that is on the host as the base of a job.
 
+A review takes the name of its target to the host alone, never to the clone: a branch is where the
+host just listed it, a tag is where the host says when asked, and a commit counts by its full ID. So
+a branch or tag that a job made stands in for nothing. If the host has no such branch or tag, the
+review stops with `the target branch is gone`, also for a shortened commit ID or an expression such
+as `main~2`. Push the target to the host again and retry the review, or queue the work again with a
+target that the host has. Folder projects have no host and look the name up in your folder.
+
 With an agent user, the daemon also looks after the files its own user runs or reads as settings. At
 each start, before it answers a request or runs a program, it takes write access from its group and
 from everybody else for:

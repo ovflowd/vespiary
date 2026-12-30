@@ -392,9 +392,9 @@ it('takes no reported start in place of the target it is checked against', async
   const head = await commit(root, { second: 'two\n' });
   git(root, ['push', '-q', source, 'HEAD:refs/heads/work']);
 
-  // However the primary wrote the target, also for one that is gone.
-  const named = ['main', 'refs/heads/main', 'origin/main', target, 'v1'];
-  for (const [index, reviewBaseRef] of [...named, 'gone', null].entries()) {
+  // However the primary wrote the target.
+  const named = ['main', 'refs/heads/main', 'origin/main', target, 'v1', null];
+  for (const [index, reviewBaseRef] of named.entries()) {
     const review = await manager.prepare(
       job(`j_review${index}`, {
         kind: 'review',

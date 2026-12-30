@@ -417,8 +417,8 @@ A satellite acts only on what the primary gave it:
   landing. With one satellite and no other node that runs jobs, that is every landing. A landing
   whose conflict repair a satellite integrated, wrote or reviewed waits for a person too.
 - **Where a review starts.** At a commit that the target branch or an earlier approval has.
-  Otherwise it starts where the work left the target, or the default branch if the target is gone,
-  so everything new is read.
+  Otherwise it starts where the work left the target, so everything new is read. If the host no
+  longer has the target, the [review stops](security.md#agent-user).
 - **Pushing.** Only a job that writes gets a push grant.
 - **Tokens.** The agent token of a job ends with its lease: when the job finishes, fails, is
   cancelled or goes to another node.

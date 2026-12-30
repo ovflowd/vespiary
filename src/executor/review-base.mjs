@@ -2,14 +2,14 @@ import { qualifiedBranchName } from '#git/branches/work-target.mjs';
 
 import { resolveBase, resolveCommit } from './branches.mjs';
 import { openConflicts } from './conflict-hunks.mjs';
-import { STALE_BASE } from './constants.mjs';
+import { STALE_BASE, TAGS, TRACKED_HEAD, TRACKING } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { named } from './landing-rule.mjs';
 import { comparisonTree } from './merge-lists.mjs';
 import { identity, loadMerge, objectId } from './merge-work.mjs';
+import { hostTag } from './origin-fetch.mjs';
 import { reviewPaths } from './review-view.mjs';
-import { TRACKING } from './tracking-refs.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 
 /** @import {GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
@@ -79,38 +79,62 @@ export const targetRef = (job, branch) => {
   return typeof target === 'string' || target === null ? target : undefined;
 };
 
-/** The target of a review whose start nobody vouched for. It is looked up by
- * name alone, so that the reported start cannot stand in for it.
+/**
+ * @param {string | null} baseRef - Target of a review, as the work named it
+ * @returns {string[]} The refs of the host it can stand for, first choice first
+ */
+const hostRefs = baseRef => {
+  if (!baseRef) {
+    return [TRACKED_HEAD];
+  }
+  if (baseRef.startsWith(TAGS)) {
+    return [baseRef];
+  }
+  const name = qualifiedBranchName(baseRef);
+  if (name !== baseRef) {
+    return [`${TRACKING}${name}`];
+  }
+  const refs = [`${TRACKING}${name}`, `${TAGS}${name}`];
+
+  // A branch of that very name, else the one that `origin/` shortens.
+  return name.startsWith('origin/')
+    ? [...refs, `${TRACKING}${name.slice('origin/'.length)}`]
+    : refs;
+};
+
+/** The target of a hosted project's review. Jobs can write every branch and tag
+ * in the clone, also one for a target the host no longer has, so no name is
+ * looked up there, and nothing stands in for a target that is gone.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Detached review of a clone
  * @param {string|null} baseRef - Target as the primary recorded it
- * @returns {Promise<string>} Its tip, else where the work left the default branch
+ * @param {Record<string,string>} [auth] - The job's git credential
+ * @returns {Promise<string>} Its commit
+ * @throws {PermanentJobError} When the host has no such branch or tag
  */
-export const namedTarget = async (context, workspace, baseRef) => {
+const hostTarget = async (context, workspace, baseRef, auth = {}) => {
   const repoDir = String(workspace.repoDir);
-  const name = baseRef && qualifiedBranchName(baseRef);
-  try {
-    const found = await resolveBase(context, repoDir, {
-      baseRef: name,
-      remote: true,
-    });
-    return found.baseCommit;
-  } catch (error) {
-    if (!(error instanceof PermanentJobError)) {
-      throw error;
+  // A full id of this repository's format means one commit, whoever says it.
+  const length = String(workspace.baseCommit).length;
+  // Git reads an id in capitals too, and the work started there.
+  const id = baseRef?.toLowerCase();
+  if (id?.length === length && objectId.test(id)) {
+    return id;
+  }
+  for (const ref of hostRefs(baseRef)) {
+    // The last fetch named the branches. Tags are asked for one by one.
+    let commit = context.tips.get(repoDir)?.get(ref);
+    if (ref.startsWith(TAGS)) {
+      commit = await hostTag(context, repoDir, auth, ref);
+    }
+    if (commit) {
+      return commit;
     }
   }
-  // The named branch is gone, so all since the work left the default branch is
-  // up for review.
-  const { baseCommit } = await resolveBase(context, repoDir, {
-    baseRef: null,
-    remote: true,
-  });
-  const shared = await context.probe(
-    ['merge-base', baseCommit, 'HEAD'],
-    worktreeOptions(context, workspace)
-  );
-  return shared?.trim() || baseCommit;
+  const gone = baseRef
+    ? `the host has no branch or tag ${baseRef}. Push it to the host again, then retry this review. Or queue the work again with a target the host has; a commit counts only by its full id`
+    : 'the host names no default branch. Set one on the Git host, then retry this review';
+  throw new PermanentJobError(`the target branch is gone: ${gone}`);
 };
 
 /** Check mergeability without changing the commit named by the verdict.
@@ -121,13 +145,17 @@ export const namedTarget = async (context, workspace, baseRef) => {
  * @returns {Promise<Workspace>}
  * The same pinned checkout, with mergeability evidence when available.
  */
-export async function prepareReview(context, workspace, job, { target, auth }) {
+export async function prepareReview(context, workspace, job, remote) {
+  const { auth } = remote;
   const options = worktreeOptions(context, workspace);
   /**
    * @param {string[]} args - Git command
    * @returns {Promise<string>} Git output from the scratch review export.
    */
   const run = args => context.run(args, options);
+  // A full id can be that of an annotated tag.
+  const peeled = await run(['rev-parse', `${remote.target}^{commit}`]);
+  const target = peeled.trim();
   const ancestor = await run(['merge-base', target, 'HEAD']);
   const merged = ancestor.trim();
   if (merged === job.metadata.reviewCommit) {
@@ -193,9 +221,12 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
  * @param {Job} job - Job whose base is tracked
+ * @param {Record<string,string>} [auth] - The job's git credential, to ask the
+ * host for a review's tag
  * @returns {Promise<string | null>} Null when no target can be resolved.
+ * @throws {PermanentJobError} When the target is gone
  */
-export const currentTarget = async (context, workspace, job) => {
+export const currentTarget = async (context, workspace, job, auth) => {
   if (
     !workspace.repoDir ||
     !workspace.isGit ||
@@ -208,12 +239,8 @@ export const currentTarget = async (context, workspace, job) => {
   if (baseRef === undefined) {
     return null;
   }
-  if (
-    job.kind === 'review' &&
-    job.metadata.checkReviewBase &&
-    workspace.remote
-  ) {
-    return namedTarget(context, workspace, baseRef);
+  if (job.kind === 'review' && workspace.remote) {
+    return hostTarget(context, workspace, baseRef, auth);
   }
   const recorded =
     job.kind === 'review' ? job.metadata?.reviewBase : workspace.baseCommit;
@@ -240,7 +267,7 @@ export const currentTarget = async (context, workspace, job) => {
 export const integrateReview = async (context, workspace, job, remote) => {
   const { auth, history } = remote;
   const read = history?.view ?? workspace;
-  const target = await currentTarget(context, read, job);
+  const target = await currentTarget(context, read, job, auth);
   if (target) {
     await history?.add([target]);
     const reviewed = await prepareReview(context, read, job, { target, auth });

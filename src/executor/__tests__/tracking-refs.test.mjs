@@ -608,7 +608,7 @@ it('asks for a default branch where the host names none', async t => {
   );
 });
 
-it('keeps work at its recorded start once the host has dropped the target', async t => {
+it('keeps work at its recorded start, and reviews none, once the host has dropped the target', async t => {
   const { context, repo, host, fetch, checkout } = await cloned(t);
   const old = git(host, ['rev-parse', 'main']);
   const running = await checkout({ id: 'j_running', mode: 'rw' });
@@ -619,7 +619,13 @@ it('keeps work at its recorded start once the host has dropped the target', asyn
 
   const behind = await behindBase(context, running.workspace, running.job);
   assert.equal(behind, null);
-  for (const reviewBaseRef of ['main', null]) {
+  for (const [reviewBaseRef, message] of [
+    [
+      'main',
+      /^the target branch is gone: the host has no branch or tag main\./,
+    ],
+    [null, /^the target branch is gone: the host names no default branch\./],
+  ]) {
     const { job, workspace } = await checkout({
       id: `j_${reviewBaseRef}`,
       kind: 'review',
@@ -630,13 +636,10 @@ it('keeps work at its recorded start once the host has dropped the target', asyn
         reviewBaseRef,
       },
     });
-    const { reviewFiles, baseUpdate } = await integrateBase(
-      context,
-      workspace,
-      job
-    );
-    assert.deepEqual(reviewFiles, ['first.js', 'second.js']);
-    assert.equal(baseUpdate, undefined);
+    await assert.rejects(integrateBase(context, workspace, job), {
+      name: 'PermanentJobError',
+      message,
+    });
   }
 });
 
