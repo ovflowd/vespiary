@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { observeUpdate } from '#executor/publication-branch.mjs';
 import { permissions } from '#src/githosts/catalogue.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { watchPush } from '../branches/ownership.mjs';
@@ -37,17 +38,21 @@ const task = {
   head_sha: sha,
   run_id: 1,
 };
+const workflowJobs = 'jobs:\n  unit:\n    runs-on: ubuntu-latest';
+const branchTrigger = 'on: { push: { branches: ["vespiary/**"] } }';
 
 /** @param {TestServices} t - Temporary primary
- * @returns {Promise<{ctx:Parameters<typeof cancelReplaced>[0],project:Project, api: Map<string,unknown>,calls:string[],warnings:unknown[], sweep:()=>Promise<void>}>} Controlled GitHub */
-async function setup(t) {
+ * @param {string} [appSecret] - Use a test GitHub App key
+ * @returns {Promise<{ctx:Parameters<typeof cancelReplaced>[0],project:Project, api: Map<string,unknown>,calls:string[],warnings:unknown[], sweep:(commit?:string)=>Promise<void>}>} Controlled GitHub */
+async function setup(t, appSecret) {
   const { services } = t;
   await services.git.createAccount({
     label: 'ci',
     host: 'github.com',
     hostType: 'github',
-    method: 'token',
-    secret: 'fake-account',
+    ...(appSecret
+      ? { method: 'github-app', appId: '123', secret: appSecret }
+      : { method: 'token', secret: 'fake-account' }),
     isDefault: true,
   });
   const project = await services.projects.create({
@@ -79,16 +84,17 @@ async function setup(t) {
   api.set(`/commits/${sha}/branches-where-head`, []);
   api.set(`/contents/${run.path}`, {
     encoding: 'base64',
-    content: Buffer.from('jobs:\n  unit:\n    runs-on: linux').toString(
+    content: Buffer.from(`${branchTrigger}\n${workflowJobs}`).toString(
       'base64'
     ),
   });
   api.set('/actions/runs/1/cancel', new Response(null, { status: 202 }));
   /** @type {FetchLike} */
   const fetch = async (url, init) => {
-    const path = url.slice('https://api.github.com/repos/acme/demo'.length);
-    calls.push(`${init?.method} ${path}`);
-    const data = api.get(path.split('?')[0]);
+    const { pathname, search } = new URL(url);
+    const path = pathname.replace(/^\/repos\/acme\/demo/, '');
+    calls.push(`${init?.method} ${path}${search}`);
+    const data = api.get(path);
     if (data instanceof Response) {
       return data.clone();
     }
@@ -102,9 +108,10 @@ async function setup(t) {
       log: { warn: (/** @type {unknown[]} */ ...args) => warnings.push(args) },
     })
   );
-  /** Record a deletion and process the receipt. */
-  async function sweep() {
-    await replaced(services.kv, project, branch, sha);
+  /** Record a deletion and process the receipt.
+   * @param {string} [commit] - Displaced commit */
+  async function sweep(commit = sha) {
+    await replaced(services.kv, project, branch, commit);
     await cancelReplaced(ctx);
   }
   return { ctx, project, api, calls, warnings, sweep };
@@ -167,6 +174,57 @@ it('records only a confirmed update and cancels only its still queued push', asy
   assert.deepEqual(remaining, []);
 });
 
+for (const [filters, cancels] of /** @type {const} */ ([
+  ['branches only', true],
+  ['branches-ignore only', true],
+  ['same-name tag only', false],
+  ['branches and same-name tags', false],
+  ['unfiltered push', false],
+])) {
+  it(`requires branch-only trigger evidence for ${filters}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep } = await setup(t);
+    const triggers = {
+      'branches only': branchTrigger,
+      'branches-ignore only': 'on: { push: { branches-ignore: [main] } }',
+      'same-name tag only': `on: { push: { tags: ["${branch}"] } }`,
+      'branches and same-name tags': `on: { push: { branches: ["${branch}"], tags: ["${branch}"] } }`,
+      'unfiltered push': 'on: push',
+    };
+    api.set(`/contents/${run.path}`, {
+      encoding: 'base64',
+      content: Buffer.from(`${triggers[filters]}\n${workflowJobs}`).toString(
+        'base64'
+      ),
+    });
+    await sweep();
+    assert.ok(calls.includes(`GET /contents/${run.path}?ref=${sha}`));
+    assert.equal(calls.includes('POST /actions/runs/1/cancel'), cancels);
+  });
+}
+
+for (const [label, qualifier, cancels] of /** @type {const} */ ([
+  ['matching short branch', branch, true],
+  ['matching refs/heads branch', `refs/heads/${branch}`, true],
+  ['same-name refs/tags tag', `refs/tags/${branch}`, false],
+  ['wrong branch main', 'main', false],
+  ['empty qualifier', '', false],
+])) {
+  it(`validates a workflow path with ${label}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep } = await setup(t);
+    const qualified = { ...run, path: `${run.path}@${qualifier}` };
+    api.set('/actions/runs', { total_count: 1, workflow_runs: [qualified] });
+    api.set('/actions/runs/1', run);
+    await sweep();
+    assert.deepEqual(
+      calls.filter(call => call.startsWith('GET /contents/')),
+      cancels ? [`GET /contents/${run.path}?ref=${sha}`] : []
+    );
+    assert.equal(calls.includes('POST /actions/runs/1/cancel'), cancels);
+  });
+}
+
 it('keeps the whole workflow on a protected job, scan, incomplete answer or race', async () => {
   await using t = await createTestServices();
   const { api, calls, sweep } = await setup(t);
@@ -203,7 +261,10 @@ it('reports a denial once and does not ask again for the same account', async ()
   const { api, calls, sweep, warnings } = await setup(t);
   api.set(
     '/actions/runs/1/cancel',
-    Response.json({ message: 'fake-account' }, { status: 403 })
+    Response.json(
+      { message: 'Resource not accessible by integration' },
+      { status: 403 }
+    )
   );
   await sweep();
   const count = calls.length;
@@ -214,6 +275,33 @@ it('reports a denial once and does not ask again for the same account', async ()
   assert.doesNotMatch(JSON.stringify(warnings), /fake-account/);
   assert.match(JSON.stringify(warnings), /Actions write/);
 });
+
+for (const status of [401, 403, 422]) {
+  it(`retries App token minting on the next move after ambiguous HTTP ${status}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep } = await setup(t, appKey());
+    const mint = '/app/installations/7/access_tokens';
+    api.set('/installation', { id: 7 });
+    api.set(mint, Response.json({ message: 'Try again later' }, { status }));
+    await sweep();
+    assert.equal(calls.at(-1), `POST ${mint}`);
+    api.set(
+      mint,
+      Response.json({ token: 'fake-installation' }, { status: 201 })
+    );
+    const laterRun = { ...run, head_sha: next };
+    api.set('/actions/runs', { total_count: 1, workflow_runs: [laterRun] });
+    api.set('/actions/runs/1', laterRun);
+    api.set('/actions/runs/1/jobs', {
+      total_count: 1,
+      jobs: [{ ...task, head_sha: next }],
+    });
+    api.set(`/commits/${next}/branches-where-head`, []);
+    await sweep(next);
+    assert.equal(calls.filter(call => call === `POST ${mint}`).length, 2);
+    assert.equal(calls.at(-1), 'POST /actions/runs/1/cancel');
+  });
+}
 
 it('keeps CI write specific to GitHub Actions', () => {
   assert.deepEqual(permissions('github', 'app', 'ci', 'write'), [

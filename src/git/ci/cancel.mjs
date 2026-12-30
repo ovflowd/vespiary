@@ -54,7 +54,17 @@ const jobs = z.object({
     })
   ),
 });
+const patterns = z.array(name).nonempty();
+const branchPush = z
+  .strictObject({
+    branches: patterns.optional(),
+    'branches-ignore': patterns.optional(),
+    paths: patterns.optional(),
+    'paths-ignore': patterns.optional(),
+  })
+  .refine(push => Boolean(push.branches) !== Boolean(push['branches-ignore']));
 const workflow = z.object({
+  on: z.object({ push: branchPush }),
   jobs: z.record(
     name,
     z.object({
@@ -67,13 +77,29 @@ const workflow = z.object({
 const scanner =
   /secret|git[-_ ]?leaks|truffle[-_ ]?hog|git[-_ ]?guardian|ggshield|credential[-_ ]?scan|credscan|trivy|noseyparker|kingfisher|detect[-_ ]?leaks|leak[-_ ]?scan/i;
 
+/** A workflow path may include an @ref suffix. Only the file goes to Contents.
+ * @param {string} value - GitHub workflow path
+ * @param {string} branch - Displaced branch
+ * @returns {string|undefined} Validated repository-relative workflow path */
+function workflowPath(value, branch) {
+  const match = /^(\.github\/workflows\/[\w.-]+\.ya?ml)(?:@([^@]+))?$/.exec(
+    value
+  );
+  if (match) {
+    const [, path, ref] = match;
+    if (ref === undefined || ref === branch || ref === `refs/heads/${branch}`) {
+      return path;
+    }
+  }
+}
+
 /** The API filters are hints. Only first-attempt pushes from this repository
  * can belong to the update. A manual rerun keeps the original event.
  * @param {unknown} raw - GitHub run
  * @param {Move} move - Displaced commit
- * @param {string} path - Repository
- * @returns {z.infer<typeof run>|undefined} A queued push */
-function eligible(raw, { branch, sha }, path) {
+ * @param {string} repositoryPath - Repository
+ * @returns {z.infer<typeof run>|undefined} A queued push candidate */
+function eligible(raw, { branch, sha }, repositoryPath) {
   const { data: r } = run.safeParse(raw);
   if (
     r &&
@@ -82,11 +108,15 @@ function eligible(raw, { branch, sha }, path) {
     r.run_attempt === 1 &&
     r.head_branch === branch &&
     r.head_sha === sha &&
-    r.head_repository.full_name.toLowerCase() === path.toLowerCase() &&
+    r.head_repository.full_name.toLowerCase() ===
+      repositoryPath.toLowerCase() &&
     !scanner.test(r.name) &&
     !scanner.test(r.path)
   ) {
-    return r;
+    const path = workflowPath(r.path, branch);
+    if (path) {
+      return { ...r, path };
+    }
   }
 }
 
@@ -129,10 +159,7 @@ async function protectedNames(ctx, project, get) {
  * @param {Set<string>} required - Required check names
  * @returns {Promise<boolean>} Whether every job can be dropped */
 async function optional(get, item, required) {
-  if (
-    required.has(item.name) ||
-    !/^\.github\/workflows\/[\w.-]+\.ya?ml$/.test(item.path)
-  ) {
+  if (required.has(item.name)) {
     return false;
   }
   const rows = await resultsFor(
@@ -165,6 +192,8 @@ async function optional(get, item, required) {
   if (scanner.test(source)) {
     return false;
   }
+  // GitHub reports the short name for both branches and tags. A workflow at
+  // this SHA with branch-only push filters excludes tags with the same name.
   const parsed = workflow.safeParse(
     parseYaml(source, { maxAliasCount: 0, logLevel: 'silent' })
   );
@@ -342,7 +371,8 @@ async function processMove(ctx, move) {
       if (
         !(error instanceof HostHttpError) ||
         canAskAgain(error) ||
-        ![401, 403, 422].includes(error.response.status)
+        error.response.status !== 403 ||
+        !error.response.denied
       ) {
         throw error;
       }

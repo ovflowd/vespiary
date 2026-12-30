@@ -122,6 +122,9 @@ GitHub to cancel it. A branch restore, a landing that makes the commit a branch 
 queue still using it prevents cancellation. Custom branch names, manual dispatches, reruns and
 runs already in progress are left alone.
 
+When GitHub gives only a short ref name, Vespiary checks the workflow at the displaced commit
+for branch-only push filters. Workflows that also run on tag pushes stay queued.
+
 Vespiary keeps the whole run if a job supplies a required check for the default branch or a
 merge queue target, including checks named in `mergeQueue.requiredChecks`. It also keeps runs
 that mention secret scanning in the workflow file, workflow name, jobs or steps. Give a scan
