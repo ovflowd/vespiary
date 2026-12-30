@@ -228,6 +228,69 @@ for (const driver of DRIVERS) {
     });
   }
 
+  /** @type {[string,(id:string)=>Record<string,unknown>][]} */
+  const derived = [
+    ['a sub-job asked for it', id => ({ by: `job:${id}` })],
+    ['it repeats it', id => ({ metadata: { rerunOf: id } })],
+    [
+      'it starts from its branch',
+      id => ({
+        baseRef: `refs/heads/vespiary/${id}`,
+      }),
+    ],
+    ['it starts from its commit', () => ({ baseRef: commit })],
+    [
+      'it repairs its checks',
+      id => ({
+        parentId: id,
+        baseRef: commit,
+        metadata: { repairFrom: base },
+      }),
+    ],
+  ];
+  for (const [how, later] of derived) {
+    it(`keeps the author where ${how} (${driver})`, async () => {
+      const made = await cluster(driver);
+      await using t = made.t;
+      await join(t, 'author');
+      const work = await written(t, made.project, 'author');
+      await join(t, 'other');
+      await join(t, 'third');
+      const { by: asker = 'person:owner', ...options } =
+        /** @type {Record<string,any>} */ (later(work));
+      const job = await t.services.queue.enqueue(
+        { project: made.project.id, title: 'on', prompt: 'edit', ...options },
+        { by: asker }
+      );
+      const run = await ask(t, 'other');
+      assert.equal(run?.id, job.id);
+      await finish(t, run, { baseCommit: commit, commit: 'd'.repeat(40) });
+      await review(t, made.project, job.id);
+
+      const own = await ask(t, 'author');
+
+      assert.equal(own, null);
+    });
+  }
+
+  it(`waits for no satellite that wrote a part of the work too (${driver})`, async () => {
+    const made = await cluster(driver);
+    await using t = made.t;
+    await join(t, 'first');
+    const work = await written(t, made.project, 'first');
+    await join(t, 'second');
+    const fix = await enqueue(t, made.project, { parentId: work });
+    const fixing = await ask(t, 'second');
+    assert.equal(fixing?.id, fix.id);
+    await finish(t, fixing, { baseCommit: commit, commit: 'd'.repeat(40) });
+    const queued = await review(t, made.project, fix.id);
+
+    const leased = await ask(t, 'first');
+
+    assert.equal(leased?.id, queued.id);
+    assert.equal(leased?.metadata.ownWork, true);
+  });
+
   it(`counts who held the work or what it continues as its author (${driver})`, async () => {
     const made = await cluster(driver);
     await using t = made.t;
@@ -252,6 +315,7 @@ for (const driver of DRIVERS) {
       pushed: true,
     });
     await join(t, 'first');
+    await join(t, 'third');
 
     for (const work of [queued, fix]) {
       const waiting = await review(t, made.project, work.id);

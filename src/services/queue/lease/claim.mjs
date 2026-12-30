@@ -10,7 +10,7 @@ import { routeJob } from '../fallbacks.mjs';
 import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
-import { leftToOthers } from '../own-review.mjs';
+import { fleetReader, leftToOthers } from '../own-review.mjs';
 import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { findCandidates } from './candidates.mjs';
@@ -45,10 +45,12 @@ const mayProve = async ({ store }, { nodeId, capacity, ruleProof }) => {
  * Lock a review before checking the series decision that governs its claim.
  * @param {QueueDeps} deps - Transaction and settings
  * @param {Row} candidate - Eligible job
- * @param {{request:LeaseRequest,paused:boolean}} scheduling - Node that asks for work, and whether the review scheduler is paused
+ * @param {{request:LeaseRequest,paused:boolean,fleet:ReturnType<typeof fleetReader>}} scheduling
+ * Node that asks for work, whether the review scheduler is paused, and the nodes
  * @returns {Promise<boolean>} Whether the job may be claimed now.
  */
-const canClaim = async (deps, candidate, { request, paused }) => {
+const canClaim = async (deps, candidate, scheduling) => {
+  const { request, paused } = scheduling;
   const { nodeId } = request;
   if (isProofRun(toJob(candidate))) {
     const free = await mayProve(deps, request);
@@ -64,7 +66,7 @@ const canClaim = async (deps, candidate, { request, paused }) => {
   if (!local) {
     return false;
   }
-  const left = await leftToOthers(deps, candidate, request);
+  const left = await leftToOthers(deps, candidate, scheduling);
   if (left) {
     return false;
   }
@@ -143,7 +145,8 @@ export const claimFirst = async (deps, request, filter) => {
   const policy = await fallbackPolicy(deps, request);
   const { review } = await deps.settings.get('swarm');
   const routing = policy && { ...policy, skip, now };
-  const scheduling = { request, paused: review.paused };
+  const fleet = fleetReader(deps);
+  const scheduling = { request, paused: review.paused, fleet };
 
   for (let offset = 0; ; offset += LEASE_CANDIDATES) {
     const candidates = await findCandidates(deps, request, {

@@ -15,7 +15,8 @@ import { setValue } from './kv.mjs';
 /** @import {Project,ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 
-const revision = /^[a-f\d]{40,64}$/i;
+/** A commit, where a job names one instead of a branch. */
+export const revision = /^[a-f\d]{40,64}$/i;
 
 /** Follow a pinned checkout without guessing between jobs that produced the
  * same commit. A job name alone is never evidence across projects.

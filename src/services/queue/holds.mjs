@@ -69,17 +69,6 @@ const liveNodes = (nodes, now) =>
     node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
   );
 
-/**
- * @param {NodeInfo[]} nodes - Node heartbeats
- * @param {Row} row - Queued job
- * @param {{ nodeId: string, now: number }} at - Node to leave out, and the time
- * @returns {boolean} Whether another node could take the job now
- */
-export const hasOtherNode = (nodes, row, { nodeId, now }) =>
-  matching(liveNodes(nodes, now), row).some(
-    node => node.id !== nodeId && !node.draining && node.capacity !== 0
-  );
-
 /** @typedef {ImportedNodePolicy} NodePolicy */
 /** @typedef {{nodes:NodeInfo[],live:NodeInfo[]}} Fleet All heartbeats, and the executors among them that still report */
 /** @typedef {{reason:string,node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */
@@ -126,10 +115,11 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
  * @param {QueueDeps} deps - Queue services
  * @param {string} id - Job
  * @param {NodeInfo[]} nodes - Node heartbeats
+ * @param {ReturnType<typeof offerReader>} [offerOf] - Offers already read
  * @returns {Promise<string | null>} The blocking reason, or null if the job is
  * not stuck.
  */
-export const jobHold = async (deps, id, nodes) => {
+export const jobHold = async (deps, id, nodes, offerOf) => {
   const row = await deps.store.get(
     "SELECT * FROM jobs WHERE id = ? AND state = 'queued'",
     [id]
@@ -145,7 +135,7 @@ export const jobHold = async (deps, id, nodes) => {
     row,
     { nodes, live: liveNodes(nodes, now) },
     {
-      offerOf: offerReader(deps),
+      offerOf: offerOf ?? offerReader(deps),
       hookedOn: hookReader(deps),
       accounts,
       fallbacks,
@@ -153,6 +143,32 @@ export const jobHold = async (deps, id, nodes) => {
     }
   );
   return hold?.reason ?? null;
+};
+
+/**
+ * Whether a satellite that did not write the reviewed work could take its
+ * review now. One that wrote it, or could not run the job, is nothing to wait
+ * for.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Queued review
+ * @param {{nodes:NodeInfo[],offerOf:ReturnType<typeof offerReader>,nodeId:string,now:number,authors:Set<string>}} asked
+ * Heartbeats and offers, the node that asks, the time and who wrote the work
+ * @returns {Promise<boolean>} Whether another node could take it
+ */
+export const hasOtherNode = async (deps, row, asked) => {
+  const { nodes, offerOf, nodeId, now, authors } = asked;
+  const others = matching(liveNodes(nodes, now), row).filter(
+    ({ id, role, draining, capacity }) =>
+      id !== nodeId &&
+      !(role === 'satellite' && authors.has(id)) &&
+      !draining &&
+      capacity !== 0
+  );
+  if (!others.length) {
+    return false;
+  }
+  const hold = await jobHold(deps, String(row.id), others, offerOf);
+  return !hold;
 };
 
 /**

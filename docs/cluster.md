@@ -410,12 +410,12 @@ A satellite acts only on what the primary gave it:
 - **Branches.** The primary records a branch the job was given, or a name Vespiary makes for that
   job (`vespiary/<id>`, `vespiary-<id>`, `vespiary/<id>-r1`). It ignores any other name a node
   reports. Which branch finished work is for follows from the base it was queued with.
-- **Reviews.** A satellite leaves a review of its own work, also of work that one continues, to
-  another node. It takes the review itself when no other node is there, or none took it within 5
-  minutes. Such a review counts for no
+- **Reviews.** A satellite leaves a review of its own work to another node, also of work that one
+  continues, repeats or asked for. It takes the review itself when no other node could take it, or
+  none did within 5 minutes. Such a review counts for no
   [standing or automatic approval](merge-queue.md#standing-approvals), so a person decides the
-  landing. With one satellite and no other node that runs jobs, that is every landing. A landing whose conflict repair a satellite integrated,
-  wrote or reviewed waits for a person too.
+  landing. With one satellite and no other node that runs jobs, that is every landing. A landing
+  whose conflict repair a satellite integrated, wrote or reviewed waits for a person too.
 - **Where a review starts.** At a commit that the target branch or an earlier approval has.
   Otherwise it starts where the work left the target, or the default branch if the target is gone,
   so everything new is read.

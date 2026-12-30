@@ -2,49 +2,116 @@
  * Who may review what: no satellite reviews its own work while another node can,
  * and only an independent approval vouches for a commit.
  */
+import { branchJob, branchName } from '#git/branches/work-target.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { OTHER_NODE_WAIT_MS } from '../constants.mjs';
 import { list as listNodes } from '../nodes.mjs';
+import { revision } from '../work-base.mjs';
 import { hasOtherNode } from './holds.mjs';
+import { offerReader } from './node-holds.mjs';
 import { lockJob } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { LeaseRequest, QueueDeps } from '../types.d.ts' */
+/** @import { LeaseRequest, NodeInfo, QueueDeps } from '../types.d.ts' */
 
 /** @param {Record<string,any>} metadata - Job metadata
  * @returns {string[]} The satellites that held the job */
 const ranOn = ({ ranOn: nodes }) => (Array.isArray(nodes) ? nodes : []);
 
+const spawned = /^job:(.+)$/;
+
+/** @param {QueueDeps['store']} store - Job history
+ * @param {string} project - Repository id
+ * @param {string} base - What a job starts from
+ * @returns {Promise<unknown[]>} The jobs that made it, where it is a commit */
+const madeBy = async (store, project, base) => {
+  if (!revision.test(base)) {
+    return [];
+  }
+  const rows = await store.all(
+    "SELECT id FROM jobs WHERE project_id = ? AND metadata ->> 'commit' = ?",
+    [project, base]
+  );
+  return rows.map(row => row.id);
+};
+
 /**
- * Whether a node ran the work a review is about, or the work that one
- * continues. Holding it once counts: the node could push to its branch.
+ * The jobs whose changes a job may hold: what it continues, repeats or was
+ * asked for by, and the work its base names.
+ *
+ * @param {QueueDeps['store']} store - Job history
+ * @param {string} project - Repository id
+ * @param {Row} work - Job
+ * @returns {Promise<unknown[]>} Job ids
+ */
+const sources = async (store, project, work) => {
+  const { fixOf, rerunOf, retryOf } = fromJson(work.metadata, {});
+  const base = work.base_ref ?? '';
+  const made = await madeBy(store, project, base);
+  return [
+    work.parent_id,
+    fixOf,
+    rerunOf,
+    retryOf,
+    spawned.exec(work.created_by ?? '')?.[1],
+    branchJob(branchName(base)),
+    ...made,
+  ];
+};
+
+/**
+ * The nodes that ran the work a review is about, or work it continues. Holding
+ * a job once counts: the node could push to its branch.
  *
  * @param {QueueDeps} deps - Store
  * @param {Row} review - Review job
- * @param {string} nodeId - Node
- * @returns {Promise<boolean>} True for the node's own work
+ * @returns {Promise<Set<string>>} Node ids
  */
-const wrote = async ({ store }, review, nodeId) => {
-  let id = review.parent_id;
-  const seen = new Set();
-  while (id && !seen.has(id)) {
-    seen.add(id);
+const authorsOf = async ({ store }, review) => {
+  const authors = new Set();
+  const ids = new Set([review.parent_id]);
+  // A set also visits what is added while going through it.
+  for (const id of ids) {
+    if (typeof id !== 'string') {
+      continue;
+    }
     const work = await store.get(
-      'SELECT mode, lease_node, metadata FROM jobs WHERE id = ? AND project_id = ?',
+      'SELECT mode, lease_node, parent_id, created_by, base_ref, metadata FROM jobs WHERE id = ? AND project_id = ?',
       [id, review.project_id]
     );
     if (!work) {
-      return false;
+      continue;
     }
-    const metadata = fromJson(work.metadata, {});
-    const last = work.mode === 'rw' && work.lease_node === nodeId;
-    if (last || ranOn(metadata).includes(nodeId)) {
-      return true;
+    if (work.mode === 'rw' && work.lease_node) {
+      authors.add(work.lease_node);
     }
-    id = metadata.fixOf;
+    for (const node of ranOn(fromJson(work.metadata, {}))) {
+      authors.add(node);
+    }
+    const before = await sources(store, review.project_id, work);
+    for (const source of before) {
+      ids.add(source);
+    }
   }
-  return false;
+  return authors;
+};
+
+/**
+ * What one lease request reads once for all the reviews of the node's own work.
+ *
+ * @param {QueueDeps} deps - Store
+ * @returns {{nodes:()=>Promise<NodeInfo[]>,offerOf:ReturnType<typeof offerReader>}}
+ * Heartbeats and offers
+ */
+export const fleetReader = deps => {
+  /** @type {Promise<NodeInfo[]>|undefined} */
+  let nodes;
+  return {
+    /** @returns {Promise<NodeInfo[]>} Heartbeats, read at the first call */
+    nodes: () => (nodes ??= listNodes(deps)),
+    offerOf: offerReader(deps),
+  };
 };
 
 /**
@@ -53,16 +120,17 @@ const wrote = async ({ store }, review, nodeId) => {
  *
  * @param {QueueDeps} deps - Store and time
  * @param {Row} candidate - Queued job
- * @param {LeaseRequest} request - Node that asks
+ * @param {{request:LeaseRequest,fleet:ReturnType<typeof fleetReader>}} scheduling
+ * Node that asks, and the other nodes
  * @returns {Promise<boolean>} Whether the node must not take it now
  */
-export const leftToOthers = async (deps, candidate, request) => {
+export const leftToOthers = async (deps, candidate, { request, fleet }) => {
   const { nodeId, noFileProjects } = request;
   if (!noFileProjects || candidate.kind !== 'review') {
     return false;
   }
-  const own = await wrote(deps, candidate, nodeId);
-  if (!own) {
+  const authors = await authorsOf(deps, candidate);
+  if (!authors.has(nodeId)) {
     return false;
   }
   const now = deps.clock.now();
@@ -70,8 +138,10 @@ export const leftToOthers = async (deps, candidate, request) => {
   if (now - since >= OTHER_NODE_WAIT_MS) {
     return false;
   }
-  const nodes = await listNodes(deps);
-  return hasOtherNode(nodes, candidate, { nodeId, now });
+  const nodes = await fleet.nodes();
+  const { offerOf } = fleet;
+  const asked = { nodes, offerOf, nodeId, now, authors };
+  return hasOtherNode(deps, candidate, asked);
 };
 
 /**
@@ -91,7 +161,8 @@ export const noteRun = async (deps, request, id) => {
     // Whoever takes it writes the report, so an earlier holder leaves no mark.
     let own = false;
     if (noFileProjects) {
-      own = await wrote(deps, row, nodeId);
+      const authors = await authorsOf(deps, row);
+      own = authors.has(nodeId);
     }
     if (Boolean(metadata.ownWork) === own) {
       return;
