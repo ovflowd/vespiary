@@ -472,9 +472,9 @@ export const Repeated = {
       canvas.getByRole('button', { name: 'Dismiss editor.mjs:12' })
     );
     await expect(
-      canvas.getByRole('button', { name: 'Dismiss 2' })
+      canvas.getByRole('button', { name: 'Dismiss 2 follow-ups' })
     ).toBeVisible();
-    await userEvent.keyboard('{Escape}');
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
     await canvas.findByRole('button', { name: 'Select' });
     await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     await userEvent.click(canvas.getByLabelText('Select group editor.mjs:12'));
@@ -579,7 +579,7 @@ function groupDismissalDraft(compact) {
       await userEvent.click(details);
       const draft = await open('3 findings');
       await userEvent.type(draft, 'Keep this draft');
-      await userEvent.keyboard('{Escape}');
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
       const individual = await open('Finding a');
       await expect(individual).toHaveValue('');
       await userEvent.click(
@@ -587,7 +587,7 @@ function groupDismissalDraft(compact) {
       );
       const restored = await open('2 findings');
       await expect(restored).toHaveValue('Keep this draft');
-      await userEvent.keyboard('{Escape}');
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
     },
   };
 }

@@ -23,7 +23,7 @@ import { classLabel, siteOf, statusOf } from './filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /**
- * @typedef {{id: string; groupId?: string; project: string; projectId: string;
+ * @typedef {{id: string; groupId?: string; site?: string; project: string; projectId: string;
  * privateContext?: boolean; canExport?: boolean}} FindingSelection
  */
 
@@ -36,6 +36,7 @@ export function occurrences(item) {
   return (
     item.selection?.map((/** @type {string} */ id) => ({
       id,
+      site: siteOf(item),
       groupId: item.groupId,
       project: item.project,
       projectId: item.projectId,

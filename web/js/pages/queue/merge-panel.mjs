@@ -244,10 +244,10 @@ function confirmCommand(action, lane, items) {
 
 /** @param {any} lane - Branch
  * @param {string} action - Command for the whole group
- * @param {number} count - Failed entries it changes
+ * @param {any[]} items - Failed entries it changes
  * @param {()=>Promise<void>} reload - Refresh after the edit */
-async function changeFailed(lane, action, count, reload) {
-  const ok = await confirmFailed(lane, action, count);
+async function changeFailed(lane, action, items, reload) {
+  const ok = await confirmFailed(lane, action, items);
   if (!ok) {
     return;
   }
@@ -269,7 +269,7 @@ function commands(lane, reload) {
    * @param {object} [extra] - Command arguments */
   async function run(action, items = [{ id: lane.project }], extra = {}) {
     if (action.endsWith('-failed')) {
-      await changeFailed(lane, action, items.length, reload);
+      await changeFailed(lane, action, items, reload);
       return;
     }
     const ok = await confirmCommand(action, lane, items);

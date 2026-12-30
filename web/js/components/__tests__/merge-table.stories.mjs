@@ -292,13 +292,13 @@ const bulk = (name, title, confirm, action) => ({
 export const RemoveAllFailed = bulk(
   'Remove all failed',
   'Remove 4 failed entries?',
-  'Remove all failed',
+  'Remove 4 failed entries',
   'remove-failed'
 );
 export const RetryAllFailed = bulk(
   'Retry all',
   'Retry 4 failed entries?',
-  'Retry all',
+  'Retry 4 failed entries',
   'retry-failed'
 );
 
@@ -1045,7 +1045,7 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
       ).toBeVisible();
     }
     await userEvent.click(
-      confirmation.getByRole('button', { name: 'Confirm with passkey' })
+      confirmation.getByRole('button', { name: 'Save landing grant' })
     );
     const notice = await canvas.findByText('Waiting work included');
     await expect(notice.parentElement).toHaveTextContent(policy);

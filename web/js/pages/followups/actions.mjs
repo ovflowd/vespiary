@@ -1,13 +1,10 @@
 import { useState } from 'preact/hooks';
 
 import { BulkActionBar } from '../../components/bulk-action-bar.mjs';
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CopyButton } from '../../components/buttons/copy-button.mjs';
-import {
-  DialogActions,
-  Modal,
-  confirmAction,
-} from '../../components/dialog.mjs';
+import { BulkConfirmation, confirmAction } from '../../components/dialog.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
@@ -21,6 +18,7 @@ import { useSubmit } from '../../lib/use-submit.mjs';
 import { bulkScope, siteOf } from './filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { BulkItem } from '../../components/bulk-confirmation.d.ts' */
 
 /** Match the open group partition in followup-groups.mjs across member changes.
  * @param {any} item - Full representative, including for compact groups
@@ -110,20 +108,38 @@ export function FindingActions({
         onClick=${() => perform('export', items, '', refresh)}
       />`
     }
-    <${Toggletip}
-      label=${about('Dismiss')}
-      icon=${html`<${Icon} name="archive" />`}
-    >
-      ${(/** @type {()=>void} */ close) => html`<${DismissPanel} count=${items.length > 1 ? items.length : 0} reason=${reason} setReason=${setReason} dismiss=${dismiss} close=${close} />`}
-    <//> `;
+    <${DismissFinding}
+      ...${{ items, label: about('Dismiss'), reason, setReason, dismiss }}
+    />`;
+}
+
+/** @param {{items:any[],label:string,reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>}} props - A finding or a grouped set
+ * @returns {Markup} Dismissal controls for the affected findings
+ */
+function DismissFinding({ items, label, reason, setReason, dismiss }) {
+  const [dismissing, ask] = useState(false);
+  return items.length > 1
+    ? html`<${RowAction}
+          label=${label}
+          icon="archive"
+          opensDialog
+          onClick=${() => ask(true)}
+        />
+        ${dismissing && html`<${DismissBulk} ...${{ items, reason, setReason, dismiss }} close=${() => ask(false)} />`}`
+    : html`<${Toggletip}
+        label=${label}
+        icon=${html`<${Icon} name="archive" />`}
+      >
+        ${(/** @type {()=>void} */ close) => html`<${DismissPanel} ...${{ reason, setReason, dismiss, close }} />`}
+      <//>`;
 }
 
 /** Leaving the panel with the keyboard closes it, so it never covers the rows
  * below while the focus is on one of them.
- * @param {{count:number,reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>,close:()=>void}} props - Findings when there are several, the note and what closes the panel
+ * @param {{reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>,close:()=>void}} props - Findings when there are several, the note and what closes the panel
  * @returns {Markup} The dismissal reason field and confirmation controls
  */
-const DismissPanel = ({ count, reason, setReason, dismiss, close }) => {
+const DismissPanel = ({ reason, setReason, dismiss, close }) => {
   /** @param {FocusEvent} event - Focus moving on */
   const leave = event => {
     const panel = /** @type {HTMLElement} */ (event.currentTarget);
@@ -144,9 +160,7 @@ const DismissPanel = ({ count, reason, setReason, dismiss, close }) => {
       value=${reason}
       onInput=${(/** @type {string} */ text) => setReason(text.slice(0, 500))}
     />
-    <${ActionButton} class="small" onClick=${dismiss}
-      >Dismiss ${count > 0 ? count : 'finding'}<//
-    >
+    <${ActionButton} class="small" onClick=${dismiss}>Dismiss finding<//>
   </div>`;
 };
 
@@ -182,6 +196,40 @@ export const MoreActions = ({ item, refresh }) =>
     </div>
   <//>`;
 
+/** @param {any} item - Finding and its source
+ * @returns {BulkItem} Affected finding
+ */
+const reviewedFinding = item => ({
+  title: item.workTitle || item.site || siteOf(item),
+  detail: item.finding?.suggestion ?? item.project,
+});
+
+/**
+ * @param {{items:any[],reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>,close:()=>void}} props - Reviewed findings and optional reason
+ * @returns {Markup} Bulk dismissal confirmation
+ */
+function DismissBulk({ items, reason, setReason, dismiss, close }) {
+  const submit = useSubmit(dismiss, { onSuccess: close });
+  return html`<${BulkConfirmation}
+    title="Dismiss follow-ups?"
+    description="These findings move out of the open follow-ups list."
+    items=${items.map(reviewedFinding)}
+    confirmLabel=${`Dismiss ${bulkQuantity(items.length, 'follow-up')}`}
+    danger
+    busy=${submit.busy}
+    error=${submit.error ?? undefined}
+    disabled=${Boolean(submit.error)}
+    close=${close}
+    submit=${submit.onSubmit}
+  >
+    <${TextField}
+      label="Reason (optional)"
+      value=${reason}
+      onInput=${(/** @type {string} */ text) => setReason(text.slice(0, 500))}
+    />
+  <//>`;
+}
+
 /**
  * @param {{items:any[],close:()=>void,refresh:()=>void}} props - Selection captured when opening the job form
  * @returns {Markup} The confirmation form for requesting an agent fix
@@ -209,20 +257,18 @@ function JobRequest({ items, close, refresh }) {
       },
     }
   );
-  return html`<${Modal}
-    open
+  return html`<${BulkConfirmation}
     title="Fix with an agent?"
+    description=${`One job in ${items[0].project} checks these findings, closes those already fixed and addresses the rest on one branch.`}
+    items=${items.map(reviewedFinding)}
+    confirmLabel="Queue job"
     busy=${submit.busy}
-    onClose=${close}
-    onSubmit=${(/** @type {SubmitEvent} */ event) => !invalid && submit.onSubmit(event)}
+    disabled=${invalid || submit.busy}
+    error=${submit.error}
+    close=${close}
+    submit=${(/** @type {SubmitEvent} */ event) => !invalid && submit.onSubmit(event)}
   >
-    <div class="stack" data-draft-retained>
-      <p>
-        One job in ${items[0].project} checks
-        ${items.length === 1 ? 'this follow-up' : `these ${items.length} follow-ups`}
-        against the code, closes what is fixed already and fixes the rest on one
-        branch.
-      </p>
+    <div data-draft-retained>
       <${TextField}
         label="Your decision (optional)"
         hint="The agent gets this with the reports."
@@ -232,13 +278,8 @@ function JobRequest({ items, close, refresh }) {
         onInput=${setNote}
         error=${invalid ? 'Use at most 2,000 characters.' : null}
       />
-      ${submit.error && html`<div class="error" role="alert">${submit.error}</div>`}
-      <${DialogActions}
-        label="Queue job"
-        disabled=${invalid || submit.busy}
-        onCancel=${close}
-      /></div
-  ><//>`;
+    </div>
+  <//>`;
 }
 
 /** @param {'export'|'dismiss'} action - Apply only to the selection at confirmation time
@@ -250,11 +291,12 @@ async function perform(action, items, reason, refresh) {
   if (action === 'export') {
     const confirmed = await confirmAction({
       title: 'Export as issue?',
-      body:
-        items.length === 1
-          ? 'Publish this finding as an issue in its repository.'
-          : `Publish ${items.length} findings as separate issues in their repositories.`,
-      confirmLabel: 'Export',
+      bulk: {
+        description:
+          'Each finding will be published as a separate issue in its repository.',
+        items: items.map(reviewedFinding),
+      },
+      confirmLabel: `Export ${bulkQuantity(items.length, 'finding')}`,
     });
     if (!confirmed) {
       return;
@@ -317,25 +359,5 @@ function SelectionToolbar({
       ]}
     />
     ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
-    ${
-      dismissing &&
-      html`<${Modal}
-        open
-        title="Dismiss follow-ups"
-        onClose=${() => ask(false)}
-      >
-        <${DismissPanel}
-          count=${items.length}
-          reason=${reason}
-          setReason=${setReason}
-          dismiss=${async () => {
-            try {
-              await dismiss();
-            } finally {
-              ask(false);
-            }
-          }}
-          close=${() => ask(false)}
-      /><//>`
-    }`;
+    ${dismissing && html`<${DismissBulk} ...${{ items, reason, setReason, dismiss }} close=${() => ask(false)} />`}`;
 }
