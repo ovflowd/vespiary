@@ -95,7 +95,7 @@ for (const outcome of [
       outcome === 'cancel' ? `touch '${files.dir}/stop'; exec sleep 5;` : '';
     const check = `set -e
     test -z "$VESPIARY_TOKEN"
-    test "$GIT_CONFIG_COUNT" = 6
+    test "$GIT_CONFIG_COUNT" = 8
     test "$GIT_CONFIG_VALUE_2" = /dev/null
     GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git status --porcelain
     echo checked >> attempts

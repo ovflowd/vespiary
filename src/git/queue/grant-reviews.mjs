@@ -3,7 +3,12 @@ import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
 import { turnedDownBy } from './approvals.mjs';
-import { candidateGrantReason, carried, reviewKey } from './grant-cover.mjs';
+import {
+  candidateGrantReason,
+  carried,
+  commitKey,
+  reviewKey,
+} from './grant-cover.mjs';
 import { origins } from './repair-origin.mjs';
 import { group } from './summary.mjs';
 
@@ -113,7 +118,7 @@ async function waitingReason(ctx, lane, entry, { actor, policy }) {
  * @param {Lane} lane - Current queue
  * @param {Policy} policy - Saved rules
  * @param {{actor:string,includeWaiting:boolean,reviewKeys?:string[]}} choice - Confirmed selection
- * @returns {Promise<Pick<NonNullable<Lane['grant']>, 'covered'|'excluded'> | undefined>} Coverage for the exact earlier reviews */
+ * @returns {Promise<Pick<NonNullable<Lane['grant']>, 'covered'|'excluded'|'excludedCommits'> | undefined>} Coverage for the exact earlier reviews */
 export async function grantCoverage(
   ctx,
   lane,
@@ -139,8 +144,14 @@ export async function grantCoverage(
     );
   }
   // An unticked review can share the grant's timestamp.
-  const excluded = earlier
-    .map(item => item.key)
-    .filter(key => !covered.has(key));
-  return { covered: [...covered].toSorted(), excluded: excluded.toSorted() };
+  const unticked = earlier.filter(item => !covered.has(item.key));
+  const ids = new Set(unticked.map(item => item.id));
+  const excludedCommits = lane.entries
+    .filter(entry => ids.has(entry.id))
+    .map(commitKey);
+  return {
+    covered: [...covered].toSorted(),
+    excluded: unticked.map(item => item.key).toSorted(),
+    excludedCommits: excludedCommits.toSorted(),
+  };
 }

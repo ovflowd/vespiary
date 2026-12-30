@@ -1821,6 +1821,45 @@ it('starts a review follow-up on the branch that received the review', async () 
   assert.equal(job.baseRef, 'integration');
 });
 
+for (const [entry, base] of /** @type {const} */ ([
+  ['selection', 'next'],
+  ['clean-up', 'next'],
+  ['selection', 'main'],
+])) {
+  it(`joins only a fix for the same branch (${entry}, ${base})`, async () => {
+    await using t = await createTestServices();
+    const { projects, followups, jobs, queue } = t.services;
+    await projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: 'https://example.test/owner/demo.git',
+      defaultBranch: 'main',
+      providerOverrides: { review: converge },
+    });
+    await reviewed(t, [outside('save')]);
+    const [first] = await listed(t);
+    const fix = await followups.queueJob(all, [first.id], by);
+    // Out of the way of the next review.
+    await queue.park(fix.jobId, by);
+    const id = await reviewed(
+      t,
+      [outside('save.cell', { class: 'data-loss' })],
+      { branch: 'other' }
+    );
+    await queue.resume(fix.jobId, by);
+    await t.store.run('UPDATE jobs SET base_ref=? WHERE id=?', [base, id]);
+    const records = await listed(t);
+    const other = records.find(item => item.workId === id);
+    const { jobId } = await (entry === 'selection'
+      ? followups.queueJob(all, [String(other?.id)], by)
+      : followups.cleanUp(all, 'demo', by));
+    assert.equal(jobId === fix.jobId, base === 'main');
+    const job = await jobs.get(jobId);
+    assert.equal(job.baseRef, base);
+    assert.equal(job.parentId, null);
+  });
+}
+
 for (const ref of ['refs/tags/v1', null, 'next']) {
   it(`ranks cleanup within known branches (${ref})`, async () => {
     await using t = await createTestServices();

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { invalid } from '#core/errors.mjs';
 
 /** @import { Person, ServiceDeps } from './types.d.ts' */
@@ -10,11 +12,35 @@ import { invalid } from '#core/errors.mjs';
  */
 export const nameKey = name => name.trim().toLowerCase();
 
+/** @type {AsyncLocalStorage<() => Promise<void>>} */
+const writeCaller = new AsyncLocalStorage();
+
 /**
- * Serializes changes to people. Names, aliases and identities are unique only
+ * Runs the rest of a request with the check of its caller, which every
+ * `lockPeople` in it then makes.
+ *
+ * @param {() => Promise<void>} check - Throws once the caller lost access
+ * @param {() => void} next - The rest of the request
+ * @returns {void}
+ */
+export const asCaller = (check, next) => writeCaller.run(check, next);
+
+/**
+ * Runs what follows from a committed change as the server's own work: the
+ * change may have been to its caller's access.
+ *
+ * @template T
+ * @param {() => T} work - The work
+ * @returns {T} What it returned
+ */
+export const asServer = work => writeCaller.exit(work);
+
+/**
+ * Serializes changes to people and to who may sign in. Names, aliases and identities are unique only
  * through the checks below, and PostgreSQL's READ COMMITTED would let two
  * concurrent writes both pass them; sqlite's BEGIN IMMEDIATE already
- * serializes writers. Call it first inside the transaction.
+ * serializes writers. Call it first inside the transaction: holding it, the
+ * caller of a request is read again, so no write outlives their access.
  *
  * @param {ServiceDeps} deps - The store
  * @returns {Promise<void>}
@@ -25,7 +51,24 @@ export const lockPeople = async ({ store }) => {
       "SELECT pg_advisory_xact_lock(hashtext('vespiary.people'))"
     );
   }
+
+  await writeCaller.getStore()?.();
 };
+
+/**
+ * One statement that changes who may sign in, in its own transaction.
+ *
+ * @param {ServiceDeps} deps - The store and transactor
+ * @param {string} sql - The statement
+ * @param {string} value - Its one parameter
+ * @returns {ReturnType<ServiceDeps['store']['run']>} What it changed
+ */
+export const runLocked = (deps, sql, value) =>
+  deps.tx.run(async () => {
+    await lockPeople(deps);
+
+    return deps.store.run(sql, [value]);
+  });
 
 /**
  * Rejects permissions naming a project that does not exist, so a typo never

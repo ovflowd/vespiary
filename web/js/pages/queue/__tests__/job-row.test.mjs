@@ -63,6 +63,26 @@ const cells = row =>
     .filter(Boolean);
 
 describe('queue job row', () => {
+  it('names the branch of work that is not for the default one', () => {
+    const own = { ...project, defaultBranch: 'main' };
+    for (const [baseRef, shown] of /** @type {const} */ ([
+      ['next', true],
+      ['main', false],
+      ['a'.repeat(40), false],
+      [null, false],
+    ])) {
+      const row = expand(
+        JobRow({
+          job: job({ baseRef }),
+          active: true,
+          project: own,
+          reload() {},
+        })
+      );
+      const text = textPieces(row).join('');
+      assert.equal(text.includes(`from ${baseRef}`), shown, String(baseRef));
+    }
+  });
   it('keeps long titles in a single non-wrapping cell', () => {
     const title = `Fix Fix round 2: Fix round 1: Keep 🐝 ${'testing '.repeat(20)}`;
     const cell = cells(job({ title })).find(item =>

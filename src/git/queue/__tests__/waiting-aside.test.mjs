@@ -305,6 +305,29 @@ const approvedThen = async (t, change, policy) => {
  * @returns {boolean} Whether an agent resolves a conflict in it */
 const isResolution = job => Boolean(job.metadata.hunkOnly);
 
+/** Approve work that conflicts with the target, so an agent repairs it.
+ * @param {Queued} repo - Its work, one entry
+ * @returns {Promise<Entry>} It, repaired and asked about */
+const repairedWork = async repo => {
+  await repo.asked('one');
+  await repo.move('one', 'somebody else\n');
+  await repo.approve();
+  for (let i = 0; i < 20; i++) {
+    await processProject(repo.ctx, repo.p);
+    await repo.serve(async job => {
+      if (job.title.startsWith('Lightweight review')) {
+        return 'APPROVED';
+      }
+      return job.metadata.hunkOnly
+        ? JSON.stringify(['somebody else\none\n'])
+        : undefined;
+    });
+  }
+  const repaired = await repo.entry();
+  assert.ok(repaired.repair, 'an agent wrote part of it');
+  return repaired;
+};
+
 /** @param {Queued} repo - Its work
  * @param {(e:Entry)=>void} change - What an earlier release had stored */
 const rewrite = async (repo, change) => {
@@ -437,7 +460,7 @@ async function builds({ services }) {
   return jobs.filter(job => job.title.startsWith('Integrate ')).length;
 }
 
-it('rebuilds work once when only its commit messages fail while it is aside', async () => {
+it('rebuilds approved work once when only its commit messages fail while it is aside', async () => {
   await using t = await createTestServices();
   const repo = await queued(t, ['one'], { requiredChecks: ['commitlint'] });
   repo.hooks.required = async () => false;
@@ -458,14 +481,13 @@ it('rebuilds work once when only its commit messages fail while it is aside', as
     }
     return true;
   };
-  await repo.passes();
+  await repo.approve('one');
+  t.clock.advance(60_000);
+  await repo.lands('one');
   const rebuilt = await repo.entry();
   assert.equal(rebuilt.messageRetry, true);
   const again = await builds(t);
   assert.equal(again, built + 1);
-  assert.equal(rebuilt.state, 'needs decision', rebuilt.reason);
-  await repo.approve('one');
-  await repo.lands('one');
 });
 
 it('rebuilds a job that left a batch although nothing reports on its old commit', async () => {
@@ -487,7 +509,7 @@ it('rebuilds a job that left a batch although nothing reports on its old commit'
   await repo.lands('one');
 });
 
-it('polls work in line although a check of work aside never reports', async () => {
+it('polls work in line past work aside that a person has to approve', async () => {
   await using t = await createTestServices();
   const names = ['person', 'granted', 'busy'];
   const policy = { approvalMode: 'standing', requiredChecks: ['ci'] };
@@ -520,7 +542,8 @@ it('polls work in line although a check of work aside never reports', async () =
   }
   const waiting = await repo.entry('person');
   assert.equal(waiting.aside, true);
-  assert.ok(waiting.checksWait?.missingAt);
+  // Nobody approved it, so the host is not asked about it again.
+  assert.equal(waiting.checksWait?.missingAt, undefined);
   const granted = await repo.entry('granted');
   assert.ok(granted.checksWait?.missingAt);
 
@@ -531,6 +554,71 @@ it('polls work in line although a check of work aside never reports', async () =
   }
   const done = await repo.entry('granted');
   assert.equal(done.state, 'landed', done.reason);
+});
+
+/** Count what the queue reads from the host.
+ * @param {Queued} repo - Its work
+ * @returns {{reads:number,passed:boolean}} The count, and what each check says */
+const hostReads = repo => {
+  const host = { reads: 0, passed: false };
+  repo.ctx.requiredChecks = async () => async () => {
+    host.reads++;
+    return host.passed;
+  };
+  return host;
+};
+
+/** @type {[string,object,boolean][]} */
+const waits = [
+  ['a grant one short of enough', { approvalMode: 'standing' }, true],
+  ['selected checks', { requiredChecks: ['build'] }, false],
+];
+
+for (const [label, policy, granted] of waits) {
+  it(`does not read the host for work waiting on people with ${label}`, async () => {
+    await using t = await createTestServices();
+    await twoOwners(t);
+    if (!granted) {
+      await needs(t, 1);
+    }
+    const repo = await queued(t, ['one', 'two'], policy);
+    const host = hostReads(repo);
+    if (granted) {
+      // Without a person, the grant is one of two.
+      await activateGrant(repo, ADA);
+    }
+    await repo.asked('one', 'two');
+    await repo.passes(2);
+    host.reads = 0;
+    await repo.passes(4);
+    assert.equal(host.reads, 0);
+
+    host.passed = true;
+    await repo.approve('one', BEA);
+    await repo.lands('one');
+  });
+}
+
+it('reads the host once a minute for approved work that stood aside', async () => {
+  await using t = await createTestServices();
+  await twoOwners(t);
+  const repo = await queued(t, ['one'], { approvalMode: 'standing' });
+  const host = hostReads(repo);
+  await activateGrant(repo, ADA);
+  await repo.asked('one');
+  await repo.passes(2);
+  host.reads = 0;
+  // With the grant that is enough, and its checks have not passed.
+  await repo.approve('one', BEA);
+  await repo.passes(4);
+  assert.equal(host.reads, 1);
+  t.clock.advance(60_000);
+  await repo.passes(4);
+  assert.equal(host.reads, 2);
+
+  host.passed = true;
+  t.clock.advance(60_000);
+  await repo.lands('one');
 });
 
 for (const driver of DRIVERS) {
@@ -847,6 +935,69 @@ for (const driver of DRIVERS) {
       assert.equal(approvalsOf(still).length, 1);
       await repo.approve('two', BEA);
       await repo.lands('two', 'one');
+    });
+
+    for (const answer of ['parked', 'dismissed']) {
+      it(`sets repaired work aside once its request is ${answer}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t, ['one'], { repairModels, checks });
+        const repaired = await repairedWork(repo);
+        const { approvals } = t.services;
+        const [request] = await repo.pending();
+        const by = {
+          by: OPERATOR,
+          via: 'web',
+          roles: ['owner'],
+          personId: 'operator',
+          principal: 'operator',
+        };
+        if (answer === 'parked') {
+          await approvals.decide(request.id, {
+            ...by,
+            approve: true,
+            option: 'Keep parked',
+            landingChecked: true,
+          });
+        } else {
+          await approvals.dismiss(request.id, by);
+        }
+        // More reviewed work, without moving the target.
+        await repo.work('switch', '-qC', 'two', 'origin/main');
+        await repo.commit('two\n\nVespiary-Job: two', { two: 'two\n' });
+        const start = await repo.run('rev-parse', 'main');
+        const item = await repo.submit(start);
+        await repo.review(item);
+        repo.ids.two = item.id;
+        await repo.passes(4);
+        const parked = await repo.entry();
+        assert.equal(parked.aside, true);
+        assert.equal(parked.candidate, repaired.candidate);
+        await repo.asked('two');
+        await repo.approve('two');
+        await repo.lands('two');
+
+        // A later approval brings it back, built on the target of that moment.
+        await repo.approve('one');
+        await repo.passes(3);
+        const rebuilt = await repo.entry();
+        assert.notEqual(rebuilt.candidate, repaired.candidate);
+        assert.deepEqual(approvalsOf(rebuilt), []);
+      });
+    }
+
+    it('lands repaired work that was set aside, on the same target', async () => {
+      await using t = await createTestServices({ driver });
+      await twoOwners(t);
+      await needs(t, 1);
+      const repo = await queued(t, ['one'], { repairModels, checks });
+      await repairedWork(repo);
+      await turnDown(t, repo, BEA);
+      await repo.passes(2);
+      const parked = await repo.entry();
+      assert.equal(parked.aside, true);
+
+      await repo.approve('one', BEA);
+      await repo.lands('one');
     });
 
     for (const checked of [false, true]) {

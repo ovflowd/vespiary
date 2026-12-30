@@ -245,7 +245,7 @@ export const queueTools = [
       }
 
       return result(
-        `Queued ${job.id}: ${job.title} (${job.provider}, priority ${job.priority}).`,
+        `Queued ${job.id}: ${job.title} (from ${job.baseRef ?? 'the default branch'}, ${job.provider}, priority ${job.priority}).`,
         { job: jobSummary(shown) }
       );
     },

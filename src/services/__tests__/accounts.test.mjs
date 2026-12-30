@@ -66,6 +66,17 @@ describe('accounts service', () => {
     assert.match(String(limited.reason), /usage limited/);
   });
 
+  it('holds an account for a usage limit at most eight days', async () => {
+    const { accounts } = t.services;
+    const { id } = await reviewedCodexLogin(t.services);
+    await accounts.setCooldown(id, {
+      until: t.clock.now() + 900 * 86_400_000,
+      error: 'quota',
+    });
+    const saved = await accounts.get(id);
+    assert.equal(saved.cooldownUntil, t.clock.now() + 8 * 86_400_000);
+  });
+
   it('removes URL credentials from legacy errors, checks and logs before storage', async () => {
     const { accounts, git } = t.services;
     const { id } = await reviewedCodexLogin(t.services);

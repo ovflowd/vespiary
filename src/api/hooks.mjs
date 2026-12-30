@@ -3,13 +3,18 @@ import fastifyHelmet from '@fastify/helmet';
 import fastifyRateLimit from '@fastify/rate-limit';
 
 import { ERROR_STATUS } from '#core/constants.mjs';
+import { forbidden } from '#core/errors.mjs';
+import { asCaller } from '#services/people-basics.mjs';
 
 import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
+import { accessUnchanged } from './auth/scope/stream-access.mjs';
+import { readScope } from './auth/scope/visibility.mjs';
 import { dashboardSessionTtlMs } from './auth/session-lifetime.mjs';
 import {
   CONTENT_SECURITY_POLICY,
   RATE_LIMIT,
   RETRY_AFTER_SEC,
+  SAFE_METHODS,
 } from './constants.mjs';
 import { toErrorResponse } from './errors.mjs';
 
@@ -93,8 +98,62 @@ export const registerGuards = app => {
 };
 
 /**
+ * Refuses a change whose caller's access ended while its body arrived, and
+ * hands the check to whatever the request writes after that.
+ *
+ * @param {FastifyInstance} app - The Fastify instance
+ * @param {ModuleContext['services']} services - The service layer
+ * @returns {void}
+ */
+const registerCallerCheck = (app, services) => {
+  /** @type {WeakMap<FastifyRequest, () => Promise<void>>} */
+  const checks = new WeakMap();
+
+  // The body may take minutes to arrive. The route guards already moved to
+  // `preParsing` (`registerGuards`), so this is what runs after it.
+  app.addHook('preHandler', async (request, reply) => {
+    const { auth, method } = request;
+
+    if (!auth || SAFE_METHODS.has(method)) {
+      return;
+    }
+
+    const scope = await readScope(services, auth);
+
+    /** Throws once the caller's access is not what let the request in. */
+    const check = async () => {
+      // Work that goes on after the answer is no longer the caller's.
+      if (reply.raw.writableEnded) {
+        return;
+      }
+
+      const unchanged = await accessUnchanged(services, auth, scope);
+
+      if (!unchanged) {
+        throw forbidden('your access changed during this request, try again');
+      }
+    };
+
+    await check();
+    checks.set(request, check);
+  });
+
+  // Takes a callback: what `done` goes on to run is what reads the check.
+  app.addHook('preHandler', (request, _reply, done) => {
+    const check = checks.get(request);
+
+    if (check) {
+      asCaller(check, done);
+    } else {
+      done();
+    }
+  });
+};
+
+/**
  * Registers the hooks every request goes through: who is calling, the
- * same-origin check for dashboard sessions, and the access log.
+ * same-origin check for dashboard sessions, the check that a change's caller
+ * still has that access once the body is read, and the access log.
  *
  * @param {FastifyInstance} app - The Fastify instance
  * @param {ModuleContext['services']} services - The service layer
@@ -127,6 +186,8 @@ export const registerRequestHooks = (app, services) => {
       assertSameOrigin(request, dashboard.origins);
     }
   });
+
+  registerCallerCheck(app, services);
 
   app.addHook('onResponse', async (request, reply) => {
     const entry = {
@@ -195,7 +256,11 @@ const handleNotFound = async (request, reply) =>
  */
 export const registerProbes = (app, ctx) => {
   app.setErrorHandler(handleError);
-  app.setNotFoundHandler(handleNotFound);
+  // Answered in onRequest, so no body is read. The rate limit adds itself to
+  // routes only, so it is named here. Fastify's types leave this hook out.
+  const onRequest = [app.rateLimit(), handleNotFound];
+
+  app.setNotFoundHandler(/** @type {object} */ ({ onRequest }), handleNotFound);
 
   app.get('/healthz', async () => ({ ok: true }));
 

@@ -1,4 +1,5 @@
 import {
+  dmReaderOf,
   readScope,
   requestPosterOf,
   withVisibleParents,
@@ -116,6 +117,7 @@ const readParts = async ({ services, ctx, auth }) => {
   const approvals = await services.approvals.pending(projectIds);
   const openRequests = await services.requests.countOpen({
     personId: requestPosterOf(auth),
+    dmReader: dmReaderOf(auth),
   });
   const unacked = await services.jobs.unacked({
     projectIds,

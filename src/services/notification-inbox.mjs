@@ -56,14 +56,16 @@ const collect = async fetch => {
  * @returns {Promise<Awaited<ReturnType<Services['requests']['notices']>>>} The
  * open requests
  */
-const requestRows = (s, { personId, recipientId, person }) =>
-  collect(before =>
-    s.requests.notices({
-      personId,
-      viewerId: recipientId ?? person?.id,
-      before,
-    })
+const requestRows = (s, { personId, recipientId, person, admin }) => {
+  const viewerId = recipientId ?? person?.id;
+  // `admin` covers more people than the owners who read private chats.
+  const owner = person ? person.roles.includes('owner') : admin;
+  const dmReader = owner ? undefined : (viewerId ?? null);
+
+  return collect(before =>
+    s.requests.notices({ personId, viewerId, dmReader, before })
   );
+};
 
 /**
  * Apply visibility before merging, ordering or counting.

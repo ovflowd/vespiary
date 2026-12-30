@@ -17,6 +17,20 @@ import { vetted } from './repair-policy.mjs';
 export const reviewKey = ({ id, head, review }) =>
   digest(JSON.stringify([id, head, review]));
 
+/** @param {Entry} entry - Reviewed work
+ * @returns {string} An exact change, whoever reviewed it */
+export const commitKey = ({ id, head }) => digest(JSON.stringify([id, head]));
+
+/** A grant stored by an earlier release names the review only.
+ * @param {NonNullable<Lane['grant']>} grant - Current authorization
+ * @param {Entry} entry - Reviewed work
+ * @returns {boolean} Whether its giver left it out */
+const excludes = ({ excluded, excludedCommits }, entry) =>
+  Boolean(
+    excludedCommits?.includes(commitKey(entry)) ||
+    excluded?.includes(reviewKey(entry))
+  );
+
 /** The actor is the last person who approved, or whoever gave the grant that
  * completes the number.
  * @param {Entry} entry - Work selected to land
@@ -41,13 +55,10 @@ export function carried(lane, { range, repairs, ...entry }) {
  * @param {NonNullable<Lane['grant']>} grant - Current authorization
  * @returns {boolean} Whether the grant covers this review. One left unticked
  * can share its timestamp, so it is named */
-export const includesReview = (entry, grant) => {
-  const key = reviewKey(entry);
-  return (
-    !grant.excluded?.includes(key) &&
-    (grant.since <= entry.reviewedAt || Boolean(grant.covered?.includes(key)))
-  );
-};
+export const includesReview = (entry, grant) =>
+  !excludes(grant, entry) &&
+  (grant.since <= entry.reviewedAt ||
+    Boolean(grant.covered?.includes(reviewKey(entry))));
 
 /** Only checks can tell whether what a queue fix wrote works, and only usage
  * whether another model reviewed it.
@@ -65,7 +76,7 @@ function outsideGrant(parts, grant) {
     if (ownPart(part, grant.actor)) {
       return 'The owner who granted approval contributed to this work.';
     }
-    if (grant.excluded?.includes(reviewKey(part))) {
+    if (excludes(grant, part)) {
       return 'This review was excluded from the grant.';
     }
     if (!includesReview(part, grant)) {

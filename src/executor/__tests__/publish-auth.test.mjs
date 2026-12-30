@@ -1337,7 +1337,7 @@ for (const auto of [true, false]) {
     const seen = join(repo, 'seen');
     await writeFile(
       join(repo, '.git/hooks/pre-auto-gc'),
-      `#!/bin/sh\ntouch '${seen}'\nexit 1\n`,
+      `#!/bin/sh\ngit config core.multiPackIndex > '${seen}'\nexit 1\n`,
       { mode: 0o700 }
     );
     for (const [key, value] of [
@@ -1351,7 +1351,11 @@ for (const auto of [true, false]) {
     }
     await prepare({ id: 'j_next', mode: 'ro' });
     if (auto) {
-      await waitUntil(() => isAccessible(seen));
+      // It writes, so it must keep the multi-pack-index true to the packs.
+      await waitUntil(async () => {
+        const said = await readFile(seen, 'utf8').catch(() => '');
+        return said === 'true\n';
+      });
     }
     const markerPresent = await isAccessible(seen);
     assert.equal(markerPresent, auto);

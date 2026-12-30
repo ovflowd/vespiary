@@ -235,7 +235,7 @@ export const PLATFORMS = [
     steps: [
       'Create an app at api.slack.com/apps → From scratch, in your workspace.',
       'Enable Socket Mode (no public URL needed) and create an app-level token with connections:write. That is the xapp- token.',
-      'Under OAuth & Permissions add bot scopes chat:write, channels:history, groups:history, im:history, im:write, reactions:read, reactions:write, files:read and users:read. Under Event Subscriptions, subscribe to message.channels, message.groups, message.im and reaction_added.',
+      'Under OAuth & Permissions add bot scopes chat:write, channels:history, groups:history, im:history, im:write, reactions:read, reactions:write, files:read and users:read. Under Event Subscriptions, subscribe to message.channels, message.groups, message.im and reaction_added. Under App Home, turn on the Messages Tab and let users send messages from it.',
       'Install the app to the workspace, copy the Bot User OAuth token (xoxb-), invite the bot to your channel, then pick it below.',
     ],
   },

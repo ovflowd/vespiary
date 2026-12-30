@@ -322,6 +322,9 @@ formats are masked. The tab is there when the node that serves the dashboard ran
 shows the last commit of every job that succeeded with commits, except the merge queue's own, with a
 link to the Git host once it is pushed.
 
+**Changes** is read from the project's clone on the node, which jobs can write. The Git host shows
+what was pushed.
+
 When importing a repository, **Automatic** enables pushing only after a fresh write check.
 A repository listing alone cannot verify the token’s write access. The Projects row shows when
 automatic pushing is off.
@@ -985,6 +988,11 @@ passkey made on one domain does not work on another.
 ```sh
 ssh -N -L 7700:127.0.0.1:7700 you@server
 ```
+
+Keep the local port the same as Vespiary's own. While `dashboard.origins` is empty, passkeys work on
+that port only. For another one, such as `-L 8000:127.0.0.1:7700`, first list it on the server. Once
+the list has an entry, only the listed addresses work, so name every address you use:
+`vespiary config add dashboard.origins http://localhost:7700 http://localhost:8000`.
 
 `kubectl port-forward` and `coder port-forward` work the same way. Docker's port mapping does not
 count as loopback for Vespiary, so the Compose files set `dashboard.origins` for you

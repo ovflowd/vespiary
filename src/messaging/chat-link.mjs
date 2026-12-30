@@ -27,13 +27,11 @@ const redeem = async ({ services }, { runtime, message }, code) => {
     return await services.people.redeemLinkCode(
       code,
       /** @type {PersonPlatform} */ (runtime.config.platform),
-      message.chatKind === 'dm'
-        ? {
-            id: message.sender.platformId,
-            channelId: runtime.id,
-            chatId: message.chatId,
-          }
-        : message.sender.platformId
+      {
+        id: message.sender.platformId,
+        channelId: runtime.id,
+        chatId: message.chatId,
+      }
     );
   } catch (error) {
     if (!hasErrorCode(error, 'E_CONFLICT')) {
@@ -46,7 +44,8 @@ const redeem = async ({ services }, { runtime, message }, code) => {
 
 /**
  * Handles `/link <code>`: links the sender's account to the person the code was
- * made for. Attempts are rate limited per account, and the only thing ever read
+ * made for. Codes are taken in private chats only, and one sent to the group is
+ * used up. Attempts are rate limited per account, and the only thing ever read
  * from an unknown sender.
  *
  * @param {HubDeps} deps - Services and hub
@@ -58,6 +57,12 @@ export const linkAccount = async (deps, inbound, code) => {
   const { services, hub } = deps;
   const { runtime, message } = inbound;
   const platformId = message.sender.platformId;
+  const inGroup = message.chatKind !== 'dm';
+
+  if (inGroup && code) {
+    await services.people.discardLinkCode(code);
+  }
+
   const allowed = hub.limiter.take(
     `link:${runtime.id}:${platformId}`,
     LINK_ATTEMPTS_PER_HOUR
@@ -72,6 +77,16 @@ export const linkAccount = async (deps, inbound, code) => {
       deps,
       inbound,
       'Usage: `/link <code>` with the code from Vespiary, written by you and not forwarded.'
+    );
+
+    return;
+  }
+
+  if (inGroup) {
+    await replyTo(
+      deps,
+      inbound,
+      'Link codes work only in a private message to me. A code sent here no longer works: ask for a new one.'
     );
 
     return;

@@ -2224,7 +2224,7 @@
           "Queue"
         ],
         "summary": "Queue a job",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nReviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `cpu`, `parentId` or `metadata`.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nWithout baseRef, a job with parent, followUpOf or parentId is for the same branch as that job, and work that changes files is refused when that branch is not known. Reviews default to ro. With parentId, reviews use a detached checkout of the recorded commit and reject mode rw or an output branch. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). A dashboard session that is not an owner's queues in its person's projects only, and may not set `accountId`, `nodeAffinity`, `labels`, `gpu`, `cpu`, `parentId` or `metadata`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2790,7 +2790,7 @@
           "Queue"
         ],
         "summary": "Run again",
-        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nReturns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs follow the current default branch for moving bases. Set sameCommit to use the recorded base commit instead. Set startFresh to ignore unfinished edits from a stopped job. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). From an admin, it also releases a job held for a runner approval.",
+        "description": "Roles: `admin`, `orchestrator`, or a dashboard session or a token of somebody who may `queue`.\n\nReturns mode and job. Parked jobs and cancellations while waiting are resumed in place (resumed). Failed jobs and other cancellations with attempts left go to the back of their priority (retried). Otherwise a new job is queued (new). Successful jobs start from the current tip of the branch they were for. Set sameCommit to use the recorded base commit instead. Set startFresh to ignore unfinished edits from a stopped job. A job the orchestrator queues while a remote runner's request is open is parked behind a `runner.job` approval (see \"Jobs that follow a runner's request need approval\" in the runners guide). From an admin, it also releases a job held for a runner approval.",
         "parameters": [
           {
             "name": "id",

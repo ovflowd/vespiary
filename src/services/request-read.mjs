@@ -139,19 +139,21 @@ export const list = async (deps, query = {}, scope = null) => {
  * @param {ServiceDeps} deps - The store
  * @param {HumanRequest['waitingOn']} [waitingOn] - Queue
  * @param {readonly string[] | null} [scope] - Readable reply projects, or null for all
- * @param {string} [personId] - Only requests by this person
+ * @param {{ personId?: string, dmReader?: string | null }} [poster] - Only
+ * requests by this person, and whose private chats to include
  * @returns {Promise<HumanRequest[]>} The requests with their replies
  */
 export const listOpen = async (
   deps,
   waitingOn,
   scope = null,
-  personId = undefined
+  { personId, dmReader } = {}
 ) => {
   const { where, params } = requestFilter({
     status: 'open',
     waitingOn,
     personId,
+    dmReader,
   });
   const rows = await deps.store.all(
     `SELECT * FROM requests ${where} ORDER BY priority DESC, created_at ASC LIMIT 1000`,
@@ -319,8 +321,13 @@ export const owedInChat = async (
  * How many requests are open.
  *
  * @param {ServiceDeps} deps - The store
- * @param {{ personId?: string }} [query] - Only those this person posted
+ * @param {{ personId?: string, dmReader?: string | null }} [query] - Only those
+ * this person posted, and whose private chats count
  * @returns {Promise<number>} The count
  */
 export const countOpen = (deps, query = {}) =>
-  countMatching(deps, { status: 'open', personId: query.personId });
+  countMatching(deps, {
+    status: 'open',
+    personId: query.personId,
+    dmReader: query.dmReader,
+  });

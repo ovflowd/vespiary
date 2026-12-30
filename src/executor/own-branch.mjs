@@ -17,6 +17,7 @@ import { gitConflict } from './git-said.mjs';
 /** @import { Stats } from 'node:fs' */
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
+/** @import { Workspace } from './types.d.ts' */
 
 const HEADS = 'refs/heads/';
 
@@ -195,3 +196,71 @@ export const assertMayMove = async (checkout, list) => {
     throw refused.error;
   }
 };
+
+/**
+ * How the daemon moves what a checkout is on. A job can change its HEAD at any
+ * time, so the name is read once, and only that ref is written: never through a
+ * name, and only from a known commit.
+ *
+ * @param {(args: string[]) => Promise<string>} run - Git in the checkout
+ * @param {Pick<Workspace, 'commonDir' | 'root' | 'branch'>} workspace - The
+ * job's checkout
+ * @param {boolean} isolated - Whether its job has a user of its own
+ * @returns {Promise<(to: string, from?: string) => Promise<void>>} Moves it, by
+ * default from where it is now
+ */
+export const refMover = async (run, { commonDir, root, branch }, isolated) => {
+  const named = await run(['rev-parse', '--symbolic-full-name', 'HEAD']);
+  // `HEAD` itself for a checkout on no branch.
+  const ref = named.trim();
+  /** @returns {Promise<CommandResult>} All checkouts */
+  const list = async () => {
+    const stdout = await run(['worktree', 'list', '--porcelain', '-z']);
+    return { code: 0, stdout, stderr: '' };
+  };
+
+  return async (to, from) => {
+    let old = from;
+    if (!old) {
+      const now = await run(['rev-parse', ref]);
+      old = now.trim();
+    }
+    if (to === old) {
+      return;
+    }
+    if (isolated && ref !== 'HEAD') {
+      const checkout = {
+        common: String(commonDir),
+        root,
+        ref,
+        branch: String(branch),
+      };
+      await assertMayMove(checkout, list);
+    }
+    await run(['update-ref', '--no-deref', ref, to, old]);
+  };
+};
+
+/**
+ * Does what `git reset` does, which also writes ORIG_HEAD and HEAD's branch
+ * through whatever a job made them name. See `refMover`.
+ *
+ * @param {(args: string[]) => Promise<string>} run - Git in the checkout
+ * @param {Pick<Workspace, 'commonDir' | 'root' | 'branch'>} workspace - The
+ * job's checkout
+ * @param {boolean} isolated - Whether its job has a user of its own
+ * @returns {(to: string, mode?: 'hard' | 'mixed' | 'soft') => Promise<void>} The
+ * reset
+ */
+export const resetter =
+  (run, workspace, isolated) =>
+  async (to, mode = 'hard') => {
+    // Read before the name: a value read later could be another checkout's.
+    const before = await run(['rev-parse', 'HEAD']);
+    const move = await refMover(run, workspace, isolated);
+    if (mode !== 'soft') {
+      const files = mode === 'hard' ? ['-u'] : [];
+      await run(['read-tree', '--reset', ...files, to]);
+    }
+    await move(to, before.trim());
+  };

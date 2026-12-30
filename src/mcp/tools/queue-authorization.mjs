@@ -1,5 +1,5 @@
 import { isPerson } from '#api/auth/rights.mjs';
-import { visibleRequest } from '#api/auth/scope/visibility.mjs';
+import { assertSeesDm, visibleRequest } from '#api/auth/scope/visibility.mjs';
 import { enqueueActor } from '#api/routes/queue-links.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { seesProject } from '#services/read-scope.mjs';
@@ -66,6 +66,7 @@ async function authorizeAgent(call, args) {
   }
 
   if (id) {
+    await assertSeesDm(call.services, call.auth, id);
     await assertMayRequest(call, id, project);
   } else if (call.auth.role !== 'admin') {
     await assertNoUnauthorizedAsk(call, project);

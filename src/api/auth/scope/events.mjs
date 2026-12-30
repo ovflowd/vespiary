@@ -2,7 +2,7 @@ import { seesProject } from '#services/read-scope.mjs';
 
 import { EVENT_SCOPE_CACHE } from '../../constants.mjs';
 import { orNull } from './stream-access.mjs';
-import { readScope, requestPosterOf } from './visibility.mjs';
+import { isOthersDm, readScope, requestPosterOf } from './visibility.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -70,6 +70,28 @@ const remembered = lookup => {
     }
 
     return known.get(key) ?? null;
+  };
+};
+
+/**
+ * A check of whether a request is somebody else's private chat, whose events
+ * the caller must not hear of.
+ *
+ * @param {Services} services - The requests
+ * @param {string | null | undefined} reader - Whose private chats it reads
+ * @returns {(id: unknown) => Promise<boolean>} The check
+ */
+export const othersDmCheck = (services, reader) => {
+  const hidden = remembered(async id => {
+    const request = await orNull(services.requests.get(id));
+
+    return request && isOthersDm(request, reader) ? id : null;
+  });
+
+  return async id => {
+    const found = await hidden(id);
+
+    return found !== null;
   };
 };
 

@@ -341,8 +341,8 @@ export const LinkAdvice = ({ platforms }) =>
     ? html`There is no chat channel yet, so there is no chat account to link.
         <a href=${href('/setup/messaging')}>Add a chat channel</a> first, or
         link accounts later.`
-    : html`Then press <em>Link code</em> and send <code>/link CODE</code> from
-        the chat app to prove the chat account is yours.`;
+    : html`Then press <em>Link code</em> and send <code>/link CODE</code> in a
+        private message to the bot, to prove the chat account is yours.`;
 
 /**
  * Adds the people who talk to Vespiary.

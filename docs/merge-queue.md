@@ -150,8 +150,8 @@ so they need a fresh review too.
 Approved work joins by itself only the queue of the branch the job was built for. Accepting findings
 for landing requires automatic enrollment on that branch. The branch is the job's
 `--base-ref`, or the project default recorded when the job was queued. A missing base stays
-unknown even if the project later gets a default. A fix or follow-up inherits the original
-branch. If its recorded checkout and the original branch disagree, the branch is unknown.
+unknown even if the project later gets a default. A fix, follow-up, sub-job or new run of
+succeeded work inherits the original branch. If its recorded checkout and the original branch disagree, the branch is unknown.
 If `--base-ref origin/main` checks out the literal branch `origin/main`, the job is built for
 `origin/main`. If checkout falls back to tracking `main`, the job is built for `main`.
 Older runs with that shorthand need checkout evidence to identify their branch. For work
@@ -824,9 +824,11 @@ about once more, by itself. Several requests can be open at once. Anything prepa
 waiting commit is dropped and built on the current target instead. When the queue lands a change,
 other tested work that did not step aside is built again without spending a retry.
 
-Work that an agent repaired does not step aside. Approval of the repair covers only the tested
-candidate, so the entry holds up its branch until someone decides. Work that stepped aside does
-not land past it either, also once it is approved.
+Work that an agent repaired does not step aside while a person is asked about it. Approval of the
+repair covers only the tested candidate, so the entry holds up its branch until someone decides.
+Work that stepped aside does not land past it either, also once it is approved. Once a request
+about the repair is answered without a yes, it steps aside like other work. A later approval lands
+it if the target did not move. Otherwise it is built again and asked about anew.
 
 Once enough people approve it, it goes back in line at its original place. A landing already in
 progress finishes first. If the target moved, the queue first builds it
@@ -898,7 +900,8 @@ owner turns automatic landing on again there.
 By default, the grant covers work reviewed from that moment, including any earlier work carried
 into a change only if its review also qualifies. The grant counts as the approval of its giver, so
 with two approvals needed one more person has to approve each job. **Include waiting work** also covers the earlier
-reviews selected in the confirmation. Untick any review to leave it for individual approval.
+reviews selected in the confirmation. Untick any review to leave it for individual approval,
+which also holds after another review of the same commit.
 The list explains exclusions, such as a later review requesting changes, a superseded round,
 work the owner wrote or queued, or a continuation carrying an earlier review that cannot be
 selected. The list includes waiting reviews already covered, and the button counts only those

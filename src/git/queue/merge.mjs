@@ -166,7 +166,13 @@ export function nextEntry(lane, waiting = new Set()) {
   }
   // Repaired work counts only on the target it was made for, so approved work
   // that stood aside does not land past it.
-  const held = lane.entries.some(e => e.repair && working.has(e.state));
+  const repaired = lane.entries.filter(
+    e => e.repair && !isAside(e) && working.has(e.state)
+  );
+  /** @param {QueueEntry} e - Work that stood aside
+   * @returns {boolean} Whether it lets repaired work go first */
+  const held = e =>
+    repaired.some(other => other !== e && (!other.aside || !e.repair));
 
   return (
     lane.entries.find(e => e.inFlight) ??
@@ -176,7 +182,7 @@ export function nextEntry(lane, waiting = new Set()) {
         !waiting.has(e.id) &&
         !e.stackedOn &&
         !isAside(e) &&
-        !(held && e.aside) &&
+        !(e.aside && held(e)) &&
         working.has(e.state)
     ) ??
     lane.entries.find(

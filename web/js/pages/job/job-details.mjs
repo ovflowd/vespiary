@@ -222,8 +222,13 @@ const LastCommit = ({ job, commitRoot }) => {
  * props - The job, the name of its node, and the start of a commit's address
  * @returns {Markup} The key-value pairs
  */
-const WhereItRuns = ({ job, nodeName, commitRoot }) =>
-  html`<${JobResources} job=${job} />
+const WhereItRuns = ({ job, nodeName, commitRoot }) => {
+  const base =
+    job.baseRef &&
+    html`<span class="job-line"
+      >from <${LongValue} value=${job.baseRef} label="base reference"
+    /></span>`;
+  return html`<${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode"
       >${job.mode === 'ro' ? 'Read-only' : 'Read and write'}<//
@@ -234,11 +239,11 @@ const WhereItRuns = ({ job, nodeName, commitRoot }) =>
         job.branch
           ? html`<span class="value-line">
                 <${LongValue} value=${job.branch} label="branch" />
-                ${job.baseRef ? html`<span class="job-line">from <${LongValue} value=${job.baseRef} label="base reference" /></span>` : null}
+                ${base}
               </span>
               ${job.pushSkipped ? html`<p>Not pushed: this project keeps branches local. <a href=${href(`/projects?edit=${encodeURIComponent(job.projectId)}`)}>Turn on pushing in the project's settings</a></p>` : null}
               <${TargetNote} metadata=${job.metadata} />`
-          : DASH
+          : base || DASH
       }
     <//>
     <${LastCommit} job=${job} commitRoot=${commitRoot} />
@@ -259,6 +264,7 @@ const WhereItRuns = ({ job, nodeName, commitRoot }) =>
         pid=${job.pid}
       />
     <//>`;
+};
 
 /**
  * What a job is and where it runs, with the names of its project, node and

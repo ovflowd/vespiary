@@ -877,7 +877,7 @@ for (const driver of DRIVERS) {
       }
     }
 
-    it('fails work that stands aside once mandatory CI turns red', async () => {
+    it('fails work that stood aside once it is approved and mandatory CI is red', async () => {
       await using t = await createUpgradedServices({ driver });
       const repo = await queued(t, ['one', 'two'], {
         approvalMode: 'per-entry',
@@ -892,6 +892,10 @@ for (const driver of DRIVERS) {
       assert.equal(waiting.state, 'needs decision');
 
       answer.conclusion = 'failure';
+      await passes(repo, 4);
+      const unread = await entry(repo);
+      assert.equal(unread.state, 'needs decision');
+      await approve(repo, ADA);
       await passes(repo, 4);
       const failed = await entry(repo);
       assert.equal(failed.state, 'failed');

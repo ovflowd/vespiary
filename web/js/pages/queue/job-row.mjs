@@ -74,11 +74,25 @@ const jobRelations = job => {
   }`;
 };
 
+/** Only worth a place in the row when it is not where most work goes.
+ * @param {any} job - Current work
+ * @param {Project} [project] - Its project
+ * @returns {string | null} The branch the job starts from, unless it is the
+ * project's default or a commit
+ */
+const otherBase = ({ baseRef }, project) =>
+  baseRef &&
+  baseRef !== project?.defaultBranch &&
+  !/^[a-f\d]{40,64}$/i.test(baseRef)
+    ? baseRef
+    : null;
+
 /**
- * @param {{job:any}} props - Current work
+ * @param {{job:any,project?:Project}} props - Current work
  * @returns {Markup} The job title, relationship, and priority indicators
  */
-const JobLine = ({ job }) => {
+const JobLine = ({ job, project }) => {
+  const base = otherBase(job, project);
   const relations = jobRelations(job);
   const cpu = job.metadata?.cpu;
   const attempt = STOPPED_STATES.includes(job.state)
@@ -88,9 +102,9 @@ const JobLine = ({ job }) => {
       <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
     </div>
     ${
-      relations || job.priority || attempt > 1 || cpu
+      relations || base || job.priority || attempt > 1 || cpu
         ? html`<div class="queue-job-meta small muted">
-            ${relations}
+            ${relations} ${base && html`<span>from ${base}</span>`}
             ${cpu && html`<${Tooltip} content="Requested CPU settings. Older nodes may ignore them. See job details for measured limits."><span>${typeof cpu.cores === 'number' ? `${plural(cpu.cores, 'core')} requested` : 'CPU affinity requested'}</span><//>`}
             ${
               job.priority
@@ -171,7 +185,9 @@ export const JobRow = ({
         : null
     }
     ${active ? html`<td class="num">${job.position ?? ''}</td>` : null}
-    <td class="job-title nowrap"><${JobLine} job=${job} /></td>
+    <td class="job-title nowrap">
+      <${JobLine} job=${job} project=${project} />
+    </td>
     <td class="job-project">
       <${ProjectLink} project=${project} fallback=${job.projectId} />
     </td>

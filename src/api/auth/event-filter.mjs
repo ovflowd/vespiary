@@ -1,9 +1,12 @@
 import { inboxOwner } from '#access/principal.mjs';
+import { withoutChatIdentities } from '#services/chat-identities.mjs';
 import { ADMIN_EVENT_TYPES } from '#services/log-levels.mjs';
 import { canReadAlert } from '#services/notification-posts.mjs';
 import { inboxRecipient } from '#services/notifications.mjs';
 
 import { readerOf } from './rights.mjs';
+import { othersDmCheck } from './scope/events.mjs';
+import { dmReaderOf } from './scope/visibility.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -21,7 +24,8 @@ export const PRIVATE_PREFIX = 'webchat.';
  */
 export const callerFilter = (auth, services, scope) => {
   const recipient = inboxRecipient(inboxOwner(auth));
-  return async event => {
+  /** @type {EventFilter} */
+  const filter = async event => {
     if (event.type === 'notification.read') {
       return event.data.recipient === recipient ? event : null;
     }
@@ -45,5 +49,51 @@ export const callerFilter = (auth, services, scope) => {
       return null;
     }
     return scope ? scope.filter(event) : event;
+  };
+  const visible = withoutOthersDms(auth, services, filter);
+
+  if (auth.role === 'admin') {
+    return visible;
+  }
+
+  return async event => {
+    const shown = await visible(event);
+
+    // A person's own dashboard chat is theirs to read whole.
+    if (!shown || shown.type.startsWith(PRIVATE_PREFIX)) {
+      return shown;
+    }
+
+    return { ...shown, data: withoutChatIdentities(shown.data) };
+  };
+};
+
+/**
+ * Leaves out the events of private chat requests the caller does not read.
+ *
+ * @param {Auth} auth - Current caller
+ * @param {Services} services - The requests
+ * @param {EventFilter} filter - What else the caller may hear
+ * @returns {EventFilter} Visible events
+ */
+export const withoutOthersDms = (auth, services, filter) => {
+  const dmReader = dmReaderOf(auth);
+
+  if (dmReader === undefined) {
+    return filter;
+  }
+
+  const hidesRequest = othersDmCheck(services, dmReader);
+
+  return async event => {
+    if (event.subjectKind === 'request') {
+      const hidden = await hidesRequest(event.subjectId);
+
+      if (hidden) {
+        return null;
+      }
+    }
+
+    return filter(event);
   };
 };

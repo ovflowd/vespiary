@@ -98,7 +98,10 @@ const addJob = async (ctx, promptArg) => {
     ...optionalFields(ctx.opts),
   });
 
-  ctx.out.result(job, () => ctx.out.success(`queued ${job.id}: ${job.title}`));
+  const base = job.baseRef ? ` (from ${job.baseRef})` : '';
+  ctx.out.result(job, () =>
+    ctx.out.success(`queued ${job.id}: ${job.title}${base}`)
+  );
 };
 
 /**

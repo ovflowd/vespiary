@@ -1587,6 +1587,51 @@ describe('messaging router', () => {
   });
 
   describe('links and commands', () => {
+    it('takes no code from the group, and ends one that was sent there', async () => {
+      const erin = await h.services.people.create({
+        name: 'Erin',
+        roles: ['member'],
+      });
+      const { code } = await h.services.people.createLinkCode(erin.id);
+      await h.receive({ from: PHONES.stranger, text: `/link ${code}` });
+      assert.match(groupTexts(h).at(-1) ?? '', /private message/);
+      await h.receive({
+        from: PHONES.stranger,
+        chatKind: 'dm',
+        chatId: PHONES.stranger,
+        text: `/link ${code}`,
+      });
+      const person = await h.services.people.findByIdentity(
+        'whatsapp',
+        PHONES.stranger
+      );
+      assert.equal(person, null);
+    });
+
+    it('ends a code that a linked account sends', async () => {
+      const erin = await h.services.people.create({
+        name: 'Erin',
+        roles: ['member'],
+      });
+      for (const address of [
+        {},
+        { chatKind: /** @type {const} */ ('dm'), chatId: PHONES.alice },
+      ]) {
+        const { code } = await h.services.people.createLinkCode(erin.id);
+        await h.receive({
+          from: PHONES.alice,
+          text: `/link ${code}`,
+          ...address,
+        });
+        const linked = await h.services.people.redeemLinkCode(
+          code,
+          'whatsapp',
+          PHONES.stranger
+        );
+        assert.equal(linked, null);
+      }
+    });
+
     it('links an unknown sender with a valid code', async () => {
       const erin = await h.services.people.create({
         name: 'Erin',

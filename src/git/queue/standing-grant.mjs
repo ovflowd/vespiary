@@ -198,13 +198,15 @@ const refuseHistory = async (ctx, lane, granted) => {
 /** @param {ModuleContext} ctx - Leader
  * @param {{lane:Lane,units:Entry[]}} work - What one push would land
  * @param {Rules} policy - Queue requirements
- * @returns {Promise<Entry[]>} Those that would land on the standing approval, for want of enough people */
+ * @returns {Promise<Entry[]>} Those that would land on the standing approval, which completes the number of people */
 const restingOnGrant = async (ctx, { lane, units }, policy) => {
   /** @type {Entry[]} */
   const granted = [];
   for (const item of lane.grant ? units : []) {
     const { people, needed, covers } = await tally(ctx, lane, item, policy);
-    if (people.length < needed && (item.actor ?? covers)) {
+    const by = item.actor ?? covers;
+    const enough = by && new Set([...people, by]).size >= needed;
+    if (people.length < needed && enough) {
       granted.push(item);
     }
   }

@@ -58,6 +58,8 @@ const resolvePerson = async ({ people }, target, defaults) => {
  */
 export const inviteFor = (deps, input) =>
   deps.tx.run(async () => {
+    await lockPeople(deps);
+
     const { person, created } = await resolvePerson(deps, input.person, {
       roles: ['member'],
     });

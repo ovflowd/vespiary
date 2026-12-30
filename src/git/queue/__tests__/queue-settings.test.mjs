@@ -1098,4 +1098,35 @@ for (const driver of DRIVERS) {
     const tip = await repo.run('rev-parse', 'main');
     assert.equal(tip, before);
   });
+
+  it(`keeps an unticked commit out of a grant after another review of it on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode: 'automatic', checks: [] });
+    const { one } = await submitAll(repo, ['one']);
+    const before = await repo.run('rev-parse', 'main');
+    const [snapshot] = await lanes(ctx);
+    const passkey = await addPasskey(t.services, 'operator');
+    const input = {
+      action: /** @type {const} */ ('grant'),
+      id: p.id,
+      includeWaiting: true,
+      scope: snapshot.waitingScope,
+      reviewKeys: [],
+      passkey,
+    };
+    await control(ctx, input, 'person:operator', true);
+    const [{ head }] = snapshot.entries;
+    t.clock.advance(60_000);
+    await repo.review({ id: one, head });
+    await reach(repo, one, 'needs decision');
+    const [visible] = await lanes(ctx);
+    assert.match(
+      String(visible.entries[0].grantReason),
+      /excluded from the grant/
+    );
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, before);
+  });
 }

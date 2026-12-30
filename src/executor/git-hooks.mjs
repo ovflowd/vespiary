@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
+import { REAL_OBJECTS } from './constants.mjs';
 import { gitConfigEnv } from './git.mjs';
 
 /** @import {FileHandle} from 'node:fs/promises' */
@@ -84,6 +85,7 @@ const hookSandbox = async (spec, path) => {
     ...gitConfigEnv([
       ['safe.directory', root],
       ['credential.helper', ''],
+      ...REAL_OBJECTS,
       [
         'core.hooksPath',
         spec.hookWorkspace?.hooksPath ??

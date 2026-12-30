@@ -28,7 +28,11 @@ const part = z.strictObject({
   reason,
   depends_on: dependsOn,
 });
+// Not for a worker: its jobs stay on the branch its own job is for.
 const configurable = part.extend({
+  base_ref: enqueueSchema.shape.baseRef.describe(
+    'branch the work is for (default: the one the source job is for)'
+  ),
   account_id: enqueueSchema.shape.accountId,
   account_failover: enqueueSchema.shape.accountFailover,
 });
@@ -64,7 +68,9 @@ async function spawn(call, origin, parts, follow) {
   await authorizeSpawn(call, job, project.id);
   const actor = worker ? workerActor(call, job) : call.actor;
   const created = [];
-  for (const { depends_on, account_id, account_failover, ...fields } of parts) {
+  for (const wanted of parts) {
+    const { depends_on, account_id, account_failover, base_ref, ...fields } =
+      wanted;
     if (worker) {
       checkScope(job, fields);
     }
@@ -74,6 +80,7 @@ async function spawn(call, origin, parts, follow) {
       accountFailover: account_failover,
       project: project.id,
       dependsOn: depends_on,
+      baseRef: base_ref,
       ...(follow ? { followUpOf: origin } : { parent: origin }),
       ...(worker && {
         mode: fields.mode ?? job.mode,
@@ -104,6 +111,7 @@ async function spawn(call, origin, parts, follow) {
     created.push({
       id: entry.job.id,
       state: entry.job.state,
+      baseRef: entry.job.baseRef,
       approvalRef: entry.approvalRef,
     });
   }

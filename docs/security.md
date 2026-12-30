@@ -272,6 +272,9 @@ has `manage` somewhere chooses who is in them there, and never gives more than t
 is decided with the rights the person has at that moment, not with those a page or a chat message was
 loaded with.
 
+A request from a private chat is read only by its sender, owners and the orchestrator. An approval
+that the orchestrator files from such a chat is visible like any approval.
+
 **Someone limited to some projects reads only those, as in chat.** When a person's own permissions
 name projects, or all their groups do, every read of their session is cut to them, with the same
 helper chat's `/jobs`, `/job` and `/queue` use:
@@ -304,8 +307,10 @@ helper chat's `/jobs`, `/job` and `/queue` use:
   (`jobCapacity`), and the Overview the load of the orchestrator's process, none of which names a
   project.
 
-Owners, and anyone whose permissions name no project, read everything. Only chat identities (phone
-numbers and account ids) are an owner's to read, as over MCP. [A person's tokens](#tokens) are limited
+Owners, and anyone whose permissions name no project, read everything, with two exceptions: private
+chat requests, as above, and chat identities (phone numbers and account ids), which are an owner's to
+read. That holds for the chat, session and account a request or a message came from too, wherever
+they show; a request keeps them for the orchestrator and for its sender. [A person's tokens](#tokens) are limited
 as they are. Older tokens and OAuth grants with their own role are
 not people and are not limited by project. The API reference marks each read as cut to a person's projects or refused to them.
 
@@ -1329,6 +1334,10 @@ user has no service manager running, start processes outside their own unit. Eve
 same agent user, though, so a job can read another job's files, including its token. A `path`
 project's setup command also runs as the agent user.
 
+A hostile job can make the review and the **Changes** tab show other text than the pushed commit
+holds. Look at the change on the Git host before you approve work of a job that read text from
+strangers, and use no standing or automatic approval for such projects.
+
 Jobs can write the branches and tags in a shared clone. So before each job the daemon asks the
 project's host where its branches are, starts and compares work from that answer, and copies it into
 the clone for the jobs' own use. If a file, lock or link there keeps it from writing, the job fails
@@ -1369,7 +1378,9 @@ you don't trust had jobs on this node, do this as the daemon's user:
    files and the settings of the agent CLIs, and remove what you don't know.
 
 Every Git that Vespiary, a job or a review starts shows the real commits of a clone, not
-[replacements](https://git-scm.com/docs/git-replace) or grafts that somebody left there.
+[replacements](https://git-scm.com/docs/git-replace) or grafts that somebody left there. Nor does
+it trust the commit-graph or multi-pack-index of a clone, except that the Git of a job that writes,
+and the maintenance of a clone, use the multi-pack-index to keep it true to the packs.
 
 When the daemon deletes a job's scratch, account copy or worktree, it removes links but never what
 they lead to, also while a job still changes the files. It leaves a folder that something is mounted

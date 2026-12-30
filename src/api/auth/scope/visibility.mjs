@@ -168,8 +168,58 @@ export const requestPosterOf = auth => {
 };
 
 /**
- * A request the caller may read: any, or a limited caller's own. Any other is
- * answered as a missing one.
+ * Whose private chat requests a caller may read. An owner and the orchestrator,
+ * which answers them, read every one; anyone else only their own person's.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {string | null | undefined} Undefined for every one, the person id,
+ * or null for a caller who is no person and so reads none
+ */
+export const dmReaderOf = auth =>
+  auth.role === 'admin' || auth.role === 'orchestrator'
+    ? undefined
+    : (auth.personId ?? null);
+
+/**
+ * Whether a request is a private chat of somebody else than the reader.
+ *
+ * @param {{ chatKind?: string | null, personId?: string | null }} request
+ * - The request
+ * @param {ReturnType<typeof dmReaderOf>} reader - Whose chats the caller reads
+ * @returns {boolean} True when the caller must not know of it
+ */
+export const isOthersDm = (request, reader) =>
+  reader !== undefined &&
+  request.chatKind === 'dm' &&
+  request.personId !== reader;
+
+/**
+ * Throws for somebody else's private chat request, as for a missing one, before
+ * a caller answers or changes it.
+ *
+ * @param {Services} services - The requests
+ * @param {Auth} auth - The caller
+ * @param {string} id - The request id
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} `E_NOT_FOUND`
+ */
+export const assertSeesDm = async (services, auth, id) => {
+  const reader = dmReaderOf(auth);
+
+  if (reader === undefined) {
+    return;
+  }
+
+  const request = await services.requests.get(id);
+
+  if (isOthersDm(request, reader)) {
+    throw notFound(`request ${id} not found`);
+  }
+};
+
+/**
+ * A request the caller may read: any but somebody else's private chat, or a
+ * limited caller's own. Any other is answered as a missing one.
  *
  * @param {Services} services - The requests
  * @param {Auth} auth - The caller
@@ -183,7 +233,10 @@ export const visibleRequest = async (services, auth, id) => {
   const request = await services.requests.get(id, scope);
   const poster = requestPosterOf(auth);
 
-  if (poster !== undefined && request.personId !== poster) {
+  if (
+    isOthersDm(request, dmReaderOf(auth)) ||
+    (poster !== undefined && request.personId !== poster)
+  ) {
     throw notFound(`request ${id} not found`);
   }
 

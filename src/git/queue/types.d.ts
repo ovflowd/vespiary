@@ -75,6 +75,9 @@ export type Entry = {
   approvals?: Approval[];
   /** It waits for a person, so the rest of its branch lands first. */
   aside?: boolean;
+  /** When the host was last asked about approved work that stood aside, and how
+   * many approvals it had then. */
+  asidePoll?: { at: number; given: number };
   /** Enough people approved work that was rebuilt since, so the next pass
    * lands it. Up to then it reads as undecided to an earlier release. */
   ready?: boolean;
@@ -175,6 +178,8 @@ export type Lane = {
     authorityRevision?: number;
     covered?: string[];
     excluded?: string[];
+    /** The unticked commits by job, whichever review of them is current. */
+    excludedCommits?: string[];
   };
   digest?: Digest;
 };

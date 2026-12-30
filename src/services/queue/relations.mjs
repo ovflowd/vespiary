@@ -5,7 +5,7 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
-import { workBases } from '../work-base.mjs';
+import { keptBase } from '../work-base.mjs';
 import { lockJob } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -52,10 +52,9 @@ function validateOrigin(data) {
     (data.parentId ||
       data.kind !== 'agent' ||
       (data.parent && data.followUpOf) ||
-      data.branch ||
-      data.baseRef)
+      data.branch)
   ) {
-    throw invalid('Specify one origin without branch overrides');
+    throw invalid('Specify one origin and no work branch');
   }
 }
 
@@ -100,10 +99,6 @@ export async function prepareSpawn(deps, project, data, by) {
   if (legacy) {
     return;
   }
-  if (data.followUpOf && project.sourceKind === 'git') {
-    const bases = await workBases(deps, project, [origin]);
-    data.baseRef = bases.get(origin) ?? job.baseRef;
-  }
   const context = JSON.stringify({
     origin,
     summary: job.resultSummary,
@@ -116,6 +111,23 @@ export async function prepareSpawn(deps, project, data, by) {
   if (data.prompt.length > 200000) {
     throw invalid('Prompt with job context too long');
   }
+}
+
+/** Without a base of its own, a job made from another one would silently go to
+ * the default branch.
+ * @param {QueueDeps} deps - Transaction
+ * @param {Project} project - Project
+ * @param {Input} data - New job, already linked to its work
+ * @param {{rerunId?:string,by:string}} from - Verified source of a copy, and who queues the job */
+export async function keepTarget(deps, project, data, { rerunId, by }) {
+  const origin = data.parent ?? data.followUpOf ?? rerunId ?? data.parentId;
+  if (data.baseRef || !origin) {
+    return;
+  }
+  // A worker cannot name a base, so there is nobody to ask.
+  const same =
+    data.mode === 'ro' || origin === rerunId || by.startsWith('job:');
+  data.baseRef = await keptBase(deps, project, origin, same);
 }
 
 /** @param {QueueDeps} deps - Transaction

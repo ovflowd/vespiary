@@ -175,7 +175,7 @@ export const loadNode = async options => {
   if (masterKey.created) {
     log.warn(
       { file: 'file' in config.masterKey ? config.masterKey.file : null },
-      'created a new master key: back it up'
+      'created a new master key, back it up'
     );
   }
 
