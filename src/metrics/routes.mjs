@@ -2,7 +2,7 @@ import { authOf } from '#api/auth/caller.mjs';
 import { requireRead } from '#api/auth/guard.mjs';
 import {
   isProjectLimited,
-  dmReaderOf,
+  dmKnownBy,
   readScope,
   requestPosterOf,
   visibleJobItems,
@@ -70,7 +70,7 @@ export const registerOverviewRoute = (app, ctx, live) => {
     });
     const requestsOpen = await ctx.services.requests.countOpen({
       personId: requestPosterOf(auth),
-      dmReader: dmReaderOf(auth),
+      dmReader: dmKnownBy(auth),
     });
     const jobs = await visibleJobItems(ctx.services, auth, live.processes.jobs);
 

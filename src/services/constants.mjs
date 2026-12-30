@@ -445,6 +445,12 @@ export const CONVERSATION_NAME_CHARS = 60;
  */
 export const MAX_OPEN_PER_ACCOUNT = 100;
 export const REQUEST_TITLE_MAX = 80;
+/**
+ * The hand-off reason of a private chat whose question only a person may
+ * decide. The request keeps it, and the orchestrator may not answer it.
+ */
+export const PRIVATE_DECISION =
+  'Only a person may decide this. The orchestrator asks an owner without your private chat.';
 
 export const PROGRESS_TEXT_MAX = 2000;
 export const OUTPUT_TAIL_LINES = 200;

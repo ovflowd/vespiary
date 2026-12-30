@@ -11,6 +11,7 @@ import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { principalOf } from '../auth/rights.mjs';
 import {
+  dmKnownBy,
   dmReaderOf,
   readScope,
   requestPosterOf,
@@ -170,7 +171,7 @@ const storeAndChat = async (ctx, auth, projectIds) => {
  */
 const requestStatus = async (services, auth) => {
   const personId = requestPosterOf(auth);
-  const dmReader = dmReaderOf(auth);
+  const dmReader = dmKnownBy(auth);
   const stale = await services.requests.countStale(personId, dmReader);
   const openRequests = await services.requests.countOpen({
     personId,
@@ -180,7 +181,8 @@ const requestStatus = async (services, auth) => {
     group: 'human',
     personId,
     exceptPersonId: auth.personId ?? undefined,
-    dmReader,
+    // What a person is asked to answer is only what they can open.
+    dmReader: dmReaderOf(auth),
   });
   const waitingForHuman = auth.role === 'admin' ? human : 0;
   const behind = await services.requests.countBehind(personId, dmReader);

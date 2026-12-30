@@ -96,7 +96,8 @@ export const derive = async (s, scope, now) => {
         r.title,
         'Waiting for a reply',
         r.createdAt,
-        `/requests/${r.id}`,
+        // Somebody else's private chat: nobody but they can open it.
+        r.dm ? '/requests' : `/requests/${r.id}`,
       ]),
       personId: r.personId,
       personName: r.personName,

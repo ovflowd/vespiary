@@ -117,7 +117,7 @@ export const jobNotices = async (
  * orchestrator is late with needs another human although it still owes it.
  * @param {ServiceDeps} deps - Store
  * @param {{personId?:string,viewerId?:string,dmReader?:string|null,before?:string}} options - Poster, reader, whose private chats and cursor
- * @returns {Promise<{ id: string; title: string; createdAt: number; revision: number; late: boolean; personId: string | undefined; personName: string | undefined; }[]>} The pending requests
+ * @returns {Promise<{ id: string; title: string; createdAt: number; revision: number; late: boolean; dm: boolean; personId: string | undefined; personName: string | undefined; }[]>} The pending requests
  */
 export const requestNotices = async (
   { store },
@@ -133,7 +133,7 @@ export const requestNotices = async (
     before && ['id < ?', before],
   ]);
   const rows = await store.all(
-    `SELECT id,title,updated_at AS created_at,person_id,from_label,revision,waiting_on FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
+    `SELECT id,title,updated_at AS created_at,person_id,from_label,revision,waiting_on,chat_kind FROM requests ${where} ORDER BY id DESC LIMIT 1000`,
     params
   );
   return rows.map(row => ({
@@ -142,6 +142,7 @@ export const requestNotices = async (
     createdAt: Number(row.created_at),
     revision: Number(row.revision),
     late: row.waiting_on === 'agent',
+    dm: row.chat_kind === 'dm',
     personId: row.person_id ? String(row.person_id) : undefined,
     personName: row.person_id ? String(row.from_label) : undefined,
   }));

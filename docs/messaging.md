@@ -278,6 +278,8 @@ Vespiary checks each message in this order:
 3. **Requests:** anything else in a direct message, or in the group when it mentions the bot or
    replies to it, goes to the orchestrator. Project-scoped replies go by DM, with access checked
    on each delivery attempt. Other replies come back to the originating chat.
+   One from a direct message is read by you and the orchestrator alone, not by owners
+   ([private chats](security.md#private-chats)).
 
 A message that the platform marks as **forwarded** is not your own words, whoever wrote it: Vespiary
 never runs it as a command and never takes it as an answer to an approval, and tells you so when it

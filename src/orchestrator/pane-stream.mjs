@@ -5,6 +5,7 @@ import {
   revocationKeys,
 } from '#api/auth/rights.mjs';
 import { accessHolds } from '#api/auth/scope/stream-access.mjs';
+import { readsEveryChat } from '#api/auth/scope/visibility.mjs';
 import { closeWhenAccessEnds, openSse } from '#api/sse.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 
@@ -18,6 +19,29 @@ import { VespiaryError } from '#core/errors.mjs';
 
 /** @type {WeakMap<Set<SseStream>, Map<string, Feed>>} */
 const servers = new WeakMap();
+
+/**
+ * @param {RouteContext['services']} services - The requests
+ * @param {Auth} auth - The reader
+ * @param {() => Promise<boolean>} holds - Whether their access holds
+ * @returns {() => Promise<boolean>} Whether they may still read the console
+ */
+const stillReads = (services, auth, holds) => async () => {
+  const kept = await holds();
+  return kept && readsEveryChat(services, auth);
+};
+
+/**
+ * @param {SseStream} stream - The console
+ * @param {() => Promise<boolean>} reads - Whether its reader still may
+ * @returns {Promise<void>}
+ */
+const closeUnless = async (stream, reads) => {
+  const open = await reads().catch(() => false);
+  if (!open) {
+    stream.close();
+  }
+};
 
 /**
  * Subscribe before the initial lookup so a concurrent revocation wins.
@@ -57,7 +81,12 @@ const watchAdmin = async (ctx, auth, stream) => {
   // Another member of the cluster revokes without a word here, and so does
   // moving a passkey to another person.
   const holds = await accessHolds(services, auth);
-  closeWhenAccessEnds(stream, holds, () => stream.close());
+  // Somebody else's private chat may arrive while the console is open.
+  const reads = stillReads(services, auth, holds);
+  closeWhenAccessEnds(stream, reads, () => stream.close());
+  stream.onClose(events.on('request.posted', () => closeUnless(stream, reads)));
+  // One may have arrived since the route let them in.
+  await closeUnless(stream, reads);
   return () =>
     !stream.closed() && auth.role === 'admin' && clock.now() < expires;
 };

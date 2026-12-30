@@ -1848,7 +1848,7 @@
           "Status"
         ],
         "summary": "Download a backup of this node's SQLite store",
-        "description": "Roles: `admin`.\n\nA consistent copy made through the daemon's own connection (`VACUUM INTO`) and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made), and `409` for a PostgreSQL store, which `pg_dump` backs up. No other program may open a live `vespiary.db`.",
+        "description": "Roles: `admin`.\n\nA consistent copy made through the daemon's own connection (`VACUUM INTO`) and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made), and `409` for a PostgreSQL store, which `pg_dump` backs up. No other program may open a live `vespiary.db`. The copy holds every private chat in plain text.",
         "responses": {
           "200": {
             "description": "OK",
@@ -16514,7 +16514,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows. 403 while the server holds a private chat that the caller may not read, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "lines",
@@ -16566,7 +16566,7 @@
           "Orchestrators"
         ],
         "summary": "Follow the terminal of the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.",
+        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached. 403 while the server holds a private chat that the caller may not read, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "columns",
@@ -17243,7 +17243,7 @@
           "Orchestrators"
         ],
         "summary": "Read the tmux pane of an orchestrator",
-        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows.",
+        "description": "Roles: `admin`.\n\nA credential-masked snapshot from the node that runs it. Includes `columns` and `height` in cells for a live tmux pane. Returns the last `lines` terminal lines, the saved exit snapshot or, in headless mode, the text of the running turn, else of the last one. `view=chat` leaves out the CLI's input box, status line and hints at the bottom (Claude Code, Codex), unless a dialog or setup screen shows. 403 while the server holds a private chat that the caller may not read, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "id",
@@ -17304,7 +17304,7 @@
           "Orchestrators"
         ],
         "summary": "Follow the terminal of an orchestrator",
-        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.",
+        "description": "Roles: `admin`.\n\nSupply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached. 403 while the server holds a private chat that the caller may not read, as the console shows what the orchestrator reads.",
         "parameters": [
           {
             "name": "id",

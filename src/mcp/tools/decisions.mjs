@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { askerOf } from '#access/principal.mjs';
-import { assertSeesJob } from '#api/auth/scope/visibility.mjs';
+import { assertSeesDm, assertSeesJob } from '#api/auth/scope/visibility.mjs';
 import { fileDecision } from '#git/queue/landing-decision.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { decisionInput } from '#services/decision-input.mjs';
@@ -27,6 +27,7 @@ export const decisionTools = [
      */
     async run(args, call) {
       if (args.work_ref?.startsWith('r_')) {
+        await assertSeesDm(call.services, call.auth, args.work_ref);
         await assertRequestClaim(
           call.services,
           call.ctx.clock,

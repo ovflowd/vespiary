@@ -16,7 +16,7 @@ import { withoutOthersDms } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { holdsEverywhere, readerOf } from '../auth/rights.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
-import { dmReaderOf, visibleProject } from '../auth/scope/visibility.mjs';
+import { dmKnownBy, visibleProject } from '../auth/scope/visibility.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
@@ -199,12 +199,12 @@ const listInScope = async (ctx, query, scope) => {
  * @param {Auth} auth - Current caller
  * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
  * Log visibility, with alert headlines hidden from restricted readers and
- * private chat requests from those who do not read them.
+ * private chat requests from those who may not know of them.
  */
 const logScope = async (ctx, auth) => {
   const scope = await grantScope(ctx, auth);
 
-  if (dmReaderOf(auth) === undefined) {
+  if (dmKnownBy(auth) === undefined) {
     return scope;
   }
 

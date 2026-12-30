@@ -498,7 +498,8 @@ the batched events, resuming the same session. While one runs, the status shows 
 
 There is no terminal to attach to. The console in the dashboard and `vespiary orchestrator pane` show
 what the agent says and the names of the tools it calls while the turn runs, masked like a terminal.
-They keep the last 50,000 characters. The text of a turn stays until the next one says something, and
+Neither is served while the server holds a private chat that the caller may not read
+([security.md](security.md#private-chats)). They keep the last 50,000 characters. The text of a turn stays until the next one says something, and
 is gone after a daemon restart. To write to the orchestrator, use `vespiary orchestrator nudge` or a
 chat.
 

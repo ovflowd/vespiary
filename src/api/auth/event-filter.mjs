@@ -6,7 +6,7 @@ import { inboxRecipient } from '#services/notifications.mjs';
 
 import { readerOf } from './rights.mjs';
 import { othersDmCheck } from './scope/events.mjs';
-import { dmReaderOf } from './scope/visibility.mjs';
+import { dmKnownBy } from './scope/visibility.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -69,7 +69,7 @@ export const callerFilter = (auth, services, scope) => {
 };
 
 /**
- * Leaves out the events of private chat requests the caller does not read.
+ * Leaves out the events of private chat requests the caller may not know of.
  *
  * @param {Auth} auth - Current caller
  * @param {Services} services - The requests
@@ -77,7 +77,7 @@ export const callerFilter = (auth, services, scope) => {
  * @returns {EventFilter} Visible events
  */
 export const withoutOthersDms = (auth, services, filter) => {
-  const dmReader = dmReaderOf(auth);
+  const dmReader = dmKnownBy(auth);
 
   if (dmReader === undefined) {
     return filter;

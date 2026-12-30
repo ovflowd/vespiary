@@ -3,6 +3,7 @@ import { conflict } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { sqlList, whereClause } from '#store/sql.mjs';
 
+import { PRIVATE_DECISION } from './constants.mjs';
 import { countRequests, readableChats } from './request-query.mjs';
 import { requestTextSchema } from './request-thread.mjs';
 
@@ -125,7 +126,14 @@ export const restoreOwed = async ({ store }) => {
           (SELECT id FROM api_tokens WHERE role = 'admin'))`,
     []
   );
-  return changes + own.changes;
+  // Earlier versions held a private chat for an owner, who reads it no more.
+  const chats = await store.run(
+    `UPDATE requests SET waiting_on = 'agent', escalation_reason = ?
+      WHERE status = 'open' AND waiting_on = 'human' AND kind <> 'approval'
+        AND chat_kind = 'dm'`,
+    [PRIVATE_DECISION]
+  );
+  return changes + own.changes + chats.changes;
 };
 
 /** Records the timeout for each request in update order.

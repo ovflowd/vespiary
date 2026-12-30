@@ -721,7 +721,9 @@ Then switch it on from the primary: `vespiary nodes capabilities <node> --enable
   `.docker`, `.env*`, `id_*`, `*.pem`, `*.key`, `*.p12`, `*.kdbx`, keychains, browser profiles,
   password managers and more (`DEFAULT_DENY` in `src/cluster/files/constants.mjs`). `files.deny`
   adds to them. A root can't be the filesystem root, the home folder or a folder containing it,
-  denied itself, or hold or sit inside Vespiary's own home and config.
+  denied itself, or hold or sit inside Vespiary's own home and config, or the session folders of
+  Claude Code and Codex (`~/.claude/projects`, `~/.codex/sessions`), which can hold
+  [private chats](security.md#private-chats).
 - **Drops** only create new files in `inbox` roots: never an overwrite, delete or rename. A clash
   becomes `name (1).ext`. Executables and scripts (`.exe`, `.ps1`, `.sh`, `.app`, `.lnk`,
   `.command`...) are refused. Drops get Mark of the Web on Windows and the quarantine flag on

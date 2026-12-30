@@ -2,14 +2,18 @@ import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
+import { conflict, hasErrorCode, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { initialWaitingOn } from '#core/request-routing.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import { MAX_OPEN_PER_ACCOUNT, REQUEST_TITLE_MAX } from './constants.mjs';
+import {
+  MAX_OPEN_PER_ACCOUNT,
+  PRIVATE_DECISION,
+  REQUEST_TITLE_MAX,
+} from './constants.mjs';
 import { prioritySchema } from './input-schemas.mjs';
 import { requestNotices as notices } from './notification-query.mjs';
 import { markDelivered, parentOf } from './request-delivery.mjs';
@@ -199,10 +203,18 @@ const waitingOnFor = async (
 const post = async (deps, input) => {
   const { tx, clock } = deps;
   const data = parseInput(postSchema, input, 'request');
+  // An approval repeats the text to every owner.
+  if (data.chatKind === 'dm' && data.kind === 'approval') {
+    throw invalid('A private chat cannot post an approval');
+  }
   const id = newId(ID_PREFIX.request);
   const now = clock.now();
   const title = data.title ?? titleFrom(data.text);
-  const waitingOn = await waitingOnFor(deps, data);
+  const queue = await waitingOnFor(deps, data);
+  // No owner reads a private chat, so none could answer it: the orchestrator
+  // asks them in its own words, and may not answer it itself.
+  const needsOwner = data.chatKind === 'dm' && queue === 'human';
+  const waitingOn = needsOwner ? 'agent' : queue;
   if (data.kind === 'blocker') {
     data.priority = Math.max(1, data.priority);
   }
@@ -222,6 +234,12 @@ const post = async (deps, input) => {
       parentRequestId,
       waitingOn,
     });
+    if (needsOwner) {
+      await deps.store.run(
+        'UPDATE requests SET escalation_reason = ? WHERE id = ?',
+        [PRIVATE_DECISION, id]
+      );
+    }
     await tx.append(
       'request.posted',
       { kind: 'request', id },
@@ -271,6 +289,17 @@ const postedByAdmin = async ({ store }, row) => {
  * @returns {Promise<'agent' | 'human'>} The queue it joins
  */
 const reopenQueue = async (deps, row) => {
+  // A private chat waits for no person (see `post`), and one that waited for
+  // an owner stays theirs to decide.
+  if (row.chat_kind === 'dm' && row.kind !== 'approval') {
+    if (row.escalation_reason) {
+      await deps.store.run(
+        'UPDATE requests SET escalation_reason = ? WHERE id = ?',
+        [PRIVATE_DECISION, row.id]
+      );
+    }
+    return 'agent';
+  }
   if (row.escalation_reason) {
     return 'human';
   }
@@ -314,7 +343,7 @@ const setStatus = async (deps, id, actor, status) => {
     const { changes } = await store.run(
       `UPDATE requests SET status = ?, waiting_on = ?, wake_at = NULL, stale_at = NULL, close_reason = NULL, revision = revision + ?, updated_at = ?, closed_at = ?, closed_by = ?
        WHERE id = ? AND status = ? AND kind <> 'approval' AND COALESCE(close_reason,'') NOT IN ('obsolete','info')
-       ${actor.agentOnly ? "AND waiting_on <> 'human'" : ''}`,
+       ${actor.agentOnly ? "AND waiting_on <> 'human' AND (status <> 'open' OR COALESCE(escalation_reason,'') <> ?)" : ''}`,
       [
         status,
         waitingOn,
@@ -324,6 +353,7 @@ const setStatus = async (deps, id, actor, status) => {
         closing ? actor.by : null,
         id,
         closing ? 'open' : 'closed',
+        ...(actor.agentOnly ? [PRIVATE_DECISION] : []),
       ]
     );
 

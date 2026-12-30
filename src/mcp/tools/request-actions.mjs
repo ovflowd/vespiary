@@ -90,6 +90,7 @@ export const requestEscalate = defineTool({
    * @returns {Promise<ToolResult>} The outcome of handing off the request.
    */
   async run(args, call) {
+    await assertSeesDm(call.services, call.auth, args.id);
     await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);
     return fileRequestDecision(call, args.id, args.reason);
   },
@@ -104,7 +105,7 @@ const fileRequestDecision = async (call, id, text) => {
   const request = await call.services.requests.get(id);
   const approval = await call.services.approvals.createDecision(
     {
-      ...clarify(cutText(text, 12_000)),
+      ...clarify(cutText(text, 12_000), request.chatKind === 'dm'),
       title: truncate(request.title, 200),
       work_ref: id,
     },

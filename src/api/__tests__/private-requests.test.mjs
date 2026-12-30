@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { readsEveryChat } from '#api/auth/scope/visibility.mjs';
 import { inboxOf } from '#services/notifications.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
@@ -78,7 +79,7 @@ const addPerson = async (name, person) => {
  */
 const chat = async (personId, chatKind, text) => {
   const request = await d.services.requests.post({
-    title: `Dashboard message ${text}`,
+    title: `Dashboard ${chatKind} from Vera`,
     text,
     source: 'chat',
     channelId: 'web',
@@ -131,9 +132,14 @@ const others = () => ({
   operatorToken: machines.operator,
 });
 
+// Owners know that a private chat waits and read none of it.
 const owners = () => ({
   owner: people.Olga.api,
   adminToken: machines.admin,
+});
+
+// Who reads it.
+const readers = () => ({
   orchestratorToken: machines.orchestrator,
   sender: people.Vera.api,
 });
@@ -176,13 +182,67 @@ describe('a private chat request', () => {
     }
   });
 
-  it('stays with its sender and with owners', async () => {
-    for (const [name, api] of Object.entries(owners())) {
+  it('is read by its sender and the orchestrator', async () => {
+    for (const [name, api] of Object.entries(readers())) {
       const list = await api('GET', '/requests');
       assert.equal(list.body.total, 2, name);
       const one = await api('GET', `/requests/${ids.dm}`);
       assert.equal(one.status, 200, name);
+      assert.ok(one.body.text.includes(SECRET), name);
     }
+  });
+
+  it('is not read by an owner or a full-access token', async () => {
+    for (const [name, api] of Object.entries(owners())) {
+      const list = await api('GET', '/requests');
+      assert.equal(list.body.total, 1, name);
+      assert.equal(list.body.groups.human, 0, name);
+      assert.ok(!JSON.stringify(list.body).includes(SECRET), name);
+      const one = await api('GET', `/requests/${ids.dm}`);
+      assert.equal(one.status, 404, name);
+      for (const path of ['reply', 'close', 'reopen']) {
+        const body = path === 'reply' ? { text: 'x' } : undefined;
+        const answer = await api('POST', `/requests/${ids.dm}/${path}`, body);
+        assert.equal(answer.status, 404, `${name} ${path}`);
+      }
+      const events = await api('GET', '/events/recent?limit=100');
+      assert.ok(!JSON.stringify(events.body).includes(SECRET), name);
+      const log = await logOf(api, '');
+      assert.ok(!log.includes(SECRET), name);
+    }
+    for (const open_only of [true, false]) {
+      const list = await ok(mcp.admin, 'list_requests', { open_only });
+      assert.ok(!list.text.includes(SECRET));
+    }
+    const one = await call(mcp.admin, 'get_replies', { id: ids.dm });
+    assert.match(one.text, /E_NOT_FOUND/);
+    const queued = await call(mcp.admin, 'queue_enqueue', {
+      project: 'demo',
+      title: 'Work',
+      prompt: 'p',
+      request_id: ids.dm,
+    });
+    assert.match(queued.text, /E_NOT_FOUND/);
+    for (const { tool, args } of [
+      { tool: 'request_escalate', args: { id: ids.dm, reason: 'Mine now' } },
+      {
+        tool: 'decision_request',
+        args: {
+          work_ref: ids.dm,
+          title: 'Mine now?',
+          context: 'Mine now',
+          options: [
+            { label: 'Yes', consequence: 'Goes on' },
+            { label: 'No', consequence: 'Stops' },
+          ],
+        },
+      },
+    ]) {
+      const answer = await call(mcp.admin, tool, args);
+      assert.match(answer.text, /E_NOT_FOUND/, tool);
+    }
+    const stored = await d.services.requests.get(ids.dm);
+    assert.equal(stored.approvalRef, null);
   });
 
   it('is not counted in status for others', async () => {
@@ -192,8 +252,12 @@ describe('a private chat request', () => {
       const metrics = await api('GET', '/metrics/overview');
       assert.equal(metrics.body.requestsOpen, 1, name);
     }
-    const { body } = await people.Olga.api('GET', '/status');
-    assert.equal(body.requests.open, 2);
+    for (const [name, api] of Object.entries(owners())) {
+      const { body } = await api('GET', '/status');
+      assert.equal(body.requests.open, 2, name);
+      // Nobody is asked to answer what they cannot open.
+      assert.equal(body.requests.waitingForHuman, 0, name);
+    }
   });
 
   it('is not told in events or notifications to others', async () => {
@@ -207,16 +271,21 @@ describe('a private chat request', () => {
     }
     const events = await people.Olga.api('GET', '/events/recent?limit=100');
     assert.ok(JSON.stringify(events.body).includes(ids.dm));
+    // Owners are told that it waits, with no way into it.
     const inbox = await people.Olga.api('GET', '/notifications');
-    assert.ok(JSON.stringify(inbox.body).includes(ids.dm));
+    assert.ok(JSON.stringify(inbox.body).includes('Dashboard dm from Vera'));
+    assert.ok(!JSON.stringify(inbox.body).includes(SECRET));
+    assert.ok(!JSON.stringify(inbox.body).includes(`/requests/${ids.dm}`));
 
-    for (const { name, seen } of [
-      { name: 'Mara', seen: false },
-      { name: 'Olga', seen: true },
+    for (const { name, told } of [
+      { name: 'Mara', told: false },
+      { name: 'Olga', told: true },
     ]) {
       const person = await d.services.people.get(people[name].id);
       const digest = await inboxOf(d.services, person, Date.now());
-      assert.equal(JSON.stringify(digest).includes(ids.dm), seen, name);
+      const text = JSON.stringify(digest);
+      assert.equal(text.includes('Dashboard dm from Vera'), told, name);
+      assert.ok(!text.includes(SECRET), name);
     }
   });
 
@@ -237,9 +306,10 @@ describe('a private chat request', () => {
       const all = await logOf(api, '');
       assert.ok(all.includes(ids.group), name);
     }
-    for (const [name, api] of Object.entries(owners())) {
+    for (const [name, api] of Object.entries({ ...owners(), ...readers() })) {
       const text = await logOf(api, `&subject=request:${ids.dm}`);
-      assert.ok(text.includes(SECRET), name);
+      assert.ok(text.includes(ids.dm), name);
+      assert.ok(!text.includes(SECRET), name);
     }
   });
 
@@ -292,5 +362,85 @@ describe('a private chat request', () => {
     const stored = await d.services.requests.get(ids.dm);
     assert.equal(stored.status, 'open');
     assert.equal(stored.replies?.length, 0);
+  });
+
+  it('never waits for a person who cannot open it', async () => {
+    // Held for an owner by an earlier version.
+    const held = await chat(people.Vera.id, 'dm', 'who decides this');
+    await d.services.requests.handOff(held, 'An owner decides', {
+      by: 'orchestrator:main',
+    });
+    await d.services.requests.restoreOwed();
+    const restored = await d.services.requests.get(held);
+    assert.equal(restored.waitingOn, 'agent');
+    assert.match(String(restored.escalationReason), /Only a person/);
+  });
+
+  it('keeps the console from whoever may not read it all', async () => {
+    for (const [name, api] of Object.entries(owners())) {
+      for (const path of ['pane', 'pane/stream']) {
+        const answer = await api('GET', `/orchestrator/${path}`);
+        assert.equal(answer.status, 403, `${name} ${path}`);
+        assert.match(answer.body.error.message, /private chats/, name);
+      }
+    }
+    // Its sender has no private chat of another's to see there.
+    const sender = { role: 'admin', personId: people.Vera.id };
+    const owner = { role: 'admin', personId: people.Olga.id };
+    const mine = await readsEveryChat(d.services, /** @type {any} */ (sender));
+    const theirs = await readsEveryChat(d.services, /** @type {any} */ (owner));
+    assert.deepEqual([mine, theirs], [true, false]);
+  });
+
+  it('leaves what only a person may decide to an owner, unread', async () => {
+    const id = await chat(
+      people.Vera.id,
+      'dm',
+      `${SECRET} may I have the password?`
+    );
+    const posted = await d.services.requests.get(id);
+    assert.equal(posted.waitingOn, 'agent');
+    assert.match(String(posted.escalationReason), /Only a person may decide/);
+
+    for (const { tool, args } of [
+      { tool: 'reply', args: { id, text: 'yes' } },
+      { tool: 'request_close', args: { id } },
+    ]) {
+      const answer = await call(mcp.orchestrator, tool, args);
+      assert.match(answer.text, /E_FORBIDDEN|E_CONFLICT/, tool);
+    }
+    const asked = await ok(mcp.orchestrator, 'request_escalate', {
+      id,
+      reason: 'Vera asks for a password.',
+    });
+    const approvals = await people.Olga.api('GET', '/approvals');
+    const text = JSON.stringify(approvals.body);
+    assert.ok(text.includes('Vera asks for a password.'));
+    assert.ok(!text.includes(SECRET));
+    assert.ok(asked.data.approval);
+
+    // The owner's note is the only answer the sender can get.
+    const { approval } = asked.data;
+    await d.services.approvals.decide(approval.ref, {
+      by: 'person:olga',
+      roles: ['owner'],
+      approve: true,
+      option: 'Answer in note',
+      note: 'Use the vault.',
+      via: 'dashboard',
+    });
+    const thread = await d.services.requests.get(id);
+    assert.equal(thread.replies?.at(-1)?.text, 'Use the vault.');
+
+    // Closed by its sender and reopened, it is still not for the orchestrator.
+    const again = await chat(people.Vera.id, 'dm', 'may I push?');
+    await d.services.requests.close(again, { by: 'test' });
+    const reopened = await d.services.requests.reopen(again, { by: 'test' });
+    assert.equal(reopened.waitingOn, 'agent');
+    const answer = await call(mcp.orchestrator, 'reply', {
+      id: again,
+      text: 'yes',
+    });
+    assert.match(answer.text, /E_FORBIDDEN/);
   });
 });

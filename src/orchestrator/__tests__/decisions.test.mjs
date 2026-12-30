@@ -202,3 +202,35 @@ it('files an owner question while its own proposal of checks waits', async () =>
     [false, true]
   );
 });
+
+it('copies no reply into an approval while an owner may not read a private chat', async () => {
+  await using t = await createTestServices();
+  const runtime = /** @type {OrchestratorRuntime} */ (
+    /** @type {unknown} */ ({
+      id: 'main',
+      identity: { actor: 'token:orchestrator' },
+      services: t.services,
+      log: console,
+      kvSet: (/** @type {string} */ key, /** @type {unknown} */ value) =>
+        t.services.kv.set('orchestrator', key, value),
+    })
+  );
+  await t.services.requests.post({
+    title: 'Dashboard dm from Vera',
+    text: 'my salary',
+    source: 'chat',
+    channelId: 'web',
+    chatKind: 'dm',
+    chatId: 'vera',
+    personId: 'vera',
+    fromLabel: 'Vera via Dashboard',
+  });
+
+  await detectDecision(runtime, {
+    text: 'Vera wrote about salary. Should I raise it?',
+    turn: 'turn-1',
+  });
+
+  const [filed] = await t.services.approvals.pending();
+  assert.doesNotMatch(JSON.stringify(filed), /salary/u);
+});

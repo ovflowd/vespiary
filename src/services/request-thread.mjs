@@ -6,6 +6,9 @@ import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
+import { PRIVATE_DECISION } from './constants.mjs';
+import { NOTE_CHOICE } from './decision-input.mjs';
+
 /** @import { HumanRequest } from './request-types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor, Reply, ServiceDeps } from './types.d.ts' */
@@ -44,6 +47,11 @@ const replyTarget = (row, id, options) => {
   }
   if (options.agentOnly && row.waiting_on === 'human') {
     throw forbidden('a human must answer this request');
+  }
+  if (options.agentOnly && row.escalation_reason === PRIVATE_DECISION) {
+    throw forbidden(
+      'a human must decide this: ask with request_escalate in your own words, without quoting the private chat'
+    );
   }
   if (row.status !== 'open') {
     throw conflict(
@@ -173,7 +181,7 @@ export const settleRequest = async (
   { by, choice } = { by: 'Vespiary' }
 ) => {
   const request = await deps.store.get(
-    `SELECT r.id, a.summary FROM requests r JOIN approvals a ON r.approval_ref = a.ref
+    `SELECT r.id, r.chat_kind, a.summary FROM requests r JOIN approvals a ON r.approval_ref = a.ref
      WHERE a.ref = ? AND r.status = 'open'`,
     [ref]
   );
@@ -189,10 +197,17 @@ export const settleRequest = async (
     return;
   }
   const decision = state === 'approved' ? 'Yes' : 'No';
+  // The orchestrator may not answer a private question it asked an owner about,
+  // so their note is the answer.
+  const written =
+    request.chat_kind === 'dm' && choice?.option === NOTE_CHOICE
+      ? choice.note
+      : undefined;
   await reply(
     deps,
     request.id,
-    `${choice?.option ?? decision}. Approval ${ref} ${state}.\n${request.summary}`,
+    written ??
+      `${choice?.option ?? decision}. Approval ${ref} ${state}.\n${request.summary}`,
     {
       by,
       close: true,

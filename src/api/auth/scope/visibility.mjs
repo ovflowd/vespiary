@@ -168,17 +168,44 @@ export const requestPosterOf = auth => {
 };
 
 /**
- * Whose private chat requests a caller may read. An owner and the orchestrator,
- * which answers them, read every one; anyone else only their own person's.
+ * Whose private chats a caller may read: their own person's. An owner, a token
+ * with full access and the CLI on the server read nobody else's; only the
+ * orchestrator, which answers them, reads every one.
  *
  * @param {Auth} auth - The caller
  * @returns {string | null | undefined} Undefined for every one, the person id,
  * or null for a caller who is no person and so reads none
  */
 export const dmReaderOf = auth =>
-  auth.role === 'admin' || auth.role === 'orchestrator'
-    ? undefined
-    : (auth.personId ?? null);
+  auth.role === 'orchestrator' ? undefined : (auth.personId ?? null);
+
+/**
+ * Whose private chat requests a caller may know of, in counts, events and the
+ * log, which hold none of their text: an owner too, as the team must see that
+ * something waits.
+ *
+ * @param {Auth} auth - The caller
+ * @returns {ReturnType<typeof dmReaderOf>} As `dmReaderOf`
+ */
+export const dmKnownBy = auth =>
+  auth.role === 'admin' ? undefined : dmReaderOf(auth);
+
+/**
+ * Whether there is no private chat the caller may not read. An orchestrator's
+ * console shows whatever it reads and writes, and a terminal cannot be cut.
+ *
+ * @param {Services} services - The requests
+ * @param {Auth} auth - The caller
+ * @returns {Promise<boolean>} True when it may watch a console
+ */
+export const readsEveryChat = async (services, auth) => {
+  const all = await services.requests.count({});
+  const readable = await services.requests.count({
+    dmReader: dmReaderOf(auth),
+  });
+
+  return readable === all;
+};
 
 /**
  * Whether a request is a private chat of somebody else than the reader.

@@ -99,6 +99,8 @@ export const finalPaneReply = (text, adapter) => {
 
 /**
  * @param {string} context - Question, with relevant context
+ * @param {boolean} [intoChat] - The question came from a private chat, and the
+ * note answers it there
  * @returns {{ context: string;
  * options: { label: string;
  * consequence: string;
@@ -106,13 +108,14 @@ export const finalPaneReply = (text, adapter) => {
  * default: string;
  * }} The clarification choice with deferral as the default.
  */
-export const clarify = context => ({
+export const clarify = (context, intoChat) => ({
   context,
   options: [
     {
       label: NOTE_CHOICE,
-      consequence:
-        'Sends the note you write to the orchestrator. Vespiary does nothing else.',
+      consequence: intoChat
+        ? 'Sends the note you write into the private chat, as the answer to it. Vespiary does nothing else.'
+        : 'Sends the note you write to the orchestrator. Vespiary does nothing else.',
     },
     {
       label: 'Defer',
@@ -122,6 +125,26 @@ export const clarify = context => ({
   default: 'Defer',
 });
 
+const HIDDEN_QUESTION =
+  'The orchestrator ended its turn with a question. It may repeat a private chat that not every owner may read, so it is not copied here: on the server, `vespiary orchestrator attach` shows it.';
+
+/**
+ * Every owner reads an approval, and the reply may repeat a private chat.
+ *
+ * @param {OrchestratorRuntime['services']} services - The requests
+ * @param {{id:string}[]} owners - Who reads approvals
+ * @returns {Promise<boolean>} Whether one of them may not read every private chat
+ */
+const hidesFromOne = async (services, owners) => {
+  const readers = owners.length ? owners.map(({ id }) => id) : [null];
+  const [all, ...readable] = await Promise.all(
+    [undefined, ...readers].map(dmReader =>
+      services.requests.count({ dmReader })
+    )
+  );
+  return readable.some(count => count !== all);
+};
+
 /** File a passive approval for an owner question accidentally left in a reply.
  * @param {OrchestratorRuntime} runtime - The speaking orchestrator
  * @param {{text:string,turn:string}} reply - Completed assistant reply and turn identity
@@ -129,9 +152,12 @@ export const clarify = context => ({
 export const detectDecision = async (runtime, { text, turn }) => {
   const people = await runtime.services.people.list();
   // An agent may write only the first word of a full name.
-  const names = people
-    .filter(({ roles }) => roles.includes('owner'))
-    .flatMap(({ name, aliases }) => [name, name.split(' ', 1)[0], ...aliases]);
+  const owners = people.filter(({ roles }) => roles.includes('owner'));
+  const names = owners.flatMap(({ name, aliases }) => [
+    name,
+    name.split(' ', 1)[0],
+    ...aliases,
+  ]);
   const question = ownerQuestion(text, names);
   if (!question) {
     return;
@@ -148,11 +174,15 @@ export const detectDecision = async (runtime, { text, turn }) => {
     );
     if (!waits) {
       await runtime.kvSet('unfiledDecision', true);
+      const hidden = await hidesFromOne(runtime.services, owners);
+      const asked = hidden
+        ? 'The orchestrator has a question for an owner'
+        : question;
       await runtime.services.approvals.createDecision(
         {
-          ...clarify(scrubText(text, 12_000)),
+          ...clarify(hidden ? HIDDEN_QUESTION : scrubText(text, 12_000)),
           title: truncate(
-            scrubText(question.replaceAll(/\s+/gu, ' '), Infinity),
+            scrubText(asked.replaceAll(/\s+/gu, ' '), Infinity),
             200
           ),
         },

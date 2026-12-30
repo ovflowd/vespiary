@@ -87,6 +87,41 @@ sign-ins, the Git login of each project the node works on and everything else th
 any node without an [agent user](#agent-user). Use an account on the machine that has nothing else in
 it, and a GitHub App for projects that run on other machines.
 
+### Private chats
+
+What a person writes to Vespiary in a direct chat, or in their dashboard chat, and what they get
+back, is theirs. Nobody else reads it: not an owner, not a token with full access, not the CLI on
+the server. The orchestrator does, as it answers.
+
+- To everyone else the request answers 404: it is in no list or search, and cannot be answered,
+  closed, reopened, made into an approval or given to a job by hand.
+- Owners still see that it waits: it is counted, its events and log lines are there, and a late one
+  shows in their notifications. These name the sender and hold none of the text. An approval filed
+  from the chat is an approval like any other.
+- What only a person may decide (a password, a permission, `sudo`) stays with the orchestrator, which
+  may not answer it. It asks an owner in an approval, in its own words.
+- While the server holds a private chat of somebody else, the orchestrator's
+  [console](dashboard.md#orchestrator-console) and `vespiary orchestrator pane` answer 403, because
+  they show what the orchestrator reads. Requests are kept, so for a team this is for good.
+- No [shared folder](#node-file-sharing) reaches `~/.claude/projects` or `~/.codex/sessions`,
+  where Claude Code and Codex keep their sessions.
+
+The limits, which no setting removes:
+
+- **Shell access to the server reads everything:** the database, the CLIs' session files and, with
+  `vespiary orchestrator attach`, the session itself. So does a job that runs as the daemon's user
+  without isolation, and whoever runs such a job.
+- **A [backup](cli.md) holds every chat in plain text.** Keep it like the database.
+- **Acting as somebody reads as them.** An owner can give a person a passkey link or link a chat
+  account to them, and the CLI on the server can make a token for anybody
+  ([tokens](#tokens)). The person is told about a passkey.
+- **A command or the answer to an approval is a record of what was done,** with its note, also when
+  typed in a private chat.
+- **What the orchestrator writes is not private:** approvals, job prompts, the board, memories and
+  notifications. It is told to keep private chats out of them, which nothing enforces, and whoever
+  can instruct it can ask it what it read.
+- Whoever runs the bot's account on a chat platform, and the platform, can read what is sent there.
+
 ### Tokens
 
 **A token acts as its person.** Everybody makes their own, on **Profile → API tokens** and with
@@ -272,8 +307,8 @@ has `manage` somewhere chooses who is in them there, and never gives more than t
 is decided with the rights the person has at that moment, not with those a page or a chat message was
 loaded with.
 
-A request from a private chat is read only by its sender, owners and the orchestrator. An approval
-that the orchestrator files from such a chat is visible like any approval.
+A request from a private chat is read only by its sender and the orchestrator
+([private chats](#private-chats)).
 
 **Someone limited to some projects reads only those, as in chat.** When a person's own permissions
 name projects, or all their groups do, every read of their session is cut to them, with the same
@@ -307,8 +342,8 @@ helper chat's `/jobs`, `/job` and `/queue` use:
   (`jobCapacity`), and the Overview the load of the orchestrator's process, none of which names a
   project.
 
-Owners, and anyone whose permissions name no project, read everything, with two exceptions: private
-chat requests, as above, and chat identities (phone numbers and account ids), which are an owner's to
+Owners, and anyone whose permissions name no project, read everything, with two exceptions: other
+people's [private chats](#private-chats), and chat identities (phone numbers and account ids), which are an owner's to
 read. That holds for the chat, session and account a request or a message came from too, wherever
 they show; a request keeps them for the orchestrator and for its sender. [A person's tokens](#tokens) are limited
 as they are. Older tokens and OAuth grants with their own role are
@@ -617,7 +652,8 @@ through a shared file; what holds then:
 - **The path guard runs on the node**, after the primary's own checks: relative paths only, no
   `..`, drive paths, streams, device or short names; links and junctions resolved and checked to
   stay inside the root; built-in deny patterns for keys, credentials, keychains, browser profiles
-  and password managers that config can only add to; Vespiary's own home and config never served.
+  and password managers that config can only add to; Vespiary's own home and config never served,
+  nor `~/.claude/projects` and `~/.codex/sessions` ([private chats](#private-chats)).
   On Linux, listings, reads, staging and drops walk the checked path one directory at a time
   through `/proc/self/fd` with link following disabled on each component. A parent replaced with
   a link cannot redirect the next lookup. On macOS and Windows the daemon checks canonical paths,

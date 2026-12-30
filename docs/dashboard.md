@@ -361,7 +361,9 @@ to the job.
 ## Orchestrator
 
 Each orchestrator's tab shows its state and its part of the board. Admins also see the controls
-and a read-only live console. Use the separate orchestrator controls to send a message.
+and a read-only live console. Use the separate orchestrator controls to send a message. The console
+is not served while the server holds a private chat of somebody else
+([security.md](security.md#private-chats)).
 
 ### Orchestrator console
 
@@ -397,7 +399,8 @@ count. **Answered** and **Closed** hold the rest. Each pending request shows its
 long it has been waiting. The Requests badge and request notifications count only requests that
 need a human. Approval requests still use the approval card. A phone shows the list or the open
 request, with **Back to requests** above it. Owners can choose **Close obsolete requests** in the
-menu beside **Message the orchestrator**.
+menu beside **Message the orchestrator**. What another person wrote to Vespiary in a private chat
+is not listed, for owners either ([security.md](security.md#private-chats)).
 
 The orchestrator has one wake to answer, close or hand off each request. When a wake leaves
 requests pending, **Orchestrator is behind** shows the backlog and owners can use **Nudge**.

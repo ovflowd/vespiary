@@ -895,7 +895,7 @@ describe('dashboard chat', () => {
     assert.equal(back.body.readId, answer.id, 'never moves back');
   });
 
-  it('asks another owner, never the sender, to act on an unanswered message', async () => {
+  it('tells another owner, never the sender, that a message waits, and opens none of it', async () => {
     const sender = await signIn('Sender', { roles: ['owner'] });
     const other = await signIn('Other', { roles: ['owner'] });
     await send(sender.headers, 'POST', '/messages', {
@@ -921,7 +921,8 @@ describe('dashboard chat', () => {
 
       return {
         bell: inbox.body.items.some(
-          (/** @type {any} */ item) => item.path === `/requests/${request.id}`
+          (/** @type {any} */ item) =>
+            item.title === request.title && item.path === '/requests'
         ),
         badge: status.body.requests.waitingForHuman,
       };
@@ -929,7 +930,7 @@ describe('dashboard chat', () => {
     const mine = await asked(sender.headers);
     const theirs = await asked(other.headers);
     assert.deepEqual(mine, { bell: false, badge: 0 });
-    assert.deepEqual(theirs, { bell: true, badge: 1 });
+    assert.deepEqual(theirs, { bell: true, badge: 0 });
     await d.services.requests.close(request.id, { by: 'test' });
   });
 

@@ -28,7 +28,7 @@ import {
   isPersonToken,
   refusal,
 } from './rights.mjs';
-import { dmReaderOf, isProjectLimited } from './scope/visibility.mjs';
+import { dmKnownBy, isProjectLimited } from './scope/visibility.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
@@ -559,7 +559,7 @@ export const requireReadOrOwnJob = () => {
  * @returns {T} The request for this caller
  */
 export const requestView = (auth, request) => {
-  const reader = dmReaderOf(auth);
+  const reader = dmKnownBy(auth);
 
   if (
     reader === undefined ||

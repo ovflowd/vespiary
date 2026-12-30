@@ -2,7 +2,7 @@ import { invalid, notFound } from '#core/errors.mjs';
 import { num } from '#store/columns.mjs';
 import { sqlList, whereClause } from '#store/sql.mjs';
 
-import { MAX_MINE_LIMIT, MINE_LIMIT } from './constants.mjs';
+import { MAX_MINE_LIMIT, MINE_LIMIT, PRIVATE_DECISION } from './constants.mjs';
 import { clampLimit } from './pagination.mjs';
 import { seesProject } from './read-scope.mjs';
 import { countMatching, oldestFirst, requestFilter } from './request-query.mjs';
@@ -291,7 +291,7 @@ export const owedInChat = async (
   { personId, channelId, conversationId }
 ) => {
   const row = await store.get(
-    `SELECT id, waiting_on, updated_at, wake_at,
+    `SELECT id, waiting_on, escalation_reason, updated_at, wake_at,
        COALESCE((SELECT MAX(m.created_at) FROM web_chat_messages m
          WHERE m.person_id = requests.person_id AND m.request_id = requests.id
            AND m.direction = 'in'),
@@ -309,7 +309,9 @@ export const owedInChat = async (
   return row
     ? {
         id: row.id,
-        waitingOn: row.waiting_on,
+        // To its sender, a private chat only a person may decide waits for one.
+        waitingOn:
+          row.escalation_reason === PRIVATE_DECISION ? 'human' : row.waiting_on,
         since: Number(row.updated_at),
         sentAt: Number(row.sent_at),
         deliveredAt: num(row.wake_at),

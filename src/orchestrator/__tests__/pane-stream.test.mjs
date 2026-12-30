@@ -346,3 +346,61 @@ it('debounces viewer changes and restores only after the last disconnect', async
   await flush();
   assert.deepEqual(widths, [140, undefined]);
 });
+
+it("closes a console once somebody else's private chat arrives", async t => {
+  await using fixture = await createTestServices();
+  const ctx = /** @type {RouteContext} */ (
+    /** @type {unknown} */ ({ ...fixture, streams: new Set() })
+  );
+  const { id } = await fixture.services.tokens.create({
+    label: 'reader',
+    role: 'admin',
+  });
+  const reader = client(id);
+  await streamPane(reader.request, reader.reply, ctx, {
+    id: 'main',
+    capture: async () => ({ text: 'screen', mode: 'tmux' }),
+  });
+  t.after(() => reader.raw.emit('close'));
+  assert.ok(!reader.response.writableEnded);
+
+  await fixture.services.requests.post({
+    text: 'between us',
+    source: 'chat',
+    chatKind: 'dm',
+    personId: 'pe_1',
+    fromLabel: 'Alice',
+  });
+  await waitUntil(() => reader.response.writableEnded);
+});
+
+it('opens no console for a private chat that came in while it was let in', async t => {
+  await using fixture = await createTestServices();
+  const ctx = /** @type {RouteContext} */ (
+    /** @type {unknown} */ ({ ...fixture, streams: new Set() })
+  );
+  const { id } = await fixture.services.tokens.create({
+    label: 'reader',
+    role: 'admin',
+  });
+  // After the route's own check, before the stream listens.
+  await fixture.services.requests.post({
+    text: 'between us',
+    source: 'chat',
+    chatKind: 'dm',
+    personId: 'pe_1',
+    fromLabel: 'Alice',
+  });
+  const reader = client(id);
+  let captures = 0;
+  await streamPane(reader.request, reader.reply, ctx, {
+    id: 'main',
+    capture: async () => {
+      captures++;
+      return { text: 'screen', mode: 'tmux' };
+    },
+  });
+  t.after(() => reader.raw.emit('close'));
+  assert.ok(reader.response.writableEnded);
+  assert.equal(captures, 0);
+});
