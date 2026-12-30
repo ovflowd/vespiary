@@ -11,6 +11,7 @@ import {
   dismissAlerts,
   endAlerts,
   hasFreshAlert,
+  hasOpenAlert,
   sweepAlerts,
   withLifecycle,
 } from './alert-lifecycle.mjs';
@@ -441,7 +442,7 @@ const startRemoteTail = (deps, options = {}) => {
  * orchestratorState: typeof orchestratorState, maxId: typeof maxId, prune:
  * typeof prune, trim: typeof trim, startRemoteTail: typeof startRemoteTail,
  * sweepAlerts: typeof sweepAlerts, endAlerts: typeof endAlerts, hasFreshAlert:
- * typeof hasFreshAlert, dismissAlerts: typeof dismissAlerts }>} The bound event log
+ * typeof hasFreshAlert, hasOpenAlert: typeof hasOpenAlert, dismissAlerts: typeof dismissAlerts }>} The bound event log
  * operations
  */
 export const createEventsLogService = deps =>
@@ -461,6 +462,7 @@ export const createEventsLogService = deps =>
       sweepAlerts,
       endAlerts,
       hasFreshAlert,
+      hasOpenAlert,
       dismissAlerts,
     }
   );

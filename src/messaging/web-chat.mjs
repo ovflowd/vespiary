@@ -2,19 +2,19 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { DAY_MS } from '#core/constants.mjs';
+import { cleanupWaits } from '#janitor/empty-store.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
 
 import { discardFile } from './attachments.mjs';
 import { WEB_CHANNEL_ID, WEB_UPLOAD_PENDING_MS } from './constants.mjs';
 import { webChatId } from './platforms/web.mjs';
 
-/** @import { Logger } from 'pino' */
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { Person, Services, WebChatUpload } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /**
  * @import {
  *   ChannelConfig,
- *   Clock,
  *   MessagingSettings,
  *   PlatformAttachment,
  *   PlatformMessage,
@@ -196,10 +196,11 @@ const dropOrphans = async (services, dir, before) => {
 
 /**
  * Forgets old dashboard chat: messages past the retention, uploads nobody
- * sent within the hour, and files left behind.
+ * sent within the hour, and files left behind, unless somebody still has to say
+ * whether this is the right database.
  *
- * @param {{ services: Services, paths: Paths, clock: Clock, log: Logger }} deps
- * - Transcript, paths, clock and logger
+ * @param {Pick<ModuleContext, 'services' | 'paths' | 'clock' | 'log' | 'nodeId' | 'config'>} deps
+ * - Transcript, paths, clock, logger and the node
  * @param {MessagingSettings} messaging - The retention
  * @returns {Promise<void>}
  */
@@ -216,11 +217,11 @@ export const pruneWebChat = async (deps, messaging) => {
     await discardFile(path);
   }
 
-  const orphans = await dropOrphans(
-    services,
-    webUploadDir(paths),
-    pendingBefore
-  );
+  const waits = await cleanupWaits(deps);
+  let orphans = 0;
+  if (!waits) {
+    orphans = await dropOrphans(services, webUploadDir(paths), pendingBefore);
+  }
 
   if (files.length + orphans > 0) {
     log.debug(

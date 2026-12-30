@@ -578,13 +578,13 @@ describe('janitor', () => {
     assert.ok(left, 'the executor readiness probe is not a deleted job');
   });
 
-  it('never takes a job its satellite store does not know for a deleted one', async () => {
+  it('never takes a job the store does not know for a deleted one, as on a satellite', async () => {
     const remote = 'j_ran_here_for_the_primary';
     const dirs = t.paths.job(remote);
     await mkdir(dirs.dir, { recursive: true });
     await writeFile(dirs.result, 'kept\n');
     await age(dirs.dir, now - 2 * DAY);
-    const report = await run({ apply: true, satellite: true });
+    const report = await run({ apply: true });
     assert.equal(actionFor(report, dirs.dir), undefined);
     const kept = await readFile(dirs.result, 'utf8');
     assert.equal(kept, 'kept\n');

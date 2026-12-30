@@ -537,8 +537,8 @@ runuser -u vespiary -- rm -f /var/lib/vespiary/vespiary.db-wal /var/lib/vespiary
 systemctl start vespiary.socket vespiary
 ```
 
-The janitor then removes the folders of jobs newer than the copy: move `jobs/` aside first to keep
-their results ([configuration.md](../configuration.md#janitor)).
+The folders of jobs newer than the copy stay in `jobs/`, but the dashboard no longer lists those jobs
+([configuration.md](../configuration.md#janitor)).
 
 If you restore on another machine, the old daemon has to stay off. Two that hold the same
 [SSH connections to nodes](../cluster.md#a-primary-that-its-nodes-cannot-open) keep ending each other's.

@@ -238,7 +238,6 @@ it('keeps local removal, configuration, updates and receipts after 366 days of a
       apply: true,
       level: 0,
       busy: new Set(),
-      satellite: false,
       isolated: false,
       idleMs: 0,
       retentionDays: 0,

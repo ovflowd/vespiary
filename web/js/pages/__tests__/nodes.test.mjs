@@ -24,6 +24,7 @@ const { AvailableUpdates, ComponentsTable, UncheckedLine } =
 const { SystemSection } = await import('../updates/system-updates.mjs');
 const { NodeDialog } = await import('../nodes.mjs');
 const { NodeActions } = await import('../nodes/node-actions.mjs');
+const { cleanUpText } = await import('../nodes/housekeeping.mjs');
 
 /**
  * The components a tree renders, by name, with their props, depth first.
@@ -275,6 +276,14 @@ describe('system packages on the Updates page', () => {
     assert.equal(props.system.lastRun, null);
     assert.match(props.pending, /already pending/);
   });
+});
+
+it('says that a cleanup keeps the database only while the node waits for that', () => {
+  assert.match(
+    cleanUpText(true),
+    /^This also keeps the current database.*chat.*are deleted/
+  );
+  assert.match(cleanUpText(false), /^Removes what a dry run lists/);
 });
 
 describe('the commands of a node', () => {

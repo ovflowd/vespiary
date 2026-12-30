@@ -481,6 +481,17 @@ export const hasFreshAlert = async ({ store, clock }, match) => {
 };
 
 /**
+ * Whether an alert is open, however old it is.
+ * @param {Pick<ServiceDeps,'store'>} deps - Store
+ * @param {Record<string,unknown>} match - Values its fields have
+ * @returns {Promise<boolean>} Whether there is one
+ */
+export const hasOpenAlert = async ({ store }, match) => {
+  const rows = await openAlerts(store, match);
+  return rows.length > 0;
+};
+
+/**
  * Raises an alert unless the same one still asks for action.
  * @param {Pick<ServiceDeps,'store'|'clock'|'tx'>} deps - Store, clock and transactor
  * @param {Subject} subject - What it is about

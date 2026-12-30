@@ -177,7 +177,7 @@ const NODES = [
     tag: 'Nodes',
     summary: "Read a node's last disk report",
     description:
-      "This node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer).",
+      "This node's, or with `node` (an id or a name) another's: a member's from the shared store, a satellite's over its tunnel (503 while it has none here, 409 when it runs a Vespiary too old to answer). `waits` is true while this node cleans up no files because its database does not know the old ones: a real pass keeps the database.",
     roles: READ,
     projects: 'whole',
     query: reportQuery,

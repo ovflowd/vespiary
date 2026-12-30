@@ -594,11 +594,25 @@ uncommitted changes, or whose commit is on no branch, tag or remote, stays. With
 do the worktrees of a project whose repository [is not closed to agents](security.md#agent-user),
 and the report says what to change. Named Docker volumes are never pruned.
 
-On the leader and on member nodes, a job folder (`jobs/<id>/`: prompt, result, status and logs)
-whose job the store does not know is taken for a job deleted from the history and removed on the
-next full pass. That includes jobs newer than a restored database backup, or every job after a
-store reset: copy `jobs/` aside before restoring an older backup if you want to keep those
-results. Satellites, whose store knows none of their jobs, only drop logs after the retention.
+On the leader and on member nodes, the folder of a job (`jobs/<id>/`: prompt, result, status and
+logs) is removed on the next full pass after the job was deleted from the history. The database keeps
+a record of each deletion, so a node that was off meanwhile removes the folder when it is back. The
+folder of a job that the database merely does not know stays, and only what goes for any finished job
+goes: logs after the retention, and idle scratch folders and clean worktrees. Those are jobs newer
+than a restored backup, jobs of another database and jobs deleted before Vespiary recorded it. Delete
+such a folder yourself when you no longer need it. Satellites, whose store knows none of their jobs,
+keep the folders too.
+
+If the database knows none of the jobs with a folder here when Vespiary starts, for example after
+`store.url` changed, it raises an alert, and scheduled passes on that node delete no files until
+somebody who may clean up answers. Without any job folder, files from the dashboard chat count the
+same way. Jobs that were still running are stopped, and their unfinished changes are kept.
+
+- To go back, stop Vespiary and restore the store settings or the database file.
+- To keep the database, run `vespiary janitor run --apply` on that node, or choose **Clean up now**
+  under Housekeeping on its Nodes page. A dry run first lists what the janitor would remove,
+  except the files named below. The old job folders stay. Chat files and files queued for a node are deleted soon after if the database
+  does not know them.
 
 A worktree with a submodule checked out stays too, since something in there could be uncommitted,
 and Vespiary cannot look without running Git in a folder that the job controls. `vespiary janitor

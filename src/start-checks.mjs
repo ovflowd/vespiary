@@ -9,6 +9,8 @@ import {
   stripHomeWrites,
 } from '#executor/home-writes.mjs';
 import { installedGitProblem } from '#git/version.mjs';
+import { askAboutStore, holdUnknownFiles } from '#janitor/empty-store.mjs';
+import { webUploadDir } from '#messaging/web-chat.mjs';
 import { wipeLeftoverEnvFiles } from '#orchestrator/tmux/launch.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { runsAgents } from '#services/nodes.mjs';
@@ -163,7 +165,8 @@ const removeLeftovers = async ({ paths, log }) => {
 /**
  * Finds hooks that need repair, and a master key that does not open every
  * stored secret, as after restoring only the database: credentials entered
- * meanwhile are lost once the original key is back.
+ * meanwhile are lost once the original key is back. Also looks at Git and at
+ * whether the database knows the old files.
  *
  * @param {ModuleContext} ctx - Daemon services
  */
@@ -179,6 +182,10 @@ export const checkStart = async ctx => {
     await report(ctx, 'hooks', [problem, RECOVERY].join(' '));
   }
   await checkGit(ctx);
+  const waits = await holdUnknownFiles(ctx, webUploadDir(paths));
+  if (waits) {
+    await askAboutStore(ctx);
+  }
 
   const opens = await services.secrets.opens();
   if (!opens) {

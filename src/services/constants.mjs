@@ -297,6 +297,10 @@ export const SOURCE_WRITE_KIND = 'source.write';
  * cannot ask its user (no elicitation); the call is repeated once approved.
  */
 export const MCP_CONFIRM_KIND = 'mcp.confirm';
+
+/** Jobs deleted from the history, by id. Their entries are kept for good. */
+export const DELETED_JOBS_NAMESPACE = 'jobs.deleted';
+
 /** Internal request attribution keyed by job id. */
 export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
 

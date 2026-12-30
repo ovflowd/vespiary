@@ -7,12 +7,14 @@ import { sqlList } from '#store/sql.mjs';
 
 import {
   DELETE_CHUNK,
+  DELETED_JOBS_NAMESPACE,
   HISTORY_STATES,
   ISSUE_REQUESTS_NAMESPACE,
   JOB_SOURCE_BASES_NAMESPACE,
   MAX_DELETE_IDS,
   MAX_JOB_SEARCH,
 } from './constants.mjs';
+import { getValue } from './kv.mjs';
 import { preserveHistory } from './merge-history.mjs';
 
 /** @import {ServiceDeps} from './types.d.ts' */
@@ -67,7 +69,9 @@ export const checkJobs = (ids, expected) => {
 /**
  * Deletes the rows of finished jobs: their stored results and samples, then
  * the jobs, a chunk of ids at a time. Usage rows stay, so token and cost
- * totals do not change, and events and audit entries age out as usual.
+ * totals do not change, and events and audit entries age out as usual. Each
+ * deletion is recorded for good: the janitor of a node, which may be off for
+ * long, removes a job's folder only for one recorded here.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string[]} ids - The jobs, all locked and finished
@@ -93,8 +97,56 @@ export const deleteJobRows = async (deps, ids) => {
       [ISSUE_REQUESTS_NAMESPACE, JOB_SOURCE_BASES_NAMESPACE, ...chunk]
     );
     await store.run(
+      `INSERT INTO kv (namespace, key, value, updated_at)
+       SELECT ?, id, 'true', ? FROM jobs
+        WHERE id IN ${inChunk} AND state IN ${sqlList(HISTORY_STATES)}
+       ON CONFLICT (namespace, key) DO NOTHING`,
+      [DELETED_JOBS_NAMESPACE, deps.clock.now(), ...chunk, ...HISTORY_STATES]
+    );
+    await store.run(
       `DELETE FROM jobs WHERE id IN ${inChunk} AND state IN ${sqlList(HISTORY_STATES)}`,
       [...chunk, ...HISTORY_STATES]
     );
   }
+};
+
+/**
+ * Whether a job was deleted from the history. One this store never had, as
+ * after a change of database or the restore of an older backup, was not.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The job id
+ * @returns {Promise<boolean>} True when its deletion is recorded
+ */
+export const wasDeleted = async (deps, id) => {
+  const recorded = await getValue(deps, DELETED_JOBS_NAMESPACE, id);
+
+  return recorded === true;
+};
+
+/**
+ * Whether this store has or had any of these jobs. Usage outlives its job, so
+ * it also tells of jobs deleted before deletions were recorded.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string[]} ids - Job ids
+ * @returns {Promise<boolean>} False when it knows none of them
+ */
+export const knowsAny = async ({ store }, ids) => {
+  for (let start = 0; start < ids.length; start += DELETE_CHUNK) {
+    const chunk = ids.slice(start, start + DELETE_CHUNK);
+    const inChunk = sqlList(chunk);
+    const row = await store.get(
+      `SELECT id FROM jobs WHERE id IN ${inChunk}
+       UNION ALL SELECT key FROM kv WHERE namespace = ? AND key IN ${inChunk}
+       UNION ALL SELECT job_id FROM usage WHERE job_id IN ${inChunk}
+       LIMIT 1`,
+      [...chunk, DELETED_JOBS_NAMESPACE, ...chunk, ...chunk]
+    );
+    if (row) {
+      return true;
+    }
+  }
+
+  return false;
 };

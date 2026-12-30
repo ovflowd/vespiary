@@ -38,8 +38,8 @@ export const createJanitorModule = (options = {}) => {
    * Runs one pass unless one is already running.
    *
    * @param {ModuleContext} ctx - The module context
-   * @param {{ apply: boolean, full: boolean }} request - Apply or dry run,
-   * forced full or not
+   * @param {{ apply: boolean, full: boolean, scheduled?: boolean }} request
+   * - Apply or dry run, forced full or not, and whether nobody asked for it
    * @returns {Promise<JanitorReport>} The pass's report
    */
   const run = async (ctx, request) => {
@@ -68,7 +68,7 @@ export const createJanitorModule = (options = {}) => {
     }
 
     try {
-      await run(ctx, { apply: true, full: false });
+      await run(ctx, { apply: true, full: false, scheduled: true });
     } catch (error) {
       ctx.log.error({ err: error }, 'janitor pass failed');
     }

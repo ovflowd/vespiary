@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { nodeFileTools } from '#mcp/tools/node-files.mjs';
 import { openStore } from '#store/index.mjs';
@@ -415,6 +417,19 @@ describe('drops queued for a node that is asleep', () => {
     );
 
     await writeFile(stray, 'left by a crash');
+    const later = /** @type {any} */ ({
+      ...ctx,
+      clock: { now: () => Date.now() + 2 * HOUR_MS },
+    });
+    await ctx.services.kv.set(
+      'janitor',
+      `empty_store:${ctx.nodeId}`,
+      'waiting'
+    );
+    await deliverQueued(later, neverSent, () => true);
+    const held = await pathExists(stray);
+    assert.ok(held, 'a new database names no drops, so its files wait');
+    await ctx.services.kv.delete('janitor', `empty_store:${ctx.nodeId}`);
     await deliverQueued(ctx, neverSent, () => true);
     const waiting = await listQueued(ctx);
 

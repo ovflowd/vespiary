@@ -4,6 +4,7 @@ import { audit } from '#api/audit.mjs';
 import { requireEverywhere, requireWholeRead } from '#api/auth/guard.mjs';
 import { validate } from '#api/validation.mjs';
 
+import { cleanupWaits } from './empty-store.mjs';
 import { janitorNodeId, nodeReport, nodeRun } from './remote.mjs';
 import { passSchema } from './schemas.mjs';
 
@@ -38,8 +39,9 @@ export const registerRoutes = (app, { ctx, run }) => {
       const query = validate(reportQuery, request.query, 'query');
       const nodeId = await janitorNodeId(ctx, query.node);
       const report = await nodeReport(ctx, nodeId);
+      const waits = await cleanupWaits(ctx);
 
-      return { report };
+      return { report, ...(waits && nodeId === ctx.nodeId && { waits }) };
     }
   );
   app.post(

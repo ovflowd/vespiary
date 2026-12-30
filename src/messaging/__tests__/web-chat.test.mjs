@@ -1068,12 +1068,7 @@ describe('dashboard chat', () => {
     const later = Date.now() + 2 * 3_600_000;
     const messaging = await d.services.settings.get('messaging');
     await pruneWebChat(
-      {
-        services: d.services,
-        paths: d.daemon.ctx.paths,
-        clock: { now: () => later },
-        log: d.daemon.ctx.log,
-      },
+      { ...d.daemon.ctx, clock: { ...d.daemon.ctx.clock, now: () => later } },
       messaging
     );
 

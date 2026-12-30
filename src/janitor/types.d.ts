@@ -67,11 +67,6 @@ export interface JanitorPass {
   level: LevelIndex;
   /** Paths some process uses: never deleted. */
   busy: Set<string>;
-  /**
-   * The node is a satellite: its own store holds none of the jobs it ran, so a
-   * job missing from it was not deleted from the history.
-   */
-  satellite: boolean;
   /** Jobs run as a separate agent user. */
   isolated: boolean;
   /** How long a worktree or scratch directory must sit untouched. */

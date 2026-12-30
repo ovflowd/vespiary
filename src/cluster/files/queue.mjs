@@ -5,6 +5,7 @@ import { actorName } from '#core/actors.mjs';
 import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
+import { cleanupWaits } from '#janitor/empty-store.mjs';
 
 import { STALE_AFTER_MS } from '../constants.mjs';
 import { getTunnelHub } from '../tunnel/hub.mjs';
@@ -281,13 +282,19 @@ const deliverOne = async (ctx, entry, deliver) => {
 
 /**
  * Removes the queued files on this member's disk that no queued drop names
- * any more, once they are older than `ORPHAN_MS`.
+ * any more, once they are older than `ORPHAN_MS`. They stay while somebody has
+ * to say whether this is the right database.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {QueuedDrop[]} drops - Every queued drop
  * @returns {Promise<void>}
  */
 const removeOrphans = async (ctx, drops) => {
+  const waits = await cleanupWaits(ctx);
+  if (waits) {
+    return;
+  }
+
   await using stack = new AsyncDisposableStack();
   const dir = await pinDirectory(stack, dirname(queuedFile(ctx, 'x'))).catch(
     () => null
