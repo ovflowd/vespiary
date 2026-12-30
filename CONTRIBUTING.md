@@ -172,7 +172,8 @@ npx playwright install --only-shell chromium   # once, for the next command
 node --run test:storybook   # every story in Chromium, light and dark, phone and desktop, with axe
 ```
 
-The full gate covers all four layouts. CI splits these into eight jobs and runs ten Node
+The full gate covers all four layouts. CI splits these into eight jobs,
+dealt out with the times in `test/slow-stories.json` (each run prints the time of every file), and runs ten Node
 shards per version. `scripts/shard.mjs` deals the test files out so that all take about as long. It
 knows the slow ones from `test/slow-files.json`; each run on GitHub prints those it had ("Slow test
 file"), so correct the list when the shards drift apart. Only Node 24 collects coverage, and checks
