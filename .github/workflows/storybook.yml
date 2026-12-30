@@ -68,7 +68,10 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
-        run: node --run test:storybook -- --project "storybook-$PROJECT" --shard "$SHARD/2"
+          # One browser page for each core of the runner.
+          VESPIARY_STORYBOOK_WORKERS: '4'
+        # The star takes in the stories for touch, a project of their own beside light-small.
+        run: node --run test:storybook -- --project "storybook-$PROJECT*" --shard "$SHARD/2"
 
   stories:
     name: Component stories and accessibility
