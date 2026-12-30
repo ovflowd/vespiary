@@ -41,13 +41,14 @@ export function readRound({ work, data, policy }, job, report) {
   }
   const valid = data.history.filter(item => item.reviewedSha);
   const previous = valid.at(-1)?.findings ?? [];
-  const { findings, reason } = validateFindings(
+  const { findings, reason, ignoredReviewFiles } = validateFindings(
     report,
     head,
     job.metadata.reviewFiles,
     job.metadata.baseCommit
   );
   round.reviewFailure = reason;
+  round.ignoredReviewFiles = ignoredReviewFiles;
   round.reviewedSha = null;
   round.verdict = 'review failed';
   if (findings) {

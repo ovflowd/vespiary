@@ -4,6 +4,12 @@
   gap: var(--gap);
   overflow-wrap: anywhere;
 }
+/* Keep room for a 26rem details card, the gap and a 16rem relations column. */
+@container page (width < 43rem) {
+  .relations-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .relations-layout aside {
   min-width: 0;
 }
@@ -100,11 +106,6 @@
 }
 .stack-step pre {
   white-space: pre-wrap;
-}
-@media (max-width: 68rem) {
-  .relations-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 .lineage {
   overflow: hidden;

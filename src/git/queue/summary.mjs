@@ -109,6 +109,7 @@ export function summary(lane, now) {
 function describe(e, { category, missing, together, now, lane }) {
   if (
     category === 'Failed' ||
+    e.checksWait?.missingAt !== undefined ||
     e.state === 'needs decision' ||
     (e.retryAt ?? 0) > now
   ) {
@@ -162,7 +163,7 @@ function position(entry, ahead, status) {
   if (entry.state === 'landing') {
     return `landing: ${entry.id}`;
   }
-  if (!ahead) {
+  if (!ahead || entry.checksWait?.missingAt !== undefined) {
     return status;
   }
   const detail =

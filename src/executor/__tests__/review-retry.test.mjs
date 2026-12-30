@@ -36,12 +36,16 @@ it('removes locked review credentials on completion and after interruption', asy
   await writeFile(
     join(home, 'bwrap'),
     `#!/bin/sh
-if [ -n "$CODEX_HOME" ] && [ -f "$TMPDIR/../pause" ]; then
+if [ -n "$CODEX_HOME" ]; then
+  case "$CODEX_HOME" in "$TMPDIR"/*) exit 3 ;; esac
+  test -d "$TMPDIR" && test "$TMPDIR" = "$TEMP" && test "$TMPDIR" = "$TMP" || exit 4
+fi
+if [ -n "$CODEX_HOME" ] && [ -f "$TMPDIR/../../pause" ]; then
   test -f "$CODEX_HOME/auth.json" || exit 2
   chmod 000 "$CODEX_HOME" || exit 2
-  echo "$PPID" > "$TMPDIR/../leader"
+  echo "$PPID" > "$TMPDIR/../../leader"
   kill -STOP "$PPID"
-  mv "$TMPDIR/../pause" "$TMPDIR/paused"
+  mv "$TMPDIR/../../pause" "$TMPDIR/../paused"
   exit 1
 fi
 while [ "$1" != -- ]; do shift; done

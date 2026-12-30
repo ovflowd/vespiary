@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { MINUTE_MS, NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
+import { DECISION_KIND } from '#services/constants.mjs';
+import { DECISION_OVERDUE } from '#services/decision-input.mjs';
 import {
   DIGEST_PENDING,
   DIGEST_SENT,
@@ -11,7 +13,9 @@ import {
 } from '#services/notifications.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
+import { ATTENTION_WARNING_INTERVAL } from '#web/lib/notification-defaults.mjs';
 
+import { decisionTitle } from './approval-notices.mjs';
 import { dmOn, guardDispatch, lookupRecipient } from './direct-message.mjs';
 import { BODY_LIMITS } from './format.mjs';
 import { internalNotifySchema } from './outbox.mjs';
@@ -55,6 +59,24 @@ export const inboxCategory = ({ kind, severity, activity }) => {
   return kind === 'activity' ? 'progress' : 'info';
 };
 
+/** Resolve the chat schedule for a category the subscriber chose.
+ * @param {ReturnType<HubDeps['hub']['messagingSettings']>} settings - Live rules
+ * @param {string} channel - Channel id
+ * @param {Parameters<typeof inboxCategory>[0]} row - Inbox entry
+ * @returns {string} The effective delivery frequency
+ */
+const subscriptionFrequency = (settings, channel, row) => {
+  const category = inboxCategory(row);
+  // Terms keep saved warning rules and need immediate attention by default.
+  const fallback =
+    settings.progress.level === 'attention' &&
+    category === 'warnings' &&
+    row.kind !== 'terms'
+      ? ATTENTION_WARNING_INTERVAL
+      : 'immediate';
+  return frequencyFor(settings, { category, fallback }, channel, false);
+};
+
 /**
  * The chat schedule holds for a subscription too: a category set to never is
  * left out, an interval or daily rule holds entries back until one of them is
@@ -71,11 +93,11 @@ const scheduled = (deps, channel, rows) => {
     return [];
   }
   const settings = deps.hub.messagingSettings();
-  const ruled = rows.map(row => {
-    const category = inboxCategory(row);
-    const frequency = frequencyFor(settings, { category }, channel, false);
-    return { row, category, frequency };
-  });
+  const ruled = rows.map(row => ({
+    row,
+    category: inboxCategory(row),
+    frequency: subscriptionFrequency(settings, channel, row),
+  }));
   const open = new Set(
     ruled
       .filter(
@@ -186,13 +208,7 @@ const sendBatch = async (deps, prepared, prefs, unsent) => {
   const { channel } = prepared;
   const { text, count } = digestBatch(
     // The dashboard rebuilds its copy from the entries themselves.
-    unsent
-      .slice(0, 10)
-      .map(row =>
-        channel === 'web'
-          ? digestLine(row)
-          : marked(inboxCategory(row), digestLine(row))
-      ),
+    unsent.slice(0, 10).map(channel === 'web' ? digestLine : chatDigestLine),
     Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
   );
   const pending = unsent.slice(0, count);
@@ -246,12 +262,7 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
       !row.read &&
       eligible(row) &&
       !seen.has(row.key) &&
-      frequencyFor(
-        settings,
-        { category: inboxCategory(row) },
-        runtime.id,
-        false
-      ) !== 'never'
+      subscriptionFrequency(settings, runtime.id, row) !== 'never'
   );
 
   // Keep the first eligible time while a batch waits, including during
@@ -312,6 +323,21 @@ const recordBatch = async ({ services, clock }, id, { seen, queue, keys }) => {
     await services.kv.set('notification-last-sent', id, clock.now());
     await savePending(services, id, queue);
   });
+};
+
+/** Formats a subscribed digest item for a chat platform.
+ * @param {Parameters<typeof digestLine>[0]} row - Visible inbox item
+ * @returns {string} The line with its category marker
+ */
+const chatDigestLine = row => {
+  const decision =
+    row.kind === 'approval' &&
+    (row.detail === DECISION_KIND || row.detail === DECISION_OVERDUE);
+  const line =
+    decision && row.digest === undefined
+      ? digestLine({ ...row, digest: decisionTitle(row.title) })
+      : digestLine(row);
+  return marked(inboxCategory(row), line);
 };
 
 /**

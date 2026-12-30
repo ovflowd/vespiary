@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { deliverySchema, notifications } from '#services/notifications.mjs';
 import { createProject } from '#test/services.mjs';
@@ -122,6 +123,107 @@ describe('notifications', () => {
         `person:${owner.id}:web`
       );
       assert.ok(sent.includes(terms.key));
+    });
+  }
+
+  for (const [label, rules, delivered] of /** @type {const} */ ([
+    ['no warning rule', {}, true],
+    ['instance warnings: never', { defaults: { warnings: 'never' } }, false],
+    [
+      'Web DM warnings: never over instance immediate',
+      {
+        defaults: { warnings: 'immediate' },
+        channels: { web: { dm: { warnings: 'never' } } },
+      },
+      false,
+    ],
+    ['instance questions: never', { defaults: { questions: 'never' } }, true],
+  ])) {
+    it(`schedules terms with ${label}`, async () => {
+      h = await createHarness({
+        messaging: { web: { enabled: true }, notifications: rules },
+      });
+      const { services, clock, hub } = h;
+      const { id } = await services.people.get('Alice');
+      const account = await services.accounts.create({
+        label: 'pending',
+        provider: 'copilot',
+        authKind: 'cli_login',
+      });
+      await services.accounts.ready('copilot', account.id);
+      await services.kv.set('notification-delivery', `person:${id}`, {
+        action: 'delivery',
+        kinds: ['terms'],
+        channels: ['web'],
+        start: 0,
+        end: 0,
+      });
+      await deliverInbox({
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      });
+      const messages = await services.webChat.list(id);
+      assert.equal(messages.length, delivered ? 1 : 0);
+      if (delivered) {
+        assert.match(messages[0].text, /Review GitHub Copilot terms/);
+      }
+    });
+  }
+
+  for (const [kind, minutes, title] of /** @type {const} */ ([
+    ['store', 60, 'Check store files'],
+    ['terms', 30, 'Review GitHub Copilot terms'],
+  ])) {
+    it(`delivers a persistent ${kind} notice after ${minutes} minutes on Web`, async () => {
+      h = await createHarness({
+        messaging: {
+          web: { enabled: true },
+          ...(kind === 'terms' && {
+            notifications: { defaults: { warnings: '30m' } },
+          }),
+        },
+      });
+      const { services, clock, hub } = h;
+      if (kind === 'store') {
+        services.health.files = async () => ({ unlocked: ['db'], deleted: [] });
+      } else {
+        const account = await services.accounts.create({
+          label: 'pending',
+          provider: 'copilot',
+          authKind: 'cli_login',
+        });
+        await services.accounts.ready('copilot', account.id);
+      }
+      const { id } = await services.people.get('Alice');
+      await services.kv.set('notification-delivery', `person:${id}`, {
+        action: 'delivery',
+        kinds: [kind],
+        channels: ['web'],
+        start: 0,
+        end: 0,
+      });
+      const deps = {
+        services,
+        clock,
+        hub,
+        log: createLogger({ level: 'silent' }),
+      };
+      await deliverInbox(deps);
+      const initial = await services.webChat.list(id);
+      assert.equal(initial.length, 0);
+      clock.advance((minutes - 1) * MINUTE_MS);
+      await deliverInbox(deps);
+      const early = await services.webChat.list(id);
+      assert.equal(early.length, 0);
+      clock.advance(2 * MINUTE_MS);
+      await deliverInbox(deps);
+      clock.advance(MINUTE_MS);
+      await deliverInbox(deps);
+      const messages = await services.webChat.list(id);
+      assert.equal(messages.length, 1);
+      assert.ok(messages[0].text.includes(title));
     });
   }
 
@@ -467,7 +569,9 @@ describe('notifications', () => {
   });
 
   it('sends addressed and system notifications to their eligible people only', async () => {
-    h = await createHarness();
+    h = await createHarness({
+      messaging: { notifications: { defaults: { errors: 'immediate' } } },
+    });
     await notify(h, { kind: 'info', text: 'deploy finished', to: ['bob'] });
     await notify(h, { kind: 'alert', text: 'disk almost full' });
     assert.deepEqual(
@@ -570,7 +674,12 @@ describe('notifications', () => {
   });
 
   it('retries private delivery once the route recovers', async () => {
-    h = await createHarness({ messaging: { web: { enabled: false } } });
+    h = await createHarness({
+      messaging: {
+        notifications: { defaults: { errors: 'immediate' } },
+        web: { enabled: false },
+      },
+    });
     h.platform().memory.failSends(1);
     await notify(h, { kind: 'alert', text: 'first' });
     assert.equal(dms(h).length, 0);

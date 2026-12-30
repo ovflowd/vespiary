@@ -59,6 +59,10 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '078_followup_triage',
   '079_approvals_in_dm_notice',
   '080_perplexity_opt_in',
+  '081_enqueue_default',
+  '082_checked_out_base',
+  '083_followup_identity',
+  '084_followup_alias_sources',
 ]);
 
 const TABLES = [
@@ -348,7 +352,8 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '080_perplexity_opt_in');
+      assert.equal(applied.at(-1), '084_followup_alias_sources');
+      await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -435,7 +440,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '080_perplexity_opt_in']
+        ['030_audit_publication', '084_followup_alias_sources']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -526,7 +531,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '080_perplexity_opt_in');
+          assert.equal(applied.at(-1), '084_followup_alias_sources');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

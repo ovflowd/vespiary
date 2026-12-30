@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import { nodeHealth } from '#cluster/health.mjs';
 import { scrubText } from '#core/scrub.mjs';
@@ -60,6 +61,38 @@ export const item = (
   severity,
   ref,
 });
+
+/**
+ * Date live conditions from their first observation. Retire timestamps when
+ * their source no longer reports them.
+ * @param {Services['kv']} kv - Shared notification state
+ * @param {string} source - Source with a complete snapshot of its conditions
+ * @param {Item[]} current - Live conditions with stable keys
+ * @param {Item[]} rows - Destination
+ */
+const dateLiveNotices = async (kv, source, current, rows) => {
+  const namespace = 'notification-first-seen';
+  /** @type {Record<string, number> | undefined} */
+  const previous = await kv.get(namespace, source);
+  const dated = current.map(row => ({
+    ...row,
+    at: previous?.[row.key] ?? row.at,
+  }));
+  const active = dated.length
+    ? Object.fromEntries(dated.map(row => [row.key, row.at]))
+    : undefined;
+  if (!isDeepStrictEqual(previous, active)) {
+    const saved = await kv.compareAndSet(namespace, source, previous, active);
+    if (!saved) {
+      // Use the timestamps recorded by the first observer.
+      const observed = await kv.get(namespace, source);
+      for (const row of dated) {
+        row.at = observed?.[row.key] ?? row.at;
+      }
+    }
+  }
+  rows.push(...dated);
+};
 
 /**
  * Ignore sleeping file-only nodes and prefer a stale heartbeat over a tunnel alert.
@@ -275,19 +308,20 @@ export const storeNotices = async (s, scope, now, rows) => {
     }
     const files = await s.health.files();
     const problem = files && storeFilesProblem(files);
-    if (problem) {
-      rows.push(
-        item('store', problem.level, [
-          'Check store files',
-          problem.level === 'fail'
-            ? 'Deleted database files'
-            : 'Unlocked database files',
-          now,
-          '/logs',
-          problem.level === 'fail' ? 'critical' : 'warning',
-        ])
-      );
-    }
+    const live = problem
+      ? [
+          item('store', problem.level, [
+            'Check store files',
+            problem.level === 'fail'
+              ? 'Deleted database files'
+              : 'Unlocked database files',
+            now,
+            '/logs',
+            problem.level === 'fail' ? 'critical' : 'warning',
+          ]),
+        ]
+      : [];
+    await dateLiveNotices(s.kv, 'store', live, rows);
   }
 };
 
@@ -327,7 +361,7 @@ export const approvalsInDmNotice = async (s, now, rows) => {
  */
 export const termsNotices = async (services, now, rows) => {
   const pending = await pendingReviews(services);
-  for (const review of pending) {
+  const live = pending.map(review => {
     const { id, kind, name, version } = review;
     const provider = TERMS[kind].name;
     const reason = id.startsWith('agent:')
@@ -342,6 +376,7 @@ export const termsNotices = async (services, now, rows) => {
         : '/integrations/installed',
     ]);
     notice.review = { ...review, name: scrubText(name, 120) };
-    rows.push(notice);
-  }
+    return notice;
+  });
+  await dateLiveNotices(services.kv, 'terms', live, rows);
 };

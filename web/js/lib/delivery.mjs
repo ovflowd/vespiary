@@ -47,7 +47,7 @@ export const localDelivery = (
     start: 0,
     end: 0,
     channels: [],
-    kinds: Object.keys(categories),
+    kinds: ['approval', 'request'],
   };
   const start = prefs.start * 60 + (prefs.startMinute ?? 0);
   const end = prefs.end * 60 + (prefs.endMinute ?? 0);

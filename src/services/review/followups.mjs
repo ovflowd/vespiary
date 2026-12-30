@@ -42,7 +42,7 @@ const isOpen = row =>
  * createdAt: number, seenAt: number, reports: number, tries: number, question:
  * string | null, evidence: string | null, needsPerson: ReturnType<typeof
  * decisionFor> | null, dismissedAt: number | null, fileUrl: string | null,
- * workTitle: any, dismissedBy: any, dismissalReason: any, jobId: any,
+ * workTitle: any, dismissedBy: any, dismissalReason: any, jobId: any, jobTitle: string|null, jobState: string|null,
  * sourceDigest: string, issueUrl: string | null, privateContext: boolean }} The
  * record
  */
@@ -70,6 +70,11 @@ const record = row => ({
   dismissedBy: row.dismissed_by,
   dismissalReason: row.dismissal_reason,
   jobId: row.job_id,
+  jobTitle: row.fix_title ?? null,
+  jobState:
+    row.fix_state === 'succeeded'
+      ? row.fix_review || row.fix_state
+      : (row.fix_state ?? null),
   sourceDigest: String(row.source_digest),
   issueUrl: row.issue_url === null ? null : String(row.issue_url),
   privateContext: Boolean(row.private_context),
@@ -98,8 +103,10 @@ function fileUrl(row) {
 
 /** @typedef {ReturnType<typeof record>} Followup */
 /** @typedef {{projects:readonly string[]|null,private?:boolean}} Scope */
-const select = `SELECT f.*, j.title AS work_title, p.name AS project_name, p.source AS source, p.source_kind AS source_kind FROM review_followups f
-  JOIN projects p ON p.id=f.project_id LEFT JOIN jobs j ON j.id=f.work_id AND j.project_id=f.project_id`;
+const select = `SELECT f.*, j.title AS work_title, fix.state AS fix_state, fix.review_status AS fix_review,
+    CASE WHEN NOT EXISTS (SELECT 1 FROM job_personal_context c WHERE c.job_id=fix.id) THEN fix.title END AS fix_title, p.name AS project_name, p.source AS source, p.source_kind AS source_kind FROM review_followups f
+  JOIN projects p ON p.id=f.project_id LEFT JOIN jobs j ON j.id=f.work_id AND j.project_id=f.project_id
+  LEFT JOIN jobs fix ON fix.id=f.job_id AND fix.project_id=f.project_id`;
 
 /**
  * Limits a query to the projects and privacy the caller may see.

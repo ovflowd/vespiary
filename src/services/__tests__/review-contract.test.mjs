@@ -37,6 +37,21 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
     undefined
   );
   assert.equal(parseFindings(report(head, []), head, undefined), undefined);
+  for (const id of [undefined, next, '0'.repeat(64), null, 3]) {
+    const raw = { ...item, id };
+    const text = block('vespiary-review', {
+      version: 1,
+      head,
+      inspected,
+      status: 'complete',
+      findings: [raw],
+    });
+    assert.deepEqual(parseFindings(text, head, paths), [item]);
+  }
+  assert.equal(
+    parseFindings(report(head, [item, { ...item, id: next }]), head, paths),
+    undefined
+  );
   for (const key of ['symbol', 'file']) {
     const bad = finding({
       location: { ...item.location, [key]: 'first\nsecond' },
@@ -47,7 +62,6 @@ it('validates version, checkout, fingerprint and unique sites in the terminal bl
     `VERDICT: APPROVED ${head}`,
     report(next, [item]),
     report(head, [item, item]),
-    report(head, [{ ...item, id: next }]),
     block('vespiary-review', {
       version: 2,
       head,
@@ -110,6 +124,9 @@ it('rejects partial path and index evidence even when most files are covered', a
     [0, 1, 3],
     [0, 'b', 2],
     ['a', 'b', 'x'],
+    ['a', 'b', 'c', '../x'],
+    ['a', 'b', 'c', 'c'],
+    [0, 1, 2, 3],
   ]) {
     assert.equal(
       parseFindings(
@@ -436,4 +453,22 @@ it('checks compact and long inspection paths for review and triage', () => {
     assert.ok(!accepts(large, [...half, 3000]));
     assert.ok(!accepts(large, [...half, large[0]]));
   }
+});
+
+it('records extra paths without losing blockers or counting them toward coverage', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, { convergence: 'converge' });
+  await t.services.reviews.tick();
+  const extras = ['README.md', 'src/context'];
+  const review = await finish(
+    t,
+    report(head, [finding()], [...extras, ...paths])
+  );
+  assert.equal(review.metadata.verdict, 'CHANGES REQUESTED');
+  assert.deepEqual(review.metadata.ignoredReviewFiles, extras);
+  assert.deepEqual(review.metadata.reviewFiles, paths);
+  await t.services.reviews.tick();
+  const saved = await t.services.jobs.get(root.id);
+  assert.deepEqual(saved.autopilot?.history?.[0].ignoredReviewFiles, extras);
+  assert.equal(saved.autopilot?.status, 'fixing');
 });

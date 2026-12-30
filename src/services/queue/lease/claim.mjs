@@ -1,12 +1,15 @@
 import { randomToken } from '#core/ids.mjs';
 
 import { LEASE_CANDIDATES, LEASE_TOKEN_BYTES } from '../../constants.mjs';
+import { list as listNodes } from '../../nodes.mjs';
+import { fallbackPolicy } from '../availability.mjs';
 import { parkTarget } from '../failure.mjs';
-import { routeJob, recordFallback, fallbackPolicy } from '../fallbacks.mjs';
-import { avoidsNode, reviewHold } from '../holds.mjs';
+import { routeJob, recordFallback } from '../fallbacks.mjs';
+import { avoidsNode, jobHold, reviewHold } from '../holds.mjs';
 import { hasSource } from '../job-node.mjs';
 import { estimateMemory } from '../memory.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
+import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { claim } from '../rows.mjs';
 import { findCandidates } from './candidates.mjs';
@@ -125,6 +128,21 @@ const claimFitting = async (deps, request, routed, turns) => {
   return 'claimed';
 };
 
+/** Wait for other nodes that could still run an independent review.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Candidate job
+ * @param {string} reason - Routing failure on this node
+ * @returns {Promise<boolean>} Whether the failure applies across the queue
+ */
+async function canParkRoute(deps, row, reason) {
+  if (reason !== noRefusalTarget || row.node_affinity) {
+    return true;
+  }
+  const nodes = await listNodes(deps);
+  const hold = await jobHold(deps, row.id, nodes);
+  return !nodes.length || hold === noRefusalTarget;
+}
+
 /**
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
@@ -157,8 +175,11 @@ export const claimFirst = async (deps, request, filter) => {
         continue;
       }
       if (decision && 'park' in decision) {
-        const removed = await parkTarget(deps, candidate, decision.park);
-        offset -= removed;
+        const park = await canParkRoute(deps, candidate, decision.park);
+        if (park) {
+          const removed = await parkTarget(deps, candidate, decision.park);
+          offset -= removed;
+        }
         continue;
       }
       const target = decision

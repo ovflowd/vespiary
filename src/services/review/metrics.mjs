@@ -2,7 +2,7 @@ import { trend } from '#src/review/convergence.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
-import { waiting } from './state.mjs';
+import { refusedReview, waiting } from './state.mjs';
 
 /** @import {Deps,Series} from './autopilot.mjs' */
 /** @import {ServiceDeps} from '../types.d.ts' */
@@ -71,6 +71,9 @@ export async function reviewMetrics(deps, projects) {
       status: String(row.review_status),
       needsAction: needsAction.includes(row.review_status),
       dismissible: canDismiss(row.review_status, paused),
+      ...(refusedReview(row.review_status, data) && {
+        refusedReviewId: data.reviewId,
+      }),
       unpublished:
         row.review_status === 'stuck' &&
         /^Could not publish /i.test(data.reason ?? ''),

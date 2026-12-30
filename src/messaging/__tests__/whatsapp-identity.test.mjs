@@ -173,6 +173,7 @@ const setup = async (
   });
   await services.settings.update('messaging', {
     channels: [{ id: 'wa', platform: 'whatsapp', dm: true, group }],
+    notifications: { defaults: { errors: 'immediate' } },
   });
   await services.kv.set('integration.terms', 'whatsapp:wa', {
     version: TERMS.whatsapp.version,

@@ -16,7 +16,7 @@ import { queueMessage } from './wake-events.mjs';
  * @returns {Promise<boolean>} True while the agent works
  */
 const agentWorking = async driver => {
-  if (driver.pendingTurn) {
+  if (driver.pendingTurn || driver.watched) {
     return true;
   }
   const { session } = driver.runtime;

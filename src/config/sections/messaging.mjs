@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { DAILY_NOTIFICATION_TIME } from '#web/lib/notification-defaults.mjs';
+
 import { PLATFORMS } from '../constants.mjs';
 import { httpUrl, positiveInt, secretValue, slug } from '../fields.mjs';
 
@@ -83,7 +85,7 @@ export const notificationSettings = z.strictObject({
     .optional(),
   quietStart: time.optional(),
   quietEnd: time.optional(),
-  reminderMinutes: positiveInt.max(43200).optional(),
+  reminderMinutes: z.number().int().min(0).max(43200).optional(),
 });
 
 export const progressSchema = z
@@ -91,7 +93,7 @@ export const progressSchema = z
     level: z
       .enum(['attention', 'quiet', 'normal', 'verbose'])
       .default('attention'),
-    dailyBrief: time.nullable().default('11:00'),
+    dailyBrief: time.nullable().default(DAILY_NOTIFICATION_TIME),
   })
   .prefault({});
 

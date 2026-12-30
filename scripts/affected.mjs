@@ -35,6 +35,12 @@ const SCANS = {
  */
 const ASSETS = [
   {
+    files: /^\.changeset\/[\w-]+\.md$/,
+    /** @returns {RegExp} Readers of changeset files */
+    names: () => /\.changeset\b/,
+    tests: ['scripts/__tests__/changesets.test.mjs'],
+  },
+  {
     files:
       /^(docs\/[\w./-]+\.(md|json|png|svg)|(README|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|CHANGELOG)\.md)$/,
     /**
@@ -116,7 +122,7 @@ const scansOf = path => SCANS[path.split('/')[0] ?? ''] ?? [];
  * @param {string[]} args - Read history from the checkout backing a review export.
  * @returns {string} Git's UTF-8 stdout.
  */
-function git(...args) {
+export function git(...args) {
   return execFileSync('git', args, {
     cwd: process.env.VESPIARY_GATE_REPO || process.cwd(),
     encoding: 'utf8',
@@ -128,18 +134,49 @@ function git(...args) {
 /**
  * Include staged, unstaged and newly created files.
  *
+ * @param {string} [base] - Shared commit
  * @returns {string[]}
  * Repository-relative paths from the working tree and index.
  */
-function changes() {
-  const base = git(
-    'merge-base',
-    'HEAD',
-    process.env.VESPIARY_TEST_BASE || 'origin/main'
-  ).trim();
+export function changes(base = comparisonBase()) {
   const tracked = git('diff', '--name-only', '--no-renames', '-z', base, '--');
   const added = git('ls-files', '--others', '--exclude-standard', '-z');
   return (tracked + added).split('\0').filter(Boolean);
+}
+
+/** @returns {string} Commit shared by the change and its target */
+export function comparisonBase() {
+  const remote = 'refs/remotes/origin/main';
+  const local = 'refs/heads/main';
+  const override = process.env.VESPIARY_TEST_BASE;
+  const ref =
+    override ||
+    (git('for-each-ref', '--format=%(refname)', remote)
+      .split('\n')
+      .includes(remote)
+      ? remote
+      : local);
+  try {
+    const tip = git(
+      'rev-parse',
+      '--verify',
+      '--end-of-options',
+      `${ref}^{commit}`
+    );
+    // Include the pending target parent when checking an uncommitted merge.
+    const root = process.env.VESPIARY_GATE_REPO || process.cwd();
+    const mergeHead = resolve(
+      root,
+      git('rev-parse', '--git-path', 'MERGE_HEAD').trim()
+    );
+    const parents = existsSync(mergeHead) ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
+    return git('merge-base', tip.trim(), ...parents).trim();
+  } catch (cause) {
+    throw new Error(
+      `Cannot find a comparison base with ${ref}. Make ${remote} and its history available or set VESPIARY_TEST_BASE to a target ref or commit with shared history.`,
+      { cause }
+    );
+  }
 }
 
 /**

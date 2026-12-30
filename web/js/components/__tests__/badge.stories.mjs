@@ -67,6 +67,111 @@ export const WithIcon = {
 };
 
 /** @type {StoryObj<typeof Badge>} */
+export const MixedRow = {
+  render: () =>
+    html`<div class="row control-row" data-size="small">
+      <${Badge} tone="ok">Passed<//>
+      <a href="#checks"><${Badge} plain=${true}>Details<//></a>
+      <${Badge} tone="warn" icon="clock">Waiting<//>
+      <button type="button" class="badge info">Review</button>
+      <button type="button">Refresh</button>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const badges = [...canvasElement.querySelectorAll('.badge')];
+    const first = badges[0];
+    const metrics = getComputedStyle(first);
+    const box = first.getBoundingClientRect();
+    const label = document.createRange();
+    label.selectNode(/** @type {Text} */ (first.lastChild));
+    const labelOffset = label.getBoundingClientRect().top - box.top;
+    for (const badge of badges.slice(1)) {
+      const style = getComputedStyle(badge);
+      const rect = badge.getBoundingClientRect();
+      label.selectNode(/** @type {Text} */ (badge.lastChild));
+      await expect(rect.height).toBe(box.height);
+      await expect(label.getBoundingClientRect().top - rect.top).toBe(
+        labelOffset
+      );
+      await expect(style.padding).toBe(metrics.padding);
+      await expect(style.borderRadius).toBe(metrics.borderRadius);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Badge>} */
+export const AdjacentBadgeLinks = {
+  tags: ['touch'],
+  render: () =>
+    html`<div>
+      ${['row', 'control-row'].map(
+        row =>
+          html`<div
+            class=${row === 'row' ? row : 'job-header-actions control-row'}
+            data-size="small"
+          >
+            <${StateBadge} state="succeeded" />
+            <a href="#merge"><${Badge} tone="danger">Merge failed<//></a>
+            <a href="#ci"><${Badge} tone="ok">CI passing<//></a>
+          </div>`
+      )}
+    </div>`,
+  play: async ({ canvasElement, step }) => {
+    for (const row of ['row', 'control-row']) {
+      await step(row, async () => {
+        const badges = [...canvasElement.querySelectorAll(`.${row} .badge`)];
+        const top = badges[0].getBoundingClientRect().top;
+        const touch = matchMedia('(pointer: coarse)').matches;
+        for (const badge of badges) {
+          const { top: y, right, left, height } = badge.getBoundingClientRect();
+          const middle = y + height / 2;
+          const link = badge.closest('a');
+          await expect(y, badge.textContent ?? '').toBe(top);
+          await expect(
+            document.elementFromPoint(right - 1, middle)?.closest('a') ?? null,
+            badge.textContent ?? ''
+          ).toBe(link);
+          if (touch && link) {
+            await expect(document.elementFromPoint(left - 4, middle)).toBe(
+              link
+            );
+          }
+          if (touch && !link) {
+            await expect(
+              document.elementFromPoint(right + 12, middle)?.closest('a') ??
+                null
+            ).toBeNull();
+          }
+        }
+      });
+    }
+  },
+};
+
+/** A child review's header links to its loop with a badge that is the link.
+ * @type {StoryObj<typeof Badge>} */
+export const BareBadgeLink = {
+  tags: ['touch'],
+  render: () =>
+    html`<div class="job-header-actions control-row" data-size="small">
+      <${StateBadge} state="succeeded" />
+      <a class="badge info" href="#loop">Round 2/3</a>
+    </div>`,
+  play: async ({ canvasElement }) => {
+    const [state, link] = canvasElement.querySelectorAll('.badge');
+    const { top, right, height } = state.getBoundingClientRect();
+    const middle = top + height / 2;
+    await expect(link.getBoundingClientRect().top).toBe(top);
+    if (matchMedia('(pointer: coarse)').matches) {
+      await expect(
+        document.elementFromPoint(right + 12, middle)?.closest('a') ?? null
+      ).toBeNull();
+      const { left } = link.getBoundingClientRect();
+      await expect(document.elementFromPoint(left - 4, middle)).toBe(link);
+    }
+  },
+};
+
+/** @type {StoryObj<typeof Badge>} */
 export const States = {
   render: () =>
     html`<div class="row">

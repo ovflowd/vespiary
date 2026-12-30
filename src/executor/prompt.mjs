@@ -192,7 +192,7 @@ export const promptText = (
     review
       ? `- Read-only review of ${workspace.baseCommit}. Use the read-only checkout at ${workspace.cwd} for Git history. Leave the checkout and Git metadata unchanged. Do not commit or push.`
       : `- Work only inside ${workspace.cwd}.`,
-    `- Scratch files go under $TMPDIR (${scratch}), never /tmp.`,
+    `- Scratch files go under $TMPDIR${review && job.provider === 'codex' ? '' : ` (${scratch})`}, never /tmp.`,
   ];
   lines.push(...projectRules(project, workspace, review));
   lines.push(...baseNotes(job, workspace));
