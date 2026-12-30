@@ -273,6 +273,31 @@ for (const driver of DRIVERS) {
     });
   }
 
+  it(`takes over no author from a start on landed work (${driver})`, async () => {
+    const made = await cluster(driver);
+    await using t = made.t;
+    await join(t, 'author');
+    const work = await written(t, made.project, 'author');
+    await t.services.audit.record({
+      actor: 'merge-queue',
+      via: 'merge-queue',
+      action: 'merge.landed',
+      target: work,
+    });
+    await join(t, 'other');
+    await join(t, 'third');
+    const next = await enqueue(t, made.project, { baseRef: commit });
+    const run = await ask(t, 'other');
+    assert.equal(run?.id, next.id);
+    await finish(t, run, { baseCommit: commit, commit: 'd'.repeat(40) });
+    const queued = await review(t, made.project, next.id);
+
+    const leased = await ask(t, 'author');
+
+    assert.equal(leased?.id, queued.id);
+    assert.equal(leased?.metadata.ownWork, undefined);
+  });
+
   it(`waits for no satellite that wrote a part of the work too (${driver})`, async () => {
     const made = await cluster(driver);
     await using t = made.t;

@@ -21,16 +21,19 @@ const ranOn = ({ ranOn: nodes }) => (Array.isArray(nodes) ? nodes : []);
 
 const spawned = /^job:(.+)$/;
 
-/** @param {QueueDeps['store']} store - Job history
+/** Writing jobs that made a commit a job starts from. Landed work is reviewed,
+ * so a start there takes over no author.
+ * @param {QueueDeps['store']} store - Job history
  * @param {string} project - Repository id
  * @param {string} base - What a job starts from
- * @returns {Promise<unknown[]>} The jobs that made it, where it is a commit */
+ * @returns {Promise<unknown[]>} Their ids, where it is a commit */
 const madeBy = async (store, project, base) => {
   if (!revision.test(base)) {
     return [];
   }
   const rows = await store.all(
-    "SELECT id FROM jobs WHERE project_id = ? AND metadata ->> 'commit' = ?",
+    `SELECT id FROM jobs WHERE project_id = ? AND mode = 'rw' AND metadata ->> 'commit' = ?
+       AND NOT EXISTS (SELECT 1 FROM audit WHERE action = 'merge.landed' AND target = jobs.id)`,
     [project, base]
   );
   return rows.map(row => row.id);
@@ -40,15 +43,14 @@ const madeBy = async (store, project, base) => {
  * The jobs whose changes a job may hold: what it continues, repeats or was
  * asked for by, and the work its base names.
  *
- * @param {QueueDeps['store']} store - Job history
- * @param {string} project - Repository id
  * @param {Row} work - Job
+ * @param {(base:string)=>Promise<unknown[]>} madeAt - Jobs that made a commit
  * @returns {Promise<unknown[]>} Job ids
  */
-const sources = async (store, project, work) => {
+const sources = async (work, madeAt) => {
   const { fixOf, rerunOf, retryOf } = fromJson(work.metadata, {});
   const base = work.base_ref ?? '';
-  const made = await madeBy(store, project, base);
+  const made = await madeAt(base);
   return [
     work.parent_id,
     fixOf,
@@ -66,9 +68,11 @@ const sources = async (store, project, work) => {
  *
  * @param {QueueDeps} deps - Store
  * @param {Row} review - Review job
+ * @param {ReturnType<typeof commitReader>} [madeAt] - Lookups already made
  * @returns {Promise<Set<string>>} Node ids
  */
-const authorsOf = async ({ store }, review) => {
+const authorsOf = async ({ store }, review, madeAt = commitReader(store)) => {
+  const project = String(review.project_id);
   const authors = new Set();
   const ids = new Set([review.parent_id]);
   // A set also visits what is added while going through it.
@@ -89,7 +93,7 @@ const authorsOf = async ({ store }, review) => {
     for (const node of ranOn(fromJson(work.metadata, {}))) {
       authors.add(node);
     }
-    const before = await sources(store, review.project_id, work);
+    const before = await sources(work, base => madeAt(project, base));
     for (const source of before) {
       ids.add(source);
     }
@@ -97,12 +101,26 @@ const authorsOf = async ({ store }, review) => {
   return authors;
 };
 
+/** @param {QueueDeps['store']} store - Job history
+ * @returns {(project:string,base:string)=>Promise<unknown[]>} `madeBy`, asked
+ * once for each start */
+const commitReader = store => {
+  /** @type {Map<string,Promise<unknown[]>>} */
+  const known = new Map();
+  return (project, base) => {
+    const key = `${project} ${base}`;
+    const made = known.get(key) ?? madeBy(store, project, base);
+    known.set(key, made);
+    return made;
+  };
+};
+
 /**
  * What one lease request reads once for all the reviews of the node's own work.
  *
  * @param {QueueDeps} deps - Store
- * @returns {{nodes:()=>Promise<NodeInfo[]>,offerOf:ReturnType<typeof offerReader>}}
- * Heartbeats and offers
+ * @returns {{nodes:()=>Promise<NodeInfo[]>,offerOf:ReturnType<typeof offerReader>,madeAt:ReturnType<typeof commitReader>}}
+ * Heartbeats, offers and who made a commit
  */
 export const fleetReader = deps => {
   /** @type {Promise<NodeInfo[]>|undefined} */
@@ -111,6 +129,7 @@ export const fleetReader = deps => {
     /** @returns {Promise<NodeInfo[]>} Heartbeats, read at the first call */
     nodes: () => (nodes ??= listNodes(deps)),
     offerOf: offerReader(deps),
+    madeAt: commitReader(deps.store),
   };
 };
 
@@ -129,7 +148,7 @@ export const leftToOthers = async (deps, candidate, { request, fleet }) => {
   if (!noFileProjects || candidate.kind !== 'review') {
     return false;
   }
-  const authors = await authorsOf(deps, candidate);
+  const authors = await authorsOf(deps, candidate, fleet.madeAt);
   if (!authors.has(nodeId)) {
     return false;
   }
