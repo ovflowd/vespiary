@@ -5,7 +5,8 @@ import { calendarDate, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
-/** @import {Markup} from '../../types.d.ts' */
+/** @import { Markup } from '../../types.d.ts' */
+/** @import { BulkItem } from '../../components/bulk-confirmation.d.ts' */
 /** @typedef {{id:string,key:string,reason?:string}} ReviewChoice */
 
 const githubPolicy =
@@ -55,59 +56,45 @@ function GitHubNote({ github, requiredChecks }) {
   <//>`;
 }
 
-/** @param {{entries:any[],reviews:ReviewChoice[],selected:Set<string>}} props - Waiting work and eligible choices
- * @returns {Markup} A compact checklist with title, commit and review date */
-function WaitingReviews({ entries, reviews, selected }) {
-  return html`<section class="grant-section">
-    <h3>Waiting reviews</h3>
-    <ul class="grant-reviews" role="list">
-      ${reviews.map(({ id, key, reason }) => {
-        const entry = entries.find(item => item.id === id);
-        const title = mergeEntryName(entry);
-        const choiceId = `grant-${key}`;
-        const reviewedOn = new Date(entry.reviewedAt)
-          .toISOString()
-          .slice(0, 10);
-        return html`<li key=${key} class="grant-review">
-          ${
-            reason
-              ? null
-              : html`<input
-                  type="checkbox"
-                  id=${choiceId}
-                  aria-label=${`Include ${title}`}
-                  checked
-                  onChange=${(/** @type {Event} */ event) => {
-                    if (
-                      /** @type {HTMLInputElement} */ (event.currentTarget)
-                        .checked
-                    ) {
-                      selected.add(key);
-                    } else {
-                      selected.delete(key);
-                    }
-                  }}
-                />`
-          }
-          ${
-            reason
-              ? html`<span class="grant-review-title">${title}</span>`
-              : html`<label class="grant-review-title" for=${choiceId}
-                  >${title}</label
-                >`
-          }
-          <code>${entry.head.slice(0, 8)}</code>
-          <time dateTime=${reviewedOn}>${calendarDate(reviewedOn)}</time>
-          ${reason ? html`<span class="grant-review-reason">Excluded · ${reason}</span>` : null}
-        </li>`;
-      })}
-    </ul>
-  </section>`;
+/** @param {any[]} entries - Waiting work
+ * @param {ReviewChoice[]} reviews - Reviews and eligibility
+ * @param {Set<string>} selected - Review keys to send with the grant
+ * @returns {BulkItem[]} Reviews with their inclusion controls and evidence
+ */
+function waitingReviews(entries, reviews, selected) {
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  return reviews.map(({ id, key, reason }) => {
+    const entry = byId.get(id);
+    const title = mergeEntryName(entry);
+    const reviewedOn = new Date(entry.reviewedAt).toISOString().slice(0, 10);
+    return {
+      title,
+      control: reason
+        ? undefined
+        : html`<input
+            type="checkbox"
+            aria-label=${`Include ${title}`}
+            checked=${selected.has(key)}
+            onChange=${(/** @type {Event} */ event) => {
+              if (
+                /** @type {HTMLInputElement} */ (event.currentTarget).checked
+              ) {
+                selected.add(key);
+              } else {
+                selected.delete(key);
+              }
+            }}
+          />`,
+      detail: html`<code>${entry.head.slice(0, 8)}</code> ·
+        <time dateTime=${reviewedOn}>${calendarDate(reviewedOn)}</time>
+        ${reason && html`<span class="grant-review-reason">Excluded · ${reason}</span>`}`,
+    };
+  });
 }
 
-/** @param {{target:any,duration:string,includeWaiting:boolean,reviews:ReviewChoice[],selected:Set<string>}} props - What the grant covers
+/** @param {{target:any,duration:string,includeWaiting:boolean}} props - What the grant covers
  * @returns {Markup} Grant terms for the confirmation dialog */
-function GrantDetails({ target, duration, includeWaiting, reviews, selected }) {
+function GrantDetails({ target, duration, includeWaiting }) {
   const covered = target.entries.filter(
     (/** @type {any} */ e) => e.grantReview === 'covered'
   ).length;
@@ -117,7 +104,7 @@ function GrantDetails({ target, duration, includeWaiting, reviews, selected }) {
     role="region"
     aria-label="Landing grant details"
   >
-    <p>Eligible new reviews can land automatically ${duration}.</p>
+    ${!includeWaiting && html`<p>Eligible new reviews can land automatically ${duration}.</p>`}
     ${target.approvalMode !== 'automatic' && html`<p>The approval window starts when the grant is saved.</p>`}
     ${!includeWaiting && covered > 0 && html`<p>The ${plural(covered, 'waiting review')} covered by the current grant will need individual approval after renewal.</p>`}
     <p class="grant-target" tabindex="0">
@@ -133,16 +120,6 @@ function GrantDetails({ target, duration, includeWaiting, reviews, selected }) {
       ${target.checks.length > 0 && html`<p>${localPolicy(target)}</p>`}
       ${target.checks.length ? html`<pre><code>${target.checks.map((/** @type {string[]} */ command) => command.join(' ')).join('\n')}</code></pre>` : html`<p>No local checks configured.</p>`}
     </section>
-    ${
-      includeWaiting &&
-      (reviews.length
-        ? html`<${WaitingReviews}
-            entries=${target.entries}
-            reviews=${reviews}
-            selected=${selected}
-          />`
-        : html`<p>No waiting reviews remain.</p>`)
-    }
   </div>`;
 }
 
@@ -176,10 +153,17 @@ export async function activateGrant(lane, includeWaiting, reload) {
   );
   const ok = await confirmAction({
     title: dialogTitle(target, includeWaiting),
-    body: html`<${GrantDetails}
-      ...${{ target, duration, includeWaiting, reviews, selected }}
-    />`,
-    confirmLabel: 'Confirm with passkey',
+    bulk: includeWaiting
+      ? {
+          description: `With your passkey, allow selected waiting reviews and eligible new reviews to land automatically ${duration}.`,
+          heading: 'Waiting reviews',
+          items: waitingReviews(target.entries, reviews, selected),
+        }
+      : undefined,
+    body: html`<${GrantDetails} ...${{ target, duration, includeWaiting }} />`,
+    confirmLabel: includeWaiting
+      ? 'Save landing grant'
+      : 'Confirm with passkey',
     danger: automatic || target.requiredChecks?.length === 0,
   });
   if (!ok) {

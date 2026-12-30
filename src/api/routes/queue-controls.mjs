@@ -64,7 +64,7 @@ export const assertMayClear = async (ctx, request, name) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ cancelled: number } | {count:number,expected:string}>} How many jobs were cancelled
+ * @returns {Promise<{ cancelled: number } | {count:number,expected:string,items:{title:string,detail:string}[]}>} How many jobs were cancelled
  */
 export const clearQueue = async (ctx, request) => {
   const body = validate(clearBody, request.body, 'body');

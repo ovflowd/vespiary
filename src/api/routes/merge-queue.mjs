@@ -13,6 +13,7 @@ import { OPERATORS } from '#git/queue/constants.mjs';
 import {
   control,
   controls,
+  inspectFailed,
   projectActions,
   publicActions,
 } from '#git/queue/control.mjs';
@@ -223,13 +224,17 @@ export const MERGE_ROUTES = [
      * Changes the queue.
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Queue command
-     * @returns {Promise<NonNullable<Awaited<ReturnType<typeof control>>> | { ok: boolean }>}
+     * @returns {Promise<NonNullable<Awaited<ReturnType<typeof control>>> | Awaited<ReturnType<typeof inspectFailed>> | { ok: boolean }>}
      * Inspection details when available, otherwise an acknowledgement.
      */
     handler: async (ctx, request) => {
       const auth = authOf(request);
       const input = validate(controls, request.body, 'body');
       const { project, owner } = await assertMayCommand(ctx, auth, input);
+      // Listing what a command would change needs the same rights as giving it.
+      if (input.previewFailed) {
+        return inspectFailed(ctx, input, owner);
+      }
       if (LANDS.has(input.action)) {
         const automatic = await landsAlone(ctx, input);
         const sentence = landingSentence(input, automatic);

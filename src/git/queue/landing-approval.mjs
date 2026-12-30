@@ -9,10 +9,17 @@ import {
   grantState,
   mayApprove,
   rulesFor,
+  settle,
   turnedDownBy,
 } from './approvals.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
-import { approvalsOf, ofThisVersion, unapprove } from './entry-approvals.mjs';
+import { edit } from './edit-entry.mjs';
+import {
+  approvalsOf,
+  boundTo,
+  ofThisVersion,
+  unapprove,
+} from './entry-approvals.mjs';
 import { restsOnGrant } from './grant-cover.mjs';
 import { policyFor } from './policy.mjs';
 import { group } from './summary.mjs';
@@ -285,3 +292,38 @@ export const withdrawEnded = async (ctx, lane) => {
     }
   }
 };
+
+/** An approval in the queue supersedes an earlier answer, such as Keep parked.
+ * An open request stays for whoever else has to approve.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Entry} entry - Work just approved */
+async function dropAnswered(ctx, entry) {
+  if (!entry.decisionRef) {
+    return;
+  }
+  const { state } = await ctx.services.approvals.get(entry.decisionRef);
+  if (state !== 'pending') {
+    delete entry.decisionRef;
+  }
+}
+
+/** Add the caller's approval, and mark the entry once there are enough.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {output<typeof controls>} input - What to approve
+ * @param {{by:string,at:number,passkey?:string}} caller - Who, when and with which passkey
+ * @returns {Promise<boolean>} Whether they had a part in the work */
+export async function approve(ctx, lane, input, caller) {
+  const own = await assertApprover(ctx, lane, input.id, caller.by);
+  const entry = /** @type {Entry} */ (
+    lane.entries.find(e => e.id === input.id)
+  );
+  const bound = entry ? boundTo(lane, entry) : {};
+  edit(lane.entries, input, { ...caller, ...bound });
+  await dropAnswered(ctx, entry);
+  const enough = await settle(ctx, lane, entry);
+  if (enough) {
+    entry.state = 'approved';
+  }
+  return own;
+}

@@ -2500,7 +2500,7 @@
           "Queue"
         ],
         "summary": "Cancel every queued or parked job",
-        "description": "Roles: `admin`, or a person who may `operate` in the project, or in every project to clear all.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
+        "description": "Roles: `admin`, or a person who may `operate` in the project, or in every project to clear all.\n\nThe optional project must be an ID. Send preview=true for count, expected and items (the titles and states of up to 100 matching jobs), then include expected without preview to reject changes to the matching jobs (409).",
         "requestBody": {
           "required": false,
           "content": {
@@ -3913,7 +3913,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`, or a person who may `steer`, `operate` or `manage` in the project.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. After a branch warning, repeat add with base and confirmBase true to queue the work for a different branch. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, approve, reconcile or withdraw-rejection: grant an owner’s, approve one of who has `land` there, reconcile and withdraw-rejection one of who has `manage` there. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Optionally send reviewKeys from the grant preview to authorize only those eligible waiting reviews. Automatic enrollment alone does not grant landing. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`, or a person who may `steer`, `operate` or `manage` in the project.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change eligible failed entries in one request. Send previewFailed true to list eligible entries without changing the queue, then send their IDs as failedIds to apply only if the eligible set still matches. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. After a branch warning, repeat add with base and confirmBase true to queue the work for a different branch. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, approve, reconcile or withdraw-rejection: grant an owner’s, approve one of who has `land` there, reconcile and withdraw-rejection one of who has `manage` there. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Optionally send reviewKeys from the grant preview to authorize only those eligible waiting reviews. Automatic enrollment alone does not grant landing. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3986,6 +3986,18 @@
                   },
                   "includeWaiting": {
                     "type": "boolean"
+                  },
+                  "previewFailed": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "failedIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
                   },
                   "reviewKeys": {
                     "type": "array",
@@ -4966,7 +4978,7 @@
           "Jobs"
         ],
         "summary": "Delete finished jobs from the history",
-        "description": "Roles: `admin`, or a person who may `manage` in the project of every job matched.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids. Otherwise none is deleted.\n\nThe optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project of every job matched.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids. Otherwise none is deleted.\n\nThe optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count, expected and items (the titles and states of up to 100 matching jobs), then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
         "requestBody": {
           "required": true,
           "content": {

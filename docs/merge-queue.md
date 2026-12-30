@@ -886,7 +886,8 @@ alone grants nothing.
 When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
 changes need individual approval. The prompt returns when a window expires.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
-Use **Revoke** or `vespiary merge-queue revoke demo --base main` to stop future landings immediately.
+Use **Revoke**, beside **Approved by** at the top of the branch, or
+`vespiary merge-queue revoke demo --base main` to stop future landings immediately.
 A push already sent cannot be recalled. To prevent an old automatic grant from coming back
 when settings are restored, any project edit or write to the instance's merge queue or landing
 approval settings ends automatic approval. Changing an inherited review or repair rule that

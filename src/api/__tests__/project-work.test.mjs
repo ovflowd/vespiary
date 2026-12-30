@@ -88,6 +88,18 @@ const raise = async job => {
   return Number(id);
 };
 
+/**
+ * @param {string} who - The group of who calls
+ * @param {string} project - Whose queue
+ * @returns {ReturnType<typeof post>} The answer to a preview
+ */
+const previewFailed = (who, project) =>
+  post(who, '/merge-queue', {
+    action: 'remove-failed',
+    id: project,
+    previewFailed: true,
+  });
+
 before(async () => {
   d = await startTestDaemon({ modules: routeModules() });
   await d.services.settings.update('dashboard', { origins: [ORIGIN] });
@@ -139,6 +151,20 @@ describe('work in a project', () => {
       id,
     });
     assert.equal(automatic.status, 403);
+  });
+
+  it('lists failed entries only for who may run that merge queue', async () => {
+    const { id } = await d.services.projects.get('alpha');
+    const bravo = await d.services.projects.get('bravo');
+    for (const who of ['developer', 'read']) {
+      const refused = await previewFailed(who, id);
+      assert.equal(refused.status, 403, who);
+    }
+    const other = await previewFailed('sre', bravo.id);
+    assert.equal(other.status, 404);
+    // Let through, to be told that a folder has no merge queue.
+    const run = await previewFailed('sre', id);
+    assert.ok(![401, 403, 404].includes(run.status), String(run.status));
   });
 
   it('clears the queue of a project the caller operates, and no other', async () => {

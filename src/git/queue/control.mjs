@@ -13,7 +13,6 @@ import {
   landingRight,
   namesOf,
   NEEDS_OWNER,
-  settle,
   turnedDownBy,
 } from './approvals.mjs';
 import { settleBatches } from './batch.mjs';
@@ -24,16 +23,16 @@ import {
   sortEntries,
 } from './edit-entry.mjs';
 import { addReviewed, forgetRemoval } from './enrollment-commands.mjs';
-import { boundTo, forgetApprovals } from './entry-approvals.mjs';
+import { forgetApprovals } from './entry-approvals.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
-import { changeFailed, coversFailed } from './failed-entries.mjs';
+import {
+  changeFailed,
+  coversFailed,
+  previewFailed,
+} from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
 import { fix } from './integration-fix.mjs';
-import {
-  assertApprover,
-  ownApproval,
-  recordLand,
-} from './landing-approval.mjs';
+import { approve, ownApproval, recordLand } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
@@ -103,6 +102,8 @@ export const controls = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   includeWaiting: z.boolean().optional(),
+  previewFailed: z.literal(true).optional(),
+  failedIds: z.array(z.string().min(1).max(100)).optional(),
   reviewKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   hours: z.number().int().min(1).max(168).optional(),
   expected: z
@@ -132,40 +133,6 @@ async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
   const added = { ...input, requester: actor, people, mergeFix };
   addReviewed(entries, job, review, added);
   await rejectDuplicate(ctx, p, lane, job);
-}
-/** An approval in the queue supersedes an earlier answer, such as Keep parked.
- * An open request stays for whoever else has to approve.
- * @param {ModuleContext} ctx - Daemon
- * @param {Entry} entry - Work just approved */
-async function dropAnswered(ctx, entry) {
-  if (!entry.decisionRef) {
-    return;
-  }
-  const { state } = await ctx.services.approvals.get(entry.decisionRef);
-  if (state !== 'pending') {
-    delete entry.decisionRef;
-  }
-}
-
-/** Add the caller's approval, and mark the entry once there are enough.
- * @param {ModuleContext} ctx - Daemon
- * @param {Lane} lane - Project queue
- * @param {z.infer<typeof controls>} input - What to approve
- * @param {{by:string,at:number,passkey?:string}} caller - Who, when and with which passkey
- * @returns {Promise<boolean>} Whether they had a part in the work */
-async function approve(ctx, lane, input, caller) {
-  const own = await assertApprover(ctx, lane, input.id, caller.by);
-  const entry = /** @type {Entry} */ (
-    lane.entries.find(e => e.id === input.id)
-  );
-  const bound = entry ? boundTo(lane, entry) : {};
-  edit(lane.entries, input, { ...caller, ...bound });
-  await dropAnswered(ctx, entry);
-  const enough = await settle(ctx, lane, entry);
-  if (enough) {
-    entry.state = 'approved';
-  }
-  return own;
 }
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
@@ -347,6 +314,25 @@ export async function control(
   );
 }
 
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {z.infer<typeof controls>} input - Failed-entry command to preview
+ * @param {boolean} owner - Owner session or local socket
+ * @returns {ReturnType<typeof previewFailed>} Entries eligible for the command
+ */
+export async function inspectFailed(ctx, input, owner) {
+  if (!coversFailed(input.action)) {
+    throw conflict(
+      'A failed-entry preview applies only to bulk retry or removal'
+    );
+  }
+  const project = await ctx.services.projects.get(input.id);
+  const lane = await readLane(ctx, project, input.base);
+  authorize(lane, input, input.id, owner);
+  assertIdle(lane.entries);
+  return previewFailed(ctx, project, lane, input.action === 'retry-failed');
+}
+
 /** Keep the change and its audit record together. If a pass saved the queue in
  * between, neither the setting nor the record must change either.
  * @param {ModuleContext} ctx - Leader
@@ -390,6 +376,11 @@ async function persistControl(
  * @param {boolean} owner - Privileged caller */
 function authorize(old, input, id, owner) {
   const { action } = input;
+  if (input.failedIds && !coversFailed(action)) {
+    throw conflict(
+      'Confirmed failed entries apply only to bulk retry or removal'
+    );
+  }
   if (
     action !== 'reconcile' &&
     action !== 'inspect' &&

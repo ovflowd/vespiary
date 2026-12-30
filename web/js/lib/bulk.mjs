@@ -12,7 +12,8 @@ import {
 import { toastError } from './toast.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** @import { BulkAction, Removal } from '../components/bulk-action-bar.mjs' */
+/** @import { BulkAction } from '../components/bulk-action-bar.mjs' */
+/** @import { Removal } from '../components/bulk-dialog.mjs' */
 
 /** @param {string} name - Download name
  * @param {unknown[]} rows - Public fields of selected rows
@@ -143,7 +144,7 @@ function useRows(source, key, ids) {
  * @param {T[]|Pages<T>} source - Filtered results
  * @param {(row:T)=>string} key - Stable key
  * @param {(row:T)=>string} label - Accessible row name
- * @returns {{ active:boolean, bar: (actions?: BulkAction[], remove?: Removal, includeExport?:boolean) => Markup; check: (row: T) => Markup; selected: T[]; clear: () => void; selectAll: () => Promise<void>; allRows: () => Promise<T[]> }} The selected records and controls for toggling, clearing, and expanding selection.
+ * @returns {{ active:boolean, bar: (actions?: BulkAction[], remove?: Removal, includeExport?:boolean) => Markup; check: (row: T) => Markup; selected: T[]; total: number; more: boolean; clear: () => void; selectAll: () => Promise<void>; allRows: () => Promise<T[]> }} The selected records and controls for toggling, clearing, and expanding selection.
  */
 export function useBulk(name, source, key, label) {
   const {
@@ -191,7 +192,17 @@ export function useBulk(name, source, key, label) {
         remove,
       }}
     />`;
-  return { active, bar, check, selected, clear, selectAll, allRows };
+  return {
+    active,
+    bar,
+    check,
+    selected,
+    total,
+    more,
+    clear,
+    selectAll,
+    allRows,
+  };
 }
 
 /** Relate independently authorized edits without copying every id into each request.

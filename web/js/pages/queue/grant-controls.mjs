@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
@@ -100,17 +101,14 @@ function blocker(lane, active, blocked) {
   }
 }
 
-/** What the viewer may do about the grant. It lands without asking, so giving
- * one is an owner's.
- * @param {{lane:any,active:boolean,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>,revoke:()=>Promise<void>}} props - Saved policy and grant actions
- * @returns {Markup} Approval actions followed by the revoke control, or
- * nothing for who may use none */
-function GrantActions({ lane, active, waiting, grant, revoke }) {
+/** Giving a grant is an owner's: it lands without asking.
+ * @param {{lane:any,active:boolean,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>}} props - Saved policy and grant action
+ * @returns {Markup} Approval actions, or nothing when there are none to use */
+function GrantActions({ lane, active, waiting, grant }) {
   const automatic = lane.approvalMode === 'automatic';
   const hours = lane.approvalHours;
-  const gives = isAdmin();
-  const revokes = active && laneRights(lane).runs;
-  if (!gives && !revokes) {
+  const canApprove = !active || !automatic;
+  if (!isAdmin() || (!canApprove && waiting === 0)) {
     return null;
   }
   let label = `Approve for ${hours} h`;
@@ -119,17 +117,26 @@ function GrantActions({ lane, active, waiting, grant, revoke }) {
   } else if (active) {
     label = `Renew for ${hours} h`;
   }
-  const canApprove = gives && (!active || !automatic);
-  const canInclude = gives && waiting > 0;
-  return html`<div class="row merge-grant-actions">
-    ${
-      (canApprove || canInclude) &&
-      html`<div class="row control-row" data-size="small">
-        ${canApprove && html`<${ActionButton} onClick=${() => grant(false)}>${label}<//>`}
-        ${canInclude && html`<${ActionButton} onClick=${() => grant(true)}>Include waiting work (${waiting})<//>`}
-      </div>`
-    }
-    ${revokes && html`<div class="row control-row" data-size="small"><${ActionButton} class="danger" onClick=${revoke}>Revoke<//></div>`}
+  return html`<div
+    class="row control-row merge-grant-actions"
+    data-size="small"
+  >
+    ${canApprove && html`<${ActionButton} onClick=${() => grant(false)}>${label}<//>`}
+    ${waiting > 0 && html`<${ActionButton} onClick=${() => grant(true)}>Include waiting work (${waiting})<//>`}
+  </div>`;
+}
+
+/** The grant as it stands, and the way to end it.
+ * @param {{lane:any,active:boolean,revokes:boolean,revoke:()=>Promise<void>}} props - Saved grant and whether the viewer may revoke it
+ * @returns {Markup} The line that heads the lane's approval */
+function GrantState({ lane, active, revokes, revoke }) {
+  const automatic = lane.approvalMode === 'automatic';
+  const kind = automatic ? 'Automatic landing' : 'Standing approval';
+  return html`<div class="row">
+    <${Badge} tone=${active ? 'ok' : 'info'}
+      >${kind} · ${active ? 'On' : 'Off'}<//
+    >
+    ${active && html`<span>Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> ${automatic ? 'until revoked' : `until ${dateTime.format(lane.grant.until)}`}${revokes && html` <${ActionButton} class="ghost small" label=${`Revoke ${kind.toLowerCase()}`} onClick=${revoke}>Revoke<//>`}</span>`}
   </div>`;
 }
 
@@ -144,12 +151,12 @@ export function GrantControls({
   locked = false,
 }) {
   const [included, setIncluded] = useState(0);
-  const automatic = lane.approvalMode === 'automatic';
   const now = Date.now();
   const active = lane.grant?.until > now;
   const entries = /** @type {any[]} */ (lane.entries);
   const waiting = entries.filter(e => e.grantReview === 'waiting');
   const obstacle = blocker(lane, active, blocked);
+  const revokes = !locked && active && laneRights(lane).runs;
   /** @param {boolean} includeWaiting - Confirm inclusion of earlier reviews */
   async function grant(includeWaiting) {
     const saved = await activateGrant(lane, includeWaiting, reload);
@@ -169,13 +176,7 @@ export function GrantControls({
     await reload();
   }
   return html`<div class="merge-grant small">
-    <div class="row">
-      <${Badge} tone=${active ? 'ok' : 'info'}
-        >${automatic ? 'Automatic landing' : 'Standing approval'} ·
-        ${active ? 'On' : 'Off'}<//
-      >
-      ${active && html`<span>Approved by <${UserLink} actor=${lane.grant.actor} via="web" /> ${automatic ? 'until revoked' : `until ${dateTime.format(lane.grant.until)}`}</span>`}
-    </div>
+    <${GrantState} ...${{ lane, active, revokes, revoke }} />
     ${rules}
     ${lane.requiredChecks?.length > 0 && html`<p class="muted">Additional required GitHub checks: ${lane.requiredChecks.join(', ')}</p>`}
     ${
@@ -189,7 +190,7 @@ export function GrantControls({
       <//>`
     }
     ${obstacle && html`<${Notice} tone=${obstacle.tone} title=${obstacle.title}><p>${obstacle.text}</p><//>`}
-    ${!locked && html`<${GrantActions} ...${{ lane, active, grant, revoke }} waiting=${waiting.length} />`}
+    ${!locked && html`<${GrantActions} ...${{ lane, active, grant }} waiting=${waiting.length} />`}
   </div>`;
 }
 
@@ -217,21 +218,20 @@ export function ApproveWaiting({ lanes, reload }) {
   /** The server rechecks each decision independently. */
   async function approve() {
     const ok = await confirmAction({
-      title: `Approve ${plural(pending.length, 'waiting landing')}?`,
-      body: html`<div class="stack">
-        ${pending.map(
-          ({ lane, entry }) =>
-            html`<div>
-              <strong>${lane.name} → ${lane.base}</strong>
-              <p>${mergeEntryName(entry)}</p>
-              <${LandingChange}
-                change=${entry.change}
-                commits=${entry.commits}
-              />
-            </div>`
-        )}
-      </div>`,
-      confirmLabel: 'Confirm with passkey',
+      title: 'Approve waiting landings?',
+      bulk: {
+        description:
+          'With your passkey, approve the tested changes for landing on their target branches.',
+        items: pending.map(({ lane, entry }) => ({
+          title: mergeEntryName(entry),
+          detail: html`<span>${lane.name} → ${lane.base}</span>
+            <${LandingChange}
+              change=${entry.change}
+              commits=${entry.commits}
+            />`,
+        })),
+      },
+      confirmLabel: `Approve ${bulkQuantity(pending.length, 'landing')}`,
     });
     if (!ok) {
       return;
