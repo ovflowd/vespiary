@@ -168,7 +168,7 @@ const tab = (state, entries = all, play = undefined) => ({
   },
 });
 
-export const Active = tab('', all, async ({ canvas }) => {
+export const Active = tab('', all, async ({ canvas, canvasElement }) => {
   await expect(
     canvas.getByText('Waiting for an owner to approve landing', {
       selector: '.merge-reason',
@@ -189,10 +189,12 @@ export const Active = tab('', all, async ({ canvas }) => {
   ).toBeNull();
   // With or without a handle, titles start at one edge.
   const edges = Array.from(
-    document.querySelectorAll('.merge-work > .merge-line:first-child a'),
+    canvasElement.querySelectorAll(
+      '.merge-work-content > .merge-line:first-child a'
+    ),
     title => Math.round(title.getBoundingClientRect().left)
   );
-  await expect(document.querySelector('.merge-grip')).not.toBeNull();
+  await expect(canvasElement.querySelector('.merge-grip')).not.toBeNull();
   await expect(new Set(edges).size).toBe(1);
   await open(canvas, 'Failed');
   const shown = await canvas.findByText(reason, line);
@@ -343,6 +345,58 @@ export const Waiting = tab('waiting', all, async ({ canvas }) => {
   }
   await expect(canvas.getByRole('link', { name: 'View review' })).toBeVisible();
 });
+export const DragHandle = tab(
+  'waiting',
+  [...waiting.slice(0, 1), wide[0]],
+  async ({ canvas }) => {
+    const name = waiting[0].title;
+    const grip = canvas.getByRole('button', { name: `Move ${name}, 1 of 2` });
+    const title = canvas.getByRole('link', { name });
+    const table = grip.closest('.merge-table');
+    const cell = grip.closest('.merge-work');
+    if (!table || !cell) {
+      throw new Error('Missing merge queue work cell');
+    }
+
+    await userEvent.hover(grip);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(
+      'Drag, or press the up and down arrow keys'
+    );
+    const hit = grip.getBoundingClientRect();
+    const clip = table.getBoundingClientRect();
+    await expect(hit.left).toBeGreaterThan(clip.left);
+    // Both sides of the target must receive pointer events.
+    for (const x of [hit.left + 2, hit.right - 2]) {
+      await expect(
+        grip.contains(document.elementFromPoint(x, hit.top + hit.height / 2))
+      ).toBe(true);
+    }
+    await userEvent.unhover(grip);
+    await userEvent.keyboard('{Escape}');
+
+    title.focus();
+    await userEvent.tab({ shift: true });
+    await expect(grip).toHaveFocus();
+    await expect(grip.matches(':focus-visible')).toBe(true);
+    await expect(tip).toBeVisible();
+    const { outlineStyle, outlineWidth, outlineOffset } =
+      getComputedStyle(grip);
+    await expect(outlineStyle).toBe('solid');
+    await expect(Number.parseFloat(outlineWidth)).toBeGreaterThan(0);
+    const ring =
+      Number.parseFloat(outlineWidth) + Number.parseFloat(outlineOffset);
+    const box = grip.getBoundingClientRect();
+    const work = cell.getBoundingClientRect();
+    await expect(box.left - ring).toBeGreaterThan(work.left);
+    await expect(box.right + ring).toBeLessThan(
+      title.getBoundingClientRect().left
+    );
+    await expect(box.top - ring).toBeGreaterThan(work.top);
+    await expect(box.bottom + ring).toBeLessThan(work.bottom);
+    await userEvent.keyboard('{Escape}');
+  }
+);
 export const Landing = tab('landing');
 export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   await expect(canvas.queryByText(/VespiaryError/)).toBeNull();
@@ -433,7 +487,9 @@ export const History = tab('history', outcomes, async ({ canvasElement }) => {
   await expect(removed).toHaveTextContent('By');
   await expect(removed).toHaveTextContent('Robin');
   await expect(removed).toHaveTextContent('1 hour ago');
-  await userEvent.hover(within(removed).getByText('Removed'));
+  const badge = within(removed).getByText('Removed');
+  badge.scrollIntoView({ block: 'center' });
+  await userEvent.hover(badge);
   await waitFor(() =>
     expect(canvas.getByRole('tooltip')).toHaveTextContent(
       /Earlier failure: This change may already be on the target/
@@ -667,12 +723,12 @@ export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
   await expectNoOverflow(canvasElement);
 });
 
-/** Open every tab at one window width, and with less room beside a sidebar.
- * @param {number} width - Window width
- * @returns {StoryObj} Wide content in all tabs */
-const atWidth = width => ({
+/** @param {number} width - Window width in CSS pixels
+ * @param {StoryObj['parameters']} parameters - Parameters for the story
+ * @returns {Pick<StoryObj, 'parameters' | 'globals'>} Fixed story viewport */
+const viewportAt = (width, parameters) => ({
   parameters: {
-    entries: [...all, ...manyRetired(60)],
+    ...parameters,
     viewport: {
       options: {
         checked: {
@@ -684,6 +740,15 @@ const atWidth = width => ({
     },
   },
   globals: { viewport: { value: 'checked', isRotated: false } },
+});
+
+/** Open every tab at one window width, and with less room beside a sidebar.
+ * @param {number} width - Window width
+ * @returns {StoryObj} Wide content in all tabs */
+const atWidth = width => ({
+  ...viewportAt(width, {
+    entries: [...all, ...manyRetired(60)],
+  }),
   play: async ({ canvas, canvasElement }) => {
     await expect(window.innerWidth).toBe(width);
     const list = /** @type {HTMLElement} */ (canvasElement.firstElementChild);
@@ -703,6 +768,34 @@ const atWidth = width => ({
 export const Width1280 = atWidth(1280);
 export const Width900 = atWidth(900);
 export const Width390 = atWidth(390);
+
+/** @param {number} width - Window width in CSS pixels
+ * @returns {StoryObj} Job titles remain pointer targets in selection mode */
+const selectedTitlesAt = width => {
+  const entries = [landing[0], waiting[0], waiting[2]];
+  return {
+    ...viewportAt(width, { entries }),
+    play: async ({ canvas, canvasElement }) => {
+      await expect(window.innerWidth).toBe(width);
+      await loaded(canvasElement);
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+      await canvas.findByRole('checkbox', {
+        name: 'Select all entries on this page',
+      });
+      for (const { title } of entries) {
+        const link = canvas.getByRole('link', { name: title });
+        link.scrollIntoView({ block: 'center' });
+        const box = link.getBoundingClientRect();
+        await expect(box.width, title).toBeGreaterThanOrEqual(96);
+        await expect(
+          link.contains(document.elementFromPoint(box.left + 4, box.top + 4))
+        ).toBe(true);
+      }
+    },
+  };
+};
+export const SelectedTitles780 = selectedTitlesAt(780);
+export const SelectedTitles800 = selectedTitlesAt(800);
 
 /** @type {StoryObj<typeof MergeTable>} */
 export const AutomaticLanding = {

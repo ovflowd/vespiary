@@ -18,7 +18,7 @@ export const Grip = ({ e, drag, index, count }) =>
     ><button
       type="button"
       aria-label=${`Move ${mergeEntryName(e)}, ${index + 1} of ${count}`}
-      class="merge-grip"
+      class="small icon ghost merge-grip"
       draggable="true"
       onDragStart=${(/** @type {DragEvent} */ event) => {
         drag.current = e.id;
