@@ -23,6 +23,7 @@ const PUSH_CREDENTIAL_RETRIES = 4;
 /** Only a pinned commit can delay completion for a credential. */
 export class PendingPush extends Error {}
 
+/** @import { Observer } from '#git/branches/ownership.mjs' */
 /** @typedef {{reason:string,credential:boolean}} Offline */
 /** @import {Failure, ExecutorSettings, ExecutorRuntime, TrackedJob, Workspace, FinalizeResult} from './types.d.ts' */
 /**
@@ -126,6 +127,17 @@ const publicationResult = (runtime, item, result, offline) => {
   return result;
 };
 
+/** Capture only confirmed updates. This observer never verifies ownership.
+ * @param {Pick<FinalizeResult,'replacedCommit'>} receipt - Evidence for the primary
+ * @returns {Observer} Satellite observer */
+function satelliteObserver(receipt) {
+  return async (_branch, sha, move) => {
+    if (typeof move === 'object' && sha && sha !== move.previous) {
+      receipt.replacedCommit = move.previous;
+    }
+  };
+}
+
 /**
  * Commits as the job's git profile (else `executor.gitUser`) and pushes with
  * its account. When the host cannot be asked, the commit stays on this node.
@@ -151,6 +163,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
     const held = grant.signing?.kind === 'ssh' || grant.signing?.kind === 'gpg';
     access = await commitAccess(runtime, item, held);
     const remote = getRemoteQueue(runtime.ctx);
+    const receipt = {};
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
@@ -163,7 +176,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       ),
       observe:
         runtime.ctx.config.cluster.mode === 'satellite'
-          ? undefined
+          ? satelliteObserver(receipt)
           : watchPush(runtime.ctx.services, job.projectId, item.id, grant),
       account: grant.transport,
       job,
@@ -181,6 +194,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
+    Object.assign(result, receipt);
     return publicationResult(runtime, item, result, offline);
   } finally {
     // Cleanup must never mask a protected-ref change reported by finalize.
@@ -283,6 +297,7 @@ const branchMetadata = ({ state }, git) => ({
   replay: git.replay,
   committed: git.committed,
   pushed: git.pushed,
+  replacedCommit: git.replacedCommit,
   pushSkipped:
     state.localBranches && !git.error && git.commits > 0
       ? 'project-disabled'

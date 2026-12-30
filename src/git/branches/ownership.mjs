@@ -1,6 +1,7 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 
+import { replaced } from '../ci/replaced.mjs';
 import { GITHUB_API } from '../constants.mjs';
 import { hostRequest } from '../http.mjs';
 import { effectivePolicy } from '../policy.mjs';
@@ -10,7 +11,7 @@ import { parseRemote } from '../remote.mjs';
 /** @import { Services, Project } from '#services/types.d.ts' */
 /** @typedef {Pick<Project,'id'|'source'>} Repository */
 /** @typedef {(suffix:string)=>Promise<any>} Reader */
-/** @typedef {(branch:string,sha:string|null,createdSince?:number,verify?:boolean)=>Promise<void|boolean>} Observer */
+/** @typedef {(branch:string,sha:string|null,publication?:number|{previous:string},verify?:boolean)=>Promise<void|boolean>} Observer */
 
 /**
  * Pin the newest activity, including deletions, to the actual receive-pack
@@ -98,6 +99,31 @@ export const observe = async (
   }
 };
 
+/** @param {Services['kv']} kv - Shared store
+ * @param {Repository} remote - Granted source
+ * @param {Reader} get - GitHub API
+ * @param {{branch:string,sha:string,since:number,jobId:string}} creation - Published tip */
+async function saveCreation(kv, remote, get, { branch, sha, since, jobId }) {
+  const key = JSON.stringify([remote.id, remote.source, branch]);
+  const pending = {
+    source: remote.source,
+    branch,
+    commit: sha,
+    jobId,
+    observedAt: Date.now(),
+    observedSha: sha,
+    creationId: null,
+  };
+  await kv.set('git-created', key, pending);
+  const id = await creationId(get, branch, sha, since);
+  if (id) {
+    await kv.compareAndSet('git-created', key, pending, {
+      ...pending,
+      creationId: id,
+    });
+  }
+}
+
 /**
  * Track both executor publication and an owner's deferred push.
  * @param {Services} services - Primary
@@ -142,36 +168,23 @@ export const watchPush = (
     return response.status === 200 ? response.body : null;
   };
 
+  const remote = { id: projectId, source };
   return async (branch, sha, since, verify) => {
-    if (since === undefined || !sha) {
+    if (typeof since === 'object' && sha && since.previous !== sha) {
+      await replaced(services.kv, remote, branch, since.previous);
+    }
+    if (typeof since !== 'number' || !sha) {
       const project = await services.projects.get(projectId);
       const defaults = await services.settings.get('gitPolicy');
       const policy = effectivePolicy(defaults, project.providerOverrides);
-      const saved = await observe(services, { id: projectId, source }, branch, {
+      const saved = await observe(services, remote, branch, {
         sha,
         maxMinutes: policy.ownershipMaxAgeMinutes,
         get: verify && github ? get : undefined,
       });
       return saved?.verified === true;
     }
-    const key = JSON.stringify([projectId, source, branch]);
-    const pending = {
-      source,
-      branch,
-      commit: sha,
-      jobId,
-      observedAt: Date.now(),
-      observedSha: sha,
-      creationId: null,
-    };
-    await services.kv.set('git-created', key, pending);
-    const id = await creationId(get, branch, sha, since);
-    if (id) {
-      await services.kv.compareAndSet('git-created', key, pending, {
-        ...pending,
-        creationId: id,
-      });
-    }
+    await saveCreation(services.kv, remote, get, { branch, sha, since, jobId });
   };
 };
 

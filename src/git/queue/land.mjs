@@ -12,6 +12,7 @@ import {
 import { assertJobBranch } from '#services/job-branch.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
+import { replaced } from '../ci/replaced.mjs';
 import { buildGrant, releaseGrants } from '../grant.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { prepareTransport } from '../transport.mjs';
@@ -343,6 +344,12 @@ async function cleanupBranch(
           `:${topic}`,
         ],
         options
+      );
+      await replaced(
+        ctx.services.kv,
+        { id: lane.project, source },
+        branch,
+        head
       );
     } catch {
       ctx.log.warn(

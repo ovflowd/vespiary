@@ -11,7 +11,11 @@ import { ownBranch } from '#services/job-branch.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { commitById, git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
-import { publicationBranch, checkOwner } from './publication-branch.mjs';
+import {
+  publicationBranch,
+  checkOwner,
+  observeUpdate,
+} from './publication-branch.mjs';
 import {
   checkProtection,
   inspectBranch,
@@ -422,7 +426,7 @@ const updateRemote = async (transport, target) => {
   if (old) {
     const status = await push;
     await record?.(status);
-    await target.observe?.(target.destination.branch, commit);
+    await observeUpdate(target, status, old);
     return false;
   }
   const status = await push.catch(async error => {

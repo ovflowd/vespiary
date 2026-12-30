@@ -36,6 +36,7 @@ it('starts one landing worker even with a stored automatic grant', async test =>
       [
         5000,
         CLI_REFRESH_MS,
+        5000, // Queued run cancellation is independent of CI observation.
         CREDENTIAL_RETRY_MS,
         5000,
         5000,

@@ -71,7 +71,7 @@ const repositoryTarget = (account, repo) => {
 };
 
 /**
- * @param {boolean|'ci'|'cleanup'} pulls - Requested capability
+ * @param {boolean|'ci'|'cleanup'|'cancel'} pulls - Requested capability
  * @returns {Readonly<Record<string, string>> | undefined}
  * Effective permission names for the authenticated installation.
  */
@@ -85,6 +85,9 @@ const permissionsFor = pulls => {
       metadata: 'read',
       pull_requests: 'read',
     };
+  }
+  if (pulls === 'cancel') {
+    return { contents: 'read', administration: 'read', actions: 'write' };
   }
   if (pulls === 'ci') {
     permissions = {
@@ -137,11 +140,31 @@ function repositoryBody(response, suffix, method, ci) {
   return expectOk(response, 'GitHub request').body;
 }
 
+/** @param {Context['services']} services - Primary
+ * @param {Project} project - Configured repository
+ * @param {string} suffix - Repository endpoint
+ * @param {Awaited<ReturnType<typeof hostRequest>>} response - GitHub reply */
+async function observeBranch(services, project, suffix, response) {
+  if (
+    /^\/branches\/[^/]+$/.test(suffix) &&
+    [200, 404].includes(response.status)
+  ) {
+    const defaults = await services.settings.get('gitPolicy');
+    const policy = effectivePolicy(defaults, project.providerOverrides);
+    const name = decodeURIComponent(suffix.slice('/branches/'.length));
+    await observe(services, project, name, {
+      sha:
+        response.status === 404 ? null : (response.body?.commit?.sha ?? null),
+      maxMinutes: policy.ownershipMaxAgeMinutes,
+    });
+  }
+}
+
 /**
  * Open only the configured GitHub repository.
  * @param {Context} ctx - Primary
  * @param {Project} project - Saved source
- * @param {boolean|'ci'|'cleanup'} pulls - Request PR or required CI permissions for an app
+ * @param {boolean|'ci'|'cleanup'|'cancel'} pulls - Request PR or required CI permissions for an app
  * @returns {Promise<{ target: { apiUrl: string; baseUrl: string; }; fetch: FetchLike; account: GitAccountRecord; token: string; expiresAt: number | null; get: (suffix: string, method?: string, body?: unknown) => Promise<any>; repo: { path: string; host: string; transport: 'https' | 'ssh' | 'other'; }; }>}
  * A host client and credential scoped to the configured repository.
  */
@@ -155,14 +178,20 @@ export const githubRepository = async (ctx, project, pulls = false) => {
   }
   const { target, path } = repositoryTarget(account, repo);
 
-  if (pulls === 'cleanup') {
+  const ci = pulls === 'ci' || pulls === 'cancel';
+  const limited = pulls === 'cleanup' || pulls === 'cancel';
+  if (limited) {
     await checkLimit(ctx, account.id);
   }
   const permissions = permissionsFor(pulls);
-  const { token, apiHost, expiresAt } = await httpsToken(ctx, account, {
-    repo: path,
-    permissions,
-  });
+  const { token, apiHost, expiresAt, checkCurrent } = await httpsToken(
+    ctx,
+    account,
+    {
+      repo: path,
+      permissions,
+    }
+  );
   const fetch = apiHost.fetch;
   /** @param {string} suffix - Repository endpoint
    * @param {string} method - HTTP verb
@@ -170,18 +199,23 @@ export const githubRepository = async (ctx, project, pulls = false) => {
    * @returns {Promise<any>} The accepted API response body.
    */
   const get = async (suffix, method = 'GET', body = undefined) => {
-    if (pulls === 'cleanup') {
+    if (limited) {
       await checkLimit(ctx, account.id);
     }
+    await checkCurrent?.();
     const response = await hostRequest(
       fetch,
       `${target.apiUrl}/repos/${path}${suffix}`,
       { token, verifyEndpoint: true, method, body }
     );
-    if (pulls === 'cleanup') {
+    if (limited) {
       await observeLimit(ctx, account.id, response);
     }
-    if (account.connection && permissionDenied(response)) {
+    if (
+      pulls !== 'cancel' &&
+      account.connection &&
+      permissionDenied(response)
+    ) {
       await requestPermission(services.git, account.id, {
         group: capabilityOf(suffix),
         access: method === 'GET' ? 'read' : 'write',
@@ -189,20 +223,8 @@ export const githubRepository = async (ctx, project, pulls = false) => {
         revision: account.connectionRevision ?? 0,
       });
     }
-    if (
-      /^\/branches\/[^/]+$/.test(suffix) &&
-      [200, 404].includes(response.status)
-    ) {
-      const defaults = await services.settings.get('gitPolicy');
-      const policy = effectivePolicy(defaults, project.providerOverrides);
-      const name = decodeURIComponent(suffix.slice('/branches/'.length));
-      await observe(services, project, name, {
-        sha:
-          response.status === 404 ? null : (response.body?.commit?.sha ?? null),
-        maxMinutes: policy.ownershipMaxAgeMinutes,
-      });
-    }
-    return repositoryBody(response, suffix, method, pulls === 'ci');
+    await observeBranch(services, project, suffix, response);
+    return repositoryBody(response, suffix, method, ci);
   };
   const auth = { account, token, expiresAt };
 
