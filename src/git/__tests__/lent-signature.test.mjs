@@ -13,7 +13,13 @@ import { control } from '../queue/control.mjs';
 import { processProject } from '../queue/processor.mjs';
 import { readLane } from '../queue/state.mjs';
 import { signForJob } from '../signing.mjs';
-import { cluster, landed, leased, SATELLITE } from './lending-lab.mjs';
+import {
+  cluster,
+  landed,
+  leased,
+  SATELLITE,
+  untilAsked,
+} from './lending-lab.mjs';
 
 const methods = /** @type {const} */ (['squash', 'rebase', 'keep']);
 
@@ -110,11 +116,7 @@ describe('a candidate that another node builds', () => {
     await work('switch', '-qC', 'target', start);
     await commit('target', { file: 'top\ntarget\nend\n' });
     await publish('HEAD');
-    const { entry } = await repo.drain(item.id, {
-      verdict: 'APPROVED',
-      answers: [['target\nwork\n']],
-    });
-    assert.equal(entry.state, 'landed', entry.reason);
+    const waiting = await untilAsked(repo, item.id, ['target\nwork\n']);
     assert.ok(seen.built.length > 0);
     assert.ok(
       seen.built.every(([, node]) => node === t.nodeId),
@@ -123,6 +125,16 @@ describe('a candidate that another node builds', () => {
     const rows = await lentRows();
     assert.deepEqual(rows, [], 'no other node got a signature');
     assert.deepEqual(seen.refused, []);
+    const { base: expected, candidate } = waiting;
+    const yes = /** @type {const} */ ({
+      action: 'approve',
+      id: item.id,
+      expected,
+      candidate,
+    });
+    await control(repo.ctx, yes, 'person:operator', true);
+    const { entry } = await repo.drain(item.id);
+    assert.equal(entry.state, 'landed', entry.reason);
   });
 
   it('is built on the node with the key after a commit that node does not expect', async test => {

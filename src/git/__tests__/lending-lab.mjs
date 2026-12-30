@@ -21,6 +21,7 @@ import { socketDirectory } from '#test/temp.mjs';
 import { lab, submitAll } from '../queue/__tests__/queue-lab.mjs';
 import { LENDING } from '../queue/candidate-jobs.mjs';
 import { processProject } from '../queue/processor.mjs';
+import { readLane } from '../queue/state.mjs';
 import { signForJob } from '../signing.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -231,3 +232,30 @@ export async function leased(t, test, policy = {}, two = false) {
 
   return { ...made, id, jobId, leaseToken, lending, payload, sign };
 }
+
+/** A satellite wrote and reviewed the repair, so no standing approval covers
+ * it. Works the queue until it asks a person.
+ * @param {Awaited<ReturnType<typeof cluster>>['repo']} repo - Fixture
+ * @param {string} id - Queued entry
+ * @param {string[]} answer - Resolved text of the conflict
+ * @returns {Promise<Entry>} The waiting entry */
+export const untilAsked = async (repo, id, answer) => {
+  const answers = [answer];
+  for (let i = 0; i < 40; i++) {
+    await processProject(repo.ctx, repo.p);
+    const lane = await readLane(repo.ctx, repo.p);
+    const entry = lane.entries.find(item => item.id === id);
+    if (entry?.reason?.includes('A satellite took part')) {
+      return entry;
+    }
+    await repo.serve(async job => {
+      if (job.title.startsWith('Lightweight review')) {
+        return 'APPROVED';
+      }
+      return job.metadata.hunkOnly
+        ? JSON.stringify(answers.shift() ?? [])
+        : undefined;
+    });
+  }
+  return assert.fail('The queue never asked for a person');
+};
