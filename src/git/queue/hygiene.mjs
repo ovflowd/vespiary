@@ -21,7 +21,9 @@ import { group } from './summary.mjs';
 export const live = e =>
   group(e) !== 'Retired' && !needsReconciliation(e) && !e.inFlight;
 
-/** @param {ModuleContext} ctx - Leader
+/** @typedef {{services:{jobs:Pick<ModuleContext['services']['jobs'],'get'|'workRoot'>}}} SeriesContext */
+
+/** @param {SeriesContext} ctx - Job lookups
  * @param {Job} work - Published job
  * @returns {Promise<string[]>} The work and everything it continues. The last id names the series */
 const lineage = async (ctx, work) => {
@@ -47,7 +49,7 @@ const lineage = async (ctx, work) => {
 /**
  * Older queues used a rerun's id for the rerun and all its descendants.
  * Resolve every live entry from the durable series before comparing it.
- * @param {ModuleContext} ctx - Leader
+ * @param {SeriesContext} ctx - Job lookups
  * @param {Entry} entry - Queue entry
  * @param {Job} [work] - Already loaded job
  */
@@ -193,7 +195,37 @@ export async function withdraw(ctx, p, { lane, entry: e }, reason) {
   replace(lane, e, next);
 }
 
-/** @param {ModuleContext} ctx - Daemon
+/** Apply local admission rules to a proposed lane before remote inspection.
+ * @param {SeriesContext} ctx - Job lookups
+ * @param {Lane} lane - Queue including new entry
+ * @param {Job} job - Reviewed work
+ * @returns {Promise<Entry>} Proposed entry after replacing older rounds */
+export async function checkAddition(ctx, lane, job) {
+  const entries = lane.entries;
+  const added = entries.at(-1);
+  if (!added) {
+    throw conflict('Missing reviewed entry');
+  }
+  await supersede(ctx, lane, job, added);
+  for (const e of entries.slice(0, -1)) {
+    if (group(e) === 'Retired') {
+      continue;
+    }
+    if (!e.sourceBranch && added.sourceBranch) {
+      const source = await ctx.services.jobs.get(e.id);
+      e.sourceBranch = sourceBranch(source);
+    }
+    if (
+      e.head === added.head ||
+      (added.sourceBranch && e.sourceBranch === added.sourceBranch)
+    ) {
+      throw conflict('Source branch or reviewed commit already queued');
+    }
+  }
+  return added;
+}
+
+/** @param {SeriesContext} ctx - Job lookups
  * @param {Lane} lane - Updated queue
  * @param {Job} job - New head
  * @param {Entry} added - Newly approved entry */

@@ -302,7 +302,7 @@ const prepareMerge = async (context, options, { base, gitDir, jobId }) => {
     merged: state,
     resume: false,
   });
-  const conflicts = await mergeLists(String(options.cwd), state);
+  const conflicts = await mergeLists(context, options, state);
   if (!conflicts && merged.entries.length) {
     await stageWork(context, options, gitDir, { jobId, pending: base });
   }

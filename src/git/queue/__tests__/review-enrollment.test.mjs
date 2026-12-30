@@ -302,7 +302,7 @@ for (const update of ['push', 'acknowledgement', 'pull request sync']) {
     } else if (update === 'acknowledgement') {
       await jobs.ack([work.id], actor);
     } else {
-      await jobs.recordPullState(work.id, 1, 'closed');
+      await jobs.recordPullState(work.id, 1, { state: 'closed' });
     }
     const updated = await jobs.get(work.id);
     assert.ok(updated.updatedAt > review.createdAt);

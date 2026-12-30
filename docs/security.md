@@ -703,7 +703,10 @@ the batch retains its individual authorization checks and audit entry.
 Use `vespiary approvals bulk-decide deny REF1 REF2` to reject requests, or
 replace `deny` with `cancel` to withdraw them, or with `dismiss` to close them unanswered. For review loops use
 `bulk-decide review REF1 REF2 --review-choice another` (also `three`, `sweep`
-or `land`). For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
+or `land`). Accepting findings with `land` or `approve REF --land-as-is` requires a fresh owner
+passkey session after the request. Supply it with [the dashboard URL and session](cli.md#merge-queue).
+Acceptance covers only the reviewed commit. The merge queue checks the owner’s role again and
+still requires any separate authorization for the tested candidate. For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
 Add `--note "…"` for a shared note, required for clarification. The
 dashboard skips cards with unsent notes and leaves credential and terms
 dialogs on individual cards. Choosing and withdrawing require admin access.

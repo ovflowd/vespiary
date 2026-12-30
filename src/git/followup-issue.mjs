@@ -1,5 +1,3 @@
-/** @import { Finding as FindingType } from '../review/contract.mjs' */
-
 import { conflict } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
@@ -209,7 +207,7 @@ async function sendIssue(
  * @param {Parameters<ModuleContext['services']['followups']['get']>[0]} scope - Authorized visibility
  * @param {string} id - Follow-up
  * @param {string|{actor:string,confirmedMissing?:boolean}} owner - Authorized actor and optional recovery decision
- * @returns {Promise<{ id: string; fingerprint: string; projectId: string; project: string; workId: string; reviewId: string; finding: FindingType; rule: string; createdAt: number; seenAt: number; reports: number; tries: number; question: string | null; evidence: string | null; needsPerson: string | null; dismissedAt: number | null; fileUrl: string | null; workTitle: any; dismissedBy: any; dismissalReason: any; jobId: any; sourceDigest: string; issueUrl: string | null; privateContext: boolean; }>}
+ * @returns {Promise<Followup>}
  * The follow-up with its recorded issue URL.
  */
 export const exportIssue = (ctx, scope, id, owner) =>

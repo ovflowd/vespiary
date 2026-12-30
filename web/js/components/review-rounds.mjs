@@ -182,6 +182,7 @@ function Attempt({ round, next, label, commitRoot, job }) {
         >${[round.model, round.provider].filter(Boolean).join(' · ')}</span
       >
     </div>
+    ${round.ignoredReviewFiles?.length > 0 && html`<p>Ignored ${round.ignoredReviewFiles.length} extra file entries outside the diff.</p>`}
     ${round.reviewFailure && html`<p>${round.reviewFailure}</p>`}
     ${round.recurring?.length > 0 && html`<p>Recurring blockers ${round.recurring.join(', ')}</p>`}
     ${round.rulings?.map((/** @type {any} */ item) => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}

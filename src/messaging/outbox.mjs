@@ -205,7 +205,7 @@ export const enqueueNotification = async (services, input, options = {}) => {
   if (message.kind === 'question' || message.kind === 'blocked') {
     message.category = 'questions';
   } else if (message.kind === 'alert') {
-    message.category = 'errors';
+    message.category = message.dm || message.to.length ? 'messages' : 'errors';
   } else if (
     message.kind === 'progress' ||
     (!message.dm && !message.to.length)

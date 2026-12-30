@@ -79,6 +79,8 @@ export type Entry = {
   series?: string;
   supersededBy?: string;
   history?: string[];
+  subjects?: Record<string, string>;
+  messageRetry?: boolean;
   direct?: boolean;
   stackedOn?: string;
   repair?: Repair;
@@ -96,7 +98,14 @@ export type Entry = {
   leader?: string;
   solo?: boolean;
   unproven?: string;
-  checksWait?: { candidate: string; since: number };
+  checksWait?: {
+    candidate: string;
+    since: number;
+    missingAt?: number;
+    missingReason?: string;
+    polledAt?: number;
+    protected?: boolean;
+  };
   gate?: Gate;
   comparedAt?: number;
   overlap?: Coverage;
@@ -109,6 +118,8 @@ export type Entry = {
 };
 
 export type Lane = {
+  reportedChecks?: string[];
+  yieldCheckPoll?: boolean;
   project: string;
   name: string;
   base: string;
@@ -125,6 +136,7 @@ export type Lane = {
     automatic?: boolean;
     authorityRevision?: number;
     covered?: string[];
+    excluded?: string[];
   };
   digest?: Digest;
 };
@@ -206,6 +218,7 @@ export type Work = Range & {
   replays?: boolean;
   leader?: boolean;
   title?: string;
+  subjects?: Record<string, string>;
   unsigned?: boolean;
 };
 

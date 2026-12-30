@@ -9,11 +9,7 @@ import {
 } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
-import { conflict } from '#core/errors.mjs';
-import { queueAddress } from '#git/branches/work-target.mjs';
-import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
 import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
-import { landingHead, readLane } from '#git/queue/state.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
@@ -22,13 +18,15 @@ import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
+import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
 import { workBases, outsideQueue } from './work-base.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Context} from './review/autopilot.mjs' */
-/** @import { ApprovalsDeps, Job, JobResult, ServiceDeps, QueueDeps, Project } from './types.d.ts' */
+/** @import { Round } from './review/prompts.mjs' */
+/** @import { Job, JobResult, ServiceDeps, QueueDeps, Project } from './types.d.ts' */
 /**
  * A fix branch may have a different job ID from the root of its series, and a
  * different name from the branch of the first round. A round that failed or was
@@ -157,60 +155,15 @@ async function submitReview(deps, project, work, { now, automatic }) {
   }
 }
 
-/** @param {Context['data']} data - Review series
- * @param {Context['policy']} policy - Effective review settings
- * @param {string|undefined} owner - Explicit owner decision
- * @returns {boolean} Whether approval requests enrollment */
-const willEnrollApproval = (data, policy, owner) =>
-  data.history.at(-1)?.verdict === 'APPROVED' &&
-  enrollOnApproval(policy, owner);
-
-/** Validate enrollment only for an owner decision that requests it.
- * @param {Pick<Context,'project'|'work'|'data'|'policy'> & {deps:ApprovalsDeps}} ctx - Locked work
- * @param {string} review - Reviewed job
- * @param {string} owner - Owner approval */
-export async function assertOwnerEnrollment(
-  { deps, project, work, data, policy },
-  review,
-  owner
-) {
-  if (!willEnrollApproval(data, policy, owner)) {
-    const latest = await latestRound(deps, work);
-    if (latest.id !== work.id) {
-      throw conflict('Superseded by another fix round');
-    }
-    return;
-  }
-  await landingHead(project, work, latestRound.bind(null, deps));
-  const bases = await workBases(deps, project, [work.id]);
-  const base = bases.get(work.id);
-  if (!base) {
-    throw conflict('Cannot determine the branch this work was built for');
-  }
-  const queue = await queuePolicy({ services: deps }, project);
-  const address = queueAddress(queue.bases, base);
-  if (!address) {
-    throw conflict('Choose a configured base to enroll this work');
-  }
-  const lane = await readLane({ services: deps }, project, address, {
-    autopilot: true,
-  });
-  assertIdle(lane.entries);
-  enrollmentOptions(lane.entries, work.id, review);
-}
-
 /** @param {Context} ctx - Locked series
- * @param {Job} job - Latest reviewer
- * @param {string} [owner] - Owner decision
+ * @param {Job} job - Review that approved the work or whose findings the owner accepted
+ * @param {string} [owner] - Verified owner decision
  * @returns {Promise<string|undefined>} Why no landing is expected */
 export async function requestEnrollment(
-  { data, project, work, policy, deps },
+  { project, work, policy, deps },
   job,
   owner
 ) {
-  if (data.history.at(-1)?.verdict !== 'APPROVED') {
-    return;
-  }
   return submitReview(
     deps,
     project,
@@ -220,38 +173,40 @@ export async function requestEnrollment(
       review: job.id,
       autopilot: true,
     },
-    { now: job.finishedAt, automatic: willEnrollApproval(data, policy, owner) }
+    { now: job.finishedAt, automatic: enrollOnApproval(policy, owner) }
   );
 }
 
-/** @param {QueueDeps} deps - Queue store
- * @param {Row} row - Completed job
- * @param {JobResult} result - Executor outcome
- * @param {number} now - Finish time
- * @returns {Promise<boolean>} Whether the review approved its work */
-export async function enrollReview(deps, row, result, now) {
+/** Publish the approval after its follow-ups are filed in the same transaction.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Completed review
+ * @param {JobResult & {round?: Round}} result - Outcome and validated findings
+ * @param {{now: number, parent?: Row}} options - Finish time and reviewed work */
+export async function enrollReview(deps, row, result, { now, parent }) {
   const approved =
     row.kind === 'review' &&
     row.parent_id &&
     !result.metadata?.reviewBlocked &&
     (result.metadata?.verdict === 'APPROVED' ||
       result.resultSummary?.startsWith('APPROVED'));
-  if (approved) {
-    const project = await deps.projects.get(row.project_id, { idOnly: true });
-    await submitReview(
-      deps,
-      project,
-      {
-        id: row.parent_id,
-        head:
-          fromJson(row.metadata, {}).reviewCommit ??
-          result.metadata?.baseCommit,
-        review: row.id,
-      },
-      { now, automatic: true }
-    );
+  if (!approved) {
+    return;
   }
-  return Boolean(approved);
+  if (parent) {
+    await fileAfterLoop(deps, parent, result.round);
+  }
+  const project = await deps.projects.get(row.project_id, { idOnly: true });
+  await submitReview(
+    deps,
+    project,
+    {
+      id: row.parent_id,
+      head:
+        fromJson(row.metadata, {}).reviewCommit ?? result.metadata?.baseCommit,
+      review: row.id,
+    },
+    { now, automatic: true }
+  );
 }
 
 /**

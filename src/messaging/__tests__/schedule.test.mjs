@@ -22,43 +22,60 @@ it('rejects invalid notification rules and times', () => {
   }
 });
 
-it('defaults to human requests and errors without progress, broadcasts or the daily brief', async t => {
+it('tells nobody about events or the daily brief unless a rule turns them on', async t => {
   const h = await createHarness({
     messaging: { progress: { dailyBrief: '00:00' } },
   });
   t.after(() => h.stop());
   const { eventsLog, requests } = h.services;
   await eventsLog.append('job.succeeded', { data: { title: 'Done' } });
-  await eventsLog.append('alert', {
-    data: {
-      broadcast: true,
-      kind: 'orchestrator.usage_restored',
-      level: 'info',
-      text: 'resumed',
-    },
-  });
-  await eventsLog.append('alert', {
-    data: { level: 'error', text: 'Disk full' },
-  });
-  await requests.post({
-    text: 'What is next?',
-    source: 'mcp',
-    fromLabel: 'worker',
-  });
-  await requests.post({
-    text: 'May I deploy?',
-    source: 'mcp',
-    fromLabel: 'worker',
-  });
+  for (const type of ['job.failed', 'job.parked']) {
+    await eventsLog.append(type, {
+      data: { title: 'Broken', error: 'exit 1' },
+    });
+  }
+  await eventsLog.append('orchestrator.state', { data: { state: 'stale' } });
+  for (const level of ['critical', 'error', 'warn', 'info']) {
+    await eventsLog.append('alert', {
+      data: {
+        broadcast: true,
+        kind: level === 'info' ? 'orchestrator.usage_restored' : 'disk',
+        level,
+        text: 'Disk full',
+      },
+    });
+  }
+  for (const text of ['What is next?', 'May I deploy?']) {
+    await requests.post({ text, source: 'mcp', fromLabel: 'worker' });
+  }
   await h.hub.sendBrief();
   await h.settle();
   await h.hub.progress.flush();
-  assert.equal(dms(h).length, 2);
-  const messages = dms(h)
-    .map(m => m.text)
-    .join(' ');
-  assert.match(messages, /Disk full/);
-  assert.match(messages, /answer it under Requests/);
+  h.clock.advance(61 * MINUTE_MS);
+  await h.hub.drainOutbox();
+  assert.equal(dms(h).length, 1);
+  assert.match(dms(h)[0]?.text ?? '', /answer it under Requests/);
+});
+
+it('sends what a saved rule turns on, the daily brief included', async t => {
+  const h = await createHarness({
+    messaging: {
+      progress: { dailyBrief: '00:00' },
+      notifications: {
+        defaults: { failed: 'immediate', brief: 'immediate' },
+      },
+    },
+  });
+  t.after(() => h.stop());
+  await h.services.eventsLog.append('job.failed', {
+    data: { title: 'Broken', error: 'exit 1' },
+  });
+  await h.hub.sendBrief();
+  await h.settle();
+  const messages = dms(h).map(item => item.text);
+  assert.equal(messages.length, 2);
+  assert.match(messages.join(' '), /Job failed/);
+  assert.match(messages.join(' '), /Last 24 h/);
 });
 
 for (const [group, broadcast, presets] of /** @type {const} */ ([
@@ -67,6 +84,7 @@ for (const [group, broadcast, presets] of /** @type {const} */ ([
 ])) {
   it(`preserves rollback presets and counts main twice and release once in ${group ? 'group' : 'private'} warning digests (broadcast ${broadcast})`, async t => {
     const h = await createHarness({
+      messaging: { notifications: { defaults: { warnings: '60m' } } },
       channels: [
         {
           id: 'wa',
@@ -207,7 +225,7 @@ it('defers daily and immediate notices across midnight in the instance zone', as
     messaging: {
       progress: { dailyBrief: '06:00' },
       notifications: {
-        defaults: { finished: 'daily' },
+        defaults: { finished: 'daily', errors: 'immediate' },
         quietStart: '22:00',
         quietEnd: '07:00',
       },
@@ -299,6 +317,19 @@ for (const reminderMinutes of [120, 240]) {
       assert.equal(saved, deliveredAt);
       previous = count;
     }
+
+    await h.services.settings.update('messaging', {
+      notifications: { reminderMinutes: 0 },
+    });
+    await h.hub.reconcile();
+    h.clock.advance(30 * MINUTE_MS);
+    await h.services.eventsLog.append('approval.requested', {
+      data: { approvalId: approval.id, reminder: true },
+    });
+    await h.settle();
+    assert.equal(dms(h).length, previous);
+    const queued = await h.services.kv.keys(OUTBOX_NAMESPACE);
+    assert.deepEqual(queued, []);
   });
 }
 

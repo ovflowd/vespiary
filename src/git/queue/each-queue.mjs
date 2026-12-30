@@ -1,4 +1,5 @@
-import { policyFor } from './policy.mjs';
+import { closeInactiveCheckIncidents } from './alerts.mjs';
+import { laneKey, policyFor } from './policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -9,13 +10,19 @@ import { policyFor } from './policy.mjs';
  * @param {AbortSignal} [signal] - Ends the pass before its next branch */
 export async function eachQueue(ctx, work, signal) {
   const projects = await ctx.services.projects.list();
+  /** @type {Map<string,Map<string,string>|undefined>} */
+  const active = new Map();
   for (const p of projects) {
     if (p.sourceKind !== 'git' || !p.pushBranches) {
+      active.set(p.id, new Map());
       continue;
     }
+    active.set(p.id, undefined);
     try {
       const policy = await policyFor(ctx, p);
-      for (const base of policy.enabled ? policy.bases : []) {
+      const bases = policy.enabled ? policy.bases : [];
+      active.set(p.id, new Map(bases.map(base => [base, laneKey(p, base)])));
+      for (const base of bases) {
         if (signal?.aborted) {
           return;
         }
@@ -25,4 +32,5 @@ export async function eachQueue(ctx, work, signal) {
       ctx.log.warn({ err: error }, 'Merge queue tick failed');
     }
   }
+  await closeInactiveCheckIncidents(ctx, active, signal);
 }

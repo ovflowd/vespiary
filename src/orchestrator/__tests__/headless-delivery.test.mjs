@@ -449,11 +449,14 @@ describe('durable headless delivery', () => {
         assert.equal(h.tmux.typed.length, attempts);
         assert.equal(h.tmux.state.pane, draft);
       } else {
-        assert.equal(enters(h), restored ? 5 : 6);
-        assert.equal(alerts(h, 'orchestrator.nudge_pending'), restored ? 0 : 1);
+        assert.equal(enters(h), restored ? 4 : 3);
+        assert.equal(
+          alerts(h, 'orchestrator.delivery_uncertain'),
+          restored ? 0 : 1
+        );
         assert.equal(
           h.tmux.typed.filter(line => line === queued[0].line).length,
-          2
+          1
         );
       }
     });

@@ -330,7 +330,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.notifications.channels`        | none                                                                            | Channel id, then `dm` or `group`, then category                                          |
 | `messaging.notifications.quietStart`      | `00:00`                                                                         | First quiet minute in `instance.timezone`                                                |
 | `messaging.notifications.quietEnd`        | `00:00`                                                                         | First audible minute. Equal times disable quiet hours                                    |
-| `messaging.notifications.reminderMinutes` | `240` in attention, `60` otherwise                                              | Starting reminder gap per decision and destination, 1–43200 minutes                      |
+| `messaging.notifications.reminderMinutes` | `0` (off)                                                                       | Minutes before repeating a pending decision (1–43200). `0` is off.                       |
 | `messaging.approvals.timeoutSec`          | `600`                                                                           | An approval nobody answers expires, which counts as no                                   |
 | `messaging.approvals.inDm`                | `true`                                                                          | Accept approval answers in direct messages, where approvals arrive                       |
 | `messaging.approvals.reactions`           | `true`                                                                          | Accept a thumbs-up or thumbs-down reaction on the approval message                       |
@@ -346,9 +346,11 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.web.enabled`                   | `true`                                                                          | The dashboard's own chat                                                                 |
 | `messaging.web.retentionDays`             | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
 
-When the overview is off, other daily items go out at 11:00. In attention mode, the gap
-between decision reminders doubles after each reminder up to 24 hours. An explicitly set
-starting gap longer than 24 hours stays fixed.
+Under `attention`, the daily overview also needs a `brief` rule; see
+[notification settings](messaging.md#notification-settings).
+When the overview is off, other daily items go out at 11:00. When decision reminders are on,
+attention mode doubles the gap between them after each reminder, up to 24 hours. A starting gap
+longer than 24 hours stays fixed.
 
 The rate limit counts progress and other messages separately. Extra messages wait for a free slot;
 immediate alerts and approvals are exempt from the hourly limit.

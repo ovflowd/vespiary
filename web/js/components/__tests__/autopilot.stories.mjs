@@ -1,11 +1,15 @@
 import { useState } from 'preact/hooks';
 import { expect, spyOn, within, userEvent, waitFor } from 'storybook/test';
 
-import { api } from '../../lib/api.mjs';
+import { api, ApiError } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { status as daemon } from '../../lib/status.mjs';
 import { JobHeader } from '../../pages/job/job-header.mjs';
+import {
+  ReviewLoopsPage,
+  ReviewOverview,
+} from '../../pages/overview/reviews.mjs';
 import { ReviewSettings } from '../../pages/projects/review-settings.mjs';
 import {
   AutopilotBadge,
@@ -625,6 +629,19 @@ export const Converging = {
 };
 
 /** @type {StoryObj} */
+export const FailedReview = {
+  render: () =>
+    html`<${ReviewProblem}
+      owner
+      job=${{ autopilot: { status: 'stuck', failureAt: Date.UTC(2026, 11, 15, 12), failureVersion: '0.1.2', reason: 'Review infrastructure failed after two retries. Setup could not write to the package store.' } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/Failed .* Vespiary 0\.1\.2/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj} */
 export const StuckPublish = {
   beforeEach: () => {
     const mock = spyOn(api, 'get').mockResolvedValue({
@@ -775,11 +792,37 @@ export const RetriedReview = {
 };
 
 /** @type {StoryObj} */
+export const OwnerAccepted = {
+  render: () =>
+    loop('approved', {
+      counts: [1],
+      reviewId: 'j_review',
+      ownerDecision: 'ap_example',
+      ownerAcceptanceConfirmed: true,
+    }),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/The owner accepted the findings/)
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Request a fresh review' })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj} */
 export const FindingsAccepted = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      id: 'j_review',
+      state: 'succeeded',
+    });
+    return () => get.mockRestore();
+  },
   render: () =>
     html`<${AutopilotBadge}
         job=${{ autopilot: { status: 'approved', round: 1, limit: 3, counts: [1], trend: 'flat' } }}
-      />${loop('approved', { counts: [2, 1], reviewId: 'j_review' })}`,
+      />${loop('approved', { counts: [2, 1], reviewId: 'j_review', ownerDecision: 'ap_legacy_socket', ownerAcceptanceConfirmed: false })}`,
   play: async ({ canvas }) => {
     await expect(canvas.queryByText(/ready to land/)).toBeNull();
     await expect(
@@ -787,9 +830,10 @@ export const FindingsAccepted = {
     ).toBeVisible();
     const post = spyOn(api, 'post').mockResolvedValue({});
     try {
-      await userEvent.click(
-        canvas.getByRole('button', { name: 'Request a fresh review' })
-      );
+      const request = await canvas.findByRole('button', {
+        name: 'Request a fresh review',
+      });
+      await userEvent.click(request);
       await expect(post).toHaveBeenCalledWith('/jobs/j_review/run-again', {});
     } finally {
       post.mockRestore();
@@ -819,3 +863,107 @@ export const LandingAllowed = {
     await expect(hide).toHaveAttribute('aria-expanded', 'true');
   },
 };
+
+/**
+ * @param {'refused'|'overview'|'table'} site - Dashboard entry point
+ * @param {boolean} deleted - Whether the rerun source was deleted
+ * @returns {StoryObj} Recovery for the selected state.
+ */
+function freshReviewCase(site, deleted) {
+  const reviewId = 'j_refused';
+  const work = { id: 'j_current_fix', title: 'Update invoices' };
+  const history = [
+    {
+      ...round,
+      workId: work.id,
+      provider: 'ollama',
+      model: 'alternate',
+      ignoredReviewFiles: ['README.md', 'src/context'],
+    },
+  ];
+  return {
+    beforeEach: () => {
+      const get = spyOn(api, 'get').mockImplementation(async path => {
+        if (path === '/review/metrics') {
+          return {
+            items: [
+              {
+                id: 'j_work',
+                title: work.title,
+                status: 'stuck',
+                needsAction: true,
+                refusedReviewId: reviewId,
+              },
+            ],
+            stuck: 1,
+            approvalRate: null,
+          };
+        }
+        if (path === `/jobs/${reviewId}` && deleted) {
+          throw new ApiError(404, 'E_NOT_FOUND', 'Review was deleted');
+        }
+        return { id: reviewId, state: 'succeeded' };
+      });
+      return () => get.mockRestore();
+    },
+    render: () => {
+      switch (site) {
+        case 'overview':
+          return html`<${ReviewOverview} />`;
+        case 'table':
+          return html`<${ReviewLoopsPage} />`;
+        case 'refused':
+          return loop('stuck', {
+            reason:
+              'Review report refused after two retries. inspected.files covers 1 of 2 changed files. Request a fresh review, preferably with another model.',
+            reviewId,
+            workId: work.id,
+            history,
+          });
+      }
+    },
+    play: async ({ canvas }) => {
+      if (site === 'refused') {
+        await expect(canvas.getByText(/inspected.files covers/)).toBeVisible();
+        await expect(
+          canvas.getByText(/Ignored 2 extra file entries/)
+        ).toBeVisible();
+      }
+      if (deleted) {
+        await waitFor(() =>
+          expect(api.get).toHaveBeenCalledWith(
+            `/jobs/${reviewId}`,
+            expect.anything()
+          )
+        );
+        await expect(
+          canvas.queryByRole('button', { name: 'Request a fresh review' })
+        ).toBeNull();
+        return;
+      }
+      const post = spyOn(api, 'post').mockResolvedValue({});
+      try {
+        const button = await canvas.findByRole('button', {
+          name: 'Request a fresh review',
+        });
+        await userEvent.click(button);
+        await expect(post).toHaveBeenCalledWith(
+          `/jobs/${reviewId}/run-again`,
+          {}
+        );
+      } finally {
+        post.mockRestore();
+      }
+    },
+  };
+}
+
+export const RefusedReport = freshReviewCase('refused', false);
+export const RefusedReportReviewDeleted = freshReviewCase('refused', true);
+export const OverviewRefusedReport = freshReviewCase('overview', false);
+export const OverviewRefusedReportReviewDeleted = freshReviewCase(
+  'overview',
+  true
+);
+export const TableRefusedReport = freshReviewCase('table', false);
+export const TableRefusedReportReviewDeleted = freshReviewCase('table', true);

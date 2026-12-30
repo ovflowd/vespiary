@@ -268,7 +268,7 @@ const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
       ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds', 'rerun')}
       ${choices.includes('sweep') && action('sweep', 'Class sweep', 'Authorize a class sweep', 'layers')}
       ${action('deny', 'Cancel loop', 'Stop the review loop without landing', 'circleStop')}
-      ${choices.includes('land') && action('land', 'Accept findings', 'Accept outstanding findings and record minor follow-ups for this commit. The merge queue still needs a fresh approved review.')}
+      ${choices.includes('land') && action('land', 'Accept findings', 'Confirm with a passkey to file follow-ups and queue this commit for checks.')}
       ${dismiss}
     </div>`;
   }

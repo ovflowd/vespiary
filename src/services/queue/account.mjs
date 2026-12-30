@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+/** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps } from '../types.d.ts' */
 
@@ -7,6 +8,24 @@ export const accountFields = {
   accountId: z.string().min(1).nullish(),
   accountFailover: z.boolean().optional(),
 };
+
+/** Resolve the provider and account defaults consistently before enqueueing.
+ * @param {Settings['swarm']} swarm - Instance defaults
+ * @param {{kind?:string, provider?:string, accountId?:string|null, accountFailover?:boolean}} target - Requested routing
+ * @returns {{provider:string, accountId?:string|null, accountFailover?:boolean}} Effective routing */
+export function accountTarget(swarm, target) {
+  const defaults = target.kind === 'review' ? swarm.review : swarm;
+  const preferred = defaults.provider ?? swarm.provider;
+  const { provider = preferred, accountId, accountFailover } = target;
+  if (accountId === undefined && provider === preferred) {
+    return {
+      provider,
+      accountId: defaults.account,
+      accountFailover: accountFailover ?? defaults.accountFailover,
+    };
+  }
+  return { provider, accountId, accountFailover };
+}
 
 /** Update a pin under the caller's job lock, preserving it on unrelated edits.
  * @param {QueueDeps} deps - Queue

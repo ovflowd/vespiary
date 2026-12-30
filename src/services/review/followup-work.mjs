@@ -3,7 +3,7 @@ import { sqlList } from '#store/sql.mjs';
 
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,followups:boolean,dismissed:boolean,updatedAt:number}} Work */
+/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,landedHeads:Map<string,string>,followups:boolean,dismissed:boolean,updatedAt:number}} Work */
 
 /** Reporters kept per record. Only one that still has a future matters. */
 const REPORTERS = 20;
@@ -43,7 +43,7 @@ export function settledWork(ids, works) {
  * out. `leftAt` can be the time of the update, so it does not tell when.
  * @param {ServiceDeps} deps - Services
  * @returns {Promise<{ landed: Map<string, number>, live: Set<string>, removed:
- * Set<string>, projects: Set<string> }>} Which jobs the queues landed, hold or
+ * Set<string>, projects: Set<string>, heads:Map<string,{project:string,head:string,reviewedAt:number}> }>} Which jobs the queues landed, hold or
  * removed, and their projects
  */
 async function queued({ store }) {
@@ -53,6 +53,7 @@ async function queued({ store }) {
   /** @type {Map<string,number>} */
   const landed = new Map();
   const live = new Set();
+  const heads = new Map();
   const removed = new Set();
   const projects = new Set();
   for (const row of rows) {
@@ -67,10 +68,15 @@ async function queued({ store }) {
         removed.add(id);
       } else if (!['retired', 'superseded'].includes(state)) {
         live.add(id).add(gate?.of);
+        heads.set(id, {
+          project: lane.project,
+          head: e.head,
+          reviewedAt: e.reviewedAt,
+        });
       }
     }
   }
-  return { landed, live, removed, projects };
+  return { landed, live, removed, projects, heads };
 }
 
 /** The queue drops old entries, and the audit log does not know what it only
@@ -96,10 +102,11 @@ async function withAudit({ store }, ids, landed) {
 
 /** @param {ServiceDeps} deps - Services
  * @param {string[]} ids - Jobs
- * @returns {Promise<Map<string,number>>} When the merge queue landed them */
-export async function landedAt(deps, ids) {
-  const { landed } = await queued(deps);
-  return withAudit(deps, ids, landed);
+ * @returns {Promise<{landed:Map<string,number>,heads:Awaited<ReturnType<typeof queued>>["heads"]}>} Landings and active entries */
+export async function loopQueue(deps, ids) {
+  const { landed, heads } = await queued(deps);
+  const times = await withAudit(deps, ids, landed);
+  return { landed: times, heads };
 }
 
 /** Find work a person had reviewed outside its loop. It can land although the
@@ -160,6 +167,17 @@ function ending(root, ids, queue) {
   }
 }
 
+/** @param {Row} row - Work item
+ * @returns {boolean} Whether the host confirms this exact commit merged */
+export function pullLanded(row) {
+  const { commit, pullRequest } = fromJson(row.metadata, {});
+  return Boolean(
+    commit &&
+    pullRequest?.state === 'merged' &&
+    pullRequest.mergedHead === commit
+  );
+}
+
 /** Find out what became of work items, by the job ID of their first round.
  * Deleted jobs are left out: nothing is known about them.
  * @param {ServiceDeps} deps - Services
@@ -195,23 +213,29 @@ export async function workStates(deps, roots) {
       members.map(row => row.id),
       queue
     );
-    const done = members.some(
+    const rootData = fromJson(root.review_data, {});
+    const landedMembers = members.filter(
       row =>
         landed.has(row.id) ||
-        fromJson(row.review_data, {}).landed === true ||
-        fromJson(row.metadata, {}).pullRequest?.state === 'merged'
+        pullLanded(row) ||
+        (rootData.landedHead &&
+          rootData.landedHead === fromJson(row.metadata, {}).commit)
     );
     const pending = reason ? 'ended' : 'active';
     const canLand = members.some(
       row => queue.live.has(row.id) || queue.approved.has(row.id)
     );
     works.set(id, {
-      state: done ? 'landed' : pending,
+      state:
+        landedMembers.length || rootData.landed === true ? 'landed' : pending,
+      landedHeads: new Map(
+        landedMembers.map(row => [row.id, fromJson(row.metadata, {}).commit])
+      ),
       reason: reason ?? '',
       title: root.title,
       base: root.base_ref,
       finished: root.state === 'succeeded',
-      dismissed: !canLand && fromJson(root.review_data, {}).dismissed === true,
+      dismissed: !canLand && rootData.dismissed === true,
       updatedAt: Number(root.updated_at),
       followups: fromJson(root.metadata, {}).followups === true,
     });

@@ -20,7 +20,12 @@ import {
   waitingForPerson,
 } from '../landing-decision.mjs';
 import { lanes } from '../merge.mjs';
-import { comparison, projectPage, repositoryPage } from '../policy.mjs';
+import {
+  comparison,
+  policyFor,
+  projectPage,
+  repositoryPage,
+} from '../policy.mjs';
 import { readLane, saveLane } from '../state.mjs';
 
 /** @import { Approval } from '#services/types.d.ts' */
@@ -584,6 +589,8 @@ for (const target of ['release/basic', 'release/stable']) {
       entries: [entry],
     } = await queueOf(t, 'git@github.com:acme/web.git');
     lane.base = target;
+    const project = await t.services.projects.get(lane.project);
+    const policy = await policyFor(ctx, project);
     await landingDecision(ctx, lane, entry);
     const initial = entry.decisionRef;
     assert.ok(initial);
@@ -594,11 +601,11 @@ for (const target of ['release/basic', 'release/stable']) {
     for (let i = 0; i < 2; i++) {
       await landingDecision(ctx, lane, entry);
       assert.equal(entry.decisionRef, initial);
-      const waiting = await waitingForPerson(ctx, lane, entry);
+      const waiting = await waitingForPerson(ctx, lane, entry, policy);
       assert.equal(waiting, true);
     }
     await t.store.run("UPDATE jobs SET base_ref='next' WHERE id=?", [entry.id]);
-    const stale = await waitingForPerson(ctx, lane, entry);
+    const stale = await waitingForPerson(ctx, lane, entry, policy);
     assert.equal(stale, false);
     await landingDecision(ctx, lane, entry);
     assert.notEqual(entry.decisionRef, initial);

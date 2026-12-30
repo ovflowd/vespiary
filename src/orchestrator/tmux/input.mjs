@@ -11,6 +11,7 @@ import {
   typedLine,
 } from '../pane-input.mjs';
 import { retireInput } from '../wake.mjs';
+import { holdAndCapture, submitOnce } from './queued.mjs';
 import { confirmation, followTurn } from './receipt.mjs';
 
 /** @import { PanePrompt, Tmux } from './types.d.ts' */
@@ -68,6 +69,7 @@ export const observeInput = (guard, pane, hints) => {
  * @param {string} snapshot - Terminal rows, if readable
  */
 const observeReceipt = async (driver, snapshot) => {
+  await driver.watched?.observe(snapshot);
   if (driver.pendingTurn) {
     const waiting = await driver.pendingTurn(snapshot);
     if (!waiting) {
@@ -103,7 +105,10 @@ export const readForGuard = async (driver, provider, activity) => {
   }
   const input = observeInput(runtime.guard, text, hints);
   const { outstanding } = runtime.guard;
-  const stuck = outstanding?.kind === 'direct' ? undefined : outstanding?.input;
+  // A queued message is never cleared or typed again, only watched.
+  const stuck = ['direct', 'queued'].includes(outstanding?.kind ?? '')
+    ? undefined
+    : outstanding?.input;
   const view = classifyPane(text, hints, now);
   return {
     now,
@@ -272,7 +277,7 @@ const captureEcho = async ({ driver, capture, hints }, before, paste) => {
  * @returns {Promise<{before:string,input:string,chip:string}|null>} Verified rendering and pre-typing snapshot
  */
 const typeText = async (pane, text, wake) => {
-  const { runtime, tmux, driver, capture, idle, leading, hints } = pane;
+  const { runtime, tmux, driver, leading, hints } = pane;
   const paste = text.includes('\n') || text.length > MAX_TYPED_LINE;
 
   const verified = await runtime.maySend('typing into the orchestrator');
@@ -283,8 +288,8 @@ const typeText = async (pane, text, wake) => {
   if (valid === false) {
     return null;
   }
-  const before = await capture();
-  if (!idle(before) || !leading()) {
+  const before = await holdAndCapture(pane, wake);
+  if (before === null) {
     return null;
   }
   if (paste) {
@@ -306,12 +311,14 @@ const typeText = async (pane, text, wake) => {
   await driver.sleep(driver.typeDelayMs);
   const pasted = await captureEcho(pane, before, paste);
   const input = promptInput(pasted, hints) ?? '';
-  const chip = paste && pasteChip(input, text) ? input : '';
+  // A CLI can also collapse a long typed line.
+  const chip = pasteChip(input, text) ? input : '';
   if (
     pane.blocked(pane.classify(pasted)) ||
     (!chip && !typedLine(pasted, text, hints))
   ) {
-    return null;
+    // A queued message is never typed again, so it is watched until it shows.
+    return wake.messageKey ? { before, input: text, chip: '' } : null;
   }
 
   const { kind, messageKey } = wake;
@@ -413,15 +420,13 @@ const submitEnter = async (
 /**
  * @param {Reader} pane - Terminal
  * @param {boolean} empty - Echo missing or input discarded
- * @param {Wake} [wake] - Guard delivery
  */
-const trackSubmission = ({ runtime }, empty, wake) => {
+const trackSubmission = ({ runtime }, empty) => {
   runtime.guard.submission ??= {
     since: runtime.clock.now(),
     attempted: false,
     alerted: false,
     empty,
-    messageKey: wake?.messageKey,
   };
 };
 
@@ -433,8 +438,38 @@ const trackMissingEcho = (pane, wake) => {
   if (wake.kind === 'direct') {
     delete pane.runtime.guard.outstanding;
   } else if (pane.runtime.guard.outstanding?.provisional) {
-    trackSubmission(pane, true, wake);
+    trackSubmission(pane, true);
   }
+};
+
+/**
+ * @param {TmuxDriver} driver - Active session
+ * @returns {boolean} Whether an earlier submission is still being followed
+ */
+const awaiting = driver => Boolean(driver.pendingTurn || driver.watched);
+
+/**
+ * A person's message is never typed again, even over a cleared box.
+ * @param {Wake} wake - What was typed
+ * @param {string} after - Capture after Enter
+ * @param {{before:string}} typed - Capture before typing
+ * @returns {boolean} Whether an automatic wake can be typed once more
+ */
+const mayRetype = (wake, after, { before }) =>
+  wake.kind !== 'direct' && after === before;
+
+/**
+ * @param {Reader} pane - Terminal
+ * @param {string} text - Queued message
+ * @param {Wake} wake - Delivery receipt
+ * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck ownership and submit
+ * @returns {Promise<'sent'|'uncertain'>} Delivery result
+ */
+const typeOnce = async (pane, text, wake, pressEnter) => {
+  const written = await typeText(pane, text, wake);
+  return written
+    ? submitOnce(pane, { ...written, text }, wake, pressEnter)
+    : 'uncertain';
 };
 
 /**
@@ -452,7 +487,7 @@ export const submitLine = async (
   text,
   wake = { kind: 'direct' }
 ) => {
-  if (driver.pendingTurn) {
+  if (awaiting(driver)) {
     return 'deferred';
   }
   const pane = reader(driver, hints, wake.kind === 'usage');
@@ -467,6 +502,9 @@ export const submitLine = async (
    * @returns {Promise<boolean>} Whether Enter was sent for the prepared input.
    */
   const pressEnter = (terminal, input) => submitEnter(terminal, input, wake);
+  if (wake.kind === 'queued') {
+    return typeOnce(pane, text, wake, pressEnter);
+  }
   let typed = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (!typed) {
@@ -495,12 +533,12 @@ export const submitLine = async (
     if (after === null) {
       return 'uncertain';
     }
-    if (after === typed.before) {
+    if (mayRetype(wake, after, typed)) {
       typed = null;
     } else if (!unchanged(after, typed.input) || !runtime.guard.outstanding) {
       return 'uncertain';
     }
   }
-  trackSubmission(pane, !typed, wake);
+  trackSubmission(pane, !typed);
   return 'uncertain';
 };

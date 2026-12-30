@@ -314,11 +314,14 @@ export const LandingCadence = {
   },
 };
 
-/** @type {StoryObj<typeof SettingsCard>} */
-export const GrantOff = {
+/** @param {'automatic'|'standing'} approvalMode - Saved grant mode
+ * @param {string} action - Owner action shown for that mode
+ * @returns {StoryObj<typeof SettingsCard>} Saved grant is off and can be activated */
+const grantOff = (approvalMode, action) => ({
   render: () => {
     const initial = {
-      approvalMode: 'automatic',
+      approvalMode,
+      approvalHours: 8,
       requiredChecks: ['build', 'test'],
     };
     const lane = {
@@ -342,11 +345,9 @@ export const GrantOff = {
     /><//>`;
   },
   play: async ({ canvas }) => {
-    await expect(
-      canvas.getByText('An owner must activate this grant')
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole('button', { name: 'Enable automatic landing' })
-    ).toBeVisible();
+    await expect(canvas.getByText('Landing grant is off')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: action })).toBeVisible();
   },
-};
+});
+export const GrantOff = grantOff('automatic', 'Enable automatic landing');
+export const StandingGrantOff = grantOff('standing', 'Approve for 8 h');
