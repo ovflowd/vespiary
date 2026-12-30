@@ -1,6 +1,8 @@
 /** @import { Job } from '#services/models.d.ts' */
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,12 +41,30 @@ const GITHUB = `ghp_${'aB3dE6gH'.repeat(4)}`;
 const DONE = { code: 0, signal: null, spawnError: null };
 const PASSED = '✔ works (0.1ms)\n'.repeat(3000);
 
-/** @import {TestServices} from '#test/types.d.ts' */
+/** @import { Supervisor } from '../types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
+
+/**
+ * Starts the check itself, without the Node.js process that leads its group:
+ * for the many runs that are only about the text the check prints.
+ *
+ * @type {Pick<Supervisor, 'reason' | 'run'>}
+ */
+const ungrouped = {
+  reason: 'exit',
+  async run(command, args, { privateFiles: _files, ...options }, onStart) {
+    const child = spawn(command, args, options);
+    onStart?.(child);
+    const [code, signal] = await once(child, 'close');
+    return { code, signal, spawnError: null };
+  },
+};
+
 /**
  * Runs one check after an agent that always succeeds.
  *
  * @param {string} printed - What the check prints
- * @param {{ command?: string[], keys?: string[], recheck?:string }} [options] - Another check, or keys of the job
+ * @param {{ command?: string[], keys?: string[], recheck?: string, grouped?: boolean }} [options] - Another check, keys of the job, or false for `ungrouped`
  * @returns {Promise<{ error: string; summary: string | undefined; stored: string; prompt: string; log: string; }>}
  */
 const runCheck = async (
@@ -53,6 +73,7 @@ const runCheck = async (
     command = ['/bin/sh', '-c', 'cat printed; exit 1'],
     keys = [KEY],
     recheck,
+    grouped = true,
   } = {}
 ) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-run-gate-'));
@@ -63,10 +84,11 @@ const runCheck = async (
   const output = new MaskedLog(mask, bytes => {
     log += bytes;
   });
-  using supervisor = createSupervisor({
+  using leading = createSupervisor({
     cancelGraceMs: 1000,
     stopFile: join(cwd, 'stop'),
   });
+  const supervisor = /** @type {Supervisor} */ (grouped ? leading : ungrouped);
   /** @type {string[]} */
   const prompts = [];
   await using stack = new AsyncDisposableStack();
@@ -323,7 +345,8 @@ describe('secrets in the output of a check', () => {
       for (const from of [1500, 5500]) {
         for (let length = from; length < from + 420; length += 30) {
           const { stored, prompt } = await runCheck(
-            `${'before it\n'.repeat(700)}${text}\n${after.slice(0, length)}\n`
+            `${'before it\n'.repeat(700)}${text}\n${after.slice(0, length)}\n`,
+            { grouped: false }
           );
           assert.doesNotMatch(stored, /Pa55phrase/);
           assert.doesNotMatch(prompt, /Pa55phrase/);

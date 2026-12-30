@@ -200,6 +200,16 @@ describe(
       assert.equal(code, 0);
     });
 
+    it('calls no signature good that ssh-keygen refuses', async () => {
+      for (const operation of ['verify', 'check-novalidate']) {
+        const code = await runSign({
+          args: ['-Y', operation, '-n', 'git', '-s', join(dir, 'any.sig')],
+          sshKeygen: 'false',
+        });
+        assert.equal(code, 1, operation);
+      }
+    });
+
     it('reports whether the signer answers', async () => {
       const up = await signerStatus({ socket: socketPath });
       assert.equal(up.reachable, true);

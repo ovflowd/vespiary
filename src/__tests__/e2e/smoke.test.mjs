@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+import { socketFetch } from '#core/socket-fetch.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { claudeStream, FAKE_AGENT } from '#test/executor.mjs';
 import { tempDirectory } from '#test/temp.mjs';
@@ -162,7 +163,8 @@ const stopDaemon = async signal => {
 };
 
 /**
- * Polls `vespiary jobs show` until the job reaches one of `states`.
+ * Waits until the job reaches one of `states`. The daemon is asked directly:
+ * each run of the CLI starts a program, and one says how the job ended.
  *
  * @param {string} id - Job id
  * @param {string[]} states - Accepted states
@@ -170,17 +172,22 @@ const stopDaemon = async signal => {
  * @returns {Promise<any>} The job as the CLI shows it
  */
 const waitForJob = async (id, states, timeoutMs) => {
-  /** @type {any} */
-  let job = null;
   await waitForDaemon(
     async () => {
-      job = await vespiary(['jobs', 'show', id]);
-      return states.includes(job.state);
+      const response = await socketFetch(
+        env.VESPIARY_SOCKET ?? '',
+        `/api/v1/jobs/${id}`,
+        { signal: AbortSignal.timeout(5000) }
+      );
+      const { state } = await response.json();
+
+      return states.includes(state);
     },
     `job ${id} to reach ${states.join(' or ')}`,
     timeoutMs
   );
-  return job;
+
+  return vespiary(['jobs', 'show', id]);
 };
 
 describe(

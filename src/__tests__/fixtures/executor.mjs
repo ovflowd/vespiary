@@ -47,6 +47,10 @@ mockHookHost();
  */
 export const FAKE_AGENT = join(import.meta.dirname, 'executor-agent.mjs');
 
+/** The PATH of the executor, where asking the fake agent for its version costs
+ * no start of Node.js. */
+const QUICK_PATH = `${join(import.meta.dirname, 'quick-node')}:${process.env.PATH}`;
+
 /**
  * Exercise the real review export on hosts without user namespaces. Only
  * accept the probe, Git, the fixture setup and the fake agent.
@@ -384,6 +388,7 @@ export const createExecutorHarness = async (options = {}) => {
         // the executor makes.
         env: {
           ...process.env,
+          PATH: QUICK_PATH,
           HOME: paths.home,
           XDG_CONFIG_HOME: join(paths.home, '.config'),
         },
