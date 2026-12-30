@@ -101,3 +101,19 @@ it('names the kept queue and approves there without a base', async () => {
   const approved = await readLane(ctx, p, 'main');
   assert.equal(approved.entries[0]?.state, 'approved');
 });
+
+for (const action of /** @type {const} */ (['revoke', 'pause'])) {
+  it(`does not ${action} one of two queues without saying which`, async () => {
+    await using t = await createTestServices();
+    const { ctx, p } = await retained(t, { approvalMode: 'standing' });
+    const command = { action, id: p.id };
+    await assert.rejects(
+      control(ctx, command, 'person:ada', true),
+      /several merge queues \(origin\/main, main\)/
+    );
+    await control(ctx, { ...command, base: 'main' }, 'person:ada', true);
+    const lane = await readLane(ctx, p, 'main');
+    assert.equal(Boolean(lane.grant), action === 'pause');
+    assert.equal(Boolean(lane.paused), action === 'pause');
+  });
+}

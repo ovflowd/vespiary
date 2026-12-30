@@ -66,6 +66,7 @@ export const publicActions = new Set([
 ]);
 
 const outcomeActions = new Set(['inspect', 'reconcile']);
+const stops = new Set(['pause', 'revoke']);
 /** They change a setting of the project, not the queue. */
 const switches = new Set(['automatic', 'manual']);
 export const controls = z.strictObject({
@@ -221,6 +222,22 @@ async function withdrawRejection(ctx, lane, id, actor) {
     delete entry.unproven;
   }
 }
+/** Without a branch, a stop would end one queue and leave the others landing.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Repository
+ * @param {z.infer<typeof controls>} input - Command */
+async function assertNamesQueue(ctx, p, { action, base }) {
+  if (!stops.has(action) || base !== undefined) {
+    return;
+  }
+  const policy = await policyFor(ctx, p);
+  const addresses = laneBases(policy);
+  if (addresses.length > 1) {
+    throw conflict(
+      `This project has several merge queues (${addresses.join(', ')}). Specify the target branch with --base.`
+    );
+  }
+}
 /** Resolve an add again at pickup, including a retry from an older leader.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Repository
@@ -228,6 +245,7 @@ async function withdrawRejection(ctx, lane, id, actor) {
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
  * @returns {Promise<Lane>} Queue for the validated command */
 async function commandLane(ctx, p, id, input) {
+  await assertNamesQueue(ctx, p, input);
   if (input.action !== 'add') {
     return projectActions.has(input.action)
       ? readLane(ctx, p, input.base)
