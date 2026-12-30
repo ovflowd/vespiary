@@ -749,8 +749,10 @@ Then switch it on from the primary: `vespiary nodes capabilities <node> --enable
   its root and whoever asked; the delivery is audited as the person or orchestrator who asked. The
   bytes wait on the member that queued the drop, and only that member sends it, once the node's
   tunnel is up on it; a member counts a satellite that still heartbeats to another member as
-  awake. A drop being sent can't be cancelled (`409`). `--queue-while-asleep off` refuses such
-  drops (`E_UNAVAILABLE`) instead.
+  awake. If the person who asked is removed, or the API token used is revoked, that member deletes
+  the drop within a minute; so it does when somebody is removed whose file from the dashboard chat
+  the orchestrator queued. A drop being sent can't be cancelled (`409`). `--queue-while-asleep off`
+  refuses such drops (`E_UNAVAILABLE`) instead.
 - **Expiry.** The janitor deletes copies fetched into `files/nodes/` after
   `janitor.nodeFilesRetentionDays` (30 days; at most 7 under pressure and 2 at critical), files
   staged for drops that were never sent, and leftovers of the queue

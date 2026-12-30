@@ -1,5 +1,9 @@
 import { every } from '#core/schedule.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
+import {
+  dropDeletedUploads,
+  dropUnknownUploads,
+} from '#messaging/web-chat.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 
 import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
@@ -12,8 +16,8 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 
 /**
  * Starts the core periodic tasks: lease reclaim, approval expiry, the node
- * heartbeat, housekeeping, the check of the store's files, clock sync and the
- * remote event tail.
+ * heartbeat, housekeeping, the check of the store's files, the cleanup of
+ * dashboard chat files, clock sync and the remote event tail.
  *
  * @param {ModuleContext} ctx - The module context
  * @param
@@ -72,6 +76,17 @@ export const startTimers = (ctx, core) => {
     await services.requests.checkStale();
   });
   periodic('store-files', intervals.storeFilesMs, core.checkFiles);
+
+  // Not only on the leader: a node that led before still has the files it got.
+  periodic('deleted-uploads', intervals.deletedUploadsMs, () =>
+    dropDeletedUploads(ctx)
+  );
+
+  if (ctx.config.cluster.mode !== 'satellite') {
+    periodic('unknown-uploads', intervals.housekeepingMs, () =>
+      dropUnknownUploads(ctx)
+    );
+  }
 
   if (storeClock) {
     periodic('clock-sync', intervals.clockSyncMs, () => storeClock.sync());

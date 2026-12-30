@@ -3,10 +3,10 @@ import { mkdir, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { DAY_MS, HOUR_MS } from '#core/constants.mjs';
+import { DAY_MS } from '#core/constants.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { pruneWebChat, webUploadDir } from '#messaging/web-chat.mjs';
+import { dropUnknownUploads, webUploadDir } from '#messaging/web-chat.mjs';
 import { checkStart } from '#src/start-checks.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
@@ -120,7 +120,7 @@ const startOn = ctx => holdUnknownFiles(ctx, webUploadDir(ctx.paths));
 const SCHEDULED = { apply: true, full: false, scheduled: true };
 
 /**
- * Leaves a file from the dashboard chat, sent two hours ago.
+ * Leaves a file from the dashboard chat, sent longer ago than it keeps any.
  *
  * @param {Paths} paths - The home's paths
  * @returns {Promise<string>} The file
@@ -129,7 +129,7 @@ const chatFile = async paths => {
   const path = join(webUploadDir(paths), 'contract.pdf');
   await mkdir(webUploadDir(paths), { recursive: true });
   await writeFile(path, 'theirs\n');
-  const sent = (Date.now() - 2 * HOUR_MS) / 1000;
+  const sent = (Date.now() - 91 * DAY_MS) / 1000;
   await utimes(path, sent, sent);
 
   return path;
@@ -342,15 +342,17 @@ for (const driver of DRIVERS) {
       await using t = await createTestServices({ driver });
       const ctx = contextOf(t);
       const file = await chatFile(t.paths);
-      const messaging = await t.services.settings.get('messaging');
       const waits = await startOn(ctx);
       assert.equal(waits, true, 'also without any job folder');
-      await pruneWebChat(ctx, messaging);
+      const later = { now: () => Date.now() + 90 * DAY_MS };
+      await dropUnknownUploads(ctx);
+      await dropUnknownUploads({ ...ctx, clock: later });
       let kept = await pathExists(file);
-      assert.ok(kept);
+      assert.ok(kept, 'nobody answered, however long ago it was found');
 
       await runPass(ctx, deps, { apply: true, full: false });
-      await pruneWebChat(ctx, messaging);
+      await dropUnknownUploads(ctx);
+      await dropUnknownUploads({ ...ctx, clock: later });
       kept = await pathExists(file);
       assert.equal(kept, false);
     });
@@ -367,8 +369,14 @@ for (const driver of DRIVERS) {
         size: 7,
         original: 'contract.pdf',
       });
-      const waits = await startOn(contextOf(t));
+      let waits = await startOn(contextOf(t));
       assert.equal(waits, false);
+
+      // Its file is still there when the daemon ends right after the removal.
+      await t.services.people.create({ name: 'Bo', roles: ['owner'] });
+      await t.services.people.remove(person.id);
+      waits = await startOn(contextOf(t));
+      assert.equal(waits, false, 'it knows the file it is about to delete');
     });
 
     it('raises the alert again when it was dismissed or got too old', async () => {
@@ -453,7 +461,7 @@ it('raises an alert at start that a real cleanup ends', async () => {
   assert.match(text, /unfinished changes are kept/);
   assert.match(
     text.slice(0, SHOWN),
-    /set the old database again.*Clean up now.*deletes old chat files/,
+    /set the old database again.*Clean up now.*chat files after the chat's retention time/,
     'the page shows what to do before it cuts the text'
   );
   const before = await daemon.adminFetch('/api/v1/janitor/report');

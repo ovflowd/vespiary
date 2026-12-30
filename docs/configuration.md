@@ -611,8 +611,9 @@ same way. Jobs that were still running are stopped, and their unfinished changes
 - To go back, stop Vespiary and restore the store settings or the database file.
 - To keep the database, run `vespiary janitor run --apply` on that node, or choose **Clean up now**
   under Housekeeping on its Nodes page. A dry run first lists what the janitor would remove,
-  except the files named below. The old job folders stay. Chat files and files queued for a node are deleted soon after if the database
-  does not know them.
+  except the files named below. The old job folders stay. If the database does not know them, files
+  queued for a node are deleted soon after, and chat files after another
+  `messaging.web.retentionDays`.
 
 A worktree with a submodule checked out stays too, since something in there could be uncommitted,
 and Vespiary cannot look without running Git in a folder that the job controls. `vespiary janitor

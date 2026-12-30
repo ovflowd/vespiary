@@ -8,6 +8,7 @@ import { OAUTH_SCOPE_PREFIX } from './oauth/constants.mjs';
 
 /** @import { Principal } from '#access/groups.mjs' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { ApiToken } from '#services/models.d.ts' */
 /** @import { Permission, Person, Services, TokenIdentity, WebSession } from '#services/types.d.ts' */
 /** @import { Auth, Rights, Role } from '../types.d.ts' */
 
@@ -63,10 +64,10 @@ export const authOfSession = session => ({
  * their scope: a client that signed in gets another token every hour, the
  * orchestrator each time Vespiary starts.
  *
- * @param {Pick<TokenIdentity, 'id' | 'role' | 'scope'>} token - The token
+ * @param {Pick<ApiToken, 'id' | 'role' | 'scope'>} token - The token
  * @returns {string} Its scope or its id
  */
-const principalOfToken = ({ id, role, scope }) =>
+export const principalOfToken = ({ id, role, scope }) =>
   scope && (role === 'orchestrator' || scope.startsWith(OAUTH_SCOPE_PREFIX))
     ? scope
     : id;

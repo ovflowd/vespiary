@@ -7,6 +7,7 @@ export const DEFAULT_INTERVALS = {
   nodeHeartbeatMs: 15_000,
   housekeepingMs: HOUR_MS,
   storeFilesMs: MINUTE_MS,
+  deletedUploadsMs: MINUTE_MS,
   eventTailMs: 1_000,
   clockSyncMs: 15_000,
 };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it, mock } from 'node:test';
 
@@ -22,6 +22,7 @@ import { deliverInbox } from '../notification-delivery.mjs';
 import { validateMessagingSettings } from '../platforms/index.mjs';
 import {
   channelsWithWeb,
+  dropUnknownUploads,
   pruneWebChat,
   webChatOn,
   webUploadDir,
@@ -1028,6 +1029,10 @@ describe('dashboard chat', () => {
       await d.services.webChat.upload(owner.id, upload.body.id)
     );
     assert.ok(request.text.includes(stored.path), 'stored once, not twice');
+    assert.ok(
+      basename(stored.path).startsWith(`${owner.id}.`),
+      'the name says whose it is'
+    );
   });
 
   it('refuses a file over the attachment limit before reading it', async () => {
@@ -1050,7 +1055,7 @@ describe('dashboard chat', () => {
     }
   });
 
-  it('deletes unsent uploads and files nobody knows', async () => {
+  it('deletes unsent uploads, and files nobody knows after the retention', async () => {
     const owner = await signIn('Pia', { roles: ['owner'] });
     const { upload, stored } = await uploadPng(owner, 'pixel.png');
     const stray = join(webUploadDir(d.daemon.ctx.paths), 'stray.png');
@@ -1067,14 +1072,19 @@ describe('dashboard chat', () => {
 
     const later = Date.now() + 2 * 3_600_000;
     const messaging = await d.services.settings.get('messaging');
-    await pruneWebChat(
-      { ...d.daemon.ctx, clock: { ...d.daemon.ctx.clock, now: () => later } },
-      messaging
-    );
+    const at = (/** @type {number} */ now) => ({
+      ...d.daemon.ctx,
+      clock: { ...d.daemon.ctx.clock, now: () => now },
+    });
+    await pruneWebChat(at(later), messaging);
 
     const forgotten = await d.services.webChat.upload(owner.id, upload.body.id);
     assert.equal(forgotten, null);
     await assert.rejects(stat(stored.path), { code: 'ENOENT' });
+    await dropUnknownUploads(at(later));
+    const kept = await readFile(stray);
+    assert.deepEqual(kept, PNG);
+    await dropUnknownUploads(at(later + 90 * 24 * 3_600_000));
     await assert.rejects(readFile(stray), { code: 'ENOENT' });
   });
 

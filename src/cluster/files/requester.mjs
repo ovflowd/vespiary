@@ -1,3 +1,6 @@
+import { principalOfToken } from '#api/auth/rights.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
+
 /** @import { ApiToken } from '#services/models.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Requester } from './types.d.ts' */
@@ -59,6 +62,60 @@ const tokenAllowed = async (ctx, by) => {
     token =>
       token.scope === by.scope && token.role === own.role && live(token, now)
   );
+};
+
+/**
+ * Whether a person was removed.
+ *
+ * @param {Pick<ModuleContext, 'services'>} ctx - The module context
+ * @param {string | null} [id] - The person, if there is one
+ * @returns {Promise<boolean>} True when they are gone
+ */
+export const personRemoved = async ({ services }, id) => {
+  if (!id) {
+    return false;
+  }
+
+  try {
+    await services.people.get(id, { idOnly: true });
+
+    return false;
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return true;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * Whether whoever queued a drop is gone for good: their person was removed, or
+ * their token revoked. An orchestrator gets a new token on each start and an
+ * OAuth client on each refresh, so a revoked one of theirs tells nothing.
+ *
+ * @param {Pick<ModuleContext, 'services'>} ctx - The module context
+ * @param {Requester} by - The requester
+ * @returns {Promise<boolean>} True when nobody could send the drop any more
+ */
+export const requesterGone = async (ctx, by) => {
+  const removed = await personRemoved(ctx, by.personId);
+
+  if (removed || !by.tokenId) {
+    return removed;
+  }
+
+  try {
+    const token = await ctx.services.tokens.get(by.tokenId);
+
+    return token.revoked && principalOfToken(token) === token.id;
+  } catch (error) {
+    if (hasErrorCode(error, 'E_NOT_FOUND')) {
+      return true;
+    }
+
+    throw error;
+  }
 };
 
 /**

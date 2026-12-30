@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, open, realpath, writeFile } from 'node:fs/promises';
+import { lstat, open, realpath, rm, writeFile } from 'node:fs/promises';
 import {
   basename,
   dirname,
@@ -209,8 +209,8 @@ const copyExclusive = async (source, path, digest) => {
  *
  * @param {Pick<ModuleContext, 'paths'>} ctx - The module context
  * @param {string} source - The file, absolute or relative to `files/`
- * @returns {Promise<{ size: number, sha256: string, name: string }>} The
- * staged copy
+ * @returns {Promise<{ size: number, sha256: string, name: string, path: string }>}
+ * The staged copy, and where the file is
  */
 export const stageSource = async (ctx, source) => {
   const filesDir = await realpath(ctx.paths.files);
@@ -244,7 +244,12 @@ export const stageSource = async (ctx, source) => {
     copyExclusive(handle, path, sha256)
   );
 
-  return { size: link.size, sha256, name: basename(real) };
+  return {
+    size: link.size,
+    sha256,
+    name: basename(real),
+    path: join(ctx.paths.files, rel),
+  };
 };
 
 /**
@@ -283,6 +288,21 @@ export const stageBytes = async (ctx, bytes) => {
   );
 
   return { size: bytes.length, sha256 };
+};
+
+/**
+ * Deletes a staged copy that is not sent now; one already sent or queued is
+ * gone.
+ *
+ * @param {Pick<ModuleContext, 'paths'>} ctx - The module context
+ * @param {string} sha256 - The staged content
+ * @returns {Promise<void>}
+ */
+export const unstage = async (ctx, sha256) => {
+  await using stack = new AsyncDisposableStack();
+  const dir = await pinDirectory(stack, stagingDir(ctx));
+
+  await rm(join(dir, sha256), { force: true });
 };
 
 /**

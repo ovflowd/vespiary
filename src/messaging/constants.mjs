@@ -259,6 +259,12 @@ export const WEB_CHANNEL_ID = 'web';
 /** An upload no message took within this long is deleted. */
 export const WEB_UPLOAD_PENDING_MS = HOUR_MS;
 
+/** Per node: since when the database does not know a file, by its name. */
+export const UNKNOWN_UPLOADS_NAMESPACE = 'web-chat.unknown-uploads';
+
+/** The alert about files that have to go and that a node cannot delete. */
+export const STUCK_FILES = 'web-chat.stuck_files';
+
 /** Uploads one person may hold before sending them. */
 export const WEB_PENDING_UPLOADS = 50;
 

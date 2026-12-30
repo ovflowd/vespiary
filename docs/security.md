@@ -250,9 +250,11 @@ once the first passkey exists. A right code also tells the browser the owners' n
 platforms that have a chat channel, so the wizard can ask who you are.
 
 Each passkey belongs to a person, and goes with them: removing a person removes their passkeys, the
-sessions those started, their open invites and the
+sessions those started, their open invites, their dashboard chat with
+[its files](messaging.md#the-dashboards-own-chat) and the
 [Git accounts they connected](#peoples-own-git-accounts), and ends the
-[API tokens](#tokens). The first passkey is the owner's: an owner
+[API tokens](#tokens). What they asked the orchestrator stays in its requests, with the names of
+attached files, and so does what it already passed on from a file, such as to a job or a node. The first passkey is the owner's: an owner
 `vespiary init` added, or one the wizard adds with the name you give, in the same step as the
 passkey. More passkeys come from a signed-in session, for yourself or a person you name, or from an
 invite link for a person, who is added first when they are new. An invite works once, is valid for

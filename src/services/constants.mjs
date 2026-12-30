@@ -301,6 +301,12 @@ export const MCP_CONFIRM_KIND = 'mcp.confirm';
 /** Jobs deleted from the history, by id. Their entries are kept for good. */
 export const DELETED_JOBS_NAMESPACE = 'jobs.deleted';
 
+/**
+ * Files of deleted dashboard chat uploads, by name, and removed people, by id.
+ * Kept for good too.
+ */
+export const DELETED_UPLOADS_NAMESPACE = 'web-chat.deleted-uploads';
+
 /** Internal request attribution keyed by job id. */
 export const ISSUE_REQUESTS_NAMESPACE = 'issue.requests';
 

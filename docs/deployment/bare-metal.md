@@ -546,7 +546,9 @@ If you restore on another machine, the old daemon has to stay off. Two that hold
 
 The copy also brings back what was removed after it was made: people, passkeys, API tokens, and the
 credentials of Git accounts, Vespiary's and [people's own](../security.md#peoples-own-git-accounts).
-Remove them again, and delete at its host any token that must not work any more.
+Remove them again, and delete at its host any token that must not work any more. The files that
+removed people sent in the dashboard chat do not come back with it: they were deleted from
+`files/web/`, so back that folder up too if you need them.
 
 ## Upgrades
 

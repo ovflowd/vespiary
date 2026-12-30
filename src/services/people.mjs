@@ -36,6 +36,7 @@ import {
   verifiedDm,
 } from './private-chats.mjs';
 import { revokeOwnedBy } from './tokens.mjs';
+import { deleteUploadsOf } from './web-chat-uploads.mjs';
 import { removeAccessOf } from './web-credentials.mjs';
 
 /** @import { GitGone } from './git-personal.mjs' */
@@ -422,9 +423,10 @@ const update = async (deps, idOrName, patch, options = {}) => {
 
 /**
  * Removes a person, looked up by id or name, with their passkeys, the
- * sessions those started, their open invites, their own Git accounts and their
- * API tokens; removing an owner ends every open link code too: whoever is gone from People can no longer sign in. The last owner
- * stays; with `keepLastPasskey`, so does whoever holds every passkey left, or
+ * sessions those started, their open invites, their own Git accounts, their
+ * dashboard chat with its files and their API tokens; removing an owner ends
+ * every open link code too: whoever is gone from People can no longer sign in.
+ * The last owner stays; with `keepLastPasskey`, so does whoever holds every passkey left, or
  * the owners' last ones.
  *
  * @param {ServiceDeps} deps - The store and transactor
@@ -458,6 +460,7 @@ const remove = (deps, personId, options = {}) =>
       await endLinkCodes(deps);
     }
 
+    await deleteUploadsOf(deps, person.id);
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
     const tokens = await revokeOwnedBy(deps, person.id, { gone: true });

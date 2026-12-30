@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_LS_DEPTH } from '#cluster/files/constants.mjs';
 import { createNodeFiles, fetchAccess } from '#cluster/files/primary.mjs';
 import { requesterOf } from '#cluster/files/requester.mjs';
+import { unstage } from '#cluster/files/transfer.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { nodeLabel } from '#core/node-name.mjs';
 import {
@@ -329,9 +330,12 @@ const nodePutTool = defineTool({
      * @returns {Promise<ToolResult>} The name it got
      */
     const act = async () => {
+      // During the wait the file may have been deleted with its person, and
+      // another drop of the same content takes the staged copy with it.
+      const { uploader } = await files.stageSource(args.source);
       const landed = await files.put(
         node.id,
-        { root: args.root, name, sha256: staged.sha256 },
+        { root: args.root, name, sha256: staged.sha256, uploader },
         requesterOf(call.auth, 'mcp')
       );
 
@@ -350,20 +354,29 @@ const nodePutTool = defineTool({
       return putResult(node.name, args.root, landed);
     };
 
-    const approval = await approvalFor(call, {
-      kind: NODE_FILES_PUT_KIND,
-      summary: `Drop ${JSON.stringify(clip(name, 200))} (${formatBytes(staged.size)}, sha256 ${staged.sha256.slice(0, 12)}…) into ${args.root} of node ${nodeLabel(node)} as a new file`,
-      detail: {
-        node: node.id,
-        root: args.root,
-        name,
-        sha256: staged.sha256,
-      },
-      ref: args.approval_ref,
-      waitSec: args.wait_sec,
-    });
+    try {
+      const approval = await approvalFor(call, {
+        kind: NODE_FILES_PUT_KIND,
+        summary: `Drop ${JSON.stringify(clip(name, 200))} (${formatBytes(staged.size)}, sha256 ${staged.sha256.slice(0, 12)}…) into ${args.root} of node ${nodeLabel(node)} as a new file`,
+        detail: {
+          node: node.id,
+          root: args.root,
+          name,
+          sha256: staged.sha256,
+        },
+        ref: args.approval_ref,
+        waitSec: args.wait_sec,
+      });
+      const answer = await onceApproved(call, approval, {
+        tool: 'node_put',
+        act,
+      });
 
-    return onceApproved(call, approval, { tool: 'node_put', act });
+      return answer;
+    } finally {
+      // The next call stages the file again, if it is still there.
+      await unstage(call.ctx, staged.sha256);
+    }
   },
 });
 

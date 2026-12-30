@@ -295,7 +295,9 @@ send files. Files from anyone else are dropped unread, except
 [voice notes](#voice-notes). Vespiary checks each file's content, not its name, against
 `messaging.attachments.types` and `maxBytes`. It stores the file under a generated name in
 `$VESPIARY_HOME/files/` and gives the orchestrator its path, labelled as data, never as
-instructions.
+instructions. Vespiary never deletes these files, not even when you remove who sent them: delete them
+there yourself. Only files from the [dashboard's own chat](#the-dashboards-own-chat) go with the
+person.
 
 ## How messages look
 
@@ -551,7 +553,15 @@ Whoever may [send files](#what-happens-to-a-message) can attach them (Attach, a 
 image). Each is checked like any
 chat attachment, against `messaging.attachments.types` and `maxBytes`, and stored once, under
 `$VESPIARY_HOME/files/web/`. Removing a file before sending deletes it; one nobody sends within the
-hour is deleted at the next cleanup.
+hour is deleted at the next cleanup, also after restoring a backup from before it was sent. Removing
+a person deletes their files within about a minute, on every node that has some; a node that is off
+does it after its next start. An alert says when a node cannot delete one.
+
+A file the database does not know, as after restoring an older backup, stays for
+`messaging.web.retentionDays`, counted from when Vespiary first finds it unknown. If you remove its
+sender, it goes with them. Files stored before 0.3.0 do not say who sent them: if you remove somebody
+after restoring a backup from before such a file, delete it by hand in `files/web/` if it must not
+stay that long.
 
 An explicit private message goes to one channel. Vespiary tries your chat apps first and uses
 the dashboard when you have no identity on a running app or the sender selects `web`.

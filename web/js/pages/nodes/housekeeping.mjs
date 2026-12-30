@@ -100,7 +100,7 @@ const JanitorReport = ({ report }) =>
  * @returns {string} The text
  */
 export const cleanUpText = waits =>
-  `${waits ? 'This also keeps the current database, which does not know the old files on this node. Files from the dashboard chat that it does not know are deleted soon after. ' : ''}Removes what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Unused shared and project memories are archived, not deleted. Data, keys, job results and dirty worktrees are never touched.`;
+  `${waits ? 'This also keeps the current database, which does not know the old files on this node. Files from the dashboard chat that it does not know go after the chat’s retention time. ' : ''}Removes what a dry run lists: idle worktrees and scratch space, old logs, and events, samples and audit rows past their retention. Unused shared and project memories are archived, not deleted. Data, keys, job results and dirty worktrees are never touched.`;
 
 /**
  * Runs the janitor on a node, asking first when it is a real run.

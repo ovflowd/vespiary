@@ -216,15 +216,16 @@ const download = async (attachment, maxBytes) => {
 
 /**
  * Downloads one attachment within the size limit, checks its type by magic
- * bytes (never by the sender's name or declared type), and stores it under a
- * generated name. Nothing is written for a refused file.
+ * bytes (never by the sender's name or declared type), and picks the generated
+ * name to store it under. Nothing is written yet.
  *
  * @param {PlatformAttachment} attachment - What the platform announced
  * @param {StoreAttachmentOptions} options - Size limit, accepted types, target
  * folder and arrival time
- * @returns {Promise<StoredAttachment>} The stored file, or why it was refused
+ * @returns {Promise<{ ok: true, file: Attachment, buffer: Buffer } | { ok: false, reason: string }>}
+ * The file and its content, or why it was refused
  */
-export const storeAttachment = async (attachment, options) => {
+export const checkAttachment = async (attachment, options) => {
   const downloaded = await download(attachment, options.maxBytes);
 
   if ('reason' in downloaded) {
@@ -239,21 +240,51 @@ export const storeAttachment = async (attachment, options) => {
   }
 
   const name = generatedName(options.at, detected.ext);
-  const path = join(options.dir, name);
-
-  await writeFileAtomic(path, buffer, { mode: ATTACHMENT_FILE_MODE });
 
   return {
     ok: true,
+    buffer,
     file: {
       kind: attachment.kind,
       mime: detected.mime,
       size: buffer.length,
       name,
-      path,
+      path: join(options.dir, name),
       original: sanitizeName(attachment.name),
     },
   };
+};
+
+/**
+ * Writes a checked attachment.
+ *
+ * @param {Attachment} file - Where it goes
+ * @param {Buffer} buffer - Its content
+ * @returns {Promise<void>}
+ */
+export const writeAttachment = async (file, buffer) => {
+  await writeFileAtomic(file.path, buffer, { mode: ATTACHMENT_FILE_MODE });
+};
+
+/**
+ * Checks an attachment and stores it. Nothing is written for a refused file.
+ *
+ * @param {PlatformAttachment} attachment - What the platform announced
+ * @param {StoreAttachmentOptions} options - Size limit, accepted types, target
+ * folder and arrival time
+ * @returns {Promise<StoredAttachment>} The stored file, or why it was refused
+ */
+export const storeAttachment = async (attachment, options) => {
+  const checked = await checkAttachment(attachment, options);
+
+  if (!checked.ok) {
+    return checked;
+  }
+
+  const { file, buffer } = checked;
+  await writeAttachment(file, buffer);
+
+  return { ok: true, file };
 };
 
 /**

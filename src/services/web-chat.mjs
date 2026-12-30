@@ -19,6 +19,11 @@ import {
   readState,
   notices,
 } from './web-chat-history.mjs';
+import {
+  deletedUploads,
+  deleteUploads,
+  uploaderOf,
+} from './web-chat-uploads.mjs';
 
 /** @import {ChatDeps} from './web-chat-history.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -191,10 +196,11 @@ const linkRequest = async ({ store }, personId, messageId, requestId) => {
 };
 
 /**
- * Records a stored upload, not attached to a message yet.
+ * Records an upload, not attached to a message yet, before its file is
+ * written: so no file is ever without a trace of whose it is.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @param {WebChatUploadInput} input - The stored file
+ * @param {WebChatUploadInput} input - The file
  * @returns {Promise<WebChatUpload>} The upload
  */
 const addUpload = async ({ store, clock }, input) => {
@@ -259,21 +265,22 @@ const pendingUploads = async ({ store }, personId) => {
 /**
  * Deletes one of a person's uploads that no message took.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {ServiceDeps} deps - The store and transactor
  * @param {string} personId - Whose
  * @param {string} id - The upload
  * @returns {Promise<string | null>} Where its file is, or null when it is
  * not theirs, gone or sent
  */
-const removeUpload = async ({ store }, personId, id) => {
-  const row = await store.get(
-    `DELETE FROM web_chat_uploads
-     WHERE id = ? AND person_id = ? AND attached_at IS NULL RETURNING path`,
-    [id, personId]
-  );
+const removeUpload = (deps, personId, id) =>
+  deps.tx.run(async () => {
+    const [path] = await deleteUploads(
+      deps,
+      'id = ? AND person_id = ? AND attached_at IS NULL',
+      [id, personId]
+    );
 
-  return row ? String(row.path) : null;
-};
+    return path ?? null;
+  });
 
 /**
  * Takes a person's pending uploads for their message.
@@ -351,23 +358,6 @@ const post = (deps, { personId, text, uploadIds, conversationId }) =>
     return { message: { ...message, parts }, uploads };
   });
 
-/**
- * Deletes rows and returns the paths of the upload rows deleted with them.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string} where - The uploads' condition
- * @param {(string | number)[]} params - Its parameters
- * @returns {Promise<string[]>} The paths
- */
-const deleteUploads = async ({ store }, where, params) => {
-  const rows = await store.all(
-    `DELETE FROM web_chat_uploads WHERE ${where} RETURNING path`,
-    params
-  );
-
-  return rows.map(row => String(row.path));
-};
-
 /** A person's message with an answer that is owed or on its way. */
 const awaited = `direction = 'in' AND EXISTS (
   SELECT 1 FROM requests r WHERE r.id = web_chat_messages.request_id
@@ -412,8 +402,7 @@ const prune = (deps, { before, pendingBefore }) =>
   });
 
 /**
- * The paths of every upload still known, so files left by a removed person
- * can be found.
+ * The paths of every upload still known, so files of no upload can be found.
  *
  * @param {ServiceDeps} deps - The store
  * @returns {Promise<Set<string>>} The paths
@@ -435,7 +424,8 @@ const uploadPaths = async ({ store }) => {
  * markRead, markReceived: typeof markReceived, linkRequest: typeof linkRequest,
  * addUpload: typeof addUpload, upload: typeof upload, pendingUploads: typeof
  * pendingUploads, removeUpload: typeof removeUpload, post: typeof post, prune:
- * typeof prune, uploadPaths: typeof uploadPaths }>} The transcript operations.
+ * typeof prune, uploadPaths: typeof uploadPaths, deletedUploads: typeof
+ * deletedUploads, uploaderOf: typeof uploaderOf }>} The transcript operations.
  */
 export const createWebChatService = deps =>
   bindOperations(deps, {
@@ -456,4 +446,6 @@ export const createWebChatService = deps =>
     post,
     prune,
     uploadPaths,
+    deletedUploads,
+    uploaderOf,
   });

@@ -1,4 +1,7 @@
-import { forbidden, unavailable } from '#core/errors.mjs';
+import { basename } from 'node:path';
+
+import { forbidden, notFound, unavailable } from '#core/errors.mjs';
+import { withoutOwner } from '#services/web-chat-uploads.mjs';
 
 import { nodeByRef } from '../node-ref.mjs';
 import { getTunnelHub } from '../tunnel/hub.mjs';
@@ -187,6 +190,29 @@ export const fetchAccess = (policy, target) => {
 };
 
 /**
+ * Stages a file under `files/` for a drop. A chat file that was deleted, as
+ * its person was removed, stays on the disk for up to a minute.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {string} source - The file
+ * @returns {Promise<{ size: number, sha256: string, name: string, uploader: string | null }>}
+ * The staged copy, and who sent the file in the dashboard chat
+ */
+const stageFile = async (ctx, source) => {
+  const { webChat } = ctx.services;
+  const deleted = await webChat.deletedUploads([basename(source)]);
+
+  if (deleted.size > 0) {
+    throw notFound(`${source} was deleted`);
+  }
+
+  const { path, ...staged } = await stageSource(ctx, source);
+  const uploader = await webChat.uploaderOf(path);
+
+  return { ...staged, name: withoutOwner(staged.name), uploader };
+};
+
+/**
  * The file sharing of every node, as the primary drives it: it narrows what
  * each node's own config allows with an admin's policy, talks to the node
  * (itself, or a satellite over its tunnel), moves bytes in chunks checked
@@ -195,7 +221,7 @@ export const fetchAccess = (policy, target) => {
  * callers: the MCP tools ask a human, admins on the API and CLI act at once.
  *
  * @param {ModuleContext} ctx - The module context
- * @returns {{ list: () => Promise<NodeShare[]>; sharingNode: (ref: string) => Promise<NodeInfo>; policyOf: (nodeId: string) => Promise<FilesPolicy>; setPolicy(ref: string, patch: Partial<FilesPolicy>): Promise<FilesPolicy>; roots(ref: string): Promise<object>; look(ref: string, op: 'files.ls' | 'files.stat', params: { root: string; } & Record<string, unknown>): Promise<any>; fetch(ref: string, params: { root: string; path: string; sha256?: string | null; }): ReturnType<typeof fetchFile>; put(ref: string, params: { root: string; name: string; sha256: string; }, by?: Requester): Promise<any>; deliver(entry: QueuedDrop): Promise<any>; stageSource: (source: string) => ReturnType<typeof stageSource>; stageBytes: (bytes: Buffer) => ReturnType<typeof stageBytes>; }}
+ * @returns {{ list: () => Promise<NodeShare[]>; sharingNode: (ref: string) => Promise<NodeInfo>; policyOf: (nodeId: string) => Promise<FilesPolicy>; setPolicy(ref: string, patch: Partial<FilesPolicy>): Promise<FilesPolicy>; roots(ref: string): Promise<object>; look(ref: string, op: 'files.ls' | 'files.stat', params: { root: string; } & Record<string, unknown>): Promise<any>; fetch(ref: string, params: { root: string; path: string; sha256?: string | null; }): ReturnType<typeof fetchFile>; put(ref: string, params: { root: string; name: string; sha256: string; uploader?: string | null; }, by?: Requester): Promise<any>; deliver(entry: QueuedDrop): Promise<any>; stageSource: (source: string) => ReturnType<typeof stageFile>; stageBytes: (bytes: Buffer) => ReturnType<typeof stageBytes>; }}
  * Operations for listing, granting, revoking, and reading node shares.
  */
 export const createNodeFiles = ctx => ({
@@ -298,8 +324,9 @@ export const createNodeFiles = ctx => ({
    * caller says who asked.
    *
    * @param {string} ref - The node id or name
-   * @param {{ root: string, name: string, sha256: string }} params - The
-   * inbox, the name and the staged file's sha256
+   * @param {{ root: string, name: string, sha256: string, uploader?: string | null }}
+   * params - The inbox, the name, the staged file's sha256, and who sent the
+   * file in the dashboard chat
    * @param {Requester} [by] - Who asked, to queue it for a node
    * that is away
    * @returns {Promise<any>} The name the node gave it, or the queued drop
@@ -351,9 +378,9 @@ export const createNodeFiles = ctx => ({
    * Stages a file under `files/` for a drop.
    *
    * @param {string} source - The file
-   * @returns {ReturnType<typeof stageSource>} The staged copy
+   * @returns {ReturnType<typeof stageFile>} The staged copy
    */
-  stageSource: source => stageSource(ctx, source),
+  stageSource: source => stageFile(ctx, source),
 
   /**
    * Stages uploaded bytes for a drop.

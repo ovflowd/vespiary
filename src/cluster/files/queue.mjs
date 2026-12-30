@@ -11,7 +11,11 @@ import { STALE_AFTER_MS } from '../constants.mjs';
 import { getTunnelHub } from '../tunnel/hub.mjs';
 import { DELIVER_EVERY_MS, FILES_QUEUE_NS, QUEUE_MS } from './constants.mjs';
 import { pinDirectory } from './directory.mjs';
-import { requesterAllowed } from './requester.mjs';
+import {
+  personRemoved,
+  requesterAllowed,
+  requesterGone,
+} from './requester.mjs';
 import { keepStaged, queuedFile } from './transfer.mjs';
 
 /** @import { NodeInfo } from '#services/types.d.ts' */
@@ -30,7 +34,9 @@ const SENDING_MS = 10 * 60_000;
 /**
  * How old a queued file with no queue entry must be before it goes: a
  * member that stopped between keeping the bytes and queueing the drop left
- * it, while a drop being queued right now has its entry within moments.
+ * it, while a drop being queued right now has its entry within moments. It
+ * does not wait longer for somebody to go back from a restored backup: where
+ * the file goes was only in the entry, and a cancelled drop must not come back.
  */
 const ORPHAN_MS = 60 * 60_000;
 
@@ -72,8 +78,9 @@ export const asleep = (ctx, node) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {NodeInfo} node - The node
- * @param {{ root: string, name: string, sha256: string, by: Requester }}
- * drop - The inbox, the name, the staged file's sha256 and who asked
+ * @param {{ root: string, name: string, sha256: string, by: Requester, uploader?: string | null }}
+ * drop - The inbox, the name, the staged file's sha256, who asked and who sent
+ * the file in the dashboard chat
  * @returns {Promise<QueuedDrop & { queued: true }>} The queued drop
  */
 export const enqueueDrop = async (ctx, node, drop) => {
@@ -89,6 +96,7 @@ export const enqueueDrop = async (ctx, node, drop) => {
     size: kept.size,
     sha256: drop.sha256,
     by: drop.by,
+    uploader: drop.uploader ?? null,
     member: ctx.nodeId,
     queuedAt: now,
     expiresAt: now + QUEUE_MS,
@@ -242,6 +250,26 @@ const send = async (ctx, sending, deliver) => {
 };
 
 /**
+ * Forgets a drop that will not be sent, audited.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {QueuedDrop} entry - The drop
+ * @param {string} [error] - Why, when not for its requester
+ * @returns {Promise<void>}
+ */
+const refuseQueued = async (
+  ctx,
+  entry,
+  error = `Requester may no longer drop files: ${actorName(entry.by.actor)}`
+) => {
+  const removed = await removeQueued(ctx, entry);
+
+  if (removed) {
+    await auditDelivery(ctx, entry, { name: entry.name, error });
+  }
+};
+
+/**
  * Sends one queued drop whose node is back, if whoever asked still may:
  * marked as being sent first, so a cancel meanwhile is refused rather than
  * told it worked.
@@ -255,14 +283,7 @@ const deliverOne = async (ctx, entry, deliver) => {
   const allowed = await requesterAllowed(ctx, entry.by);
 
   if (!allowed) {
-    const removed = await removeQueued(ctx, entry);
-
-    if (removed) {
-      await auditDelivery(ctx, entry, {
-        name: entry.name,
-        error: `Requester may no longer drop files: ${actorName(entry.by.actor)}`,
-      });
-    }
+    await refuseQueued(ctx, entry);
 
     return;
   }
@@ -347,20 +368,13 @@ const memberGone = async (ctx, memberId) => {
  * @param {QueuedDrop} entry - The drop
  * @returns {Promise<void>}
  */
-const expireQueued = async (ctx, entry) => {
-  const removed = await removeQueued(ctx, entry);
-
-  if (removed) {
-    await auditDelivery(ctx, entry, {
-      name: entry.name,
-      error: 'expired while the node was away',
-    });
-  }
-};
+const expireQueued = (ctx, entry) =>
+  refuseQueued(ctx, entry, 'expired while the node was away');
 
 /**
- * One pass over this member's queue: drops past `QUEUE_MS` go, drops whose
- * node holds a tunnel to this member are sent. Another member's drops are
+ * One pass over this member's queue: drops past `QUEUE_MS` go, and those whose
+ * requester is gone or whose file came from somebody who was removed; drops
+ * whose node holds a tunnel to this member are sent. Another member's drops are
  * left to it, as their bytes are on its disk, unless that member left the
  * cluster: then any member expires them once they are past `QUEUE_MS`.
  *
@@ -396,6 +410,17 @@ export const deliverQueued = async (
 
     if (expired) {
       await expireQueued(ctx, entry);
+
+      continue;
+    }
+
+    const gone = await requesterGone(ctx, entry.by);
+    const theirs = await personRemoved(ctx, entry.uploader);
+
+    if (theirs) {
+      await refuseQueued(ctx, entry, 'Whoever sent the file was removed');
+    } else if (gone) {
+      await refuseQueued(ctx, entry);
     } else if (connected(entry.node)) {
       await deliverOne(ctx, entry, deliver);
     }

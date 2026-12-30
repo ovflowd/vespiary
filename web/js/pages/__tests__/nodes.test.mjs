@@ -281,7 +281,7 @@ describe('system packages on the Updates page', () => {
 it('says that a cleanup keeps the database only while the node waits for that', () => {
   assert.match(
     cleanUpText(true),
-    /^This also keeps the current database.*chat.*are deleted/
+    /^This also keeps the current database.*chat.*go after the chat’s retention time/
   );
   assert.match(cleanUpText(false), /^Removes what a dry run lists/);
 });

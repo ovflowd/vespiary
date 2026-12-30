@@ -45,7 +45,8 @@ export const cleanupWaits = async ({ services, nodeId, config }) => {
 
 /**
  * Whether there are job folders here and the database knows none of the jobs.
- * Without any job folder, the files of the dashboard chat tell.
+ * Without any job folder, the files of the dashboard chat tell: one whose
+ * upload it deleted is known too.
  *
  * @param {ModuleContext} ctx - The node
  * @param {string} uploadDir - Where the dashboard chat keeps its files
@@ -72,9 +73,11 @@ const knowsNoFiles = async ({ services, paths }, uploadDir) => {
     }
   }
   const known = await services.webChat.uploadPaths();
+  const deleted = await services.webChat.deletedUploads(names);
 
   return (
-    names.length > 0 && !names.some(name => known.has(join(uploadDir, name)))
+    names.length > 0 &&
+    !names.some(name => deleted.has(name) || known.has(join(uploadDir, name)))
   );
 };
 
@@ -113,7 +116,7 @@ export const askAboutStore = async ({ services, paths, nodeId, log }) => {
   }
 
   // The Alerts page cuts a long text, so what to do comes first.
-  const text = `This database does not know the old files on this node. If it is the wrong one, stop Vespiary and set the old database again. If it is the right one, choose "Clean up now" under Housekeeping on the Nodes page. That also deletes old chat files. Until then, Vespiary cleans up no files here. On the command line that is "vespiary janitor run --apply" on this node. The folders of old jobs stay either way, and files queued for a node go like the chat files. Jobs that were still running are stopped, and their unfinished changes are kept. The old files are in ${paths.jobsDir} and ${paths.files}.`;
+  const text = `This database does not know the old files on this node. If it is the wrong one, stop Vespiary and set the old database again. If it is the right one, choose "Clean up now" under Housekeeping on the Nodes page. Files queued for a node then go soon, and chat files after the chat's retention time. Until then, Vespiary cleans up no files here. On the command line that is "vespiary janitor run --apply" on this node. The folders of old jobs stay either way. Jobs that were still running are stopped, and their unfinished changes are kept. The old files are in ${paths.jobsDir} and ${paths.files}.`;
   log.error(text);
   await services.eventsLog.append('alert', {
     subject: { kind: 'node', id: nodeId },

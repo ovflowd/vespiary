@@ -169,6 +169,8 @@ export interface QueuedDrop {
   sha256: string;
   /** Who asked for it: checked again, and audited, when it is delivered. */
   by: Requester;
+  /** Who sent the file in the dashboard chat: it goes when they are removed. */
+  uploader?: string | null;
   /** The member that holds its bytes: the only one that sends it. */
   member: string;
   queuedAt: number;
