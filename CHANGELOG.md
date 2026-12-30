@@ -6,6 +6,7 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Turn on notifications per browser in Profile to get alerts with the dashboard closed. Update the primary first.
 - Jobs can recover unfinished edits on the same node or start fresh, and agents leave automatic
   checks to Vespiary. Update the primary first. **Start fresh** works on a node once it is updated.
 - The server supports opt-in Web Push notifications per browser, with details kept in the dashboard. Update the primary first.

@@ -159,6 +159,19 @@ const loadPage = async (assets, { prefix, importMap }) => {
  * @returns {Promise<void>}
  */
 export const registerWebRoutes = async app => {
+  // The worker needs a stable script URL and a scope outside the dashboard.
+  const push = new Map();
+  for (const name of [
+    'worker.js',
+    'manifest.webmanifest',
+    '180.png',
+    '192.png',
+    '512.png',
+  ]) {
+    const body = await readFile(join(WEB_DIR, 'push', name));
+    push.set(`/push/${name}`, toAsset(body, name));
+  }
+  app.get('/push/*', STATIC_ROUTE, serve(push, 'no-cache'));
   const vendor = await loadVendor();
   const ui = await loadUi();
   const assets = new Map([...ui, ...vendor]);

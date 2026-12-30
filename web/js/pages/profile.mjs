@@ -28,6 +28,7 @@ import { setTheme, theme } from '../lib/theme.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { DeliverySettings } from './profile/delivery.mjs';
 import { GitTab } from './profile/git.mjs';
+import { BrowserPush } from './profile/push.mjs';
 import { SessionsPanel } from './security/sessions-panel.mjs';
 import { TokensPanel } from './security/tokens-panel.mjs';
 
@@ -46,7 +47,10 @@ const NotificationsTab = () => {
       private delivery.
     </p>`;
   }
-  return html`<${ErrorNotice} error=${error} retry=${reload} />
+  return html`<${BrowserPush} /><${ErrorNotice}
+      error=${error}
+      retry=${reload}
+    />
     ${data ? html`<${DeliverySettings} ...${data} refresh=${reload} />` : !error && html`<${SkeletonCard} shape="form" label="Loading delivery settings" />`}`;
 };
 

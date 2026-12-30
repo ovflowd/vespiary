@@ -368,11 +368,24 @@ dashboard user `passkey:<name>`, so renaming or moving a passkey records its old
 too.
 
 Browser notifications are off by default. A dashboard session can enroll up to ten browsers per
-person through the [API](api.md). Signing out or ending a session removes its subscriptions.
+person under [Profile → Notifications](dashboard.md#browser-notifications) on the primary.
+Enrollment requires a recent passkey check. Signing out or ending a session removes its subscriptions.
 An expired session leaves them in place. Signing in again with the same account links them to the
 new session. Removing or reassigning the passkey removes its subscriptions. The leader drops a
 person's subscriptions on its next check if they belong to no group. With another master key the
 stored subscriptions cannot be read, so each browser has to be turned on again.
+
+The encrypted message contains only the kind of news and whether other kinds are waiting.
+It includes no names, counts, IDs or links. Anyone who sees the lock screen may see the kind.
+The browser’s push service sees delivery times. Vespiary sends only over HTTPS to
+`fcm.googleapis.com`, `updates.push.services.mozilla.com`, subdomains of `push.apple.com`,
+and `notify.windows.com` and its subdomains. A message already queued for an offline device
+can arrive up to four hours after removal or loss of access.
+
+On sign-out the dashboard stops local delivery and closes visible notifications before
+contacting the server. On a shared browser, the dashboard checks the subscription after
+sign-in and unsubscribes if the server says it does not belong to the signed-in person.
+A failed check leaves it in place. The sign-in page also lets anyone stop local delivery.
 
 Vespiary reads only `__Host-vsp_session` over HTTPS and only `vsp_session` over HTTP.
 Authenticated API responses default to `Cache-Control: no-store`. Event streams also disallow

@@ -47,6 +47,24 @@ The leader checks every minute. Quiet hours are off by default. Choose local sta
 times, including across midnight. The schedule is stored in UTC, so the displayed times can
 change with daylight saving time. You can let critical alerts through during quiet hours.
 
+### Browser notifications
+
+Under **This browser**, choose **Turn on notifications**, allow notifications and confirm
+with a passkey if asked. Vespiary sends a test. Repeat on each browser you want to use.
+On iPhone or iPad with version 16.4 or later, first choose **Add to Home Screen**, open
+the app from there and sign in again. If permission is blocked, allow notifications in
+the browser’s site settings and reload.
+
+These notifications work with the dashboard closed. They follow your current access,
+categories and quiet hours. Anyone who can see your lock screen can read the kind of
+news. Tap to open the dashboard or, for an approval, the Approvals page. Sign in if
+asked. The bell has the details. Use **Allow** or **Deny** on the Approvals page.
+
+Use **Send test** to check a device or **Remove** to stop delivery to it. Signing out
+stops notifications here. An expired sign-in leaves them on. On a shared device you can
+use **Stop notifications on this browser** on the sign-in page without signing in.
+If delivery stops because the browser lost its subscription, turn it on again.
+
 ## Pages
 
 | Page         | What it is for                                                                                                                    |
