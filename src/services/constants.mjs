@@ -171,6 +171,7 @@ export const USAGE_GROUPS = /** @type {const} */ ([
   'effort',
   'job',
   'day',
+  'fix',
   'node',
   'role',
 ]);

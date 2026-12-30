@@ -83,6 +83,8 @@ export type ExecJob = LeasedJob & {
   checkedLater?: boolean;
   /** A merge commit would prevent replay of the reviewed range. */
   rebaseQueue?: boolean;
+  /** Resolved by the primary for satellite jobs. */
+  firstFixModel?: string;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
   /** A satellite's own checks, which its gate runs next to `jobChecks`. */
@@ -145,6 +147,9 @@ export interface JobState {
   catalogServers?: Declaration[];
   closeCatalog?: () => Promise<void>;
   lentLogin: LentLogin | null;
+  fixLogin?: LentLogin & { provider: string };
+  /** Another account the first fix uses, also in that account's own home. */
+  fixAccountId?: string;
   /** The key of each login in the account's own home when a job that runs there chose it, by file (absent: a copy, or an older daemon's job). */
   ownLogins?: Record<string, string>;
   /** Set when the agent starts (setup does not count). */

@@ -446,6 +446,11 @@ for (const driver of DRIVERS) {
       // It may have picked the account already, which is noted only later.
       await during({ job, phase: 'preparing', accountId: null });
       await during({ job, phase: 'launched', accountId: ID });
+      // The first fix of a failed check can use another provider's account.
+      const other = { provider: 'claude', firstFixModel: 'codex:other' };
+      const launched = { phase: 'launched', accountId: 'ac_0other' };
+      await during({ job: other, phase: 'preparing', accountId: null });
+      await during({ job: other, ...launched, fixAccountId: ID });
       signingIn[ID] = true;
       await during({ job, phase: 'launched', accountId: 'ac_0other' });
 

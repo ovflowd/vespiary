@@ -9,6 +9,7 @@ import { lstatOrNull, readJsonFile, readTextFile } from '#core/fs.mjs';
 import { withoutReports } from './check-report.mjs';
 import {
   ACCOUNT_DIR,
+  FIX_ACCOUNT_DIR,
   LAUNCH_FILE,
   LIVE_USAGE_FILE,
   STOP_FILE,
@@ -349,4 +350,5 @@ export const clearScratch = async (dir, base) => {
  */
 export const shareAccount = async dir => {
   await shareTree(join(dir, ACCOUNT_DIR)).catch(() => {});
+  await shareTree(join(dir, FIX_ACCOUNT_DIR)).catch(() => {});
 };

@@ -149,7 +149,9 @@ const releaseGit = async (runtime, item) => {
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
 const recordMetadata = (item, status, metadata) => {
-  const reported = mainModel(status.usage);
+  const reported = mainModel(
+    status.usage.filter(entry => !entry.fix?.provider)
+  );
   // Usage names the selected model when the agent reports none.
   metadata.reportedModel = status.reportedModel ?? undefined;
   metadata.reportedModels = status.reportedModels;
@@ -202,6 +204,10 @@ const refresh = async (runtime, item, status) => {
   }
   const target = await checkTarget(runtime, item, status.sessionId);
   if (target.resume) {
+    const firstFix = item.continuation?.spec.gate?.firstFix;
+    if (firstFix && status.usage.some(entry => entry.fix)) {
+      firstFix.spent = true;
+    }
     try {
       await resumeWork(
         runtime,

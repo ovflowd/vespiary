@@ -12,7 +12,7 @@ import { getProvider } from '#providers/registry.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
 import { stageReviewAccount } from '../review-account.mjs';
 import { launchSpecSchema } from '../schemas.mjs';
-import { collectJobOutput } from '../wrapper-usage.mjs';
+import { describeExit, collectJobOutput } from '../wrapper-usage.mjs';
 
 for (const staged of [true, false]) {
   const scenario = staged ? 'a staged review account' : 'a rollout over 5 MiB';
@@ -82,5 +82,68 @@ for (const staged of [true, false]) {
       };
     });
     assert.equal(output.usage[0]?.inputTokens, 25);
+  });
+}
+
+it('charges only the fallback increment from a cumulative author session', () => {
+  const target = 'codex:other';
+  const run = /** @type {any} */ ({
+    spec: { gate: { firstFix: { target } } },
+    adapter: { sessionUsage: true },
+    beforeFallback: [{ model: 'author', inputTokens: 10, costUsd: 1 }],
+    fixUsage: [
+      {
+        model: 'other',
+        inputTokens: 3,
+        costUsd: 0.1,
+        fix: { target, passed: false, ms: 12 },
+      },
+    ],
+    fallbackMs: 20,
+  });
+  const result = describeExit(
+    run,
+    /** @type {any} */ ({
+      exit: { code: 0 },
+      setupError: null,
+      reason: 'exit',
+    }),
+    /** @type {any} */ ({
+      usage: [{ model: 'author', inputTokens: 15, costUsd: 1.5 }],
+    })
+  );
+  assert.deepEqual(
+    result.usage.map(row => [row.inputTokens, row.costUsd, row.fix?.ms]),
+    [
+      [10, 1, undefined],
+      [3, 0.1, 12],
+      [5, 0.5, 20],
+    ]
+  );
+});
+
+for (const [scenario, extra] of /** @type {[string, any][]} */ ([
+  ['a fix session of this wrapper', { fixUsage: [{ model: 'other' }] }],
+  ['a fix session before a restart', { spec: { firstFix: { spent: true } } }],
+  ['no fix session', { spec: { firstFix: { spent: false } } }],
+])) {
+  it(`names the writers of the work only without another model: ${scenario}`, () => {
+    const { spec, fixUsage } = extra;
+    const run = /** @type {any} */ ({
+      spec: { model: 'author', gate: spec },
+      fixUsage,
+    });
+    const { reportedModel, reportedModels } = describeExit(
+      run,
+      /** @type {any} */ ({
+        exit: { code: 0 },
+        setupError: null,
+        reason: 'exit',
+      }),
+      /** @type {any} */ ({ usage: [{ model: 'author', outputTokens: 1 }] })
+    );
+    const known = scenario === 'no fix session';
+    assert.equal(reportedModel, known ? 'author' : null);
+    assert.deepEqual(reportedModels, known ? ['author'] : undefined);
   });
 }

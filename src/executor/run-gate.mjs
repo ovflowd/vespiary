@@ -1,8 +1,7 @@
-import { open, rm } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
-import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { readTail } from '#core/file-tail.mjs';
 import {
   maskDiagnosticBlocks,
@@ -11,14 +10,12 @@ import {
 } from '#core/scrub.mjs';
 import { cutStart, cutText } from '#core/text.mjs';
 import { correctedFence } from '#src/review/contract.mjs';
-import {
-  GATE_FAILURE_PREFIX,
-  summarizeGateFailure,
-} from '#web/lib/gate-failure.mjs';
+import { summarizeGateFailure } from '#web/lib/gate-failure.mjs';
 
 import { changedFiles, checkCommand } from './check-command.mjs';
 import { resumeArgs } from './completion-gate.mjs';
 import { STOP_FILE } from './constants.mjs';
+import { repairTurn, feedbackFile, repairBudget } from './first-fix.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { createSupervisor } from './supervisor.mjs';
 
@@ -231,53 +228,36 @@ const firstTurn = async (run, supervisor, io, runAgent) => {
  * The final exit and any failure details left after the repair attempts.
  */
 export async function finishGate(run, supervisor, io, runAgent) {
-  // A launch with push hooks alone, or with nothing to check, may have none.
-  const { resumeArgs: continuation = [], recheck } = run.spec.gate ?? {};
+  const budget = repairBudget(run.spec);
   await measureTarget(run, supervisor, io);
   const first = await reviewTurn(run, supervisor, io, runAgent);
   if (first.setupError) {
     return first;
   }
   let { exit } = first;
-  for (let attempt = 0; canCheck(exit, io, supervisor); attempt++) {
-    let failure = await checkGate(run, supervisor, io);
+  while (canCheck(exit, io, supervisor)) {
+    const check = await checkGate(run, supervisor, io);
+    let failure = check;
     if (!failure) {
       failure = await checkHooks(run, supervisor, io);
     }
     if (!failure) {
+      const result = run.fixUsage?.[0]?.fix;
+      if (result && budget.used === 1) {
+        result.passed = true;
+      }
       return { exit, setupError: null };
     }
-    // The stop ended the command, so its result says nothing about the work.
-    const reason = /** @type {Supervisor['reason']} */ (supervisor.reason);
-    if (reason === 'cancelled') {
-      return { exit: { ...exit, code: 1 }, setupError: null };
-    }
-    const setupError = `${GATE_FAILURE_PREFIX}\n${failure.error}`;
-    const args = resumeArgs(
-      continuation,
-      io.collector.result().sessionId ?? recheck ?? null
+    const next = await repairTurn(
+      { run, supervisor, io, runAgent },
+      budget,
+      { ...failure, check: Boolean(check && !check.judgment) },
+      exit
     );
-    if (
-      failure.stop ||
-      attempt === 2 ||
-      !args ||
-      supervisor.reason !== 'exit'
-    ) {
-      return {
-        exit: { ...exit, code: 1 },
-        setupError,
-        gateFailureSummary: failure.summary,
-      };
+    if (next.exit.code !== 0) {
+      return next;
     }
-    const prompt = await feedbackFile(run, failure);
-    await using stdin = await open(prompt, 'r');
-    await rm(run.files.result, { force: true });
-    delete run.spec.gate?.recheck;
-    io.collector.resetTurn();
-    exit = await runAgent({ ...run, spec: { ...run.spec, args } }, supervisor, {
-      ...io,
-      stdin,
-    });
+    exit = next.exit;
   }
   return { exit, setupError: null };
 }
@@ -374,22 +354,6 @@ async function measureTarget(run, supervisor, io) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** Prepare a continuation without asking for repairs on inherited failures.
- * @param {WrapperRun} run - Current launch
- * @param {{feedback:string,judgment?:boolean}} failure - Next instructions
- * @returns {Promise<string>} Input path */
-async function feedbackFile(run, failure) {
-  const prompt = join(run.files.scratch, 'gate-feedback');
-  await writeFileAtomic(
-    prompt,
-    failure.judgment
-      ? failure.feedback
-      : `${GATE_FAILURE_PREFIX}\n${failure.feedback}\nThis output is shortened and masked. If it does not show the problem, run the command yourself. Fix the underlying problem and finish the original task. Preserve its required final report.\n`,
-    { mode: run.mode }
-  );
-  return prompt;
 }
 
 /** @param {ChildExit} exit - Provider outcome

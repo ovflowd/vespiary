@@ -419,6 +419,10 @@ export async function resumeWork(runtime, item, args, prior) {
       ...spec,
       gate: spec.gate && {
         ...spec.gate,
+        firstFix: spec.gate.firstFix && {
+          ...spec.gate.firstFix,
+          base: workspace.baseCommit ?? undefined,
+        },
         recheck: prior?.sessionId ?? undefined,
       },
       attempt: state.attempt,

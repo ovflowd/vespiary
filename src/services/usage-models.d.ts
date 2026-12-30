@@ -4,6 +4,9 @@ export type UsageGroup = (typeof USAGE_GROUPS)[number];
 
 export interface UsageTotals {
   key: string | null;
+  attempts?: number;
+  passed?: number;
+  durationMs?: number;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;

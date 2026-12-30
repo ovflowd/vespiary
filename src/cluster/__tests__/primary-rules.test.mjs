@@ -357,6 +357,7 @@ describe("the primary's rules on a satellite", () => {
       enabled: true,
       baseBranches: ['main'],
       checks: [['npm', 'test']],
+      firstFixModel: 'claude:other',
       jobChecks: [['npm', 'run', 'test:changed']],
       checkReaders: [
         { command: ['npm', 'run', 'test:changed'], reader: 'junit' },
@@ -375,6 +376,7 @@ describe("the primary's rules on a satellite", () => {
     await executor.start();
     const launch = await launchOf(primary, h, executor, job.id);
 
+    assert.equal(launch.gate?.firstFix?.target, 'claude:other');
     assert.deepEqual(launch.readers, ['junit', null]);
     assert.equal(launch.allowInherited, false);
     assert.deepEqual(launch.gate?.commands, [

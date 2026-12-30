@@ -365,3 +365,21 @@ export const GrantForManager = {
     ).toBeNull();
   },
 };
+
+/** @type {StoryObj<typeof SettingsCard>} */
+export const FirstFixModel = {
+  render: () => html`<${Queue} onPatch=${saved} />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Job model')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Change First fix model' })
+    );
+    const input = canvas.getByRole('textbox', { name: 'First fix model' });
+    await userEvent.type(input, 'claude:other');
+    await expect(saved).toHaveBeenLastCalledWith({
+      firstFixModel: 'claude:other',
+    });
+    await userEvent.clear(input);
+    await expect(saved).toHaveBeenLastCalledWith({ firstFixModel: '' });
+  },
+};

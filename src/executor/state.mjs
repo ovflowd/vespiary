@@ -130,10 +130,13 @@ export const usesAccount = async (paths, { id, provider }) => {
       continue;
     }
 
+    const { job, phase, accountId, fixAccountId } = state;
     const picking =
-      state.phase !== 'launched' &&
-      (provider === undefined || state.job.provider === provider);
-    if (picking || state.accountId === id) {
+      phase !== 'launched' &&
+      (provider === undefined ||
+        job.provider === provider ||
+        job.firstFixModel?.startsWith(`${provider}:`));
+    if (picking || accountId === id || fixAccountId === id) {
       return true;
     }
   }

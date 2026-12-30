@@ -26,7 +26,7 @@ import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
-import { jobEnvironment } from './job-environment.mjs';
+import { fixEnvironment, jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { maskResultFile } from './result-file.mjs';
@@ -448,6 +448,7 @@ const startRun = async options => {
   const pidInfo = { pid: process.pid, startTime, attempt: spec.attempt };
   await writeJsonAtomic(files.pidfile, pidInfo, { mode });
   const env = jobEnvironment(options.env ?? process.env);
+  const fixEnv = fixEnvironment(env, spec);
   const hidden = await socketFolders(paths.run, env);
 
   return {
@@ -455,7 +456,8 @@ const startRun = async options => {
     files,
     mode,
     env,
-    mask: new KeyMask(environmentKeys(env)),
+    fixEnv,
+    mask: new KeyMask([...environmentKeys(env), ...environmentKeys(fixEnv)]),
     pidInfo,
     parseOutputLine,
     adapter,

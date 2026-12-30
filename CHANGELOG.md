@@ -9,6 +9,7 @@ All notable changes to Vespiary are listed here.
 - Jobs can recover unfinished edits on the same node or start fresh, and agents leave automatic
   checks to Vespiary. Update the primary first. **Start fresh** works on a node once it is updated.
 - The server supports opt-in Web Push notifications per browser, with details kept in the dashboard. Update the primary first.
+- Projects can choose the first model to fix failed job checks and see costs including fallback in Usage. Update the primary first. Older workers keep using the author.
 - Jobs survive short outages with five-minute leases. Repeated lost replies can no longer
   keep an unstarted job leased indefinitely. Update the primary first, then the nodes.
 - Test comparisons now fit large suites, including 30,000 tests with hundreds of failures. Update the primary first, then workers.

@@ -14,6 +14,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Off: whoever queued or wrote the work does not approve it, unless nobody else can.',
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
+  'mergeQueue.firstFixModel':
+    'Enter provider:model for one fresh attempt when job checks fail. Leave empty to use the job’s own model.',
   'mergeQueue.jobChecks':
     'Jobs run these instead, but only if their work can land through this queue alone. The queue always runs its own checks. Leave it empty to run those in jobs too.',
   'mergeQueue.baseBranches':

@@ -4,12 +4,20 @@
 /** @import { Workspace } from '../workspace-types.d.ts' */
 
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtempDisposable,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 import { failBody } from '#cluster/schemas.mjs';
 import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { contiguous } from '#git/queue/range-approval.mjs';
 import { assertRange } from '#git/queue/reviewed-range.mjs';
 import {
@@ -462,6 +470,38 @@ it('rechecks work that no review or merge queue looks at again', async t => {
   assert.equal(job.metadata.baseRequeues, undefined);
   git(root, ['merge-base', '--is-ancestor', tip, 'HEAD']);
 });
+
+for (const used of [false, true]) {
+  it(`keeps the first fix for the updated base unless it ran (ran ${used})`, async t => {
+    await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-fix-'));
+    const seen = join(dir.path, 'seen');
+    if (!used) {
+      await writeFile(seen, '');
+    }
+    const check = `test ! -e new || test -e '${seen}' || { touch '${seen}'; exit 1; }`;
+    const run = await movedRun(t, {
+      work: { new: 'job\n' },
+      move: { upstream: 'main\n' },
+      overrides: {
+        ...withoutReview,
+        mergeQueue: {
+          checks: [['/bin/sh', '-c', check]],
+          firstFixModel: 'claude:other',
+        },
+      },
+    });
+    const job = await run.done();
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    assert.equal(job.metadata.baseCommit, run.tip);
+    const launch = join(run.h.paths.job(run.id).dir, 'launch.json');
+    const { gate } = await readJson(launch, null);
+    assert.equal(gate.firstFix.spent, used);
+    assert.equal(gate.firstFix.base, run.tip);
+    assert.equal(gate.firstFix.invocation.model, 'other');
+    const models = used ? undefined : ['claude-sonnet-5'];
+    assert.deepEqual(job.metadata.reportedModels, models);
+  });
+}
 
 it('finishes without a review when the merge queue checks the work', async t => {
   const run = await movedRun(t, {

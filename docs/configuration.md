@@ -480,6 +480,14 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 - `mergeQueue.checkReaders` optionally pairs an exact `command` argument array with a `reader`
   (`node` or `junit`) for [test comparisons](merge-queue.md#compare-individual-tests). It adds
   no commands to either check list. Upgrade all nodes before configuring it.
+- `mergeQueue.firstFixModel` selects a `provider:model` for the first failed job check.
+  Set it under **Merge queue → Checks** for a project or as the instance default.
+  From the CLI, use
+  `vespiary merge-queue settings --project ID '{"firstFixModel":"provider:model"}'`.
+  Omit `--project ID` to set the instance default.
+  An empty string uses the job's model, even when the instance names another one.
+  Upgrade all nodes before configuring it.
+  See [completion checks](review-convergence.md#completion-checks-and-moving-bases).
 - `mergeQueue.jobChecks` (not set by default) is a [shorter list of
   checks](merge-queue.md#run-fewer-checks-in-jobs) for jobs, for example `npm run test:changed` where
   `mergeQueue.checks` has `npm test`. Only jobs whose work can land through the queue alone run it.

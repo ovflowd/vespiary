@@ -84,6 +84,7 @@ import * as confirmingPasskey from './085_confirming_passkey.mjs';
 import * as approvalProject from './086_approval_project.mjs';
 import * as chatConversations from './087_chat_conversations.mjs';
 import * as pushDevices from './088_push_devices.mjs';
+import * as firstFix from './089_first_fix.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -175,4 +176,5 @@ export const MIGRATIONS = [
   approvalProject,
   chatConversations,
   pushDevices,
+  firstFix,
 ];

@@ -22,6 +22,7 @@ import { XML_LIMIT } from '../check-evidence.mjs';
 import { checkNote } from '../check-report.mjs';
 import { gateSpec, requirements } from '../completion-gate.mjs';
 import { LAUNCH_FILE } from '../constants.mjs';
+import { prepareFix } from '../prepare-fix.mjs';
 import * as supervisors from '../supervisor.mjs';
 import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 
@@ -854,6 +855,7 @@ for (const decision of ['ignore', 'defer']) {
         mergeQueue: {
           checks: [command],
           checkReaders: [{ command, reader: 'junit' }],
+          firstFixModel: 'claude:other',
         },
       },
     });
@@ -872,6 +874,8 @@ for (const decision of ['ignore', 'defer']) {
       decision === 'ignore' ? 'succeeded' : 'failed',
       done.error ?? ''
     );
+    const fixes = await h.services.usage.summary({ by: 'fix', jobId: job.id });
+    assert.deepEqual(fixes, []);
     assert.match(done.metadata.checkRuns.at(-1).decision, new RegExp(decision));
     assert.match(checkNote(done.metadata.checkRuns), new RegExp(decision));
     const page = await h.services.followups.list(
@@ -985,5 +989,307 @@ for (const [why, target, candidate, expected] of /** @type {const} */ ([
       'parked',
     ]);
     assert.equal(done.state, expected, done.error ?? '');
+  });
+}
+
+for (const provider of ['claude', 'codex']) {
+  it(`binds the first fix with ${provider} to the ordinary checked commit`, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    cleanupExecutors(t, h, executor);
+    const command = join(h.paths.home, 'provider');
+    await writeFile(
+      command,
+      `#!/bin/sh
+case "$1" in
+ --version) echo '9.9.9 (fake)'; exit ;;
+ auth) echo '{"loggedIn":true}'; exit ;;
+ login) echo "Logged in"; exit ;;
+esac
+cat >/dev/null
+test -z "$VESPIARY_FIX_ENV" || exit 4
+if test "$1" = exec; then
+ test "$OTHER_PROVIDER" = yes && test -z "$FAKE_AGENT_LINES_FILE" || exit 5
+ echo good > README.md
+ echo '{"type":"turn.completed","usage":{"input_tokens":31}}'
+ exit 0
+fi
+test -z "$OTHER_PROVIDER" || exit 6
+case "$*" in
+ *other*) echo good > README.md ;;
+ *) echo bad > README.md ;;
+esac
+cat '${h.linesFile}'
+`,
+      { mode: 0o700 }
+    );
+    await h.services.settings.update('providers', {
+      claude: { command },
+      codex: { command, env: { OTHER_PROVIDER: 'yes' } },
+    });
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      pushBranches: true,
+      providerOverrides: {
+        mergeQueue: {
+          checks: [['grep', 'good', 'README.md']],
+          firstFixModel: `${provider}:other`,
+        },
+      },
+    });
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        provider: 'claude',
+        title: 'work',
+        prompt: 'edit',
+        maxAttempts: 1,
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.gatePassed, true);
+    assert.equal(
+      done.metadata.gateCommit,
+      git(source, ['rev-parse', `vespiary/${job.id}`])
+    );
+    const rows = await h.services.usage.summary({ by: 'fix', jobId: job.id });
+    assert.equal(rows[0].passed, 1);
+    assert.equal(rows[0].key, `demo / ${provider}:other`);
+    if (provider === 'claude') {
+      assert.equal(rows[0].costUsd, 0.25);
+    } else {
+      assert.equal(rows[0].inputTokens, 31);
+    }
+  });
+}
+
+/** Runs an author whose check fails first, and a first fix with another model.
+ * @param {string} provider - CLI of both
+ * @param {{first:string,fix?:string,resume:string,spent?:boolean}} turns - Shell of each turn, after which it reports success
+ * @param {string} report - What each turn prints
+ * @returns {Promise<{status:any,stderr:string,output:string,turns:string}>} What the run left */
+async function firstFixRun(
+  provider,
+  { first, fix = 'true', resume, spent },
+  report
+) {
+  const root = await createSourceRepo();
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-first-'));
+  const home = dir.path;
+  const files = createPaths(home).job('gate');
+  await mkdir(files.scratch, { recursive: true, mode: 0o700 });
+  const env = { PATH: process.env.PATH, HOME: home, CODEX_HOME: home };
+  const command = join(home, 'provider');
+  await writeFile(
+    command,
+    `#!/bin/sh
+echo "$1" >> '${home}/turns'
+case "$1" in
+ first) ${first} ;;
+ fix) ${fix} ;;
+ resume) cat > '${home}/prompt'; ${resume} ;;
+esac
+cat <<'END'
+${report}
+END
+`,
+    { mode: 0o700 }
+  );
+  const gate = gateSpec(
+    [['grep', '-q', 'good', 'work']],
+    ['resume', 'VESPIARY_RESUME_SESSION'],
+    env,
+    root
+  );
+  const invocation = {
+    provider,
+    parser: provider,
+    model: 'other',
+    command,
+    args: ['fix'],
+    accountId: null,
+  };
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId: 'gate',
+    attempt: 'first',
+    provider,
+    parser: provider,
+    model: 'author',
+    command,
+    args: ['first'],
+    cwd: root,
+    workspaceRoot: root,
+    stdin: 'ignore',
+    timeoutMs: 20_000,
+    gate: {
+      ...gate,
+      firstFix: { target: `${provider}:other`, spent, invocation },
+    },
+  });
+  await runExecWrapper({ home, jobId: 'gate', env });
+  const turns = await readFile(join(home, 'turns'), 'utf8');
+  const status = await readJson(files.status, null);
+  const stderr = await readFile(files.stderr, 'utf8');
+  const output = await readFile(files.output, 'utf8');
+  return {
+    status,
+    stderr,
+    output,
+    turns: turns.trim().replaceAll('\n', ' '),
+  };
+}
+
+it('does not judge the author by what the first fix printed', async () => {
+  const denied = 'permission required: Bash(npm test)';
+  const run = await firstFixRun(
+    'grok',
+    {
+      first: 'echo bad > work',
+      fix: `echo '${denied}' >&2`,
+      resume: 'echo good > work; echo author >&2',
+    },
+    '{"type":"end","stopReason":"end_turn","sessionId":"s1"}'
+  );
+  assert.equal(run.turns, 'first fix resume');
+  assert.equal(run.status.reason, 'exit', run.status.error);
+  assert.equal(run.status.gatePassed, true);
+  // The daemon reads the provider's refusals from this log.
+  assert.equal(run.stderr, 'author\n');
+  assert.ok(run.output.includes(denied));
+});
+
+/** @param {number} used - Tokens of the turn
+ * @param {string} thread - Session
+ * @returns {string} Shell that reports it */
+const codexTurn = (used, thread) =>
+  `echo '{"type":"thread.started","thread_id":"${thread}"}'; echo '{"type":"turn.completed","usage":{"input_tokens":${used}}}'`;
+
+it('counts a Codex session once when the author ends without a report', async () => {
+  const day = 'sessions/2026/12/17';
+  /** @param {number} total - Session total
+   * @param {string} thread - Session
+   * @returns {string} Shell that logs it */
+  const logTotal = (total, thread) =>
+    `mkdir -p "$CODEX_HOME/${day}"; echo '${JSON.stringify({
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: { total_token_usage: { input_tokens: total, output_tokens: 0 } },
+      },
+    })}' >> "$CODEX_HOME/${day}/rollout-2026-12-17T10-00-00-${thread}.jsonl"`;
+  const { status } = await firstFixRun(
+    'codex',
+    {
+      first: `echo bad > work; ${logTotal(100, 'thread')}; ${codexTurn(100, 'thread')}`,
+      fix: `${logTotal(7, 'other')}; ${codexTurn(7, 'other')}`,
+      resume: `echo '{"type":"turn_context","payload":{"model":"named"}}' >> "$CODEX_HOME/${day}/rollout-2026-12-17T10-00-00-thread.jsonl"; ${logTotal(105, 'thread')}; exit 1`,
+    },
+    ''
+  );
+  assert.deepEqual(
+    status.usage.map((/** @type {any} */ row) => [row.model, row.inputTokens]),
+    [
+      ['named', 100],
+      ['other', 7],
+      ['named', 5],
+    ]
+  );
+});
+
+it('checks again after a first fix edits one of many untracked files', async () => {
+  const run = await firstFixRun(
+    'claude',
+    {
+      first: 'for i in $(seq 10 49); do echo x > "a$i"; done; echo bad > work',
+      fix: 'echo good > work',
+      resume: 'true',
+    },
+    claudeStream('done')
+  );
+  assert.equal(run.turns, 'first fix');
+  assert.equal(run.status.gatePassed, true);
+  assert.equal(run.status.usage[1].fix.passed, true);
+});
+
+it('counts no fallback in a run without a first fix', async () => {
+  const run = await firstFixRun(
+    'claude',
+    { first: 'echo bad > work', resume: 'echo good > work', spent: true },
+    claudeStream('done')
+  );
+  assert.equal(run.turns, 'first resume');
+  assert.equal(run.status.gatePassed, true);
+  assert.ok(run.status.usage.length > 0);
+  for (const row of run.status.usage) {
+    assert.equal(row.fix, undefined);
+  }
+});
+
+/** @param {any} job - Lease
+ * @returns {Promise<boolean|undefined>} Whether its first fix is used up */
+const spent = async job => {
+  /** @type {any} */
+  const gate = { commands: [['true']] };
+  await prepareFix(
+    /** @type {any} */ ({}),
+    /** @type {any} */ ({
+      state: { job: { ...job, agent: {}, firstFixModel: 'claude:other' } },
+    }),
+    /** @type {any} */ ({}),
+    /** @type {any} */ ({ gate, resolved: { workspace: { isGit: true } } })
+  );
+  return gate.firstFix.spent;
+};
+
+for (const [createdBy, expected] of /** @type {const} */ ([
+  ['test', true],
+  ['merge-queue', true],
+  ['a rerun of another job', false],
+])) {
+  it(`gives a job one first fix although a free retry follows (${createdBy})`, async t => {
+    const h = await createExecutorHarness();
+    t.after(() => h.cleanup());
+    const source = await createSourceRepo();
+    h.track(source);
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+    });
+    const { queue } = h.services;
+    const { nodeId } = h.ctx;
+    await queue.enqueue(
+      { project: 'demo', provider: 'claude', title: 'work', prompt: 'edit' },
+      { by: createdBy }
+    );
+    const first = await queue.lease({ nodeId, capacity: 1 });
+    assert.ok(first);
+    const before = await spent(first);
+    assert.equal(before, false);
+    await queue.markRunning(first.id, first.leaseToken, {});
+    await queue.fail(first.id, first.leaseToken, {
+      error: 'ran out of memory',
+      memory: { peak: 1, oom: true },
+    });
+    const second = await queue.lease({ nodeId, capacity: 1 });
+    assert.ok(second);
+    assert.equal(second.attempts, 0);
+    const again = createdBy.startsWith('a rerun')
+      ? { ...second, id: 'j_other' }
+      : second;
+    const after = await spent(again);
+    assert.equal(after, expected);
   });
 }

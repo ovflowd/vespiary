@@ -19,6 +19,7 @@ import { api } from '../lib/api.mjs';
 import { USAGE_GROUPS } from '../lib/constants.mjs';
 import {
   compact,
+  duration,
   num,
   percentOf,
   providerLabel,
@@ -45,6 +46,7 @@ const GROUP_LABELS = /** @type {Record<string, string>} */ ({
   model: 'Model',
   effort: 'Effort',
   day: 'Day',
+  fix: 'First fix model',
   job: 'Job',
   node: 'Node',
   role: 'Role',
@@ -230,9 +232,17 @@ const UsageRow = ({ row, by, total }) => {
   const name = by === 'provider' ? providerLabel(key) : key;
   return html`<tr>
     <th scope="row">
-      <${TruncatedText} text=${name}>
-        ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${name}</a>` : html`<span>${name}</span>`}
-      <//>
+      ${
+        by === 'fix'
+          ? html`${name}
+              <div class="usage-fix muted small">
+                ${row.passed} of ${row.attempts} passed on the first try ·
+                ${' '}${duration(row.durationMs)} with fallback
+              </div>`
+          : html`<${TruncatedText} text=${name}>
+              ${by === 'job' && row.key ? html`<a href=${href(jobPath(row.key))}>${name}</a>` : html`<span>${name}</span>`}
+            <//>`
+      }
     </th>
     <td data-label="Share">
       <${ShareBar}

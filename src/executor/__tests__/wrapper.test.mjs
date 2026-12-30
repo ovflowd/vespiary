@@ -27,7 +27,7 @@ import {
 } from '#test/executor.mjs';
 
 import { checkOutput } from '../check-output.mjs';
-import { ACCOUNT_DIR, LAUNCH_FILE } from '../constants.mjs';
+import { ACCOUNT_DIR, FIX_ACCOUNT_DIR, LAUNCH_FILE } from '../constants.mjs';
 import { exitKind } from '../failure-kind.mjs';
 import { describeFailure } from '../failure.mjs';
 import { clearScratch } from '../job-files.mjs';
@@ -226,13 +226,15 @@ it('takes the last message of a job of the agent user from its output, not from 
   const status = await readJson(files.status, null);
   assert.equal(status.resultText, 'BLOCKER: no');
 });
-it('opens a login the agent refreshed to the daemon while it runs', async () => {
+it('opens the logins the agent and a first fix refreshed to the daemon while it runs', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-login-'));
   const home = dir.path;
   const jobId = 'login';
   const files = createPaths(home).job(jobId);
   const account = join(files.dir, ACCOUNT_DIR);
+  const fixAccount = join(files.dir, FIX_ACCOUNT_DIR);
   await mkdir(account, { recursive: true });
+  await mkdir(fixAccount);
   await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
     version: 1,
     jobId,
@@ -240,10 +242,27 @@ it('opens a login the agent refreshed to the daemon while it runs', async () => 
     provider: 'claude',
     parser: 'claude',
     model: null,
+    gate: {
+      commands: [],
+      root: account,
+      resumeArgs: [],
+      env: [],
+      firstFix: {
+        target: 'codex:other',
+        invocation: {
+          provider: 'codex',
+          parser: 'codex',
+          model: 'other',
+          command: 'unused',
+          args: [],
+          accountId: null,
+        },
+      },
+    },
     command: '/bin/sh',
     args: [
       '-c',
-      'umask 077; mkdir plugins; echo {} > new; mv new .credentials.json; until [ -n "$(find .credentials.json -perm 660)" ]; do sleep 0.1; done; exit 1',
+      'umask 077; mkdir plugins; echo {} > new; mv new .credentials.json; echo {} > ../fix-account/auth.json; until [ -n "$(find .credentials.json -perm 660)" ] && [ -n "$(find ../fix-account/auth.json -perm 660)" ]; do sleep 0.1; done; exit 1',
     ],
     cwd: account,
     stdin: 'ignore',

@@ -198,6 +198,8 @@ const satelliteProject = project => {
   const providerOverrides = /** @type {Record<string, any>} */ (
     structuredClone(project.providerOverrides)
   );
+  delete providerOverrides.mergeQueue?.firstFixModel;
+  delete providerOverrides.land?.firstFixModel;
   delete providerOverrides.mergeQueue?.jobChecks;
   delete providerOverrides.land?.jobChecks;
   delete providerOverrides.mergeQueue?.checkReaders;
@@ -222,6 +224,7 @@ const rulesReader = async ({ settings }) => {
     const ruled = ruledProject(project, defaults);
 
     const {
+      firstFixModel,
       checkReaders = [],
       allowBaselineFailures,
       pauseOnRedBase,
@@ -229,6 +232,7 @@ const rulesReader = async ({ settings }) => {
     return {
       ...ruled,
       project: satelliteProject(ruled.project),
+      firstFixModel,
       // Sent even without readers, so that a satellite's own never count.
       comparison: { checkReaders, allowBaselineFailures, pauseOnRedBase },
       rules,

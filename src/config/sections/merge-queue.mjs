@@ -86,6 +86,14 @@ export const landPolicy = z.strictObject({
     )
     .max(64)
     .optional(),
+  firstFixModel: z
+    .string()
+    .max(200)
+    .refine(
+      value => !value || repairModels.element.safeParse(value).success,
+      'Expected a repair provider and model'
+    )
+    .optional(),
   // Without a default, saving the queue settings never writes a key that an
   // older node on the same store refuses. `null` takes the key out again.
   jobChecks: z.preprocess(value => value ?? undefined, checks.optional()),
@@ -134,6 +142,11 @@ export const landPolicy = z.strictObject({
 });
 export const mergeQueueSchema = landPolicy
   .extend({
+    // Here an empty value is none, which an older node accepts again.
+    firstFixModel: z.preprocess(
+      value => (value === '' ? undefined : value),
+      landPolicy.shape.firstFixModel
+    ),
     // In a project an empty list replaces the one from here. Here it is none.
     jobChecks: z.preprocess(
       value => (Array.isArray(value) && !value.length ? undefined : value),

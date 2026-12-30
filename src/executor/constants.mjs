@@ -130,6 +130,7 @@ export const SETUP_ENV = [
 export const SIGN_PROGRAM = 'vespiary-sign';
 
 /** An isolated job's own account home, in its job directory. */
+export const FIX_ACCOUNT_DIR = 'fix-account';
 export const ACCOUNT_DIR = 'account';
 
 /** How the error of a job starts whose login was refused after a renewal. */

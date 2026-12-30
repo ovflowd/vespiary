@@ -105,3 +105,23 @@ it('resolves project overrides over the defaults, the newer policy last', () => 
   }
   assert.throws(() => resolveQueue(defaults, { mergeQueue: { typo: true } }));
 });
+
+it('inherits a first fix model and lets a project choose its author', () => {
+  const firstFixModel = 'codex:other';
+  const defaults = mergeQueueSchema.parse({ firstFixModel });
+  assert.equal(mergeQueueSchema.parse({}).firstFixModel, undefined);
+  // An older node that shares the store accepts the settings again.
+  const cleared = JSON.stringify(mergeQueueSchema.parse({ firstFixModel: '' }));
+  assert.equal(cleared.includes('firstFixModel'), false);
+  assert.equal(resolveQueue(defaults, {}).firstFixModel, firstFixModel);
+  assert.equal(
+    resolveQueue(defaults, { mergeQueue: { firstFixModel: '' } }).firstFixModel,
+    ''
+  );
+  for (const bad of ['unknown:other', 'codex:', 'claude:two words']) {
+    assert.equal(
+      mergeQueueSchema.safeParse({ firstFixModel: bad }).success,
+      false
+    );
+  }
+});

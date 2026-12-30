@@ -399,6 +399,7 @@ vespiary orchestrator use claude:opus --effort high
 vespiary orchestrator restart
 vespiary orchestrators set night codex:gpt-5.5 --effort medium
 vespiary usage --by effort
+vespiary usage --by fix   # first passes by project and model, including fallback costs
 vespiary queue model j_123 ollama:qwen3:8b
 vespiary swarm fallbacks set codex:gpt-5.5 grok ollama:qwen3:8b
 vespiary swarm show

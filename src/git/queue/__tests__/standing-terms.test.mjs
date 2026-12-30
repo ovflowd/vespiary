@@ -180,6 +180,8 @@ const queueSettings = {
   checkReaders: [[{ command: ['npm', 'test'], reader: 'node' }], true],
   // The queue runs all of `checks` before anything lands, whatever a job ran.
   jobChecks: [[['npm', 'run', 'test:changed']], false],
+  // The job's first fix precedes review and cannot repair a queue entry.
+  firstFixModel: ['claude:other', false],
   allowBaselineFailures: [false, true],
   mergeMethod: ['rebase', true],
   preparationConcurrency: [3, false],

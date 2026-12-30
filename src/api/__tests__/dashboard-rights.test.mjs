@@ -1075,3 +1075,25 @@ it('approves only the listed landing decisions with one fresh passkey', async ()
   const waiting = await d.services.approvals.get(String(ids[2]));
   assert.equal(waiting.state, 'pending');
 });
+
+it('refuses first fix model changes from a queue-only member', async () => {
+  const member = await signIn('fix-member', {
+    permissions: { actions: ['queue'], projects: ['site'] },
+  });
+  const project = await d.services.projects.get('site');
+  const mergeQueue = { firstFixModel: 'claude:other' };
+  const refused = await send(
+    member.headers,
+    'PATCH',
+    `/api/v1/projects/${project.id}`,
+    { providerOverrides: { mergeQueue } }
+  );
+  assert.equal(refused.status, 403);
+  const instance = await send(
+    member.headers,
+    'PATCH',
+    '/api/v1/settings/mergeQueue',
+    mergeQueue
+  );
+  assert.equal(instance.status, 403);
+});
