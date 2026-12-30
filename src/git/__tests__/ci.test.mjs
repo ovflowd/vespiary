@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { createClient } from '#cli/client.mjs';
 import { exportSeed } from '#cli/settings-export.mjs';
 import { jobWithCi, settingsFor, withCi } from '#services/ci.mjs';
@@ -598,6 +599,83 @@ it('preserves legacy CI through replacement saves and settings export', async t 
       );
     });
   }
+});
+
+it('round-trips an exported legacy CI override through config import', async () => {
+  await using daemon = await startTestDaemon({ modules: [] });
+  const { projects } = daemon.services;
+  await using resources = new AsyncDisposableStack();
+  const store = openStore({
+    driver: 'sqlite',
+    url: daemon.daemon.config.store.url,
+  });
+  resources.defer(() => store.close());
+  const client = createClient({ kind: 'socket', socket: daemon.socket });
+  const input = {
+    name: 'legacy',
+    sourceKind: /** @type {const} */ ('git'),
+    source: 'https://github.com/acme/demo.git',
+  };
+  const { id } = await projects.create(input);
+  const providerOverrides = { codex: 'project-model', ci: { enabled: false } };
+  await store.run('UPDATE projects SET provider_overrides=? WHERE id=?', [
+    JSON.stringify(providerOverrides),
+    id,
+  ]);
+  const seed = await exportSeed(client, {});
+  await projects.remove(id);
+  await assert.rejects(
+    client.post('/projects', { ...input, providerOverrides }),
+    /Invalid project policy/
+  );
+  const restore = { query: { restoreLegacyCi: true } };
+  await assert.rejects(
+    client.post(
+      '/projects',
+      {
+        ...input,
+        providerOverrides: { ...providerOverrides, clone: 'invalid' },
+      },
+      restore
+    ),
+    /Invalid project policy/
+  );
+  const viewer = await daemon.services.tokens.create({
+    label: 'seed-viewer',
+    role: 'observer',
+  });
+  const readClient = createClient({
+    kind: 'http',
+    url: daemon.url,
+    token: viewer.token,
+  });
+  await assert.rejects(
+    readClient.post('/projects', { ...input, providerOverrides }, restore),
+    { code: 'E_FORBIDDEN' }
+  );
+
+  for (const flags of [[], ['--force']]) {
+    if (flags.length) {
+      await client.patch('/projects/legacy', {
+        providerOverrides: { ci: { observe: false } },
+      });
+    }
+    const restored = await cli(['config', 'import', '-', ...flags, '--json'], {
+      env: { VESPIARY_SOCKET: daemon.socket },
+      stdin: JSON.stringify(seed),
+    });
+    assert.equal(restored.code, 0, restored.stderr);
+    assert.deepEqual(restored.json().projects, ['legacy']);
+    const reexported = await exportSeed(client, {});
+    assert.deepEqual(reexported.projects, seed.projects);
+    const live = await client.get('/projects/legacy');
+    assert.deepEqual(live.providerOverrides, { codex: 'project-model' });
+    assert.equal(live.ci.settings.observe, true);
+  }
+  await assert.rejects(
+    client.patch('/projects/legacy', { providerOverrides }),
+    /Invalid project policy/
+  );
 });
 
 it('retries an expired manual refresh after the App cooldown and stops on denial', async () => {

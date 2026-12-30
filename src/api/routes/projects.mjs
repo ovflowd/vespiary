@@ -18,6 +18,7 @@ import { followupScope } from './followups.mjs';
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({ includeLegacyCi: queryFlag });
+export const restoreQuery = z.object({ restoreLegacyCi: queryFlag });
 
 /**
  * Every project, for readers; the caller's, when it is limited to some.
@@ -73,7 +74,8 @@ const getProject = async (ctx, request) => {
 const createProject = async (ctx, request, reply) => {
   const body = /** @type {any} */ (request.body ?? {});
 
-  const project = await registerProject(ctx, body);
+  const { restoreLegacyCi } = validate(restoreQuery, request.query, 'query');
+  const project = await registerProject(ctx, body, restoreLegacyCi);
 
   await audit(ctx.services, request, {
     action: 'project.create',
@@ -95,6 +97,7 @@ const createProject = async (ctx, request, reply) => {
  */
 const updateProject = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
+  const { restoreLegacyCi } = validate(restoreQuery, request.query, 'query');
   const body = /** @type {any} */ (request.body ?? {});
   const current = await ctx.services.projects.get(id);
 
@@ -107,11 +110,10 @@ const updateProject = async (ctx, request) => {
     await checkProjectFolder(ctx.config, body.source);
   }
 
-  const project = await ctx.services.projects.update(
-    id,
-    body,
-    expectedVersion(request)
-  );
+  const project = await ctx.services.projects.update(id, body, {
+    revision: expectedVersion(request),
+    restoreLegacyCi,
+  });
 
   await audit(ctx.services, request, {
     action: 'project.update',

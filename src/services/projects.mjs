@@ -16,6 +16,7 @@ import { raiseOnce } from './alert-lifecycle.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import {
   serializeOverrides,
+  splitLegacyCi,
   overrideSchema,
   validSettings,
   invalidSettings,
@@ -268,17 +269,17 @@ const get = async (deps, idOrName, options) => {
  *
  * @param {ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
+ * @param {boolean} [restoreLegacyCi] - Preserve legacy CI while restoring a seed
  * @returns {Promise<Project>} The project
  */
-const create = async (deps, input) => {
+const create = async (deps, input, restoreLegacyCi = false) => {
   const { store, tx, clock } = deps;
-  const data = parseInput(createSchema, input, 'project');
+  const restore = splitLegacyCi(input, restoreLegacyCi);
+  const data = parseInput(createSchema, restore.input, 'project');
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
-  let push = {
-    enabled: data.pushBranches ?? false,
-    accountId: /** @type {string|null} */ (null),
-  };
+  /** @type {{ enabled: boolean, accountId: string | null }} */
+  let push = { enabled: data.pushBranches ?? false, accountId: null };
   if (data.pushBranches === undefined && 'autoPush' in data && data.autoPush) {
     push = await pushDefault(deps, data.source, data.autoPush);
   }
@@ -306,7 +307,7 @@ const create = async (deps, input) => {
         toFlag(data.reviewInstall ?? false),
         toFlag(push.enabled),
         toJson(data.labels ?? []),
-        serializeOverrides(data.providerOverrides) ?? '{}',
+        serializeOverrides(data.providerOverrides, restore.legacyCi) ?? '{}',
         remoteId,
         toJson('sync' in data ? (data.sync ?? {}) : {}),
         clock.now(),
@@ -326,12 +327,15 @@ const create = async (deps, input) => {
  * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
- * @param {number} [revision] - Expected revision for a conditional update
+ * @param {number | { revision?: number, restoreLegacyCi?: boolean }} [options] - Expected revision and seed restore mode
  * @returns {Promise<Project>} The updated project
  */
-const update = (deps, idOrName, patch, revision) =>
+const update = (deps, idOrName, patch, options = {}) =>
   deps.tx.run(async () => {
-    const data = parseInput(updateSchema, patch, 'project update');
+    const { revision, restoreLegacyCi = false } =
+      typeof options === 'number' ? { revision: options } : options;
+    const restore = splitLegacyCi(patch, restoreLegacyCi);
+    const data = parseInput(updateSchema, restore.input, 'project update');
     const current = await get(deps, idOrName, {
       lock: true,
       includeLegacyCi: true,
@@ -348,7 +352,8 @@ const update = (deps, idOrName, patch, revision) =>
       current.providerOverrides,
       data.providerOverrides
     );
-    const changes = changedColumns(data, current.providerOverrides?.ci);
+    const ci = restore.legacyCi ?? current.providerOverrides?.ci;
+    const changes = changedColumns(data, ci);
 
     if (changes.length > 0) {
       await deps.store.run(

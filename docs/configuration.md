@@ -179,6 +179,8 @@ Secrets in a seed (account secrets, channel secrets, the voice API key) take `en
 an `env:VESPIARY_...` placeholder, so the file imports on another instance. `--with-secret-refs`
 keeps this instance's `secret:<id>` references instead. Projects with a file remote are left out and
 named in a warning: add their remote and the projects on the other instance before the import.
+Administrator seed restores preserve legacy project CI overrides for re-export. Projects with
+legacy overrides use the current CI defaults.
 
 ## Settings
 
