@@ -12,7 +12,7 @@ import {
 import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { judge } from './check-jobs.mjs';
+import { judgeAlone } from './check-jobs.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
 import { stopItself } from './edit-entry.mjs';
@@ -397,7 +397,7 @@ async function decide(ctx, p, work, { source, policy }) {
   const { entry: e, lane } = work;
   if (e.state === 'checking') {
     try {
-      await judge(ctx, p, e, policy);
+      await judgeAlone(ctx, p, work, policy);
     } catch (error) {
       if (failedGate(error) !== 'regression') {
         throw error;

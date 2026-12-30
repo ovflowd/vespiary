@@ -7,6 +7,7 @@ import { boundResultText } from '#src/review/contract.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
+import { recordFailures, recordLost } from '../check-history.mjs';
 import { recordShadow } from '../check-shadow.mjs';
 import { published } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
@@ -327,13 +328,21 @@ export const fail = async (deps, id, token, failure) => {
     if (kind) {
       await storeFailureKind(deps, row, kind, retry);
     }
-    await fileKnownChecks(deps, row, failure.checkRuns);
+    const evidence = failure.checkRuns;
+    const runs = await fileKnownChecks(deps, row, evidence);
     const checkShadow = await recordShadow(
       deps,
       row,
       failure.shadow,
       failure.checkRuns
     );
+    // Its insert shares a lock on the project that the calls above want alone.
+    await recordFailures(deps, row, {
+      evidence,
+      runs,
+      kind,
+      failed: true,
+    });
     await applyFailure(deps, row, {
       checkShadow,
       error: failure.error,
@@ -356,18 +365,17 @@ export const fail = async (deps, id, token, failure) => {
 };
 
 /**
- * Requeues (or parks) every leased or running job whose lease expired: its
- * node crashed or lost contact. Safe to call from every node at any time.
+ * Take the leases back in one transaction.
  *
  * @param {QueueDeps} deps - The store, transactor, clock and backoff
- * @returns {Promise<{ requeued: string[], parked: string[] }>} The jobs
- * reclaimed, by outcome
+ * @returns {Promise<{ requeued: string[], parked: string[], lost: Row[] }>} The
+ * jobs reclaimed, by outcome, and as their nodes held them
  */
-export const reclaimExpired = deps =>
+const reclaimLeases = deps =>
   deps.tx.run(async () => {
     // Give satellites a full period to reconnect after a primary restart.
     if (deps.clock.now() - deps.startedAt < deps.leaseTtlMs) {
-      return { requeued: [], parked: [] };
+      return { requeued: [], parked: [], lost: [] };
     }
     const skipLocked =
       deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
@@ -396,8 +404,22 @@ export const reclaimExpired = deps =>
       reclaimed[outcome === 'parked' ? 'parked' : 'requeued'].push(row.id);
     }
 
-    return reclaimed;
+    return { ...reclaimed, lost: rows };
   });
+
+/**
+ * Requeues (or parks) every leased or running job whose lease expired: its
+ * node crashed or lost contact. Safe to call from every node at any time.
+ *
+ * @param {QueueDeps} deps - The store, transactor, clock and backoff
+ * @returns {Promise<{ requeued: string[], parked: string[] }>} The jobs
+ * reclaimed, by outcome
+ */
+export const reclaimExpired = async deps => {
+  const { lost, ...reclaimed } = await reclaimLeases(deps);
+  await recordLost(deps, lost);
+  return reclaimed;
+};
 
 /**
  * Stage issue delivery alongside successful write-mode completion.
@@ -434,7 +456,8 @@ async function drainIssues(deps, id) {
  * @param {JobResult} result - Executor outcome
  * @param {Row} metadata - Stored job evidence */
 async function recordChecks(deps, row, result, metadata) {
-  await fileKnownChecks(deps, row, metadata.checkRuns);
+  const { checkRuns: evidence, baseCommit: tested } = metadata;
+  const runs = await fileKnownChecks(deps, row, evidence);
   metadata.proofResult = await recordProof(deps, row, metadata.proofResult);
   metadata.checkShadow = await recordShadow(
     deps,
@@ -442,4 +465,6 @@ async function recordChecks(deps, row, result, metadata) {
     result.shadow,
     metadata.checkRuns
   );
+  // Last, for the same reason as in `fail`.
+  await recordFailures(deps, row, { evidence, runs, tested });
 }

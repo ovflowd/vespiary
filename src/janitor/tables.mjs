@@ -7,7 +7,7 @@ import { DAY_MS } from '#core/constants.mjs';
 
 /**
  * The shared tables the leader prunes: the service that owns each, its
- * retention setting, and how a dry run names what it would delete.
+ * retention setting or fixed days, and how a dry run names what it would delete.
  */
 const TABLES = /** @type {const} */ ([
   {
@@ -33,6 +33,12 @@ const TABLES = /** @type {const} */ ([
     service: 'audit',
     setting: 'auditRetentionDays',
     rows: 'audit rows',
+  },
+  {
+    name: 'checkHistory',
+    service: 'checkHistory',
+    days: 90,
+    rows: 'check results (also capped at 24 landed runs per step)',
   },
 ]);
 
@@ -61,7 +67,7 @@ export const pruneTables = async (pass, settings) => {
   /** @type {PrunedRows} */
   const pruned = { events: null, samples: null, audit: null };
   for (const table of TABLES) {
-    const days = settings[table.setting];
+    const days = 'days' in table ? table.days : settings[table.setting];
     const entry = { what: table.name, path: table.name, bytes: 0 };
     if (!pass.apply) {
       pass.record({

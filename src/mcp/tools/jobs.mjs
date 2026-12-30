@@ -17,7 +17,12 @@ import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
 import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
-import { WHOLE_PUSH, jobSummary, unpushedLine } from './job-view.mjs';
+import {
+  WHOLE_PUSH,
+  jobSummary,
+  leaveOutInputs,
+  unpushedLine,
+} from './job-view.mjs';
 import { mergeTools } from './merge-queue.mjs';
 import { clip, isoTime, result } from './result.mjs';
 import { spawnTools } from './spawn.mjs';
@@ -154,8 +159,7 @@ export const jobTools = [
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
       const found = await visibleJob(call.services, call.auth, args.id);
-      // Only the executor reads these, and a folder can have hundreds.
-      delete found.metadata.finalCommits?.others;
+      leaveOutInputs(found);
       const agent = call.auth.role === 'agent';
       const job = agent ? ownView(found) : found;
       /** @type {Job[]} */

@@ -21,6 +21,35 @@ export const testsSchema = z
   .max(CASE_LIMIT);
 /** @typedef {z.output<typeof testsSchema>} Tests */
 
+const SLOW_MS = 30_000;
+const SLOW_KEPT = 5;
+/** Beside the report, so that what is compared stays the same. */
+export const slowSchema = z
+  .array(
+    z.object({
+      id: digest,
+      file: fileSchema,
+      name: nameSchema,
+      durationMs: z.int().positive(),
+    })
+  )
+  .max(SLOW_KEPT);
+/** @typedef {z.output<typeof slowSchema>} Slow */
+
+/** @param {Tests} tests - Complete local report
+ * @param {(number|undefined)[]} times - Milliseconds of each, if known
+ * @returns {Slow} The slowest over 30 seconds that ran */
+export const slowestTests = (tests, times) =>
+  tests
+    .flatMap(({ id, file, name, status }, i) => {
+      const durationMs = times[i] ?? 0;
+      return status !== 'skipped' && durationMs > SLOW_MS
+        ? [{ id, file, name, durationMs }]
+        : [];
+    })
+    .toSorted((a, b) => b.durationMs - a.durationMs)
+    .slice(0, SLOW_KEPT);
+
 // Six bytes encode as eight characters without padding. A failure keeps both
 // full SHA-256 values, packed together to leave room for names in status.json.
 const presence = z

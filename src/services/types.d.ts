@@ -278,6 +278,9 @@ export interface Services extends ReviewServices, MachineServices {
   usage: UsageService;
   usageWindows: ReturnType<typeof createUsageWindowsService>;
   samples: SamplesService;
+  checkHistory: ReturnType<
+    typeof import('./check-history.mjs').createCheckHistoryService
+  >;
   nodes: NodesService;
   tunnelSessions: ReturnType<typeof createTunnelSessions>;
   tokens: TokensService;

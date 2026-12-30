@@ -9,7 +9,7 @@ import {
   releaseAll,
   truncate,
 } from './batch.mjs';
-import { judge, startChecks } from './check-jobs.mjs';
+import { countTarget, judge, startChecks } from './check-jobs.mjs';
 import { resetCheckWait, stopItself } from './edit-entry.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { compare, failedGate } from './evidence.mjs';
@@ -210,7 +210,9 @@ async function probe(ctx, p, work, inputs) {
     }
     batch.good = size;
     batch.goodChecks = e.checks;
+    await countTarget(ctx, lane, view);
   } catch (error) {
+    await countTarget(ctx, lane, view);
     e.baseline = view.baseline;
     if (beyondBatch(error)) {
       e.results = view.results;
