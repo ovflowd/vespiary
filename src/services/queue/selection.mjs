@@ -83,13 +83,13 @@ export const resolveIndependentTarget = (deps, project, row, input) =>
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
- * @param {{project:Project,provider:string,mode:'rw'|'ro',independent:boolean}} options - Effective defaults
+ * @param {{project:Project,provider:string,mode:'rw'|'ro',independent:boolean,refusalRetry:boolean}} options - Effective defaults
  * @returns {Promise<Awaited<ReturnType<typeof resolveTarget>> & {provider:string,automatic:boolean}>} Checked provider and model */
 export async function selectProvider(
   deps,
   data,
   actor,
-  { project, provider, mode, independent }
+  { project, provider, mode, independent, refusalRetry }
 ) {
   const input = { ...data, job: { kind: data.kind, mode } };
   const swarm = await deps.settings.get('swarm');
@@ -111,11 +111,11 @@ export async function selectProvider(
     account_id: data.accountId,
     accountFailover: data.accountFailover,
   };
-  const managedIndependent =
+  const managedReviewer =
     data.kind === 'review' &&
     (actor.by === 'review-triage' ||
-      (actor.by === 'review-autopilot' && independent));
-  const resolve = managedIndependent
+      (actor.by === 'review-autopilot' && (independent || refusalRetry)));
+  const resolve = managedReviewer
     ? resolveIndependentTarget(deps, project, row, input)
     : resolveTarget(deps, project.providerOverrides, provider, input);
   const target = await resolve;

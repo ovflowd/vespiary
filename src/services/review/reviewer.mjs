@@ -4,6 +4,7 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { identity } from '#git/queue/model-identity.mjs';
 
 import { inRotation } from '../account-selection.mjs';
+import { accountTarget } from '../queue/account.mjs';
 import { automaticSpecs } from '../queue/automatic.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { pinProblem } from '../queue/pin.mjs';
@@ -109,7 +110,7 @@ async function firstReviewer(ctx, job, specs, rules) {
  * @returns {Promise<{target:ReviewerTarget,ready:boolean}|undefined>} The candidate and its readiness
  */
 async function reviewCandidate(ctx, job, target, rules) {
-  const { deps, project, policy, refused } = ctx;
+  const { deps, project, policy } = ctx;
   const { prior, excluded, choice, swarm, spec } = rules;
   const provider = providerId.parse(target.provider);
   const { model, effort, problem } = target;
@@ -130,9 +131,7 @@ async function reviewCandidate(ctx, job, target, rules) {
       return;
     }
   }
-  const usesDefault = provider === (swarm.review.provider ?? swarm.provider);
-  const pinned =
-    usesDefault && !refused && !choice ? swarm.review.account : null;
+  const account = accountTarget(swarm, { kind: 'review', provider });
   const levelOfEffort = level.parse(effort);
   const ready = await reviewerReadiness(
     deps,
@@ -140,8 +139,8 @@ async function reviewCandidate(ctx, job, target, rules) {
     {
       ...job,
       provider,
-      account_id: pinned,
-      accountFailover: swarm.review.accountFailover,
+      account_id: account.accountId,
+      accountFailover: account.accountFailover,
     },
     { model, effort: levelOfEffort }
   );

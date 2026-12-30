@@ -16,7 +16,6 @@ import { pinProblem } from './pin.mjs';
 import {
   noRefusalTarget,
   refusedTarget,
-  reviewCandidateSpecs,
   reviewExclusions,
 } from './refusal-targets.mjs';
 import { lacksModel, roleAllows, targetHold } from './target-readiness.mjs';
@@ -70,8 +69,7 @@ async function replacementOrder(
   { fallbacks, reported, retryModel, project, nodeId, independent, excluded }
 ) {
   if (excluded) {
-    const accounts = await deps.accounts.list();
-    return [...reviewCandidateSpecs(config, accounts)];
+    return automaticSpecs(deps, config, reported ? nodeId || null : null);
   }
   let order = fallbacks;
   if (reported && automatic(row, project, config.swarm, independent)) {

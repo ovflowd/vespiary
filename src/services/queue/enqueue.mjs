@@ -86,15 +86,11 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
- * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string,independent:boolean}} options - Publication owner and routing
+ * @param {Parameters<typeof selectProvider>[3] & {id:string}} options - Publication owner and routing
  * @returns {ReturnType<typeof selectProvider>} Model choices
  */
-async function jobTarget(
-  deps,
-  data,
-  actor,
-  { project, provider, mode, id, independent }
-) {
+async function jobTarget(deps, data, actor, { id, ...options }) {
+  const { project, mode } = options;
   if (
     mode === 'rw' &&
     data.branch &&
@@ -116,12 +112,7 @@ async function jobTarget(
     }
   }
   await prepareSpawn(deps, project, data, actor.by);
-  return selectProvider(deps, data, actor, {
-    project,
-    provider,
-    mode,
-    independent,
-  });
+  return selectProvider(deps, data, actor, options);
 }
 
 /**
@@ -139,6 +130,7 @@ export const enqueue = async (deps, input, actor) => {
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
+  const refused = managed ? input[reviewRefusalTargets] : undefined;
   const origin = { managed, rerunId: input[rerunSource], by: actor.by };
   await deps.tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
@@ -149,6 +141,7 @@ export const enqueue = async (deps, input, actor) => {
       mode,
       id: linked.loopRoot ?? id,
       independent: input[independentReview] === true,
+      refusalRetry: Boolean(refused),
     });
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
@@ -176,24 +169,33 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      jobMetadata(data, linked.kept, input[reviewRefusalTargets]),
+      jobMetadata(data, linked.kept, refused),
       actor.personId ?? null,
       linked.reviewSeries,
       links,
       Number(target.automatic),
     ]);
     await lineage(deps, data, { id, project, actor, managed }, linked.sources);
-    await deps.tx.append('job.queued', jobSubject({ id }), {
-      jobId: id,
-      projectId: project.id,
-      title: data.title,
-      priority: data.priority,
-      by: actor.by,
-    });
+    await queuedEvent(deps, data, { id, project, actor });
   });
 
   return reload(deps, id);
 };
+
+/** Record the enqueue event in the same transaction as the job.
+ * @param {QueueDeps} deps - Transaction
+ * @param {z.output<typeof enqueueSchema>} data - Job
+ * @param {{id:string,project:Project,actor:Actor}} created - Job identity and creator
+ */
+async function queuedEvent(deps, data, { id, project, actor }) {
+  await deps.tx.append('job.queued', jobSubject({ id }), {
+    jobId: id,
+    projectId: project.id,
+    title: data.title,
+    priority: data.priority,
+    by: actor.by,
+  });
+}
 
 /**
  * Remember the chat request an issue-driven job came from.

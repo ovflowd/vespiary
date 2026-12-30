@@ -19,7 +19,7 @@ import {
   changes,
 } from '#test/review.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
-import { reviewedAccount } from '#test/terms.mjs';
+import { reviewedAccount, unavailableExcept } from '#test/terms.mjs';
 
 import { createServices } from '../index.mjs';
 import { accountReasons } from '../queue/availability.mjs';
@@ -1224,6 +1224,92 @@ for (const [alternate, stored] of [
     } else {
       assert.equal(lease?.id, retry.id);
       assert.equal(lease?.provider, 'copilot');
+    }
+  });
+}
+
+for (const [scenario, initialOffer, provider, ready] of /** @type {const} */ ([
+  ['satellite-only Claude', 'ready satellite', 'claude', true],
+  ['Claude signed out before dispatch', 'signed out', null, false],
+  ['Claude terms pending before dispatch', 'terms pending', null, false],
+  ['standalone Grok replaces Claude', 'ready', 'grok', true],
+  [
+    'standalone Grok replaces Claude with legacy exclusions',
+    'ready',
+    'grok',
+    true,
+  ],
+  ['standalone Grok terms pending', 'ready', 'grok', false],
+  ['Perplexity Sonar cannot review', 'ready', 'perplexity', false],
+])) {
+  it(`routes a refusal retry with the worker offer (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const root = await setup(t, {
+      reviewer: { provider: 'codex', model: 'gpt-5' },
+    });
+    const { reviews, settings, queue, jobs, nodes } = t.services;
+    await settings.update('swarm', { provider: 'codex', fallbacks: [] });
+    if (initialOffer !== 'ready') {
+      await settings.update('providers', { claude: { enabled: false } });
+    }
+    await reviews.tick();
+    await finish(t, 'content_policy_violation');
+    await reviews.tick();
+    const worker = await nodes.register({
+      id: 'sat',
+      name: 'review satellite',
+      role: 'satellite',
+      version: '1',
+    });
+    const offer = {
+      nodeId: worker.id,
+      noFileProjects: true,
+      unavailable: {
+        ...unavailableExcept('claude'),
+        ...(initialOffer === 'signed out' && {
+          claude: 'is signed out',
+        }),
+      },
+      pendingTerms: initialOffer === 'terms pending' ? ['claude'] : [],
+    };
+    const idle = await queue.lease(offer);
+    assert.equal(idle, null);
+    await awaitRetry(t, 15000);
+    const [retry] = await queue.list({ state: 'queued' });
+    if (!provider) {
+      assert.equal(retry, undefined);
+      const saved = await jobs.get(root.id);
+      assert.equal(saved.autopilot?.status, 'needs owner');
+      return;
+    }
+    assert.equal(retry?.provider, 'claude');
+    if (scenario.endsWith('legacy exclusions')) {
+      await t.store.run(
+        "UPDATE jobs SET metadata = json_remove(metadata, '$.refusalTargets') WHERE id = ?",
+        [retry.id]
+      );
+    }
+    const nextOffer = {
+      ...offer,
+      // The refused Codex is also ready and must remain excluded.
+      unavailable: unavailableExcept('codex', provider),
+      pendingTerms:
+        scenario === 'standalone Grok terms pending' ? ['grok'] : [],
+    };
+    const recorded = await queue.lease({ ...nextOffer, capacity: 0 });
+    assert.equal(recorded, null);
+    const hold = await queue.jobHold(retry.id, [worker]);
+    const summary = await queue.holds([worker]);
+    assert.equal(Boolean(hold), !ready);
+    assert.equal(summary.total, ready ? 0 : 1);
+    const lease = await queue.lease(nextOffer);
+    if (ready) {
+      assert.equal(lease?.id, retry.id);
+      assert.equal(lease.provider, provider);
+      assert.equal(lease.mode, 'ro');
+      assert.equal(lease.accountId, null);
+    } else {
+      assert.equal(lease, null);
     }
   });
 }

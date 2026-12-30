@@ -20,7 +20,7 @@ import { providerPinned, schedulingMetadata } from './metadata.mjs';
 /** Keep the configured order, including alternative models of one provider.
  * @param {ServiceDeps & Pick<QueueDeps,'accounts'>} deps - Account directory
  * @param {Pick<Settings,'providers'|'swarm'>} config - Routing defaults
- * @param {string} [nodeId] - Worker asking for this job
+ * @param {string|null} [nodeId] - Polling worker, null for configured targets only, or omitted for the live fleet
  * @returns {Promise<string[]>} Configured targets */
 export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
   const accounts = await deps.accounts.list();
@@ -29,7 +29,7 @@ export async function automaticSpecs(deps, { swarm, providers }, nodeId) {
   const available = new Set();
   /** @type {Awaited<ReturnType<typeof list>>} */
   let nodes = [];
-  if (!nodeId) {
+  if (nodeId === undefined) {
     nodes = await list(deps);
   }
   const workers = nodeId
