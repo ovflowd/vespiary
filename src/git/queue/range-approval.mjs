@@ -204,6 +204,75 @@ export async function contiguous(ctx, p, entry, prior) {
   return { bases, net, reworked, removed };
 }
 
+/** The record that stood in for a target the host lacks (`reviewStandIn`),
+ * unless the queue landed that work since.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {string} review - Approving review
+ * @returns {Promise<{job:string,commit:string}|undefined>} The work below it */
+export async function standsOn(ctx, lane, review) {
+  let job;
+  try {
+    job = await ctx.services.jobs.get(review);
+  } catch (error) {
+    if (!missingOrConflict(error)) {
+      throw error;
+    }
+    return;
+  }
+  const below = job.metadata.reviewStandIn;
+  const landed = lane.entries.some(
+    e =>
+      e.id === below?.job &&
+      e.head === below.commit &&
+      ['landed', 'landed-equivalent'].includes(e.state)
+  );
+  return landed ? undefined : below;
+}
+
+/** An approval never covers the work its review stood on. That has to have
+ * landed or have an approval of its own that a standing approval would take,
+ * and so has what it stood on.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Lane} lane - Current queue
+ * @param {string} review - Approving review
+ * @returns {Promise<string|undefined>} The job below that has neither */
+export async function unapprovedBelow(ctx, p, lane, review) {
+  const { jobs } = ctx.services;
+  // Whoever names the branches can make two records stand on each other.
+  const seen = new Set();
+  let below = await standsOn(ctx, lane, review);
+  while (below && !seen.has(below.job)) {
+    seen.add(below.job);
+    const own = await jobs.latestReview(below.job);
+    if (!own) {
+      return below.job;
+    }
+    const row = {
+      id: below.job,
+      head: below.commit,
+      review: own.id,
+      reviewedAt: Number(own.finishedAt),
+    };
+    // A program that asks for a review also writes its prompt.
+    const independent = await jobs.independentReview(row);
+    if (!independent) {
+      return below.job;
+    }
+    const approved = await approvalStands(
+      ctx,
+      p,
+      /** @type {Entry} */ (row),
+      []
+    );
+    if (!approved) {
+      return below.job;
+    }
+    below = await standsOn(ctx, lane, own.id);
+  }
+}
+
 /** An approval inside a combined range can expire or be revoked while the
  * candidate waits, even if the newest one still stands.
  * @param {ModuleContext} ctx - Leader

@@ -579,6 +579,16 @@ The comparison shares some limits with Git's own merge:
 - An equal line that both sides add at the same place lands once. If both wrap the same lines in
   a new block, one closing brace can be missing. Configured checks find that.
 
+### Stacked on work that was never pushed
+
+Work can start on the branch of another job. If that branch was never pushed, its review compares
+with the commit Vespiary [recorded for the job below](security.md#agent-user) instead. That review
+does not cover the work below. The landing request says `This work stands on work that has not
+landed` and names the job. Until the queue has landed that job, or the job has an approving review of
+its own that a [standing approval](#standing-approvals) would accept for it, no standing or automatic
+approval lands the upper work, so a person has to approve it. A review that a job or an API token
+asked for does not count. The same holds for what the lower work stands on.
+
 ### Work without a known range
 
 The queue lands only commits a review covered. The range starts at the commit the

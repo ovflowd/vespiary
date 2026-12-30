@@ -1,4 +1,5 @@
 import { conflict, hasErrorCode } from '#core/errors.mjs';
+import { standsOnNote } from '#services/queue/stand-in.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
@@ -9,6 +10,8 @@ import {
   commitKey,
   reviewKey,
 } from './grant-cover.mjs';
+import { digest } from './policy.mjs';
+import { standsOn, unapprovedBelow } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
 import { group } from './summary.mjs';
 
@@ -53,6 +56,45 @@ async function ranOnSatellite(jobs, { integration, repair }) {
   return false;
 }
 
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<string|undefined>} A job whose work has not landed, below
+ * it or below what lands with it */
+const jobBelow = async (ctx, lane, entry) => {
+  for (const part of [entry, ...carried(lane, entry)]) {
+    const below = await standsOn(ctx, lane, part.review);
+    if (below) {
+      return below.job;
+    }
+  }
+};
+
+/** The displayed warning can be redacted. Compare its version, branch identities
+ * and the job below independently of the text stored for a person. A request a
+ * job filed itself names none of them, so the queue replaces it.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<{warning?:string,marker?:{version:number,branches:string}}>}
+ * What the request warns about, and the identity of that */
+export async function landingWarning(ctx, lane, entry) {
+  const project = await ctx.services.projects.get(lane.project);
+  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
+  const source = bases.get(entry.id);
+  const branch = branchWarning(source, lane.base);
+  const below = await jobBelow(ctx, lane, entry);
+  // Without a job below, the identity stays that of earlier releases.
+  const facts = [source, lane.base, ...(below ? [below] : [])];
+  const marker =
+    branch || below
+      ? { version: 1, branches: digest(JSON.stringify(facts)) }
+      : undefined;
+  const note = below && standsOnNote(below);
+  const warning = [branch, note].filter(Boolean).join(' ');
+  return { warning, marker };
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Work whose reviews a grant would rely on
@@ -85,6 +127,10 @@ export async function reviewDecisionReason(ctx, lane, entry) {
         return { reason: 'The node that wrote the work also reviewed it.' };
       }
       return { reason: 'Review history requires individual approval.' };
+    }
+    const below = await unapprovedBelow(ctx, project, lane, part.review);
+    if (below) {
+      return { reason: standsOnNote(below) };
     }
     for (const origin of origins(lane, part)) {
       parts.add(origin);

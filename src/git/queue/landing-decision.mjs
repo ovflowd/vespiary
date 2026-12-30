@@ -1,7 +1,6 @@
 import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
-import { branchWarning } from '#services/work-base.mjs';
 
 import { approver, landingRight, mayApprove, settle } from './approvals.mjs';
 import { batchBinding, batchNotice, landingRange } from './batch.mjs';
@@ -9,6 +8,7 @@ import { checkedAgain } from './carried-approvals.mjs';
 import { waitsForChecks } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
+import { landingWarning } from './grant-reviews.mjs';
 import { choseLanding } from './landing-approval.mjs';
 import {
   comparison,
@@ -171,23 +171,6 @@ const boundToCommit = async (ctx, lane, entry) => {
     ? undefined
     : 'Nothing checks this work again once it is rebuilt';
 };
-
-/** The displayed warning can be redacted. Compare its version and branch
- * identities independently of the text stored for a person.
- * @param {ModuleContext} ctx - Daemon
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @returns {Promise<{warning?:string,marker?:{version:number,branches:string}}>} Warning and identity */
-async function landingWarning(ctx, lane, entry) {
-  const project = await ctx.services.projects.get(lane.project);
-  const bases = await ctx.services.jobs.workBases(project, [entry.id]);
-  const source = bases.get(entry.id);
-  const warning = branchWarning(source, lane.base);
-  const marker = warning
-    ? { version: 1, branches: digest(JSON.stringify([source, lane.base])) }
-    : undefined;
-  return { warning, marker };
-}
 
 /** @param {Approval} approval - Stored request
  * @param {Awaited<ReturnType<typeof landingWarning>>} current - Current warning

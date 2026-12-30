@@ -1499,6 +1499,15 @@ review stops with `the target branch is gone`, also for a shortened commit ID or
 as `main~2`. Push the target to the host again and retry the review, or queue the work again with a
 target that the host has. Folder projects have no host and look the name up in your folder.
 
+One thing stands in for a branch that the host lacks: work [stacked](merge-queue.md#stacked-on-work-that-was-never-pushed)
+on the branch of a job that was never pushed. When the review is queued, the primary looks up the
+job of this project and repository that owns the branch, wrote on it and succeeded, and sends the
+commit it recorded for it. The rounds of one review loop count as one job. If two jobs own the
+branch, or the job was pushed, nothing stands in. The node looks up nothing and takes the commit
+only from the lease, and a branch that the host has wins. As for other stacked work, the review shows all
+since the upper work started. The reviewer and the approval cards say that the work stands on work that has not
+landed, and name the job. A node that is not updated looks the name up in its clone, as before.
+
 With an agent user, the daemon also looks after the files its own user runs or reads as settings. At
 each start, before it answers a request or runs a program, it takes write access from its group and
 from everybody else for:

@@ -107,12 +107,16 @@ const hostRefs = baseRef => {
  * looked up there, and nothing stands in for a target that is gone.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Detached review of a clone
- * @param {string|null} baseRef - Target as the primary recorded it
+ * @param {{baseRef:string|null,standIn?:string}} recorded - Target as the
+ * primary recorded it, and the commit it sent with the lease for a branch the
+ * host lacks
  * @param {Record<string,string>} [auth] - The job's git credential
  * @returns {Promise<string>} Its commit
- * @throws {PermanentJobError} When the host has no such branch or tag
+ * @throws {PermanentJobError} When the host has no such branch or tag, and the
+ * primary sent no commit for it
  */
-const hostTarget = async (context, workspace, baseRef, auth = {}) => {
+const hostTarget = async (context, workspace, recorded, auth = {}) => {
+  const { baseRef, standIn = '' } = recorded;
   const repoDir = String(workspace.repoDir);
   // A full id of this repository's format means one commit, whoever says it.
   const length = String(workspace.baseCommit).length;
@@ -130,6 +134,9 @@ const hostTarget = async (context, workspace, baseRef, auth = {}) => {
     if (commit) {
       return commit;
     }
+  }
+  if (objectId.test(standIn)) {
+    return standIn;
   }
   const gone = baseRef
     ? `the host has no branch or tag ${baseRef}. Push it to the host again, then retry this review. Or queue the work again with a target the host has; a commit counts only by its full id`
@@ -291,9 +298,11 @@ export async function prepareReview(context, workspace, job, remote) {
   }
   const { reviewBase, checkReviewBase, reviewStacked } = job.metadata;
   const at = { options, target, merged };
-  if (reviewStacked && objectId.test(reviewBase)) {
-    const stacked = { ...at, start: reviewBase };
-    const own = await stackedReview(context, workspace, stacked, auth);
+  // Nothing of a stand-in has landed either, so it is stacked work too.
+  const stacked = reviewStacked || target === job.standIn;
+  if (stacked && objectId.test(reviewBase)) {
+    const range = { ...at, start: reviewBase };
+    const own = await stackedReview(context, workspace, range, auth);
     notes.push(...own.notes);
     return {
       ...workspace,
@@ -338,7 +347,10 @@ export const currentTarget = async (context, workspace, job, auth) => {
     return null;
   }
   if (job.kind === 'review' && workspace.remote) {
-    return hostTarget(context, workspace, baseRef, auth);
+    // Only the lease carries it: `metadata` can hold what a caller sent to an
+    // older primary.
+    const { standIn } = job;
+    return hostTarget(context, workspace, { baseRef, standIn }, auth);
   }
   const recorded =
     job.kind === 'review' ? job.metadata?.reviewBase : workspace.baseCommit;

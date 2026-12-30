@@ -13,6 +13,7 @@ import { holdsOnlyCopy } from './job-node.mjs';
 import { wasApproved } from './own-review.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
+import { standInFor } from './stand-in.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -128,6 +129,12 @@ const recordReview = async (deps, data, work) => {
     data.metadata.checkReviewBase = !reviewed;
     data.metadata.reviewCommit = typeof commit === 'string' ? commit : null;
     data.metadata.reviewBaseRef = work?.baseRef ?? null;
+    if (work) {
+      const { projectId } = work;
+      const project = await deps.projects.get(projectId, { idOnly: true });
+      const standIn = await standInFor(deps, project, work);
+      data.metadata.reviewStandIn = standIn;
+    }
     data.baseRef = typeof commit === 'string' ? commit : null;
   } else {
     data.baseRef ??= data.branch;
@@ -323,6 +330,8 @@ export const linkWork = async (
   if (requested) {
     delete data.metadata.fixOf;
   }
+  // Nodes and the merge queue take this from the daemon alone.
+  delete data.metadata.reviewStandIn;
   const work = await resolveWork(deps, projectId, data, {
     integration,
     rerunId,

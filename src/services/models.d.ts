@@ -80,6 +80,9 @@ export interface Job {
   pushSkipped: 'project-disabled' | null;
   /** The 1-based place among queued jobs (queue listings only). */
   position?: number;
+  /** The commit that counts if the Git host lacks a review's target (the
+   * leased copy only). */
+  standIn?: string;
 }
 
 export type LeasedJob = Job & {
