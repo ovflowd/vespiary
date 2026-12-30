@@ -68,7 +68,7 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
-          VESPIARY_STORYBOOK_WORKERS: ${{ startsWith(matrix.project, 'dark') && '3' || '2' }}
+          VESPIARY_STORYBOOK_WORKERS: ${{ startsWith(matrix.project, 'dark') && '4' || '3' }}
         # The star takes in the stories for touch, a project of their own beside light-small.
         run: node --run test:storybook -- --project "storybook-$PROJECT*" --shard "$SHARD/2"
 
