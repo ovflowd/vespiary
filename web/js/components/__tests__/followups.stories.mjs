@@ -574,6 +574,92 @@ function partialDismissal(scope) {
 export const PartialGroupDismissal = partialDismissal('group');
 export const PartialSelectionDismissal = partialDismissal('selection');
 
+/**
+ * @param {'group'|'page'|'all'} scope - How the compact selection is made
+ * @param {'Dismiss'|'Export as issue'|'Fix with an agent'} action - Action to review
+ * @returns {StoryObj} Each finding keeps its own location in the confirmation
+ */
+function compactConfirmation(scope, action) {
+  const secondId = 'b'.repeat(64);
+  const secondSite = scope === 'all' ? 'writer.mjs:34' : 'editor.mjs:34';
+  return {
+    beforeEach: () => {
+      const get = spyOn(api, 'get').mockImplementation(async path => {
+        const all = String(path).includes('grouped=selection');
+        const compact = all || scope !== 'all';
+        return {
+          items: [
+            {
+              ...item,
+              ...(scope !== 'all' && {
+                finding: {
+                  ...item.finding,
+                  location: { ...item.finding.location, symbol: 'save' },
+                },
+              }),
+              groupId: item.id,
+              selection: compact ? [item.id, secondId] : [item.id],
+              selectionSites: {
+                [item.id]: 'editor.mjs:12',
+                ...(compact && { [secondId]: secondSite }),
+              },
+            },
+          ],
+          total: scope === 'all' ? 26 : 1,
+          counts: { Open: 2 },
+        };
+      });
+      return () => get.mockRestore();
+    },
+    render: () => html`<${FollowupsPage} /><${ConfirmHost} />`,
+    play: async ({ canvas, userEvent }) => {
+      if (scope === 'group') {
+        const dismiss = await canvas.findByRole('button', {
+          name: 'Dismiss editor.mjs:save',
+        });
+        await userEvent.click(dismiss);
+      } else {
+        const select = await canvas.findByRole('button', { name: 'Select' });
+        await userEvent.click(select);
+        await userEvent.click(canvas.getByLabelText('Select page'));
+        if (scope === 'all') {
+          const all = canvas.queryByRole('button', {
+            name: 'Select all matching',
+          });
+          if (!all) {
+            await userEvent.click(
+              canvas.getByRole('button', { name: 'Actions' })
+            );
+          }
+          await userEvent.click(
+            all ?? canvas.getByRole('menuitem', { name: 'Select all matching' })
+          );
+        }
+        await canvas.findByText('2 selected');
+        await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+        await userEvent.click(
+          canvas.getByRole('menuitem', { name: `${action} 2` })
+        );
+      }
+      const affected = await canvas.findByRole('list', {
+        name: 'Affected items 2',
+      });
+      await expect(within(affected).getByText('editor.mjs:12')).toBeVisible();
+      await expect(within(affected).getByText(secondSite)).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    },
+  };
+}
+
+export const CompactGroupDismiss = compactConfirmation('group', 'Dismiss');
+export const CompactPageDismiss = compactConfirmation('page', 'Dismiss');
+export const AllMatchingDismiss = compactConfirmation('all', 'Dismiss');
+export const AllMatchingExport = compactConfirmation('all', 'Export as issue');
+export const AllMatchingAgentFix = compactConfirmation(
+  'all',
+  'Fix with an agent'
+);
+
 /** @type {StoryObj} */
 export const ServerGroup = {
   beforeEach: () => {

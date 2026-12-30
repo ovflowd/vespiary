@@ -501,7 +501,7 @@ it('changes every failed entry in one request, for owners only', async () => {
 });
 
 for (const action of /** @type {const} */ (['retry-failed', 'remove-failed'])) {
-  it(`previews and verifies eligible entries for ${action}`, async () => {
+  it(`verifies eligible entries and records bounded audit data for ${action}`, async () => {
     await using t = await createTestServices();
     const { ctx, p, add, fail } = await lab(t);
     const first = await add('first', { first: 'x\n' });
@@ -544,6 +544,16 @@ for (const action of /** @type {const} */ (['retry-failed', 'remove-failed'])) {
         ? { [first]: 'waiting', [second]: 'failed', [later]: 'waiting' }
         : { [first]: 'removed', [second]: 'removed', [later]: 'removed' }
     );
+    const audit = await t.services.audit.list({
+      action: action === 'retry-failed' ? 'merge.retry' : 'merge.remove',
+    });
+    assert.deepEqual(
+      audit.map(row => row.target).toSorted(),
+      failedIds.toSorted()
+    );
+    for (const row of audit) {
+      assert.deepEqual(row.data, { action, id: row.target, base: after.base });
+    }
   });
 }
 

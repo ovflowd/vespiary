@@ -36,7 +36,9 @@ export function occurrences(item) {
   return (
     item.selection?.map((/** @type {string} */ id) => ({
       id,
-      site: siteOf(item),
+      site:
+        item.selectionSites?.[id] ??
+        (id === item.id ? siteOf(item) : 'Follow-up'),
       groupId: item.groupId,
       project: item.project,
       projectId: item.projectId,

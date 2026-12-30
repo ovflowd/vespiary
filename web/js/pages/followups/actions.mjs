@@ -201,7 +201,7 @@ export const MoreActions = ({ item, refresh }) =>
  * @returns {BulkItem} Affected finding
  */
 const reviewedFinding = item => ({
-  title: item.workTitle || item.site || siteOf(item),
+  title: item.site ?? siteOf(item),
   detail: item.finding?.suggestion ?? item.project,
 });
 

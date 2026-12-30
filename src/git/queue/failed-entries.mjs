@@ -118,7 +118,7 @@ export async function changeFailed(ctx, p, { old, lane }, { input, actor }) {
       via: 'merge-queue',
       action: `merge.${action}`,
       target: id,
-      data: { ...input, id, base: lane.base },
+      data: { action: input.action, id, base: lane.base },
     });
   }
 }
