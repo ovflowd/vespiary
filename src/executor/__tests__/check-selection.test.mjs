@@ -18,6 +18,7 @@ import {
   checkSelection,
 } from '../check-selection.mjs';
 import { readShadow, snapshot } from '../check-snapshot.mjs';
+import { planAside } from '../check-workers.mjs';
 import { requirements } from '../completion-gate.mjs';
 import { affected } from '../node-es-modules.mjs';
 
@@ -681,4 +682,95 @@ it('gives up on a tree made to fill the memory', () => {
     ...files.map(file => /** @type {const} */ ([file, text])),
   ]);
   assert.throws(() => affected([changedModule], tree), /Too many names/);
+});
+
+/** @param {string} match - Pattern
+ * @returns {Rule[]} The one rule with it */
+const withMatch = match =>
+  parseRules(JSON.stringify({ rules: [{ ...rule, match: [match] }] }));
+
+it('refuses patterns whose matching takes time out of all proportion', () => {
+  for (const match of ['*a*a*b', 'src/***', 'src/*a*a*/b']) {
+    assert.throws(() => withMatch(match), match);
+  }
+  for (const match of ['src/**/*.mjs', '*a*', '*.test.*/**/*_*.js']) {
+    assert.equal(withMatch(match).length, 1);
+  }
+});
+
+/**
+ * Git for a target with one rule and a change of one module.
+ *
+ * @param {number} count - Changed files
+ * @param {Promise<string>} [modules] - Text of the modules
+ * @returns {Parameters<typeof snapshot>[0]} Its answers
+ */
+const oneRule =
+  (count, modules = Promise.resolve('')) =>
+  async args => {
+    if (args[0] === 'ls-tree') {
+      return `100644 blob ${input.base}\t.vespiary/checks.yaml\x00100644 blob ${input.base}\tsrc/a.mjs\0`;
+    }
+    if (args[0] === 'diff') {
+      return Array.from(
+        { length: count },
+        (_, i) => `:100644 100644 a b M\0src/${i}.mjs\0`
+      ).join('');
+    }
+    if (args[1] === '--batch') {
+      return modules;
+    }
+    const narrow = { adapter: 'node-es-modules' };
+    return JSON.stringify({ rules: [{ ...rule, narrow }] });
+  };
+
+it('matches no list of changed files that is too long', async () => {
+  const { base } = input;
+  const most = await snapshot(oneRule(4096), input, checks, base);
+  assert.equal(most.paths.length, 4096);
+  const more = await snapshot(oneRule(4097), input, checks, base);
+  assert.equal(more.reason, 'too many changed files');
+  assert.deepEqual(more.rules, []);
+});
+
+it('gives up on rules without an answer in time', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  /** @type {PromiseWithResolvers<void>} */
+  const reading = Promise.withResolvers();
+  /** @type {Promise<string>} */
+  const never = new Promise(() => {});
+  const run = oneRule(1, never);
+  const shadow = snapshot(
+    (args, text) => {
+      if (args[1] === '--batch') {
+        reading.resolve();
+      }
+      return run(args, text);
+    },
+    input,
+    checks,
+    input.base
+  );
+  await reading.promise;
+  t.mock.timers.tick(45_000);
+  await assert.rejects(shadow, /gave no answer/);
+});
+
+it('gets every answer while the daemon is busy', async () => {
+  // Then the answer of a worker and its end can arrive together.
+  const busy = setInterval(() => {
+    const end = performance.now() + 25;
+    let now = 0;
+    while (now < end) {
+      now = performance.now();
+    }
+  }, 1);
+  try {
+    const answers = await Promise.all(
+      Array.from({ length: 16 }, () => planAside(input, async () => []))
+    );
+    assert.ok(answers.every(answer => answer.rules.length === 1));
+  } finally {
+    clearInterval(busy);
+  }
 });

@@ -1,6 +1,4 @@
-import { once } from 'node:events';
 import { relative, sep } from 'node:path';
-import { Worker } from 'node:worker_threads';
 
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
@@ -10,9 +8,10 @@ import {
   bindChecks,
   checkSelection,
   parseRules,
-  plan,
+  PATHS_MAX,
   shadowSchema,
 } from './check-selection.mjs';
+import { graphWorker, planAside } from './check-workers.mjs';
 import { TRACKING, OFFLINE_GIT } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { isCheckRun, isProofRun } from './integration-job.mjs';
@@ -111,48 +110,6 @@ async function modules(run, entries, paths) {
   return tests;
 }
 
-/** A worker limits CPU time even if parsing a module never returns. It builds
- * the graph once and answers one question at a time.
- * @param {Map<string,string>} sources - Verified immutable sources
- * @returns {AsyncDisposable & {ask:(paths:string[],timeoutMs:number)=>Promise<string[]>}} Affected tests, none in doubt. It throws without an answer in time or memory */
-function graphWorker(sources) {
-  const worker = new Worker(new URL('./check-worker.mjs', import.meta.url), {
-    workerData: sources,
-    resourceLimits: { maxOldGenerationSizeMb: 256 },
-  });
-  // A failed worker exits, which answers every question.
-  worker.on('error', () => {});
-  /** @type {Promise<[]>} */
-  const ended = new Promise(resolve => {
-    worker.once('exit', () => resolve([]));
-  });
-  return {
-    /** @param {string[]} paths - Changed files
-     * @param {number} timeoutMs - Ends the worker after it
-     * @returns {Promise<string[]>} Affected tests */
-    ask: async (paths, timeoutMs) => {
-      const timer = setTimeout(
-        () => void worker.terminate(),
-        Math.max(1, timeoutMs)
-      );
-      try {
-        worker.postMessage(paths, []);
-        const [tests] = await Promise.race([once(worker, 'message'), ended]);
-        if (!tests) {
-          throw new Error('The import graph gave no answer');
-        }
-        return tests;
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-    /** @returns {Promise<void>} Ends the worker, also while it works */
-    [Symbol.asyncDispose]: async () => {
-      await worker.terminate();
-    },
-  };
-}
-
 /** Read the rule blob exclusively by the target tree's object id.
  * @param {Run} run - Trusted Git context
  * @param {{target:string,base:string,directory?:string}} pins - Commits and check working directory
@@ -176,15 +133,11 @@ export async function snapshot(run, pins, checks, head) {
     return { ...full('no target rules'), target, catalogKnown: true };
   }
   if (!head || !sha.test(head)) {
-    const result = await plan({
-      ...pins,
-      paths: [],
-      special: true,
-      files: [],
-      landed: [...before.keys()],
-      rules,
-      checks,
-    });
+    const input = { paths: [], special: true, files: [], rules, checks };
+    const result = await planAside(
+      { ...pins, ...input, landed: [...before.keys()] },
+      async () => []
+    );
     return { ...result, reason: 'candidate snapshot unavailable' };
   }
   const raw = await run([
@@ -199,10 +152,13 @@ export async function snapshot(run, pins, checks, head) {
     '--',
   ]);
   const changes = changedPaths(raw);
+  if (changes.paths.length > PATHS_MAX) {
+    return full('too many changed files');
+  }
   const current = await run(['ls-tree', '-r', '-z', head]);
   const entries = tree(current);
   const files = regularFiles(entries);
-  const result = await plan(
+  const result = await planAside(
     {
       ...pins,
       ...changes,

@@ -20,7 +20,13 @@ const path = z
       !/^([a-z]:|\/)/i.test(p) &&
       p.split('/').every(part => part && part !== '.' && part !== '..')
   );
-const glob = path.refine(p => !/[!{}()[\]]/.test(p) && p.length <= 256);
+// Each further star in one part of a path multiplies the time of a match.
+const glob = path.refine(
+  p =>
+    !/[!{}()[\]]/.test(p) &&
+    p.length <= 256 &&
+    p.split('/').every(part => part.split('*').length <= 3)
+);
 const patterns = z.array(glob).min(1).max(16);
 const ruleSchema = z.strictObject({
   kind: name,
@@ -124,8 +130,9 @@ export function ruleDigest(rule, checks, version = '3') {
     )
   );
 }
+// No choice starts with `.*`: it would read a long path again from each slash.
 const hard =
-  /(^|\/)(?:\.vespiary\/checks\.yaml|\.gitmodules|\.github|\.circleci|\.gitlab-ci\.yml|Jenkinsfile|scripts|ci|fixtures?(?:[.-].*)?|harness(?:[.-].*)?|test-utils|test-harness|test-support|runner(?:[.-].*)?|check(?:s)?[.-].*|run-tests.*|node-es-modules\.mjs|\.storybook|\.nycrc.*|\.c8rc.*|\.mocharc.*|\.testrc.*|\.travis\.yml|azure-pipelines\.yml|pnpm-workspace\.yaml|bun\.lockb?|Pipfile|deno\.jsonc?|\.coveragerc|\.npmrc|(?:setup|teardown|conftest|preview|test-runner|coverage|config)[.-].*|.*\.config\..*|package(?:-lock)?\.json|npm-shrinkwrap\.json|.*\.lock(?:b)?|.*\.lock\.json|.*-lock\.ya?ml|pyproject\.toml|pytest\.ini|tox\.ini|requirements.*\.txt|Cargo\.toml|go\.(?:mod|sum)|pom\.xml|composer\.json|Gemfile|Makefile)(?:\/|$)/i;
+  /(^|\/)(?:\.vespiary\/checks\.yaml|\.gitmodules|\.github|\.circleci|\.gitlab-ci\.yml|Jenkinsfile|scripts|ci|fixtures?(?:[.-].*)?|harness(?:[.-].*)?|test-utils|test-harness|test-support|runner(?:[.-].*)?|check(?:s)?[.-].*|run-tests.*|node-es-modules\.mjs|\.storybook|\.nycrc.*|\.c8rc.*|\.mocharc.*|\.testrc.*|\.travis\.yml|azure-pipelines\.yml|pnpm-workspace\.yaml|bun\.lockb?|Pipfile|deno\.jsonc?|\.coveragerc|\.npmrc|(?:setup|teardown|conftest|preview|test-runner|coverage|config)[.-].*|[^/]*\.config\..*|package(?:-lock)?\.json|npm-shrinkwrap\.json|[^/]*\.lock(?:b)?|[^/]*\.lock\.json|[^/]*-lock\.ya?ml|pyproject\.toml|pytest\.ini|tox\.ini|requirements.*\.txt|Cargo\.toml|go\.(?:mod|sum)|pom\.xml|composer\.json|Gemfile|Makefile)(?:\/|$)/i;
 
 /** @param {string} p - Relative path
  * @param {string[]} globs - Globs
@@ -161,12 +168,14 @@ const entry = z.object({
   omittedTests: z.int().nonnegative().optional(),
   probeable: z.enum(['all', 'some', 'none']).optional(),
 });
+/** More changed files than this always run everything. */
+export const PATHS_MAX = 4096;
 export const shadowSchema = z.object({
   base: z.string().optional(),
   target: z.string().optional(),
   directory: path.or(z.literal('')).optional(),
   catalogKnown: z.boolean().optional(),
-  paths: z.array(path).max(4096),
+  paths: z.array(path).max(PATHS_MAX),
   rules: z.array(entry).max(64),
   guards: z.array(z.string()),
   reason: z.string().optional(),
