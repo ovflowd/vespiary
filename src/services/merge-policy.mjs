@@ -16,7 +16,8 @@ import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
-import { getValue, setValue } from './kv.mjs';
+import { get as getJob } from './job-read.mjs';
+import { getValue, keys, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
 import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
@@ -137,11 +138,16 @@ async function submitReview(deps, project, work, { now, automatic }) {
   if (project.sourceKind === 'git') {
     const services = {
       settings: deps.settings,
-      kv: { get: getValue.bind(null, deps) },
+      kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
+      jobs: { get: getJob.bind(null, deps) },
     };
     const queue = await queuePolicy({ services }, project);
     const bases = await workBases(deps, project, [work.id]);
-    const reason = outsideQueue(bases.get(work.id), queue.bases);
+    const base = bases.get(work.id);
+    const reason =
+      base && base === queue.pendingBase && automatic
+        ? undefined
+        : outsideQueue(base, queue.bases);
     if (reason) {
       return reason;
     }

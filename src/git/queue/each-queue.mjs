@@ -1,5 +1,6 @@
+import { advertisedQueueBranch } from '../review-target.mjs';
 import { closeInactiveCheckIncidents } from './alerts.mjs';
-import { laneKey, policyFor } from './policy.mjs';
+import { defaultBranchKey, laneKey, policyFor } from './policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -7,8 +8,9 @@ import { laneKey, policyFor } from './policy.mjs';
 /** One project must not hold up the others.
  * @param {ModuleContext} ctx - Leader
  * @param {(ctx:ModuleContext,p:Project,base:string)=>Promise<void>} work - Step for each target
- * @param {AbortSignal} [signal] - Ends the pass before its next branch */
-export async function eachQueue(ctx, work, signal) {
+ * @param {AbortSignal} [signal] - Ends the pass before its next branch
+ * @param {boolean} [refreshDefaults] - Probe ambiguous defaults before adoption */
+export async function eachQueue(ctx, work, signal, refreshDefaults = false) {
   const projects = await ctx.services.projects.list();
   /** @type {Map<string,Map<string,string>|undefined>} */
   const active = new Map();
@@ -20,7 +22,13 @@ export async function eachQueue(ctx, work, signal) {
     active.set(p.id, undefined);
     try {
       const policy = await policyFor(ctx, p);
-      const bases = policy.enabled ? policy.bases : [];
+      let bases = policy.enabled ? policy.bases : [];
+      if (refreshDefaults && policy.enabled && !policy.baseBranches.length) {
+        const branch = await refreshDefault(ctx, p);
+        if (branch) {
+          bases = [branch];
+        }
+      }
       active.set(p.id, new Map(bases.map(base => [base, laneKey(p, base)])));
       for (const base of bases) {
         if (signal?.aborted) {
@@ -33,4 +41,30 @@ export async function eachQueue(ctx, work, signal) {
     }
   }
   await closeInactiveCheckIncidents(ctx, active, signal);
+}
+
+/** Share the host's default-branch observation with queue settings readers.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @returns {Promise<string|undefined>} Address to use when the host answered */
+async function refreshDefault({ services, paths, clock }, p) {
+  const { defaultBranch } = p;
+  if (!defaultBranch?.startsWith('origin/')) {
+    return;
+  }
+  const { git, settings, secrets, kv } = services;
+  const branch = await advertisedQueueBranch(
+    { paths, clock, git, settings, secretsService: secrets },
+    p,
+    defaultBranch
+  );
+  if (branch === undefined) {
+    return;
+  }
+  const key = defaultBranchKey(p);
+  const prior = await kv.get('merge.default-branch', key);
+  if (prior !== branch) {
+    await kv.set('merge.default-branch', key, branch);
+  }
+  return branch ?? defaultBranch;
 }

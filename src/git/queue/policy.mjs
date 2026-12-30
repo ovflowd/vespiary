@@ -11,10 +11,11 @@ import { qualifiedBranchName, queueAddress } from '../branches/work-target.mjs';
 import { installationBase, relativeRepository } from '../hosts.mjs';
 import { parseRemote, repoWebUrl } from '../remote.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
+import { leftBehind } from './legacy-lanes.mjs';
 import { standingTerms } from './standing-terms.mjs';
 
 /** @import {z} from 'zod' */
-/** @typedef {z.output<typeof landPolicy> & {bases:string[]}} EffectivePolicy */
+/** @typedef {z.output<typeof landPolicy> & {bases:string[],pendingBase?:string}} EffectivePolicy */
 /** @import { QueueSettingsContext } from './types.d.ts' */
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
 /** @import { Project, Services } from '#services/types.d.ts' */
@@ -30,6 +31,11 @@ export const digest = s => hash('sha256', s, 'hex');
  * @returns {string} Persistent identity of the lane */
 export const laneKey = (p, base) =>
   `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
+
+/** @param {Project} p - Repository and default branch
+ * @returns {string} Key for the last host observation of this shorthand */
+export const defaultBranchKey = p =>
+  digest(JSON.stringify([p.id, p.source, p.defaultBranch]));
 
 /** @param {QueueSettingsContext} ctx - Queue storage
  * @param {Project} p - Git project
@@ -57,6 +63,10 @@ async function implicitBases(ctx, p, policy) {
     if (former) {
       return [defaultBranch];
     }
+    const older = await leftBehind(ctx, p, { base: defaultBranch, formerKey });
+    if (older.some(lane => lane.base === defaultBranch)) {
+      return [defaultBranch];
+    }
   }
   return [branch];
 }
@@ -77,6 +87,22 @@ export async function policyFor(ctx, p) {
   });
   if (policy.baseBranches.length) {
     return { ...policy, bases: [...new Set(policy.baseBranches)] };
+  }
+  const { defaultBranch } = p;
+  if (defaultBranch?.startsWith('origin/')) {
+    const fallback = defaultBranch.slice('origin/'.length);
+    const hosted = await ctx.services.kv.get(
+      'merge.default-branch',
+      defaultBranchKey(p)
+    );
+    if (fallback && hosted === fallback) {
+      return { ...policy, bases: [fallback] };
+    }
+    return {
+      ...policy,
+      bases: [defaultBranch],
+      pendingBase: hosted === undefined ? fallback : undefined,
+    };
   }
   const bases = await implicitBases(ctx, p, policy);
   return { ...policy, bases };

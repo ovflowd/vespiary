@@ -9,10 +9,10 @@ import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { childRoot } from './children.mjs';
-import { attachReview, dismiss } from './completion.mjs';
+import { dismiss } from './completion.mjs';
 import { decide, verifyFix } from './decision.mjs';
 import { dismissWaiting } from './dismissal.mjs';
-import { latestPinnedReview, queueReview } from './dispatch.mjs';
+import { latestPinnedReview, queueReview, reattach } from './dispatch.mjs';
 import { endFinishedLoops } from './loop-upkeep.mjs';
 import { reviewMetrics, waitingCount } from './metrics.mjs';
 import { resolveOwner } from './owner.mjs';
@@ -36,6 +36,7 @@ import {
   withdrawOwnerRequest,
   freshAfterLoop,
 } from './state.mjs';
+import { probeConflict, recheckConflict } from './target-conflicts.mjs';
 import { finishTriage } from './triage.mjs';
 import { sha } from './verdict.mjs';
 
@@ -46,7 +47,7 @@ import { sha } from './verdict.mjs';
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & TargetDeps & {kv:KvService,accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
 /** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,ownerDecisionNeedsReview?:boolean,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,landedHead?:string,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number,failureAt?:number,failureVersion?:string,failureSetup?:string,recoveryTried?:boolean}} Series */
-/** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series,refused?:Job}} Context */
+/** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series,targetConflicted?:boolean,refused?:Job}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string,ownerAcceptanceConfirmed?:boolean}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
 /**
@@ -130,41 +131,14 @@ async function stopSeries(ctx) {
   return save(ctx, 'stopped');
 }
 
-/** Attach a newer pinned review that finished while the series was waiting.
- * @param {Deps} deps - Services
- * @param {Row} row - Locked root
- * @param {Job} work - Current work
- * @param {Series} data - Locked series
- * @returns {Promise<boolean>} Whether a review was attached */
-async function reattach(deps, row, work, data) {
-  if (work.state !== 'succeeded' || !(data.reviewId || data.approvalId)) {
-    return false;
-  }
-  const latest = await latestPinnedReview(deps, work);
-  if (!latest || latest.id === data.reviewId || data.triageId) {
-    return false;
-  }
-  await attachReview(deps, row, work, latest.id);
-  return true;
-}
-
-/** Lock the work a series currently follows.
- * @param {Deps} deps - Services
- * @param {Row} row - Locked root
- * @param {Series} data - Series state
- * @returns {Row | Promise<Row>} The root row itself, or the locked follow-up
- * job.
- */
-const lockWork = (deps, row, data) =>
-  data.workId === row.id ? row : lockJob(deps, data.workId);
-
 /** Re-read under lock so two leaders cannot advance the same series.
  * @param {Deps} deps - Services
  * @param {string} id - Root work id
+ * @param {Awaited<ReturnType<typeof probeConflict>>} probe - Remote target observation
  * @param {boolean} [recovering] - A stuck loop that upkeep found still open
  * @returns {Promise<void>} Settles when the series has been advanced.
  */
-async function step(deps, id, recovering = false) {
+async function step(deps, id, probe, recovering = false) {
   const row = await lockJob(deps, id);
   const expected = recovering ? ['stuck'] : polled;
   if (!expected.includes(row.review_status)) {
@@ -179,7 +153,7 @@ async function step(deps, id, recovering = false) {
   /** @type {Series} */
   const data = fromJson(row.review_data, { workId: id, history: [] });
   policy.convergence = data.policy ?? policy.convergence;
-  const source = await lockWork(deps, row, data);
+  const source = await (data.workId === id ? row : lockJob(deps, data.workId));
   const work = toJob(source);
   const grants = await reviewGrants(deps, root.id);
   const ctx = {
@@ -190,23 +164,40 @@ async function step(deps, id, recovering = false) {
     policy: { ...policy, maxRounds: policy.maxRounds + grants.extra },
     data,
   };
+  return advanceLocked(ctx, row, probe, {
+    recovering,
+    cancelled: grants.cancelled,
+  });
+}
+
+/** @param {Context} ctx - Locked series
+ * @param {Row} row - Root job
+ * @param {Awaited<ReturnType<typeof probeConflict>>} probe - Remote target observation
+ * @param {{recovering:boolean,cancelled:boolean}} status - Recovery and cancellation flags
+ * @returns {Promise<void>} The next transition, when one is needed */
+async function advanceLocked(ctx, row, probe, { recovering, cancelled }) {
+  const { project, root } = ctx;
   const moved =
     root.metadata.mergeSource &&
     root.metadata.mergeSource !== digest(project.source);
-  if (recovering) {
-    return grants.cancelled || moved ? undefined : recoverReview(ctx);
+  if (cancelled || moved) {
+    if (recovering) {
+      return;
+    }
+    return cancelled
+      ? stopSeries(ctx)
+      : save(ctx, 'stopped', 'The project source changed during review.');
   }
-  if (grants.cancelled) {
-    return stopSeries(ctx);
-  }
-  if (moved) {
-    return save(ctx, 'stopped', 'The project source changed during review.');
-  }
-  const attached = await reattach(deps, row, work, data);
-  if (attached) {
+  const conflicted = await recheckConflict(ctx, probe);
+  if (conflicted === undefined) {
     return;
   }
-  if (row.review_status !== 'review cancelled') {
+  ctx.targetConflicted = conflicted;
+  if (recovering) {
+    return recoverReview(ctx);
+  }
+  const attached = await reattach(ctx, row);
+  if (!attached && row.review_status !== 'review cancelled') {
     await advance(ctx);
   }
 }
@@ -219,7 +210,8 @@ async function tick(deps) {
   );
   for (const row of rows) {
     try {
-      await deps.tx.run(() => step(deps, row.id));
+      const probe = await probeConflict(deps, row);
+      await deps.tx.run(() => step(deps, row.id, probe));
     } catch (err) {
       if (
         err instanceof z.ZodError ||
@@ -392,9 +384,16 @@ export const createReviewService = deps => ({
    * superseded loops are closed.
    */
   endFinished: inspect =>
-    endFinishedLoops(deps, inspect, id =>
-      deps.tx.run(() => step(deps, id, true))
-    ),
+    endFinishedLoops(deps, inspect, async id => {
+      const row = await deps.store.get(
+        'SELECT id,review_data FROM jobs WHERE id=?',
+        [id]
+      );
+      if (row) {
+        const probe = await probeConflict(deps, row);
+        await deps.tx.run(() => step(deps, id, probe, true));
+      }
+    }),
   /**
    * @param {string} id - Series root
    * @returns {ReturnType<typeof manualCutoff>} Since when manual reviews count,

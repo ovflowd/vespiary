@@ -17,7 +17,13 @@ import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from './constants.mjs';
 import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
 import { missingOrConflict } from './errors.mjs';
 import { dismiss } from './gate-workers.mjs';
-import { digest, joinsByItself, laneFor } from './policy.mjs';
+import {
+  digest,
+  joinsByItself,
+  laneFor,
+  laneKey,
+  policyFor,
+} from './policy.mjs';
 import { acceptedFindings, approves } from './review-approval.mjs';
 import { group } from './summary.mjs';
 import { settingsChanged, underTerms } from './terms.mjs';
@@ -90,6 +96,35 @@ export async function withdrawRequests({ services: { approvals } }, refs) {
 export async function readLane(ctx, p, target, enrollment) {
   const { lane } = await laneWithPolicy(ctx, p, target, enrollment);
   return lane;
+}
+
+/** Resolve an omitted branch from the job's active queue entries.
+ * @param {Parameters<typeof readLane>[0]} ctx - Queue settings and storage
+ * @param {Project} p - Project
+ * @param {string} id - Work
+ * @param {string} [target] - Explicit branch
+ * @returns {Promise<Lane>} The matched queue */
+export async function readWorkLane(ctx, p, id, target) {
+  if (target !== undefined) {
+    return readLane(ctx, p, target);
+  }
+  const { bases } = await policyFor(ctx, p);
+  const matches = [];
+  for (const base of bases) {
+    /** @type {Lane|undefined} */
+    const lane = await ctx.services.kv.get(QUEUE_NAMESPACE, laneKey(p, base));
+    if (
+      lane?.entries.some(entry => entry.id === id && group(entry) !== 'Retired')
+    ) {
+      matches.push(base);
+    }
+  }
+  if (matches.length > 1) {
+    throw conflict(
+      'This job is in several merge queues. Specify the target branch with --base.'
+    );
+  }
+  return readLane(ctx, p, matches[0]);
 }
 
 /** Keep the rules shown in a confirmation and its digest from the same read.

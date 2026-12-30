@@ -4,10 +4,15 @@ import { it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
+import { eachQueue } from '../each-queue.mjs';
+import { discover } from '../enrollment.mjs';
 import { prune } from '../hygiene.mjs';
+import { policyFor } from '../policy.mjs';
 import { tick } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { enrollment } from './merge-helpers.mjs';
+import { repository } from './merge-repo.mjs';
+import { completeQueuedJob } from './queue-fixture.mjs';
 
 for (const structured of [false, true]) {
   it(`revalidates persisted numbered approvals before enrollment (structured ${structured})`, async () => {
@@ -406,3 +411,83 @@ for (const terminal of ['stopped', 'blocked']) {
     );
   });
 }
+
+it('resolves job-scoped controls to the matching lane and rejects ambiguity', async () => {
+  await using t = await createTestServices();
+  const { ctx, p: original, work, head } = await enrollment(t, false);
+  const p = await t.services.projects.update(original.id, {
+    providerOverrides: {
+      mergeQueue: { enabled: true, baseBranches: ['main', 'next'] },
+    },
+  });
+  const put = async (/** @type {string} */ base) => {
+    const lane = await readLane(ctx, p, base);
+    const entries = [
+      {
+        id: work.id,
+        state: 'waiting',
+        depends: [],
+        priority: 0,
+        head,
+        review: 'review',
+        reviewedAt: t.clock.now(),
+      },
+    ];
+    await saveLane(ctx, lane, { ...lane, entries });
+  };
+  await put('next');
+  await control(
+    ctx,
+    { action: 'priority', id: work.id, priority: 7 },
+    'owner',
+    true
+  );
+  const next = await readLane(ctx, p, 'next');
+  assert.equal(next.entries[0]?.priority, 7);
+
+  await put('main');
+  const remove = { action: /** @type {const} */ ('remove'), id: work.id };
+  await assert.rejects(
+    control(ctx, remove, 'owner', true),
+    /Specify the target branch/
+  );
+  await control(ctx, { ...remove, base: 'main' }, 'owner', true);
+  await control(ctx, remove, 'owner', true);
+  const removed = await readLane(ctx, p, 'next');
+  assert.equal(removed.entries[0]?.state, 'removed');
+});
+
+it('enrolls work on the hosted fallback and prefers a literal default branch', async () => {
+  await using t = await createTestServices();
+  const { ctx, p: original } = await enrollment(t, false);
+  const repo = await repository(t.paths.home);
+  const { jobs, projects, queue } = t.services;
+  const p = await projects.update(original.id, {
+    source: repo.source,
+    defaultBranch: 'origin/main',
+  });
+  const actor = { by: 'test' };
+  const input = { project: p.id, title: 'work', prompt: 'edit' };
+  const work = await queue.enqueue(input, actor);
+  const finish = completeQueuedJob(queue, p.source);
+  await finish('Done', {
+    commit: repo.head,
+    checkedOutBase: 'main',
+    mergeBranch: `vespiary/${work.id}`,
+    pushed: true,
+  });
+  await queue.enqueue({ ...input, kind: 'review', parentId: work.id }, actor);
+  await finish('APPROVED', { baseCommit: repo.head });
+  const before = await jobs.workBases(p, [work.id]);
+  assert.equal(before.get(work.id), 'main');
+  const refresh = () => eachQueue(ctx, async () => {}, undefined, true);
+  await refresh();
+  await discover(ctx);
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.base, 'main');
+  assert.equal(lane.entries[0]?.id, work.id);
+  await repo.run('branch', 'origin/main', 'main');
+  await refresh();
+  const after = await policyFor(ctx, p);
+  assert.deepEqual(after.bases, ['origin/main']);
+});

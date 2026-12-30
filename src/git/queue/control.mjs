@@ -27,7 +27,7 @@ import { policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { grantStanding } from './standing-grant.mjs';
-import { readLane, reviewed } from './state.mjs';
+import { readLane, readWorkLane, reviewed } from './state.mjs';
 
 /** @import { Entry } from './types.d.ts' */
 /** @import { QueueControl, Enrollment, Lane } from './types.d.ts' */
@@ -184,13 +184,18 @@ async function fix(ctx, lane, job, { actor, project }) {
  * @returns {Promise<Lane|undefined>} No lane for unrelated automatic work */
 async function commandLane(ctx, p, id, input) {
   if (input.action !== 'add') {
-    return readLane(ctx, p, input.base);
+    return projectActions.has(input.action)
+      ? readLane(ctx, p, input.base)
+      : readWorkLane(ctx, p, id, input.base);
   }
   const bases = await ctx.services.jobs.workBases(p, [id]);
   const builtFor = bases.get(id);
   const policy = await policyFor(ctx, p);
   const served = builtFor && queueAddress(policy.bases, builtFor);
   if (input.enrollment) {
+    if (policy.enabled && builtFor && builtFor === policy.pendingBase) {
+      throw conflict('Waiting for the host to verify the default branch');
+    }
     if (!served) {
       return;
     }

@@ -8,7 +8,8 @@ import { control } from './control.mjs';
 /** @import {Enrollment} from './merge.mjs' */
 
 /** Conflicts with the state of the queue, not with the request. */
-const passing = /Queue changed|Landing in progress|needs reconciliation/;
+const passing =
+  /Queue changed|Landing in progress|needs reconciliation|Waiting for the host to verify the default branch/;
 
 /** Drain review completions in finish order, including ones from a previous leader.
  * @param {ModuleContext} ctx - Leader */

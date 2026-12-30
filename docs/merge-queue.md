@@ -125,7 +125,9 @@ When a published job branch becomes the project default, fresh work on that defa
 its own queue.
 An implicit queue normally uses the branch name from a qualified project default. If an
 earlier release already stored a queue under the qualified spelling, that existing lane
-keeps its address and its entries after upgrade.
+keeps its address and its entries after upgrade, including when the checks have changed.
+For a default written as `origin/main`, the worker checks the host and prefers the literal
+branch `origin/main`. When the host advertises only `main`, the implicit queue serves `main`.
 Each served branch has its own automatic enrollment switch. If the branch is
 unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
 There is no landing alert and no need to port the work.

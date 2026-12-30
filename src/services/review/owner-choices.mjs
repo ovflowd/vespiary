@@ -108,7 +108,7 @@ export async function checkQueue({ deps, root, project, work }, review) {
       'Request a fresh review of the complete change on this head.'
     );
   }
-  const ctx = { services: deps };
+  const ctx = { services: { ...deps, jobs: { get: getJob.bind(null, deps) } } };
   const queue = await queuePolicy(ctx, project);
   const bases = await workBases(deps, project, [work.id]);
   const base = bases.get(work.id);
@@ -163,7 +163,10 @@ export async function probeSource({ deps, project, work }) {
     return { pin: sourcePin(project, work), tip: undefined };
   }
   const tip = await advertisedReviewTip(deps, project, branch);
-  const queue = await queuePolicy({ services: deps }, project);
+  const queue = await queuePolicy(
+    { services: { ...deps, jobs: { get: getJob.bind(null, deps) } } },
+    project
+  );
   const bases = await workBases(deps, project, [work.id]);
   const base = bases.get(work.id);
   const address = base && queueAddress(queue.bases, base);
