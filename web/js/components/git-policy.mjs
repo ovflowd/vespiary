@@ -160,6 +160,7 @@ const CleanupResults = ({ plan, branches, restore }) => {
   const noMatches = html`<p class="small muted" role="status">
     No matching branches.
   </p>`;
+  // Keep the search input out of the enclosing project form's submission.
   return html`<div class="cleanup-overview">
       <strong
         >${plan.deleted ? 'Deleted' : 'Would delete'} ${branches.length}
@@ -169,6 +170,7 @@ const CleanupResults = ({ plan, branches, restore }) => {
         (keep.length > 0 || backups.length > 0) &&
         html`<${SearchField}
           label="Filter branches"
+          form=""
           value=${query}
           onChange=${setQuery}
           showIcon

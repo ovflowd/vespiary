@@ -21,7 +21,7 @@ export { followupText };
 /** @import {Row} from '#store/types.d.ts' */
 /** @import { SqlValue } from '#store/types.d.ts' */
 /** @import { SqlCondition } from '../types.d.ts' */
-/** @typedef {{ items: (Followup & { groupId: any, matches: boolean, recurrence: number, selection: any })[], facets: Record<string, string[]>, counts: Record<string, number>, total: number }} GroupPage */
+/** @typedef {{ items: (Followup & { groupId: any, matches: boolean, recurrence: number, selection?: string[], selectionSites?: Record<string, string|null> })[], facets: Record<string, string[]>, counts: Record<string, number>, total: number }} GroupPage */
 /** @typedef {{ items: Followup[], next: SqlValue }} FollowupPage */
 
 /**
@@ -232,13 +232,17 @@ const makeGroups =
     );
     return {
       ...result,
-      items: result.items.map(row => ({
-        ...record(row),
-        groupId: row.group_id,
-        matches: Boolean(row.matches),
-        recurrence: Number(row.recurrence),
-        selection: row.label?.split(','),
-      })),
+      items: result.items.map(row => {
+        const selectionSites = fromJson(row.label, undefined);
+        return {
+          ...record(row),
+          groupId: row.group_id,
+          matches: Boolean(row.matches),
+          recurrence: Number(row.recurrence),
+          selection: selectionSites && Object.keys(selectionSites),
+          selectionSites,
+        };
+      }),
     };
   };
 

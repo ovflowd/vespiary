@@ -11,19 +11,21 @@ import { projectCpuSchema } from '#config/sections/capacity.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
-import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
+import { acceptsEnrollment, enrollmentTarget } from '#git/queue/policy.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciRepairSchema } from './ci-repair-limits.mjs';
 import { ciSettings } from './ci.mjs';
+import { workRoot } from './decisions.mjs';
 import { issuePolicy } from './issues/references.mjs';
 import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
-import { getValue, setValue } from './kv.mjs';
+import { get as getJob } from './job-read.mjs';
+import { getValue, keys, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
 import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
-import { workBases, outsideQueue } from './work-base.mjs';
+import { workBases } from './work-base.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -131,24 +133,48 @@ export async function pinReview(store, data) {
     }
   }
 }
+/** @param {ServiceDeps & Pick<QueueDeps,'settings'>} deps - Job and settings reader
+ * @returns {Parameters<typeof enrollmentTarget>[0]} Queue lookup in the caller's transaction */
+export function reviewQueueContext(deps) {
+  return {
+    services: {
+      settings: deps.settings,
+      kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
+      jobs: {
+        get: getJob.bind(null, deps),
+        workBases: workBases.bind(null, deps),
+        workRoot: workRoot.bind(null, deps),
+      },
+    },
+  };
+}
+
 /** Check the branch before recording a pickup request. The leader checks it
  * again, including requests left by previous releases.
  * @param {ServiceDeps & Pick<QueueDeps,'settings'>} deps - Completion transaction
  * @param {Project} project - Repository
  * @param {{id:string,head:unknown,review:string,autopilot?:boolean}} work - Approval
  * @param {{now:number|null,automatic:boolean}} request - Review finish and eligibility
- * @returns {Promise<string|undefined>} Why no landing is expected */
+ * @returns {Promise<{reason?:string,pending?:boolean}>} Whether enrollment must wait or cannot proceed */
 async function submitReview(deps, project, work, { now, automatic }) {
+  /** @type {{reason?:string,pending?:boolean}} */
+  let target = {};
   if (project.sourceKind === 'git') {
-    const services = {
-      settings: deps.settings,
-      kv: { get: getValue.bind(null, deps) },
-    };
-    const queue = await queuePolicy({ services }, project);
-    const bases = await workBases(deps, project, [work.id]);
-    const reason = outsideQueue(bases.get(work.id), queue.bases);
-    if (reason) {
-      return reason;
+    const resolved = await enrollmentTarget(
+      reviewQueueContext(deps),
+      project,
+      work.id
+    );
+    const { reason, pending, retained, policy } = resolved;
+    target = { reason, pending };
+    if (reason && !pending) {
+      return target;
+    }
+    if (
+      retained &&
+      !acceptsEnrollment(project, policy, retained, work.autopilot)
+    ) {
+      return { reason: 'Enable automatic enrollment for this merge queue' };
     }
   }
   if (automatic) {
@@ -158,12 +184,16 @@ async function submitReview(deps, project, work, { now, automatic }) {
       value: { project: project.id, ...work },
     });
   }
+  if (target.pending && !automatic) {
+    return { reason: 'Automatic enrollment is off for this review.' };
+  }
+  return target;
 }
 
 /** @param {Context} ctx - Locked series
  * @param {Job} job - Review that approved the work or whose findings the owner accepted
  * @param {string} [owner] - Verified owner decision
- * @returns {Promise<string|undefined>} Why no landing is expected */
+ * @returns {ReturnType<typeof submitReview>} Whether enrollment must wait or cannot proceed */
 export async function requestEnrollment(
   { project, work, policy, deps },
   job,

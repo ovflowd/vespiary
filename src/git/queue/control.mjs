@@ -5,7 +5,6 @@ import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
-import { queueAddress } from '../branches/work-target.mjs';
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
 import {
@@ -13,7 +12,6 @@ import {
   landingRight,
   namesOf,
   NEEDS_OWNER,
-  settle,
   turnedDownBy,
 } from './approvals.mjs';
 import { settleBatches } from './batch.mjs';
@@ -24,22 +22,22 @@ import {
   sortEntries,
 } from './edit-entry.mjs';
 import { addReviewed, forgetRemoval } from './enrollment-commands.mjs';
-import { boundTo, forgetApprovals } from './entry-approvals.mjs';
+import { forgetApprovals } from './entry-approvals.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
-import { changeFailed, coversFailed } from './failed-entries.mjs';
+import {
+  changeFailed,
+  coversFailed,
+  previewFailed,
+} from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
 import { fix } from './integration-fix.mjs';
-import {
-  assertApprover,
-  ownApproval,
-  recordLand,
-} from './landing-approval.mjs';
-import { policyFor } from './policy.mjs';
+import { approve, ownApproval, recordLand } from './landing-approval.mjs';
+import { enrollmentTarget, laneBases, policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { setAutomatic } from './rules.mjs';
 import { grantStanding, TURNED_DOWN } from './standing-grant.mjs';
-import { readLane, reviewed } from './state.mjs';
+import { readLane, readWorkLane, reviewed } from './state.mjs';
 
 /** @import { QueueControl, Enrollment, Entry, Lane } from './types.d.ts' */
 /** @import { Project, Job } from '#services/types.d.ts' */
@@ -68,6 +66,7 @@ export const publicActions = new Set([
 ]);
 
 const outcomeActions = new Set(['inspect', 'reconcile']);
+const stops = new Set(['pause', 'revoke']);
 /** They change a setting of the project, not the queue. */
 const switches = new Set(['automatic', 'manual']);
 export const controls = z.strictObject({
@@ -103,6 +102,8 @@ export const controls = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
   includeWaiting: z.boolean().optional(),
+  previewFailed: z.literal(true).optional(),
+  failedIds: z.array(z.string().min(1).max(100)).optional(),
   reviewKeys: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
   hours: z.number().int().min(1).max(168).optional(),
   expected: z
@@ -134,40 +135,6 @@ async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
   addReviewed(entries, job, review, added);
   await rejectDuplicate(ctx, p, lane, job);
 }
-/** An approval in the queue supersedes an earlier answer, such as Keep parked.
- * An open request stays for whoever else has to approve.
- * @param {ModuleContext} ctx - Daemon
- * @param {Entry} entry - Work just approved */
-async function dropAnswered(ctx, entry) {
-  if (!entry.decisionRef) {
-    return;
-  }
-  const { state } = await ctx.services.approvals.get(entry.decisionRef);
-  if (state !== 'pending') {
-    delete entry.decisionRef;
-  }
-}
-
-/** Add the caller's approval, and mark the entry once there are enough.
- * @param {ModuleContext} ctx - Daemon
- * @param {Lane} lane - Project queue
- * @param {z.infer<typeof controls>} input - What to approve
- * @param {{by:string,at:number,passkey?:string}} caller - Who, when and with which passkey
- * @returns {Promise<boolean>} Whether they had a part in the work */
-async function approve(ctx, lane, input, caller) {
-  const own = await assertApprover(ctx, lane, input.id, caller.by);
-  const entry = /** @type {Entry} */ (
-    lane.entries.find(e => e.id === input.id)
-  );
-  const bound = entry ? boundTo(lane, entry) : {};
-  edit(lane.entries, input, { ...caller, ...bound });
-  await dropAnswered(ctx, entry);
-  const enough = await settle(ctx, lane, entry);
-  if (enough) {
-    entry.state = 'approved';
-  }
-  return own;
-}
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
  * @returns {Promise<Job | null>}
@@ -196,9 +163,10 @@ const configure = async (ctx, p, lane, { input, actor, passkey }) => {
     await grantStanding(ctx, p, lane, given);
   } else if (switches.has(action)) {
     // Work must not start landing on a branch nobody switched on. With one
-    // branch the project setting says it, and a value here would win over it.
-    const { bases } = await policyFor(ctx, p);
-    if (bases.length > 1) {
+    // queue the project setting says it, and a value here would win over it.
+    // An older queue kept for its entries counts as another.
+    const policy = await policyFor(ctx, p);
+    if (laneBases(policy).length > 1) {
       lane.automatic = action === 'automatic';
     } else {
       delete lane.automatic;
@@ -256,27 +224,49 @@ async function withdrawRejection(ctx, lane, id, actor) {
     delete entry.unproven;
   }
 }
+/** Without a branch, a stop would end one queue and leave the others landing.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Repository
+ * @param {z.infer<typeof controls>} input - Command */
+async function assertNamesQueue(ctx, p, { action, base }) {
+  if (!stops.has(action) || base !== undefined) {
+    return;
+  }
+  const policy = await policyFor(ctx, p);
+  const addresses = laneBases(policy);
+  if (addresses.length > 1) {
+    throw conflict(
+      `This project has several merge queues (${addresses.join(', ')}). Specify the target branch with --base.`
+    );
+  }
+}
 /** Resolve an add again at pickup, including a retry from an older leader.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Repository
  * @param {string} id - Latest work
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
- * @returns {Promise<Lane|undefined>} No lane for unrelated automatic work */
+ * @returns {Promise<Lane>} Queue for the validated command */
 async function commandLane(ctx, p, id, input) {
+  await assertNamesQueue(ctx, p, input);
   if (input.action !== 'add') {
-    return readLane(ctx, p, input.base);
+    return projectActions.has(input.action)
+      ? readLane(ctx, p, input.base)
+      : readWorkLane(ctx, p, id, input.base);
   }
-  const bases = await ctx.services.jobs.workBases(p, [id]);
-  const builtFor = bases.get(id);
-  const policy = await policyFor(ctx, p);
-  const served = builtFor && queueAddress(policy.bases, builtFor);
+  const target = await enrollmentTarget(ctx, p, id);
+  const { builtFor, policy } = target;
   if (input.enrollment) {
-    if (!served) {
-      return;
+    if (!target.address) {
+      if (!policy.enabled || p.sourceKind !== 'git' || !p.pushBranches) {
+        throw conflict(
+          'Enable the Git merge queue and branch pushes and choose a configured base'
+        );
+      }
+      throw conflict(target.reason ?? 'Choose a configured base');
     }
-    return readLane(ctx, p, served, input.enrollment);
+    return readLane(ctx, p, target.address, input.enrollment);
   }
-  const lane = await readLane(ctx, p, input.base ?? (served || undefined));
+  const lane = await readLane(ctx, p, input.base ?? target.address);
   const warning = branchWarning(builtFor, lane.base);
   if (warning && !(input.base && input.confirmBase)) {
     throw conflict(
@@ -304,9 +294,6 @@ export async function control(
   const id = job?.id ?? input.id;
   const p = await projects.get(job?.projectId ?? id);
   const old = await commandLane(ctx, p, id, input);
-  if (!old) {
-    return;
-  }
   authorize(old, input, id, owner);
   if (action === 'revoke') {
     return revoke(ctx, p, old, { input, actor, behind });
@@ -349,12 +336,31 @@ export async function control(
   );
 }
 
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {z.infer<typeof controls>} input - Failed-entry command to preview
+ * @param {boolean} owner - Owner session or local socket
+ * @returns {ReturnType<typeof previewFailed>} Entries eligible for the command
+ */
+export async function inspectFailed(ctx, input, owner) {
+  if (!coversFailed(input.action)) {
+    throw conflict(
+      'A failed-entry preview applies only to bulk retry or removal'
+    );
+  }
+  const project = await ctx.services.projects.get(input.id);
+  const lane = await readLane(ctx, project, input.base);
+  authorize(lane, input, input.id, owner);
+  assertIdle(lane.entries);
+  return previewFailed(ctx, project, lane, input.action === 'retry-failed');
+}
+
 /** Keep the change and its audit record together. If a pass saved the queue in
  * between, neither the setting nor the record must change either.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Queue project
  * @param {{old:Lane,lane:Lane}} change - Before and after
- * @param {QueueControl & {own:boolean,id:string,behind?:Behind}} command - Authorized edit, and whether they approved work they had a part in */
+ * @param {Omit<QueueControl,'input'> & {input:z.infer<typeof controls> & {enrollment?:Enrollment},own:boolean,id:string,behind?:Behind}} command - Authorized edit, and whether they approved work they had a part in */
 async function persistControl(
   ctx,
   p,
@@ -365,6 +371,9 @@ async function persistControl(
   const { audit, kv } = ctx.services;
   await kv.transaction(async () => {
     await recordLand(ctx, lane, input, actor);
+    if (input.enrollment?.autopilot) {
+      await ctx.services.reviews.finishEnrollment(input.enrollment);
+    }
     await saveControl(ctx, p, { old, lane, action });
     if (switches.has(action) && lane.automatic === undefined) {
       await setAutomatic(ctx, p, action === 'automatic', true);
@@ -392,6 +401,11 @@ async function persistControl(
  * @param {boolean} owner - Privileged caller */
 function authorize(old, input, id, owner) {
   const { action } = input;
+  if (input.failedIds && !coversFailed(action)) {
+    throw conflict(
+      'Confirmed failed entries apply only to bulk retry or removal'
+    );
+  }
   if (
     action !== 'reconcile' &&
     action !== 'inspect' &&

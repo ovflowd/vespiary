@@ -691,6 +691,10 @@ describe('API server', () => {
     });
     const match = await expectJson(preview, 200);
     assert.equal(match.count, 1);
+    const reviewed = await d.services.jobs.get(ids[1]);
+    assert.deepEqual(match.items, [
+      { title: reviewed.title, detail: reviewed.state },
+    ]);
     const bulk = await d.adminFetch('/api/v1/jobs/delete', {
       method: 'POST',
       body: { all: true, project: history.id },

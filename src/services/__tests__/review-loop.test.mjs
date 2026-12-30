@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { control } from '#git/queue/control.mjs';
-import { digest } from '#git/queue/policy.mjs';
+import { digest, laneFor } from '#git/queue/policy.mjs';
 import { tick } from '#git/queue/processor.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { git } from '#test/executor.mjs';
@@ -410,6 +410,82 @@ it('lets a project admin with a fresh passkey accept findings, and nobody withou
     /may no longer do so in this project/
   );
 });
+
+for (const base of ['refs/heads/main', 'refs/remotes/origin/main']) {
+  it(`accepts a live target on a legacy lane (${base})`, async () => {
+    await using t = await createTestServices();
+    const { job, request, commit } = await prepareLanding(t, true);
+    const { approvals, kv, projects, reviews } = t.services;
+    const former = await projects.update(job.projectId, {
+      defaultBranch: base,
+      providerOverrides: {
+        ...landingOverrides,
+        mergeQueue: {
+          enabled: true,
+          baseBranches: [base],
+          checks: [['old-check']],
+        },
+      },
+    });
+    const { formerKey } = await laneFor(t, former);
+    await kv.set('merge.queue', formerKey, {
+      key: formerKey,
+      project: former.id,
+      name: former.name,
+      base,
+      paused: false,
+      entries: [
+        {
+          id: job.id,
+          head: commit,
+          review: 'old-review',
+          state: 'retired',
+          reviewedAt: t.clock.now(),
+          depends: [],
+          priority: 0,
+        },
+      ],
+    });
+    const current = await projects.update(job.projectId, {
+      providerOverrides: {
+        ...landingOverrides,
+        mergeQueue: { enabled: true, checks: [['new-check']] },
+      },
+    });
+    const offer = await approvals.reviewOffer(request);
+    assert.deepEqual(offer.detail.choices, [
+      'land',
+      'another',
+      'three',
+      'cancel',
+    ]);
+    const person = await t.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
+    await approvals.decide(request.id, {
+      approve: true,
+      reviewChoice: 'land',
+      roles: ['owner'],
+      by: 'passkey:owner',
+      principal: person.id,
+      passkeyConfirmed: true,
+      via: 'web',
+    });
+    await reviews.tick();
+    const ctx = /** @type {ModuleContext} */ (
+      /** @type {unknown} */ ({ ...t, log: console, isLeader: () => true })
+    );
+    await tick(ctx);
+    const lane = await readLane(ctx, current, base);
+    assert.equal(lane.base, base);
+    assert.equal(
+      lane.entries.find(entry => entry.review === request.detail.reviewId)
+        ?.head,
+      commit
+    );
+  });
+}
 
 for (const [scenario, patch] of Object.entries({
   'branch pushes are disabled': { pushBranches: false },

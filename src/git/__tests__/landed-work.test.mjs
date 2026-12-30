@@ -89,14 +89,16 @@ async function clone(t) {
    * @returns {Promise<boolean[]>}
    */
   async function look(...heads) {
-    const sites = heads.map(head => ({
-      id: head,
-      projectId: project.id,
-      branches: [],
-      head,
-    }));
+    const sites = [];
+    for (const head of heads) {
+      const job = await t.services.queue.enqueue(
+        { project: project.id, title: 'work', prompt: 'x' },
+        { by: 'test' }
+      );
+      sites.push({ id: job.id, projectId: project.id, branches: [], head });
+    }
     const found = await inspectLanded(ctx, sites);
-    return heads.map(head => found.has(head));
+    return sites.map(site => found.has(site.id));
   }
   /** Finished work whose review loop waits for the owner.
    * @param {{baseRef:string,branch:string}} refs - Start and branch of its job
@@ -305,8 +307,8 @@ it('never takes the branch of the work itself for its target', async () => {
   const open = await pass(id);
   assert.equal(open, 'needs owner');
   await fetched(work);
-  const landed = await pass(id);
-  assert.equal(landed, 'stopped');
+  const unknown = await pass(id);
+  assert.equal(unknown, 'needs owner');
 });
 
 it('looks for stacked work on the target of the work below it', async () => {
@@ -322,16 +324,45 @@ it('looks for stacked work on the target of the work below it', async () => {
     { commit: lower, baseCommit: base }
   );
   const branch = `vespiary/${below}`;
+  await t.store.run(
+    "UPDATE jobs SET branch=?, checked_out_base='next' WHERE id=?",
+    [branch, below]
+  );
   await fetched(upper, branch);
   const id = await waiting(
     { baseRef: branch, branch: 'above' },
     { commit: upper, baseCommit: lower }
   );
+  // Queued on the job below, it asks for that job's target.
+  await t.store.run("UPDATE jobs SET checked_out_base='next' WHERE id=?", [id]);
   const open = await pass(id);
   assert.equal(open, 'needs owner');
   await fetched(upper, 'next');
   const landed = await pass(id);
   assert.equal(landed, 'stopped');
+});
+
+it('keeps literal origin/ branches distinct and leaves ambiguous checkouts open', async () => {
+  await using t = await createTestServices();
+  const { commit, fetched, waiting, pass } = await clone(t);
+  const base = await commit('', { a: '1\n' });
+  const work = await commit(base, { a: '2\n' });
+  const id = await waiting(
+    { baseRef: 'origin/next', branch: 'topic' },
+    { commit: work, baseCommit: base }
+  );
+  await fetched(work, 'next');
+  const ambiguous = await pass(id);
+  assert.equal(ambiguous, 'needs owner');
+  await t.store.run(
+    "UPDATE jobs SET checked_out_base='origin/next' WHERE id=?",
+    [id]
+  );
+  const literalOpen = await pass(id);
+  assert.equal(literalOpen, 'needs owner');
+  await fetched(work, 'origin/next');
+  const literalLanded = await pass(id);
+  assert.equal(literalLanded, 'stopped');
 });
 
 it('uses an exact host sighting on a primary with no clone, only after the review', async () => {

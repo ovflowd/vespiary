@@ -1,7 +1,8 @@
 import { useState } from 'preact/hooks';
 
 import { BulkActionBar } from '../../components/bulk-action-bar.mjs';
-import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { bulkQuantity } from '../../components/bulk-confirmation.mjs';
+import { BulkConfirmation, confirmAction } from '../../components/dialog.mjs';
 import { api } from '../../lib/api.mjs';
 import { batchOptions, exportAction, runBatch } from '../../lib/bulk.mjs';
 import { ACTIVE_STATES } from '../../lib/constants.mjs';
@@ -21,6 +22,7 @@ import { useMatching } from './selection.mjs';
 
 /** @import {QueueQuery} from './query.mjs' */
 /** @import {Selection} from './selection.mjs' */
+/** @import {Removal} from '../../components/bulk-dialog.mjs' */
 /** @import {BulkAction} from '../../components/bulk-action-bar.mjs' */
 
 /**
@@ -91,8 +93,13 @@ async function execute({ ids, picked, selection, reload, priority }, path) {
   if (path === 'cancel') {
     const ok = await confirmAction({
       title: `Cancel ${plural(ids.length, 'job')}?`,
-      body: 'Running work will stop and waiting jobs will leave the queue.',
-      confirmLabel: 'Cancel jobs',
+      bulk: {
+        description:
+          'Running work will stop and waiting jobs will leave the queue.',
+        items: picked.map(job => ({ title: job.title, detail: job.state })),
+      },
+      confirmLabel: `Cancel ${bulkQuantity(ids.length, 'job')}`,
+      dismissLabel: 'Keep jobs',
       danger: true,
     });
     if (!ok) {
@@ -140,13 +147,7 @@ async function execute({ ids, picked, selection, reload, priority }, path) {
 }
 /**
  * @param {{query:QueueQuery,project:string,ids:string[],picked?:any[],clear:()=>void,reload:()=>Promise<void>}} scope - Filtered history
- * @returns {{
- * description: string;
- * selectedReason: string | undefined;
- * allReason: string | undefined;
- * preview: (all: boolean) => ReturnType<typeof previewJobs>;
- * run: (all: boolean, expected?: string) => Promise<void>
- * } | undefined} Deletion controls and eligibility reasons for the history view
+ * @returns {Removal | undefined} Deletion controls and eligibility reasons for the history view
  */
 export function removal({ query, project, ids, picked = [], clear, reload }) {
   const where = project ? { id: project } : undefined;
@@ -166,8 +167,9 @@ export function removal({ query, project, ids, picked = [], clear, reload }) {
       ? undefined
       : 'Filter by a project you manage to delete all matching jobs.';
   return {
+    noun: 'job',
     description:
-      'Finished jobs, logs and results will be removed. Token usage stays in the totals.',
+      'Finished jobs, logs and results will be removed while token usage stays in the totals.',
     selectedReason:
       ids.length > 1000
         ? 'Select up to 1,000 individual jobs or choose all matching.'
@@ -195,16 +197,19 @@ export function removal({ query, project, ids, picked = [], clear, reload }) {
   };
 }
 /**
- * @param {{saving:boolean,save:(busy:boolean)=>void,edit:(open:boolean)=>void,run:(path:string)=>Promise<void>,set:(value:string)=>void,priority:string,disabled:boolean}} props - Priority editor
+ * @param {{items:any[],saving:boolean,save:(busy:boolean)=>void,edit:(open:boolean)=>void,run:(path:string)=>Promise<void>,set:(value:string)=>void,priority:string,disabled:boolean}} props - Priority editor
  * @returns {Markup} The priority editor modal and its save controls
  */
-function Priority({ saving, save, edit, run, set, priority, disabled }) {
-  return html`<${Modal}
-    open
-    title="Change priority"
+function Priority({ items, saving, save, edit, run, set, priority, disabled }) {
+  return html`<${BulkConfirmation}
+    title="Change priority?"
+    description="The new priority changes where these jobs wait in the queue."
+    items=${items.map(job => ({ title: job.title, detail: `Priority ${job.priority}` }))}
+    confirmLabel="Apply priority"
+    disabled=${disabled}
     busy=${saving}
-    onClose=${() => edit(false)}
-    onSubmit=${async () => {
+    close=${() => edit(false)}
+    submit=${async () => {
       save(true);
       try {
         await run('priority');
@@ -225,8 +230,7 @@ function Priority({ saving, save, edit, run, set, priority, disabled }) {
         value=${priority}
         onInput=${(/** @type {any} */ e) => set(e.target.value)}
     /></label>
-    <button type="submit" disabled=${disabled}>Apply priority</button><//
-  >`;
+  <//>`;
 }
 /**
  * @param {{query:QueueQuery,list:any[],total:number,selection:Selection,reload:()=>Promise<void>}} props - Current queue view
@@ -300,6 +304,6 @@ export function JobBulk({ query, list, total, selection, reload }) {
         actions=${actions}
         remove=${removal({ query, project, ids, picked, clear, reload })}
       />
-      ${editing && html`<${Priority} ...${{ saving, edit, save, run, set, priority, disabled: !ids.length || Boolean(denied) }} />`}`
+      ${editing && html`<${Priority} ...${{ items: picked, saving, edit, save, run, set, priority, disabled: !ids.length || Boolean(denied) }} />`}`
   );
 }

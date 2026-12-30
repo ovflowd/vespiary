@@ -644,7 +644,11 @@ describe('whatsapp platform', () => {
           message: {
             reactionMessage: {
               text: '\u{1F44D}',
-              key: { id: 'OUT1', remoteJid: GROUP, participant: alice },
+              key: {
+                id: 'OUT1',
+                remoteJid: GROUP,
+                participant: `${BOT}@s.whatsapp.net`,
+              },
             },
           },
         },
@@ -994,7 +998,10 @@ describe('whatsapp platform', () => {
             participant: `${ALICE}@s.whatsapp.net`,
           },
           message: {
-            reactionMessage: { text: '\u{1F44D}', key: { id: 'OUT1' } },
+            reactionMessage: {
+              text: '\u{1F44D}',
+              key: { id: 'OUT1', participant: `${BOT}@s.whatsapp.net` },
+            },
           },
         },
       ],
@@ -1011,6 +1018,51 @@ describe('whatsapp platform', () => {
         at: 0,
       }
     );
+    await platform.stop();
+  });
+
+  it("takes a group reaction or quote only of the bot's own message", async () => {
+    const { platform, seen, sock, online } = await setup({ linked: true });
+    await platform.start();
+    await online();
+    const sent = await platform.sendGroup({ text: 'question?' });
+    const eve = '15555550199@s.whatsapp.net';
+    const key = { remoteJid: GROUP, participant: `${ALICE}@s.whatsapp.net` };
+    /**
+     * @param {string} id
+     * @param {string} author
+     * @returns {object} A reaction of Alice to that author's message
+     */
+    const reaction = (id, author) => ({
+      key: { ...key, id },
+      message: {
+        reactionMessage: {
+          text: '\u{1F44D}',
+          key: { id: sent.messageId, participant: author },
+        },
+      },
+    });
+    sock().ev.emit('messages.upsert', {
+      type: 'notify',
+      messages: [
+        reaction('R1', eve),
+        {
+          key: { ...key, id: 'Q1' },
+          message: {
+            extendedTextMessage: {
+              text: 'yes',
+              contextInfo: { stanzaId: sent.messageId, participant: eve },
+            },
+          },
+        },
+        reaction('R2', `${BOT}@s.whatsapp.net`),
+      ],
+    });
+    await waitUntil(
+      () => seen.reactions.length > 0 && seen.messages.length > 0
+    );
+    assert.equal(seen.reactions.length, 1);
+    assert.equal(seen.messages[0]?.quoted?.fromBot, false);
     await platform.stop();
   });
 

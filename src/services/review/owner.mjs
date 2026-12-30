@@ -235,6 +235,8 @@ export async function approve(ctx, job, owner) {
   }
   await fileRemaining(ctx);
   data.approvedSha = head;
+  delete data.pendingTargetReview;
+  delete data.reason;
   const accepted = Boolean(owner && passkeyAcceptance(owner, ctx.root.id));
   if (owner) {
     data.ownerDecision = owner.id;
@@ -245,9 +247,12 @@ export async function approve(ctx, job, owner) {
     ? accepted
     : data.history.at(-1)?.verdict === 'APPROVED';
   if (approved) {
-    const outside = await requestEnrollment(ctx, job, owner?.id);
-    if (outside) {
-      data.reason = outside;
+    const { reason, pending } = await requestEnrollment(ctx, job, owner?.id);
+    if (reason) {
+      data.reason = reason;
+      if (pending) {
+        data.pendingTargetReview = job.id;
+      }
       await save(ctx, 'approved');
       return;
     }

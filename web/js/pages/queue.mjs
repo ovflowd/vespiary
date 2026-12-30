@@ -1,7 +1,7 @@
 import { useRef } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons/action-button.mjs';
-import { confirmAction, Modal } from '../components/dialog.mjs';
+import { Modal } from '../components/dialog.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { HeldJobs } from '../components/held-jobs.mjs';
@@ -13,7 +13,6 @@ import { Empty } from '../components/ui/empty.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { Loaded } from '../components/ui/loaded.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
-import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries, queueViews } from '../lib/merge-queue.mjs';
@@ -32,8 +31,8 @@ import {
   selectionCheckbox,
 } from '../lib/selection-checkbox.mjs';
 import { status } from '../lib/status.mjs';
-import { toast } from '../lib/toast.mjs';
 import { JobBulk } from './queue/bulk.mjs';
+import { clearQueue } from './queue/clear.mjs';
 import { HISTORY_STATES } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';
 import { useJobs } from './queue/jobs.mjs';
@@ -53,37 +52,6 @@ import { useSelection } from './queue/selection.mjs';
 /** Why clearing the queue is off while a search narrows the list. */
 const SEARCH_BLOCKS_CLEAR =
   'Clear the search first: this cancels every waiting job of the project, not only the ones found.';
-
-/**
- * Cancels every queued (or parked) job, of one project or all, after a typed
- * confirmation.
- *
- * @param {{ project: string, name: string, state: string }} options - Project
- * filter, its name and which state to clear
- * @returns {Promise<boolean>} False when the user backed out
- */
-const clearQueue = async ({ project, name, state }) => {
-  const filter = { state, ...(project ? { project } : {}) };
-  const data = await api.post('/queue/clear', { ...filter, preview: true });
-  const ok = await confirmAction({
-    title: project ? `Clear the queue of ${name}?` : 'Clear the whole queue?',
-    body: `${project ? `Project ID: ${project}. ` : ''}${plural(data.count, `${state} job`)} will be cancelled. Running jobs keep running.`,
-    confirmLabel: 'Clear queue',
-    danger: true,
-    typed: 'clear',
-  });
-  if (!ok) {
-    return false;
-  }
-
-  const result = await api.post('/queue/clear', {
-    ...filter,
-    expected: data.expected,
-  });
-  toast(`Cancelled ${plural(result?.cancelled ?? 0, 'job')}.`, 'ok');
-
-  return true;
-};
 
 /**
  * The checkbox heading the selection column: picks or drops every job of the

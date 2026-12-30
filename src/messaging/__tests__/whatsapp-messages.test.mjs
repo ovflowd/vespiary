@@ -330,8 +330,11 @@ it('renders every kind of message short, with whole links and no raw markup', as
       }),
     true
   );
-  assert.match(options, /^\*Update Node\.js\?\*\nYes: install it\.\nNo: /m);
-  assert.match(options, /Requested by job `\w{6}` \(command\)/);
+  assert.match(
+    options,
+    /^In the requester’s words: `Update Node\.js\?` … \(more on the dashboard\)$/m
+  );
+  assert.match(options, /^Asked by job \w{6}\.$/m);
   assert.match(options, /Expires at \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
   await shows(
     'command',

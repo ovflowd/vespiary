@@ -89,6 +89,11 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
   const targets = matching(live, row);
   if (!targets.length) {
     const node = nodes.find(item => item.id === row.node_affinity);
+    if (row.node_affinity && !node) {
+      return {
+        reason: `waiting for pinned node ${row.node_affinity} to register`,
+      };
+    }
     if (!node || live.includes(node)) {
       return null;
     }

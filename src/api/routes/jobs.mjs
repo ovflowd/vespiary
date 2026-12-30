@@ -3,13 +3,12 @@ import { z } from 'zod';
 import { isGranted } from '#access/groups.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
-import { policyFor as queuePolicy } from '#git/queue/policy.mjs';
+import { enrollmentTarget } from '#git/queue/policy.mjs';
 import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { listView, viewJobs } from '#services/list-view.mjs';
-import { outsideQueue } from '#services/work-base.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
@@ -182,7 +181,7 @@ const deleteJob = async (ctx, request) => {
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string}>} The deleted jobs
+ * @returns {Promise<{ deleted: number, ids: string[] } | {count: number, expected: string, items: {title:string,detail:string}[]}>} The deleted jobs
  */
 const deleteJobs = async (ctx, request) => {
   const body = validate(removeSchema, request.body, 'body');
@@ -264,10 +263,10 @@ const getJob = async (ctx, request) => {
   ) {
     const project = await ctx.services.projects.get(job.projectId);
     if (project.sourceKind === 'git') {
-      const bases = await ctx.services.jobs.workBases(project, [job.id]);
-      const base = bases.get(job.id);
-      const policy = await queuePolicy(ctx, project);
-      queueTarget = { base, reason: outsideQueue(base, policy.bases) };
+      const workId =
+        job.kind === 'review' && job.parentId ? job.parentId : job.id;
+      const { builtFor, reason } = await enrollmentTarget(ctx, project, workId);
+      queueTarget = { base: builtFor, reason };
     }
   }
   const resultSummary = await ctx.services.jobs.reportPreview(job);

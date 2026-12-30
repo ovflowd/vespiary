@@ -316,3 +316,46 @@ for (const [whose, marks, expected] of pauses) {
     assert.deepEqual([lane.paused, lane.stoppedItself], [true, expected]);
   });
 }
+
+it('keeps a qualified implicit lane from earlier terms for the same repository', async () => {
+  await using t = await createTestServices();
+  const ctx = contextOf(t);
+  const initial = await projectWith(t, { checks: [['old-check']] });
+  const p = await t.services.projects.update(initial.id, {
+    defaultBranch: 'refs/heads/next',
+  });
+  const values = await pinned(ctx, p);
+  values.values[3] = p.defaultBranch ?? '';
+  const key = digest(JSON.stringify(values.values));
+  const id = await work(t, p);
+  await t.services.kv.set(ns, key, {
+    key,
+    project: p.id,
+    name: p.name,
+    base: 'refs/heads/next',
+    paused: false,
+    entries: [entry(id, { state: 'waiting', reviewedAt: t.clock.now() })],
+  });
+  const updated = await t.services.projects.update(p.id, {
+    providerOverrides: {
+      mergeQueue: { enabled: true, checks: [['new-check']] },
+    },
+  });
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ mergeSource: digest('https://other.example/repo.git') }),
+    id,
+  ]);
+  const unrelated = await policyFor(ctx, updated);
+  assert.deepEqual(unrelated.bases, ['next']);
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ mergeSource: digest(p.source) }),
+    id,
+  ]);
+
+  const next = await policyFor(ctx, updated);
+  assert.deepEqual(next.bases, ['refs/heads/next']);
+  await adoptQueues(ctx, updated, next.bases[0]);
+  const lane = await readLane(ctx, updated);
+  assert.equal(lane.base, 'refs/heads/next');
+  assert.equal(lane.entries[0]?.id, id);
+});

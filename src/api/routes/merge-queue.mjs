@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { isGranted } from '#access/groups.mjs';
 import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
-import { forbidden } from '#core/errors.mjs';
+import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import {
   qualifiedBranchName,
   queueAddress,
@@ -13,6 +13,7 @@ import { OPERATORS } from '#git/queue/constants.mjs';
 import {
   control,
   controls,
+  inspectFailed,
   projectActions,
   publicActions,
 } from '#git/queue/control.mjs';
@@ -20,7 +21,7 @@ import { grantReviews } from '#git/queue/grant-reviews.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 import { policyFor } from '#git/queue/policy.mjs';
 import { grantScope } from '#git/queue/standing-grant.mjs';
-import { laneWithPolicy } from '#git/queue/state.mjs';
+import { laneWithPolicy, readWorkLane } from '#git/queue/state.mjs';
 import { grantChecks } from '#git/required-reader.mjs';
 
 import { batchAudit } from '../audit.mjs';
@@ -223,15 +224,21 @@ export const MERGE_ROUTES = [
      * Changes the queue.
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Queue command
-     * @returns {Promise<NonNullable<Awaited<ReturnType<typeof control>>> | { ok: boolean }>}
+     * @returns {Promise<NonNullable<Awaited<ReturnType<typeof control>>> | Awaited<ReturnType<typeof inspectFailed>> | { ok: boolean }>}
      * Inspection details when available, otherwise an acknowledgement.
      */
     handler: async (ctx, request) => {
       const auth = authOf(request);
       const input = validate(controls, request.body, 'body');
       const { project, owner } = await assertMayCommand(ctx, auth, input);
+      // Listing what a command would change needs the same rights as giving it.
+      if (input.previewFailed) {
+        return inspectFailed(ctx, input, owner);
+      }
       if (LANDS.has(input.action)) {
         const automatic = await landsAlone(ctx, input);
+        const queued = await jobQueueBase(ctx, input);
+        input.base = queued;
         const sentence = landingSentence(input, automatic);
         // A standing approval stays an owner's: it lands without asking.
         await assertLandingConfirmed(ctx, auth, sentence, {
@@ -395,6 +402,32 @@ const landsAlone = async (ctx, { action, id }) => {
   const { approvalMode } = await policyFor(ctx, project);
 
   return approvalMode === 'automatic';
+};
+
+/**
+ * The branch of the queue a command about a job goes to when it names none, so
+ * that the prompt says where it lands. What cannot be told is for the queue to
+ * say, after the passkey.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {output<typeof controls>} input - The command
+ * @returns {Promise<string|undefined>} The branch
+ */
+const jobQueueBase = async (ctx, { action, id, base }) => {
+  if (base !== undefined || projectActions.has(action)) {
+    return base;
+  }
+  try {
+    const job = await ctx.services.jobs.get(id);
+    const project = await ctx.services.projects.get(job.projectId);
+    const lane = await readWorkLane(ctx, project, id);
+    return lane.base;
+  } catch (error) {
+    if (isVespiaryError(error)) {
+      return;
+    }
+    throw error;
+  }
 };
 
 /**

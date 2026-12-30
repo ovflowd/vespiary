@@ -3,6 +3,7 @@ import { it, mock } from 'node:test';
 
 import {
   controls,
+  inspectFailed,
   projectActions,
   publicActions,
 } from '#git/queue/control.mjs';
@@ -11,6 +12,7 @@ mock.module('#git/queue/control.mjs', {
   namedExports: {
     controls,
     control: async () => {},
+    inspectFailed,
     projectActions,
     publicActions,
   },

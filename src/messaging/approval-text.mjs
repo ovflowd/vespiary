@@ -2,10 +2,34 @@ import { scrubText } from '#core/scrub.mjs';
 import { collapseWhitespace, cutText } from '#core/text.mjs';
 import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import { RUNNER_JOB_KIND } from '#services/constants.mjs';
+import { visibleText } from '#web/lib/visible-text.mjs';
 
 import { SUMMARY_QUOTED } from './constants.mjs';
 
 /** @import { Approval, Person } from '#services/types.d.ts' */
+
+/**
+ * @param {string} text - Text without a backtick
+ * @returns {string} A Markdown code span.
+ */
+export const codeSpan = text => `\`${text}\``;
+
+/**
+ * Text somebody else wrote, as a message quotes it: on one line in a code span,
+ * so it cannot style, link or pass for Vespiary's words. A backtick would end
+ * the span early, so it becomes a look-alike, and a cut is spelled out.
+ *
+ * @param {string} text - The text
+ * @param {number} limit - The most characters of it
+ * @returns {string} The code span
+ */
+export const codeExcerpt = (text, limit) => {
+  const line = visibleText(
+    collapseWhitespace(scrubText(text, Infinity))
+  ).replaceAll('`', 'ˋ');
+
+  return cutText(line, limit, { wrap: codeSpan });
+};
 
 /**
  * The sentence that tells the channel who decided an approval.
@@ -17,7 +41,7 @@ import { SUMMARY_QUOTED } from './constants.mjs';
  */
 export const verdictText = (person, approval, approve) => {
   const verdict = approve ? 'approved' : 'denied';
-  const summary = cutText(collapseWhitespace(approval.summary), SUMMARY_QUOTED);
+  const summary = codeExcerpt(approval.summary, SUMMARY_QUOTED);
 
   return `${person.name} ${verdict} ref \`${approval.ref}\`.\n> ${summary}`;
 };
@@ -50,7 +74,7 @@ export const promptPlace = ({ kind, detail }) =>
     : '';
 
 /**
- * Where an approval can be read whole: its message may not hold all of it.
+ * Where an approval can be read whole: its message is only a short notice.
  *
  * @param {Approval} approval - The approval
  * @returns {string} The start of a sentence
@@ -61,7 +85,7 @@ const readWhole = approval =>
 /**
  * Explains that a message which starts like an answer decided nothing, and how
  * to answer. With several approvals it names none, so nobody copies an answer
- * to the wrong one, and it offers no yes to what chat shows only in part.
+ * to the wrong one, and it offers no yes to what chat may not approve.
  *
  * @param {Approval[]} about - The open approvals it named or quoted
  * @param {boolean} approvable - Whether chat may approve the first
@@ -81,7 +105,7 @@ export const notClear = (about, approvable) => {
 
   return approvable
     ? `Not decided: to answer, send only \`yes ${ref}\` or \`no ${ref}\`. ${NOT_PASSED_ON}`
-    : `Not decided: chat shows only part of \`${ref}\`. ${readWhole(first)}, and approve it there. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
+    : `Not decided: \`${ref}\` can only be approved on the dashboard. ${readWhole(first)}, and approve it there. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
 };
 
 /**
@@ -101,7 +125,7 @@ export const stillOpen = ([first, ...others]) => {
     return 'That did not answer an approval. More than one still waits; their messages say how to answer.';
   }
 
-  const summary = scrubText(collapseWhitespace(first.summary), Infinity);
+  const summary = codeExcerpt(first.summary, SUMMARY_QUOTED);
 
-  return `That did not answer an approval. \`${first.ref}\` still waits:\n> ${cutText(summary, SUMMARY_QUOTED)}\n${readWhole(first)}; its message says how to answer.`;
+  return `That did not answer an approval. \`${first.ref}\` still waits:\n> ${summary}\n${readWhole(first)}; its message says how to answer.`;
 };

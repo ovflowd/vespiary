@@ -1,4 +1,4 @@
-import { policyFor } from '#git/queue/policy.mjs';
+import { laneBases, policyFor } from '#git/queue/policy.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { group } from '#git/queue/summary.mjs';
 import { fromJson } from '#store/columns.mjs';
@@ -314,7 +314,10 @@ const entriesOf = async (deps, lanes, current) => {
 const placesOf = async (deps, project, lanes) => {
   const { settings } = deps;
   const ctx = { services: { settings, kv: createKvService(deps) } };
-  const { enabled, bases } = await policyFor(ctx, project);
+  const policy = await policyFor(ctx, project);
+  const { enabled } = policy;
+  // A queue kept for its entries still has a place for them.
+  const bases = laneBases(policy);
 
   if (
     !enabled ||

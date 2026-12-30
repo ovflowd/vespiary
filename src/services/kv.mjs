@@ -139,7 +139,7 @@ const deleteKey = async ({ store }, namespace, key) => {
  * @param {string} namespace - The namespace
  * @returns {Promise<string[]>} The keys
  */
-const keys = async ({ store }, namespace) => {
+export const keys = async ({ store }, namespace) => {
   const rows = await store.all(
     'SELECT key FROM kv WHERE namespace = ? ORDER BY key',
     [namespace]

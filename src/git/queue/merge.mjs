@@ -16,6 +16,7 @@ import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
 import {
   policyFor,
+  laneBases,
   commitRoot,
   comparison,
   joinsByItself,
@@ -101,7 +102,7 @@ export async function lanes(ctx) {
     const automatic =
       joinsByItself(p, defaults, review.enabled) &&
       (review.autoQueue || !review.enabled);
-    for (const base of defaults.enabled ? defaults.bases : []) {
+    for (const base of defaults.enabled ? laneBases(defaults) : []) {
       const { lane, policy } = await laneWithPolicy(ctx, p, base);
       await endGrant(ctx, lane);
       const lease = await ctx.services.kv.get(

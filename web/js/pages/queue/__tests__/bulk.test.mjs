@@ -8,7 +8,7 @@ const { deletionScope } = await import('../history.mjs');
 const { activeCommands, removal } = await import('../bulk.mjs');
 const { authState } = await import('../../../lib/session.mjs');
 const { confirmationText } =
-  await import('../../../components/bulk-action-bar.mjs');
+  await import('../../../components/bulk-dialog.mjs');
 
 it('keeps explicit ids separate from matching history filters', () => {
   const filters = { project: 'p', state: 'failed', q: 'retry' };

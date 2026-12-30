@@ -37,7 +37,7 @@ export async function swap(options, target, request = globalThis.fetch) {
         { token, method: 'PATCH', body: { sha: head, force: false } }
       );
 
-      return githubResult(response, head, token);
+      return githubResult(response, token);
     }
   }
   const result = await runGit(
@@ -76,12 +76,11 @@ export async function swap(options, target, request = globalThis.fetch) {
   };
 }
 /** @param {HostResponse} response - GitHub ref update
- * @param {string} head - Candidate commit
  * @param {string} token - Credential to mask
  * @returns {{ status: string; refused: boolean; confirmed: boolean; }}
- * The observed HTTP outcome and whether it proves refusal or confirms the new tip.
+ * The observed HTTP outcome and whether it proves refusal.
  */
-function githubResult(response, head, token) {
+function githubResult(response, token) {
   const message = response.body?.message;
   const detail =
     response.status >= 400 && typeof message === 'string'
@@ -92,7 +91,8 @@ function githubResult(response, head, token) {
     refused:
       response.status === 422 &&
       response.body?.message === 'Update is not a fast forward',
-    confirmed: response.status === 200 && response.body?.object?.sha === head,
+    // The response gives the resulting ref, without proving who moved it.
+    confirmed: false,
   };
 }
 

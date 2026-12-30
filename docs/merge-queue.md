@@ -164,7 +164,14 @@ When a published job branch becomes the project default, fresh work on that defa
 its own queue.
 An implicit queue normally uses the branch name from a qualified project default. If an
 earlier release already stored a queue under the qualified spelling, that existing lane
-keeps its address and its entries after upgrade.
+keeps its address and its entries after upgrade, including when the checks have changed.
+For a default written as `origin/main`, the worker checks the host and prefers the literal
+branch `origin/main`. When the host advertises only `main`, the implicit queue serves `main`.
+If the selected branch changes, automatic enrollment for new review series uses the new
+selection. Entries on the previous branch keep their queue and can still be managed and
+reconciled there. Moving work to the other branch requires choosing and confirming that target.
+While the first host check is pending, approval shows that Vespiary is verifying the target.
+The landing alert follows successful enrollment.
 If the branch is
 unknown or the queue does not serve it, the work stays reviewed. The job and review show why.
 There is no landing alert and no need to port the work.
@@ -174,8 +181,9 @@ Both apply to Git projects and to path projects that have a default branch.
 
 `mergeQueue.queueReviewedWork` decides for a project whether approved work joins by itself.
 **Queue reviewed work** at the head of the queue sets it, and so do `vespiary merge-queue automatic`
-and `vespiary merge-queue manual`. If the project has more than one target branch, the switch counts
-for the queue of that branch only and wins over the setting there. If a project does not set it, work
+and `vespiary merge-queue manual`. If the project has more than one queue, for several target
+branches or because an earlier queue still keeps its entries, the switch counts for the queue of
+that branch only and wins over the setting there. If a project does not set it, work
 that autopilot approved joins, and work from other reviews follows the global default, which is off.
 An older `review.autoQueue: false` keeps the work of autopilot out until you remove it. For a
 project with one target branch, using the switch removes it.
@@ -265,6 +273,9 @@ A newer approved fix or rerun in the same review series replaces the earlier job
 even when the new job has its own branch. Dependencies follow the replacement. The old row links
 to it in **History**. This happens without a removal request. The replacement still needs its own
 checks and landing authorization. Matching titles or a job's claim to be a rerun are insufficient.
+When a change to the hosted default leaves an earlier lane in place, an approved replacement whose
+checkout still identifies that lane follows the earlier entry there. The lane's own automatic
+enrollment setting applies.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
 Removing an entry stops it from landing on its own. A fix that continues that exact job
@@ -895,7 +906,8 @@ alone grants nothing.
 When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
 changes need individual approval. The prompt returns when a window expires.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
-Use **Revoke** or `vespiary merge-queue revoke demo --base main` to stop future landings immediately.
+Use **Revoke**, beside **Approved by** at the top of the branch, or
+`vespiary merge-queue revoke demo --base main` to stop future landings immediately.
 A push already sent cannot be recalled. To prevent an old automatic grant from coming back
 when settings are restored, any project edit or write to the instance's merge queue or landing
 approval settings ends automatic approval. Changing an inherited review or repair rule that

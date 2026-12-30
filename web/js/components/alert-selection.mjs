@@ -1,6 +1,7 @@
 import { useBulk } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { EVERY_PROJECT, isAdmin, may } from '../lib/rights.mjs';
+import { bulkQuantity } from './bulk-confirmation.mjs';
 import { confirmAction } from './dialog.mjs';
 
 /** @import { Markup, Right } from '../types.d.ts' */
@@ -54,8 +55,15 @@ export function useDismissal(rows, dismiss) {
   const run = async () => {
     const confirmed = await confirmAction({
       title: `Dismiss ${plural(bulk.selected.length, 'alert')} for everyone?`,
-      body: 'They move to History. The next repeat shows up as a new alert.',
-      confirmLabel: 'Dismiss',
+      bulk: {
+        description:
+          'These alerts move to History for everyone until they recur.',
+        items: bulk.selected.map(group => ({
+          title: group.title,
+          detail: plural(group.events.length, 'occurrence'),
+        })),
+      },
+      confirmLabel: `Dismiss ${bulkQuantity(bulk.selected.length, 'alert')}`,
       danger: true,
     });
     if (!confirmed) {

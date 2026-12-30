@@ -60,6 +60,8 @@ each waiting entry and why work is blocked. It also shows which entries land tog
 how many retries and repairs they used. Add `--json` for lock details and retired entries.
 To queue work for a different branch after reading the warning, repeat
 `vespiary merge-queue add <job> --base <branch> --confirm-base`. A person must approve the landing.
+A command that acts on an existing entry uses its active queue when you omit `--base`.
+If the job is active on several branches, specify `--base`.
 With a project, `retry-failed` and `remove-failed` change every failed entry at once.
 See the [merge queue guide](merge-queue.md) for retry and approval commands.
 
@@ -604,24 +606,24 @@ When a job finishes with changes, Vespiary files a `source.write` approval listi
 line as `delete:`, `add:` or `change:` and the path, every delete first; a delete that does not fit
 in the approval is held back and never written. It lists up to 20 added or changed files, and the
 Projects page's Write-backs tab and `vespiary projects writes --json` list them all. A chat
-announcement shows 400 characters: a longer list can be denied from chat, but approved only on the
-dashboard or with `vespiary approvals approve <ref>`. Excluded paths are never written back either,
-since their remote copy was never compared, nor are paths at or under a link, an unreadable file or
-another entry the snapshot left out. Once it is approved, the node that ran the job reads the remote
-again and writes the files back, unless the remote changed under them since the snapshot: a file the
-job touched that changed, a link or folder where the job adds a file, a link on the way to any path
-it touches on Samba (which follows links itself), or a new name that differs only by case from one
-there. Then nothing is written, the write ends as a `conflict`, the job's branch keeps the work, and
-an alert says so. A project's writes are applied one at a time, across a cluster's members too. A
-file the job changed is written over in place, so it keeps its owner, group, mode and ACLs, and the
-execute bit follows the job's (not on Samba); a new file gets 0644, or 0755 when executable, less
-the server's umask. A failed upload stops the write before any delete, but the files written before
-it stay, and the write ends as `failed`, with an alert. A write whose remote or project folder was
-changed after the approval was filed fails without writing, and removing a project denies its
-pending writes and withdraws their approvals. `vespiary projects writes` and the Projects page's
-Write-backs tab show each write and its outcome; approve or deny with `vespiary approvals`.
-`vespiary projects write <id>` lists a write's files with their lines added and removed, and
-`vespiary projects write <id> <path>` prints one file's diff.
+announcement shows only the start of that list, and can approve the write back all the same.
+Excluded paths are never written back either, since their remote copy was never compared, nor are
+paths at or under a link, an unreadable file or another entry the snapshot left out. Once it is
+approved, the node that ran the job reads the remote again and writes the files back, unless the
+remote changed under them since the snapshot: a file the job touched that changed, a link or folder
+where the job adds a file, a link on the way to any path it touches on Samba (which follows links
+itself), or a new name that differs only by case from one there. Then nothing is written, the write
+ends as a `conflict`, the job's branch keeps the work, and an alert says so. A project's writes are
+applied one at a time, across a cluster's members too. A file the job changed is written over in
+place, so it keeps its owner, group, mode and ACLs, and the execute bit follows the job's (not on
+Samba); a new file gets 0644, or 0755 when executable, less the server's umask. A failed upload
+stops the write before any delete, but the files written before it stay, and the write ends as
+`failed`, with an alert. A write whose remote or project folder was changed after the approval was
+filed fails without writing, and removing a project denies its pending writes and withdraws their
+approvals. `vespiary projects writes` and the Projects page's Write-backs tab show each write and
+its outcome; approve or deny with `vespiary approvals`. `vespiary projects write <id>` lists a
+write's files with their lines added and removed, and `vespiary projects write <id> <path>` prints
+one file's diff.
 
 ## Orchestrators
 

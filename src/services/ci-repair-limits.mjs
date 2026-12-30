@@ -11,7 +11,7 @@ import { withoutMarks } from '#core/text.mjs';
 import { VERSION } from '#core/version.mjs';
 import { isCauseJob, isCheckRun } from '#executor/integration-job.mjs';
 import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from '#git/queue/constants.mjs';
-import { laneKey, policyFor } from '#git/queue/policy.mjs';
+import { laneBases, laneKey, policyFor } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
 import { qualifiedBranchName } from '#web/lib/queue-address.mjs';
@@ -107,9 +107,11 @@ export async function isRepairPaused(deps, project, branch) {
     settings: deps.settings,
     kv: { get: getValue.bind(null, deps) },
   };
-  const { enabled, bases } = await policyFor({ services }, project);
-  const base = bases.find(name => qualifiedBranchName(name) === branch);
-  if (!enabled || base === undefined) {
+  const policy = await policyFor({ services }, project);
+  const base = laneBases(policy).find(
+    name => qualifiedBranchName(name) === branch
+  );
+  if (!policy.enabled || base === undefined) {
     return false;
   }
   const lane = await getValue(deps, QUEUE_NAMESPACE, laneKey(project, base));

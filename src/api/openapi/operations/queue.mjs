@@ -75,7 +75,7 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary: 'Cancel every queued or parked job',
     description:
-      'The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).',
+      'The optional project must be an ID. Send preview=true for count, expected and items (the titles and states of up to 100 matching jobs), then include expected without preview to reject changes to the matching jobs (409).',
     roles: ADMIN,
     person: 'may `operate` in the project, or in every project to clear all',
     body: clearBody,

@@ -365,6 +365,7 @@ export interface ConfirmOptions {
   checkbox?: string;
   title: string;
   body?: Markup;
+  bulk?: import('./components/bulk-confirmation.d.ts').BulkReview;
   confirmLabel?: string;
   danger?: boolean;
   /** The user must type this text to confirm (destructive actions). */
