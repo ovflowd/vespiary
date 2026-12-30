@@ -237,22 +237,17 @@ Vespiary checks each message in this order:
    `approve` permission for the approval's project (owners and approvers by default), and only for a
    pending approval that has not expired. To accept answers only in the group, set
    `messaging.approvals.inDm` off (`vespiary messaging approvals --in-dm off`). To ignore reactions,
-   set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`). Chat
-   approves only what one message shows whole. Everything else can only be denied here: read all
-   of it on the dashboard or with `vespiary approvals show`, and approve it there or with
-   `vespiary approvals approve`. That is so for anything cut, masked or holding an invisible
-   character, a link or a spoiler, and for:
-   - a [file edit](security.md#the-confirmation-gate) and a file project's write back that adds or
-     changes files, since no message holds the contents
-   - a [tool call](mcp-servers.md#tool-approvals) with arguments, whose values no message holds
-   - a job [held for a runner](runners.md), whose prompt `vespiary queue show` prints
-   - a [confirmation](mcp.md#confirmations) whose summary leaves something out, such as a
-     cancellation's reason
-   - a request by an agent with a detail that the message does not list
+   set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`).
 
-   A system upgrade, a new MCP server, an unsigned skill and an agent's question about changing
-   Vespiary itself can also only be denied here, however short: approving them needs
-   [a passkey](security.md#sensitive-actions) on the dashboard. Text acknowledgments in the group are generic. Receipt details go by DM while the
+   The message is a short notice: a title, who asked, at most 200 characters of the command, tool,
+   file or the summary's first line, and a link to the Approvals page. A yes approves even what it cuts or leaves
+   out, such as a file's change or a tool call's arguments
+   ([what that means](security.md#approvals)). A group post or a digest holds only the kind of action
+   and the ref. On WhatsApp, a reaction or quote in the group counts only on the bot's own message. What only owners decide, an owner can answer in chat too. Chat can only deny what needs
+   [a passkey](security.md#sensitive-actions) (a system upgrade, a new MCP server, an unsigned
+   skill, an agent's question about changing Vespiary itself), a [tool](mcp-servers.md#tool-approvals) with the policy `once`,
+   a review loop without a further round, and a file edit that does not show its change.
+   Text acknowledgments in the group are generic. Receipt details go by DM while the
    sender still has access.
 
    A yes counts only on its own: `yes K7Q2`, or a bare `yes` as a reply to the approval message. Any

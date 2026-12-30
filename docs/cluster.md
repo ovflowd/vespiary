@@ -403,6 +403,10 @@ A satellite older than 0.2.0 gets the primary's checks and hooks too, but in pla
 fails a job with hooks if it has no agent user. It keeps its own gate rules and times. Its card says
 so: update it. With a primary older than 0.2.0, a satellite's own settings apply.
 
+A satellite's results count as they come. Whoever takes over a satellite can approve and repair work in
+the projects it runs jobs for. Use standing or automatic approval there only with satellites you trust
+as much as the primary.
+
 ### Adding a machine over SSH
 
 One command makes a node of a Linux machine that you can open with `ssh`, or updates one that is a

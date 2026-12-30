@@ -2,15 +2,15 @@ import { can, projectResource } from '#access/index.mjs';
 import { approvalAction, refuseElsewhere } from '#access/sensitive.mjs';
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isForOwners } from '#services/approval-decision.mjs';
-import { lacksChange } from '#services/approval-input.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
-import { approvableInChat } from './approval-notices.mjs';
+import { assertChatApproves, chatBar, shownOn } from './approval-message.mjs';
 import { notClear, notOpen, stillOpen, verdictText } from './approval-text.mjs';
 import { auditChat, recordInbound } from './chat-audit.mjs';
 import { acknowledge, replyTo } from './chat-replies.mjs';
 import {
+  APPROVAL_SHOWN_NAMESPACE,
   DM_CONTEXT_NAMESPACE,
   THUMBS_DOWN,
   THUMBS_UP,
@@ -67,13 +67,8 @@ const answererOf = ({ runtime, person }) => ({
 });
 
 /**
- * Decides an approval for a person and records it. A write back whose change
- * list, a command, an edit, or a tool call, that chat could not show in full is
- * approved only where it can be read, so a yes or a 👍 here is refused with
- * E_FORBIDDEN. So is one that needs a passkey, which chat cannot ask for:
- * whoever runs the bot could show something harmless here for it. That refusal
- * names only the ref: an agent's words could bring a link of their own to where
- * the passkey is asked.
+ * Decides an approval for a person and records it, with what its message said.
+ * A yes or 👍 is refused with E_FORBIDDEN as `assertChatApproves` says.
  *
  * @param {HubDeps} deps - Services
  * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
@@ -103,13 +98,13 @@ const decide = async (deps, who, approval, approve) => {
       sentence: `Approve ${approval.ref}`,
     });
   }
-  // An edit without its change is refused by the decision itself, everywhere.
-  if (approve && !lacksChange(approval) && !approvableInChat(approval)) {
-    throw forbidden(
-      `${approval.ref} holds more than a chat message shows; read it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\``
-    );
-  }
+  // Read before deciding, which forgets it.
+  const record = await deps.services.kv.get(
+    APPROVAL_SHOWN_NAMESPACE,
+    approval.id
+  );
 
+  await assertChatApproves(deps.services, approval, { approve, record });
   await deps.services.approvals.decide(approval.ref, {
     approve,
     ...answererOf(who),
@@ -117,7 +112,7 @@ const decide = async (deps, who, approval, approve) => {
   await auditChat(deps, who, {
     action: approve ? 'approval.approve' : 'approval.deny',
     target: approval.ref,
-    data: { approvalId: approval.id },
+    data: { approvalId: approval.id, shown: shownOn(record, who.runtime.id) },
   });
   who.runtime.stats.approvals += 1;
 };
@@ -270,14 +265,14 @@ const visibleOf = async (deps, inbound, approvals) => {
 };
 
 /**
- * The approval that the quoted message announced, by its recorded binding.
+ * The approval a quoted message announced. In a group only the bot's counts.
  *
  * @param {HubDeps} deps - Services
  * @param {Inbound} inbound - Channel and message
  * @returns {Promise<Approval | null>} The approval, open or not, or null
  */
 const quotedApproval = async ({ services }, { runtime, message }) =>
-  message.quoted
+  message.quoted && (message.chatKind !== 'group' || message.quoted.fromBot)
     ? services.approvals.findByMessage(runtime.id, message.quoted.messageId)
     : null;
 
@@ -511,7 +506,7 @@ export const tryApproval = async (deps, inbound, parsed) => {
   // A decision has options, so any yes or no to it gets told where they are.
   if (!isDecision(target) && !isClear(answer, about)) {
     const options = await approvalReply(deps.services, inbound.person, target);
-    const text = notClear(about, approvableInChat(target));
+    const text = notClear(about, !chatBar(target));
     await replyTo(deps, inbound, text, options);
 
     return true;

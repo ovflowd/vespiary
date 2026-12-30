@@ -1,30 +1,21 @@
-import { approvalAction, dashboardPlace } from '#access/sensitive.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { cutMark, cutText } from '#core/text.mjs';
+import { cutText } from '#core/text.mjs';
 import { mayDecide } from '#services/approval-decision.mjs';
-import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import { DECISION_OVERDUE, isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
-import { senderById } from '#web/lib/actors.mjs';
-import { isGateEdit } from '#web/lib/file-edits.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
-import { visibleText } from '#web/lib/visible-text.mjs';
 
-import { fitsOneMessage, holdsAll, LISTED_DETAILS } from './approval-shown.mjs';
-import { promptPlace } from './approval-text.mjs';
+import { announcement, publicTitle } from './approval-message.mjs';
+import { codeSpan } from './approval-text.mjs';
 import {
-  APPROVAL_DETAIL_SHOWN,
+  APPROVAL_BRIEF_CHARS,
   APPROVAL_MESSAGES_NAMESPACE,
-  NAMED_ARGUMENTS,
+  APPROVAL_SHOWN_NAMESPACE,
   ROUTINE_PRESETS,
-  SUMMARY_CHARS,
-  THUMBS_DOWN,
-  THUMBS_UP,
 } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
-import { short } from './progress-lines.mjs';
-import { openPage, plainText, stamp, todo } from './style.mjs';
+import { openPage, plainText, todo } from './style.mjs';
 
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -32,296 +23,6 @@ import { openPage, plainText, stamp, todo } from './style.mjs';
 /** @import { ChannelRuntime, HubDeps, OutboundMessage } from './types.d.ts' */
 
 /** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
-
-/**
- * @typedef {object} Shown
- * @property {string} label - What it is
- * @property {string} text - What chat shows of it, on one line
- * @property {string} [more] - What else a yes allows, in Vespiary's words
- * @property {string} [args] - The line on a tool call's arguments
- * @property {boolean} [hides] - Whether some of it cannot be seen here
- */
-
-/**
- * @param {string} text - Text without a backtick
- * @returns {string} A Markdown code span.
- */
-const codeSpan = text => `\`${text}\``;
-
-/**
- * Shows an approval detail as a code span. A backtick would end the span early
- * (chat markup has no escape for it), so it becomes a look-alike; a cut is
- * spelled out, so nobody approves a command believing they saw all of it.
- *
- * @param {unknown} value - The detail
- * @returns {string} The detail as a code span
- */
-const detailValue = value => {
-  const text = (
-    typeof value === 'string' ? value : JSON.stringify(value)
-  ).replaceAll('`', 'ˋ');
-
-  return cutText(text, APPROVAL_DETAIL_SHOWN, { wrap: codeSpan });
-};
-
-/**
- * An approval's summary as chat shows it: whole when it fits, else cut after
- * its last line that does, so no code span in it is left open.
- *
- * @param {string} summary - The summary
- * @returns {string} What chat shows
- */
-const chatSummary = summary => {
-  if (summary.length <= SUMMARY_CHARS) {
-    return summary;
-  }
-
-  const end = summary.lastIndexOf('\n', SUMMARY_CHARS - 2);
-
-  return end > 0
-    ? `${summary.slice(0, end)}\n${cutMark(summary.length - end).trim()}`
-    : cutText(summary, SUMMARY_CHARS);
-};
-
-/** An argument name chat may show: a few short words of letters, which holds
- * no value and no markup. */
-const PLAIN_NAME = /^[a-z]{1,12}(?:[A-Z_][a-z]{1,12}){0,2}$/;
-
-/**
- * What chat says of a tool call's arguments: their names where those are
- * plain, and never a value, which can hold a secret in any shape.
- *
- * @param {unknown} args - The call's arguments
- * @returns {string | undefined} The line, or undefined for a call without any
- */
-const argumentLine = args => {
-  const names =
-    args && typeof args === 'object' && !Array.isArray(args)
-      ? Object.keys(args)
-      : null;
-  if (names?.length === 0) {
-    return undefined;
-  }
-
-  const plain = (names ?? [])
-    .filter(name => PLAIN_NAME.test(name))
-    .slice(0, NAMED_ARGUMENTS);
-  if (plain.length === 0) {
-    return '- arguments: not shown in chat';
-  }
-
-  const others = plain.length < (names?.length ?? 0) ? ' and others' : '';
-
-  return `- arguments, without their values: ${plain.map(codeSpan).join(', ')}${others}`;
-};
-
-/**
- * What a yes would let run, for the kinds that carry it: a command, a file edit
- * without its change, or one call of an MCP server's tool, without the values of
- * its arguments.
- *
- * @param {Approval} approval - The approval
- * @returns {Shown | null} What to show, or null for any other approval
- */
-const shownAction = approval => {
-  const { kind, detail } = approval;
-
-  if (isGateEdit(approval)) {
-    // The change can hold a secret that masking does not know, so chat names
-    // the file only, and nobody approves what chat did not show.
-    return {
-      label: 'file edit',
-      text: String(detail.command ?? detail.tool),
-      args: '- the change is not shown in chat',
-      hides: true,
-    };
-  }
-  if (typeof detail.command === 'string') {
-    return { label: 'command', text: detail.command };
-  }
-  // A server itself is a request of the same kind, without a tool.
-  if (kind !== 'mcp-server' || detail.tool === undefined) {
-    return null;
-  }
-
-  const call = `${detail.server}.${detail.tool}`;
-  const text = visibleText(call);
-  const args = argumentLine(detail.arguments);
-
-  return {
-    label: 'tool call',
-    text,
-    args,
-    hides: text !== call || args !== undefined,
-    ...(detail.policy === 'once' && {
-      more: 'and every later call of this tool in this job, with any arguments',
-    }),
-  };
-};
-
-/**
- * @param {Shown | null} action - What a yes would let run
- * @returns {string[]} Its lines, if there are any
- */
-const actionLines = action =>
-  action?.text
-    ? [
-        `- ${action.label}: ${detailValue(action.text)}${action.more ? `, ${action.more}` : ''}`,
-        ...(action.args ? [action.args] : []),
-      ]
-    : [];
-
-/**
- * The lines for the details an approval has among those named.
- *
- * @param {Approval} approval - The approval
- * @param {string[]} keys - The details to list
- * @returns {string[]} One line per detail
- */
-const detailLines = ({ detail }, keys) =>
-  keys
-    .filter(key => typeof detail[key] === 'string' && detail[key] !== '')
-    .map(key => `- ${key}: ${detailValue(detail[key])}`);
-
-/**
- * What an announcement says of an approval. A command or a tool call comes
- * first, where no platform cuts it and no markup in the text before it can end
- * its code span or hide it. The requester is named in words: masking takes
- * `token:<label>` for a secret and hides the rest of the message.
- *
- * @param {Approval} approval - The approval
- * @returns {string} The description as Markdown
- */
-const description = approval => {
-  const requester = senderById(approval.requestedBy, short);
-  const job =
-    approval.jobId && !requester.includes(short(approval.jobId))
-      ? ` for job ${short(approval.jobId)}`
-      : '';
-
-  return [
-    ...actionLines(shownAction(approval)),
-    `**${chatSummary(approval.summary)}**`,
-    `Requested by ${requester}${job} (${approval.kind}).`,
-    ...detailLines(approval, LISTED_DETAILS),
-  ].join('\n');
-};
-
-/**
- * Whether chat may approve an approval: only when its announcement holds all
- * that a yes allows, as it is stored, in one message. What it does not, such as
- * the values of a tool call's arguments, the change of a file edit or the
- * prompt of a held job, is approved where it can be read. Denying is always
- * allowed.
- *
- * @param {Approval} approval - The approval
- * @returns {boolean} True when chat shows enough of it to approve
- */
-export const approvableInChat = approval => {
-  if (lacksChange(approval)) {
-    return false;
-  }
-
-  const action = shownAction(approval);
-  if (action && (action.hides || action.text.length > APPROVAL_DETAIL_SHOWN)) {
-    return false;
-  }
-
-  if (!holdsAll(approval)) {
-    return false;
-  }
-
-  const text = description(approval);
-
-  return scrubText(text, Infinity) === text && fitsOneMessage(text);
-};
-
-/**
- * @param {Approval} approval - The approval
- * @returns {boolean} Whether a review loop offers one more round
- */
-const offersAnother = ({ detail }) =>
-  Array.isArray(detail.choices) && detail.choices.includes('another');
-
-/**
- * How to answer an approval in chat. One that chat may not approve can only
- * be denied here, and the line says where to read and approve it.
- *
- * @param {Approval} approval - The approval
- * @param {ApprovalNoticeOptions} options - Instance time zone, whether private
- * messages and reactions answer it, and where to approve one that needs a passkey
- * @returns {string} The line
- */
-const answerLine = (approval, { timezone, inDm, reactions, passkeyAt }) => {
-  const expires = `Expires at ${stamp(approval.expiresAt, timezone)}.`;
-  const where = inDm ? '' : ' in the group';
-
-  const whole = approvableInChat(approval);
-  const another = offersAnother(approval);
-
-  if (
-    approval.kind === 'approval' &&
-    approval.detail.type === 'decision_request' &&
-    (whole || !another)
-  ) {
-    const yes = another
-      ? `use \`yes ${approval.ref}\`${where} for one more round, or `
-      : '';
-    return todo(
-      `${yes || 'use '}\`no ${approval.ref}\`${where} to cancel. All options are in Approvals. ${expires}`
-    );
-  }
-
-  if (lacksChange(approval)) {
-    return todo(
-      `deny it with \`no ${approval.ref}\`${where}. ${LACKS_CHANGE}. ${expires}`
-    );
-  }
-
-  if (passkeyAt) {
-    return todo(
-      `${whole ? 'deny' : 'chat shows only part of this. Deny'} it with \`no ${approval.ref}\`${where}. ${expires} To approve it, ${whole ? '' : 'read the whole of it and '}use your passkey ${passkeyAt}`
-    );
-  }
-  if (!whole) {
-    return todo(
-      `chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`${promptPlace(approval)}, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`
-    );
-  }
-  const unanswered = `\`dismiss ${approval.ref}\` closes it unanswered.`;
-  if (!inDm) {
-    return todo(
-      `answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires} ${unanswered}`
-    );
-  }
-
-  const how = reactions
-    ? `, quote this message with yes/no, or react ${THUMBS_UP}/${THUMBS_DOWN}`
-    : ' or quote this message with yes/no';
-
-  return todo(
-    `answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. ${expires} ${unanswered}`
-  );
-};
-
-/**
- * Writes the announcement of a pending approval. How to answer one that chat
- * may not approve, or that needs a passkey, comes first: masking can hide all
- * that follows a word.
- *
- * @param {Approval} approval - The approval
- * @param {ApprovalNoticeOptions} options - What the line on how to answer needs
- * @returns {string} The announcement as Markdown
- */
-const announcement = (approval, options) => {
-  const parts = [description(approval), answerLine(approval, options)];
-
-  return (
-    approvableInChat(approval) && !options.passkeyAt
-      ? parts
-      : parts.toReversed()
-  ).join('\n\n');
-};
 
 /** Formats the title separately so masking cannot consume the rest of the notice.
  * @param {string} summary - The original decision title
@@ -332,7 +33,9 @@ export const decisionTitle = summary => {
     summary.replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ').replaceAll('`', 'ˋ'),
     ''
   ).trim();
-  const shown = title ? detailValue(title) : 'Untitled decision';
+  const shown = title
+    ? cutText(title, APPROVAL_BRIEF_CHARS, { wrap: codeSpan })
+    : 'Untitled decision';
   return scrubText(summary, Infinity) === summary &&
     scrubText(shown, Infinity) === shown
     ? shown
@@ -392,21 +95,36 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
   }
 
   const instance = await services.settings.get('instance');
-  const sensitive = approvalAction(approval, { approve: true });
-  let passkeyAt;
-
-  if (sensitive) {
-    passkeyAt = await dashboardPlace(services, sensitive);
-  }
-
   const decision = isDecision(approval);
-  const text = decision
-    ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
-    : announcement(approval, {
-        timezone: instance.timezone,
-        ...hub.messagingSettings().approvals,
-        passkeyAt,
-      });
+  // What a group post and a digest say.
+  const line = `${publicTitle(approval)}\n${todo(
+    `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
+  )}`;
+  let text;
+
+  if (decision) {
+    text = decisionNotice(
+      approval,
+      instance.publicUrl,
+      event.data.reminder === true
+    );
+  } else {
+    const full = await announcement(services, approval, {
+      timezone: instance.timezone,
+      ...hub.messagingSettings().approvals,
+    });
+    text = full ?? line;
+
+    // Without a record chat cannot approve. A private send adds its message.
+    if (full) {
+      await services.kv.set(
+        APPROVAL_SHOWN_NAMESPACE,
+        approval.id,
+        { line, sent: {} },
+        { encrypt: true }
+      );
+    }
+  }
 
   const recipientIds = await approvers(services, approval);
 
@@ -416,11 +134,7 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
       kind: 'approval',
       category: 'approvals',
       reminder: event.data.reminder === true,
-      groupText: decision
-        ? undefined
-        : todo(
-            `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
-          ),
+      groupText: decision ? undefined : line,
       text,
       approvalId: approval.id,
       ref: approval.ref,
@@ -491,6 +205,7 @@ export const announceOutcome = async ({ services, hub, clock }, event) => {
       ? hub.runtime(via.split(':')[1] ?? '')
       : null;
   const approvalId = String(data.approvalId ?? event.subjectId);
+  await services.kv.delete(APPROVAL_SHOWN_NAMESPACE, approvalId);
   const sentTo = await services.kv.get(APPROVAL_MESSAGES_NAMESPACE, approvalId);
 
   if (!sentTo) {
@@ -534,6 +249,17 @@ export const recordApprovalMessage = async (services, sent) => {
   );
 
   await services.approvals.addMessage(approval.id, runtime.id, messageId);
+
+  const record = await services.kv.get(APPROVAL_SHOWN_NAMESPACE, approval.id);
+
+  if (record) {
+    await services.kv.set(
+      APPROVAL_SHOWN_NAMESPACE,
+      approval.id,
+      { ...record, sent: { ...record.sent, [runtime.id]: message.text } },
+      { encrypt: true }
+    );
+  }
 
   if (dm) {
     return;

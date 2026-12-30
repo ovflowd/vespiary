@@ -219,12 +219,13 @@ The orchestrator reads runner requests as untrusted text. While a runner's reque
 `runners.approval.windowMin` minutes (1440, a day) after one last changed, **every job the
 orchestrator queues is parked** behind a `runner.job` approval. Owners and approvers decide it like
 any other approval: on the Approvals page or with `vespiary approvals approve <ref>`. Chat (WhatsApp,
-Telegram and the rest) can only deny it, since its message does not hold the prompt. Approved, the job is queued; denied, withdrawn or expired
-(`runners.approval.timeoutSec`, a day), it is cancelled. The server enforces this; the
-orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume, retry or rerun a
-held job, before or after a denial: only its approval or an admin releases it. A rerun of any other
-job is held like a job the orchestrator queues. Jobs a person's MCP client queues or reruns are held
-the same way, whatever its role, since it is a model reading the same requests
+Telegram and the rest) can approve or deny it, although its message does not hold the prompt: read
+that with `vespiary queue show` or on the dashboard first. Approved, the job is queued; denied,
+withdrawn or expired (`runners.approval.timeoutSec`, a day), it is cancelled. The server enforces
+this; the orchestrator's prompt cannot opt out of it, and the orchestrator cannot resume, retry or
+rerun a held job, before or after a denial: only its approval or an admin releases it. A rerun of
+any other job is held like a job the orchestrator queues. Jobs a person's MCP client queues or
+reruns are held the same way, whatever its role, since it is a model reading the same requests
 ([mcp.md](mcp.md#roles)), and no MCP client can release a held job. Jobs people queue themselves, on
 the dashboard, with the CLI or over the REST API, are never held.
 
@@ -778,7 +779,7 @@ the daemon (never following a link), and writes the token line alone to
 `/run/vespiary-codex/<n>.env`, which only root reads and systemd loads into the server's
 environment. The flags reach Codex through `codex-run`, as the instance's user, word by word. Sessions get the
 same `runner` role as Claude's: their requests are untrusted, and **every job that follows from one
-is held for a human** (the Approvals page or `vespiary approvals approve`; chat can only deny it).
+is held for a human** (the Approvals page, `vespiary approvals approve` or chat).
 
 ### Security
 

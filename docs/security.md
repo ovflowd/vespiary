@@ -674,13 +674,11 @@ Samba share. What holds:
   code span, never through it. Every delete is listed, first, and a delete that does not fit in the
   approval is held back, so nothing is deleted that the approver was not shown. Added and changed
   files are listed up to 20, then counted; the Projects page's Write-backs tab and `vespiary
-  projects writes --json` list every one. Chat shows no file's contents, so it approves only a
-  write back that just deletes and whose list fits in one message. Any other can be denied from
-  chat but approved only on the dashboard or with `vespiary approvals approve`: a `yes` or a 👍 on
-  it is refused. The approval records the
-  server and folder; a write whose remote or project folder changed afterwards fails unwritten. A
-  denied or expired approval leaves the remote untouched and the job's branch in place, and
-  removing the project denies its pending writes and withdraws their approvals.
+  projects writes --json` list every one. Chat shows neither that list nor any file's contents,
+  and a `yes` or a 👍 there approves the write back all the same: read it on the dashboard first. The
+  approval records the server and folder; a write whose remote or project folder changed afterwards
+  fails unwritten. A denied or expired approval leaves the remote untouched and the job's branch in
+  place, and removing the project denies its pending writes and withdraws their approvals.
 - **A write back is only as trustworthy as the project's jobs.** Approve write backs only in file
   projects where you trust every job, not only the one that made the change.
 - **No overwrite of someone else's change.** Before writing, the remote is read again, and any of
@@ -797,17 +795,37 @@ on its message, approves; a sentence that starts with a yes decides nothing
 action it describes, once. The only exception is a tool of an MCP server with the policy `once`,
 where the request says that it also allows every later call in the same job.
 
-Chat approves only what one message shows whole: the summary and each listed detail uncut,
-unmasked and without invisible characters, links or spoilers. A request that holds more, such as a
-job held for a runner and its prompt, can be denied in chat and is approved on the dashboard or
-with `vespiary approvals approve` ([which ones](messaging.md#what-happens-to-a-message)).
+**A chat message is a short notice, not the request.** It names the kind of action, the project,
+branch and requester, quotes at most 200 characters of the command, tool, file or the summary's first
+line, and links to the Approvals page. The command or file stands alone only where the summary is the
+[gate](#the-confirmation-gate)'s own wording of it, with reasons of its built-in rules: any agent can
+file such a question, so every other one shows its summary. A token, and a sender that puts a name of
+its own before one, is worded as `the program`. A name or text whose masking would hide the rest of the
+message shows as `(withheld)`. Text written by an agent, job or client is in a code span, so it cannot pass
+for Vespiary's own words. A `yes` or a 👍 approves even what the message cuts or leaves out: a
+file's change, a tool call's arguments, the contents of written files and a held job's prompt can
+all be approved without having been read. The message says so for each of these, and for a
+confirmation whose summary leaves something out. Follow the link first when it matters.
+
+A group post or a digest holds only the kind of action and the ref. On WhatsApp, a reaction or a
+quoted yes or no in the group counts only on a message the bot itself wrote, since a member's message
+can carry the same id.
+
+Only an owner can answer what is for owners, in chat as anywhere. Chat approves none of these, and can
+still reject them (a decision is answered on the dashboard):
+
+- what needs [a passkey](#sensitive-actions)
+- a yes that also allows later calls, as for a tool with the policy `once`
+- a review loop that offers no further round
+- a file edit whose change nobody was shown, which nothing approves
+- an approval announced before this version, which holds no record of its message
 
 No chat or push message holds the value of an argument of a
-[tool call of an MCP server](mcp-servers.md#tool-approvals). Chat names the server and the tool, and
-of the arguments only names made of a few short words. A call with arguments can be denied in chat
-but not approved: read it on the dashboard or with `vespiary approvals show`, and approve it there or
-with `vespiary approvals approve`. Both show all of it, with `�` for each invisible character. A call
-without arguments can be approved in chat.
+[tool call of an MCP server](mcp-servers.md#tool-approvals). Read them on the dashboard or with
+`vespiary approvals show`, which show all of the call, with `�` for each invisible character.
+
+The audit log records who approved or denied in chat, on which channel, and the message sent there.
+Where a group post or a digest only named the approval, it records that line instead.
 
 ### Dismiss a request
 
@@ -1205,16 +1223,16 @@ a Grep or Glob over a folder that holds `master.key`. Local branch and tag delet
 resets are not gated.
 
 An `ask` becomes an [approval](#approvals) that names every rule the command matches and carries the
-whole command. The dashboard shows all of it. Chat shows the first 300 characters, and a command it
-cuts or masks can be denied there but not approved. An invisible or control character appears as
-`�`.
+whole command. The dashboard shows all of it. Chat shows at most 200 characters and says how much
+it cut, and can approve the command all the same. An invisible or control character appears as `�`.
 
 For a file edit, the approval shows the tool, the file and the change: the old and the new text, the
 whole new content, or the source of a notebook cell. It comes from the tool call alone. The file
 itself is not read, so for a tool that writes the whole file the approval does not say what the file
 held before. The dashboard says when an edit has Windows line endings, and marks them where they
-differ. No chat message holds the change: chat names the file and can only deny the edit. Masking of
-commands, which chat does show, is best effort and does not know every form a secret can take.
+differ. No chat message holds the change: chat names the file, says that the change is not shown,
+and can approve the edit all the same. Masking of commands, which chat does show, is best effort and
+does not know every form a secret can take.
 
 The gate denies a file edit without asking, and tells the agent why, in these cases. The primary
 checks the size and the masking again:

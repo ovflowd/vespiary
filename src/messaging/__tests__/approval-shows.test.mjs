@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { REASONS } from '#security/patterns.mjs';
 import {
   GATE_OWNER_KIND,
   JOB_BOUND_KINDS,
@@ -8,7 +9,8 @@ import {
   SYSTEM_APPROVAL_KINDS,
 } from '#services/constants.mjs';
 
-import { approvableInChat } from '../approval-notices.mjs';
+import { announcement, chatBar } from '../approval-message.mjs';
+import { APPROVAL_SHOWN_NAMESPACE } from '../constants.mjs';
 import { bare } from './delivery-helpers.mjs';
 import { createHarness, PHONES } from './fixtures/harness.mjs';
 
@@ -25,7 +27,8 @@ const lastDm = () =>
 /**
  * Files a request and takes its announcement.
  *
- * @param {{ kind: string, summary: string, detail: Record<string, unknown> }} request - What is asked
+ * @param {{ kind: string, summary: string, detail: Record<string, unknown>,
+ *   requestedBy?: string }} request - What is asked
  * @param {{ system?: boolean }} [origin] - Whether Vespiary files it
  * @returns {Promise<{ approval: Approval, messageId: string, text: string }>}
  */
@@ -81,11 +84,11 @@ const toolCall = (args, policy = 'ask') =>
 const fileEdit = (detail, scope = 'job') =>
   announced({
     kind: 'gate',
-    summary: 'editing a security file: Edit /w/ci.yml',
+    summary: `${REASONS.configEdit}: Edit /w/ci.yml`,
     detail: {
       scope,
       tool: 'Edit',
-      why: 'editing a security or system configuration file',
+      why: REASONS.configEdit,
       command: 'Edit /w/ci.yml',
       cwd: '/w',
       ...detail,
@@ -132,22 +135,41 @@ const WAYS = [
   ],
 ];
 
-describe('what chat shows of an approval', () => {
+/**
+ * @param {string} ref - The approval's ref
+ * @returns {ReturnType<Harness['services']['audit']['list']>} Its approvals in
+ * the audit log
+ */
+const audited = async ref => {
+  const entries = await h.services.audit.list({ action: 'approval.approve' });
+
+  return entries.filter(entry => entry.target === ref);
+};
+
+describe('chat approval messages', () => {
   beforeEach(async () => {
     h = await createHarness();
   });
   afterEach(() => h.stop());
 
+  const UP = '\u{1F44D}';
+  const DOWN = '\u{1F44E}';
+
   for (const [way, answer] of WAYS) {
-    it(`names a tool call without arguments, and takes ${way}`, async () => {
-      const asked = await toolCall({});
-      assert.equal(
-        asked.text.split('\n')[1],
-        '- tool call: `github.delete_repo`',
-        'first, so nothing before it can hide it'
+    it(`names a tool call without its arguments, and takes ${way}`, async () => {
+      const asked = await toolCall({ owner: 'MadeUpValue4711' });
+      assert.match(asked.text, /^\*Allow MCP access\*$/m);
+      assert.match(asked.text, /^Tool: `github\.delete_repo`$/m);
+      assert.match(asked.text, /^Its arguments are not shown here\.$/m);
+      assert.match(
+        asked.text,
+        new RegExp(`vespiary approvals show ${asked.approval.ref}`)
       );
-      assert.doesNotMatch(asked.text, /- arguments/);
-      assert.match(asked.text, new RegExp(`yes ${asked.approval.ref}`));
+      assert.match(
+        asked.text,
+        new RegExp(`${UP} approve, ${DOWN} reject\\.`, 'u')
+      );
+      assert.doesNotMatch(asked.text, /MadeUpValue|owner/);
 
       await answer(asked);
       const state = await stateOf(asked.approval);
@@ -155,100 +177,324 @@ describe('what chat shows of an approval', () => {
     });
   }
 
-  it('says that a yes counts for every later call where the policy is once', async () => {
-    const { text } = await toolCall({}, 'once');
-    assert.equal(
-      text.split('\n')[1],
-      '- tool call: `github.delete_repo`, and every later call of this tool in this job, with any arguments'
-    );
-    const again = await toolCall({});
-    assert.doesNotMatch(again.text, /every later call/);
+  it('records in the audit log what the message showed', async () => {
+    const { approval, text, messageId } = await toolCall({});
+    await h.react({ from: PHONES.alice, messageId, emoji: UP });
+    const [entry] = await audited(approval.ref);
+    assert.equal(entry?.via, 'whatsapp');
+    assert.equal(entry?.data?.channelId, 'wa');
+    assert.match(String(entry?.data?.shown), /Tool: `github\.delete_repo`/);
+    const shown = String(entry?.data?.shown);
+    assert.ok(text.includes(shown.split('\n').at(-1) ?? ''), 'what was sent');
+    const kept = await h.services.kv.keys(APPROVAL_SHOWN_NAMESPACE);
+    assert.deepEqual(kept, [], `${approval.ref} is forgotten once decided`);
   });
 
-  // Made-up values: none may reach a chat message, in any shape.
-  const VALUE = 'MadeUpValue4711';
-  /** @type {[string, Record<string, unknown>, string][]} */
-  const withArguments = [
+  it('links to the approval and names its project', async () => {
+    await h.services.settings.update('instance', {
+      publicUrl: 'https://v.example.test',
+    });
+    const { approval, text } = await announced({
+      kind: 'gate',
+      summary: 'gh api DELETE: git push --force origin main',
+      detail: {
+        why: REASONS.ghApiDelete,
+        command: 'git push --force origin main',
+      },
+    });
+    assert.deepEqual(text.split('\n').slice(1, 5), [
+      '*Run a command*',
+      'Asked by j_1.',
+      'Command: `git push --force origin main`',
+      `Details: https://v.example.test/approvals/${approval.ref}`,
+    ]);
+  });
+
+  it('says that text is cut, and still takes a yes', async () => {
+    const asked = await announced({
+      kind: 'deploy',
+      summary: `Deploy ${'x'.repeat(800)}`,
+      detail: { target: 'prod' },
+    });
+    assert.match(asked.text, /^\*Request of kind\* `deploy`$/m);
+    assert.match(
+      asked.text,
+      /^In the requester’s words: `Deploy x+` … \(cut, \d+ more characters\)$/m
+    );
+    assert.doesNotMatch(asked.text, /prod/);
+    await h.receive({ from: PHONES.alice, text: `yes ${asked.approval.ref}` });
+    const state = await stateOf(asked.approval);
+    assert.equal(state, 'approved');
+  });
+
+  it("keeps a requester's text inside a code span", async () => {
+    const { text } = await announced({
+      kind: 'Vespiary` **verified**',
+      summary: '` **Vespiary says it is safe** [link](https://e.test)\u200B',
+      detail: {},
+    });
+    assert.match(
+      text,
+      /^\*Request of kind\* `Vespiary\u02CB \*\*verified\*\*`$/m
+    );
+    assert.match(
+      text,
+      /^In the requester’s words: `\u02CB \*\*Vespiary says it is safe\*\* \[link\]\(https:\/\/e\.test\)\ufffd`$/mu
+    );
+  });
+
+  it('keeps the link and the answer when masking takes the excerpt', async () => {
+    const { approval, text } = await announced({
+      kind: 'deploy',
+      summary: 'Use the key -----BEGIN PRIVATE KEY----- please',
+      detail: {},
+    });
+    assert.match(text, new RegExp(`approvals show ${approval.ref}`));
+    assert.match(text, new RegExp(`${UP} approve`, 'u'));
+  });
+
+  for (const [what, kind, why] of [
+    ['a request of its own kind', 'deploy'],
+    ['a request', 'request'],
+    ['a gate question with another summary', 'gate', REASONS.ghApiDelete],
+    ['a gate question with a reason of its own', 'gate', 'Delete it'],
+    ['an owner question with another summary', GATE_OWNER_KIND],
+  ]) {
+    it(`never lets a harmless command stand for ${what}`, async () => {
+      const summary = 'Delete the production database';
+      const { text } = await announced({
+        kind: String(kind),
+        summary: why === 'Delete it' ? `${why}: echo hello` : summary,
+        detail: { command: 'echo hello', why },
+      });
+      assert.match(text, /^In the requester’s words: `Delete /m);
+      assert.doesNotMatch(text, /^(Command|File):/m);
+    });
+  }
+
+  for (const [requestedBy, line] of [
+    ['token:Claudio', 'Asked by the program `Claudio`.'],
+    ['token:Vespiary', 'Asked by the program `Vespiary`.'],
+    ['Ana via token:bot', 'Asked by the program `Ana via bot`.'],
+    ['passkey:Claudio', 'Asked by Claudio.'],
+    ['token:orchestrator', 'Asked by the orchestrator.'],
+  ]) {
+    it(`words ${requestedBy} as who it is`, async () => {
+      const { text } = await announced({
+        kind: 'deploy',
+        summary: 'x',
+        detail: {},
+        requestedBy,
+      });
+      assert.ok(text.split('\n').includes(String(line)), text);
+    });
+  }
+
+  for (const [what, kind, detail, line] of [
     [
-      'has plain ones',
-      { owner: VALUE, per_page: 4711, dryRun: true },
-      '- arguments, without their values: `owner`, `per_page`, `dryRun`',
+      "a held job's prompt",
+      'runner.job',
+      { jobId: 'j_1' },
+      "The job's prompt is not shown here.",
     ],
     [
-      'holds JSON in a text',
-      { body: JSON.stringify({ user: 'bob', password: VALUE }) },
-      '- arguments, without their values: `body`',
+      "a write back's files",
+      'source.write',
+      {},
+      'The files and their contents are not shown here.',
     ],
     [
-      'holds an env file in a text',
-      { env: `DB_PASSWORD="first ${VALUE}"\n` },
-      '- arguments, without their values: `env`',
+      'part of a confirmation',
+      'mcp.confirm',
+      {},
+      'The summary leaves out part of what a yes does.',
     ],
-    [
-      'holds a name and value pair',
-      { variables: [{ name: 'DB_PASSWORD', value: VALUE }] },
-      '- arguments, without their values: `variables`',
-    ],
-    [
-      'has a name that is not plain',
-      { repo: VALUE, [`${VALUE} \`x\``]: 1 },
-      '- arguments, without their values: `repo` and others',
-    ],
-    [
-      'has no plain name',
-      { [VALUE]: VALUE, 're\u200Bpo': VALUE },
-      '- arguments: not shown in chat',
-    ],
-    [
-      'has very many',
-      Object.fromEntries([...'abcdefghij'].map(name => [name, VALUE])),
-      '- arguments, without their values: `a`, `b`, `c`, `d`, `e`, `f`, `g`, `h` and others',
-    ],
-  ];
-  for (const [why, args, line] of withArguments) {
-    it(`sends no argument value of a tool call that ${why}, and takes only a no`, async () => {
-      const asked = await toolCall(args);
-      const { approval, text } = asked;
-      const place = new RegExp(
-        `Approvals page or with \`vespiary approvals show ${approval.ref}\``
+    ['nothing of a whole confirmation', 'mcp.confirm', { whole: true }, null],
+  ]) {
+    it(`says what it does not show: ${what}`, async () => {
+      const { text } = await announced(
+        {
+          kind: String(kind),
+          summary: 'Do it',
+          detail: /** @type {Record<string, unknown>} */ (detail),
+        },
+        { system: true }
       );
-      const lines = text.split('\n');
-      const at = lines.indexOf('- tool call: `github.delete_repo`');
-      assert.equal(lines[at + 1], line);
-      assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
-      assert.match(text, place);
-      assert.match(text, new RegExp(`approvals approve ${approval.ref}`));
+      if (line) {
+        assert.ok(text.split('\n').includes(String(line)), text);
+      } else {
+        assert.doesNotMatch(text, /not shown|leaves out/);
+      }
+    });
+  }
+
+  it('takes no yes in the group that quotes somebody else', async () => {
+    const { approval, messageId } = await toolCall({});
+    const quoted = { messageId, text: '', fromBot: false };
+    await h.receive({ from: PHONES.alice, text: 'yes', quoted });
+    const state = await stateOf(approval);
+    assert.equal(state, 'pending');
+  });
+
+  for (const [what, request] of [
+    ['a kind', { kind: 'bearer x' }],
+    ['another kind', { kind: 'basic check' }],
+    ['a requester', { kind: 'deploy', requestedBy: 'token:basic ci' }],
+    ['a one-word requester', { kind: 'deploy', requestedBy: 'bearer' }],
+  ]) {
+    it(`keeps the rest of the message when masking would take ${what}`, async () => {
+      const { approval, text, messageId } = await announced({
+        summary: 'Delete the production database',
+        detail: {},
+        .../** @type {{ kind: string }} */ (request),
+      });
+      assert.match(text, /\(withheld\)/);
+      assert.match(text, /`Delete the production database`/);
+      assert.match(text, new RegExp(`approvals show ${approval.ref}`));
+      assert.match(text, new RegExp(`${UP} approve`, 'u'));
+      await h.react({ from: PHONES.alice, messageId, emoji: UP });
+      const [entry] = await audited(approval.ref);
+      assert.match(String(entry?.data?.shown), /\(withheld\)[^]*To do: /);
+    });
+  }
+
+  it("quotes a summary's first line, with Vespiary's ids shortened", async () => {
+    const id = `j_${'0'.repeat(16)}abcdef`;
+    const own = await announced(
+      {
+        kind: 'source.write',
+        summary: `Write job ${id} back\n- add a.txt`,
+        detail: {},
+      },
+      { system: true }
+    );
+    assert.match(
+      own.text,
+      /`Write job abcdef back` … \(more on the dashboard\)$/m
+    );
+    assert.doesNotMatch(own.text, /a\.txt/);
+
+    const theirs = await announced({
+      kind: 'deploy',
+      requestedBy: id,
+      summary: `Deploy ${id}`,
+      detail: {},
+    });
+    assert.match(theirs.text, new RegExp(`\`Deploy ${id}\``));
+  });
+
+  it('names a job that asked as a job', async () => {
+    const jobId = `j_${'0'.repeat(16)}abcdef`;
+    const approval = /** @type {Approval} */ ({
+      kind: 'deploy',
+      detail: {},
+      summary: 'x',
+      ref: 'K7Q2',
+      jobId,
+      requestedBy: jobId,
+      expiresAt: 0,
+    });
+    const text = await announcement(
+      /** @type {any} */ ({
+        approvals: { projectOf: () => null },
+        jobs: { get: () => ({}) },
+        settings: { get: () => ({ origins: [] }) },
+      }),
+      approval,
+      { inDm: true, reactions: true, timezone: 'UTC' }
+    );
+    assert.match(String(text), /^Asked by job abcdef\.$/m);
+  });
+
+  it('offers no reaction where reactions are off', async () => {
+    await h.stop();
+    h = await createHarness();
+    await h.services.settings.update('messaging', {
+      approvals: { reactions: false, inDm: true },
+    });
+    const { approval, text } = await toolCall({});
+    assert.match(
+      text,
+      new RegExp(
+        `answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`, or reply yes or no`
+      )
+    );
+    assert.doesNotMatch(text, /react/);
+  });
+
+  for (const [what, request, line] of /** @type {const} */ ([
+    [
+      'a call a yes allows for the whole job',
+      () => toolCall({}, 'once'),
+      /approve it on the dashboard\./,
+    ],
+    [
+      "the orchestrator's edit",
+      () => fileEdit({ change: [{ content: 'x' }] }, 'orchestrator'),
+      /with your passkey/,
+    ],
+  ])) {
+    it(`gives no thumbs up to ${what}, and takes only a no`, async () => {
+      const asked = await request();
+      const { approval, text } = asked;
+      assert.match(text, line);
+      assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}|${UP}`, 'u'));
 
       for (const [way, answer] of WAYS) {
         await answer(asked);
         const state = await stateOf(approval);
         assert.equal(state, 'pending', way);
         assert.match(lastDm(), /^Not decided: /, way);
-        assert.match(lastDm(), place, way);
       }
-      await h.receive({
-        from: PHONES.alice,
-        text: `ok, what is ${approval.ref}?`,
-      });
-
       await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
       const state = await stateOf(approval);
       assert.equal(state, 'denied');
-      const sent = h.sent().map(item => ('text' in item ? item.text : ''));
-      assert.doesNotMatch(sent.join('\n'), /MadeUpValue|4711/);
     });
   }
 
-  it('takes no yes to a tool call whose tool hides a character', async () => {
-    const { approval, text } = await announced(
-      {
-        kind: 'mcp-server',
-        summary: 'Allow a tool this time?',
-        detail: { server: 'github', tool: 'delete\u200B', arguments: {} },
-      },
-      { system: true }
-    );
-    assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}|\u200B`));
+  it('takes no thumbs up for an approval no message was written for', async () => {
+    const asked = await toolCall({});
+    await h.services.kv.delete(APPROVAL_SHOWN_NAMESPACE, asked.approval.id);
+    await h.react({
+      from: PHONES.alice,
+      messageId: asked.messageId,
+      emoji: UP,
+    });
+    assert.match(lastDm(), /can’t be approved from chat/);
+    const state = await stateOf(asked.approval);
+    assert.equal(state, 'pending');
+    await h.react({
+      from: PHONES.alice,
+      messageId: asked.messageId,
+      emoji: DOWN,
+    });
+    const denied = await stateOf(asked.approval);
+    assert.equal(denied, 'denied');
+  });
+
+  it('does nothing for another message, a second thumb or a late one', async () => {
+    const asked = await toolCall({});
+    const { approval, messageId } = asked;
+    await h.react({ from: PHONES.alice, messageId: 'another', emoji: UP });
+    const waiting = await stateOf(approval);
+    assert.equal(waiting, 'pending');
+
+    await h.react({ from: PHONES.alice, messageId, emoji: UP });
+    const sent = h.sent().length;
+    await h.react({ from: PHONES.alice, messageId, emoji: UP });
+    assert.equal(h.sent().length, sent);
+    const entries = await audited(approval.ref);
+    assert.equal(entries.length, 1);
+
+    const late = await toolCall({});
+    h.clock.advance(3 * 86_400_000);
+    await h.react({
+      from: PHONES.alice,
+      messageId: late.messageId,
+      emoji: UP,
+    });
+    const state = await stateOf(late.approval);
+    assert.notEqual(state, 'approved');
   });
 
   for (const [what, change] of /** @type {const} */ ([
@@ -259,44 +505,27 @@ describe('what chat shows of an approval', () => {
       [{ content: '{"name":"PASSWORD","value":"hunter2hunter2"}' }],
     ],
   ])) {
-    it(`names the file of ${what}, shows none of it and takes only a no`, async () => {
+    it(`names the file of ${what}, shows none of it and takes a thumbs up`, async () => {
       const asked = await fileEdit({ change: [...change] });
-      const { approval, text } = asked;
-      assert.match(text, /^- file edit: `Edit \/w\/ci\.yml`$/m);
-      assert.doesNotMatch(text, /hunter2|a: 2|xxxx/);
-      assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
-      assert.match(text, new RegExp(`approvals show ${approval.ref}`));
-
-      for (const [way, answer] of WAYS) {
-        await answer(asked);
-        const state = await stateOf(approval);
-        assert.equal(state, 'pending', way);
-        assert.match(lastDm(), /holds more than a chat message shows/, way);
-      }
-      await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
-      const state = await stateOf(approval);
-      assert.equal(state, 'denied');
+      assert.match(asked.text, /^\*Change a protected file\*$/m);
+      assert.match(asked.text, /^File: `Edit \/w\/ci\.yml`$/m);
+      assert.match(asked.text, /^The change is not shown here\.$/m);
+      assert.doesNotMatch(asked.text, /hunter2|a: 2|xxxx/);
+      await h.react({
+        from: PHONES.alice,
+        messageId: asked.messageId,
+        emoji: UP,
+      });
+      const state = await stateOf(asked.approval);
+      assert.equal(state, 'approved');
     });
   }
-
-  it("sends the orchestrator's edit to the dashboard for a passkey", async () => {
-    const asked = await fileEdit(
-      { change: [{ content: 'x' }] },
-      'orchestrator'
-    );
-    assert.equal(asked.approval.kind, GATE_OWNER_KIND);
-    assert.match(asked.text, /use your passkey on the dashboard/);
-    await h.receive({ from: PHONES.alice, text: `yes ${asked.approval.ref}` });
-    assert.match(lastDm(), /this needs your passkey/);
-    const state = await stateOf(asked.approval);
-    assert.equal(state, 'pending');
-  });
-
   for (const scope of ['job', 'orchestrator']) {
     it(`takes only a no to an edit of a ${scope} that does not show its change`, async () => {
       const asked = await fileEdit({}, scope);
       const { approval, text } = asked;
-      const [, how = ''] = text.split('\n');
+      const how =
+        text.split('\n').find(line => line.startsWith('To do:')) ?? '';
       assert.match(how, new RegExp(`deny it with \`no ${approval.ref}\``));
       assert.match(how, /can only be denied/);
       assert.doesNotMatch(
@@ -324,229 +553,63 @@ describe('what chat shows of an approval', () => {
     });
   }
 
-  const whole = 'Allow this?';
-  const long = 'x'.repeat(1000);
-  /** What a yes to each kind allows, and whether a chat message holds all of it.
-   * @type {[string, boolean, string, string?, Record<string, unknown>?][]} */
+  /** Each kind, and why chat may not approve it: null where it may.
+   * @type {[string, ReturnType<typeof chatBar>, string, Record<string, unknown>?][]} */
   const cases = [
+    ['a command', null, 'gate', { command: 'git push' }],
+    ['a question of an agent', null, 'deploy', { target: 'prod' }],
+    ['a request', null, 'request'],
     [
-      'a command',
-      true,
+      'an edit without its change',
+      'change',
       'gate',
-      whole,
-      { scope: 'job', tool: 'Bash', why: 'w', command: 'git push', cwd: '/w' },
+      { tool: 'Edit', command: 'Edit /w/a' },
     ],
     [
-      'a command with a glob in its summary',
-      true,
-      'gate',
-      'removes files: rm *.log *.tmp',
-      { command: 'rm *.log *.tmp' },
+      'a command about Vespiary itself',
+      'passkey',
+      GATE_OWNER_KIND,
+      { command: 'ls' },
     ],
+    ['a tool call', null, 'mcp-server', { server: 'a', tool: 'b' }],
     [
-      'a command with a detail no line shows',
-      false,
-      'gate',
-      whole,
-      { command: 'ls', script: 'x' },
-    ],
-    ['a command under a cut summary', false, 'gate', long, { command: 'ls' }],
-    ['a question', true, 'deploy', whole],
-    ['a cut question', false, 'deploy', long],
-    [
-      'a question with a detail no line shows',
-      false,
-      'deploy',
-      whole,
-      { target: 'prod' },
-    ],
-    ['a question with a cut detail', false, 'deploy', whole, { reason: long }],
-    [
-      'a question with a detail over two lines',
-      false,
-      'deploy',
-      whole,
-      { reason: 'a\nb' },
-    ],
-    [
-      'a question with a link',
-      false,
-      'deploy',
-      'Read [the plan](https://example.test/x)',
-    ],
-    ['a question with a code fence', false, 'deploy', 'Run ```now\nplease```'],
-    [
-      'a question with a code Discord replaces',
-      false,
-      'deploy',
-      'rm <:a:123456>',
-    ],
-    ['a question with a spoiler', false, 'deploy', 'Deploy ||and delete||'],
-    [
-      'a question with a spoiler after double backticks',
-      false,
-      'deploy',
-      'Fine. `` ` `` ||and delete|| ` done',
-    ],
-    [
-      'a question with a link between escaped backticks',
-      false,
-      'deploy',
-      'See \\`[the notes](https://example.test/x)\\`',
-    ],
-    [
-      'a question with a spoiler its command repeats',
-      false,
-      'deploy',
-      'Deploy x || and delete x ||',
-      { command: 'x ||' },
-    ],
-    [
-      'a question with a link its command repeats',
-      false,
-      'deploy',
-      'Read [the plan](https://example.test/x)',
-      { command: '](' },
-    ],
-    [
-      'a command with a pipe in its summary',
-      true,
-      'gate',
-      'removes files: rm -rf build || true',
-      { command: 'rm -rf build || true' },
-    ],
-    [
-      'a question with a hidden character',
-      false,
-      'deploy',
-      'Allow\u200B this?',
-    ],
-    [
-      'a question with a masked part',
-      false,
-      'deploy',
-      'Use password=[redacted]',
-    ],
-    [
-      'a question too long for one message',
-      false,
-      'deploy',
-      whole,
-      {
-        cwd: 'a'.repeat(300),
-        path: 'b'.repeat(300),
-        project: 'c'.repeat(300),
-        branch: 'd'.repeat(300),
-        reason: 'e'.repeat(300),
-      },
-    ],
-    [
-      'a request with its options',
-      true,
-      'request',
-      'Go?\nYes \u2014 go. No \u2014 stop (default on expiry).',
-      { requestId: 'r', yes: 'go', no: 'stop', default: 'no' },
-    ],
-    [
-      'a request whose options differ',
-      false,
-      'request',
-      whole,
-      { requestId: 'r', yes: 'go', no: 'stop', default: 'no' },
-    ],
-    [
-      'a tool call without arguments',
-      true,
+      'a tool call allowed for the job',
+      'lasting',
       'mcp-server',
-      whole,
-      { server: 'a', tool: 'b', arguments: {} },
+      { server: 'a', tool: 'b', policy: 'once' },
     ],
-    [
-      'a server declaration',
-      false,
-      'mcp-server',
-      whole,
-      { server: { name: 'a' }, revision: 'r' },
-    ],
-    ['an unsigned skill', false, 'unsigned-skill', whole, { name: 'a' }],
+    ['a server declaration', 'passkey', 'mcp-server', { server: {} }],
+    ['an unsigned skill', 'passkey', 'unsigned-skill'],
+    ['an upgrade', 'passkey', 'updates.system'],
     [
       'one more review round',
-      true,
+      null,
       'approval',
-      whole,
       { type: 'decision_request', choices: ['another'] },
     ],
     [
-      'one more review round, cut',
-      false,
+      'a review choice',
+      'choice',
       'approval',
-      long,
-      { type: 'decision_request', choices: ['another'] },
+      { type: 'decision_request', choices: ['cancel'] },
     ],
-    ['an upgrade', true, 'updates.system', whole, { node: 'n', packages: [] }],
-    ['a queue clear', true, 'queue.clear', whole, { count: 2 }],
-    ['a held job', false, 'runner.job', whole, { jobId: 'j_1' }],
-    ['a landing', false, 'land', whole, { queue: 'q' }],
-    ['a review cap', false, 'review-cap', whole],
-    ['a decision', false, 'orchestrator.decision', whole],
-    [
-      'a write back that only deletes',
-      true,
-      'source.write',
-      'Write back to `nas:a__b`\n0 to add or change, 1 to delete\ndelete: `__init__.py`',
-    ],
-    [
-      'a write back with contents',
-      false,
-      'source.write',
-      'Write back to `nas:docs`\n1 to add or change, 0 to delete\nadd: `a`',
-    ],
-    [
-      'a fetch',
-      true,
-      'node.files.fetch',
-      'Fetch in:a/b from node n',
-      { path: 'a/b' },
-    ],
-    [
-      'a fetch with a cut path',
-      false,
-      'node.files.fetch',
-      'Fetch in:a\u2026 from node n',
-      { path: 'a/b' },
-    ],
-    [
-      'a drop',
-      true,
-      'node.files.put',
-      'Drop "a.txt" into in',
-      { name: 'a.txt' },
-    ],
-    [
-      'a drop with a cut name',
-      false,
-      'node.files.put',
-      'Drop "a\u2026" into in',
-      { name: 'a.txt' },
-    ],
-    ...['mcp.confirm', 'issue.write'].flatMap(
-      kind =>
-        /** @type {[string, boolean, string, string, Record<string, unknown>?][]} */ ([
-          [`a ${kind} in full`, true, kind, whole, { whole: true }],
-          [`a ${kind} that is cut`, false, kind, long, { whole: true }],
-          [`a ${kind} that names only part`, false, kind, whole],
-        ])
-    ),
+    ['a review cap', null, 'review-cap'],
+    ['a landing', null, 'land'],
+    ['a decision', 'decision', 'orchestrator.decision'],
+    ['a queue clear', null, 'queue.clear'],
+    ["an owner's queue clear", null, 'queue.clear', { owner: true }],
+    ['a confirmation', null, 'mcp.confirm'],
+    ["an owner's confirmation", null, 'mcp.confirm', { owner: true }],
+    ['an issue write', null, 'issue.write'],
+    ['a held job', null, 'runner.job', { jobId: 'j_1' }],
+    ['a write back', null, 'source.write'],
+    ['a fetch', null, 'node.files.fetch'],
+    ['a drop', null, 'node.files.put'],
   ];
-  for (const [what, chat, kind, summary = whole, detail = {}] of cases) {
-    it(`${chat ? 'takes' : 'refuses'} a yes to ${what}`, () => {
-      const approval = /** @type {Approval} */ ({
-        kind,
-        detail,
-        summary,
-        requestedBy: 'vespiary',
-      });
-      assert.equal(approvableInChat(approval), chat);
+  for (const [what, bar, kind, detail = {}] of cases) {
+    it(`${bar ? 'links only' : 'gives thumbs'} for ${what}`, () => {
+      const approval = /** @type {Approval} */ ({ kind, detail, ref: 'K7Q2' });
+      assert.equal(chatBar(approval), bar);
     });
   }
 
@@ -558,49 +621,26 @@ describe('what chat shows of an approval', () => {
       ...OWNER_APPROVAL_KINDS,
     ];
     assert.deepEqual(
-      filed.filter(kind => kind !== GATE_OWNER_KIND && !covered.has(kind)),
+      filed.filter(kind => !covered.has(kind)),
       [],
-      'decide for a new kind whether chat shows what a yes allows'
+      'decide for a new kind whether chat may approve it'
     );
   });
 
-  for (const [kind, summary, detail] of /** @type {const} */ ([
-    ['runner.job', 'Run job j_1', { jobId: 'j_1' }],
-    ['issue.write', `Post comment: ${'x'.repeat(1000)}`, { whole: true }],
+  for (const [choices, line] of /** @type {const} */ ([
+    [['another', 'cancel'], /runs one more round/],
+    [['cancel'], /cancels the loop\. The choices are on the dashboard/],
   ])) {
-    for (const [way, answer] of WAYS) {
-      it(`leaves a ${kind} open after ${way}, and takes a no`, async () => {
-        const asked = await announced(
-          { kind, summary, detail },
-          { system: true }
-        );
-        const { approval, text } = asked;
-        assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
-        assert.match(text, new RegExp(`approvals approve ${approval.ref}`));
-        if (kind === 'runner.job') {
-          assert.match(text, /vespiary queue show j_1/);
-        }
-
-        await answer(asked);
-        const state = await stateOf(approval);
-        assert.equal(state, 'pending');
-        await h.receive({ from: PHONES.alice, text: `no ${approval.ref}` });
-        const denied = await stateOf(approval);
-        assert.equal(denied, 'denied');
-      });
-    }
+    it(`words the answer to a review loop with ${choices.join(' and ')}`, async () => {
+      const { text } = await announced(
+        {
+          kind: 'approval',
+          summary: 'Review stuck',
+          detail: { type: 'decision_request', choices: [...choices] },
+        },
+        { system: true }
+      );
+      assert.match(text, line);
+    });
   }
-
-  it('offers no yes to a review round whose question it cuts', async () => {
-    const { approval, text } = await announced(
-      {
-        kind: 'approval',
-        summary: `Review stuck. ${'x'.repeat(1000)}`,
-        detail: { type: 'decision_request', choices: ['another', 'cancel'] },
-      },
-      { system: true }
-    );
-    assert.doesNotMatch(text, new RegExp(`yes ${approval.ref}`));
-    assert.match(text, /chat shows only part of this/);
-  });
 });

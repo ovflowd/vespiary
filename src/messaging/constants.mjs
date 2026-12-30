@@ -13,6 +13,8 @@ export const DEFAULT_INTERVALS = Object.freeze({
 export const OUTBOX_NAMESPACE = 'messaging-outbox';
 export const REQUEST_MESSAGE_NAMESPACE = 'messaging-request-message';
 export const APPROVAL_MESSAGES_NAMESPACE = 'messaging-approval-messages';
+/** What each approval's chat message said, until the approval ends. */
+export const APPROVAL_SHOWN_NAMESPACE = 'messaging-approval-shown';
 export const DM_CONTEXT_NAMESPACE = 'messaging-dm-last';
 export const BRIEF_NAMESPACE = 'messaging-brief';
 /** Per person, the usage-limit pause they were last told about. */
@@ -125,15 +127,9 @@ export const REQUEST_WAIT_MS = HOUR_MS;
 export const UNANSWERED_GAP_MS = 15 * MINUTE_MS;
 export const UNANSWERED_SHOWN = 6;
 export const ANNOUNCED_KEPT = 500;
-export const APPROVAL_DETAIL_SHOWN = 300;
-
-/** What an announcement needs besides its description: the line on how to
- * answer it, and room for an issue link base of this length. */
-export const CHAT_ANSWER_ROOM = 450;
-export const CHAT_ISSUE_BASE_ROOM = 80;
-
-/** How many argument names of a tool call a chat message lists. */
-export const NAMED_ARGUMENTS = 8;
+/** How much of an approval its chat message quotes. */
+export const APPROVAL_BRIEF_CHARS = 200;
+export const APPROVAL_KIND_CHARS = 40;
 
 /** Bus events the progress reporter listens to. */
 export const PROGRESS_EVENT_PATTERNS = Object.freeze([
@@ -212,8 +208,6 @@ export const REPO_BASE_DEPTH = 5;
 export const TITLE_CHARS = 80;
 export const DETAIL_CHARS = 160;
 export const PROGRESS_CHARS = 200;
-
-export const SUMMARY_CHARS = 400;
 
 export const ALERT_CHARS = 2000;
 export const REQUEST_TITLE_CHARS = 70;
