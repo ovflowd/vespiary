@@ -1450,8 +1450,9 @@ unit, and an old one protects the jobs on that node less well from each other. A
 names both commands. The installer can leave a running daemon alone, and the alert closes only when
 the daemon starts again. `vespiary doctor` warns too, until the unit is renewed.
 
-Jobs on one node are not fully kept apart. Don't run work you distrust on a node whose reviews land
-without a person. Setting `kernel.yama.ptrace_scope=1` or higher keeps them apart better.
+Jobs on one node are not fully kept apart, and no setting changes that: a job can influence a review
+that runs beside it. Don't run work you distrust on a node whose reviews land without a person. Setting
+`kernel.yama.ptrace_scope=1` protects other jobs better, but not reviews.
 
 A job has ended once no process is left in its unit's control group, which the daemon reads from the
 kernel. `status.json` only says how it ended. Until then the daemon doesn't save, change or delete
