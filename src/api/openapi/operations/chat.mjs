@@ -232,7 +232,7 @@ export const CHAT_OPERATIONS = [
     tag: 'Chat',
     summary: 'Send a message',
     description:
-      'Queues a notification; the leader delivers it. The answer is the queued entry.',
+      'Queues a notification; the leader delivers it. The answer is the queued entry. For the orchestrator, `note` in it says who gets the message in the daily digest instead of at once.',
     roles: ORCHESTRATOR,
     body: notifySchema,
     status: 202,

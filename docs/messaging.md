@@ -292,8 +292,8 @@ instructions.
 Every message on every chat app has the same shape:
 
 ```text
-<emoji> <label>
-<what happened>
+<emoji> <label>: <title of the job or request, when it is about one>
+<project> · <what happened>
 To do: <what you must do, only when something is needed>
 
 <ref K7Q2 · for approvals> <time>
@@ -304,7 +304,7 @@ The emoji tells the category, is always the same for it and appears nowhere else
 | Emoji | Label                               | Used for                                        |
 | ----- | ----------------------------------- | ----------------------------------------------- |
 | 🔐    | Approval needed, Approval update    | Approvals and decisions, and how they ended     |
-| ❓    | Question, Blocked, Requests waiting | Questions and blockers                          |
+| ❓    | Question, Blocked, Requests waiting | Questions, blockers, a halted orchestrator      |
 | ⛔    | Error                               | Critical and error alerts                       |
 | ⚠️    | Warning                             | Warning alerts                                  |
 | ℹ️    | Notice                              | Informational alerts                            |
@@ -319,9 +319,16 @@ The emoji tells the category, is always the same for it and appears nowhere else
 
 Jobs are worded `Queued`, `Started`, `Done`, `Failed`, `Back in the queue`, `Parked`, `Held`
 and `Cancelled`, followed by `job` and the last six characters of its id. Approvals go by their
-four-character reference. Times are in `instance.timezone` with the zone's name, including the
-ones a provider gave in UTC. Links appear when `instance.publicUrl` is set. Vespiary removes emoji
-from text the orchestrator writes and adds the header itself.
+four-character reference. A limit that ends on another day shows its date. Times are in
+`instance.timezone` with the zone's name, including the ones a provider gave in UTC. Links appear
+when `instance.publicUrl` is set. Vespiary removes emoji from text the orchestrator writes and adds
+the header itself.
+
+A message about one matter has about 400 characters. One of more than 500 is cut to 400, keeps its
+`To do:` line (up to 300 characters) and ends with a link to the page that has all of it. Four kinds
+are never cut: answers to what somebody wrote, approvals, which show what you allow, the list of
+waiting requests, and what a person sends with `vespiary messaging notify`. A digest can be longer,
+since each matter in it keeps its line.
 
 A list of several notices, a digest or a batch of progress, puts each category's emoji in front of
 its line.
@@ -377,7 +384,7 @@ mentions. Everything else waits for a rule you set.
 | ----------- | --------------------------------------------------------------------------------------------------------------------- | --------- |
 | `approvals` | Pending approvals, decisions and their reminders                                                                      | Immediate |
 | `questions` | Questions and blockers sent to people, including human-owned requests                                                 | Immediate |
-| `messages`  | Notes the orchestrator or an admin addresses to people, and mentions                                                  | Immediate |
+| `messages`  | Notes addressed to people and mentions. The orchestrator's follow [rules of their own](#notes-of-the-orchestrator)    | Immediate |
 | `errors`    | Critical and error alerts, WhatsApp identity problems, failed or stale orchestrators and prompts needing intervention | Never     |
 | `failed`    | Failed or parked jobs                                                                                                 | Never     |
 | `finished`  | Successful jobs                                                                                                       | Never     |
@@ -386,6 +393,37 @@ mentions. Everything else waits for a rule you set.
 | `info`      | Informational alerts                                                                                                  | Never     |
 | `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never     |
 | `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never     |
+
+#### Notes of the orchestrator
+
+What the orchestrator writes on its own with `notify_humans` arrives by what it asks of you:
+
+- **You have to act** (kinds `question`, `blocked` and `alert`): at once, up to 3 an hour for each
+  person. More than that joins the daily digest.
+- **Good to know** (kinds `info` and `progress`): in the daily digest, addressed to you or not.
+
+The digest goes out at `messaging.progress.dailyBrief`, or 11:00 without one. The limit drops
+nothing, and the answer to `notify_humans` tells the orchestrator which notes wait. A note has at
+most 400 characters. All orchestrators share one limit.
+
+A rule you save wins, and notes it covers do not count towards the limit. `questions` covers
+questions and blockers, `messages` covers alerts and information addressed to somebody, `errors`
+covers alerts to nobody in particular and `progress` covers the rest. To get every addressed note at
+once again, without a limit, set both rules:
+
+```sh
+vespiary config set messaging.notifications.defaults.messages immediate
+vespiary config set messaging.notifications.defaults.questions immediate
+```
+
+The orchestrator cannot mark a note as urgent. What must not wait is a record that stays open until
+somebody handles it, and none of these count towards the limit: an approval, a decision
+(`decision_request`), a request handed to a person. Vespiary's own alerts do not count either. Each
+follows its rule in the table above, and there the default preset leaves out errors and warnings.
+When a note has to wait, its answer points the orchestrator to `decision_request`. An answer with
+`reply` to what you asked is not a note and arrives at once.
+
+#### Other categories
 
 To turn something back on, set its rule under **Settings → Messaging → Notifications** or with the
 CLI. Errors include prompts and sign-ins that stop the orchestrator, so consider turning them on:
@@ -443,8 +481,9 @@ including usage recovery and provider broadcasts, and the daily overview unless 
 It also sends errors and jobs parked after their last attempt. Normal adds successful and
 failed jobs and warnings. Verbose adds starts, retries, cancellations and agent progress.
 Without custom rules, normal and verbose retain the old batched progress and waiting-request
-reminders. Choose `attention` to receive only what asks you to act or is addressed to you.
-Existing explicit rules still apply.
+reminders. With rules or quiet hours, lines about progress and finished jobs that wait at the same
+time share a message. A failure keeps its own, unless quiet hours held it back. Choose `attention`
+to receive only what asks you to act or is addressed to you. Existing explicit rules still apply.
 
 ```sh
 vespiary messaging progress attention --brief 09:00
@@ -459,14 +498,14 @@ vespiary messaging brief                          # preview, or --send to send n
 
 Only owners change these settings. The admin MCP tool `notification_settings` reads them. Supply
 `{"patch":{"notifications":{"defaults":{"usage":"60m"}}}}` to request a confirmed change.
-Questions and blockers sent through `notify_humans` follow the questions rule. For a choice,
-the orchestrator uses `decision_request` to open a decision for approval.
+For a choice, the orchestrator uses `decision_request` to open a decision for approval.
 Messages can address names or roles.
 Use `role:owner` to select owners. Vespiary resolves names when it queues a message and checks
 access before sending it privately.
 `vespiary messaging notify` without `--to`, `--dm` or a kind such as `question` or `alert` counts
 as `progress`, and an `alert` counts as `errors`, even when addressed. The default preset leaves
-both out, although the command reports them as queued.
+both out, although the command reports them as queued. Run with an orchestrator token, the command
+follows the [rules for its notes](#notes-of-the-orchestrator).
 
 ## The dashboard's own chat
 

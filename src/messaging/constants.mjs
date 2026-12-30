@@ -189,6 +189,7 @@ export const NAME_RANDOM_BYTES = 6;
 
 export const BRIEF_BOARD_LINES = 8;
 export const BRIEF_BOARD_CHARS = 800;
+export const BRIEF_ALERT_CHARS = 100;
 export const BRIEF_JOBS_SCANNED = 1000;
 
 export const RECENTLY_FINISHED = 5;
@@ -271,11 +272,24 @@ export const WEB_MESSAGE_FILES = 10;
 /** The longest message the dashboard sends. */
 export const WEB_MESSAGE_CHARS = 8000;
 
-/** Maximum notification body length in the outbox. */
-export const NOTIFICATION_CHARS = 6000;
+/** What chat says of one matter; the dashboard has the rest. */
+export const MESSAGE_CHARS = 400;
+
+/** What the note on a cut and the link behind it take. A text that is longer by
+ * less stays whole, since the cut one would not be shorter. */
+export const CUT_ROOM = 100;
+
+/** Notes of the orchestrator that reach one person at once within an hour. */
+export const NOTES_PER_HOUR = 3;
+
+/** Per person, when the orchestrator's last notes went out at once. */
+export const NOTES_NAMESPACE = 'messaging-notes';
 
 /** Bounds mention notification fan-out before deduplicating recipients. */
 export const MENTION_NOTICE_SCAN_LIMIT = 20;
 
 /** A stored person ID preceded by a boundary that can start a mention. */
 export const STABLE_MENTION_PATTERN = /(?:^|[\s(])@(pe_[a-z\d]+)\b/g;
+
+/** The longest name of a person a message shows. */
+export const NAME_CHARS = 60;

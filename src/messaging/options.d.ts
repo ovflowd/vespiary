@@ -2,6 +2,8 @@
 export interface ApprovalNoticeOptions {
   /** Time zone used in the expiry text. */
   timezone: string;
+  /** Current time: a deadline on another day shows its date. */
+  now: number;
   /** Whether the notice is private. */
   inDm: boolean;
   /** Whether reactions can answer the notice. */

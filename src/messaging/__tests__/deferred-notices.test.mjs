@@ -5,7 +5,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 
 import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { BODY_LIMITS } from '../format.mjs';
-import { enqueueInternal } from '../outbox.mjs';
+import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { marked } from '../style.mjs';
 import { dms, groups } from './delivery-helpers.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
@@ -17,10 +17,11 @@ import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
  * @returns {Promise<{id:string}>} Queued entry
  */
 const question = (h, text = 'Choose a date') =>
-  enqueueInternal(
+  // A person's own words, which are never cut.
+  enqueueNotification(
     h.services,
-    { kind: 'question', category: 'questions', text, to: ['Alice'] },
-    h.clock.now()
+    { kind: 'question', text, to: ['Alice'] },
+    { now: h.clock.now() }
   );
 
 /** @param {Harness} h - Test hub
@@ -208,16 +209,22 @@ for (const route of ['group', 'DM']) {
     });
     t.after(() => h.stop());
     const text = `START ${'a'.repeat(5100)} END`;
-    await enqueueInternal(
-      h.services,
-      {
-        kind: 'progress',
-        category: 'progress',
-        text,
-        ...(group ? { groupText: text } : { to: ['Alice'] }),
-      },
-      h.clock.now()
-    );
+    await (group
+      ? enqueueInternal(
+          h.services,
+          {
+            kind: 'progress',
+            category: 'progress',
+            text: 'private',
+            groupText: text,
+          },
+          h.clock.now()
+        )
+      : enqueueNotification(
+          h.services,
+          { kind: 'progress', text, to: ['Alice'] },
+          { now: h.clock.now() }
+        ));
     const sent = group ? groups : dms;
     await drain(h, 1);
     assert.equal(sent(h).length, 1);

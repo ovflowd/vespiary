@@ -19,7 +19,7 @@ import {
 } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
-import { openPage, plainText, stamp, todo } from './style.mjs';
+import { deadline, openPage, plainText, todo } from './style.mjs';
 
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -82,6 +82,19 @@ const detailLines = ({ detail }, keys) =>
     .map(key => `- ${key}: ${detailValue(detail[key])}`);
 
 /**
+ * A summary with its first line in bold. Bold ends at a line break and around
+ * code, where its marks would show, so other lines and one with code stay plain.
+ *
+ * @param {string} summary - The summary as chat shows it
+ * @returns {string} The summary as Markdown
+ */
+const emphasized = summary =>
+  summary.replace(/^[^`*\n]*[^`*\s](?=\n|$)/, '**$&**');
+
+/** A job that asked, by its full id. */
+const JOB_REQUESTER = /^j_[a-z0-9]{20,30}$/i;
+
+/**
  * What an announcement says of an approval. A command comes first, where no
  * platform cuts it and no markup in the text before it can end its code span
  * or hide it. The requester is named in words: masking takes `token:<label>`
@@ -91,7 +104,9 @@ const detailLines = ({ detail }, keys) =>
  * @returns {string} The description as Markdown
  */
 const description = approval => {
-  const requester = senderById(approval.requestedBy, short);
+  const requester = JOB_REQUESTER.test(approval.requestedBy)
+    ? `job ${short(approval.requestedBy)}`
+    : senderById(approval.requestedBy, short);
   const job =
     approval.jobId && !requester.includes(short(approval.jobId))
       ? ` for job ${short(approval.jobId)}`
@@ -99,7 +114,7 @@ const description = approval => {
 
   return [
     ...detailLines(approval, ['command']),
-    `**${chatSummary(approval.summary)}**`,
+    emphasized(chatSummary(approval.summary)),
     `Requested by ${requester}${job} (${approval.kind}).`,
     ...detailLines(approval, ['cwd', 'path', 'project', 'branch', 'reason']),
   ].join('\n');
@@ -138,8 +153,11 @@ export const approvableInChat = approval => {
  * messages and reactions answer it, and where to approve one that needs a passkey
  * @returns {string} The line
  */
-const answerLine = (approval, { timezone, inDm, reactions, passkeyAt }) => {
-  const expires = `Expires at ${stamp(approval.expiresAt, timezone)}.`;
+const answerLine = (
+  approval,
+  { timezone, now, inDm, reactions, passkeyAt }
+) => {
+  const expires = `Expires at ${deadline(approval.expiresAt, now, timezone)}.`;
   const where = inDm ? '' : ' in the group';
 
   if (
@@ -284,6 +302,7 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
     ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
     : announcement(approval, {
         timezone: instance.timezone,
+        now: clock.now(),
         ...hub.messagingSettings().approvals,
         passkeyAt,
       });

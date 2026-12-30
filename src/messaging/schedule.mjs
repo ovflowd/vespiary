@@ -5,7 +5,7 @@ import {
 } from '#web/lib/notification-defaults.mjs';
 
 import { localTime } from './brief.mjs';
-import { OUTBOX_RETRY_MS } from './constants.mjs';
+import { NOTES_NAMESPACE, OUTBOX_RETRY_MS } from './constants.mjs';
 import { retryAt } from './notification-budget.mjs';
 
 /** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
@@ -68,6 +68,23 @@ export const frequencyFor = (
   );
 };
 
+/** The orchestrator's own notes have a default of their own per person: at
+ * once, or in the daily digest.
+ * @param {OutboundMessage} message - Notice
+ * @param {Person} [person] - Private recipient
+ * @returns {OutboundMessage & { fallback?: string }} It with that default
+ */
+export const withDefault = (message, person) =>
+  message.digestFor && person
+    ? {
+        ...message,
+        fallback: message.digestFor.includes(person.id) ? 'daily' : 'immediate',
+      }
+    : message;
+
+/** Lines that ask nothing of anyone, so they can share a message. */
+const ROUTINE = new Set(['progress', 'finished']);
+
 /** What asks a person to act or is addressed to them. */
 const ASKED = new Set(['approvals', 'questions', 'messages']);
 
@@ -129,13 +146,14 @@ export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
 export const REMINDERS = 'messaging-reminders';
 const REMINDER_BACKOFF = 'messaging-reminder-backoff';
 
-/** Forgets when old requests were last reminded about.
+/** Forgets when old requests were last reminded about and old notes sent.
  * @param {HubDeps['services']['kv']} kv - Store of the reminders
  * @param {number} before - Older than this
  * @returns {Promise<void>} */
 export const pruneReminders = async (kv, before) => {
   await kv.prune(REMINDERS, before);
   await kv.prune(REMINDER_BACKOFF, before);
+  await kv.prune(NOTES_NAMESPACE, before);
 };
 
 /** @param {OutboundMessage} message - Notice
@@ -216,7 +234,7 @@ export const schedule = async (deps, batch, item) => {
   }
   const frequency = frequencyFor(
     deps.hub.messagingSettings(),
-    message,
+    withDefault(message, person),
     runtime.id,
     !person
   );
@@ -245,7 +263,10 @@ export const schedule = async (deps, batch, item) => {
       batch.held = true;
     }
     // A changed schedule or recovered route must resume the same digest.
-    if (!batch.held && !deliveredOffset(item)) {
+    // Progress lines that wait together arrive as one message. A failure
+    // among them keeps its own.
+    const joins = message.kind === 'progress' && ROUTINE.has(message.category);
+    if (!batch.held && !joins && !deliveredOffset(item)) {
       return 'send';
     }
   }

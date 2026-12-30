@@ -78,6 +78,19 @@ export const ROOT_OPERATIONS = [
     status: 302,
     errors: [400],
   },
+  hidden('GET', '/alerts', 'Open the alerts in the dashboard', PUBLIC),
+  hidden('GET', '/requests', 'Open the requests in the dashboard', PUBLIC),
+  {
+    ...hidden(
+      'GET',
+      '/requests/:id',
+      'Open a request in the dashboard',
+      PUBLIC
+    ),
+    params: idParams,
+    status: 302,
+    errors: [400],
+  },
   hidden('GET', '/', 'The dashboard', PUBLIC),
   hidden('GET', '/integrations/git', 'Git host browser OAuth callback', PUBLIC),
   hidden(

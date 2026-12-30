@@ -7,7 +7,7 @@ import {
 } from '#config/sections/messaging.mjs';
 import { invalid } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
-import { enqueueNotification } from '#messaging/outbox.mjs';
+import { enqueueFor } from '#messaging/notes.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
 import { projectJobBranches } from '#services/job-branch.mjs';
 
@@ -195,12 +195,15 @@ export const peopleTools = [
     name: 'notify_humans',
     title: 'Message the humans',
     description:
-      'Send a private message to people over the configured chat channels, never to the group. kind: info (FYI), ' +
-      'question (needs an answer; replies come back as requests), blocked (you cannot continue without them), alert ' +
-      '(something is wrong), progress. It is only a message and never an approval. to: person names or role:owner, role:approver etc. who get it (default: the owners). ' +
-      'Orchestrators use decision_request when a human must choose. Vespiary adds the header, emoji and time, and ' +
-      'these follow each person’s notification settings: write one or two plain sentences saying what happened and, ' +
-      'only if the person must act, a line starting "To do:". No emoji or headings. Never ask for credentials.',
+      'Send a private message to people over the configured chat channels, never to the group. kind: question (needs an ' +
+      'answer; replies come back as requests), blocked (you cannot continue without them), alert (something is wrong ' +
+      'and they must act), info or progress (good to know). It is only a message and never an approval. to: person ' +
+      'names or role:owner, role:approver etc. who get it (default: the owners). From an orchestrator, question, ' +
+      'blocked and alert go out at once, up to 3 an hour for each person; info, progress and what is over that join the ' +
+      'daily digest, and the answer says so. Saved notification rules win. Use decision_request when a human must ' +
+      'choose or something cannot wait, and reply to answer what somebody asked. Send one message per matter, in one ' +
+      'or two plain sentences (at most 400 characters from an orchestrator) and, only if they must act, a line ' +
+      'starting "To do:". Vespiary adds the header, emoji and time. No emoji or headings. Never ask for credentials.',
     access: 'steer',
     input: notifyHumansInput,
     annotations: { destructiveHint: false, openWorldHint: true },
@@ -230,14 +233,20 @@ export const peopleTools = [
         );
       }
 
-      const queued = await enqueueNotification(call.services, args);
+      const queued = await enqueueFor(
+        call.services,
+        call.auth.role,
+        args,
+        call.ctx.clock.now()
+      );
       const data = { id: queued.id, kind: args.kind, count: recipients.length };
       const event = await call.services.eventsLog.append('messaging.notify', {
         data,
       });
       await audit(call, 'messaging.notify', queued.id, data);
       const delivery = enabled.length
-        ? `Queued for delivery (${args.channel ?? enabled.map(channel => channel.id).join(', ')}).`
+        ? (queued.note ??
+          `Queued for delivery (${args.channel ?? enabled.map(channel => channel.id).join(', ')}).`)
         : 'No messaging channel is enabled: the message is queued. Ask a human to add one.';
 
       return result(delivery, { eventId: event.id, channels: enabled.length });

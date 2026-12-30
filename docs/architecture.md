@@ -352,7 +352,8 @@ The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its o
 reaches Vespiary only through MCP, with an `orchestrator` token.
 
 It plans and delegates through MCP, answers requests, handles failures, publishes the board
-and files [human decisions](decisions.md) with `decision_request`. The leader runs
+and files [human decisions](decisions.md) with `decision_request`. Its own notes to people are few
+and short: [Vespiary limits them](messaging.md#notes-of-the-orchestrator). The leader runs
 [review autopilot](review-autopilot.md) independently. It saves the series on the original work
 job and queues each new job in the same transaction as the round transition.
 A writable follow-up records the source job as its parent and in

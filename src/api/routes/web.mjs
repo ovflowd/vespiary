@@ -189,6 +189,15 @@ export const registerWebRoutes = async app => {
     const { ref } = validate(approvalNoticeParams, request.params, 'params');
     return reply.redirect(`/#/approvals?ref=${ref}`);
   });
+  // Chat masks the hash of an address, so its links go to plain paths.
+  app.get('/alerts', async (_request, reply) => reply.redirect('/#/alerts'));
+  app.get('/requests', async (_request, reply) =>
+    reply.redirect('/#/requests')
+  );
+  app.get('/requests/:id', async (request, reply) => {
+    const { id } = validate(idParams, request.params, 'params');
+    return reply.redirect(`/#/requests/${encodeURIComponent(id)}`);
+  });
   app.get('/integrations/git', async (request, reply) => {
     const incoming = new URL(request.url, 'https://dashboard.invalid');
     const result = new URLSearchParams();

@@ -325,7 +325,7 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(alerts.length, 1);
     assert.equal(
       alerts[0]?.data.text,
-      'The orchestrator is waiting on a Claude Code prompt: "Try the new fullscreen renderer?" (options: Yes, try it / Not now). Vespiary never answers it, and no message or wake reaches the orchestrator until someone does: attach to its session (vespiary orchestrator attach) and answer it, or restart it (vespiary orchestrator restart).'
+      'The orchestrator is waiting on a Claude Code prompt: "Try the new fullscreen renderer?" (options: Yes, try it / Not now). Vespiary never answers it, and no message or wake reaches the orchestrator until someone does.\nTo do: attach to its session (vespiary orchestrator attach) and answer it, or restart it (vespiary orchestrator restart).'
     );
     assert.equal(alertsOf(h, 'orchestrator.dialog').length, 0);
     const status = await h.orchestrator.status();

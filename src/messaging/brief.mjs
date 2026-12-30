@@ -5,7 +5,7 @@ import { pressureLevel } from '#janitor/janitor.mjs';
 import { countedAlerts } from '#services/alerts.mjs';
 
 import {
-  NOTIFICATION_CHARS,
+  BRIEF_ALERT_CHARS,
   BRIEF_BOARD_CHARS,
   BRIEF_BOARD_LINES,
   BRIEF_LATE_LIMIT_MS,
@@ -15,7 +15,7 @@ import {
 } from './constants.mjs';
 import { compact } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
-import { todo } from './style.mjs';
+import { shorten, todo } from './style.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -148,7 +148,7 @@ const alertSummary = async (services, since) => {
   let summary = '';
   for (const [index, label] of sorted.entries()) {
     const next = summary ? `${summary}, ${label}` : label;
-    if (next.length > 1500) {
+    if (next.length > BRIEF_ALERT_CHARS) {
       return `${summary ? `${summary}, ` : ''}… +${sorted.length - index} more alert groups`;
     }
     summary = next;
@@ -232,8 +232,19 @@ export const briefMessages = async (services, { now, timezone }) => {
   const { orchestrator } = status;
   const draining = nodes.filter(node => node.draining).length;
   const date = `**${localTime(now, timezone).label}**`;
+  const warning = Object.hasOwn(BRIEF_ORCHESTRATOR_WARNINGS, orchestrator)
+    ? BRIEF_ORCHESTRATOR_WARNINGS[
+        /** @type {keyof typeof BRIEF_ORCHESTRATOR_WARNINGS} */ (orchestrator)
+      ]
+    : null;
   const lines = [
     date,
+    // First, since a long brief is cut at its end.
+    ...(warning
+      ? [
+          `**The orchestrator is ${warning}.**\n${todo('check it with `vespiary orchestrator status`.')}`,
+        ]
+      : []),
     ...status.lines,
     finished,
     `**Nodes** ${nodes.length}${draining ? ` (${draining} draining)` : ''}`,
@@ -241,19 +252,10 @@ export const briefMessages = async (services, { now, timezone }) => {
     `**Alerts (24 h)** ${alerts}`,
   ];
 
-  const warning = Object.hasOwn(BRIEF_ORCHESTRATOR_WARNINGS, orchestrator)
-    ? BRIEF_ORCHESTRATOR_WARNINGS[
-        /** @type {keyof typeof BRIEF_ORCHESTRATOR_WARNINGS} */ (orchestrator)
-      ]
-    : null;
-  if (warning) {
-    lines.push(
-      `**The orchestrator is ${warning}.**\n${todo('check it with `vespiary orchestrator status`.')}`
-    );
-  }
+  const { publicUrl } = await services.settings.get('instance');
 
   return {
-    text: cutText([...lines, ...board].join('\n'), NOTIFICATION_CHARS),
+    text: shorten([...lines, ...board].join('\n'), publicUrl, '/'),
     groupText: [date, ...status.groupLines, finished].join('\n'),
   };
 };

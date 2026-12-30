@@ -79,12 +79,14 @@ const conditions = new Set([...recoveries.values(), ...screenStates.keys()]);
 
 /** Keep legacy diagnostics out of human-facing labels.
  * @param {unknown} value - Producer message
- * @returns {string} The message without ids and job prefix, with hashes
+ * @param {number} [shown] - How many of an id's last characters stay
+ * @returns {string} The message without a job prefix, with ids and hashes
  * shortened.
  */
-const readable = value =>
+const readable = (value, shown = 6) =>
   String(value ?? '')
-    .replaceAll(/\b[a-z]+_[a-z0-9]{20,}\b/gi, '')
+    .replace(/^Job\s+j_[a-z0-9]{20,}\s*:\s*/i, '')
+    .replaceAll(/\b[a-z]+_[a-z0-9]{20,}\b/gi, id => id.slice(id.length - shown))
     .replaceAll(/\b[\da-f]{40,64}\b/gi, sha => sha.slice(0, 7))
     .replace(/^Job\s*:\s*/, '')
     .trim();
@@ -141,6 +143,15 @@ function titleOf(kind, message) {
     : cutText(message, TITLE_CHARS, { where: 'the alert says it all' });
 }
 
+/** What tells one alert of a kind from another. It leaves ids out, as the keys
+ * of alerts did before titles kept a part of them.
+ * @param {string} kind - Producer
+ * @param {Record<string,unknown>} data - Producer fields
+ * @returns {{} | undefined} The title without ids
+ */
+const identityOf = (kind, data) =>
+  data.alertTitle ?? titleOf(kind, readable(data.text, 0));
+
 /** Normalize before persistence so bus and history consumers see the same fields.
  * @param {Subject|null} subject - Event reference
  * @param {Record<string,unknown>} data - Producer fields
@@ -168,7 +179,7 @@ export function structuredAlert(subject, data) {
       kind,
       ref,
       data.accountId,
-      data.status ?? (conditions.has(kind) ? kind : title),
+      data.status ?? (conditions.has(kind) ? kind : identityOf(kind, data)),
     ]),
     ...(recovered ? { resolves: recovered } : {}),
   };

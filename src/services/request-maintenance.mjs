@@ -18,7 +18,7 @@ export const alertBlocker = async ({ tx }, id) => {
       level: 'warn',
       broadcast: true,
       requestId: id,
-      text: `A job is blocked. Check request ${id}.`,
+      text: 'A job is blocked and waits for an answer.',
     }
   );
 };

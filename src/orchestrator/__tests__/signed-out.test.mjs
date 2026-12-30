@@ -401,7 +401,7 @@ describe('an orchestrator whose login expired', () => {
     const before = h.tmux.sessions.length;
     assert.match(
       String(alerts().at(-1)?.data.text),
-      /account "key" is signed out.*vespiary accounts update ac_/
+      /account "key" is signed out.*\nTo do: .*vespiary accounts update ac_/
     );
     await h.services.accounts.update(key.id, { secret: 'new' });
     await ticks(2);

@@ -396,7 +396,7 @@ describe('progress reporter', () => {
     await h.hub.progress.checkUnanswered();
     await h.hub.drainOutbox();
     const [reminder] = privateNotices(h);
-    assert.match(reminder?.text ?? '', /\*1\* request\(s\) waiting/);
+    assert.match(reminder?.text ?? '', /\*1\* request waiting/);
     assert.match(reminder?.text ?? '', /Carol via WhatsApp/);
     assert.equal(reminder?.to, PHONES.alice);
     h.clock.advance(31 * 60_000);

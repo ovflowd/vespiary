@@ -1,4 +1,5 @@
 import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import {
   requireAdmin,
   requireRead,
@@ -8,7 +9,8 @@ import {
 import { PLATFORMS } from '#config/constants.mjs';
 
 import { briefMessages } from '../brief.mjs';
-import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
+import { enqueueFor } from '../notes.mjs';
+import { enqueueInternal } from '../outbox.mjs';
 import { PLATFORM_SPECS } from '../platforms/index.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
@@ -16,7 +18,8 @@ import { PLATFORM_SPECS } from '../platforms/index.mjs';
 /** @import { MessagingRouteContext, NotificationInput } from '../types.d.ts' */
 
 /**
- * Queues a notification from the orchestrator; the leader delivers it.
+ * Queues a message to people; the leader delivers it. One of the orchestrator
+ * follows the same rules as its `notify_humans`.
  *
  * @param {MessagingRouteContext} ctx - Route context
  * @param {FastifyRequest} request - The request
@@ -25,9 +28,8 @@ import { PLATFORM_SPECS } from '../platforms/index.mjs';
  */
 const notify = async (ctx, request, reply) => {
   const input = /** @type {NotificationInput} */ (request.body ?? {});
-  const queued = await enqueueNotification(ctx.services, input, {
-    now: ctx.clock.now(),
-  });
+  const { role } = authOf(request);
+  const queued = await enqueueFor(ctx.services, role, input, ctx.clock.now());
 
   await audit(ctx.services, request, {
     action: 'messaging.notify',

@@ -289,7 +289,7 @@ describe('the alert for a select prompt', () => {
     assert.equal(alert?.type === 'alert' && alert.kind, 'orchestrator.prompt');
     assert.match(
       alert?.type === 'alert' ? alert.text : '',
-      /waiting on a Claude Code prompt: "Keep it\?" \(options: Yes \/ No\)\. .*vespiary orchestrator attach/
+      /waiting on a Claude Code prompt: "Keep it\?" \(options: Yes \/ No\)\. .*\nTo do: .*vespiary orchestrator attach/
     );
     assert.equal(at(state, start + 10 * PROMPT_ALERT_MS, keep), null, 'once');
   });

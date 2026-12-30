@@ -171,6 +171,13 @@ const orchestratorName = id =>
     : 'Orchestrator';
 
 /**
+ * @param {unknown} count - How many
+ * @returns {string} "1 job" or "3 jobs"
+ */
+const jobCount = count =>
+  `${Number(count ?? 0)} ${count === 1 ? 'job' : 'jobs'}`;
+
+/**
  * The line for a queue, orchestrator or node event (orchestrator state changes
  * aside).
  *
@@ -181,7 +188,7 @@ const orchestratorName = id =>
 const clusterLine = (type, data) => {
   switch (type) {
     case 'queue.cleared':
-      return [1, `Queue cleared: ${Number(data.count ?? 0)} job(s)`];
+      return [1, `Queue cleared: ${jobCount(data.count)}`];
     case 'orchestrator.restarted':
       return [1, `${orchestratorName(data.orchestratorId)} restarted`];
     case 'orchestrator.nudged':
@@ -192,18 +199,18 @@ const clusterLine = (type, data) => {
         `Handed over: ${String(data.kind ?? 'claim')} ${short(String(data.id ?? ''))} from ${String(data.from)} to ${String(data.to)}`,
       ];
     case 'node.joined':
-      return [2, `Node ${String(data.name ?? data.nodeId)} joined`];
+      return [2, `Node ${String(data.name)} joined`];
     case 'node.left':
-      return [1, `Node ${String(data.name ?? data.nodeId)} left`];
+      return [1, `Node ${String(data.name)} left`];
     case 'node.draining':
       return [
         1,
-        `Node ${String(data.nodeId)} ${data.draining ? 'draining' : 'back in service'}`,
+        `Node ${String(data.name)} ${data.draining ? 'draining' : 'back in service'}`,
       ];
     case 'node.capabilities':
       return [
         1,
-        `Node ${String(data.nodeId)} now does: ${capabilityText(data.capabilities)}`,
+        `Node ${String(data.name)} now does: ${capabilityText(data.capabilities)}`,
       ];
     default:
       return null;
@@ -227,7 +234,7 @@ const ORCHESTRATOR_STATE_LEVELS = Object.freeze({
  * @param {string} id - Job id
  * @returns {Promise<string>} The title, cut short, or '' when the job is gone
  */
-const jobTitle = async (services, id) => {
+export const jobTitle = async (services, id) => {
   try {
     const job = await services.jobs.get(id);
 
@@ -239,6 +246,23 @@ const jobTitle = async (services, id) => {
 
     throw error;
   }
+};
+
+/**
+ * A node's name, for the events that carry only its id.
+ *
+ * @param {Services} services - Nodes access
+ * @param {string} type - Event type
+ * @param {EventData} data - Event data
+ * @returns {Promise<EventData>} It with the name, or the id of a node that is gone
+ */
+const withNodeName = async (services, type, data) => {
+  if (!type.startsWith('node.') || data.name) {
+    return data;
+  }
+  const nodes = await services.nodes.list();
+  const node = nodes.find(({ id }) => id === data.nodeId);
+  return { ...data, name: node?.name ?? data.nodeId };
 };
 
 /**
@@ -320,7 +344,8 @@ export const createLineWriter = services => {
     }
 
     if (!event.type.startsWith('job.')) {
-      return clusterLine(event.type, data);
+      const named = await withNodeName(services, event.type, data);
+      return clusterLine(event.type, named);
     }
 
     const job = await jobLabel(services, event);

@@ -18,7 +18,10 @@ export const collapseWhitespace = text => text.replaceAll(/\s+/g, ' ').trim();
  * @returns {string} The text, cut when longer than `limit`
  */
 export const truncate = (text, limit) =>
-  text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  text.length > limit
+    ? // Never half an emoji.
+      `${text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+    : text;
 
 /** Cutting a message is shared with the dashboard. */
 export { cutMark, cutStart, cutText };

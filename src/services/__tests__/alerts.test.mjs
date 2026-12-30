@@ -65,6 +65,27 @@ it('names an alert in plain words when its text is too long for a title', async 
   );
 });
 
+it('keeps the end of an id in a title, without a hole and with the same key', async () => {
+  await using t = await createTestServices();
+  /**
+   * @param {string} text - What the alert says
+   * @returns {Promise<Record<string, unknown>>}
+   */
+  const raise = async text => {
+    const { data } = await t.services.eventsLog.append('alert', {
+      subject: { kind: 'node', id: 'one' },
+      data: { kind: 'job', level: 'info', text },
+    });
+    return data;
+  };
+  const id = 'j_01aaaaaaaaaaaaaaaaaaaab2c3d4';
+  const merged = await raise(`Job ${id} PR #12 merged`);
+  assert.equal(merged.alertTitle, 'Job b2c3d4 PR #12 merged');
+  assert.match(String(merged.dedupeKey), /"Job {2}PR #12 merged"/);
+  const prefixed = await raise(`Job ${id}: checks failed`);
+  assert.equal(prefixed.alertTitle, 'checks failed');
+});
+
 it('closes only the recovered node and separates new incidents', async () => {
   await using t = await createTestServices();
   for (const id of ['one', 'two']) {

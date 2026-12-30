@@ -254,7 +254,9 @@ const registerNotify = (io, messaging) => {
       title: ctx.opts.title ?? null,
     });
 
-    ctx.out.result(queued, () => ctx.out.success('queued for delivery'));
+    ctx.out.result(queued, () =>
+      ctx.out.success(queued.note ?? 'queued for delivery')
+    );
   });
 
   const platforms = messaging

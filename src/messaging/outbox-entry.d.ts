@@ -9,6 +9,7 @@ export interface OutboxEntry {
   >;
   groupText?: string;
   warningKey?: string;
+  digestFor?: string[];
   message: OutboundMessage;
   createdAt: number;
   /** Targets already delivered (`group:<channel>`, `dm:<person>`). */

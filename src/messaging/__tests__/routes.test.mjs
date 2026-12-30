@@ -492,6 +492,13 @@ describe('messaging routes', () => {
       body: JSON.stringify({ kind: 'info', text: 'build is green' }),
     });
     assert.equal(ok.status, 202);
+    const queued = await ok.json();
+    assert.match(String(Object(queued).note), /^Joins the daily digest/);
+    const person = await call('/notify', {
+      method: 'POST',
+      body: { kind: 'info', text: 'build is green' },
+    });
+    assert.deepEqual(Object.keys(person.body), ['id']);
     const refused = await d.httpFetch(`${API}/notify`, {
       method: 'POST',
       token: observer.token,

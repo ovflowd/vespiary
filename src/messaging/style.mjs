@@ -1,3 +1,8 @@
+import { scrubText } from '#core/scrub.mjs';
+import { collapseWhitespace, cutText, truncate } from '#core/text.mjs';
+
+import { CUT_ROOM, MESSAGE_CHARS } from './constants.mjs';
+
 /**
  * The one standard for outbound chat messages (docs/messaging.md, "How
  * messages look"). Every message is a header (emoji and bold label), what
@@ -83,6 +88,10 @@ export const headerKey = ({ kind, category, replyTo, digest }) => {
   if (replyTo && Object.keys(replyTo).length > 0) {
     return 'outcome';
   }
+  // Vespiary's own alerts ask nothing back: something waits for a person.
+  if (kind === 'alert' && category === 'questions') {
+    return 'blocked';
+  }
   const fixed = own(KIND_HEADERS, kind);
   if (fixed) {
     return fixed;
@@ -121,6 +130,19 @@ export const openPage = (publicUrl, path, page) =>
     : `open ${page} on the dashboard`;
 
 /**
+ * @param {string | null | undefined} publicUrl - Dashboard URL, when configured
+ * @param {string} id - A request that waits for a person
+ * @returns {string} The action line, with a link when the dashboard has an
+ * address
+ */
+export const answerRequest = (publicUrl, id) =>
+  todo(
+    publicUrl
+      ? `[answer it under Requests](${new URL(`/requests/${id}`, publicUrl).href})`
+      : 'answer it under Requests on the dashboard.'
+  );
+
+/**
  * Formats a time of day as "14:05 UTC" in a time zone.
  *
  * @param {number} at - Epoch milliseconds
@@ -138,6 +160,44 @@ export const stamp = (at, timezone) => {
   const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
 
   return `${values.hour ?? ''}:${values.minute ?? ''} ${values.timeZoneName ?? ''}`.trim();
+};
+
+/**
+ * A name somebody gave, such as a job's title, to stand in a bold header or
+ * before other words.
+ *
+ * @param {string} name - The name
+ * @param {number} limit - Its most characters
+ * @returns {string | null} It on one line without markup, or null when it is empty or masking
+ * would take it, and what follows it, for a secret
+ */
+export const safeLabel = (name, limit) => {
+  // Without brackets no title can pass for a link to somewhere else.
+  const plain = name.replaceAll(/[*`[\]]/g, '');
+  const label = truncate(collapseWhitespace(plain), limit);
+  return label && scrubText(`${label} x`, Infinity) === `${label} x`
+    ? label
+    : null;
+};
+
+/**
+ * @param {number} at - Epoch milliseconds
+ * @param {string} timezone - IANA time zone
+ * @returns {string} The local date as YYYY-MM-DD
+ */
+const dayOf = (at, timezone) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(at);
+
+/**
+ * @param {number} at - Epoch milliseconds
+ * @param {number} now - Current time
+ * @param {string} timezone - IANA time zone
+ * @returns {string} The time of day, behind its date unless that is today
+ */
+export const deadline = (at, now, timezone) => {
+  const day = dayOf(at, timezone);
+  const time = stamp(at, timezone);
+  return day === dayOf(now, timezone) ? time : `${day} ${time}`;
 };
 
 const UTC_TIME = /\b(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) UTC\b/g;
@@ -169,10 +229,7 @@ export const localizeTimes = (text, timezone) =>
       if (Number.isNaN(at)) {
         return match;
       }
-      const day = new Intl.DateTimeFormat('en-CA', {
-        timeZone: timezone,
-      }).format(at);
-      return `${day} ${stamp(at, timezone)}`;
+      return `${dayOf(at, timezone)} ${stamp(at, timezone)}`;
     })
   );
 
@@ -216,4 +273,64 @@ export const plainText = (text, fallback = text) => {
   );
 
   return plain.trim() ? plain : fallback;
+};
+
+/** A link that a cut left without its end, or an address cut inside. A label
+ * is short, so a bracket far back is one of the text itself. */
+const OPEN_LINK =
+  /(?:\[[^\]\n]*\]\([^)\s]*|\[[^\]\n]{0,80}|https?:\/\/\S{100,})$/;
+
+/**
+ * @param {string} kept - The start of a text
+ * @returns {string} It without half a link at its end
+ */
+const withoutOpenLink = kept => kept.replace(OPEN_LINK, '');
+
+/** The most `closed` adds. */
+const CLOSING_CHARS = '\n```**'.length;
+
+/**
+ * @param {string} kept - The start of a text
+ * @returns {string} It with the code and bold in it closed
+ */
+const closed = kept => {
+  // A code block first: inside it, single marks are only text.
+  let text = kept.split('```').length % 2 ? kept : `${kept}\n\`\`\``;
+  for (const mark of ['`', '**']) {
+    const prose = text.split(CODE).filter((_, index) => index % 2 === 0);
+    if (prose.join('').split(mark).length % 2 === 0) {
+      text += mark;
+    }
+  }
+  return text;
+};
+
+/**
+ * One matter in about 400 characters, with its action line, then where the rest
+ * of it is.
+ *
+ * @param {string} text - Markdown
+ * @param {string|null|undefined} publicUrl - Dashboard address, when configured
+ * @param {string} path - The page that has all of it
+ * @returns {string} The text, or its start and a link
+ */
+export const shorten = (text, publicUrl, path) => {
+  if (text.length <= MESSAGE_CHARS + CUT_ROOM) {
+    return text;
+  }
+  const at = text.lastIndexOf('\nTo do: ');
+  const action =
+    at > 0 && text.length - at <= MESSAGE_CHARS - CUT_ROOM
+      ? text.slice(at)
+      : '';
+  const start = cutText(
+    text.slice(0, text.length - action.length),
+    MESSAGE_CHARS - action.length - CLOSING_CHARS,
+    { trim: withoutOpenLink, wrap: closed }
+  );
+  const url = publicUrl && new URL(path, publicUrl).href;
+  if (url && action.includes(`(${url})`)) {
+    return `${start}${action}`;
+  }
+  return `${start}${action}\n${url ? `Read all of it: ${url}` : 'All of it is on the dashboard.'}`;
 };

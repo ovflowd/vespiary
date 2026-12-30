@@ -12,9 +12,13 @@ import { parseInput } from '#core/validation.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 import { nameKey } from '#services/people-checks.mjs';
 
-import { OUTBOX_NAMESPACE, ROUTINE_PRESETS } from './constants.mjs';
+import {
+  MESSAGE_CHARS,
+  OUTBOX_NAMESPACE,
+  ROUTINE_PRESETS,
+} from './constants.mjs';
 import { NOTIFY_KINDS, notifySchema } from './model.mjs';
-import { plainText } from './style.mjs';
+import { plainText, shorten } from './style.mjs';
 
 /** @import { OutboxEntry } from './outbox-entry.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -55,6 +59,8 @@ export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
   ...scheduleFields,
   warningKey: z.string().optional(),
+  // A note of the orchestrator: who gets it in the daily digest without a rule.
+  digestFor: z.array(z.string()).optional(),
   // Only trusted producers supply a separate, public summary. Never copy the DM.
   groupText: z.string().min(1).optional(),
   notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
@@ -79,7 +85,7 @@ export const internalNotifySchema = notifySchema.extend({
  * {Promise<{ ids: Set<string>; recipientRoles: Record<string, string[]>; }>}
  * Recipient IDs and their roles at selection time.
  */
-const snapshotAudience = async (services, message) => {
+export const snapshotAudience = async (services, message) => {
   const named = new Set(message.recipientIds);
   const ids = new Set(named);
   /** @type {Record<string, string[]>} */
@@ -151,7 +157,7 @@ export const prepareNotification = async (services, message) => {
  * that already have it
  * @returns {Promise<{ id: string }>} The outbox entry id
  */
-const put = async (services, message, { now, done }) => {
+export const put = async (services, message, { now, done }) => {
   // Older leaders strictly validate message fields. Keep the optional
   // group summary alongside the message so they can still deliver privately.
   const {
@@ -161,6 +167,7 @@ const put = async (services, message, { now, done }) => {
     reminder,
     requestId,
     warningKey,
+    digestFor,
     ...prepared
   } = await prepareNotification(services, message);
   const id = newId('mo', now);
@@ -169,6 +176,7 @@ const put = async (services, message, { now, done }) => {
     message: prepared,
     groupText,
     warningKey,
+    digestFor,
     schedule: { category, presets, reminder, requestId },
     createdAt: now,
     done,
@@ -182,17 +190,10 @@ const put = async (services, message, { now, done }) => {
 };
 
 /**
- * Queues a message for the humans. Callable from any node and any slice (MCP
- * `notify_humans`, the gate, the orchestrator): the outbox lives in the shared
- * store and the leader's messaging module delivers it, retrying while a channel
- * is down instead of dropping it, within the hourly rate limit.
- *
- * @param {Services} services - Store access
- * @param {NotificationInput} input - The notification, validated here
- * @param {{ now?: number }} [options] - Creation time (defaults to now)
- * @returns {Promise<{ id: string }>} The outbox entry id
+ * @param {NotificationInput} input - A public notification
+ * @returns {OutboundMessage} It, validated and in its category
  */
-export const enqueueNotification = async (services, input, options = {}) => {
+export const parseNotification = input => {
   const message = parseInput(
     internalNotifySchema,
     parseInput(notifySchema, input, 'notification'),
@@ -216,7 +217,39 @@ export const enqueueNotification = async (services, input, options = {}) => {
     // Addressed notes follow the schedule too.
     message.category = 'messages';
   }
-  return put(services, message, { now: options.now ?? Date.now(), done: [] });
+  return message;
+};
+
+/**
+ * Queues a message a person sends to people. Callable from any node: the outbox
+ * lives in the shared store and the leader's messaging module delivers it,
+ * retrying while a channel is down instead of dropping it, within the hourly
+ * rate limit. The orchestrator's own notes go through `enqueueNote`.
+ *
+ * @param {Services} services - Store access
+ * @param {NotificationInput} input - The notification, validated here
+ * @param {{ now?: number }} [options] - Creation time (defaults to now)
+ * @returns {Promise<{ id: string }>} The outbox entry id
+ */
+export const enqueueNotification = async (services, input, options = {}) =>
+  put(services, parseNotification(input), {
+    now: options.now ?? Date.now(),
+    done: [],
+  });
+
+/** An approval shows what it allows, an answer all that was asked for, a
+ * reminder each request that waits, and the brief is short already. */
+const WHOLE_KINDS = new Set(['approval', 'reply', 'request', 'brief', 'test']);
+
+/**
+ * @param {OutboundMessage} message - One of Vespiary's own
+ * @returns {string} The dashboard page that has all of it
+ */
+const pageOf = ({ alertEventId, requestId, kind }) => {
+  if (alertEventId) {
+    return '/alerts';
+  }
+  return requestId || kind === 'request' ? '/requests' : '/';
 };
 
 /**
@@ -229,8 +262,13 @@ export const enqueueNotification = async (services, input, options = {}) => {
  * as in {@link OutboxEntry}
  * @returns {Promise<{ id: string }>} The outbox entry id
  */
-export const enqueueInternal = async (services, input, now, done = []) =>
-  put(services, parseInput(internalNotifySchema, input, 'notification'), {
-    now,
-    done,
-  });
+export const enqueueInternal = async (services, input, now, done = []) => {
+  const message = parseInput(internalNotifySchema, input, 'notification');
+  if (message.text.length > MESSAGE_CHARS && !WHOLE_KINDS.has(message.kind)) {
+    const { publicUrl } = await services.settings.get('instance');
+    // Mask first: half a secret no longer looks like one.
+    const text = scrubText(message.text, Infinity);
+    message.text = shorten(text, publicUrl, pageOf(message));
+  }
+  return put(services, message, { now, done });
+};
