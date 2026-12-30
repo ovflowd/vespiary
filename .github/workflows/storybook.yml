@@ -68,7 +68,8 @@ jobs:
         env:
           PROJECT: ${{ matrix.project }}
           SHARD: ${{ matrix.shard }}
-        run: node --run test:storybook -- --project "storybook-$PROJECT" --shard "$SHARD/2"
+        # The star takes in the stories for touch, a project of their own beside light-small.
+        run: node --run test:storybook -- --project "storybook-$PROJECT*" --shard "$SHARD/2"
 
   stories:
     name: Component stories and accessibility

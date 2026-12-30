@@ -14,9 +14,10 @@ const LIST = join(import.meta.dirname, '../test/slow-files.json');
  * @param {string[]} files - Every test file
  * @param {string} shard - Which part of how many, as in `1/4`
  * @param {Record<string, number>} slow - Seconds of the slow ones
+ * @param {number} [usual] - Seconds of any other
  * @returns {string[]} The files of this shard, the slowest first
  */
-export const share = (files, shard, slow) => {
+export const share = (files, shard, slow, usual = USUAL) => {
   const [index = 0, total = 0] = shard.split('/').map(Number);
   if (![index, total].every(Number.isInteger) || index < 1 || index > total) {
     throw new Error(`Not a shard: ${shard}`);
@@ -30,7 +31,7 @@ export const share = (files, shard, slow) => {
    * @param {string} file - A test file
    * @returns {number} How long it takes
    */
-  const seconds = file => slow[file] ?? USUAL;
+  const seconds = file => slow[file] ?? usual;
   for (const file of files.toSorted(
     (a, b) => seconds(b) - seconds(a) || (a < b ? -1 : 1)
   )) {

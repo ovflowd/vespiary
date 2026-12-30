@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, matchesGlob } from 'node:path';
 import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
@@ -109,7 +109,7 @@ describe('GitHub workflows', () => {
     assert.ok(runs.includes('node --run storybook:build'));
     assert.ok(
       runs.includes(
-        'node --run test:storybook -- --project "storybook-$PROJECT" --shard "$SHARD/2"'
+        'node --run test:storybook -- --project "storybook-$PROJECT*" --shard "$SHARD/2"'
       )
     );
     assert.deepEqual(storybook.jobs.shard.strategy.matrix.project, [
@@ -119,6 +119,16 @@ describe('GitHub workflows', () => {
       'dark-large',
     ]);
     assert.deepEqual(storybook.jobs.shard.strategy.matrix.shard, [1, 2]);
+    // Each project of the stories belongs to one of them.
+    const { default: config } =
+      await import('../../.storybook/vitest.config.mjs');
+    for (const { test } of /** @type {any[]} */ (config.test?.projects ?? [])) {
+      const jobs = storybook.jobs.shard.strategy.matrix.project.filter(
+        (/** @type {string} */ project) =>
+          matchesGlob(test.name, `storybook-${project}*`)
+      );
+      assert.equal(jobs.length, 1, test.name);
+    }
     assert.equal(storybook.jobs.stories.needs, 'shard');
     assert.equal(
       storybook.jobs.stories.name,

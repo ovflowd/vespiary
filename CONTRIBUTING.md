@@ -173,10 +173,11 @@ node --run test:storybook   # every story in Chromium, light and dark, phone and
 ```
 
 The full gate covers all four layouts. CI splits these into eight jobs and the Node
-tests into 14. `scripts/shard.mjs` deals the test files out so that all take about as long. It
-knows the slow ones from `test/slow-files.json`; each run on GitHub prints those it had ("Slow test
-file"), so correct the list when the shards drift apart. The job "Node 26" checks the coverage
-after merging the raw reports of the shards.
+tests into 14. `scripts/shard.mjs` deals the files out so that all take about as long. It
+knows the slow ones from `test/slow-files.json` and, for the stories, from
+`test/slow-stories.json`; each run on GitHub prints those it had ("Slow test file"; Vitest prints
+the time of every story file), so correct the lists when the shards drift apart. The job "Node 26"
+checks the coverage after merging the raw reports of the shards.
 The aggregate checks keep their original names.
 Storybook defaults to two workers and a 4096 MiB
 Node heap. Override with `VESPIARY_STORYBOOK_WORKERS` and `VESPIARY_STORYBOOK_HEAP_MB`.

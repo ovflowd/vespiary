@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
@@ -6,8 +7,22 @@ import { defineConfig } from 'vitest/config';
 
 import { VENDOR } from '../src/api/routes/web-assets.mjs';
 import { markdownAssets } from './markdown-assets.mjs';
+import { StorySequencer } from './sequencer.mjs';
 
 /** @import { TestProjectInlineConfiguration } from 'vitest/config' */
+
+/**
+ * The files without a story for touch input. Vitest would open each of them
+ * only to skip all it has.
+ *
+ * @returns {string[]} Their paths
+ */
+const withoutTouch = () => {
+  const cwd = join(import.meta.dirname, '..');
+  return globSync('web/js/**/*.stories.mjs', { cwd }).filter(
+    file => !/(['"`])touch\1/.test(readFileSync(join(cwd, file), 'utf8'))
+  );
+};
 
 /**
  * A Vitest project that renders every story in headless Chromium, in one
@@ -34,6 +49,7 @@ const project = (theme, viewport, touch = false) => ({
   ],
   test: {
     name: `storybook-${theme}-${viewport}${touch ? '-touch' : ''}`,
+    exclude: touch ? withoutTouch() : undefined,
     browser: {
       enabled: true,
       headless: true,
@@ -75,6 +91,7 @@ export default defineConfig({
   test: {
     maxWorkers: Number(workers),
     testTimeout: 30000,
+    sequence: { sequencer: StorySequencer },
     projects: [
       project('light', 'large'),
       project('light', 'small'),
