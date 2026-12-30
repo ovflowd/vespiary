@@ -1,6 +1,7 @@
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { ReviewAnswers } from '../approval-answers.mjs';
 import {
   ApprovalCard,
   ApprovalKind,
@@ -58,6 +59,7 @@ export default {
   title: 'Data/ApprovalCard',
   component: ApprovalCard,
   subcomponents: {
+    ReviewAnswers,
     ApprovalKind,
     ApprovalState,
     ApprovalRow,
