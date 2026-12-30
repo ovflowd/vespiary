@@ -20,7 +20,13 @@
 // The result file is taken from `-o <path>`, `--output-last-message <path>` or `--result <path>`, else
 // FAKE_AGENT_RESULT_FILE. The first stdout line always echoes argv, cwd and the VESPIARY_/FAKE_ env names.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -70,7 +76,9 @@ const paused =
 const pidfile =
   jobMarker && paused === jobMarker ? jobMarker : env.FAKE_AGENT_PIDFILE;
 if (pidfile) {
-  writeFileSync(pidfile, `${process.pid}\n`);
+  // At once: a test that waits for the file must never read it empty.
+  writeFileSync(`${pidfile}.new`, `${process.pid}\n`);
+  renameSync(`${pidfile}.new`, pidfile);
 }
 
 emit({
