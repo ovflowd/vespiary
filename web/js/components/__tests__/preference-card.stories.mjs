@@ -30,16 +30,17 @@ export const Defaults = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const web = canvas.getByRole('switch', { name: 'Dashboard chat' });
+    const jobs = canvas.getByRole('combobox', {
+      name: 'Jobs for Dashboard chat',
+    });
     await expect(web).not.toBeChecked();
+    await expect(jobs).toHaveValue('Off');
     await expect(
       canvas.getByRole('link', { name: 'Connect Telegram' })
     ).toHaveAttribute('href', '#/profile/notifications?connect=telegram');
     await userEvent.click(web);
     await canvas.findByText('Saved');
-    await userEvent.selectOptions(
-      canvas.getByRole('combobox', { name: 'Jobs for Dashboard chat' }),
-      'Only critical'
-    );
+    await userEvent.selectOptions(jobs, 'Only critical');
     await expect(api.post).toHaveBeenLastCalledWith(
       '/notifications',
       expect.objectContaining({

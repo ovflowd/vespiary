@@ -26,6 +26,7 @@ import { marked } from './style.mjs';
 /** @import {ChannelRuntime, HubDeps} from './types.d.ts' */
 /** @import {DispatchDm} from './direct-message.d.ts' */
 /** @import {deliveryPlatforms} from '#services/notifications.mjs' */
+/** @import {Item} from '#services/notification-sources.mjs' */
 /** @import {Person} from '#services/types.d.ts' */
 
 export { quiet };
@@ -77,42 +78,51 @@ const subscriptionFrequency = (settings, channel, row) => {
   return frequencyFor(settings, { category, fallback }, channel, false);
 };
 
+/** @typedef {Awaited<ReturnType<typeof inboxOf>>['items'][number]} DigestRow */
+/** @typedef {{row:DigestRow, keys:string[], at:number}} DigestGroup */
+
 /**
- * The chat schedule holds for a subscription too: a category set to never is
- * left out, an interval or daily rule holds entries back until one of them is
- * due, and nothing goes out in the instance's quiet hours.
- *
- * @template {{kind:string,severity:string,activity?:string,at:number}} T
+ * Open each frequency when a notice is due. Put due groups before any fillers
+ * so a count or text limit cannot hand the batch to newer notices.
  * @param {HubDeps} deps - Settings and time
  * @param {string} channel - Channel id
- * @param {T[]} rows - Entries the person chose and has not had
- * @returns {T[]} Those that may go out now
+ * @param {DigestGroup[]} groups - Entries the person chose and has not had
+ * @param {number} interval - Personal batch interval in milliseconds
+ * @returns {DigestGroup[]} A batch in delivery order when one is due
  */
-const scheduled = (deps, channel, rows) => {
+const scheduled = (deps, channel, groups, interval) => {
   if (silent(deps)) {
     return [];
   }
   const settings = deps.hub.messagingSettings();
-  const ruled = rows.map(row => ({
-    row,
-    category: inboxCategory(row),
-    frequency: subscriptionFrequency(settings, channel, row),
-  }));
+  const now = deps.clock.now();
+  const ruled = groups.map(group => {
+    const { row, at } = group;
+    const frequency = subscriptionFrequency(settings, channel, row);
+    const ready =
+      frequency === 'immediate' ||
+      due(deps, {
+        frequency,
+        createdAt: at,
+        message: { category: inboxCategory(row) },
+      });
+    const personal = now - at >= interval;
+    return { group, frequency, ready, personal };
+  });
   const open = new Set(
-    ruled
-      .filter(
-        ({ row, category, frequency }) =>
-          frequency !== 'never' &&
-          (frequency === 'immediate' ||
-            due(deps, {
-              frequency,
-              createdAt: row.at,
-              message: { category },
-            }))
-      )
-      .map(item => item.frequency)
+    ruled.filter(item => item.ready).map(item => item.frequency)
   );
-  return ruled.flatMap(item => (open.has(item.frequency) ? [item.row] : []));
+  const available = ruled.filter(item => open.has(item.frequency));
+  if (!available.some(item => item.personal)) {
+    return [];
+  }
+  return available
+    .toSorted(
+      (a, b) =>
+        Number(b.personal) - Number(a.personal) ||
+        Number(b.ready) - Number(a.ready)
+    )
+    .map(item => item.group);
 };
 
 /** Apply quiet hours and category restrictions independently.
@@ -201,18 +211,22 @@ const digestDispatch = (deps, prepared, allowedNow) =>
  * @param {HubDeps} deps - Leader messaging
  * @param {PreparedDigest} prepared - The settings and scope used to prepare it
  * @param {ReturnType<typeof deliverySchema.parse>} prefs - Effective filters
- * @param {Awaited<ReturnType<typeof inboxOf>>['items']} unsent - Notices due
- * @returns {Promise<string[]>} Keys actually delivered
+ * @param {DigestGroup[]} unsent - Notices in delivery order
+ * @returns {Promise<DigestGroup[]>} Groups actually delivered
  */
 const sendBatch = async (deps, prepared, prefs, unsent) => {
   const { channel } = prepared;
   const { text, count } = digestBatch(
     // The dashboard rebuilds its copy from the entries themselves.
-    unsent.slice(0, 10).map(channel === 'web' ? digestLine : chatDigestLine),
+    unsent
+      .slice(0, 10)
+      .map(({ row }) =>
+        channel === 'web' ? digestLine(row) : chatDigestLine(row)
+      ),
     Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
   );
   const pending = unsent.slice(0, count);
-  const keys = pending.map(row => row.key);
+  const keys = pending.map(({ row }) => row.key);
 
   const message = {
     ...internalNotifySchema.parse({
@@ -224,18 +238,50 @@ const sendBatch = async (deps, prepared, prefs, unsent) => {
     digest: true,
     inbox: true,
   };
-  const dispatch = digestDispatch(
-    deps,
-    prepared,
-    () =>
-      !silent(deps) && pending.every(deliveryFilter(prefs, deps.clock.now()))
-  );
+  const dispatch = digestDispatch(deps, prepared, () => {
+    const audible = deliveryFilter(prefs, deps.clock.now());
+    return !silent(deps) && pending.every(({ row }) => audible(row));
+  });
   const outcome = await dmOn(deps, prepared.runtime, prepared.person, {
     ...message,
     dispatch,
     confirmedTo: prepared.confirmedTo,
   });
-  return outcome === 'sent' ? keys : [];
+  return outcome === 'sent' ? pending : [];
+};
+
+/**
+ * Track each eligible occurrence so clearing it also retires its timestamp.
+ * @param {DigestRow[]} items - Group headlines in inbox order
+ * @param {Map<string,Item[]>} unreadGroups - Unread occurrences by headline
+ * @param {{seen:Set<string>, waiting:Record<string,number>|undefined, now:number,
+ * eligible:(row:Item)=>boolean}} options - Current channel and saved pending state
+ * @returns {{groups:DigestGroup[],queue:Record<string,number>}} Group deadlines and live occurrence timestamps
+ */
+const pendingGroups = (
+  items,
+  unreadGroups,
+  { seen, waiting, now, eligible }
+) => {
+  /** @type {Record<string,number>} */
+  const queue = {};
+  const groups = items.flatMap(row => {
+    if (!eligible(row) || seen.has(row.key)) {
+      return [];
+    }
+    const keys = [];
+    let at = now;
+    for (const occurrence of unreadGroups.get(row.key) ?? []) {
+      if (!seen.has(occurrence.key) && eligible(occurrence)) {
+        const time = waiting?.[occurrence.key] ?? Math.min(now, occurrence.at);
+        queue[occurrence.key] = time;
+        keys.push(occurrence.key);
+        at = Math.min(at, time);
+      }
+    }
+    return keys.length ? [{ row, keys, at }] : [];
+  });
+  return { groups, queue };
 };
 
 /** Send eligible entries and record only the keys actually delivered.
@@ -253,45 +299,49 @@ const deliverChannel = async (deps, prepared, prefs, { id, interval, now }) => {
     services.kv.get('notification-last-sent', id),
   ]);
   const keep = new Set(Object.keys(waiting ?? {}));
-  const { items, projectIds } = await inboxOf(services, person, now, { keep });
+  /** @type {Map<string,Item[]>} */
+  const unreadGroups = new Map();
+  const { items, projectIds } = await inboxOf(services, person, now, {
+    keep,
+    unreadGroups,
+  });
   const eligible = deliveryFilter(prefs);
   const seen = new Set(previous);
   const settings = deps.hub.messagingSettings();
-  const chosen = items.filter(
-    row =>
-      !row.read &&
+  const { groups, queue } = pendingGroups(items, unreadGroups, {
+    seen,
+    waiting,
+    now,
+    /** @param {Item} row - An unread occurrence or its group headline
+     * @returns {boolean} Whether channel and category preferences permit it */
+    eligible: row =>
       eligible(row) &&
-      !seen.has(row.key) &&
-      subscriptionFrequency(settings, runtime.id, row) !== 'never'
-  );
-
-  // Keep the first eligible time while a batch waits, including during
-  // quiet hours. A replacement notice gets its own deadline.
-  const queue = Object.fromEntries(
-    chosen.map(row => [row.key, waiting?.[row.key] ?? Math.min(now, row.at)])
-  );
+      subscriptionFrequency(settings, runtime.id, row) !== 'never',
+  });
   if (!isDeepStrictEqual(waiting ?? {}, queue)) {
     await savePending(services, id, queue);
   }
   if (typeof lastSent === 'number' && now - lastSent < interval) {
     return;
   }
+  const audible = deliveryFilter(prefs, now);
   const unsent = scheduled(
     deps,
     runtime.id,
-    chosen.filter(deliveryFilter(prefs, now))
+    groups.filter(({ row }) => audible(row)),
+    interval
   );
-  if (!unsent.some(row => now - queue[row.key] >= interval)) {
+  if (!unsent.length) {
     return;
   }
-  const keys = await sendBatch(
+  const sent = await sendBatch(
     deps,
     { ...prepared, projectIds },
     prefs,
     unsent
   );
-  if (keys.length) {
-    await recordBatch(deps, id, { seen, queue, keys });
+  if (sent.length) {
+    await recordBatch(deps, id, { seen, queue, sent });
   }
 };
 
@@ -312,14 +362,18 @@ const savePending = async (services, id, queue) => {
  * Record successful delivery independently of the remaining batch's age.
  * @param {HubDeps} deps - Leader messaging
  * @param {string} id - Personal channel key
- * @param {{seen:Set<string>,queue:Record<string,number>,keys:string[]}} batch - Remaining and delivered notices
+ * @param {{seen:Set<string>,queue:Record<string,number>,sent:DigestGroup[]}} batch - Remaining and delivered notices
  */
-const recordBatch = async ({ services, clock }, id, { seen, queue, keys }) => {
-  for (const key of keys) {
-    delete queue[key];
+const recordBatch = async ({ services, clock }, id, { seen, queue, sent }) => {
+  for (const { row, keys } of sent) {
+    for (const key of keys) {
+      seen.add(key);
+      delete queue[key];
+    }
+    seen.add(row.key);
   }
   await services.kv.transaction(async () => {
-    await services.kv.set(DIGEST_SENT, id, [...seen, ...keys].slice(-1000));
+    await services.kv.set(DIGEST_SENT, id, [...seen].slice(-1000));
     await services.kv.set('notification-last-sent', id, clock.now());
     await savePending(services, id, queue);
   });

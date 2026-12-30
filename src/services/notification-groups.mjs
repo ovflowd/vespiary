@@ -171,13 +171,16 @@ const worst = (group, state) =>
 /**
  * Rebuild after a personal change so hidden rows cannot stay in a group.
  * @param {Item[]} rows - Current sources
- * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean,keep?:ReadonlySet<string>}} options - Personal decisions and display grouping
+ * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean,keep?:ReadonlySet<string>,unreadGroups?:Map<string,Item[]>}} options - Personal decisions, display grouping and optional unread occurrences for delivery
  * @returns {(Omit<Item, 'sourceNode' | 'failure'> & { actionable: boolean,
  * read: boolean, occurrences: number, summary: string | undefined, history:
  * Pick<Item, 'key' | 'title' | 'detail' | 'path' | 'at'>[] | undefined })[]}
  * One row per group, most urgent first.
  */
-export const feedOf = (rows, { state, muted, now, groupAdvisories, keep }) => {
+export const feedOf = (
+  rows,
+  { state, muted, now, groupAdvisories, keep, unreadGroups }
+) => {
   const groups = groupNotices(rows, state, now, groupAdvisories);
   let informational = 0;
   return [...groups.values()]
@@ -188,13 +191,20 @@ export const feedOf = (rows, { state, muted, now, groupAdvisories, keep }) => {
     )
     .toSorted(([a], [b]) => priority(b) - priority(a) || b.at - a.at)
     .filter(
-      ([row]) =>
+      ([row, ...earlier]) =>
         row.review ||
         (!muted.has(row.kind) &&
-          (actionable(row) || keep?.has(row.key) || ++informational <= limit))
+          (actionable(row) ||
+            keep?.has(row.key) ||
+            earlier.some(entry => keep?.has(entry.key)) ||
+            ++informational <= limit))
     )
     .map(group => {
       const [{ sourceNode, failure, ...row }, ...earlier] = group;
+      unreadGroups?.set(
+        row.key,
+        (groups.get(row.key) ?? []).filter(entry => state.get(entry.key) !== -1)
+      );
       const expand = earlier.length > 0;
       const summary = sourceNode
         ? `${group.length} security alerts on ${sourceNode.name}`

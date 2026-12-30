@@ -417,7 +417,9 @@ for (const action of ['unread', 'read', 'dismiss', 'access revoked']) {
 for (const change of [
   'personal quiet hours',
   'instance quiet hours',
-  'replacement alert',
+  'same alert still unread',
+  'same alert after read',
+  'same alert after dismiss',
 ]) {
   it(`keeps the summary deadline with the pending notices: ${change}`, async t => {
     const h = await createHarness({
@@ -437,7 +439,7 @@ for (const change of [
       hub,
       log: createLogger({ level: 'silent' }),
     };
-    const muted = change !== 'replacement alert';
+    const muted = change.endsWith('quiet hours');
     const personal = change === 'personal quiet hours';
     const start = new Date(clock.now());
     const quietAt = new Date(start.getTime() + 10 * MINUTE_MS);
@@ -462,27 +464,182 @@ for (const change of [
       });
       await services.accounts.ready('copilot', account.id);
     } else {
-      await hookError(services, 'First error');
+      await hookError(services, 'Repeated error');
     }
     await deliverInbox(deps);
     clock.advance(MINUTE_MS);
-    if (!muted) {
-      await clearAlert(h, person.id, 'read');
+    if (
+      change === 'same alert after read' ||
+      change === 'same alert after dismiss'
+    ) {
+      await clearAlert(
+        h,
+        person.id,
+        change.endsWith('dismiss') ? 'dismiss' : 'read'
+      );
     }
-    await deliverInbox(deps);
     clock.advance(13 * MINUTE_MS);
     if (!muted) {
-      await hookError(services, 'Replacement error');
+      await hookError(services, 'Repeated error');
     }
     await deliverInbox(deps);
     clock.advance(MINUTE_MS);
     await deliverInbox(deps);
     const early = await services.webChat.list(person.id);
+    if (change === 'same alert still unread') {
+      assert.equal(early.length, 1);
+      assert.match(early[0].text, /Repeated error/);
+      clock.advance(15 * MINUTE_MS);
+      await deliverInbox(deps);
+      const later = await services.webChat.list(person.id);
+      assert.equal(later.length, 1);
+      return;
+    }
     assert.deepEqual(early, []);
     clock.advance((muted ? 5 : 14) * MINUTE_MS);
     await deliverInbox(deps);
     const messages = await services.webChat.list(person.id);
     assert.equal(messages.length, 1);
-    assert.match(messages[0].text, muted ? /terms/i : /Replacement error/);
+    assert.match(messages[0].text, muted ? /terms/i : /Repeated error/);
+  });
+}
+
+for (const limit of ['Dashboard chat count', 'Discord text']) {
+  it(`puts due notices before digest fillers: ${limit}`, async t => {
+    const web = limit === 'Dashboard chat count';
+    const channel = web ? 'web' : 'discord';
+    const h = await createHarness({
+      ...(!web && {
+        channels: [
+          { id: 'dc', platform: 'discord', secrets: { botToken: 'mock' } },
+        ],
+      }),
+      messaging: {
+        web: { enabled: web },
+        notifications: { defaults: { errors: web ? 'immediate' : '15m' } },
+      },
+    });
+    t.after(() => h.stop());
+    const { services, clock, hub } = h;
+    const person = await services.people.get('Alice');
+    if (!web) {
+      await linkChat(h, person.id, 'dc', { from: '456', chatId: '123' });
+      h.sent('dc').length = 0;
+    }
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    await services.kv.set('notification-delivery', `person:${person.id}`, {
+      action: 'delivery',
+      channels: [channel],
+      kinds: [],
+      start: 0,
+      end: 0,
+      byChannel: {
+        [channel]: { kinds: ['alert'], intervalMinutes: web ? 15 : 0 },
+      },
+    });
+    await hookError(services, 'First error');
+    await deliverInbox(deps);
+    clock.advance(14 * MINUTE_MS);
+    for (let i = 0; i < 10; i += 1) {
+      await hookError(services, `New error ${i} ${'x '.repeat(95)}`);
+    }
+    await deliverInbox(deps);
+    clock.advance(MINUTE_MS);
+    await deliverInbox(deps);
+    /** @type {{text:string}[]} */
+    let messages;
+    if (web) {
+      messages = await services.webChat.list(person.id);
+    } else {
+      messages = h.sent('dc').filter(item => item.type === 'dm');
+    }
+    assert.equal(messages.length, 1);
+    const { text } = messages[0];
+    assert.ok(text.includes('First error'));
+    assert.ok(text.indexOf('First error') < text.indexOf('New error'));
+    const count = new Set(text.match(/New error \d+/g)).size;
+    if (web) {
+      assert.equal(count, 9);
+    } else {
+      assert.ok(count > 0 && count < 9);
+    }
+  });
+}
+
+for (const first of [PHONES.alice, ALICE_LID, BOB_LID]) {
+  it(`routes WhatsApp proof for a mapped phone with first identity ${first}`, async t => {
+    const h = await createHarness({ channels: bots });
+    t.after(() => h.stop());
+    const { services, clock, hub } = h;
+    const person = await services.people.update('Alice', {
+      identities: { whatsapp: [...new Set([first, PHONES.alice])] },
+    });
+    await linkChat(h, person.id, 'wa', {
+      from: PHONES.alice,
+      chatId: ALICE_LID.replace('@', ':7@'),
+      lid: ALICE_LID,
+    });
+    h.sent('wa').length = 0;
+    const status = await deliveryStatus(services, person.id, undefined, hub);
+    const test = {
+      channel: /** @type {const} */ ('whatsapp'),
+      now: clock.now(),
+    };
+    const confirmed = first !== BOB_LID;
+    assert.equal(status.connected.includes('whatsapp'), confirmed);
+    assert.equal(status.unconfirmedChats.includes('whatsapp'), !confirmed);
+    if (confirmed) {
+      await deliveryStatus(services, person.id, test, hub);
+    } else {
+      await assert.rejects(
+        deliveryStatus(services, person.id, test, hub),
+        /Connect this channel/
+      );
+    }
+    await hub.drainOutbox();
+    await services.kv.set('notification-delivery', `person:${person.id}`, {
+      action: 'delivery',
+      channels: ['whatsapp'],
+      kinds: ['alert'],
+      start: 0,
+      end: 0,
+    });
+    await hookError(services, 'Private digest alert');
+    await deliverInbox({
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    });
+    const dms = h.sent('wa').filter(item => item.type === 'dm');
+    assert.deepEqual(
+      dms.map(item => item.to),
+      confirmed ? [ALICE_LID, ALICE_LID] : []
+    );
+    if (confirmed) {
+      assert.match(dms[0].text, /Test notification/);
+      assert.match(dms[1].text, /Private digest alert/);
+    }
+    if (first === ALICE_LID) {
+      await deliveryStatus(services, person.id, test, hub);
+      await services.people.unlink(person.id, 'whatsapp', ALICE_LID);
+      await services.people.update(person.id, {
+        identities: { whatsapp: [ALICE_LID, PHONES.alice] },
+      });
+      await hub.drainOutbox();
+      assert.equal(h.sent('wa').filter(item => item.type === 'dm').length, 2);
+      const restored = await deliveryStatus(
+        services,
+        person.id,
+        undefined,
+        hub
+      );
+      assert.ok(restored.unconfirmedChats.includes('whatsapp'));
+    }
   });
 }

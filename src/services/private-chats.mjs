@@ -92,16 +92,7 @@ export const linkCodes = (get, link) => {
         typeof sender === 'string' ? sender : sender.id
       );
       if (typeof sender !== 'string') {
-        await setValue(deps, {
-          namespace: 'private-chat',
-          key: `${person.id}:${platform}:${sender.id}`,
-          value: {
-            kind: 'dm',
-            channelId: sender.channelId,
-            chatId: sender.chatId,
-            ...(sender.lid && { lid: sender.lid }),
-          },
-        });
+        await confirmChat(deps, person, platform, sender);
       }
       return person;
     });
@@ -125,6 +116,35 @@ const whatsappDestination = (id, chatId, lid) => {
   return id === account || (lid === account && /^[1-9]\d{0,14}$/.test(id))
     ? account
     : null;
+};
+
+/**
+ * Store proof for the sender and for a first-listed LID proved by this chat.
+ * @param {ServiceDeps} deps - Current transaction
+ * @param {Person} person - Linked recipient
+ * @param {Platform} platform - External platform
+ * @param {{id:string,channelId:string,chatId:string,lid?:string}} sender - Observed private chat
+ */
+const confirmChat = async (
+  deps,
+  person,
+  platform,
+  { id, channelId, chatId, lid }
+) => {
+  const identities = new Set([id]);
+  if (platform === 'whatsapp') {
+    const account = whatsappDestination(id, chatId, lid);
+    if (account && person.identities.whatsapp?.[0] === account) {
+      identities.add(account);
+    }
+  }
+  for (const identity of identities) {
+    await setValue(deps, {
+      namespace: 'private-chat',
+      key: `${person.id}:${platform}:${identity}`,
+      value: { kind: 'dm', channelId, chatId, ...(lid && { lid }) },
+    });
+  }
 };
 
 /**
