@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, globSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { it } from 'node:test';
 
 import { tempDirectory } from '#test/temp.mjs';
 
+import { StorySequencer } from '../../.storybook/sequencer.mjs';
 import { share } from '../shard.mjs';
 import slowFiles from '../slow-files.mjs';
 
@@ -36,15 +37,60 @@ it('gives every file to one shard, and each shard as much to do', () => {
   }
 });
 
-it('has a list of slow files that is not out of date', async () => {
-  const text = await readFile(join(root, 'test/slow-files.json'), 'utf8');
-  const listed = Object.entries(JSON.parse(text));
-  for (const [file, seconds] of listed) {
-    assert.ok(Number.isInteger(seconds) && seconds >= 10, file);
+it('has lists of slow files that are not out of date', async () => {
+  for (const [list, least] of /** @type {const} */ ([
+    ['slow-files.json', 10],
+    ['slow-stories.json', 5],
+  ])) {
+    const text = await readFile(join(root, 'test', list), 'utf8');
+    const listed = Object.entries(JSON.parse(text));
+    for (const [file, seconds] of listed) {
+      assert.ok(Number.isInteger(seconds) && seconds >= least, file);
+    }
+    // One that was renamed only makes the shards a little less even.
+    const gone = listed.filter(([file]) => !existsSync(join(root, file)));
+    assert.ok(gone.length < listed.length / 5, `gone: ${gone.join(' ')}`);
   }
-  // One that was renamed only makes the shards a little less even.
-  const gone = listed.filter(([file]) => !existsSync(join(root, file)));
-  assert.ok(gone.length < listed.length / 5, `gone: ${gone.join(' ')}`);
+});
+
+it('deals the stories out by their time, a file of two projects as one', async () => {
+  const files = globSync('web/js/**/*.stories.mjs', { cwd: root });
+  const specs = [...files, files[0]].map((file, id) => ({
+    id,
+    moduleId: join(root, file),
+  }));
+  /**
+   * @param {number} index - Which shard
+   * @returns {Promise<typeof specs>} What it runs
+   */
+  const dealt = async index => {
+    const ctx = /** @type {any} */ ({ config: { shard: { index, count: 2 } } });
+    const mine = await new StorySequencer(ctx).shard(
+      /** @type {any} */ (specs)
+    );
+    return /** @type {any} */ (mine);
+  };
+  const shards = await Promise.all([dealt(1), dealt(2)]);
+  assert.deepEqual(
+    shards
+      .flat()
+      .map(({ id }) => id)
+      .toSorted((a, b) => a - b),
+    specs.map(({ id }) => id)
+  );
+  const both = shards.map(shard =>
+    shard.some(({ moduleId }) => moduleId === specs[0].moduleId)
+  );
+  assert.deepEqual(both.toSorted(), [false, true]);
+  const text = await readFile(join(root, 'test/slow-stories.json'), 'utf8');
+  const slow = JSON.parse(text);
+  const [first, second] = shards.map(shard =>
+    shard.reduce(
+      (sum, { moduleId }) => sum + (slow[relative(root, moduleId)] ?? 1.7),
+      0
+    )
+  );
+  assert.ok(Math.abs(first - second) < 5, `${first} s and ${second} s`);
 });
 
 /** @yields {object} The ends of a slow file, a quick one and the whole run */
