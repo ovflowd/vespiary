@@ -13,13 +13,13 @@ import { digest } from './policy.mjs';
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {{id?:string}} e - Work the checks belong to, if any
- * @param {{ref:string|undefined,checks:string[][],comparison?:object,setup?:string,maxAttempts?:number}} target - Commit, project checks, a setup command the project does not have yet, and how often a lost run starts
+ * @param {{ref:string|undefined,checks:string[][],comparison?:object,setup?:string,maxAttempts?:number,blames?:string}} target - Commit, project checks, a setup command the project does not have yet, how often a lost run starts, and the work whose fault a failure is, which only a commit of that work alone can say
  * @returns {Promise<string>} New check job */
 export const enqueueCheck = async (
   ctx,
   p,
   e,
-  { ref, checks, setup, comparison, maxAttempts = 1 }
+  { ref, checks, setup, comparison, maxAttempts = 1, blames }
 ) => {
   const run = await ctx.services.queue.enqueue(
     {
@@ -30,7 +30,7 @@ export const enqueueCheck = async (
       mode: 'ro',
       baseRef: ref,
       prompt: 'Run project merge checks',
-      metadata: { checks, setup, comparison },
+      metadata: { checks, setup, comparison, blames },
     },
     MERGE_QUEUE_ACTOR
   );
@@ -73,7 +73,9 @@ export async function startChecks(ctx, p, e, { ref, policy }) {
     await checkTarget(ctx, p, e, policy);
   }
   const { checks } = policy;
-  const id = await enqueueCheck(ctx, p, e, { ref, checks });
+  // A batch is checked at the commit of a later member.
+  const blames = ref === e.candidate ? e.id : undefined;
+  const id = await enqueueCheck(ctx, p, e, { ref, checks, blames });
   e.checks = [...(e.checks ?? []), id];
 }
 
@@ -102,6 +104,7 @@ export async function judge(ctx, p, e, policy) {
       ref: e.candidate,
       checks: policy.checks,
       comparison: { readers, checkBase: e.base, targetRuns },
+      blames: (e.batch?.probe ?? 1) === 1 ? e.id : undefined,
     });
     e.checks.push(id);
     return;

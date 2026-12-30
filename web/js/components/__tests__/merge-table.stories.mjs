@@ -9,6 +9,7 @@ import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { MergeTable, RetiredTable } from '../../pages/queue/merge-table.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';
+import { breaks, flaky } from './check-fixtures.mjs';
 import {
   entry,
   expectNoOverflow,
@@ -498,6 +499,128 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
 
 const rejection =
   'The lightweight review rejected the result in CHANGELOG.md. Queue a fix or submit the change on the current target for a new review';
+const red = [
+  ['j_work_0', 'New failures in checks 1'],
+  ['j_work_1', 'New failures in checks 2'],
+  ['j_work_2', 'New failures in checks 3'],
+].map(([id, reason], i) =>
+  entry(id, 'failed', { reason, checks: ['j_target', `j_red_${i}`] })
+);
+/** What is known about a failed check is beside it, by the check or its test.
+ * @type {StoryObj<typeof MergeTable>} */
+export const FailedKnownChecks = {
+  parameters: { entries: red, query: '&state=failed' },
+  beforeEach: () => {
+    const real = api.get;
+    const known = {
+      checks: [flaky, breaks],
+      failures: [
+        { jobId: 'j_red_0', check: flaky.id, tests: ['test-cart'] },
+        { jobId: 'j_red_1', check: breaks.id, tests: null },
+        // Another test than the flaky one.
+        { jobId: 'j_red_2', check: flaky.id, tests: ['test-export'] },
+      ],
+    };
+    const get = spyOn(api, 'get').mockImplementation(async (path, options) =>
+      path === '/projects/project/checks?failed=j_red_0%2Cj_red_1%2Cj_red_2'
+        ? known
+        : real(path, options)
+    );
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await loaded(canvasElement);
+    await canvas.findByText(/The test “cart .*also failed by chance/);
+    await expect(canvas.getAllByText('Known flaky')).toHaveLength(1);
+    await expect(canvas.getAllByText('Breaks often')).toHaveLength(1);
+    await expect(canvas.getAllByText('Failed').length).toBeGreaterThan(2);
+    await expectNoOverflow(canvasElement);
+  },
+};
+/** @param {number[]} numbers - Which of them failed
+ * @returns {any[]} Entries of the queue */
+const failing = numbers =>
+  numbers.map(n =>
+    entry(`j_work_${n}`, 'failed', {
+      reason: 'New failures in checks 1',
+      checks: ['j_target', `j_red_${n}`],
+    })
+  );
+/** @returns {string[]} What was asked for beside failures */
+const asked = () =>
+  /** @type {any} */ (api.get).mock.calls.flatMap(
+    (/** @type {[string]} */ [path]) => (path.includes('failed=') ? path : [])
+  );
+/** @type {{resolve:()=>void,reject:()=>void}} */
+let answer = { resolve: () => {}, reject: () => {} };
+/** The notes are read again when other entries fail. Those shown stay until
+ * then, and also if that read fails.
+ * @type {StoryObj<typeof MergeTable>} */
+export const FailedOneMore = {
+  parameters: { entries: [], query: '&state=failed' },
+  beforeEach: () => {
+    const real = api.get;
+    let reads = 0;
+    const get = spyOn(api, 'get').mockImplementation(async (path, options) => {
+      if (!path.includes('/checks?failed=')) {
+        return real(path, options);
+      }
+      reads += 1;
+      if (reads > 1) {
+        await new Promise((resolve, reject) => {
+          answer = {
+            resolve: () => resolve(undefined),
+            reject: () => reject(new Error('No connection')),
+          };
+        });
+      }
+      const ids = decodeURIComponent(path.split('=')[1]).split(',');
+      return {
+        checks: [breaks],
+        failures: ids.map(jobId => ({
+          jobId,
+          check: breaks.id,
+          tests: null,
+        })),
+      };
+    });
+    return () => get.mockRestore();
+  },
+  render: () => {
+    const [entries, show] = useState(failing([1]));
+    return html`<button onClick=${() => show(failing([1, 0]))}>One more</button>
+      <button onClick=${() => show(failing([0, 1]))}>Other order</button>
+      <button onClick=${() => show(failing([0, 1, 2]))}>And another</button>
+      ${page([lane(entries, { project: 'p one' })])}`;
+  },
+  play: async ({ canvas }) => {
+    /** @param {string} name - Button */
+    const click = async name => {
+      await userEvent.click(canvas.getByRole('button', { name }));
+    };
+    await canvas.findByText('Breaks often');
+    await click('One more');
+    await waitFor(() =>
+      expect(asked()).toEqual([
+        '/projects/p%20one/checks?failed=j_red_1',
+        '/projects/p%20one/checks?failed=j_red_0%2Cj_red_1',
+      ])
+    );
+    await expect(canvas.getAllByText('Breaks often')).toHaveLength(1);
+    answer.resolve();
+    await waitFor(() =>
+      expect(canvas.getAllByText('Breaks often')).toHaveLength(2)
+    );
+    await click('Other order');
+    await click('And another');
+    await waitFor(() => expect(asked()).toHaveLength(3));
+    answer.reject();
+    await new Promise(resolve => {
+      setTimeout(resolve, 100);
+    });
+    await expect(canvas.getAllByText('Breaks often')).toHaveLength(2);
+  },
+};
 export const LongReason = tab(
   'failed',
   [

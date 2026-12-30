@@ -1,0 +1,77 @@
+/** What is known about a check or a test. */
+export type CheckLabel = 'flaky' | 'slow' | 'breaks';
+
+/** One run of a check on a branch of the project. */
+export interface ShownRun {
+  at: number;
+  branch: string;
+  result: 'passed' | 'failed' | 'flaky' | 'unclear';
+  durationMs: number | null;
+  /** Missing once the job was deleted. */
+  jobId: string | null;
+  /** The run on GitHub. */
+  url: string | null;
+  /** Whether only a satellite saw the result. */
+  satellite: boolean;
+}
+
+/** Work that a check failed before it landed. */
+export interface StoppedChange {
+  jobId: string;
+  title: string;
+  at: number;
+}
+
+/** A test that failed, passed on retry or was slow. */
+export interface ShownTest {
+  id: string;
+  name: string;
+  folder: string;
+  labels: CheckLabel[];
+  failed: number;
+  flaky: number;
+  longestMs: number | null;
+}
+
+/** What is known about a check, beside a failure of it. */
+export interface KnownCheck {
+  id: string;
+  name: string;
+  labels: CheckLabel[];
+  /** Commits on which it passed and failed. */
+  flaky: number;
+  usualMs: number | null;
+  tests: ShownTest[];
+}
+
+/** A check that failed in a job, with the tests its report names. The list is
+ * empty if some of them are not known. */
+export interface JobFailure {
+  jobId: string;
+  check: string;
+  tests: string[] | null;
+}
+
+/** What explains the failed checks of some jobs. */
+export interface KnownFailures {
+  /** Only those with a label or a labelled test. */
+  checks: KnownCheck[];
+  failures: JobFailure[];
+}
+
+/** How one check of a project does. */
+export interface CheckOverview extends KnownCheck {
+  kind: 'local' | 'github';
+  /** Missing while there are too few results. */
+  share: { passed: number; of: number } | null;
+  failed: number;
+  /** Commits with a run that ended without a result. */
+  unclear: number;
+  /** Branches whose newest commits, many in a row, ended without a result. The
+   * branch is missing if the check has only one. */
+  silent: { branch: string | null; commits: number }[];
+  /** All changes it stopped, of which `changes` has the newest. */
+  stopped: number;
+  runs: ShownRun[];
+  changes: StoppedChange[];
+}

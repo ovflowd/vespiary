@@ -38,7 +38,7 @@ const TABLES = /** @type {const} */ ([
     name: 'checkHistory',
     service: 'checkHistory',
     days: 90,
-    rows: 'check results (also capped at 24 landed runs per step)',
+    rows: 'check results (also capped at 24 landed commits per step and branch)',
   },
 ]);
 

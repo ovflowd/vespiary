@@ -419,6 +419,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `GET /projects/:id/members`          | admin                   | List who is in which group in a project                  |
 | `PATCH /projects/:id`                | admin                   | Change a project                                         |
 | `DELETE /projects/:id`               | admin                   | Remove a project by ID                                   |
+| `GET /projects/:id/checks`           | read                    | See how the checks of a project do                       |
 | `POST /projects/:id/ci/refresh`      | admin                   | Refresh default branch CI or a published job commit      |
 | `POST /projects/:id/ci/leave`        | admin                   | Stop repairs and messages for red CI steps               |
 | `POST /projects/:id/ci/fix`          | orchestrator, may queue | Queue a reviewed fix for a failing default branch commit |

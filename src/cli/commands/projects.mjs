@@ -397,6 +397,15 @@ export const registerProjectCommands = (io, program) => {
 /** @param {Io} io - Streams
  * @param {Command} projects - Parent */
 function registerCi(io, projects) {
+  const checks = projects
+    .command('checks')
+    .argument('<name>', 'project name')
+    .description('show how the checks of a project do');
+  bind(io, clientOptions(checks), async (ctx, name) => {
+    const client = await ctx.client();
+    const found = await client.get(`/projects/${enc(name)}/checks`);
+    ctx.out.result(found);
+  });
   const ci = projects
     .command('ci')
     .argument('<name>', 'project name')

@@ -82,6 +82,29 @@ for (const driver of DRIVERS) {
     assert.deepEqual(runs, [[tip, 'passed']]);
   });
 
+  it(`only the member that broke a batch counts as stopped (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const policy = { batchSize: 3, batchWaitSeconds: 0 };
+    const { repo } = await scripted(t, policy, 'b');
+    const ids = await submitAll(repo, ['a', 'b', 'c']);
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return ['a', 'b', 'c'].every(name =>
+        ['landed', 'failed'].includes(String(entries.get(ids[name])?.state))
+      );
+    });
+    const failed = await t.store.all(
+      "SELECT DISTINCT sha FROM check_history WHERE landed=0 AND result='failed'"
+    );
+    assert.ok(failed.length > 1, 'the batch was red before its member');
+    const [step] = await t.services.checkHistory.overview(repo.p);
+    assert.equal(step.stopped, 1);
+    assert.deepEqual(
+      step.changes.map(change => change.jobId),
+      [ids.b]
+    );
+  });
+
   it(`counts the target, not the change that failed (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { repo, counted } = await scripted(t, {}, 'a');
@@ -210,10 +233,10 @@ it('a commit that failed, was retried and landed is a flake', async () => {
   assert.equal(again.state, 'landed', again.reason);
   const items = await t.services.checkHistory.summary(repo.p.id);
   const own = await Promise.all(
-    items.map(async ({ item: id, name, flakyCommits }) => {
+    items.map(async ({ item: id, name, flaky }) => {
       const runs = await t.services.checkHistory.runsOf(repo.p.id, id);
       const here = runs.filter(one => one.sha === item.head);
-      return [name, flakyCommits, here.map(one => one.result).toSorted()];
+      return [name, flaky, here.map(one => one.result).toSorted()];
     })
   );
   assert.deepEqual(own.toSorted(), [

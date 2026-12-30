@@ -1,11 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import {
-  BranchCi,
-  KnownChecks,
-  KnownProblems,
-  ProjectCi,
-} from '../components/ci.mjs';
+import { BranchCi, KnownProblems } from '../components/ci.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { ProjectForm } from '../components/forms/project-form.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
@@ -31,6 +26,7 @@ import { isAdmin, may, mayEverywhere } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { AddButton } from './projects/add-button.mjs';
+import { CiDialogs } from './projects/ci-dialogs.mjs';
 import { EditProject } from './projects/edit-project.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
 import { MembersDialog } from './projects/members.mjs';
@@ -66,6 +62,29 @@ const COLUMNS = [
 ];
 
 /**
+ * What there is to read about a project: its jobs, and how its checks do.
+ *
+ * @param {{ project: any }} props - The project
+ * @returns {Markup} The links
+ */
+const ProjectPages = ({ project: { id, name, sourceKind } }) =>
+  html`<div class="small">
+    <a
+      href=${href(`/queue?project=${encodeURIComponent(name)}`)}
+      aria-label=${`Jobs for ${name}`}
+      >Jobs</a
+    >
+    ${
+      sourceKind === 'git' &&
+      html`${' · '}<a
+          href=${href(`/projects?checks=${encodeURIComponent(id)}`)}
+          aria-label=${`Checks of ${name}`}
+          >Checks</a
+        >`
+    }
+  </div>`;
+
+/**
  * One project in the projects table, its source's icon before its name and
  * the source's kind in words under the source.
  *
@@ -80,13 +99,7 @@ const ProjectRow = ({ project, active, check, icon, git, onEdit, onRemove }) =>
     ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
       <${ProjectLink} project=${project} icon=${icon} />
-      <div class="small">
-        <a
-          href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
-          aria-label=${`Jobs for ${project.name}`}
-          >Jobs</a
-        >
-      </div>
+      <${ProjectPages} project=${project} />
     </th>
     <td class="small" data-label="Source">
       <${ProjectSource}
@@ -382,29 +395,3 @@ export const ProjectsPage = () => {
       ${panelOf(tab)}
     </div>`;
 };
-
-/** The runs or the known problems of one project, by the page's address.
- * @param {{list:any[]}} props - Visible projects
- * @returns {Markup} The dialogs for CI runs and checks
- */
-function CiDialogs({ list }) {
-  const { query } = location.value;
-  const runs = list.find(p => p.ci && p.id === query.get('ci'));
-  const failing = list.find(p => p.id === query.get('problems'));
-  return html`
-    <${Modal}
-      open=${Boolean(runs)}
-      title=${`CI · ${runs?.name ?? ''}`}
-      onClose=${() => setQuery({ ci: null })}
-    >
-      ${runs && html`<${ProjectCi} project=${runs} />`}
-    <//>
-    <${Modal}
-      open=${Boolean(failing)}
-      title=${`Known problems · ${failing?.name ?? ''}`}
-      onClose=${() => setQuery({ problems: null })}
-    >
-      ${failing && html`<${KnownChecks} project=${failing} />`}
-    <//>
-  `;
-}

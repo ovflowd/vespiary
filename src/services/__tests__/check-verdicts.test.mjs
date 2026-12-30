@@ -190,10 +190,10 @@ for (const driver of DRIVERS) {
       const found = await steps();
       assert.deepEqual(found, ['failed 1', 'failed 1', 'failed 1']);
       const [step] = await t.services.checkHistory.summary(project.id);
-      assert.deepEqual([step.failures, step.flakyCommits], [3, 0]);
+      assert.deepEqual([step.failed, step.flaky], [3, 0]);
       // The test that passed the second time is one.
       assert.deepEqual(
-        step.tests.map(test => [test.name, test.failures, test.flakyCommits]),
+        step.tests.map(test => [test.name, test.failed, test.flaky]),
         [
           ['case 0', 2, 0],
           ['case 1', 0, 2],
@@ -247,6 +247,9 @@ for (const driver of DRIVERS) {
     it('two nodes that disagree are no flake', async () => {
       const bad = { mergeReport: [RED], checkRuns: [ran(1)] };
       const good = { mergeReport: ['ok'], checkRuns: [ran(0)] };
+      for (const n of [3, 4, 5]) {
+        await check(n, good);
+      }
       for (const n of [1, 2]) {
         await check(n, bad, { nodeId: 'one' });
         await check(n, good, { nodeId: 'other' });

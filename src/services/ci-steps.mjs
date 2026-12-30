@@ -208,7 +208,7 @@ export async function saveSteps(deps, scope, before, pass) {
       await putStep(deps, scope, failure, notice);
     }
     await keepResults(deps, project, results, source);
-    if (changed || gone.changes) {
+    if (changed || gone.changes || results.length) {
       await tx.append(
         'ci.updated',
         { kind: 'project', id: project },

@@ -161,11 +161,42 @@ runs that started after its last report, or when nobody reports it for 30 days. 
 count when you chose **Workflows to watch**, since the failing check can be in another workflow, or
 when every run was skipped. A new report opens it again.
 
+## See how the checks do
+
+In **Projects**, choose **Checks** under the name of a project, or the **Checks** tab of its CI. There
+is one row for each check of the merge queue and each job of GitHub Actions, with the results of the
+last 90 days. Open a row for its last runs, the tests that failed or were slow, and the changes that it
+stopped.
+
+- **Only code that landed counts**, and all runs of a commit on a branch are one result. The numbers
+  are about the last 24 commits of each branch. A check that ran on fewer than five shows its runs and
+  nothing else.
+- **Stopped changes** are counted beside that. A check that never failed on the branch can still be the
+  one that keeps bugs out. A change counts once, however often it was tried.
+- **Usually** is the time of the runs that passed.
+- **Without a result** means that the check ran out of time or memory, or lost its machine. That is no
+  pass. If the last three commits or more of a branch have none, the row says so first.
+
+| Label            | When                                                                           |
+| ---------------- | ------------------------------------------------------------------------------ |
+| **Known flaky**  | It passed and failed on the same commit of a branch, on two commits or more    |
+| **Slow**         | It usually takes more than 5 minutes, or a single test more than 30 seconds    |
+| **Breaks often** | It broke three times or more after it had passed, the last time within 60 days |
+
+A label is information. No result changes because of it, and no check is left out. When a check fails,
+the job and the merge queue show beside it whether that check or test is known flaky or breaks often. If
+other tests failed than the flaky ones, nothing there speaks of chance. A flaky check can also stop work
+that did nothing wrong.
+
+A changed command or job name starts a new row, and a project that gets another repository starts
+without results.
+
 ## Use the CLI
 
 ```sh
 vespiary projects ci demo
 vespiary projects ci demo --refresh
+vespiary projects checks demo
 vespiary projects ci demo --job j_example
 vespiary projects ci demo --fix "$FAILED_SHA"
 vespiary projects ci demo --leave "$STEP_ID"

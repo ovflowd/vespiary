@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { idParams } from '#api/validation.mjs';
-import { fixBody, leaveBody, refreshBody } from '#git/ci/routes.mjs';
+import {
+  checksQuery,
+  fixBody,
+  leaveBody,
+  refreshBody,
+} from '#git/ci/routes.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import {
   createSchema as remoteCreate,
@@ -31,6 +36,19 @@ const ADMINS_ONLY =
 
 /** @type {Operation[]} */
 const PROJECTS = [
+  {
+    method: 'GET',
+    path: `${V1}/projects/:id/checks`,
+    id: 'listProjectChecks',
+    tag: 'Projects',
+    summary: 'See how the checks of a project do',
+    description:
+      'One entry per check of the merge queue and per job of GitHub Actions, over the last 90 days and 24 commits of each branch. All runs of one commit on one branch count as one result, and only code that landed counts. `labels` holds `flaky`, `slow` and `breaks`; it is information and changes no result. `share` is null below 5 results. `unclear` counts commits with a run that ended without a result, and `stopped` the changes that a check failed before they landed. With `failed`, the ids of jobs, the answer is shorter and explains their failed checks: `checks` has only those with a label or a labelled test, without runs, and `failures` what failed in each job.',
+    roles: READ,
+    projects: 'scoped',
+    params: idParams,
+    query: checksQuery,
+  },
   {
     method: 'POST',
     path: `${V1}/projects/:id/ci/refresh`,

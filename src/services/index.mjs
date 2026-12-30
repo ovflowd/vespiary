@@ -1,3 +1,4 @@
+import { bindOperations } from '#core/operations.mjs';
 import { applyRemoval } from '#git/queue/removal.mjs';
 import { pingStore } from '#store/index.mjs';
 
@@ -7,6 +8,7 @@ import { createAuditService } from './audit.mjs';
 import { createBackupService } from './backup.mjs';
 import { createBoardService } from './board.mjs';
 import { createCheckHistoryService } from './check-history.mjs';
+import { explain, overview } from './check-overview.mjs';
 import { createCiService } from './ci.mjs';
 import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
@@ -244,7 +246,10 @@ const createWorkflowServices = (deps, options, actions) => {
  * @returns {Pick<Services,'samples'|'checkHistory'>} The services */
 const createMeasurements = deps => ({
   samples: createSamplesService(deps),
-  checkHistory: createCheckHistoryService(deps),
+  checkHistory: {
+    ...createCheckHistoryService(deps),
+    ...bindOperations(deps, { overview, explain }),
+  },
 });
 
 /** Expose store diagnostics without giving callers the store.
