@@ -15,8 +15,9 @@ import { forUpdate } from '#store/sql.mjs';
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import {
+  projectOverrideFields,
   serializeOverrides,
-  overrideSchema,
+  singleCiOverride,
   validSettings,
   invalidSettings,
 } from './merge-policy.mjs';
@@ -77,48 +78,54 @@ const fields = {
   reviewInstall: z.boolean().optional(),
   pushBranches: z.boolean().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
-  providerOverrides: overrideSchema,
+  ...projectOverrideFields,
 };
 
-export const createSchema = z.discriminatedUnion('sourceKind', [
-  z.strictObject({
-    name: projectName,
-    sourceKind: z.literal('git'),
-    source: gitSource,
-    autoPush: z.union([z.literal(true), z.string().min(1).max(100)]).optional(),
-    ...fields,
-  }),
-  z.strictObject({
-    name: projectName,
-    sourceKind: z.literal('path'),
-    source: z
-      .string()
-      .min(1)
-      .max(4000)
-      .refine(isAbsolute, 'path must be absolute'),
-    ...fields,
-  }),
-  ...FILE_REMOTE_KINDS.map(kind =>
+export const createSchema = z
+  .discriminatedUnion('sourceKind', [
     z.strictObject({
       name: projectName,
-      sourceKind: z.literal(kind),
-      remote: z.string().min(1).max(64),
-      source: remoteFolder,
-      sync: syncSchema.optional(),
+      sourceKind: z.literal('git'),
+      source: gitSource,
+      autoPush: z
+        .union([z.literal(true), z.string().min(1).max(100)])
+        .optional(),
       ...fields,
-    })
-  ),
-]);
+    }),
+    z.strictObject({
+      name: projectName,
+      sourceKind: z.literal('path'),
+      source: z
+        .string()
+        .min(1)
+        .max(4000)
+        .refine(isAbsolute, 'path must be absolute'),
+      ...fields,
+    }),
+    ...FILE_REMOTE_KINDS.map(kind =>
+      z.strictObject({
+        name: projectName,
+        sourceKind: z.literal(kind),
+        remote: z.string().min(1).max(64),
+        source: remoteFolder,
+        sync: syncSchema.optional(),
+        ...fields,
+      })
+    ),
+  ])
+  .check(singleCiOverride);
 
-export const updateSchema = z.strictObject({
-  expectedVersion: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
-  source: z.string().min(1).max(4000).optional(),
-  sync: syncSchema.optional(),
-  ...fields,
-});
+export const updateSchema = z
+  .strictObject({
+    expectedVersion: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    source: z.string().min(1).max(4000).optional(),
+    sync: syncSchema.optional(),
+    ...fields,
+  })
+  .check(singleCiOverride);
 
 /**
  * Whether a project's files come from a file remote.
@@ -177,10 +184,10 @@ const remoteOf = async ({ store }, data) => {
  * The columns an update writes, for the fields it sets.
  *
  * @param {z.output<typeof updateSchema>} data - The validated update
- * @param {unknown} previousCi - Original stored CI override
+ * @param {Record<string, unknown> | null} previous - Original stored overrides
  * @returns {[string, SqlValue][]} Column and value pairs
  */
-const changedColumns = (data, previousCi) => {
+const changedColumns = (data, previous) => {
   /** @type {Record<string, SqlValue | undefined>} */
   const columns = {
     source: data.source,
@@ -191,7 +198,7 @@ const changedColumns = (data, previousCi) => {
     push_branches:
       data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
     labels: data.labels === undefined ? undefined : toJson(data.labels),
-    provider_overrides: serializeOverrides(data.providerOverrides, previousCi),
+    provider_overrides: serializeOverrides(data, previous),
     sync: data.sync === undefined ? undefined : toJson(data.sync),
   };
 
@@ -275,10 +282,8 @@ const create = async (deps, input) => {
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
   const remoteId = await remoteOf(deps, data);
-  let push = {
-    enabled: data.pushBranches ?? false,
-    accountId: /** @type {string|null} */ (null),
-  };
+  /** @type {{ enabled: boolean, accountId: string | null }} */
+  let push = { enabled: data.pushBranches ?? false, accountId: null };
   if (data.pushBranches === undefined && 'autoPush' in data && data.autoPush) {
     push = await pushDefault(deps, data.source, data.autoPush);
   }
@@ -306,7 +311,7 @@ const create = async (deps, input) => {
         toFlag(data.reviewInstall ?? false),
         toFlag(push.enabled),
         toJson(data.labels ?? []),
-        serializeOverrides(data.providerOverrides) ?? '{}',
+        serializeOverrides(data) ?? '{}',
         remoteId,
         toJson('sync' in data ? (data.sync ?? {}) : {}),
         clock.now(),
@@ -348,7 +353,7 @@ const update = (deps, idOrName, patch, revision) =>
       current.providerOverrides,
       data.providerOverrides
     );
-    const changes = changedColumns(data, current.providerOverrides?.ci);
+    const changes = changedColumns(data, current.providerOverrides);
 
     if (changes.length > 0) {
       await deps.store.run(

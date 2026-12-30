@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { access, mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtempDisposable,
+  readFile,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,23 +20,25 @@ import { ROOT } from '#test/repo.mjs';
 import { socketPath } from '#test/socket.mjs';
 
 import { KV_NAMESPACE } from '../../constants.mjs';
-import { awaitHealth } from '../../package-release.mjs';
+import { activatePackage, awaitHealth } from '../../package-release.mjs';
 import { rolloutReport } from '../../schemas.mjs';
 import { requestPath } from '../../system-updates.mjs';
 import { runRelease } from '../node.mjs';
 
-for (const worker of [
+const workers = /** @type {const} */ ([
   'old Git',
-  'packaged Codex worker with denied proc mount',
-]) {
-  it(`writes a healthy upgrade marker for ${worker}`, async t => {
+  'denied proc mount',
+  'denied UID map',
+]);
+for (const worker of workers) {
+  it(`checks package activation health with ${worker}`, async t => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));
     const procProbe = join(dir.path, 'proc-probe');
-    const tools = {
-      bwrap:
-        worker === 'old Git'
-          ? 'exit 0'
-          : `
+    const bwrapScripts = {
+      'old Git': 'exit 0',
+      'denied UID map':
+        "echo 'bwrap: setting up uid map: Permission denied' >&2; exit 1",
+      'denied proc mount': `
 case "$*" in
   *"--proc /proc"*)
     : > ${shellQuote(procProbe)}
@@ -39,6 +47,9 @@ case "$*" in
   *"--unshare-user"*"/bin/true") exit 0 ;;
   *) exit 2 ;;
 esac`,
+    };
+    const tools = {
+      bwrap: bwrapScripts[worker],
       git: 'echo "git version 2.39.5"',
       claude: 'echo "2.1.352 (Claude Code)"',
       codex: 'echo "codex-cli 0.150.0"',
@@ -95,29 +106,48 @@ esac`,
     const path = requestPath(node.home);
     await mkdir(dirname(path), { recursive: true });
     const task = { id, from: '0.0.1', version: VERSION };
+    if (worker !== 'old Git') {
+      const current = join(dir.path, 'current');
+      const staged = join(dir.path, 'staged');
+      const previous = join(dir.path, 'previous');
+      await mkdir(current);
+      await mkdir(staged);
+      await writeFile(join(current, 'version'), task.from);
+      await writeFile(join(staged, 'version'), task.version);
+      const failure = await activatePackage(
+        { root: current, staged, previous },
+        async () => {
+          const report = await runRelease(ctx, task);
+          assert.equal(report.state, 'checking');
+          if (worker === 'denied UID map') {
+            assert.match(report.detail ?? '', /vespiary doctor failed/);
+            await access(`${path}.${id}.failed`);
+          } else {
+            assert.equal(report.detail, undefined);
+            await access(procProbe);
+            await access(`${path}.${id}.ok`);
+          }
+        },
+        () => awaitHealth(path, id),
+        async () => {}
+      );
+      const version = await readFile(join(current, 'version'), 'utf8');
+      if (worker === 'denied UID map') {
+        assert.match(failure ?? '', /Doctor or smoke lease failed/);
+        assert.equal(version, task.from);
+        await assert.rejects(access(previous), { code: 'ENOENT' });
+      } else {
+        assert.equal(failure, null);
+        assert.equal(version, task.version);
+        await access(previous);
+      }
+      return;
+    }
+
     const report = await runRelease(ctx, task);
     assert.equal(report.state, 'checking', report.detail);
     assert.equal(report.detail, undefined);
-    // The watchdog keeps the new version when it finds this file.
     await access(`${path}.${id}.ok`);
-    if (worker !== 'old Git') {
-      await access(procProbe);
-      await awaitHealth(path, id);
-      await writeFile(
-        join(dir.path, 'bwrap'),
-        "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n"
-      );
-      const failedId = crypto.randomUUID();
-      await ctx.services.kv.set(KV_NAMESPACE, 'dispatched', failedId);
-      const failed = await runRelease(ctx, { ...task, id: failedId });
-      assert.equal(failed.state, 'checking');
-      assert.match(failed.detail ?? '', /vespiary doctor failed/);
-      await assert.rejects(
-        awaitHealth(path, failedId),
-        /Doctor or smoke lease failed/
-      );
-      return;
-    }
 
     await t.test(
       'reports a long health error within the rollout schema',
