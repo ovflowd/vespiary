@@ -756,21 +756,10 @@ it('gives up on rules without an answer in time', async t => {
   await assert.rejects(shadow, /gave no answer/);
 });
 
-it('gets every answer while the daemon is busy', async () => {
-  // Then the answer of a worker and its end can arrive together.
-  const busy = setInterval(() => {
-    const end = performance.now() + 25;
-    let now = 0;
-    while (now < end) {
-      now = performance.now();
-    }
-  }, 1);
-  try {
-    const answers = await Promise.all(
-      Array.from({ length: 16 }, () => planAside(input, async () => []))
-    );
-    assert.ok(answers.every(answer => answer.rules.length === 1));
-  } finally {
-    clearInterval(busy);
-  }
+it('gets an answer that arrives together with the end of the worker', async () => {
+  const answer = planAside(input, async () => []);
+  // Holds this thread until the worker has answered, and would have ended.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+  const { rules } = await answer;
+  assert.equal(rules.length, 1);
 });
