@@ -6,10 +6,14 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
 
 /** What the machine or a surrounding job says about its user and Git. */
 const INHERITED =
   /^(?:VESPIARY_(?!TEST_|GATE_REPO$|REQUIRE_REVIEW_SANDBOX$)\w*|GIT_(?:CONFIG\w*|AUTHOR_\w+|COMMITTER_\w+)|XDG_(?:CONFIG|DATA|STATE|CACHE)_HOME|(?:CLAUDE_CONFIG_DIR|CODEX_HOME|GROK_HOME|COPILOT_HOME))$/;
+
+/** Tests that each start hundreds of Git processes. */
+const STARTS_MANY = /[\\/]git[\\/]queue[\\/]__tests__[\\/]/;
 
 const isolate = () => {
   for (const name of Object.keys(process.env)) {
@@ -34,5 +38,11 @@ if (
   /(?:\.test|__tests__[\\/]e2e[\\/][\w-]+)\.mjs$/.test(process.argv[1] ?? '')
 ) {
   isolate();
+  if (STARTS_MANY.test(process.argv[1])) {
+    // A start copies the page tables of this process, so it takes longer the
+    // more garbage waits here. It has to be set before the modules are loaded.
+    // Other tests get slower with it, because they collect more often.
+    setFlagsFromString('--semi-space-growth-factor=1');
+  }
   await import('./unsynced.mjs');
 }
