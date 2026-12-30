@@ -37,13 +37,61 @@ it('follows imports to Node tests and transitive story consumers', () => {
   assert.ok(selected['test:storybook'].length > 2);
 });
 
+for (const [path, reader] of [
+  ['src/cli/index.mjs', 'src/__tests__/daemon.test.mjs'],
+  ['src/git/queue/control.mjs', 'web/js/lib/__tests__/queue-titles.test.mjs'],
+  ['src/api/routes/approvals.mjs', 'src/access/__tests__/access.test.mjs'],
+  ['src/cli/sign-in-qr.mjs', 'src/__tests__/own-programs.test.mjs'],
+  ['src/cli/commands/init.mjs', 'deploy/__tests__/coder.test.mjs'],
+  ['web/js/pages/usage.mjs', 'web/js/__tests__/static.test.mjs'],
+  ['src/messaging/voice.mjs', 'src/executor/git-jail/__tests__/life.test.mjs'],
+  ['src/messaging/voice.mjs', 'deploy/__tests__/cloud-metadata.test.mjs'],
+  ['src/config/bootstrap.mjs', 'docs/__tests__/docs.test.mjs'],
+  ['src/daemon.mjs', 'src/__tests__/activation.test.mjs'],
+  [
+    'src/services/notification-sources.mjs',
+    'src/core/__tests__/cut-text.test.mjs',
+  ],
+  ['src/core/proc.mjs', 'src/executor/__tests__/command-advice.test.mjs'],
+  [
+    'src/messaging/voice.mjs',
+    'src/executor/__tests__/nested-repository-commands.test.mjs',
+  ],
+  ['src/core/time.mjs', 'src/git/__tests__/real-commits.test.mjs'],
+  ['src/cli/index.mjs', 'src/security/__tests__/gate.test.mjs'],
+  ['src/updates/container.mjs', 'src/updates/__tests__/container.test.mjs'],
+  ['src/messaging/voice.mjs', 'web/js/lib/__tests__/audit-actions.test.mjs'],
+  ['web/js/pages/usage.mjs', 'src/cli/__tests__/parity.test.mjs'],
+  ['web/js/pages/usage.mjs', 'web/js/__tests__/routes.test.mjs'],
+  [
+    'web/js/pages/usage.mjs',
+    'web/js/components/__tests__/markdown-field.test.mjs',
+  ],
+  [
+    'web/js/components/navigation.mjs',
+    'web/js/lib/__tests__/integration-kinds.test.mjs',
+  ],
+]) {
+  it(`runs ${reader}, which reads or starts ${path}`, () => {
+    const selected = affected([path]);
+    assert.ok(selected);
+    assert.ok(selected.test.includes(reader));
+    assert.ok(selected.test.length < affectedTests);
+  });
+}
+
 it('includes the tests that scan the changed tree', () => {
   const story = 'web/js/components/__tests__/disclosure.stories.mjs';
   assert.deepEqual(affected([story])?.test.toSorted(), [
     '.github/__tests__/workflows.test.mjs',
+    'src/cli/__tests__/parity.test.mjs',
     'web/js/__tests__/model-select.test.mjs',
     'web/js/__tests__/native-title.test.mjs',
+    'web/js/__tests__/routes.test.mjs',
+    'web/js/__tests__/static.test.mjs',
+    'web/js/components/__tests__/markdown-field.test.mjs',
     'web/js/components/__tests__/stories.test.mjs',
+    'web/js/lib/__tests__/integration-kinds.test.mjs',
   ]);
   const daemon = affected(['src/executor/prompt.mjs'])?.test;
   assert.ok(daemon?.includes('src/core/__tests__/events.test.mjs'));

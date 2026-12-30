@@ -11,19 +11,43 @@ import { MENTIONS, TEST, installed, literal, loads } from './check-paths.mjs';
 /** Searches the whole tree for installs from the npm registry. */
 const GUARD = '.github/__tests__/workflows.test.mjs';
 
-/** Tests that read every module below a folder, which no import shows.
+/** Tests that read modules below a folder by path, or start the CLI or the
+ * daemon as a program, which no import shows. `job-end` and `e2e/smoke` start
+ * the CLI too. They are left to the full suite on GitHub, as they would double
+ * the wait for a small change.
  * @type {Record<string,string[]>} */
 const SCANS = {
   src: [
     GUARD,
+    'deploy/__tests__/cloud-metadata.test.mjs',
+    'deploy/__tests__/coder.test.mjs',
+    'docs/__tests__/docs.test.mjs',
+    'src/__tests__/activation.test.mjs',
+    'src/__tests__/daemon.test.mjs',
+    'src/__tests__/own-programs.test.mjs',
+    'src/access/__tests__/access.test.mjs',
+    'src/core/__tests__/cut-text.test.mjs',
     'src/core/__tests__/events.test.mjs',
+    'src/executor/__tests__/command-advice.test.mjs',
+    'src/executor/__tests__/nested-repository-commands.test.mjs',
+    'src/executor/git-jail/__tests__/life.test.mjs',
+    'src/git/__tests__/real-commits.test.mjs',
+    'src/security/__tests__/gate.test.mjs',
+    'src/updates/__tests__/container.test.mjs',
+    'web/js/lib/__tests__/audit-actions.test.mjs',
+    'web/js/lib/__tests__/queue-titles.test.mjs',
     'web/js/pages/logs/__tests__/rows.test.mjs',
   ],
   web: [
     GUARD,
+    'src/cli/__tests__/parity.test.mjs',
     'web/js/__tests__/model-select.test.mjs',
     'web/js/__tests__/native-title.test.mjs',
+    'web/js/__tests__/routes.test.mjs',
+    'web/js/__tests__/static.test.mjs',
+    'web/js/components/__tests__/markdown-field.test.mjs',
     'web/js/components/__tests__/stories.test.mjs',
+    'web/js/lib/__tests__/integration-kinds.test.mjs',
   ],
 };
 
