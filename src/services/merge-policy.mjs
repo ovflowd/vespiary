@@ -214,40 +214,27 @@ export async function enrollReview(deps, row, result, { now, parent }) {
  * @param {unknown} ci - Stored override
  * @returns {boolean} Whether it is a legacy value
  */
-const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
+export const isLegacyCi = ci =>
+  ci !== undefined && !ciSettings.safeParse(ci).success;
 
-const ciSettingKeys = ciSettings.keyof().options;
+const jsonValue = z.json();
+const legacyCiSchema = z
+  .unknown()
+  .refine(
+    ci => isLegacyCi(ci) && jsonValue.safeParse(ci).success,
+    'legacyCi must be an inactive legacy CI value'
+  )
+  .optional();
 
-/**
- * Separate an old provider value from the active policy during seed restore.
- * A value with any current CI setting must pass project policy validation.
- * @param {unknown} input - Project input
- * @param {boolean} restoreLegacyCi - Whether this write restores a seed
- * @returns {{input: unknown, legacyCi?: unknown}} Active input and archived CI value
- */
-export function splitLegacyCi(input, restoreLegacyCi) {
-  if (
-    restoreLegacyCi &&
-    isPlainObject(input) &&
-    isPlainObject(input.providerOverrides)
-  ) {
-    const { ci, ...overrides } = input.providerOverrides;
-    if (
-      ci !== null &&
-      isLegacyCi(ci) &&
-      !(
-        isPlainObject(ci) && ciSettingKeys.some(key => Object.hasOwn(ci, key))
-      ) &&
-      providerOverrides.safeParse({ ci }).success
-    ) {
-      return {
-        input: { ...input, providerOverrides: overrides },
-        legacyCi: ci,
-      };
+export const singleCiOverride = z.refine(
+  (
+    /** @type {{providerOverrides?: Record<string, unknown>, legacyCi?: unknown}} */ {
+      legacyCi,
+      providerOverrides: active,
     }
-  }
-  return { input };
-}
+  ) => legacyCi === undefined || active?.ci === undefined,
+  'Use either legacyCi or providerOverrides.ci on a project'
+);
 
 /** An older node refuses a policy with a key it does not know, so `null` takes
  * this one out instead of being stored.
@@ -267,18 +254,24 @@ function withoutUnset(overrides) {
 
 /**
  * Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
- * @param {Record<string, unknown> | undefined} replacement - Validated replacement
- * @param {unknown} [previousCi] - Original stored value
+ * @param {{providerOverrides?: Record<string, unknown>, legacyCi?: unknown}} data - Validated input
+ * @param {Record<string, unknown> | null} [previous] - Original overrides
  * @returns {string | undefined} The JSON to store
  */
-export function serializeOverrides(replacement, previousCi) {
-  if (replacement === undefined) {
+export function serializeOverrides(
+  { providerOverrides: replacement, legacyCi },
+  previous
+) {
+  if (replacement === undefined && legacyCi === undefined) {
     return undefined;
   }
-  const next = withoutUnset(replacement);
+  const next = withoutUnset(replacement ?? previous ?? {});
   const { ci, ...overrides } = next;
-  if (ci === undefined && isLegacyCi(previousCi)) {
-    return toJson({ ...overrides, ci: previousCi });
+  if (legacyCi !== undefined) {
+    return toJson({ ...overrides, ci: legacyCi });
+  }
+  if (ci === undefined && isLegacyCi(previous?.ci)) {
+    return toJson({ ...overrides, ci: previous?.ci });
   }
   return toJson(ci === null ? overrides : next);
 }
@@ -314,6 +307,11 @@ export const overrideSchema = providerOverrides
     'Invalid project policy'
   )
   .optional();
+export const projectOverrideFields = {
+  providerOverrides: overrideSchema,
+  legacyCi: legacyCiSchema,
+};
+
 const projectSettings = z.looseObject({
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),

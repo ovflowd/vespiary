@@ -1,4 +1,4 @@
-import { listQuery, restoreQuery } from '#api/routes/projects.mjs';
+import { listQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
 import {
   createSchema as projectCreate,
@@ -11,7 +11,7 @@ import { ADMIN, READ } from '../roles.mjs';
 /** @import { Operation } from '../types.d.ts' */
 
 const restoreCi =
-  'Seed restore uses `restoreLegacyCi=true` to preserve an old providerOverrides.ci value for re-export. Legacy values do not control CI.';
+  'To restore an inactive legacy CI value for re-export, send `legacyCi` and omit `providerOverrides.ci`.';
 
 /** @type {Operation[]} */
 export const PROJECTS = [
@@ -47,7 +47,6 @@ export const PROJECTS = [
     summary: 'Add a project',
     description: `For a Git URL, set \`autoPush\` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit \`pushBranches\` takes precedence. On a standalone node, a \`path\` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a \`warning\` naming any other projects whose folders overlap. A file project names its \`remote\` and a folder under the remote's root as \`source\`. ${restoreCi}`,
     roles: ADMIN,
-    query: restoreQuery,
     body: projectCreate,
     status: 201,
   },
@@ -67,7 +66,6 @@ export const PROJECTS = [
           'The current project revision. A stale revision returns 409 and the current project.',
       },
     ],
-    query: restoreQuery,
     body: projectUpdate,
   },
   {

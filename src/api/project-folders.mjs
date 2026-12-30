@@ -85,14 +85,13 @@ export async function assertSeparateFolder(config, source) {
  * Return warnings only to the admin adding the project, never on later reads.
  * @param {ModuleContext} ctx - The daemon
  * @param {Parameters<ModuleContext['services']['projects']['create']>[0]} input - Project details
- * @param {boolean} restoreLegacyCi - Preserve legacy CI while restoring a seed
  * @returns {Promise<Project & { warning?: string }>} The project, with a warning
  * when its folder overlaps another's
  */
-export async function registerProject(ctx, input, restoreLegacyCi) {
+export async function registerProject(ctx, input) {
   const { projects } = ctx.services;
   if (input.sourceKind !== 'path' || typeof input.source !== 'string') {
-    return projects.create(input, restoreLegacyCi);
+    return projects.create(input);
   }
 
   const folder = await checkProjectFolder(ctx.config, input.source);
@@ -109,7 +108,7 @@ export async function registerProject(ctx, input, restoreLegacyCi) {
       }
     }
   }
-  const project = await projects.create(input, restoreLegacyCi);
+  const project = await projects.create(input);
   return names.length
     ? {
         ...project,

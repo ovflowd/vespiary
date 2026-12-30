@@ -117,48 +117,6 @@ const collectionOver = (client, collection) => ({
 });
 
 /**
- * The project operations used when applying a seed.
- *
- * @param {Client} client - The daemon
- * @returns {ApiServices['projects']} Project lookups and writes
- */
-const projectsOver = client => ({
-  /**
-   * A project by name.
-   *
-   * @param {string} name - The project name
-   * @returns {Promise<any>} The project, or null
-   */
-  find: name => orNull(client.get(`/projects/${enc(name)}`)),
-  /**
-   * Creates a project through `POST /projects`.
-   *
-   * @param {unknown} input - The new project
-   * @param {boolean} [restoreLegacyCi] - Preserve legacy CI while restoring a seed
-   * @returns {Promise<any>} The stored project
-   */
-  create: (input, restoreLegacyCi) =>
-    client.post('/projects', input, { query: { restoreLegacyCi } }),
-  /**
-   * Changes a project through `PATCH /projects/<id>`.
-   *
-   * @param {string} id - The project's id or name
-   * @param {unknown} patch - The changes
-   * @param {Parameters<ApiServices['projects']['update']>[2]} [options] - Expected revision and seed restore mode
-   * @returns {Promise<any>} The stored project
-   */
-  update: (id, patch, options = {}) => {
-    const { revision, restoreLegacyCi } =
-      typeof options === 'number' ? { revision: options } : options;
-    return client.patch(`/projects/${enc(id)}`, patch, {
-      query: { restoreLegacyCi },
-      headers:
-        revision === undefined ? undefined : { 'If-Match': String(revision) },
-    });
-  },
-});
-
-/**
  * The subset of `Services` that `applySeed` uses, implemented over the REST
  * API. Lets `vespiary config import` and a re-run of `vespiary init` go
  * through a running daemon, whose settings cache would not see direct store
@@ -197,7 +155,30 @@ export const createApiServices = (client, reviewed = new Map()) => ({
       );
     },
   }),
-  projects: projectsOver(client),
+  projects: {
+    /**
+     * A project by name.
+     *
+     * @param {string} name - The project name
+     * @returns {Promise<any>} The project, or null
+     */
+    find: name => orNull(client.get(`/projects/${enc(name)}`)),
+    /**
+     * Creates a project through `POST /projects`.
+     *
+     * @param {unknown} input - The new project
+     * @returns {Promise<any>} The stored project
+     */
+    create: input => client.post('/projects', input),
+    /**
+     * Changes a project through `PATCH /projects/<id>`.
+     *
+     * @param {string} id - The project's id or name
+     * @param {unknown} patch - The changes
+     * @returns {Promise<any>} The stored project
+     */
+    update: (id, patch) => client.patch(`/projects/${enc(id)}`, patch),
+  },
   people: collectionOver(client, 'people'),
   accounts: collectionOver(
     {

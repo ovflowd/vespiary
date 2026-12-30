@@ -213,14 +213,12 @@ const seedProjects = (projects, options, checkFolder) =>
       }
 
       if (!existing) {
-        return projects.create(/** @type {any} */ (input), true);
+        return projects.create(/** @type {any} */ (input));
       }
 
       const { name: _name, sourceKind: _sourceKind, ...patch } = input;
 
-      return projects.update(existing.id, /** @type {any} */ (patch), {
-        restoreLegacyCi: true,
-      });
+      return projects.update(existing.id, /** @type {any} */ (patch));
     }
   );
 
