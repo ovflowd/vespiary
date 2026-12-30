@@ -151,8 +151,12 @@ const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
  * @param {Workspace} workspace - Its detached checkout
  * @returns {NonNullable<LaunchSpec['review']>} What the wrapper exports for it
  */
-const reviewSpec = (item, { root, baseCommit, instructions = [] }) => ({
+const reviewSpec = (
+  item,
+  { root, history, baseCommit, instructions = [] }
+) => ({
   root,
+  history,
   commit: baseCommit ?? '',
   account: Boolean(item.state.lentLogin),
   instructions,

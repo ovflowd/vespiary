@@ -16,9 +16,11 @@ import { PermanentJobError } from './errors.mjs';
 import { commitById } from './git.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { retainedBranch } from './own-branch.mjs';
+import { pointCheckout, reviewPaths } from './review-view.mjs';
 import { hasChanges } from './stage-files.mjs';
 
 export { syncClone, loadFiles, locateFolder, commonDirOf } from './clone.mjs';
+export { reviewPaths };
 
 /** @import { Job } from '#services/types.d.ts' */
 /**
@@ -302,6 +304,10 @@ export const addWorktree = async (context, request) => {
   const gitDir = join(commonDir, 'worktrees', basename(worktree));
   await dropUnfinished(request);
   const existing = await pathExists(join(worktree, '.git'));
+  if (existing && job.kind === 'review' && job.mode === 'ro') {
+    // It can point at the repository an earlier attempt read, which goes.
+    await pointCheckout(worktree, gitDir);
+  }
   // Only a recorded commit pins a review. Reviews queued by an earlier
   // release, or of work that recorded no commit, start from their base ref.
   const pinned =
@@ -460,31 +466,3 @@ const pinnedReview = async (context, request, gitDir, existing) => {
   );
   return { branch, baseCommit, created: !existing, gitDir, reviewFiles };
 };
-
-/** @param {unknown} base - Review comparison base
- * @param {string} head - Verified checkout
- * @param {(args:string[])=>Promise<string>} run - Git in the review workspace
- * @returns {Promise<string[] | undefined>}
- * Undefined when there is no recorded path list.
- */
-export async function reviewPaths(base, head, run) {
-  if (
-    typeof base !== 'string' ||
-    !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base)
-  ) {
-    return;
-  }
-  const paths = await run([
-    'diff',
-    '--no-ext-diff',
-    '--no-textconv',
-    '--name-only',
-    '-z',
-    base,
-    head,
-    '--',
-  ]).catch(() => '');
-  if (paths.endsWith('\0')) {
-    return paths.slice(0, -1).split('\0');
-  }
-}

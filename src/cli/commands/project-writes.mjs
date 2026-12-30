@@ -47,7 +47,11 @@ export const printDiff = (ctx, diff) => {
   ctx.out.result(diff, data => {
     if (data.binary) {
       ctx.out.info(`${data.path}: binary file`);
-    } else if (data.truncated && !data.patch) {
+    }
+    if (data.binary && !data.patch) {
+      return;
+    }
+    if (data.truncated && !data.patch) {
       ctx.out.info(`${data.path}: too large to show`);
     } else {
       ctx.io.stdout.write(escapeLines(data.patch));

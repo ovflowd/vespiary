@@ -1,7 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
-import { OFFLINE_GIT } from '#executor/constants.mjs';
-import { git, gitEnvironmentFrom } from '#executor/git.mjs';
+import { gitEnvironmentFrom } from '#executor/git.mjs';
+import { withCopy } from '#executor/verified-repo.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
@@ -201,12 +201,20 @@ async function recoverReviewFiles({ store, paths }, id, token, result) {
     return;
   }
   const { reviewBase, reviewCommit } = fromJson(row.metadata, {});
-  if (reviewCommit !== baseCommit) {
+  if (reviewCommit !== baseCommit || !sha.safeParse(reviewBase).success) {
     return;
   }
-  const cwd = row.source_kind === 'path' ? row.source : paths.repo(row.name);
-  const env = { ...gitEnvironmentFrom(process.env), ...OFFLINE_GIT };
-  return reviewPaths(reviewBase, reviewCommit, args => git(args, { cwd, env }));
+  const repoDir =
+    row.source_kind === 'path' ? row.source : paths.repo(row.name);
+  const at = {
+    repoDir,
+    env: gitEnvironmentFrom(process.env),
+    home: paths.home,
+  };
+  // A copy of the daemon's, where each id is that of its content.
+  return withCopy(at, [String(reviewBase), reviewCommit], run =>
+    reviewPaths(reviewBase, reviewCommit, run)
+  ).catch(() => undefined);
 }
 
 /**

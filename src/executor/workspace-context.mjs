@@ -320,7 +320,7 @@ export const createWorkspaceContext = ({
      * @returns {Record<string, string>} The environment
      */
     worktreeEnv: (workspace, base = env) =>
-      isolated ? pinnedEnv(workspace, base) : base,
+      isolated || workspace.pinned ? pinnedEnv(workspace, base) : base,
   };
 };
 

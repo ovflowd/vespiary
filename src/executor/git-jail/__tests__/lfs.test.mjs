@@ -100,8 +100,10 @@ it('fills checkouts with the files of Git LFS', { skip }, async t => {
     },
     LOGIN
   );
+  // With an agent user the review keeps the pointer: the jobs can write the
+  // LFS store, so nothing in it is vouched for.
   const reviewed = await readFile(join(review.root, 'a.bin'), 'utf8');
-  assert.equal(reviewed, 'new content');
+  assert.equal(reviewed.trim(), stored.trim());
 
   const second = await commitFile(h.root, files, 'b.bin');
   const next = await h.prepare('j_second', {}, LOGIN);

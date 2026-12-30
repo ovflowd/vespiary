@@ -87,19 +87,26 @@ export const PatchTable = ({ patch, path }) => {
  * @returns {Markup} The content
  */
 export const DiffContent = ({ diff, path }) => {
+  const cut = diff.truncated
+    ? html`<p class="muted small">Cut short: only the start is shown.</p>`
+    : null;
   if (diff.binary) {
-    return html`<p class="muted">Binary file: its changes are not shown.</p>`;
+    // A single NUL byte makes a source file binary: it must stay readable.
+    return diff.patch
+      ? html`${cut}
+          <details open=${!diff.patch.includes('\uFFFD')}>
+            <summary>Binary file: show it read as text</summary>
+            <${PatchTable} key=${path} patch=${diff.patch} path=${path} />
+          </details>`
+      : html`<p class="muted">Binary file: its changes are not shown.</p>`;
   }
 
   if (diff.truncated && !diff.patch) {
     return html`<p class="muted">Too large to show here.</p>`;
   }
 
-  const patch = html`${
-      diff.truncated
-        ? html`<p class="muted small">Cut short: only the start is shown.</p>`
-        : null
-    } <${PatchTable} key=${path} patch=${diff.patch} path=${path} />`;
+  const patch = html`${cut}
+    <${PatchTable} key=${path} patch=${diff.patch} path=${path} />`;
   return diff.markdown
     ? html`<${MarkdownDiff}
         key=${path}

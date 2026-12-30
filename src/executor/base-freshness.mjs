@@ -1,6 +1,5 @@
 import { conflict } from '#core/errors.mjs';
 
-import { resolveBase, resolveCommit } from './branches.mjs';
 import { openConflicts } from './conflict-hunks.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { comparisonTree, mergeLists } from './merge-lists.mjs';
@@ -18,54 +17,18 @@ import {
   stageWork,
   UnresolvedMerge,
 } from './merge-work.mjs';
-import { namedTarget, prepareReview, targetRef } from './review-base.mjs';
+import { currentTarget, integrateReview } from './review-base.mjs';
 import { hasChanges } from './stage-files.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
 export { hasChanges } from './stage-files.mjs';
 
+/** @import { ReviewRepository } from './review-history.mjs' */
 /** @import {ExecJob,FinalizeInput,GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {MergeState} from './merge-work.mjs' */
 /** @typedef {Job & Pick<ExecJob,'checkedLater'|'rebaseQueue'>} CheckedJob */
-
-/** Return the current target of work that has to follow it.
- * @param {WorkspaceContext} context - Trusted Git runner
- * @param {Workspace} workspace - Prepared worktree
- * @param {Job} job - Job whose base is tracked
- * @returns {Promise<string | null>} Null when no target can be resolved.
- */
-const currentTarget = async (context, workspace, job) => {
-  if (
-    !workspace.repoDir ||
-    !workspace.isGit ||
-    isIntegration(job) ||
-    !(job.mode === 'rw' || typeof job.metadata?.reviewCommit === 'string')
-  ) {
-    return null;
-  }
-  const baseRef = targetRef(job, workspace.checkedOutBase);
-  if (baseRef === undefined) {
-    return null;
-  }
-  if (
-    job.kind === 'review' &&
-    job.metadata.checkReviewBase &&
-    workspace.remote
-  ) {
-    return namedTarget(context, workspace, baseRef);
-  }
-  const recorded =
-    job.kind === 'review' ? job.metadata?.reviewBase : workspace.baseCommit;
-  const start = [recorded, baseRef].find(value => objectId.test(value));
-  const { baseCommit } = await resolveBase(context, workspace.repoDir, {
-    baseRef,
-    remote: workspace.remote,
-    start: start ?? null,
-  });
-  return baseCommit;
-};
 
 /** Return the current target when the worktree has yet to integrate it.
  * @param {WorkspaceContext} context - Trusted Git runner
@@ -176,31 +139,14 @@ export async function compareTarget(context, workspace, job, target) {
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
  * @param {CheckedJob} job - Job about to launch
- * @param {{auth?: Record<string,string>,target?:string}} [remote] - Transport and already fetched publication target
+ * @param {{auth?: Record<string,string>,target?:string,history?:ReviewRepository}} [remote] - Transport, an already fetched publication target and a review's own repository
  * @returns {Promise<Workspace>}
  * The workspace with the new base and any unresolved merge recorded.
  */
 export async function integrateBase(context, workspace, job, remote = {}) {
-  const { auth, target: refreshed } = remote;
+  const { auth, target: refreshed, history } = remote;
   if (job.kind === 'review') {
-    const target = await currentTarget(context, workspace, job);
-    if (target) {
-      return prepareReview(context, workspace, job, { target, auth });
-    }
-    // A review that only names a branch compares it with the default branch.
-    // Without one, there is nothing more to load.
-    let main = null;
-    if (workspace.repoDir) {
-      main = await resolveCommit(
-        context,
-        workspace.repoDir,
-        'refs/remotes/origin/HEAD'
-      );
-    }
-    if (main) {
-      await loadMerge(context, workspace, [main, 'HEAD'], auth).catch(() => {});
-    }
-    return workspace;
+    return integrateReview(context, workspace, job, { auth, history });
   }
   let base = refreshed ?? null;
   if (!base) {

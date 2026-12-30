@@ -1,18 +1,20 @@
 import { qualifiedBranchName } from '#git/branches/work-target.mjs';
 
-import { resolveBase } from './branches.mjs';
+import { resolveBase, resolveCommit } from './branches.mjs';
 import { openConflicts } from './conflict-hunks.mjs';
 import { STALE_BASE } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
+import { isIntegration } from './integration-job.mjs';
 import { named } from './landing-rule.mjs';
 import { comparisonTree } from './merge-lists.mjs';
 import { identity, loadMerge, objectId } from './merge-work.mjs';
+import { reviewPaths } from './review-view.mjs';
 import { TRACKING } from './tracking-refs.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
-import { reviewPaths } from './worktree.mjs';
 
 /** @import {GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
+/** @import {ReviewRepository} from './review-history.mjs' */
 
 /** Where the work's own changes start. A branch can take in the target between
  * two reviews, and nobody has to review that part again.
@@ -168,7 +170,11 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
       loaded = known !== null;
     }
     if (loaded) {
-      start = await ownChanges(context, options, reviewBase, merged);
+      // The target says how its files merge: the work could say `-merge` and
+      // keep its own side, and so take a file out of what is up for review.
+      const env = { ...options.env, GIT_ATTR_SOURCE: target };
+      const at = { ...options, env };
+      start = await ownChanges(context, at, reviewBase, merged);
     }
   }
   if (start !== reviewBase) {
@@ -182,3 +188,78 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
   const reviewFiles = await reviewPaths(start, 'HEAD', run);
   return { ...workspace, reviewFiles, baseUpdate: notes.join(' ') };
 }
+
+/** Return the current target of work that has to follow it.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {Workspace} workspace - Prepared worktree
+ * @param {Job} job - Job whose base is tracked
+ * @returns {Promise<string | null>} Null when no target can be resolved.
+ */
+export const currentTarget = async (context, workspace, job) => {
+  if (
+    !workspace.repoDir ||
+    !workspace.isGit ||
+    isIntegration(job) ||
+    !(job.mode === 'rw' || typeof job.metadata?.reviewCommit === 'string')
+  ) {
+    return null;
+  }
+  const baseRef = targetRef(job, workspace.checkedOutBase);
+  if (baseRef === undefined) {
+    return null;
+  }
+  if (
+    job.kind === 'review' &&
+    job.metadata.checkReviewBase &&
+    workspace.remote
+  ) {
+    return namedTarget(context, workspace, baseRef);
+  }
+  const recorded =
+    job.kind === 'review' ? job.metadata?.reviewBase : workspace.baseCommit;
+  const start = [recorded, baseRef].find(value => objectId.test(value));
+  const { baseCommit } = await resolveBase(context, workspace.repoDir, {
+    baseRef,
+    remote: workspace.remote,
+    start: start ?? null,
+  });
+  return baseCommit;
+};
+
+/**
+ * Brings a review up to date with its target, which it never merges.
+ *
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {Workspace} workspace - Prepared checkout
+ * @param {Job} job - The review
+ * @param {{auth?:Record<string,string>,history?:ReviewRepository}} remote - Git
+ * credential, and the repository the review reads
+ * @returns {Promise<Workspace>} The same checkout, with what to tell the
+ * reviewer
+ */
+export const integrateReview = async (context, workspace, job, remote) => {
+  const { auth, history } = remote;
+  const read = history?.view ?? workspace;
+  const target = await currentTarget(context, read, job);
+  if (target) {
+    await history?.add([target]);
+    const reviewed = await prepareReview(context, read, job, { target, auth });
+    const { reviewFiles, baseUpdate } = reviewed;
+    return history ? { ...workspace, reviewFiles, baseUpdate } : reviewed;
+  }
+  // A review that only names a branch compares it with the default branch.
+  // Without one, there is nothing more to load.
+  let main = null;
+  if (workspace.repoDir) {
+    main = await resolveCommit(
+      context,
+      workspace.repoDir,
+      'refs/remotes/origin/HEAD'
+    );
+  }
+  if (main) {
+    await history?.add([main]);
+    await loadMerge(context, read, [main, 'HEAD'], auth).catch(() => {});
+  }
+  return workspace;
+};

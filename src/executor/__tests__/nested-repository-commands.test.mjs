@@ -12,6 +12,7 @@ const ALLOWED = {
   'index-pack': 'checks a pack in a repository of our own',
   add: 'only without an agent user, as the runners refuse it',
   'cat-file': 'reads objects',
+  'check-ignore': 'reads ignore rules and names',
   'check-ref-format': 'reads its argument',
   'checkout-index': 'writes files of a review export, in a sandbox',
   'cherry-pick': 'only --no-commit, and without fetches in submodules',

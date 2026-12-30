@@ -50,7 +50,7 @@ const DIFFS_DIR = 'diffs';
 // No system or global config, no attributes file, no replace refs: what git
 // shows depends only on the two commits. Contents a partial clone left out are
 // an error, never a fetch.
-const PLAIN_ENV = Object.freeze({
+export const PLAIN_ENV = Object.freeze({
   GIT_CONFIG_NOSYSTEM: '1',
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_NO_REPLACE_OBJECTS: '1',
@@ -406,19 +406,20 @@ const capPatch = patch => {
 /**
  * The unified diff of one file of a range. A rename's diff covers both of its
  * paths. Whether the file is binary is the caller's to say, from `--numstat`:
- * a line of the patch can read as if git said so.
+ * a line of the patch can read as if git said so. One byte makes a file binary
+ * to git, so who has to see all of it asks for it as text too.
  *
  * @param {RangeDeps} deps - git
  * @param {string} plain - The diff repository
  * @param {Range} range - The commits
- * @param {Pick<ChangedFile, 'path' | 'oldPath' | 'binary'> & { mask?: (text: string) => string }}
- * file - One of the range's files, and what hides secrets in its patch before
- * it is cut
+ * @param {Pick<ChangedFile, 'path' | 'oldPath' | 'binary'> & { mask?: (text: string) => string, asText?: boolean }}
+ * file - One of the range's files, what hides secrets in its patch before it is
+ * cut, and whether a binary one gets a patch
  * @returns {Promise<FilePatch & { sizes: number[] }>} The diff, and the file's
  * size at each commit
  */
 export const filePatch = async (deps, plain, range, file) => {
-  const { path, oldPath, binary, mask } = file;
+  const { path, oldPath, binary, mask, asText } = file;
   const sizes = await Promise.all([
     blobSize(deps, plain, range.base, oldPath ?? path),
     blobSize(deps, plain, range.head, path),
@@ -428,7 +429,7 @@ export const filePatch = async (deps, plain, range, file) => {
     return { binary, truncated: true, patch: '', sizes };
   }
 
-  if (binary) {
+  if (binary && !asText) {
     return { binary, truncated: false, patch: '', sizes };
   }
 
@@ -437,6 +438,7 @@ export const filePatch = async (deps, plain, range, file) => {
   // and leave it out of a patch that is cut.
   const raw = await diffRange(deps, plain, { ...range, paths }, [
     '--no-color',
+    ...(binary ? ['--text'] : []),
     ...(oldPath === undefined
       ? ['--no-renames']
       : ['-M', `--rotate-to=${path}`]),

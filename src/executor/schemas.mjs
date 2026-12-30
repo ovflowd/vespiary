@@ -78,6 +78,8 @@ export const launchSpecSchema = z.strictObject({
   review: z
     .strictObject({
       root: z.string().min(1),
+      // The repository its Git reads come from.
+      history: z.string().min(1).optional(),
       commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
       account: z.boolean(),
       files: z.array(z.string()).optional(),

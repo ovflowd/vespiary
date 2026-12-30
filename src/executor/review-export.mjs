@@ -14,6 +14,7 @@ import {
 } from './constants.mjs';
 import { checkInstallTree } from './review-install.mjs';
 import { clearInstructions, fitsInto } from './review-instructions.mjs';
+import { showSubmodules, unhide } from './review-view.mjs';
 import { sandboxedCommand } from './sandbox-probe.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
@@ -53,7 +54,7 @@ export const exportReview = async ({ spec, files, env }) => {
   if (below.split(sep).includes('..')) {
     throw new Error('unsafe review export directory');
   }
-  await materialize(review.root, review.commit, scratch, env.PATH ?? '');
+  await materialize(readFrom(review), review.commit, scratch, env.PATH ?? '');
   await assertDirectory(root, spec.cwd);
   if (spec.setup?.reviewInstall) {
     await checkInstallTree(root, spec.cwd);
@@ -88,7 +89,7 @@ export const settleExport = async ({ spec, files, env }) => {
   const { scratch } = files;
   const root = join(scratch, 'export');
   const index = await privateIndex(
-    review.root,
+    readFrom(review),
     review.commit,
     scratch,
     env.PATH ?? ''
@@ -122,6 +123,15 @@ export const settleExport = async ({ spec, files, env }) => {
 };
 
 /**
+ * The review's own repository, else its checkout. Not through the checkout,
+ * whose `.git` file a job can write.
+ *
+ * @param {{ root: string, history?: string }} review - What to export
+ * @returns {string} Where to read
+ */
+const readFrom = ({ root, history }) => history ?? root;
+
+/**
  * Only after setup has ended and its repositories are gone. Keep our own
  * index and detached HEAD, never the source config, hooks or worktree.
  * @param {Awaited<ReturnType<typeof privateIndex>>} index - Private repository
@@ -146,6 +156,16 @@ const attachHistory = async ({ git, repo, from, objects }, root, commit) => {
   await writeFile(join(meta, 'HEAD'), `${commit}\n`);
   await git([...local, 'read-tree', commit]);
   await copyRefs(git, repo, from);
+  await showSubmodules(
+    args => git([...local, ...args]),
+    join(meta, 'config'),
+    commit
+  );
+  const tree = ['-C', root, `--git-dir=${meta}`, `--work-tree=${root}`];
+  await unhide(
+    (args, input) => git([...tree, ...args], { input, encoding: 'latin1' }),
+    root
+  );
   await writeFile(join(root, '.git'), 'gitdir: ../index/.git\n', {
     flag: 'wx',
   });
@@ -263,7 +283,8 @@ const privateIndex = async (source, commit, scratch, path) => {
   await mkdir(join(meta, 'info'), { recursive: true });
   await writeFile(
     join(meta, 'info', 'attributes'),
-    '* -text -crlf -filter -ident -working-tree-encoding !eol\n'
+    // Every file shows as text, whatever the reviewed commit says about it.
+    '* diff -text -crlf -filter -ident -working-tree-encoding !eol\n'
   );
   await writeFile(
     join(meta, 'objects', 'info', 'alternates'),
@@ -307,7 +328,7 @@ export const materialize = async (source, commit, scratch, path) => {
 /**
  * @param {string} scratch - Writable directory
  * @param {string} path - Executable search path
- * @returns {(args: string[], io?: {input?: string, outFile?: string}) => Promise<string>} Isolated Git runner
+ * @returns {(args: string[], io?: {input?: string | Buffer, outFile?: string, encoding?: 'utf8' | 'latin1'}) => Promise<string>} Isolated Git runner
  */
 const exportGit = (scratch, path) => {
   const env = {
@@ -319,10 +340,11 @@ const exportGit = (scratch, path) => {
     ...REAL_COMMITS_ENV,
   };
   /** @param {string[]} args - Git command
-   * @param {{input?: string, outFile?: string}} [io] - Stdin text or a file for stdout
+   * @param {{input?: string | Buffer, outFile?: string, encoding?: 'utf8' | 'latin1'}} [io]
+   * Stdin, a file for stdout, or how to read stdout
    * @returns {Promise<string>} Git stdout without its final newline, if captured
    */
-  return async (args, { input, outFile } = {}) => {
+  return async (args, { input, outFile, encoding } = {}) => {
     const git = {
       command: 'git',
       args: ['--no-replace-objects', ...REAL_OBJECTS_ARGS, ...args],
@@ -331,7 +353,11 @@ const exportGit = (scratch, path) => {
     const options = { env, timeoutMs: SETUP_TIMEOUT_MS };
     const running =
       outFile === undefined
-        ? runCommand(boxed.command, boxed.args, { ...options, input })
+        ? runCommand(boxed.command, boxed.args, {
+            ...options,
+            input,
+            encoding,
+          })
         : runToFile(boxed.command, boxed.args, { ...options, outFile });
     const result = await running;
     if (result.code !== 0) {

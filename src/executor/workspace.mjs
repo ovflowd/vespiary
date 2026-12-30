@@ -11,7 +11,7 @@ import {
   integrateBase,
   stageResolution,
 } from './base-freshness.mjs';
-import { mergeBases, resolveCommit } from './branches.mjs';
+import { mergeBases } from './branches.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { startOf } from './final-commits.mjs';
@@ -93,15 +93,11 @@ const gitWorkspace = async (context, job, project, auth) => {
     await loadFiles(context, repoDir, commits, auth);
   }
 
+  // As the host named it, also when the clone no longer has it.
   const { defaultBranch } = project;
-  let defaultTip = null;
-  if (defaultBranch) {
-    defaultTip = await resolveCommit(
-      context,
-      repoDir,
-      `${TRACKING}${defaultBranch}`
-    );
-  }
+  const defaultTip = defaultBranch
+    ? (context.tips.get(repoDir)?.get(`${TRACKING}${defaultBranch}`) ?? null)
+    : null;
 
   return {
     cwd: worktree,
@@ -162,8 +158,9 @@ const snapshotWorkspace = async (context, job, project) => {
     commonDir,
     ...added,
   };
-  if (context.isolated && readsHistory(job)) {
-    await shareHistory(context, job, workspace);
+  if (readsHistory(job)) {
+    const history = await shareHistory(context, job, workspace, { project });
+    await history.seal();
   }
 
   return workspace;
@@ -405,5 +402,20 @@ async function prepareWorkspace(context, job, project, auth) {
       );
     }
   }
-  return integrateBase(context, workspace, job, { auth });
+  if (!readsHistory(job) || !workspace.isGit) {
+    return integrateBase(context, workspace, job, { auth });
+  }
+  // All that is read of a review from here on has ids of its content.
+  const history = await shareHistory(
+    context,
+    job,
+    /** @type {Parameters<typeof shareHistory>[2]} */ (workspace),
+    { project, auth }
+  );
+  const reviewed = await integrateBase(context, workspace, job, {
+    auth,
+    history,
+  });
+  await history.seal();
+  return reviewed;
 }

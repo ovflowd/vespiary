@@ -279,6 +279,14 @@ cat "$FAKE_AGENT_LINES_FILE"
   assert.equal(scratch, false);
   const installed = await pathExists(join(tree, 'node_modules'));
   assert.equal(installed, false);
+  // The job is over before its cleanup, which points the checkout back.
+  await waitUntil(
+    async () => {
+      const status = await executor.status();
+      return status.jobs.length === 0;
+    },
+    { what: 'the cleanup of the review' }
+  );
   assert.equal(git(tree, ['status', '--porcelain']), '');
   assert.equal(done.metadata.commit, undefined);
 });

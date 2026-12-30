@@ -119,11 +119,11 @@ export const cleanup = async (runtime, item) => {
     { what: 'remove the scratch directory', jobId },
     () => removeTree(files.scratch)
   );
-  if (runtime.isolated && readsHistory(item.state.job)) {
+  if (readsHistory(item.state.job)) {
     await bestEffort(
       runtime,
       { what: "remove the review's repository", jobId },
-      () => removeHistory(files.dir)
+      () => removeHistory(files.dir, item.state.workspace)
     );
   }
   await bestEffort(

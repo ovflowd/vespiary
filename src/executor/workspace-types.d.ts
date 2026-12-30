@@ -39,6 +39,10 @@ export interface Workspace {
   commonDir: string | null;
   /** The worktree's own git dir (`<commonDir>/worktrees/<name>`). */
   gitDir: string | null;
+  /** A review's own repository, where its checkout points. */
+  history?: string;
+  /** Git reads from these git dirs, whatever the checkout's `.git` says. */
+  pinned?: boolean;
   /** Null for detached (ro) worktrees and plain folders. */
   branch: string | null;
   reviewFiles?: string[];
@@ -54,7 +58,10 @@ export interface Workspace {
   created: boolean;
 }
 
-export type WorktreeRef = Pick<Workspace, 'root' | 'commonDir' | 'gitDir'>;
+export type WorktreeRef = Pick<
+  Workspace,
+  'root' | 'commonDir' | 'gitDir' | 'pinned'
+>;
 
 export interface AddedWorktree {
   branch: string | null;

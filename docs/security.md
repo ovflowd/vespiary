@@ -1450,9 +1450,42 @@ user has no service manager running, start processes outside their own unit. Eve
 same agent user, though, so a job can read another job's files, including its token. A `path`
 project's setup command also runs as the agent user.
 
-A hostile job can make the review and the **Changes** tab show other text than the pushed commit
-holds. Look at the change on the Git host before you approve work of a job that read text from
-strangers, and use no standing or automatic approval for such projects.
+A review and the **Changes** tab don't read the clone itself. The daemon packs what they need into a
+repository of its own and lets Git compute every object ID from the content again. That repository
+borrows nothing from the clone and takes no replacement, graft or commit-graph from it. An object
+that is not what its name says stops the review, or the **Changes** tab, with an error that names
+it. A history that was cut short (a shallow repository) stops them too, where the cut would change
+what is compared, except a cut that one of your own folders already has in the history of its
+default branch or of the reviewed target. A review's repository has branches only where the host has
+them, or, for one of your own folders, the default branch as the folder has it. It has no tags,
+because a job can make them, so `git describe` finds none in a review. What a change does to hide
+itself doesn't count in a diff or a search: a `.gitattributes` that turns diffs off, a `.gitmodules`
+that ignores a submodule, `.ignore` files, and `.gitignore` rules that match tracked files or are
+links. A file that Git takes for binary, for example because of one NUL byte, can still be read as
+text in the **Changes** tab. The review's export, where tests run, holds every file as it is stored.
+The review's checkout holds them as Git writes a checkout, so with converted line endings and the
+files of Git LFS. With an agent user, those stay pointer files, so a test that needs them fails in a
+review. It differs from the commit in one
+more way, so that no search skips a file: `.ignore`, `.rgignore` and linked `.gitignore` files are
+removed, and lines of a `.gitignore` that match a tracked file are blanked, or the file is removed
+where that is not enough.
+
+A review's repository is in its job folder until the review ends. For a Git or folder project it
+holds the whole history of the reviewed commit, about as much as a fresh clone. The **Changes** tab
+keeps one for each project in `diffs/` in the daemon's home, with all commits and the files of the
+ones it has shown.
+
+This is about what is read from a clone, not about who else can write what a review has in front of
+it. A job that runs beside a review, as the same user, can still change the review's export or what
+the reviewer says, and without an agent user a job can write everything the daemon can. Look at the
+change on the Git host before you approve work of a job that read text from strangers, and use no
+standing or automatic approval for such projects.
+
+In a folder project, more still counts, because jobs write the folder's `.git` and what its branches
+say there is taken as yours. A job can move `main` itself. The review then misses what the job put
+there, and follows its `AGENTS.md` as the project's. A job can also cut the history of `main`, which
+the review takes as it takes your own shallow clone. The [merge queue](merge-queue.md) does not
+serve folder projects, so nothing lands there on its own.
 
 Jobs can write the branches and tags in a shared clone. So before each job the daemon asks the
 project's host where its branches are, starts and compares work from that answer, and copies it into

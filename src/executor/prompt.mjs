@@ -309,7 +309,8 @@ export const promptText = (
   const closed = isClosed({ isolated, project, job });
   const saving = { push, commits, checks, closed };
   const lines = [
-    `You are running Vespiary job ${job.id} ("${job.title}") in project ${project.name}.`,
+    // One quoted line: a title can hold text that reads as the prompt's own.
+    `You are running Vespiary job ${job.id} (${JSON.stringify(String(job.title).replaceAll(/[\s\p{Cc}]+/gu, ' '))}) in project ${project.name}.`,
     review
       ? `- Read-only review of ${workspace.baseCommit}. Use the read-only checkout at ${workspace.cwd} for Git history. Leave the checkout and Git metadata unchanged. Do not commit or push.`
       : `- Work only inside ${workspace.cwd}.`,
