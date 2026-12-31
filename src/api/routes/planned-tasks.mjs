@@ -107,6 +107,17 @@ const shown = async (ctx, id) => {
 };
 
 /**
+ * An orchestrator could copy what somebody wrote into a job of its own, which
+ * would then carry nobody who asked for it.
+ *
+ * @param {{ role: string }} auth - Who reads
+ * @param {Record<string, any>} task - A task
+ * @returns {Record<string, any>} It, without its words for an orchestrator
+ */
+const withheld = ({ role }, task) =>
+  role === 'orchestrator' ? { ...task, title: '', body: '' } : task;
+
+/**
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
  * @returns {Promise<unknown>} The open tasks in order, then the others
@@ -121,7 +132,16 @@ const listPlanned = async (ctx, request) => {
     project = await visibleProject(ctx.services, auth, query.project);
   }
 
-  return ctx.services.tasks.list({ ...query, scope, project: project?.id });
+  // A search would tell an orchestrator what the words it may not see say.
+  const q = auth.role === 'orchestrator' ? undefined : query.q;
+  const page = await ctx.services.tasks.list({
+    ...query,
+    q,
+    scope,
+    project: project?.id,
+  });
+
+  return { ...page, tasks: page.tasks.map(task => withheld(auth, task)) };
 };
 
 /**
@@ -131,9 +151,11 @@ const listPlanned = async (ctx, request) => {
  */
 const getPlanned = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  await projectOfTask(ctx, authOf(request), id);
+  const auth = authOf(request);
+  await projectOfTask(ctx, auth, id);
+  const { task } = await shown(ctx, id);
 
-  return shown(ctx, id);
+  return { task: withheld(auth, /** @type {Record<string, any>} */ (task)) };
 };
 
 /**

@@ -186,6 +186,21 @@ describe('tasks somebody writes down', () => {
     );
   });
 
+  it('shows an orchestrator no words of a task', async () => {
+    const task = await written('Words of a person');
+
+    const one = await call('orchestrator', 'GET', `/${task.id}`);
+    const { task: seen } = await expectJson(one, 200);
+    const all = await call('orchestrator', 'GET', '?project=alpha');
+    const page = await expectJson(all, 200);
+    const own = await call('observer', 'GET', `/${task.id}`);
+    const { task: full } = await expectJson(own, 200);
+
+    assert.deepEqual([seen.title, seen.body], ['', '']);
+    assert.doesNotMatch(JSON.stringify(page), /Words of a person/);
+    assert.equal(full.title, 'Words of a person');
+  });
+
   it('starts one for a person token with the right', async () => {
     const task = await written('Over a token');
 

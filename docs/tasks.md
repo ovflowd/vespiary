@@ -64,11 +64,13 @@ Landing works as for any other job. With [approval for each landing](merge-queue
 | Start                                       | Steer and change the queue |
 
 Only people write and start tasks: on the dashboard, with a token of their own, or with the command on
-the server. Orchestrators, jobs and tokens with a role of their own read them at most.
+the server. Orchestrators, jobs and tokens with a role of their own read them at most, and an
+orchestrator sees a task without its title and text.
 
 A job started from a task counts as asked for by the person who started it and by everybody who wrote
 the task's title, text or issue. Where the [orchestrator may approve landings](merge-queue.md), it
-does so only when each of them may approve landings.
+does so only when each of them may approve landings. A standing or automatic approval lands it as it
+lands other queued work.
 
 ## Limits
 
