@@ -1,5 +1,6 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { personPrincipal, tokenPrincipal } from '#services/audit.mjs';
+import { startedByItself } from '#services/queue/self-started.mjs';
 
 import { group } from './queue/summary.mjs';
 
@@ -80,16 +81,21 @@ const find = async (ctx, id) => {
 };
 
 /** @param {Job} job - Any job
- * @returns {unknown[]} The jobs it continues, repairs or repeats, and those
- * that filed the bugs it fixes */
-const sources = ({ parentId, autopilot, metadata }) => [
+ * @returns {unknown[]} The jobs it continues, repairs or repeats */
+const continued = ({ parentId, autopilot, metadata }) => [
   parentId,
   autopilot?.root,
   metadata.rerunOf,
   metadata.retryOf,
   metadata.fixOf,
-  ...(Array.isArray(metadata.filedBy) ? metadata.filedBy : []),
 ];
+
+/** @param {Job} job - Any job
+ * @returns {unknown[]} Those, and the jobs that filed the bugs it fixes */
+const sources = job => {
+  const { filedBy } = job.metadata;
+  return [...continued(job), ...(Array.isArray(filedBy) ? filedBy : [])];
+};
 
 /** Everyone the stored records name as an author or requester of queued work.
  * A fix round, a repair or a rerun carries another name than the work it
@@ -162,6 +168,49 @@ export const nameContributors = async (ctx, lane) => {
   for (const entry of lane.entries) {
     if (!entry.people && group(entry) !== 'Retired') {
       entry.people = await contributors(ctx, lane, entry);
+    }
+  }
+};
+
+/** A release from before the mark left it off what continued such work, so
+ * every job back to the start is asked.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} start - Job of an entry
+ * @returns {Promise<boolean>} Whether Vespiary started it, also where the
+ * history no longer has the job */
+const comesFromItself = async (ctx, start) => {
+  /** @type {Set<unknown>} */
+  const jobs = new Set([start]);
+  for (const id of jobs) {
+    if (typeof id !== 'string') {
+      continue;
+    }
+    const job = await find(ctx, id);
+    if (!job) {
+      if (id === start) {
+        return true;
+      }
+      continue;
+    }
+    if (startedByItself(job)) {
+      return true;
+    }
+    const agent = job.createdBy.match(/^job:(.+)/)?.[1];
+    for (const source of [...continued(job), agent]) {
+      jobs.add(source);
+    }
+  }
+  return false;
+};
+
+/** An entry from before the mark, or one an older member wrote, gets it here,
+ * before anything can land it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Leased queue */
+export const markSelfStarted = async (ctx, lane) => {
+  for (const entry of lane.entries) {
+    if (entry.selfStarted === undefined) {
+      entry.selfStarted = await comesFromItself(ctx, entry.id);
     }
   }
 };

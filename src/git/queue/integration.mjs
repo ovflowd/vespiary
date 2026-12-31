@@ -2,7 +2,7 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
 
 import { opensBatch } from './batch.mjs';
-import { checkReplayModes } from './candidate-history.mjs';
+import { checkReplayModes, noteOverlap } from './candidate-history.mjs';
 import { recordCandidate, refusedLending } from './candidate-jobs.mjs';
 import {
   placeAgain,
@@ -27,6 +27,10 @@ import {
 } from './land.mjs';
 import { trainKey } from './lease.mjs';
 import { policyFor } from './policy.mjs';
+import {
+  noteCandidateChange,
+  noteReviewedChange,
+} from './protected-change.mjs';
 import { resolved } from './recall.mjs';
 import { inspectReplay, response } from './repair.mjs';
 import { requeue } from './retry.mjs';
@@ -73,6 +77,7 @@ export async function integrate(ctx, p, work, source) {
   const checked = checkedAgain.bind(null, ctx, p, lane.base, policy);
   e.approvals = await carriedApprovals(options, base, e, checked);
   e.repairs = await heldRepairs(ctx, options, lane, { entry: e, source });
+  await noteReviewedChange(options, { lane, entry: e, source, p, policy });
   // A fast-forward lands every commit above the target, so the reviewed diff
   // must start at or below it.
   const messages = await subjectsFor(ctx, options, source, e);
@@ -87,12 +92,7 @@ export async function integrate(ctx, p, work, source) {
     direct = await landsAsReviewed(options, e, base);
   }
   if (direct) {
-    const { branch, tip } = await reviewedTip(p.source, source, options);
-    if (tip !== e.head) {
-      throw conflict('Reviewed branch moved');
-    }
-    Object.assign(e, { direct: true, branch, candidate: e.head });
-    return enqueueChecks(ctx, p, work, policy);
+    return landDirect(ctx, p, work, { options, source, policy });
   }
   const method = landingMethod(e, policy.mergeMethod);
   await assertRange(options, e, base, method);
@@ -117,31 +117,20 @@ export async function integrate(ctx, p, work, source) {
   await enqueueIntegration(ctx, work, policy, { source, place, messages });
 }
 
-/** @param {GitOptions} options - Private repo
- * @param {Entry} e - Reviewed work
- * @param {string} base - Target tip
- * @returns {Promise<boolean>} Whether the two ranges touch a common path */
-async function noteOverlap(options, e, base) {
-  if (!e.reviewedBase || e.reviewedBase === base) {
-    return false;
+/** The reviewed commit is the candidate, so nothing builds it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueueWork} work - Entry that covers the target
+ * @param {{options:GitOptions,source:Job,policy:Policy}} at - Private repo, reviewed job and requirements */
+async function landDirect(ctx, p, work, { options, source, policy }) {
+  const { entry: e } = work;
+  const { branch, tip } = await reviewedTip(p.source, source, options);
+  if (tip !== e.head) {
+    throw conflict('Reviewed branch moved');
   }
-  const changed = await git(
-    ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, base],
-    options
-  );
-  const files = await git(
-    ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, e.head],
-    options
-  );
-  const paths = new Set(changed.split('\0'));
-  if (!files.split('\0').some(file => file && paths.has(file))) {
-    e.history = [
-      ...(e.history ?? []),
-      `No overlapping files at ${base}. Preparing a fresh candidate.`,
-    ].slice(-20);
-    return false;
-  }
-  return true;
+  Object.assign(e, { direct: true, branch, candidate: e.head });
+  await noteCandidateChange(options, { entry: e, project: p, policy });
+  await enqueueChecks(ctx, p, work, policy);
 }
 
 /** @param {GitOptions} options - Private repo
@@ -419,6 +408,7 @@ async function schedule(request, job, work, { options, grant, p }) {
   if (policy.requireSignature) {
     await assertSigned(ctx, p, { e, job }, { grant, options });
   }
+  await noteCandidateChange(options, { entry: e, project: p, policy });
   await enqueueChecks(ctx, p, work, policy);
 }
 /** Batches run their checks once for all members, so a member only waits.

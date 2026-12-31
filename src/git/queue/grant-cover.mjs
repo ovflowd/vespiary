@@ -1,3 +1,5 @@
+import { onOneLine, truncate } from '#core/text.mjs';
+
 import { ownPart } from '../contributors.mjs';
 import { inherited, ofThisVersion } from './entry-approvals.mjs';
 import { digest } from './policy.mjs';
@@ -85,6 +87,42 @@ function outsideGrant(parts, grant) {
   }
 }
 
+/** Longest path a person is shown. */
+const SHOWN = 200;
+
+/** @param {Entry} entry - Work to land
+ * @param {Entry[]} [parts] - It and the earlier work that lands with it
+ * @returns {string|undefined} Why a person has to approve this candidate:
+ * Vespiary started the work itself, and it changes a protected path or nobody
+ * could tell */
+export function unaskedChange(entry, parts = [entry]) {
+  const { candidate, head, reviewedBase, protectedChange: note } = entry;
+  // Work without a candidate cannot land, and is read while it gets one.
+  if (!candidate || !parts.some(part => part.selfStarted)) {
+    return;
+  }
+  const current = note?.head === head && note.base === reviewedBase;
+  const path = current ? note.path : null;
+  if (path === '') {
+    return;
+  }
+  const why = 'Needs you: Vespiary started this work itself';
+  if (path === null) {
+    return `${why} and could not check which files it changes.`;
+  }
+  const shown = truncate(onOneLine(path).replaceAll('`', "'"), SHOWN);
+  return `${why}, and it changes \`${shown}\`.`;
+}
+
+/** @param {string|undefined} warning - What a request warns about
+ * @param {Entry} entry - Work it asks about
+ * @returns {string} What a person reads before the request itself */
+export const before = (warning, entry) =>
+  [warning, unaskedChange(entry)]
+    .filter(Boolean)
+    .map(text => `${text} `)
+    .join('');
+
 /** @param {Entry} entry - Work needing approval
  * @param {Entry[]} parts - It and the earlier work that lands with it
  * @param {Policy} policy - Queue requirements
@@ -113,7 +151,12 @@ export function candidateGrantReason(lane, entry, policy) {
   if (inherited(entry, policy)) {
     return 'Checks that also fail on the target need individual approval.';
   }
-  return needsPerson(entry, [entry, ...carried(lane, entry)], policy)
+  const parts = [entry, ...carried(lane, entry)];
+  const unasked = unaskedChange(entry, parts);
+  if (unasked) {
+    return unasked;
+  }
+  return needsPerson(entry, parts, policy)
     ? 'This repair needs individual approval.'
     : undefined;
 }

@@ -1,7 +1,7 @@
 import { forbidden, conflict, VespiaryError } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
-import { nameContributors } from '../contributors.mjs';
+import { markSelfStarted, nameContributors } from '../contributors.mjs';
 import { askToTurnOn } from './alerts.mjs';
 import {
   approver,
@@ -246,10 +246,12 @@ const holdsApproval = async (ctx, lane, entry) => {
 /** Take back what no longer allows a landing: a standing approval, and every
  * approval that stopped counting, which is gone for good. The rest of a batch
  * keeps its own.
- * Work from before the queue kept the names of its people gets them first.
+ * Work from before the queue kept the names of its people, or the mark of work
+ * that Vespiary started, gets them first.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Queue without a push under way */
 export const withdrawEnded = async (ctx, lane) => {
+  await markSelfStarted(ctx, lane);
   if (lane.entries.some(e => e.inFlight)) {
     return;
   }

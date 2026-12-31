@@ -206,6 +206,7 @@ export function waitingEntry(entry) {
     reworked: entry.reworked,
     mergeFix: entry.mergeFix,
     ciRepairWork: entry.ciRepairWork,
+    selfStarted: entry.selfStarted,
     solo: entry.solo,
     gate: entry.gate,
     account: entry.account,

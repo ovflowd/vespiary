@@ -8,6 +8,7 @@ import { checkedBases, checksAgain } from './carried-approvals.mjs';
 import { waitsForChecks } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
+import { before } from './grant-cover.mjs';
 import { landingWarning } from './grant-reviews.mjs';
 import { choseLanding } from './landing-approval.mjs';
 import {
@@ -222,7 +223,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `${warning ? `${warning} ` : ''}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${before(warning, entry)}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,

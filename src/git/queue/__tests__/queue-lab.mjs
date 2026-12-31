@@ -357,7 +357,7 @@ export async function lab(t, policy) {
   const submit = async (baseCommit, parentId, metadata, message) => {
     const job = await queue.enqueue(
       { project: p.id, title: 'work', prompt: 'edit', parentId, metadata },
-      actor
+      hooks.queuedBy ? { by: hooks.queuedBy } : actor
     );
     if (message) {
       await commit(`${message}\n\nVespiary-Job: ${job.id}`, { change: 'work' });

@@ -15,6 +15,8 @@ type LeasedJob = Job & { leaseToken: string };
 type MaybeEnd = JobFailure | undefined;
 
 export interface QueueHooks {
+  /** Who queues submitted work. */
+  queuedBy?: string;
   /** Recheck leadership before the next operation. */
   authorize?: () => Promise<void>;
   /** Host checks pass unless a scenario supplies an answer. */

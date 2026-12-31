@@ -493,3 +493,41 @@ it('cleans up a bug reported outside any job on the default branch', async t => 
   const [job] = await env.upkeep();
   assert.equal(job.baseRef, 'main');
 });
+
+for (const [whose, asked] of /** @type {const} */ ([
+  ['its own', false],
+  ['a request of a person', true],
+])) {
+  it(`marks a clean-up the orchestrator queues as unasked by ${whose}`, async t => {
+    const env = await setup(t);
+    const { services, open, records } = env;
+    const owner = await services.people.create({
+      name: 'Olive',
+      roles: ['owner'],
+    });
+    const request = await services.requests.post({
+      title: 'Clean up',
+      text: 'Please fix the follow-ups.',
+      fromLabel: 'Olive',
+      personId: owner.id,
+      source: 'chat',
+    });
+    const token = await services.tokens.create({
+      label: 'orchestrator',
+      role: 'orchestrator',
+    });
+    await services.memories.grant(token.id);
+    const orchestrator = await open(token.token);
+    await ok(orchestrator, 'followups_add', { ...bug, project: 'demo' });
+    const [record] = await records();
+    assert.equal(record.rule, 'noticed');
+
+    const queued = await ok(orchestrator, 'followups_clean_up', {
+      project: 'demo',
+      ...(asked && { request_id: request.id }),
+    });
+
+    const job = await services.jobs.get(queued.data.jobId);
+    assert.equal(job.metadata.selfStarted, asked ? undefined : true);
+  });
+}

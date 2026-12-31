@@ -257,13 +257,16 @@ export const followupTools = [
      */
     async run(args, call) {
       const actor = await authorizeEnqueue(call, args);
+      // The orchestrator's instructions have it queue these by itself.
+      const selfStarted =
+        call.auth.role === 'orchestrator' && !actor.personId && !actor.askedFor;
       const scope = await scopeFor(call.services, call.auth);
       /** @type {string|null} */
       let held = null;
       const { jobId, count } = await call.services.followups.cleanUp(
         scope,
         args.project,
-        actor,
+        { ...actor, selfStarted },
         {
           include: args.include,
           /** Hold the job while a remote runner's request is open.

@@ -17,6 +17,7 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { qualifiedBranchName } from '#web/lib/queue-address.mjs';
 
 import { getValue } from './kv.mjs';
+import { lineageSources } from './queue/self-started.mjs';
 import { KEEPER } from './review/followup-rules.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -200,14 +201,7 @@ export async function joinRepair({ store, clock }, project, data, by) {
   delete metadata.ciUnread;
   delete metadata.ciRepairWork;
   const agent = by.startsWith('job:') ? by.slice('job:'.length) : undefined;
-  const sources = [
-    agent,
-    data.parentId,
-    data.parent,
-    data.followUpOf,
-    metadata.rerunOf,
-    metadata.fixOf,
-  ].filter(id => typeof id === 'string');
+  const sources = lineageSources(data, by);
   // The checks of the merge queue run no agent.
   if (!sources.length || isCheckRun({ createdBy: by, mode, metadata })) {
     return;

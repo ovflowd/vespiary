@@ -964,7 +964,9 @@ the integration executor and requires a review queued by the daemon or a signed-
 Reviews queued by the orchestrator, an `operator` MCP client or a person's own
 [token](#tokens) or MCP client require an individual landing
 decision. So does a prior request for changes on the same commit or in the same series, even
-after the review is deleted. The grant ends by itself when a setting changes that
+after the review is deleted. And so does work that Vespiary started by itself, when it changes
+[agent instructions, pipelines, hooks, ownership or what the checks
+run](merge-queue.md#work-that-vespiary-started-by-itself). The grant ends by itself when a setting changes that
 decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
 that reviews ([change the settings](merge-queue.md#change-the-settings)). It does not end for a
 change of the model, the effort, the fallbacks or the accounts a review runs with, wherever they

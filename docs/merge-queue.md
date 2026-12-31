@@ -1004,6 +1004,36 @@ asks you to approve it, and the row says why. When the last check found no requi
 the header shows that saved result. The entry [steps aside](#while-work-waits) and stays
 your decision, even if the branch protection changes in the meantime.
 
+### Work that Vespiary started by itself
+
+Nobody asked for a [clean-up of follow-ups](review-convergence.md#who-acts-on-them) that Vespiary
+starts by itself, or that the orchestrator queues without a request of a person. If such work changes
+one of these files, no standing or automatic approval lands it, so a person has to approve it. They
+count in every folder, also when the work moves or deletes them.
+
+| What                                | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Instructions and settings of agents | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.mcp.json`, `opencode.json`, folders such as `.agents/`, `.claude/`, `.codex/`, `.cursor/`, `.gemini/` and `.windsurf/`, and Copilot's files under `.github/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Pipelines                           | `.github/workflows/`, `.github/actions/`, `.github/scripts/`, `action.yml`, `.gitlab-ci.yml`, `.gitlab/ci/`, `.circleci/`, `.buildkite/`, `.woodpecker`, `.forgejo/workflows/`, `.gitea/workflows/`, `Jenkinsfile`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.travis.yml`, `.drone.yml`, `appveyor.yml`                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Hooks                               | `.husky/`, `.githooks/`, and the settings of Lefthook, pre-commit and lint-staged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Ownership and branch rules          | `CODEOWNERS`, `OWNERS`, `.github/settings.yml`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| What the checks run                 | What a `package.json` says to run or install (`scripts`, hook settings, `packageManager`, `workspaces`, dependencies, `overrides`, `resolutions`, `pnpm`), lockfiles, other build and dependency files such as `Cargo.toml`, `go.mod`, `requirements.txt`, `pom.xml` or `build.gradle`, any submodule and `.gitmodules`, `.gitattributes`, `Makefile` and `*.mk`, `justfile`, `Taskfile.yml`, `Rakefile`, `tox.ini`, `noxfile.py`, `.npmrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `.yarn/plugins/`, `.yarn/releases/`, `conftest.py`, `pyproject.toml`, `deno.json`, `composer.json`, `mise.toml`, `.vespiary/`, and files that the project's checks, `regenerate` commands, setup command or a `package.json` script name |
+
+The entry and its landing request say "Needs you" and name the first such file. Vespiary reads the
+files while it builds the candidate, and asks too where it cannot read them, as for such work that it
+built before an update brought this rule.
+
+This also holds for what continues such work, such as a check repair, a conflict fix, a new review
+round or another job on its branch, and for work that lands together with it. In a batch, Vespiary
+knows only after building, so the entry leaves the batch and the rest is built again. Its other
+changes land as any work does. Work that a person queued, or other work the orchestrator queued, is
+not affected. A [repair of red CI](ci-observe.md#let-vespiary-repair-it) needs a decision for any
+change.
+
+Vespiary goes by file names. A script that a pipeline or another script calls counts only in one of
+these folders or where a command or a `package.json` script names it, and a weakened test in an
+ordinary file passes like any other change.
+
 ### Change the settings
 
 Each remote and target branch has one queue. It keeps its entries, its history and whether it is

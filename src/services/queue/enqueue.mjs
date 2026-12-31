@@ -34,6 +34,7 @@ import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, lockProject, reload } from './rows.mjs';
+import { keepSelfStarted } from './self-started.mjs';
 
 /** @import { refusedTargets } from './refusal-targets.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -127,11 +128,12 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
  * @param {QueueDeps} deps - The service's dependencies
  * @param {string} project - Project id
  * @param {Parameters<typeof keepLineage>[1] & Parameters<typeof joinRepair>[2]} data - The job
- * @param {string} by - Who queued it
+ * @param {Actor} actor - Who queued it
  */
-const inherit = async (deps, project, data, by) => {
+const inherit = async (deps, project, data, actor) => {
   await keepLineage(deps, data);
-  await joinRepair(deps, project, data, by);
+  await keepSelfStarted(deps, data, actor);
+  await joinRepair(deps, project, data, actor.by);
 };
 
 /**
@@ -159,7 +161,7 @@ export const enqueue = async (deps, input, actor, within) => {
   const origin = { managed, rerunId, defaultBranch, by: actor.by };
   await tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
-    await inherit(deps, project.id, data, actor.by);
+    await inherit(deps, project.id, data, actor);
     const at = { project, provider, mode, id: linked.loopRoot ?? id };
     const target = await jobTarget(deps, data, actor, at);
     await keepTarget(deps, project, data, origin);

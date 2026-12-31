@@ -431,6 +431,8 @@ export interface Actor {
   tokenId?: string;
   /** The person a program asked for, who gets no private notes for it. */
   askedFor?: string;
+  /** Nobody asked for the work being queued. Only Vespiary sets it. */
+  selfStarted?: boolean;
   by: string;
 }
 

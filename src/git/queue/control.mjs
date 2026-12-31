@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { listed } from '#access/sensitive.mjs';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { startedByItself } from '#services/queue/self-started.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors } from '../contributors.mjs';
@@ -130,8 +131,11 @@ async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
   const named = { id: job.id, author: job.createdBy, requester: actor };
   const people = await contributors(ctx, lane, named, behind?.tokenId);
   const mergeFix = await fixLineage(ctx.services.jobs.get, job, review);
-  const ciRepairWork = Boolean(job.metadata.ciRepairWork) || undefined;
-  const added = { ...input, requester: actor, people, mergeFix, ciRepairWork };
+  const marks = {
+    ciRepairWork: Boolean(job.metadata.ciRepairWork) || undefined,
+    selfStarted: startedByItself(job) || undefined,
+  };
+  const added = { ...input, requester: actor, people, mergeFix, ...marks };
   addReviewed(entries, job, review, added);
   await rejectDuplicate(ctx, p, lane, job);
 }

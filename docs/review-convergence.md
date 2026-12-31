@@ -287,7 +287,10 @@ Vespiary starts a clean-up by itself, at most once a day per project whose revie
 loops are on. It uses your provider's usage: set `swarm.review.autoCleanUp` to
 `false` to start them yourself. While reviews are paused, one that is queued already
 waits too. It never takes what needs your decision, nor what
-a job [filed](#bugs-noticed-outside-a-review) where its spawns need approval.
+a job [filed](#bugs-noticed-outside-a-review) where its spawns need approval. A person has to approve
+the landing where such a clean-up, or one the orchestrator queues without your request, changes
+[agent instructions, pipelines, hooks, ownership or what the checks
+run](merge-queue.md#work-that-vespiary-started-by-itself).
 
 ### Commands
 

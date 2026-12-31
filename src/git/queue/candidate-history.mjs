@@ -7,7 +7,7 @@ import { mergeTree, record, sharedVersion } from '#executor/shared-version.mjs';
 import { asBytes, storedMessage } from '../commit-payload.mjs';
 import { CANDIDATE_COMMIT_MAX_BYTES } from './constants.mjs';
 
-/** @import { Expected, Plan, Work } from './types.d.ts' */
+/** @import { Entry, Expected, Plan, Work } from './types.d.ts' */
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Run } from '#executor/conflict-hunks.mjs' */
 /** @import { Range } from '#executor/shared-version.mjs' */
@@ -80,6 +80,33 @@ export async function checkReplayModes(options, range) {
     [`--merge-base=${shared}`, range.base, range.head],
     checkModes
   );
+}
+
+/** @param {GitOptions} options - Private repo
+ * @param {Entry} e - Reviewed work
+ * @param {string} base - Target tip
+ * @returns {Promise<boolean>} Whether the two ranges touch a common path */
+export async function noteOverlap(options, e, base) {
+  if (!e.reviewedBase || e.reviewedBase === base) {
+    return false;
+  }
+  const changed = await git(
+    ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, base],
+    options
+  );
+  const files = await git(
+    ['diff', '--no-renames', '--name-only', '-z', e.reviewedBase, e.head],
+    options
+  );
+  const paths = new Set(changed.split('\0'));
+  if (!files.split('\0').some(file => file && paths.has(file))) {
+    e.history = [
+      ...(e.history ?? []),
+      `No overlapping files at ${base}. Preparing a fresh candidate.`,
+    ].slice(-20);
+    return false;
+  }
+  return true;
 }
 
 /** Every commit of the range on the target, one on the other.

@@ -292,6 +292,9 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.nodeModels`                 | unset                   | Node preferences, an array of `{ nodeId, provider, model, effort }` entries managed under Nodes → Model settings                   |
 | `swarm.fallbackEfforts`            | unset                   | Effort by exact fallback target, for example `{"claude:opus":"max"}`                                                               |
 
+A clean-up that nobody asked for needs a person's approval to change [agent instructions,
+pipelines, hooks, ownership or what the checks run](merge-queue.md#work-that-vespiary-started-by-itself).
+
 ### providers
 
 Each provider has a block. The `<id>` rows apply to every provider:
