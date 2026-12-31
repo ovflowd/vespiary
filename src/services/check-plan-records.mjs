@@ -12,8 +12,10 @@ import { counted, KEPT_MS } from './check-runs.mjs';
 import { deleteKey, getValue, setValue } from './kv.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
+/** @import { Run } from './check-labels.mjs' */
 /** @import { StepFacts } from './check-plan.mjs' */
 /** @import { Step } from './check-steps.mjs' */
+/** @import { Counted } from './check-runs.mjs' */
 /** @import { ServiceDeps } from './types.d.ts' */
 /** A left-out check of a plan. `items` are its ids in the history, `run` the
  * command that runs all of it, `on` the commit on which the queue's checks of
@@ -23,7 +25,9 @@ import { deleteKey, getValue, setValue } from './kv.mjs';
  * one was read.
  * @typedef {{entry:string,sha:string,at:number,branch:string,folder:string,left:Recorded[],landedAt?:number,job?:string,done?:boolean}} PlanRecord */
 /** @typedef {{item:string,folder:string,at:number,times:number}} Wrong */
-/** @typedef {{list:PlanRecord[],wrong:Wrong[]}} Plans */
+/** `off` says that the queue stopped following plans of the list with that
+ * mark, and since when earlier landings no longer count.
+ * @typedef {{list:PlanRecord[],wrong:Wrong[],off?:{mark:string,at:number}}} Plans */
 
 const PLANS = 'checks.plans';
 /** Plans kept of one project that landed or proved wrong, and, apart from
@@ -36,6 +40,11 @@ const WRONG_MS = 30 * DAY_MS;
 export const AGAIN_MS = 90 * DAY_MS;
 /** How long a later result may take before the check is not left out again. */
 export const WAIT_MS = 3 * DAY_MS;
+
+/** Landings looked back on, and the wrong choices among them that end the
+ * following. */
+const LOOKED_AT = 20;
+const WRONG_MAX = 2;
 
 /** @param {Pick<Step,'command'|'whole'>} step - Of the list
  * @returns {string[]} The ids its results can have */
@@ -236,15 +245,76 @@ async function beforeLanding({ store, clock }, project) {
   return steps;
 }
 
-/** @typedef {Pick<StepFacts,'failedHere'|'wrongHere'|'runs'|'unclear'|'waiting'|'usualMs'|'failed'|'stopped'>} HistoryFacts */
+/** A check is red on a branch from a failure until it passed there again. Every
+ * failure counts, also a satellite's, as it only means that more is checked.
+ * @param {Run[]} runs - Of one check, on any branches
+ * @param {(run:Run)=>boolean} proves - Whether a pass of it ends the red
+ * @returns {boolean} Whether it is red on one of them */
+const redIn = (runs, proves) =>
+  [...Map.groupBy(runs, run => run.branch).values()].some(own => {
+    const newest = /** @type {(of:(run:Run)=>boolean)=>number} */ (
+      of => Math.max(0, ...own.filter(of).map(run => run.at))
+    );
+    const failedAt = newest(run => run.result === 'failed');
+    const passedAt = newest(run => run.result === 'passed' && proves(run));
+    return failedAt > 0 && failedAt >= passedAt;
+  });
+
+/** @param {string} name - Of a GitHub check
+ * @param {string} ci - What a step calls it
+ * @returns {boolean} Whether it is that one */
+export const isCiName = (name, ci) => name === ci || name.endsWith(` / ${ci}`);
+
+/** A step that is known to be red is never left out, or every change after the
+ * one that broke it would land untested on a broken target.
+ * @param {Counted[]} history - Counted runs of the project
+ * @param {Step} step - One step
+ * @param {{trusted:Set<string>,branch?:string}} on - Whose pass counts, and the
+ * target, if only that one matters
+ * @returns {boolean} Whether it is */
+function isRed(history, step, { trusted, branch }) {
+  const ids = new Set(itemsOf(step));
+  const there = /** @type {(run:Run)=>boolean} */ (
+    run => !branch || run.branch === branch
+  );
+  // Its own tool picks tests, so only a pass of the whole of it says enough.
+  const whole = step.selects && step.whole && localItem(step.whole);
+  const local = history
+    .filter(entry => ids.has(entry.step.item))
+    .flatMap(({ step: { item }, runs }) =>
+      runs.filter(there).map(run => ({ ...run, item }))
+    );
+  const own = redIn(
+    local,
+    run =>
+      trusted.has(run.node) &&
+      (!whole || /** @type {Run & {item:string}} */ (run).item === whole)
+  );
+  const { ci } = step;
+  return (
+    own ||
+    history.some(
+      ({ step: { kind, name }, runs }) =>
+        kind === 'github' &&
+        Boolean(ci && isCiName(name, ci)) &&
+        redIn(runs.filter(there), () => true)
+    )
+  );
+}
+
+/** @typedef {Pick<StepFacts,'red'|'failedHere'|'wrongHere'|'runs'|'unclear'|'waiting'|'usualMs'|'failed'|'stopped'>} HistoryFacts */
 
 /** Only landed commits count, and only what a node that is known to be no
  * satellite saw: a satellite's word leaves nothing out.
  * @param {ServiceDeps} deps - Database
  * @param {string} project - Project id
- * @param {{steps:Step[],folder:string,work?:{entry:string,root:string}}} change - The steps, the part of the code and whose work it is
+ * @param {{steps:Step[],folder:string,work?:{entry:string,root:string},branch?:string}} change - The steps, the part of the code, whose work it is and where it is to land, if that is known
  * @returns {Promise<{facts:HistoryFacts[],held:number,tried:number}>} In the order of the steps */
-export async function planFacts(deps, project, { steps, folder, work }) {
+export async function planFacts(
+  deps,
+  project,
+  { steps, folder, work, branch }
+) {
   const history = await counted(deps, project);
   const byItem = new Map(history.map(entry => [entry.step.item, entry]));
   const trusted = await trustedNodes(deps);
@@ -283,6 +353,7 @@ export async function planFacts(deps, project, { steps, folder, work }) {
       ...ids.map(id => before.get(id)?.unclearAt ?? 0)
     );
     return {
+      red: isRed(history, step, { trusted, branch }),
       failedHere: ids.some(id => failed.has(id)),
       wrongHere: wrong.some(
         one =>
@@ -299,6 +370,41 @@ export async function planFacts(deps, project, { steps, folder, work }) {
     };
   });
   return { facts, ...tallyOf(list) };
+}
+
+/** @param {PlanRecord} record - A plan
+ * @returns {number} Checks of it that were wrongly left out */
+const wrongIn = record =>
+  record.left.filter(item => item.end === 'wrong').length;
+
+/** @param {PlanRecord} record - A plan
+ * @returns {number} When it landed, or else was made */
+const when = record => record.landedAt ?? record.at;
+
+/** Whether the queue may still leave checks out. Two wrong choices in the last
+ * twenty landings end that until the list of steps changes.
+ * @param {ServiceDeps} deps - Database
+ * @param {string} project - Project id
+ * @param {string} mark - Which list of steps this is
+ * @returns {Promise<{follow:boolean,now?:boolean}>} `now` if it just ended */
+export async function followPlans(deps, project, mark) {
+  return edit(deps, project, plans => {
+    if (plans.off?.mark === mark) {
+      return { follow: false };
+    }
+    const since = plans.off?.at ?? 0;
+    const wrong = plans.list
+      .filter(record => record.landedAt || wrongIn(record))
+      .filter(record => when(record) > since)
+      .toSorted((a, b) => when(b) - when(a))
+      .slice(0, LOOKED_AT)
+      .reduce((sum, record) => sum + wrongIn(record), 0);
+    if (wrong < WRONG_MAX) {
+      return { follow: true };
+    }
+    plans.off = { mark, at: deps.clock.now() };
+    return { follow: false, now: true };
+  });
 }
 
 /** What plans learned in another repository says nothing about this one.

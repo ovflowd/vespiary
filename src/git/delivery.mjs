@@ -18,7 +18,7 @@ import { effectivePolicy, deliveryFor } from './policy.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof githubRepository>>['get']} Request */
 
-/** @typedef {Job & {jobChecks?:string[][]}} CompletingJob */
+/** @typedef {Job & {jobChecks?:string[][],leftOut?:string[]}} CompletingJob */
 
 /** Why work whose gate was short gets no pull request. */
 export const SHORT_CHECKS_ONLY =
@@ -150,7 +150,7 @@ const openPull = async (ctx, job, branch, commit) => {
   }
   // The delivery was changed while the job ran. A pull request can be merged on
   // the host, where nobody runs the other checks.
-  if (job.jobChecks && policy.delivery !== 'merge-queue') {
+  if ((job.jobChecks || job.leftOut) && policy.delivery !== 'merge-queue') {
     throw conflict(SHORT_CHECKS_ONLY);
   }
   const receipt = await ctx.services.kv.get(

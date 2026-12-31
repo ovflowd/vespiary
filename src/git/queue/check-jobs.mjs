@@ -4,6 +4,7 @@ import { localItem } from '#services/check-results.mjs';
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { MERGE_QUEUE_ACTOR, NO_SLOT } from './constants.mjs';
 import { compare } from './evidence.mjs';
+import { chooseRun, entryPolicy } from './planned-checks.mjs';
 import { digest } from './policy.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -55,7 +56,8 @@ const checkTarget = async (ctx, p, e, { checks }) => {
  * @param {Project} p - Git project
  * @param {Entry} e - Entry, with the check of its target if that ran before
  * @param {{ref:string|undefined,policy:Policy}} candidate - Commit and project checks */
-export async function startChecks(ctx, p, e, { ref, policy }) {
+export async function startChecks(ctx, p, e, { ref, policy: queue }) {
+  const policy = chooseRun(queue, p, e);
   const readers = policy.checks.map(
     argv => readerFor(argv, policy.checkReaders) ?? null
   );
@@ -86,8 +88,9 @@ export async function startChecks(ctx, p, e, { ref, policy }) {
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Entry} e - Entry with check jobs
- * @param {Policy} policy - Checks */
-export async function judge(ctx, p, e, policy) {
+ * @param {Policy} queue - Checks */
+export async function judge(ctx, p, e, queue) {
+  const policy = entryPolicy(queue, e);
   if (
     e.checks?.length === 1 &&
     policy.checks.some(argv => readerFor(argv, policy.checkReaders))
@@ -138,11 +141,11 @@ function noteRan(ran, { state, baseRef, metadata }, commits) {
 export async function countChecks({ services, log }, lane, commits, own) {
   const { jobs, checkHistory } = services;
   const branch = qualifiedBranchName(lane.base);
+  /** @type {Record<string,string[]>} */
+  const ran = {};
   try {
     const earlier = await checkHistory.waitingJobs(lane.project, commits);
     // A pass is kept of a test that failed before, so the failure comes first.
-    /** @type {Record<string,string[]>} */
-    const ran = {};
     for (const id of new Set([...earlier, ...own])) {
       // Its record can be deleted.
       const job = await jobs.get(id).catch(() => undefined);
@@ -152,9 +155,14 @@ export async function countChecks({ services, log }, lane, commits, own) {
       }
     }
     await checkHistory.countWaiting(lane.project, branch, commits);
-    await checkHistory.planLanded(lane.project, branch, { commits, ran });
   } catch (error) {
     log.warn({ err: error }, 'Could not keep check results');
+  }
+  // Also after a fault above: what was not noted as run is run afterwards.
+  try {
+    await checkHistory.planLanded(lane.project, branch, { commits, ran });
+  } catch (error) {
+    log.warn({ err: error }, 'Could not note what landed without a check');
   }
 }
 

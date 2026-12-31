@@ -1,6 +1,6 @@
-/** The plan of a queued change: which checks it could do without. It is only
- * shown, as the queue runs every check. After landing, what nothing has run is
- * run, and a failure marks the landing that was thought not to need it. */
+/** The plan of a queued change: which checks it can do without. Its check jobs
+ * run the rest (`planned-checks.mjs`). What happens after landing is in
+ * `left-out-checks.mjs`. */
 
 import { posix } from 'node:path';
 
@@ -8,16 +8,20 @@ import { git } from '#executor/git.mjs';
 import { itemsOf } from '#services/check-plan-records.mjs';
 import {
   choose,
+  commandsOf,
   parsePlan,
+  partOf,
   plannable,
   setsUpChecks,
   sureness,
 } from '#services/check-plan.mjs';
 import { matchSteps } from '#services/check-step-match.mjs';
-import { stepsOf } from '#services/check-steps.mjs';
+import { listMark, stepsOf } from '#services/check-steps.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
-import { countChecks, enqueueCheck } from './check-jobs.mjs';
+import { approvalsOf } from './entry-approvals.mjs';
+import { switchedOn } from './orchestrator-approval.mjs';
+import { wholeCommand } from './planned-checks.mjs';
 import { isProtectedPath } from './protected-path.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
@@ -29,27 +33,9 @@ import { isProtectedPath } from './protected-path.mjs';
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @import { Policy } from './retry.mjs' */
 
-/** Folders that name a part of the code, at most. */
-const PART_DEPTH = 4;
 /** Patterns of `when` that are looked up in the tree. A step with another one
  * runs. */
 const PATTERNS_MAX = 32;
-const WAITING = new Set(['queued', 'leased', 'running']);
-
-/** @param {string[]} paths - Changed files
- * @returns {string} The deepest folder that holds all of them, empty for the top */
-function partOf(paths) {
-  const [first = [], ...rest] = paths.map(path => path.split('/').slice(0, -1));
-  let depth = Math.min(first.length, PART_DEPTH);
-  for (const folders of rest) {
-    let same = 0;
-    while (same < depth && folders[same] === first[same]) {
-      same++;
-    }
-    depth = same;
-  }
-  return first.slice(0, depth).join('/');
-}
 
 /** @param {GitOptions} options - Private repo
  * @param {string} commit - Commit
@@ -115,16 +101,6 @@ async function livePatterns(options, commit, steps) {
   }
   return live;
 }
-
-/** @param {Project} p - Project
- * @param {Step[]} steps - All steps
- * @returns {string[]} The commands whose files count like settings of a check */
-const commandsOf = (p, steps) => [
-  ...steps.flatMap(({ command, subset, whole }) =>
-    [command, subset, whole].flatMap(argv => (argv ? [argv.join(' ')] : []))
-  ),
-  p.setupCommand ?? '',
-];
 
 /** Why every check runs, whatever anybody says. The note of the queue on
  * protected paths knows the files that scripts and pipelines name; a manifest
@@ -247,8 +223,72 @@ async function proposalsFor({ services }, e, names) {
     : new Map();
 }
 
-/** Write down what this candidate could do without. It changes nothing about
- * what runs, so no fault here may stop the queue.
+/** Keep the record of a plan that leaves something out, without which nothing
+ * would run it afterwards.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{lane:Lane,steps:Step[],entry:Entry}} work - Planned entry */
+async function keepRecord({ services }, p, { lane, steps, entry: e }) {
+  const { plan } = e;
+  if (!plan?.left.length) {
+    return;
+  }
+  await services.checkHistory.notePlan(p.id, {
+    entry: e.id,
+    sha: plan.candidate,
+    branch: qualifiedBranchName(lane.base),
+    folder: plan.folder,
+    left: plan.left.map(item => {
+      const step = /** @type {Step} */ (
+        steps.find(one => one.name === item.name)
+      );
+      return {
+        name: item.name,
+        items: itemsOf(step),
+        run: step.whole ?? step.command,
+        ci: step.ci,
+        estimated: item.sure !== null,
+      };
+    }),
+  });
+}
+
+/** Plans of others push the record of one that waits long to the end of the
+ * line, so it is written again right before its shortened landing.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {{lane:Lane,entry:Entry,policy:Policy}} work - About to be pushed */
+export async function keepPlan(ctx, p, { lane, entry, policy }) {
+  if (entry.plan?.followed) {
+    const { steps } = stepsOf(policy, p);
+    await keepRecord(ctx, p, { lane, steps, entry });
+  }
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Its list of steps
+ * @returns {Promise<boolean>} Whether plans of it still count, told once when
+ * they stop */
+async function followed({ services }, p) {
+  const { checkHistory, eventsLog } = services;
+  const { follow, now } = await checkHistory.followPlans(p.id, listMark(p));
+  if (now) {
+    await eventsLog.append('alert', {
+      subject: { kind: 'project', id: p.id },
+      data: {
+        level: 'warn',
+        kind: 'checks.follow-off',
+        projectId: p.id,
+        alertTitle: 'Every check runs again',
+        text: `Two checks that were left out in ${p.name} would have failed. The merge queue runs every check again until the list of check steps changes.`,
+      },
+    });
+  }
+  return follow;
+}
+
+/** Plan what this candidate can do without. Whatever fails here leaves no
+ * plan, so every check runs.
  * @param {ModuleContext} ctx - Leader
  * @param {GitOptions} options - Private repo with the candidate
  * @param {{p:Project,lane:Lane,entry:Entry,policy:Policy}} work - Entry and project */
@@ -257,7 +297,7 @@ export async function planChecks(ctx, options, { p, lane, entry: e, policy }) {
   try {
     const list = stepsOf(policy, p);
     const { steps, unreadable } = list;
-    if (unreadable || !steps.some(plannable)) {
+    if (unreadable || !steps.some(step => plannable(step) || step.selects)) {
       return;
     }
     const names = new Set(steps.filter(plannable).map(step => step.name));
@@ -270,126 +310,47 @@ export async function planChecks(ctx, options, { p, lane, entry: e, policy }) {
       steps,
       folder,
       work: { entry: e.id, root },
+      branch: qualifiedBranchName(lane.base),
     });
     const facts = history.facts.map((fact, i) => ({ ...fact, ...change[i] }));
+    const byItself = await switchedOn(ctx, lane);
+    // An approval of an earlier candidate carries over, unseen.
+    const alone = Boolean(lane.grant) || byItself || approvalsOf(e).length > 0;
     const { left, kept, of } = choose(steps, /** @type {any} */ (facts), {
       proposals,
       all,
+      alone,
     });
     const { held, tried } = history;
     const candidate = String(e.candidate);
     const sure = sureness(left, history);
-    e.plan = { candidate, left, kept, of, sure, held, tried };
-    if (!left.length) {
-      return;
-    }
-    await checkHistory.notePlan(p.id, {
-      entry: e.id,
-      sha: candidate,
-      branch: qualifiedBranchName(lane.base),
-      folder,
-      left: left.map(item => {
-        const step = /** @type {Step} */ (
-          steps.find(one => one.name === item.name)
-        );
-        return {
-          name: item.name,
-          items: itemsOf(step),
-          run: step.whole ?? step.command,
-          ci: step.ci,
-          estimated: item.sure !== null,
-        };
-      }),
+    const follow = await followed(ctx, p);
+    // The queue runs no part of a check: what only needs some files runs whole.
+    const out = new Set(
+      left.flatMap(item => (item.how === 'only' ? [] : [item.name]))
+    );
+    const run = steps.flatMap((step, i) => {
+      if (out.has(step.name)) {
+        return [];
+      }
+      // A red check could be missed by the tests that its own tool picks.
+      return [alone || all || facts[i].red ? wholeCommand(step) : step.command];
     });
+    const plan = {
+      candidate,
+      folder,
+      left,
+      kept,
+      of,
+      sure,
+      held,
+      tried,
+      followed: false,
+    };
+    e.plan = { ...plan, ...(follow ? { run } : { off: true }) };
+    await keepRecord(ctx, p, { lane, steps, entry: e });
   } catch (error) {
     delete e.plan;
     ctx.log.warn({ err: error, id: e.id }, 'Could not plan the checks');
-  }
-}
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Project
- * @param {Lane} lane - Queue
- * @param {string} branch - Where it lands */
-async function settle(ctx, p, lane, branch) {
-  const { jobs, checkHistory, eventsLog } = ctx.services;
-  const { wrong, run, read } = await checkHistory.settlePlans(p.id, branch);
-  for (const { entry, sha, names, unseen } of wrong) {
-    const e = lane.entries.find(item => item.id === entry);
-    if (e?.plan?.candidate === sha) {
-      e.plan.wrong = names;
-    }
-    if (unseen.length) {
-      const failed = unseen.map(
-        ({ name, red }) => `${name} failed on ${red.slice(0, 12)}`
-      );
-      await eventsLog.append('alert', {
-        subject: { kind: 'project', id: p.id },
-        data: {
-          level: 'warn',
-          kind: 'checks.left-out',
-          projectId: p.id,
-          alertTitle: 'A check failed after landing',
-          text: `${failed.join(', ')}, but ${sha.slice(0, 12)} was thought not to need ${unseen.length > 1 ? 'them' : 'it'}.`,
-        },
-      });
-    }
-  }
-  for (const record of read) {
-    const job = await jobs.get(String(record.job)).catch(() => undefined);
-    if (job && WAITING.has(job.state)) {
-      continue;
-    }
-    // Its rows are read by the next pass.
-    if (job) {
-      await countChecks(ctx, lane, [record.sha], [job.id]);
-    }
-    await checkHistory.planRan(p.id, record, { done: true });
-  }
-  if (lane.paused) {
-    return;
-  }
-  for (const record of run) {
-    // The work of one can be deleted, which must not hold up the others.
-    await runLater(ctx, p, record).catch(error => {
-      ctx.log.warn(
-        { err: error, id: record.entry },
-        'Could not run left-out checks'
-      );
-    });
-  }
-}
-
-/** Run on the landed commit what nothing ran, on the leader, so not on the node
- * that only did the work.
- * @param {ModuleContext} ctx - Leader
- * @param {Project} p - Project
- * @param {PlanRecord} record - Landed, with those checks */
-async function runLater(ctx, p, record) {
-  const { kv, checkHistory } = ctx.services;
-  await kv.transaction(async () => {
-    const job = await enqueueCheck(
-      ctx,
-      p,
-      { id: record.entry },
-      {
-        ref: record.sha,
-        checks: record.left.map(item => item.run),
-        nodeAffinity: ctx.nodeId,
-      }
-    );
-    await checkHistory.planRan(p.id, record, { job });
-  });
-}
-
-/** Learn what came of earlier plans, and run what nothing has run.
- * @param {ModuleContext} ctx - Leader
- * @param {Project} p - Project
- * @param {Lane} lane - Queue that is saved afterwards */
-export async function settleChecks(ctx, p, lane) {
-  try {
-    await settle(ctx, p, lane, qualifiedBranchName(lane.base));
-  } catch (error) {
-    ctx.log.warn({ err: error }, 'Could not follow up on left-out checks');
   }
 }

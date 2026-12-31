@@ -995,6 +995,13 @@ workflows, a job's own workflow can report a required check. Over chat, who aske
 only with the `request_id` of a message that is still open. A failure that the target shows too asks
 a person, which is stricter than for your own approval.
 
+**This loosens a default** where an owner lists
+[check steps](merge-queue.md#leave-out-what-a-change-does-not-need) as `when-it-matters` or
+`after-landing`: the merge queue can then land a change before all its checks ran, and runs the rest
+afterwards. A reviewer's word chooses among what the settings and the history allow, and can be
+wrong. Without a person only steps with `skipAlone` are left out. In a job's own run its author's
+word chooses, among steps with `skipAlone`, and the queue checks the work again.
+
 Whoever may `manage` a project changes its own
 [landing approval rule](merge-queue.md#authorize-landing) with their passkey, also to ask for less.
 Managing a project does not let anyone leave that rule behind by way of the project or its

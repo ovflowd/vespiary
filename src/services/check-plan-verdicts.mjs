@@ -6,6 +6,7 @@ import { sqlList } from '#store/sql.mjs';
 import {
   AGAIN_MS,
   edit,
+  isCiName,
   isOpen,
   isUnread,
   plansOf,
@@ -82,9 +83,7 @@ function resultsOf(rows) {
       own = rows.filter(
         row =>
           ids.has(row.item) ||
-          (row.kind === 'github' &&
-            ci &&
-            (row.name === ci || row.name.endsWith(` / ${ci}`)))
+          (row.kind === 'github' && ci && isCiName(row.name, ci))
       );
       found.set(key, own);
     }
@@ -238,4 +237,28 @@ function settleOne(plans, { record, open }, known, found) {
       found.run.push({ ...record, left: missing });
     }
   }
+}
+
+/** A run that hangs or loses its machine says nothing, and is not repeated.
+ * @param {ServiceDeps} deps - Database
+ * @param {string} project - Project id
+ * @param {PlanRecord} record - Whose later run is over
+ * @returns {Promise<string[]>} Left-out checks that only it was to run, and that
+ * have no result on the landed commit */
+export async function silentChecks({ store }, project, { sha, left }) {
+  const due = left.filter(item => !item.on && !item.end);
+  if (!due.length) {
+    return [];
+  }
+  const asked = due.flatMap(item => item.items);
+  const rows = await store.all(
+    `SELECT DISTINCT item FROM check_history WHERE project_id=? AND sha=?
+    AND test='' AND landed=1 AND result<>'unclear'
+    AND item IN ${sqlList(asked)}`,
+    [project, sha, ...asked]
+  );
+  const found = new Set(rows.map(row => row.item));
+  return due.flatMap(({ name, items }) =>
+    items.some(id => found.has(id)) ? [] : [name]
+  );
 }

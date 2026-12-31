@@ -86,7 +86,7 @@ export interface CheckOverview extends KnownCheck {
   changes: StoppedChange[];
 }
 
-/** What the queue could leave out for one candidate. Every check runs. */
+/** What the queue can leave out for one candidate. */
 export interface CheckPlanShown {
   candidate: string;
   left: {
@@ -105,4 +105,8 @@ export interface CheckPlanShown {
   held: number;
   tried: number;
   wrong?: string[];
+  /** Whether the check jobs left something out. */
+  followed?: boolean;
+  /** The queue stopped following plans after two wrong choices. */
+  off?: boolean;
 }

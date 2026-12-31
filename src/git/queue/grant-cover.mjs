@@ -5,6 +5,7 @@ import { ownPart } from '../contributors.mjs';
 import { ORCHESTRATOR } from './constants.mjs';
 import { commitKey, reviewKey } from './declined.mjs';
 import { inherited, ofThisVersion } from './entry-approvals.mjs';
+import { entryPolicy } from './planned-checks.mjs';
 import { replaced } from './range-approval.mjs';
 import { vetted } from './repair-policy.mjs';
 
@@ -204,7 +205,10 @@ export function candidateGrantReason(lane, entry, policy) {
   if (entry.unproven && entry.unproven === entry.candidate) {
     return entry.reason || 'A person must approve this candidate.';
   }
-  if (inherited(entry, policy)) {
+  if (entry.needsLook) {
+    return entry.needsLook;
+  }
+  if (inherited(entry, entryPolicy(policy, entry))) {
     return 'Checks that also fail on the target need individual approval.';
   }
   const parts = [entry, ...carried(lane, entry)];

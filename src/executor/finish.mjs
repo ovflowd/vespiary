@@ -10,6 +10,7 @@ import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
+import { noteGate } from './completion-gate.mjs';
 import { fail, keepStopped, wasSignedOut } from './finish-failure.mjs';
 import {
   generatorFailure,
@@ -179,10 +180,7 @@ const recordMetadata = (item, status, metadata) => {
   metadata.testedContent = item.state.workspace?.testedContent;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
-  metadata.gatePassed = status.gatePassed ?? false;
-  if (status.gatePassed !== undefined) {
-    metadata.gateChecks = job.jobChecks ? 'jobChecks' : 'checks';
-  }
+  noteGate(job, status, metadata);
 };
 
 /** Preserve the highest measurement from the wrapper and the monitor.

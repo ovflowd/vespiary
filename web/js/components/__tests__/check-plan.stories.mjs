@@ -87,6 +87,22 @@ export const RunsEveryCheck = story(
   [/the queue runs every check/]
 );
 
+export const LeftOut = story(
+  { ...plan, followed: true },
+  'Left out 1 of 4 checks · 96 %',
+  [
+    /e2e: left out/,
+    /unit: runs whole, though it needs only 2 test files/,
+    /runs after landing/,
+  ]
+);
+
+export const StoppedFollowing = story(
+  { ...plan, off: true },
+  'Would leave out 2 of 4 checks · 96 %',
+  [/until the list of steps changes/]
+);
+
 /** A plan of an earlier candidate is not shown. */
 export const AnotherCandidate = {
   render: () => html`<${CheckPlan} plan=${plan} candidate="b" />`,

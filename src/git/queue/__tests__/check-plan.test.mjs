@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { localItem } from '#services/check-results.mjs';
 import { rowsOf, saveResults } from '#services/check-rows.mjs';
 import { planQuestion } from '#services/review/plan-question.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
 import {
   activateGrant,
@@ -43,11 +46,13 @@ function measure(repo, checks, fails = () => false) {
 /** A queue with a list of steps, each of them with twelve passing results.
  * @param {TestServices} t - Scratch home
  * @param {{name:string,command:string[]}[]} [steps] - The list
+ * @param {Record<string,unknown>} [policy] - Other settings of the queue
  * @returns {Promise<{repo:Lab,broken:Set<string>}>} The queue, and the
  * commands that fail from now on */
-async function planned(t, steps = [{ name: 'e2e', command: e2e }]) {
+async function planned(t, steps = [{ name: 'e2e', command: e2e }], policy) {
   const repo = await lab(t, {
     checks: [test, ...steps.map(step => step.command)],
+    ...policy,
   });
   const { p, hooks, ctx } = repo;
   // Only the pass of a node that is known to be no satellite counts.
@@ -69,13 +74,21 @@ async function planned(t, steps = [{ name: 'e2e', command: e2e }]) {
   };
   const { projects } = t.services;
   const checkSteps = {
-    steps: steps.map(step => ({ run: 'when-it-matters', ...step })),
+    steps: steps.map(step => ({
+      run: 'when-it-matters',
+      skipAlone: true,
+      ...step,
+    })),
   };
   const current = await projects.get(p.id);
   repo.p = await projects.update(p.id, {
     providerOverrides: { ...current.providerOverrides, checkSteps },
   });
-  await activateGrant({ ctx, p: repo.p });
+  if (policy?.approvalMode !== 'per-entry') {
+    await activateGrant({ ctx, p: repo.p });
+  }
+  // The leader runs what is left out, and checks what may land by itself.
+  repo.hooks.nodes = ['node', ctx.nodeId];
   for (const { command } of steps) {
     await seed(t, repo, command);
   }
@@ -85,7 +98,8 @@ async function planned(t, steps = [{ name: 'e2e', command: e2e }]) {
 /** @param {TestServices} t - Scratch home
  * @param {Lab} repo - Queue
  * @param {string[]} command - Check
- * @param {{run:string,sha:string,at:number}} on - A commit on which it passed */
+ * @param {{run:string,sha:string,at:number,result?:'passed'|'failed'}} on - A
+ * commit on which it passed, or ended as said */
 async function passed(t, { p }, command, on) {
   const source = {
     ...on,
@@ -100,7 +114,7 @@ async function passed(t, { p }, command, on) {
     item: localItem(command),
     kind: /** @type {const} */ ('local'),
     name: command.join(' '),
-    result: /** @type {const} */ ('passed'),
+    result: on.result ?? 'passed',
     durationMs: 300_000,
     failures: null,
     tests: [],
@@ -137,9 +151,15 @@ async function submit(repo, name, { text = report, files } = {}) {
 
 /** @param {Lab} repo - Queue
  * @param {string} id - Work
+ * @param {string} [state] - Where it stops, if not at an end
  * @returns {Promise<any>} Its entry once it settled */
-async function settled(repo, id) {
-  await settle(repo);
+async function settled(repo, id, state) {
+  const reached = async () => {
+    const entries = await entriesOf(repo);
+    const entry = entries.get(id);
+    return entry?.state === state && Boolean(entry?.decisionRef);
+  };
+  await settle(repo, state ? reached : undefined);
   // What came of the plan is read in the next pass.
   await processProject(repo.ctx, repo.p);
   const entries = await entriesOf(repo);
@@ -150,8 +170,201 @@ async function settled(repo, id) {
  * @returns {Promise<any>} The stored plans */
 const plans = repo => repo.t.services.kv.get('checks.plans', repo.p.id);
 
+/** @param {Lab} repo - Queue
+ * @param {any} entry - Judged work
+ * @returns {Promise<unknown>} The commands of the check of its candidate */
+async function ranOf(repo, entry) {
+  const job = await repo.t.services.jobs.get(entry.checks.at(-1));
+  return job.metadata.checks;
+}
+
+/** @param {Lab} repo - Queue
+ * @param {string} kind - Of an alert
+ * @returns {Promise<string[]>} Its alerts */
+async function alerts(repo, kind) {
+  const rows = await repo.t.store.all(
+    'SELECT CAST(data AS TEXT) AS data FROM events'
+  );
+  return rows.map(row => row.data).filter(data => data.includes(kind));
+}
+
+/** @param {Lab} repo - Queue
+ * @returns {Promise<void>} Once what was left out has run and was read */
+async function after(repo) {
+  for (let pass = 0; pass < 3; pass++) {
+    await repo.serve();
+    await processProject(repo.ctx, repo.p);
+  }
+}
+
+/** Another landing moves the target, then a person approves what they were
+ * asked about.
+ * @param {Lab} repo - Queue
+ * @param {any} entry - Waiting for a decision */
+async function approveAfterAMove(repo, { id, candidate, base }) {
+  await repo.work('fetch', '-q', 'origin');
+  await repo.work('switch', '-qfC', 'moved', 'origin/main');
+  await repo.commit('moved on', { moved: 'x\n' });
+  await repo.work('push', '-q', 'origin', 'HEAD:main');
+  await addOwner(repo.t, 'owner');
+  const input = { action: /** @type {const} */ ('approve'), id, candidate };
+  await control(repo.ctx, { ...input, expected: base }, 'person:owner', true);
+}
+
 for (const driver of DRIVERS) {
-  it(`shows a plan, runs every check and finds it held (${driver})`, async () => {
+  it(`keeps a check that is red on the target, for any part of the code (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t, [
+      /** @type {any} */ ({
+        name: 'e2e',
+        command: e2e,
+        run: 'after-landing',
+      }),
+    ]);
+    // What lands first breaks it, for everything built on it.
+    repo.hooks.check = async (ref, job) => {
+      const checks = /** @type {string[][]} */ (job.metadata.checks);
+      const tree = await repo.run('ls-tree', '-r', '--name-only', ref);
+      const fails = (/** @type {string[]} */ command) =>
+        tree.includes('src/a') && command[2] === 'e2e';
+      measure(repo, checks, fails);
+      return checks.map(command => (fails(command) ? red : 'ok'));
+    };
+    const landed = async (/** @type {string} */ name) => {
+      await mkdir(join(repo.root, name.split('/')[0]), { recursive: true });
+      t.clock.advance(60_000);
+      const id = await submit(repo, name);
+      const entry = await settled(repo, id);
+      t.clock.advance(60_000);
+      await after(repo);
+      return entry;
+    };
+    const first = await landed('src/a');
+    assert.equal(first.state, 'landed', first.reason);
+    assert.equal(first.plan.left.length, 1);
+    for (const name of ['docs/b', 'lib/c']) {
+      const entry = await landed(name);
+      assert.deepEqual(entry.plan.left, []);
+      assert.match(entry.plan.kept[0].why, /has not passed there since/);
+      const ran = await ranOf(repo, entry);
+      assert.deepEqual(ran, [test, e2e]);
+    }
+  });
+
+  it(`runs all of a red check that picks its own tests (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const changed = script('test:changed');
+    const all = ['node', 'all.mjs'];
+    const { repo } = await planned(
+      t,
+      [
+        /** @type {any} */ ({
+          name: 'picked',
+          command: changed,
+          run: 'after-landing',
+          selects: true,
+          whole: all,
+        }),
+      ],
+      { approvalMode: 'per-entry' }
+    );
+    const at = repo.ctx.clock.now();
+    const on = { run: 'broke', sha: 'e'.repeat(40), at };
+    await passed(t, repo, changed, { ...on, result: 'failed' });
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id, 'needs decision');
+    const ran = await ranOf(repo, entry);
+    assert.deepEqual(ran, [test, all]);
+  });
+
+  it(`runs for a rebuilt candidate what its approval did not see (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(
+      t,
+      [
+        /** @type {any} */ ({
+          name: 'e2e',
+          command: e2e,
+          run: 'after-landing',
+          skipAlone: false,
+        }),
+      ],
+      { approvalMode: 'per-entry' }
+    );
+    // Nine commits with a result are too few to leave anything out.
+    await t.store.run(
+      "DELETE FROM check_history WHERE run IN ('old9','old10','old11')"
+    );
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id, 'needs decision');
+    assert.deepEqual(entry.plan.left, []);
+    for (let i = 20; i < 23; i++) {
+      const on = { run: `more${i}`, sha: String(i).padStart(40, '0') };
+      await passed(t, repo, e2e, { ...on, at: repo.ctx.clock.now() });
+    }
+    await approveAfterAMove(repo, entry);
+    const end = await settled(repo, id);
+    assert.equal(end.state, 'landed', end.reason);
+    assert.notEqual(end.candidate, entry.candidate);
+    const ran = await ranOf(repo, end);
+    assert.deepEqual(ran, [test, e2e]);
+  });
+
+  it(`asks again about a rebuilt candidate that a satellite checked (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t, undefined, {
+      approvalMode: 'per-entry',
+    });
+    await t.store.run("UPDATE nodes SET role='satellite' WHERE id='node'");
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id, 'needs decision');
+    await approveAfterAMove(repo, entry);
+    // Enough passes to rebuild, check and decide, and to land if it may.
+    for (let pass = 0; pass < 8; pass++) {
+      await processProject(repo.ctx, repo.p);
+      await repo.serve();
+    }
+    const entries = await entriesOf(repo);
+    const next = /** @type {any} */ (entries.get(id));
+    assert.notEqual(next.candidate, entry.candidate);
+    assert.equal(next.state, 'needs decision', next.reason);
+    assert.match(next.needsLook, /a satellite ran/);
+  });
+
+  it(`names the failed command of a shortened list (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const lint = script('lint');
+    const { repo, broken } = await planned(t, [
+      /** @type {any} */ ({
+        name: 'e2e',
+        command: e2e,
+        run: 'after-landing',
+      }),
+      /** @type {any} */ ({ name: 'lint', command: lint, run: 'always' }),
+    ]);
+    broken.add('npm run lint');
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'failed');
+    assert.equal(entry.reason, 'New failures in checks `npm run lint`');
+  });
+
+  it(`tells when a left-out check ends without a result (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    // As a change that makes its own check hang.
+    repo.hooks.check = async () => undefined;
+    repo.hooks.crash = 'The job ran out of time';
+    await after(repo);
+    const told = await alerts(repo, 'checks.left-out');
+    assert.equal(told.length, 1);
+    assert.match(told[0], /e2e ran after .* ended without a result/);
+  });
+
+  it(`leaves a check out and runs it after landing (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { repo } = await planned(t);
     const deps = { ...t, settings: t.services.settings };
@@ -164,6 +377,7 @@ for (const driver of DRIVERS) {
     const entry = await settled(repo, id);
     assert.equal(entry.state, 'landed', entry.reason);
     assert.equal(entry.plan.candidate, entry.candidate);
+    assert.equal(entry.plan.followed, true);
     assert.deepEqual(
       entry.plan.left.map((/** @type {any} */ item) => [
         item.name,
@@ -173,84 +387,221 @@ for (const driver of DRIVERS) {
       [['e2e', 'skip', 97]]
     );
     assert.equal(entry.plan.sure, 97);
-    const check = await t.services.jobs.get(entry.checks.at(-1));
-    assert.deepEqual(check.metadata.checks, [test, e2e]);
+    const ran = await ranOf(repo, entry);
+    assert.deepEqual(ran, [test]);
+    assert.deepEqual(entry.results, ['ok']);
+    const queued = await plans(repo);
+    const job = await t.services.jobs.get(queued.list[0].job);
+    // Pinned to the leader, not to the node that did the work.
+    assert.equal(job.nodeAffinity, repo.ctx.nodeId);
+    assert.equal(job.baseRef, entry.candidate);
+    assert.deepEqual(job.metadata.checks, [e2e]);
+    await after(repo);
     const stored = await plans(repo);
     assert.equal(stored.list[0].left[0].end, 'held');
     assert.deepEqual(stored.wrong, []);
   });
 
-  it(`counts a plan that a failed check proves wrong, and keeps that check (${driver})`, async () => {
+  it(`marks the landing whose left-out check fails, and keeps that check (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { repo, broken } = await planned(t);
     broken.add('npm run e2e');
     const id = await submit(repo, 'a');
-    const failed = await settled(repo, id);
-    assert.equal(failed.state, 'failed');
-    assert.deepEqual(failed.plan.wrong, ['e2e']);
-    const stored = await plans(repo);
-    assert.equal(stored.wrong[0].times, 1);
-    broken.clear();
-    const later = await submit(repo, 'b');
-    const next = await settled(repo, later);
-    assert.deepEqual(next.plan.left, []);
-    assert.match(next.plan.kept[0].why, /wrongly left out/);
-  });
-
-  it(`runs after landing what nothing ran, and marks that landing (${driver})`, async () => {
-    await using t = await createTestServices({ driver });
-    const { repo, broken } = await planned(t);
-    const id = await submit(repo, 'a');
     const entry = await settled(repo, id);
-    const lint = ['npm', 'run', 'lint'];
-    const { checkHistory } = t.services;
-    // What the queue will do once it follows a plan.
-    await checkHistory.notePlan(repo.p.id, {
-      entry: id,
-      sha: entry.candidate,
-      branch: 'main',
-      folder: '',
-      left: [
-        { name: 'lint', items: [localItem(lint)], run: lint, estimated: true },
-      ],
-    });
-    await checkHistory.planLanded(repo.p.id, 'main', {
-      commits: [entry.candidate],
-      ran: {},
-    });
-    broken.add('npm run lint');
-    await processProject(repo.ctx, repo.p);
-    const queued = await plans(repo);
-    const { job } = queued.list.at(-1);
-    const check = await t.services.jobs.get(job);
-    // Pinned to the leader, not to the node that did the work.
-    assert.equal(check.nodeAffinity, repo.ctx.nodeId);
-    repo.hooks.nodes = ['node', repo.ctx.nodeId];
-    assert.deepEqual(check.metadata.checks, [lint]);
-    assert.equal(check.baseRef, entry.candidate);
+    assert.equal(entry.state, 'landed', entry.reason);
     // A later commit that passes meanwhile says nothing about this one.
     const next = { run: 'next', sha: 'f'.repeat(40), at: repo.ctx.clock.now() };
-    await passed(t, repo, lint, { ...next, at: next.at + 1 });
+    await passed(t, repo, e2e, { ...next, at: next.at + 1 });
     await processProject(repo.ctx, repo.p);
     const meanwhile = await plans(repo);
-    assert.equal(meanwhile.list.at(-1).left.at(-1).end, undefined);
-    await repo.serve();
-    for (let pass = 0; pass < 2; pass++) {
-      await processProject(repo.ctx, repo.p);
-    }
+    assert.equal(meanwhile.list[0].left[0].end, undefined);
+    await after(repo);
     const stored = await plans(repo);
-    assert.equal(stored.list.at(-1).left.at(-1).end, 'wrong');
-    const after = await entriesOf(repo);
-    assert.deepEqual(after.get(id)?.plan?.wrong, ['lint']);
-    const alerts = await t.store.all(
-      "SELECT CAST(data AS TEXT) AS data FROM events WHERE CAST(data AS TEXT) LIKE '%checks.left-out%'"
-    );
-    assert.equal(alerts.length, 1);
+    assert.equal(stored.list[0].left[0].end, 'wrong');
+    assert.equal(stored.wrong[0].times, 1);
+    const entries = await entriesOf(repo);
+    assert.deepEqual(entries.get(id)?.plan?.wrong, ['e2e']);
+    const told = await alerts(repo, 'checks.left-out');
+    assert.equal(told.length, 1);
     const sha = entry.candidate.slice(0, 12);
     assert.ok(
-      alerts[0].data.includes(`lint failed on ${sha}, but ${sha} was thought`),
-      alerts[0].data
+      told[0].includes(`e2e failed on ${sha}, but ${sha} was thought`),
+      told[0]
     );
+    broken.clear();
+    const later = await submit(repo, 'b');
+    const second = await settled(repo, later);
+    assert.deepEqual(second.plan.left, []);
+    assert.match(second.plan.kept[0].why, /wrongly left out/);
+    const ran = await ranOf(repo, second);
+    assert.deepEqual(ran, [test, e2e]);
+  });
+
+  it(`keeps what the list does not let go without a person, and fails it (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo, broken } = await planned(t, [
+      /** @type {any} */ ({ name: 'e2e', command: e2e, skipAlone: false }),
+    ]);
+    broken.add('npm run e2e');
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'failed');
+    assert.deepEqual(entry.plan.left, []);
+    assert.match(entry.plan.kept[0].why, /without a person/);
+  });
+
+  it(`leaves it to a person who is told, and to no later grant (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(
+      t,
+      [/** @type {any} */ ({ name: 'e2e', command: e2e, skipAlone: false })],
+      { approvalMode: 'per-entry' }
+    );
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id, 'needs decision');
+    const ran = await ranOf(repo, entry);
+    assert.deepEqual(ran, [test]);
+    assert.match(entry.needsLook, /a check was left out/);
+    const request = await t.services.approvals.get(entry.decisionRef);
+    assert.match(
+      String(/** @type {any} */ (request.detail).context),
+      /Not run before landing: e2e\./
+    );
+    const current = await t.services.projects.get(repo.p.id);
+    repo.p = await t.services.projects.update(repo.p.id, {
+      providerOverrides: {
+        ...current.providerOverrides,
+        land: {
+          .../** @type {any} */ (current.providerOverrides.land),
+          approvalMode: 'standing',
+        },
+      },
+    });
+    await activateGrant(repo);
+    await settle(repo, async () => {
+      const entries = await entriesOf(repo);
+      return entries.get(id)?.state === 'landed';
+    }).catch(() => {});
+    const entries = await entriesOf(repo);
+    const under = entries.get(id);
+    // Built anew under the grant, so nothing was left out of it.
+    const again = await ranOf(repo, under);
+    assert.deepEqual(again, [test, e2e]);
+  });
+
+  it(`runs the whole of a check that picks its own tests (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const changed = script('test:changed');
+    const all = ['node', 'all.mjs'];
+    const { repo } = await planned(t, [
+      /** @type {any} */ ({
+        name: 'picked',
+        command: changed,
+        run: 'always',
+        selects: true,
+        whole: all,
+      }),
+    ]);
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    const ran = await ranOf(repo, entry);
+    assert.deepEqual(ran, [test, all]);
+    // The command that runs all of a check is as protected as the check.
+    const touched = await submit(repo, 'b', { files: { 'all.mjs': '1\n' } });
+    const next = await settled(repo, touched, 'needs decision');
+    assert.equal(next.protectedChange.path, 'all.mjs');
+  });
+
+  it(`lets a satellite's word land nothing that was shortened (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    await t.store.run("UPDATE nodes SET role='satellite' WHERE id='node'");
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id, 'needs decision');
+    assert.match(entry.needsLook, /a satellite ran/);
+  });
+
+  it(`asks a person where no command runs all of such a check (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t, [
+      /** @type {any} */ ({
+        name: 'picked',
+        command: script('test:changed'),
+        run: 'always',
+        selects: true,
+      }),
+    ]);
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id, 'needs decision');
+    assert.match(entry.needsLook, /picks its own tests/);
+  });
+
+  it(`runs every check for a batch (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t, undefined, {
+      batchSize: 4,
+      batchWaitSeconds: 0,
+    });
+    const ids = await submitAll(repo, ['a', 'b', 'c', 'd']);
+    await t.store.run("UPDATE jobs SET result_summary=? WHERE kind='review'", [
+      report,
+    ]);
+    await settle(repo);
+    const entries = await entriesOf(repo);
+    for (const id of Object.values(ids)) {
+      const entry = /** @type {any} */ (entries.get(id));
+      assert.equal(entry.state, 'landed', entry.reason);
+      assert.equal(entry.plan.followed, false);
+      assert.deepEqual(entry.results, ['ok', 'ok']);
+    }
+  });
+
+  it(`runs every check after two wrong choices, until the list changes (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    const lint = script('lint');
+    const { checkHistory, projects } = t.services;
+    for (const [entry, sha] of [
+      ['x', 'a'.repeat(40)],
+      ['y', 'b'.repeat(40)],
+    ]) {
+      await checkHistory.notePlan(repo.p.id, {
+        entry,
+        sha,
+        branch: 'main',
+        folder: 'elsewhere',
+        left: [
+          {
+            name: 'lint',
+            items: [localItem(lint)],
+            run: lint,
+            estimated: true,
+            end: 'wrong',
+          },
+        ],
+      });
+    }
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    assert.equal(entry.plan.off, true);
+    const ran = await ranOf(repo, entry);
+    assert.deepEqual(ran, [test, e2e]);
+    const told = await alerts(repo, 'checks.follow-off');
+    assert.equal(told.length, 1);
+    const current = await projects.get(repo.p.id);
+    const list = /** @type {any} */ (current.providerOverrides.checkSteps);
+    repo.p = await projects.update(repo.p.id, {
+      providerOverrides: {
+        ...current.providerOverrides,
+        checkSteps: { ...list, everything: ['nothing'] },
+      },
+    });
+    await activateGrant(repo);
+    const second = await submit(repo, 'b');
+    const next = await settled(repo, second);
+    assert.equal(next.plan.followed, true, next.reason);
   });
 
   it(`reads the patterns and the named files from the candidate (${driver})`, async () => {
@@ -280,7 +631,14 @@ for (const driver of DRIVERS) {
     ];
     const text = `APPROVED\n\n\`\`\`vespiary-plan\n${lines.join('\n')}\n\`\`\`\n\`\`\`vespiary-review\n{}\n\`\`\``;
     const id = await submit(repo, 'a', { text });
-    const { plan } = await settled(repo, id);
+    const entry = await settled(repo, id);
+    const { plan } = entry;
+    // The queue runs no part of a check: `some` runs whole.
+    const ran = await ranOf(repo, entry);
+    assert.deepEqual(ran, [
+      test,
+      ...['met', 'dead', 'some', 'gone'].map(script),
+    ]);
     assert.deepEqual(
       plan.left.map((/** @type {any} */ item) => [item.name, item.files]),
       [

@@ -13,7 +13,8 @@ import { cutStart, cutText } from '#core/text.mjs';
 import { correctedFence } from '#src/review/contract.mjs';
 import { summarizeGateFailure } from '#web/lib/gate-failure.mjs';
 
-import { changedFiles, checkCommand } from './check-command.mjs';
+import { authorSkips } from './author-plan.mjs';
+import { changedFiles, checkCommand, checkOutcome } from './check-command.mjs';
 import {
   correctedReport,
   repairEvidence,
@@ -145,7 +146,8 @@ const checkGate = async (run, supervisor, io, gateRound) => {
   try {
     const ctx = { run, supervisor, output: io.output, gateRound };
     const decisions = [];
-    for (const [index, argv] of gate.commands.entries()) {
+    const commands = await authorSkips(ctx, io.collector.result().finalText);
+    for (const [index, argv] of commands) {
       const attempt = await checkCommand(ctx, index);
       const { record, exit: result, known } = attempt;
       if (known.length && record.state !== 'blocked') {
@@ -374,18 +376,6 @@ function canCheck(exit, io, supervisor) {
     !io.collector.result().isError &&
     supervisor.reason === 'exit'
   );
-}
-
-/** @param {CheckRun} record - Check evidence
- * @param {ChildExit} result - Process outcome
- * @param {Supervisor} supervisor - Run controls
- * @returns {string} Reason for the failure */
-function checkOutcome(record, result, supervisor) {
-  return record.state === 'blocked'
-    ? 'new failure or incomplete test report'
-    : String(
-        result.spawnError ?? result.code ?? result.signal ?? supervisor.reason
-      );
 }
 
 /**

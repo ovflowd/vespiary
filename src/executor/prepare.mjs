@@ -20,7 +20,7 @@ import { deliver } from './catalog.mjs';
 import {
   comparisonFor,
   continuesWork,
-  gateSpec,
+  gateFor,
   invocationPermissions,
   requirements,
 } from './completion-gate.mjs';
@@ -236,6 +236,7 @@ const gitWorkspace = async (runtime, item, project) => {
   const { ownChecks = [] } = item.state.job;
   item.state.job.jobChecks =
     grant.jobChecks && union(grant.jobChecks, ownChecks);
+  item.state.job.jobSteps = grant.jobSteps;
 
   const transport = await prepareTransport(runtime.paths.home, grant.transport);
   try {
@@ -410,7 +411,7 @@ function continuations(
       : [];
   /** @type {LaunchSpec["gate"]} */
   const completionGate = checked
-    ? gateSpec(required.commands, resume, runtime.baseEnv, workspace.root)
+    ? gateFor(required, resume, runtime.baseEnv, workspace.root)
     : undefined;
   return { resume: continues || reviewExport ? resume : [], completionGate };
 }

@@ -12,6 +12,7 @@ import { before, withWarning } from './grant-cover.mjs';
 import { landingWarning } from './grant-reviews.mjs';
 import { choseLanding } from './landing-approval.mjs';
 import { keptFrom } from './orchestrator-approval.mjs';
+import { leftOut } from './planned-checks.mjs';
 import {
   comparison,
   digest,
@@ -223,7 +224,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `${before(warning, entry, why)}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waitedFor(entry)} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${before(warning, entry, why)}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${leftOut(entry)}${waitedFor(entry)} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,

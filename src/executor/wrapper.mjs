@@ -479,6 +479,9 @@ const wrapJob = async options => {
   const outcome = describeExit(run, ended, output);
   recordGate(run, ended, output, outcome);
   outcome.checkRuns = run.checkRuns;
+  if (run.leftOut?.length) {
+    outcome.checksLeftOut = run.leftOut;
+  }
   if (run.mergeReport) {
     outcome.mergeReport = run.mergeReport;
     outcome.checkProblems = run.checkProblems;
