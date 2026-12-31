@@ -86,9 +86,6 @@ export default {
 export const IncludeWaitingWork = {
   play: async ({ canvas }) => {
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Automatic landing actions' })
-    );
-    await userEvent.click(
       canvas.getByRole('button', { name: 'Include waiting work (6)' })
     );
     const modal = await canvas.findByRole('alertdialog', {
@@ -116,9 +113,6 @@ export const IncludeWaitingWork = {
 export const ManyLocalChecks = {
   args: { lane: long },
   play: async ({ canvas }) => {
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Standing approval actions' })
-    );
     await userEvent.click(
       canvas.getByRole('button', { name: 'Approve for 8 h' })
     );

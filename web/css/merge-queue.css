@@ -26,65 +26,41 @@
 .merge-lane > .merge-head::before {
   content: none;
 }
-.merge-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.merge-name {
   align-items: center;
-  gap: 0.4rem 0.5rem;
-}
-/* The buttons keep their size without making the name's line any taller. */
-.merge-heading-actions {
-  flex-wrap: nowrap;
-  margin-block: -0.375rem;
+  gap: 0.4rem 0.65rem;
 }
 .merge-name > h2 {
   min-width: 0;
 }
 .merge-grant {
   display: grid;
-  gap: 0.6rem;
+  gap: 0.55rem;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-.merge-grant p {
-  margin: 0;
-}
-/* The approval stands apart from the queue's own settings. */
-.merge-grant .merge-landing {
-  display: grid;
-  gap: 0.5rem;
-  padding: var(--lane-inset, 0.8rem);
-}
 .merge-approval {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0.5rem;
-}
-.merge-approval > .row {
   align-items: center;
   gap: 0.3rem 0.6rem;
 }
-/* Its button centres on the badge's line, however the text beside it wraps. */
-.merge-approval button[aria-controls] {
-  margin-block: -0.375rem;
-  /* It stands under the gear, not further in by the box's own padding. */
-  margin-inline-end: calc(-1 * var(--lane-inset, 0.8rem));
+.merge-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding-block-start: 0.25rem;
 }
-/* Buttons are taller where they are touched. */
-@media (max-width: 900px), (pointer: coarse) {
-  .merge-heading-actions {
-    margin-block: -0.5rem;
-  }
-  .merge-approval button[aria-controls] {
-    margin-block: -0.75rem;
-  }
-}
-.merge-landing .merge-note strong {
-  display: inline;
+.merge-heading-actions:empty {
+  display: none;
 }
 .merge-note {
   display: flex;
-  gap: 0.4rem;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
   color: var(--muted);
 }
 .merge-note > .icon {
@@ -98,7 +74,11 @@
 .merge-note[data-tone='ok'] > .icon {
   color: var(--ok);
 }
+.merge-note > span {
+  max-width: 95ch;
+}
 .merge-note strong {
+  display: block;
   color: var(--text);
   font-weight: 600;
 }
@@ -130,7 +110,6 @@
 }
 /* What holds for every landing reads under the name, without pills. */
 .merge-rules {
-  grid-column: 1 / -1;
   align-items: center;
   gap: 0.3rem 0.75rem;
 }
