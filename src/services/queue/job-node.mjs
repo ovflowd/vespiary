@@ -5,6 +5,7 @@ import { sqlList } from '#store/sql.mjs';
 import { hasUnpushedCommit, toJob } from '../job-model.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { possibleTarget, targetOn } from './node-target.mjs';
+import { noteRetarget } from './review-retarget.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -271,6 +272,7 @@ export const setNode = async (deps, id, nodeId, { by }) => {
     delete metadata.keptOnNode;
     delete metadata.keptForCommit;
     metadata.nodeChosen = true;
+    noteRetarget(row, metadata, { ...target, node_affinity: nodeId });
     await store.run(
       'UPDATE jobs SET node_affinity = ?, model = ?, effort = ?, node_targets = ?, metadata = ?, updated_at = ? WHERE id = ?',
       [nodeId, model, effort, targets, toJson(metadata), clock.now(), id]

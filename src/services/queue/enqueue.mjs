@@ -33,6 +33,7 @@ import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
+import { picksTarget } from './review-retarget.mjs';
 import { endRank, jobSubject, lockJob, lockProject, reload } from './rows.mjs';
 import { keepSelfStarted } from './self-started.mjs';
 
@@ -409,15 +410,22 @@ async function keepLineage({ store }, data) {
 /** @param {z.output<typeof enqueueSchema>} data - Validated input
  * @param {Actor} actor - Creator
  * @param {boolean} kept - Temporarily pinned for the source commit
- * @param {Pick<EnqueueInput, typeof retryWork | typeof reviewRefusalTargets>} internal - Queue-owned recovery details and review exclusions
+ * @param {EnqueueInput} internal - The job as asked for, with queue-owned recovery details and review exclusions
  * @returns {string} Stored job metadata
  */
 function jobMetadata(data, actor, kept, internal) {
   const refused = internal[reviewRefusalTargets];
+  // A copy takes the mark of its source.
+  const byHand =
+    data.kind === 'review' &&
+    actor.by.startsWith('person:') &&
+    !internal[rerunSource] &&
+    picksTarget(internal);
   return toJson({
     ...initialMetadata(data.metadata),
     ...internal[retryWork],
     ...(refused && { refusalTargets: refused }),
+    ...(byHand && { retargeted: true }),
     cpu: data.cpu,
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),

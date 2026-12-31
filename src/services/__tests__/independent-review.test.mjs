@@ -61,3 +61,60 @@ for (const driver of DRIVERS) {
     });
   }
 }
+
+for (const driver of DRIVERS) {
+  for (const [asker, choice, byHand] of /** @type {const} */ ([
+    ['a person', { model: 'gpt-mini' }, true],
+    ['a person', { effort: 'low' }, true],
+    ['a person', { provider: 'claude' }, true],
+    ['the merge queue', { model: 'gpt-mini' }, false],
+  ])) {
+    const [field] = Object.keys(choice);
+    it(`${byHand ? 'marks' : 'does not mark'} a review ${asker} queues naming its ${field} (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { queue, jobs } = t.services;
+      const { input, work, head, finish } = await enrollment(t, false);
+      const review = await queue.enqueue(
+        { ...input, ...choice, kind: 'review', parentId: work.id },
+        { by: byHand ? 'person:p_author' : 'merge-queue' }
+      );
+      assert.equal(review.metadata.retargeted === true, byHand);
+      await finish('APPROVED', { baseCommit: head });
+      if (byHand) {
+        const counts = await jobs.independentReview({
+          id: work.id,
+          head,
+          review: review.id,
+        });
+        assert.equal(counts, false);
+      }
+    });
+  }
+
+  it(`does not count a review somebody moved to a node (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { queue, jobs, nodes } = t.services;
+    await nodes.register({
+      id: 'sat',
+      name: 'build-1',
+      role: 'satellite',
+      version: '1',
+    });
+    const { input, work, head, finish } = await enrollment(t, false);
+    const review = await queue.enqueue(
+      { ...input, kind: 'review', parentId: work.id },
+      { by: 'person:p_reviewer' }
+    );
+    const moved = await queue.setNode(review.id, 'sat', { by: 'person:p_op' });
+    assert.equal(moved.metadata.retargeted, true);
+    await queue.setNode(review.id, null, { by: 'person:p_op' });
+    await finish('APPROVED', { baseCommit: head });
+
+    const counts = await jobs.independentReview({
+      id: work.id,
+      head,
+      review: review.id,
+    });
+    assert.equal(counts, false);
+  });
+}
