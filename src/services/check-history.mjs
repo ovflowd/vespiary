@@ -18,6 +18,14 @@ import {
 } from './check-flakes.mjs';
 import { statsOf, testRuns } from './check-labels.mjs';
 import {
+  forgetPlans,
+  notePlan,
+  planFacts,
+  planLanded,
+  planRan,
+} from './check-plan-records.mjs';
+import { settlePlans } from './check-plan-verdicts.mjs';
+import {
   brokenOff,
   knownSteps,
   localItem,
@@ -426,10 +434,11 @@ export async function forgetResults(deps, project) {
   const { store, clock } = deps;
   await store.run('DELETE FROM check_history WHERE project_id=?', [project]);
   await setValue(deps, { namespace: MOVED, key: project, value: clock.now() });
+  await forgetPlans(deps, project);
 }
 
 /** @param {ServiceDeps} deps - Database
- * @returns {BoundOperations<{countLanded:typeof countLanded,waitingJobs:typeof waitingJobs,countWaiting:typeof countWaiting,runsOf:typeof runsOf,summary:typeof summary,prune:typeof prune}>}
+ * @returns {BoundOperations<{countLanded:typeof countLanded,waitingJobs:typeof waitingJobs,countWaiting:typeof countWaiting,runsOf:typeof runsOf,summary:typeof summary,prune:typeof prune,planFacts:typeof planFacts,notePlan:typeof notePlan,planLanded:typeof planLanded,settlePlans:typeof settlePlans,planRan:typeof planRan}>}
  * The results of checks */
 export const createCheckHistoryService = deps =>
   bindOperations(deps, {
@@ -439,4 +448,9 @@ export const createCheckHistoryService = deps =>
     runsOf,
     summary,
     prune,
+    planFacts,
+    notePlan,
+    planLanded,
+    settlePlans,
+    planRan,
   });

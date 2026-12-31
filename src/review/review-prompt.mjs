@@ -14,7 +14,7 @@ export const version = 1;
  * @param {Job} work - Pinned checkout
  * @param {Policy} policy - Project guidance
  * @param {Round[]} history - Completed attempts
- * @param {{repair?:boolean,refusal?:string,files?:unknown,passed?:string[],root?:Job}} [options] - Contract retry, verified checks for queue work, and the original work
+ * @param {{repair?:boolean,refusal?:string,files?:unknown,passed?:string[],root?:Job,plan?:string}} [options] - Contract retry, verified checks for queue work, the original work, and the question which checks the change does not need
  * @returns {string}
  * Reviewer instructions with the appropriate protocol and scope.
  */
@@ -22,7 +22,7 @@ export function reviewPrompt(
   work,
   policy,
   history,
-  { repair, refusal, files, passed = [], root } = {}
+  { repair, refusal, files, passed = [], root, plan } = {}
 ) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
@@ -50,6 +50,7 @@ export function reviewPrompt(
     policy.checks,
     skippable(work, passed),
     ...previousGuidance(valid, disputes),
+    plan,
     policy.convergence === 'strict'
       ? decisionFormat(work.metadata.commit)
       : findingsFormat(work.metadata.commit),

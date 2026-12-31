@@ -85,3 +85,24 @@ export interface CheckOverview extends KnownCheck {
   runs: ShownRun[];
   changes: StoppedChange[];
 }
+
+/** What the queue could leave out for one candidate. Every check runs. */
+export interface CheckPlanShown {
+  candidate: string;
+  left: {
+    name: string;
+    how: 'skip' | 'only' | 'later';
+    /** The reviewer's number, missing where only the project's setting says so. */
+    sure: number | null;
+    text: string;
+    files?: string[];
+    /** Changes this check failed before they landed. */
+    stopped: number;
+  }[];
+  kept: { name: string; why: string }[];
+  of: number;
+  sure: number | null;
+  held: number;
+  tried: number;
+  wrong?: string[];
+}

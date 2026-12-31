@@ -1,4 +1,5 @@
 import { readerFor, checkRunsSchema } from '#executor/check-report.mjs';
+import { localItem } from '#services/check-results.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { MERGE_QUEUE_ACTOR, NO_SLOT } from './constants.mjs';
@@ -13,13 +14,13 @@ import { digest } from './policy.mjs';
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {{id?:string}} e - Work the checks belong to, if any
- * @param {{ref:string|undefined,checks:string[][],comparison?:object,setup?:string,maxAttempts?:number,blames?:string}} target - Commit, project checks, a setup command the project does not have yet, how often a lost run starts, and the work whose fault a failure is, which only a commit of that work alone can say
+ * @param {{ref:string|undefined,checks:string[][],comparison?:object,setup?:string,maxAttempts?:number,blames?:string,nodeAffinity?:string}} target - Commit, project checks, a setup command the project does not have yet, how often a lost run starts, the work whose fault a failure is, which only a commit of that work alone can say, and a node that has to run it
  * @returns {Promise<string>} New check job */
 export const enqueueCheck = async (
   ctx,
   p,
   e,
-  { ref, checks, setup, comparison, maxAttempts = 1, blames }
+  { ref, checks, setup, comparison, maxAttempts = 1, blames, nodeAffinity }
 ) => {
   const run = await ctx.services.queue.enqueue(
     {
@@ -29,6 +30,7 @@ export const enqueueCheck = async (
       title: `Check ${ref ?? 'the default branch'}`,
       mode: 'ro',
       baseRef: ref,
+      nodeAffinity,
       prompt: 'Run project merge checks',
       metadata: { checks, setup, comparison, blames },
     },
@@ -115,6 +117,18 @@ export async function judge(ctx, p, e, policy) {
   }
 }
 
+/** A check ran something only if it ran to its end, on a commit that landed.
+ * @param {Record<string,string[]>} ran - By step, the commits to add to
+ * @param {Job} job - Check of the landing
+ * @param {string[]} commits - What landed */
+function noteRan(ran, { state, baseRef, metadata }, commits) {
+  if (state === 'succeeded' && commits.includes(String(baseRef))) {
+    for (const command of metadata.checks ?? []) {
+      (ran[localItem(command)] ??= []).push(String(baseRef));
+    }
+  }
+}
+
 /** Remember how the checks of commits on the branch went, also those before a
  * retry. No result is worth stopping the queue for.
  * @param {ModuleContext} ctx - Leader
@@ -127,14 +141,18 @@ export async function countChecks({ services, log }, lane, commits, own) {
   try {
     const earlier = await checkHistory.waitingJobs(lane.project, commits);
     // A pass is kept of a test that failed before, so the failure comes first.
+    /** @type {Record<string,string[]>} */
+    const ran = {};
     for (const id of new Set([...earlier, ...own])) {
       // Its record can be deleted.
       const job = await jobs.get(id).catch(() => undefined);
       if (job) {
         await checkHistory.countLanded(job, branch, commits);
+        noteRan(ran, job, commits);
       }
     }
     await checkHistory.countWaiting(lane.project, branch, commits);
+    await checkHistory.planLanded(lane.project, branch, { commits, ran });
   } catch (error) {
     log.warn({ err: error }, 'Could not keep check results');
   }

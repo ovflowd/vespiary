@@ -2,6 +2,7 @@ import type { z } from 'zod';
 
 import type { ReplayReport, Hunk } from '#executor/conflict-hunks.mjs';
 import type { Range } from '#executor/shared-version.mjs';
+import type { Choice } from '#services/check-plan.mjs';
 import type { SettingsService, KvService, Job } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
@@ -191,6 +192,16 @@ export type Entry = {
   /** Git was stopped while it fetched this together with others. */
   unshared?: boolean;
   overlap?: Coverage;
+  /** What the checks of `candidate` could do without. It is only shown. */
+  plan?: Choice & {
+    candidate: string;
+    sure: number | null;
+    /** Earlier choices with a result, and how many of them held. */
+    held: number;
+    tried: number;
+    /** Left-out checks that failed. */
+    wrong?: string[];
+  };
   needsPerson?: boolean;
   failedAt?: number;
   /** Time the entry entered the retired group, in epoch milliseconds. */
