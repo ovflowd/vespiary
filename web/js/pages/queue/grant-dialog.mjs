@@ -3,6 +3,7 @@ import { Notice } from '../../components/notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { calendarDate, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { useTick } from '../../lib/use-poll.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -98,6 +99,17 @@ function waitingReviews(entries, reviews, selected) {
   });
 }
 
+/** @param {{hours:number}} props - Duration of the standing approval
+ * @returns {Markup} An estimate that follows the clock while the dialog is open */
+function GrantExpiry({ hours }) {
+  useTick();
+  const until = grantDateTime.format(Date.now() + hours * 3600000);
+  return html`<p>
+    The approval window starts when the grant is saved. If confirmed now, it
+    ends around ${until}.
+  </p>`;
+}
+
 /** @param {{target:any,duration:string,includeWaiting:boolean}} props - What the grant covers
  * @returns {Markup} Grant terms for the confirmation dialog */
 function GrantDetails({ target, duration, includeWaiting }) {
@@ -111,7 +123,7 @@ function GrantDetails({ target, duration, includeWaiting }) {
     aria-label="Landing grant details"
   >
     ${!includeWaiting && html`<p>Eligible new reviews can land automatically ${duration}.</p>`}
-    ${target.approvalMode !== 'automatic' && html`<p>The approval window starts when the grant is saved. If confirmed now, it ends around ${grantDateTime.format(Date.now() + target.approvalHours * 3600000)}.</p>`}
+    ${target.approvalMode !== 'automatic' && html`<${GrantExpiry} hours=${target.approvalHours} />`}
     ${!includeWaiting && covered > 0 && html`<p>The ${plural(covered, 'waiting review')} covered by the current grant will need individual approval after renewal.</p>`}
     <p class="grant-target" tabindex="0">
       <strong>${target.name}</strong><span aria-hidden="true">→</span

@@ -925,8 +925,9 @@ work the owner wrote or queued, or a continuation carrying an earlier review tha
 selected. The button counts reviews outside the active grant and disappears when all waiting reviews
 are covered. In the confirmation, reviews already covered are marked separately so you can
 keep them covered in the replacement grant. A changed list or a selection that becomes ineligible requires a fresh
-confirmation. **Renew until** starts a new window for future reviews when the grant is saved, and the
-queue shows the saved expiry. Use **Include waiting work** when offered to renew the window and
+confirmation. The estimated expiry updates while the confirmation is open. **Renew until** starts
+a new window for future reviews when the grant is saved, and the queue shows the saved expiry.
+Use **Include waiting work** when offered to renew the window and
 carry the selected reviews into it. Neither grant covers work its giver wrote or queued. An
 individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
