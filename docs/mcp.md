@@ -48,8 +48,8 @@ project that uses an older Node.js would start the server with that one, and it 
 A Claude Code version that supports MCP elicitation asks you to confirm destructive steps in the
 terminal; otherwise they wait for an approval ([confirmations](#confirmations)). Claude Code keeps a
 `--header` token in its config file, where its own shell tool can read it, and so can the model:
-read [what a confirmation proves](#what-a-confirmation-proves) before you give it more than an
-`observer` token.
+read [what a confirmation proves](#what-a-confirmation-proves) before you give it more than a token
+that only reads.
 
 ### claude.ai and Claude Desktop
 
@@ -140,8 +140,8 @@ Tools use the permissions of their HTTP actions. For tools without a direct rout
   jobs and managing work claims control the orchestrator's records, like publishing the board.
   These actions require an owner. Worker spawning and runner sessions need their own identities.
 
-The following roles and the **Roles** column in the tool reference describe older tokens and
-OAuth grants, the local socket and Vespiary's agents. A personal client sees its own tools in
+The following roles and the **Roles** column in the tool reference describe older OAuth
+grants, the local socket and Vespiary's agents. A personal client sees its own tools in
 `tools/list`. The server checks each call again, including its target project.
 
 | Role           | For                                                    | Gets                                                                                                                                                                                                                                                                                                                                                   |
@@ -242,17 +242,16 @@ answer: it cannot tell a person who ticked the box from a program holding the to
 can read its client's token can confirm on its own, for example through a shell tool on a machine
 where a CLI keeps a `--header` token in its config file, or its OAuth tokens in a file. So:
 
-- Give a client an `operator` token only where a model confirming on its own is acceptable. The most
+- Make a client an `operator` only where a model confirming on its own is acceptable. The most
   it can do then is cancel, clear and delete jobs, withdraw its own approvals, stop runners and switch node
   capabilities off: it never approves anything, changes settings, starts a runner or turns a
   capability on. It can queue jobs and reviews without any form, though, and a review counts whoever
   wrote its instructions. So where a project has a standing landing grant, an `operator` client can
   get its own work landed. For now, don't combine the two for a client that reads untrusted text.
-- Keep `admin` tokens away from models with a shell. Over MCP an admin client confirms its own steps
-  as an operator's can, and also starts runners and turns capabilities on; it never approves. An
-  admin token from `vespiary tokens create`, and a person's token that can do everything an owner can,
-  also open the REST API, which approves and changes settings without any form. An OAuth token works on
-  `/mcp` only.
+- Keep full-power tokens and `admin` clients away from models with a shell. Over MCP an admin client
+  confirms its own steps as an operator's can, and also starts runners and turns capabilities on; it
+  never approves. A person's token that can do everything an owner can also opens the REST API, which
+  approves and changes settings without any form. An OAuth token works on `/mcp` only.
 - Prefer OAuth for chat apps such as claude.ai and Claude Desktop, where the model never sees the
   token, and stdio on the daemon's machine, where there is no token. A model with a shell on the
   daemon's machine can open the unix socket itself, which is admin, unless it runs as a user who

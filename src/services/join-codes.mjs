@@ -70,8 +70,8 @@ const create = (deps, { ttl, until = null, madeWith, forward, ...input }) =>
   });
 
 /**
- * Refuses a join code whose API token was revoked: whoever took that token
- * must not keep a way in.
+ * Refuses a join code whose API token was revoked or no longer works: whoever
+ * took that token must not keep a way in.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string | undefined} id - The API token the code was made with
@@ -83,13 +83,13 @@ const assertMakerLives = async ({ store }, id) => {
   }
 
   const maker = await store.get(
-    'SELECT id FROM api_tokens WHERE id = ? AND revoked = 0',
+    'SELECT id FROM api_tokens WHERE id = ? AND revoked = 0 AND retired = 0',
     [id]
   );
 
   if (!maker) {
     throw unauthenticated(
-      'the API token this join code was made with was revoked'
+      'the API token this join code was made with was revoked or no longer works'
     );
   }
 };

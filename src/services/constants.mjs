@@ -157,13 +157,8 @@ export const TOKEN_ROLES = /** @type {const} */ ([
   'runner',
   'operator',
 ]);
-/** Those a token can still be made with, all but `node` on the server only. */
-export const HAND_TOKEN_ROLES = /** @type {const} */ ([
-  'admin',
-  'operator',
-  'observer',
-  'node',
-]);
+/** The roles a token can still be made with by hand: a machine's. */
+export const HAND_TOKEN_ROLES = /** @type {const} */ (['node']);
 
 export const AUTH_KINDS = /** @type {const} */ ([
   'api_key',

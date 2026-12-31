@@ -34,6 +34,7 @@ import {
 } from './person-tokens.mjs';
 import { grants, peopleBehind } from './token-askers.mjs';
 
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
@@ -47,6 +48,8 @@ import { grants, peopleBehind } from './token-askers.mjs';
  */
 
 const TOKEN_FORMAT = /^vsp_([a-z]+_[0-9a-z]+)_([A-Za-z0-9_-]{20,})$/;
+const RETIRED_REFUSED =
+  'this token has a role and no person, and no longer works since Vespiary 0.3.0: make a new one, with `vespiary tokens create --for <name> --allow <permissions>` on the server or under Profile → API tokens';
 
 const createSchema = z.strictObject({
   ownerId: z.string().optional(),
@@ -72,6 +75,7 @@ const toToken = row => ({
   lastUsedAt: num(row.last_used_at),
   expiresAt: num(row.expires_at),
   revoked: fromFlag(row.revoked),
+  ...(fromFlag(row.retired) && { retired: true }),
   permissions: fromJson(row.permissions, null),
   ...(row.holder_id && {
     person: { id: row.holder_id, name: row.owner_name },
@@ -136,13 +140,14 @@ export const create = async (deps, input) => {
  * @param {ServiceDeps} deps - The store and clock
  * @param {Row} row - The token's row
  * @returns {Promise<TokenIdentity | null>} Its identity, or null once it is
- * revoked, expired or its person's rights ended it
+ * revoked, retired, expired or its person's rights ended it
  */
 const identityOf = async (deps, row) => {
   const expiresAt = num(row.expires_at);
 
   if (
     fromFlag(row.revoked) ||
+    fromFlag(row.retired) ||
     (expiresAt !== null && expiresAt <= deps.clock.now())
   ) {
     return null;
@@ -171,6 +176,7 @@ const identityOf = async (deps, row) => {
  * @param {string} token - The bearer token
  * @returns {Promise<TokenIdentity | null>} The token's identity, or null when
  * it is malformed, unknown, revoked or expired, or its person is gone
+ * @throws {VespiaryError} `E_UNAUTHENTICATED` for a retired role token
  */
 const verify = async (deps, token) => {
   const { store, clock } = deps;
@@ -189,6 +195,11 @@ const verify = async (deps, token) => {
 
   if (!row || !equal) {
     return null;
+  }
+
+  // Only whoever has the secret learns why.
+  if (fromFlag(row.retired) && !fromFlag(row.revoked)) {
+    throw unauthenticated(RETIRED_REFUSED);
   }
 
   const identity = await identityOf(deps, row);
@@ -273,7 +284,7 @@ const list = async ({ store }, query = {}) => {
   ]);
   const rows = await store.all(
     `SELECT t.id, t.label, t.role, t.scope, t.created_at, t.last_used_at,
-            t.expires_at, t.revoked, t.owner_id, t.permissions,
+            t.expires_at, t.revoked, t.retired, t.owner_id, t.permissions,
             p.id AS holder_id, p.name AS owner_name,
             j.id AS job_id, j.title AS job_title, j.state AS job_state
        FROM api_tokens t

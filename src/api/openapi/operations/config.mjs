@@ -334,7 +334,7 @@ const TOKENS = [
     tag: 'Tokens',
     summary: 'List API tokens',
     description:
-      "Never their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays.",
+      "Never their values. `all=1` lists revoked ones too. `person` is whose the token is, and `permissions` what it may do of what they may. One with a `role` instead belongs to nobody or, as `person`, to the owner who made it, and `retired` is true once it no longer works; `createdBy` is their name, `cli` for one made on the server, or null when that is unknown. A person's tokens end when they are removed, and those with `owner` when they stop being one; a `node` token a machine has joined with stays.",
     roles: ADMIN,
     own: true,
     query: tokensQuery,

@@ -140,7 +140,7 @@ export const Everybodys = {
     // Not the revoked one, which needs nothing any more.
     await expect(nobody).toHaveLength(2);
     await expect(nobody[0]).toHaveTextContent(
-      /stops working with .* Make a new one .* revoke this one/
+      /no longer works\. Make a new one .* revoke this one/
     );
   },
 };

@@ -35,8 +35,8 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 | Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                                       |
 | Dashboard users             | A passkey, which belongs to a person on the People page. There are no passwords.                | An owner: everything (admin). Anyone else: read what an observer reads, and take the actions their roles, groups or own permissions give in chat ([the dashboard](#the-dashboard))                                                                                                       |
 | Somebody's program          | An API token of theirs                                                                          | What its list allows of what that person may at that moment ([tokens](#tokens)). MCP never approves                                                                                                                                                                                      |
-| Older tokens and agents     | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                                                                                                                                                           |
-| An older MCP client         | An `operator` token or earlier [OAuth](mcp.md#oauth) grant                                      | Over MCP only: steer the queue, answer requests, withdraw its own approvals, never decide one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
+| Vespiary's programs         | A bearer token with a role and no person, which Vespiary makes itself                           | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles))                                                                                                                                                                                                           |
+| An older MCP client         | An earlier [OAuth](mcp.md#oauth) grant with the role `operator`                                 | Over MCP only: steer the queue, answer requests, withdraw its own approvals, never decide one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
 | The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                          |
 | A job's agent               | An `agent` token for that job, revoked when its lease ends                                      | Report progress, ask the orchestrator, request approvals, propose checks for its own project                                                                                                                                                                                             |
 | A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, read the [rules for its jobs](cluster.md#rules-from-the-primary), take its pending update, and open its own node's tunnel, nothing else ([limits](cluster.md#what-a-satellite-can-do))                                                           |
@@ -194,18 +194,22 @@ for what is done with one. Search it for the token's id to see all of that. Only
 follow-ups, and about how an update of one node ended, have just the token's name. End a token right
 away on the dashboard or with `vespiary tokens revoke <id>`.
 
-**Tokens from before 0.2 have a role instead of a person.** They keep working through 0.2 and stop
-with 0.3.0. **Security → API tokens** calls them "Old token". The ones made on the server, and those
-from before 0.3.0-rc.4, belong to **Nobody** there, and `vespiary doctor` warns about them. Make a new
-one for each program, and revoke the old. An MCP client may also [sign in](mcp.md#oauth).
+**Tokens from before 0.2 have a role instead of a person. They no longer work.** Since 0.3.0 Vespiary
+refuses every token with a role that somebody made by hand, also one made with `--role` in 0.2, and
+tells its program to make a new one. Make one for each program, and revoke the old. An MCP client may
+also [sign in](mcp.md#oauth). **Security → API tokens** calls the refused ones "Old token", and
+`vespiary doctor` warns about them until they are revoked.
 
-- One that an owner made ends once they are no longer an owner or are removed, with every token made
-  with it. The audit log has a `token.revoke` entry for each. Making the person an owner again does
-  not bring them back. Every node also looks for such tokens when it starts and once an hour.
-- Tokens that are nobody's stay until an owner revokes them.
-- An `admin` token, or one that can do everything an owner can, may add a machine. If it has an end,
-  the machine's token ends then at the latest. If you revoke it, a machine that has not joined yet
-  stays out, but one that has joined keeps working: remove it under Nodes too.
+Only a machine is still given a token with a role, a `node` token. Those that Vespiary makes itself,
+for jobs, the orchestrator, runners, account checks and MCP clients that signed in, go on as before.
+
+- A `node` token that an owner made ends once they are no longer an owner or are removed, unless its
+  machine has joined. The audit log has a `token.revoke` entry for each. Making the person an owner
+  again does not bring them back. Every node also looks for such tokens when it starts and once an
+  hour.
+- A token that can do everything an owner can may add a machine. If it has an end, the machine's
+  token ends then at the latest. If you revoke it, a machine that has not joined yet stays out, but
+  one that has joined keeps working: remove it under Nodes too.
 - The `node` token of a machine that has joined stays, as revoking it would take the machine offline.
   It ends when an owner removes the node, with a `token.revoke` entry too. A machine joins when its
   daemon first starts, not when `init` runs: until then, both the command and the token `init` got
@@ -224,9 +228,9 @@ narrower than the person's own token would allow elsewhere:
   client asks the person in a form (MCP elicitation), or files an approval when the client cannot
   ask. A personal client is asked only when its person may decide that approval. Vespiary believes the client's answer to the form: it cannot tell a person who ticked the
   box from a model that can read the token, through a shell tool next to a CLI's config file for
-  example. An `operator` token held by such a model can cancel, clear and delete jobs, withdraw
-  its own approvals, stop runners and turn node capabilities off on its own, and nothing more; keep `admin`
-  tokens out of their reach ([what a confirmation proves](mcp.md#what-a-confirmation-proves)).
+  example. An `operator` client's token held by such a model can cancel, clear and delete jobs, withdraw
+  its own approvals, stop runners and turn node capabilities off on its own, and nothing more; keep
+  full-power tokens out of their reach ([what a confirmation proves](mcp.md#what-a-confirmation-proves)).
 - **Approvals stay with people.** No MCP client approves anything, whatever its role: it may deny
   or withdraw an approval, and a person approves in chat, the dashboard or the CLI
   ([approvals](#approvals)).
@@ -381,7 +385,7 @@ Owners, and anyone whose permissions name no project, read everything, with two 
 people's [private chats](#private-chats), and chat identities (phone numbers and account ids), which are an owner's to
 read. That holds for the chat, session and account a request or a message came from too, wherever
 they show; a request keeps them for the orchestrator and for its sender. [A person's tokens](#tokens) are limited
-as they are. Older tokens and OAuth grants with their own role are
+as they are. OAuth grants with their own role are
 not people and are not limited by project. The API reference marks each read as cut to a person's projects or refused to them.
 
 Some of this differs from chat on purpose, or reaches further:
@@ -424,8 +428,8 @@ address.
 
 `/metrics` answers this host without a token only while nothing says that a proxy may pass others
 on: no `VESPIARY_TRUST_PROXY`, no public address in `instance.publicUrl` or `dashboard.origins`, no
-forwarding header and a loopback `Host`. A scraper on the host of a published instance sends an
-`observer` token.
+forwarding header and a loopback `Host`. A scraper on the host of a published instance sends a
+token, such as one that only reads (`vespiary tokens create --for <name> --allow none`).
 
 A session has two halves, and a request needs both. One is an `HttpOnly`, `SameSite=Strict` cookie,
 `Secure` over HTTPS. A browser sends a cookie to every port of its host name, so a page that a job
@@ -548,13 +552,13 @@ show it.
 - **Chat and MCP can't ask for a passkey.** There, these actions are refused with a link to the
   dashboard. In chat this means giving somebody more with `/allow`, and approving a system upgrade or
   what is in the two rows about approvals. Denying still works in chat.
-- **A full-power token,** one that can do everything an owner can or an older `admin` token, was
-  confirmed when it was made. It may do the last three; over MCP, only an `admin` token does.
+- **A full-power token,** one that can do everything an owner can or an older `admin` sign-in of an
+  MCP client, was confirmed when it was made. It may do the last three; over MCP, only an `admin` token does.
 - **A person's own token answers a little more.** With "Everything an owner can do", an owner's may
   approve a new MCP server and an unsigned skill. With `approve`
   for the whole server, anybody's may approve a system upgrade. With `approve` and `manage` in the
   project, anybody's may [accept a review's open findings](review-convergence.md), which puts the
-  work up for landing without a passkey. A token of nobody, such as an older `admin` token, may not
+  work up for landing without a passkey. A token of nobody may not
   approve a server or a skill, nor accept findings. No token answers what it asked for itself.
 - **The CLI on the server is never asked.** Whoever can open its socket already has the server.
   A landing and checks an agent proposes still need an owner's own session.
@@ -964,7 +968,7 @@ a default:** 0.3.x asked for one passkey sign-in per landing decision or bulk se
 five minutes old. Somebody who takes over a session in those ten minutes can now land all that
 waits there. The
 admin socket, bearer tokens, chat and agents cannot approve a landing themselves. That is not yet
-the same as "only a person can": the admin socket, an `admin` token from `vespiary tokens create`
+the same as "only a person can": the admin socket, a full-power token from `vespiary tokens create`
 and an owner's session can each create another sign-in for an owner, and that one can approve. For
 now, keep such a token as you would keep an owner's passkey, and set up the
 [agent user](#agent-user), so that jobs cannot open the socket.

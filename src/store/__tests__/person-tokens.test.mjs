@@ -12,7 +12,7 @@ for (const driver of DRIVERS) {
   it(`leaves approvals from before the update to whoever asked for them (${driver})`, async () => {
     await using t = await createTestStore(driver, { migrate: false });
     await migrate(t.store, {
-      migrations: MIGRATIONS.filter(({ id }) => id !== ID),
+      migrations: MIGRATIONS.filter(({ id }) => id < ID),
     });
 
     for (const [id, role, scope] of [
@@ -45,7 +45,9 @@ for (const driver of DRIVERS) {
       );
     }
 
-    const applied = await migrate(t.store);
+    const applied = await migrate(t.store, {
+      migrations: MIGRATIONS.filter(({ id }) => id <= ID),
+    });
     assert.deepEqual(applied, [ID]);
     const rows = await t.store.all('SELECT ref, requester_id FROM approvals');
     assert.deepEqual(

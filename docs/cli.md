@@ -313,9 +313,8 @@ The rest are groups of subcommands:
   node (`--node`, `--runtime mlx`), admin only; `pull` follows the download unless `--no-wait`
 - `tokens`, [API tokens](security.md#tokens): `ls` (whose each is and what it may do), `revoke`, and
   `create --for <name> --allow <permissions>` with `--label` and `--ttl 30d|never` (90 days unless
-  given). `--for` can be left out while there is one owner. `--role node|operator|observer|admin`
-  instead makes one that belongs to nobody, on the server only: `node` for a machine, the others for
-  MCP clients until 0.3.0
+  given). `--for` can be left out while there is one owner. `--role node` instead makes one for a
+  machine, which belongs to nobody
 - `auth`, dashboard access: `passkeys` (everyone's, with their person), `rename`, `move` (to another
   person), `revoke`, `invite --person <name>` (as `people invite`), `invites`, `uninvite`,
   `sessions`, `logout`, `logout-all`

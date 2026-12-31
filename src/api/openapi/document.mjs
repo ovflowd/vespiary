@@ -356,7 +356,7 @@ const COMPONENTS = {
       scheme: 'bearer',
       bearerFormat: 'vsp_…',
       description:
-        'An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one from before 0.2 has a role instead.',
+        'An API token, from Profile or `vespiary tokens create`. It acts as its person, with what its list allows; one of a machine has a role instead.',
     },
     passkeySession: {
       type: 'apiKey',

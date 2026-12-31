@@ -1022,7 +1022,7 @@ describe('CLI parity with the dashboard', () => {
         'tokens',
         'create',
         '--role',
-        'observer',
+        'node',
         '--label',
         'parity',
       ]);

@@ -15,6 +15,9 @@ import { after, before, describe, it } from 'node:test';
 import { createProvidersModule } from '#providers/index.mjs';
 import { StoreAway } from '#store/errors.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+/** @import { Check } from '../types.d.ts' */
+/** @import { TestDaemon } from '#test/types.d.ts' */
+import { withStore } from '#test/sessions.mjs';
 
 import {
   agentCheck,
@@ -34,9 +37,6 @@ import { webauthnCheck } from '../doctor/webauthn.mjs';
 import { reportFailure } from '../index.mjs';
 import { parseSse } from '../sse.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
-
-/** @import { Check } from '../types.d.ts' */
-/** @import { TestDaemon } from '#test/types.d.ts' */
 
 const listen = { host: '127.0.0.1', port: 7700 };
 /**
@@ -382,7 +382,7 @@ describe('vespiary doctor', () => {
     assert.doesNotMatch(check.detail, /private content/);
   });
 
-  it('warns about tokens that belong to nobody', async () => {
+  it('warns about tokens that no longer work', async () => {
     const { people, tokens } = d.services;
     const owner = await people.create({ name: 'Otis', roles: ['owner'] });
     await tokens.createFor({
@@ -406,7 +406,15 @@ describe('vespiary doctor', () => {
 
     for (const label of ['', 'graphs']) {
       if (label) {
-        await tokens.create({ label, role: 'observer', ownerId: 'cli' });
+        const { id } = await tokens.create({
+          label,
+          role: 'observer',
+          ownerId: 'cli',
+        });
+        // As the upgrade to 0.3.0 marks them.
+        await withStore(d, store =>
+          store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [id])
+        );
       }
 
       const result = await cli(['doctor', '--json'], { env });
@@ -421,7 +429,7 @@ describe('vespiary doctor', () => {
     assert.equal(checks[1]?.status, 'warn');
     assert.match(
       checks[1].detail,
-      /^1 with a role .* 0\.3\.0: graphs\. .* sign in instead/
+      /^1 with a role and no person no longer work: graphs\. .* sign in instead/
     );
   });
 

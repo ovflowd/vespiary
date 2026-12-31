@@ -509,7 +509,7 @@ describe('daemon', () => {
       const { id } = await people.create({ name, roles: ['owner'] });
       const made = await api.create({
         label: name,
-        role: 'admin',
+        role: 'node',
         ownerId: id,
       });
       tokens.push(made.token);
@@ -549,11 +549,8 @@ describe('daemon', () => {
         const results = [];
 
         for (const token of tokens) {
-          const response = await fetch(`${second.url}/api/v1/tokens`, {
-            headers: { authorization: `Bearer ${token}` },
-          });
-          await response.body?.cancel();
-          results.push(response.status === 200);
+          const identity = await second.ctx.services.tokens.verify(token);
+          results.push(identity !== null);
         }
 
         return results;

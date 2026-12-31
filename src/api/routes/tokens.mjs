@@ -41,7 +41,7 @@ export const createBody = z
       .enum(HAND_TOKEN_ROLES)
       .optional()
       .describe(
-        'Instead of `permissions`: a token that belongs to nobody. `node` is for a machine; the others are made on the server only, and stop working with 0.3.0.'
+        'Instead of `permissions`: `node`, a token for a machine, which belongs to nobody.'
       ),
     ttlSec: z
       .number()
@@ -50,7 +50,7 @@ export const createBody = z
       .nullable()
       .optional()
       .describe(
-        "How long it lives; null for good. Unless given, 90 days for a person's, for good for one with a role."
+        "How long it lives; null for good. Unless given, 90 days for a person's, for good for a machine's."
       ),
     scope: z
       .string()
@@ -135,9 +135,8 @@ const makes = (_ctx, request) => {
 };
 
 /**
- * Refuses a token with a role to whoever may not make one. They belong to
- * nobody, so only the CLI on the server still makes them; one for a machine
- * an owner may.
+ * Refuses a token with a role, which lets a machine join, to whoever may not
+ * make one: the CLI on the server and owners may.
  *
  * @param {FastifyRequest} request - The request
  * @param {string | undefined} role - The role it asks for
@@ -148,12 +147,6 @@ const assertRole = (request, role) => {
 
   if (!role || auth.via === 'socket') {
     return;
-  }
-
-  if (role !== 'node') {
-    throw forbidden(
-      'tokens with a role are made on the server only, with `vespiary tokens create`: give permissions instead, and the token acts as you'
-    );
   }
 
   if (auth.role !== 'admin') {

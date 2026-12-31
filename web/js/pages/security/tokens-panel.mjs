@@ -82,7 +82,7 @@ const PERMISSION_TEXT = /** @type {Record<string, string>} */ ({
 });
 
 const NOBODY_HINT =
-  'It stops working with Vespiary 0.3.0. Make a new one for what uses it, and revoke this one.';
+  'It no longer works. Make a new one for what uses it, and revoke this one.';
 
 /**
  * Whether a token has a role that somebody chose for it, as all did before
@@ -92,8 +92,8 @@ const NOBODY_HINT =
  * @param {any} token - The token
  * @returns {boolean} True for an old one
  */
-const isOld = ({ permissions, role, scope }) =>
-  !permissions && !scope && role !== 'node';
+const isOld = ({ permissions, retired, role, scope }) =>
+  retired || (!permissions && !scope && role !== 'node');
 
 /**
  * What a token lets a program do.

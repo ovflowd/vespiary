@@ -23,14 +23,16 @@ export const requesterOf = (auth, via) => ({
 });
 
 /**
- * Whether a token still works: not revoked, not expired.
+ * Whether a token still works: not revoked, retired or expired.
  *
  * @param {ApiToken} token - The token
  * @param {number} now - The current time
  * @returns {boolean} True while it works
  */
 const live = (token, now) =>
-  !token.revoked && (token.expiresAt === null || token.expiresAt > now);
+  !token.revoked &&
+  !token.retired &&
+  (token.expiresAt === null || token.expiresAt > now);
 
 /**
  * Whether the token a drop was queued with still may act: the token itself,

@@ -101,7 +101,7 @@ on every change. With none set, changes are accepted only from loopback, with th
 
 Each route says who may call it. In the [routes](#routes) below, **read** means the read roles:
 `admin`, `operator`, `orchestrator` and `observer`. An admin may call every route but the cluster
-protocol's, but a full-power token, one with the role `admin` or a person's with `owner`, not every
+protocol's, but a full-power token, a person's with `owner` in its list, not every
 [sensitive action](#sensitive-actions).
 
 A passkey session acts as its person ([security.md](security.md#the-dashboard)): an owner's as
@@ -129,7 +129,7 @@ would happen, and nothing has happened yet. Confirm with `POST /auth/login/optio
 `POST /auth/login/verify`, both with `"confirm": true`, then send the request again with the new
 session cookie of that answer. The old one stops working. It must be a passkey of the same person.
 
-A token can't confirm. An `admin` token, or a person's with `owner` in its list, may change commands
+A token can't confirm. A person's with `owner` in its list may change commands
 and protections, start updates and download backups. A person's own token may also approve a system
 upgrade, with `approve` for the whole server, and an owner's with `owner` in its list a new MCP
 server or an unsigned skill. For anything else on the

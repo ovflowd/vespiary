@@ -6,10 +6,11 @@ import { landingDecision } from '#git/queue/landing-decision.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
 import { MAX_PRIORITY } from '#services/constants.mjs';
 import { openStore } from '#store/index.mjs';
-import { signIn, startTestDaemon } from '#test/daemon.mjs';
+import { expectJson, signIn, startTestDaemon } from '#test/daemon.mjs';
 import { call as callTool, connect, toolNames } from '#test/mcp-client.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
+import { withStore } from '#test/sessions.mjs';
 
 import { authOfToken, revocationKeys } from '../auth/rights.mjs';
 import { accessHolds } from '../auth/scope/stream-access.mjs';
@@ -220,27 +221,25 @@ describe('tokens over the API', () => {
     await d.services.requests.close(body.id, { by: 'cli' });
   });
 
-  it('are made with a role on the server only', async () => {
-    for (const role of ['admin', 'operator', 'observer']) {
-      const { status, body } = await olga.session('POST', '/tokens', {
-        label: 'old',
-        role,
-      });
-      assert.equal(status, 403, role);
-      assert.match(body.error.message, /made on the server only/);
-      const response = await d.adminFetch('/api/v1/tokens', {
-        method: 'POST',
-        body: { label: 'old', role },
-      });
-      assert.equal(response.status, 201, role);
-    }
-
-    for (const role of ['agent', 'orchestrator', 'runner']) {
+  it('are made with a role for a machine only', async () => {
+    for (const role of [
+      'admin',
+      'operator',
+      'observer',
+      'agent',
+      'orchestrator',
+      'runner',
+    ]) {
       const response = await d.adminFetch('/api/v1/tokens', {
         method: 'POST',
         body: { label: 'by hand', role },
       });
       assert.equal(response.status, 400, role);
+      const { status } = await olga.session('POST', '/tokens', {
+        label: 'by hand',
+        role,
+      });
+      assert.equal(status, 400, role);
     }
 
     const machineToken = await olga.session('POST', '/tokens', {
@@ -253,6 +252,27 @@ describe('tokens over the API', () => {
       role: 'node',
     });
     assert.equal(byMember.status, 403);
+  });
+
+  it('that had a role are refused everywhere, with what to do', async () => {
+    const { id, token } = await d.services.tokens.create({
+      label: 'old script',
+      role: 'admin',
+    });
+    // As the upgrade to 0.3.0 marks them.
+    await withStore(d, store =>
+      store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [id])
+    );
+
+    for (const [path, method] of [
+      ['/api/v1/status', 'GET'],
+      ['/mcp', 'POST'],
+      ['/metrics', 'GET'],
+    ]) {
+      const response = await d.httpFetch(String(path), { method, token });
+      const { error } = await expectJson(response, 401);
+      assert.match(error.message, /make a new one/, path);
+    }
   });
 
   it('are made on the server for anybody, and must name them unless there is one owner', async () => {

@@ -1001,8 +1001,9 @@ describe('vespiary init --join', () => {
   });
 
   it('refuses tokens without the node role', async () => {
+    await primary.services.people.create({ name: 'Olga', roles: ['owner'] });
     const created = await cli(
-      ['tokens', 'create', '--role', 'observer', '--json'],
+      ['tokens', 'create', '--allow', 'none', '--json'],
       {
         env: { VESPIARY_SOCKET: primary.socket },
       }
@@ -1049,7 +1050,9 @@ for (const role of ['orchestrator', 'swarm']) {
           'perplexity:anthropic/claude-sonnet-5',
           '--json',
         ],
-        { env: { HOME: temp.dir, TEST_PROVIDER_KEY: 'synthetic-provider-key' } }
+        {
+          env: { HOME: temp.dir, TEST_PROVIDER_KEY: 'synthetic-provider-key' },
+        }
       );
       assert.equal(result.code, 0, result.stderr);
       assert.ok(result.json().settings.includes('providers'));

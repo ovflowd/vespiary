@@ -109,7 +109,7 @@ export const registerPrometheusRoute = (app, ctx, live) => {
     );
     if (!readable && !anonymous) {
       throw unauthenticated(
-        'a read token is needed for /metrics (vespiary tokens create --role observer), except over the socket or, without a proxy or public address, directly from this host'
+        'a read token is needed for /metrics (vespiary tokens create --for <name> --allow none), except over the socket or, without a proxy or public address, directly from this host'
       );
     }
 

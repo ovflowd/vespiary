@@ -38,4 +38,6 @@ export interface ApiToken {
   lastUsedAt: number | null;
   expiresAt: number | null;
   revoked: boolean;
+  /** True for one with a role that no longer works. */
+  retired?: boolean;
 }

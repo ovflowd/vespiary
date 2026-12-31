@@ -105,7 +105,7 @@ const lifetime = value => {
 const kindOf = ({ role, allow, for: person, scope }) => {
   if (Boolean(role) === Boolean(allow)) {
     throw invalid(
-      `say what it may do with --allow ${TOKEN_PERMISSIONS.join('|')}|none (or --role ${HAND_TOKEN_ROLES.join('|')}, for one that belongs to nobody)`
+      `say what it may do with --allow ${TOKEN_PERMISSIONS.join('|')}|none (or --role ${HAND_TOKEN_ROLES.join('|')}, for a machine)`
     );
   }
 
@@ -188,7 +188,7 @@ export const registerTokenCommands = (io, program) => {
     )
     .option(
       '--role <role>',
-      `instead of --allow, one that belongs to nobody: ${HAND_TOKEN_ROLES.join('|')} (node: for a machine; the others stop working with 0.3.0)`,
+      `instead of --allow, for a machine: ${HAND_TOKEN_ROLES.join('|')}`,
       choice(HAND_TOKEN_ROLES, 'role')
     )
     .option('--scope <scope>', 'optional scope with --role, e.g. node:<id>')

@@ -561,8 +561,9 @@ An automatic rollback does not wait for that. What you change in 0.1 about someb
 permissions counts when you update again; everybody else is back in their groups.
 
 0.1 refuses every [token](security.md#tokens) that acts as its person, so what uses one gets a 401
-until you update again, also after an automatic rollback. For what must work in 0.1 too, keep its
-older token, or make one on the server with `vespiary tokens create --role`.
+until you update again, also after an automatic rollback. For what must work in 0.1 too, make a
+token with `vespiary tokens create --role` on the server once 0.1 runs. It stops working when you
+update to 0.3.0 again.
 
 An older version shows your dashboard conversations as one thread, with an empty bubble for each
 message you cleared. They are apart again when you update.
