@@ -76,17 +76,20 @@ export const listSlots = async ({ store }, poolId) => {
 };
 
 /**
- * Remembers which MCP token a slot's config holds.
+ * Remembers which MCP token a slot's config holds. The pool can be removed
+ * since the reconciler read it: `changes` tells.
  *
  * @param {RunnersDeps} deps - The store
  * @param {string} poolId - The pool
  * @param {number} n - The slot
  * @param {string | null} tokenId - The token, or null
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} False when the slot is gone
  */
 export const setSlotToken = async ({ store }, poolId, n, tokenId) => {
-  await store.run(
+  const { changes } = await store.run(
     'UPDATE runner_slots SET token_id = ? WHERE pool_id = ? AND n = ?',
     [tokenId, poolId, n]
   );
+
+  return changes > 0;
 };

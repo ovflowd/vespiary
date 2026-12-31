@@ -224,10 +224,10 @@ export async function observeAccount(runtime, next, observation) {
     usageLimit &&
     (!known || usageLimit.retryAt !== known.retryAt)
   ) {
-    const { provider, accountId } = session;
+    const { provider, accountId, credential: held } = session;
     usageLimit.login = { provider, accountId };
     if (accountId) {
-      await runtime.blameAccount(accountId, usageLimit.text, {
+      await runtime.blameAccount({ id: accountId, held }, usageLimit.text, {
         ...usageLimit,
         resetsAt: retryAt(usageLimit),
       });
@@ -306,7 +306,12 @@ export async function blameTurn(
     account.home,
     { adapter, tried: refused && !again ? logins : null },
     () =>
-      runtime.blameAccount(account.id, error, limited, refused ? 'auth' : said)
+      runtime.blameAccount(
+        { id: account.id, held: account.fingerprint },
+        error,
+        limited,
+        refused ? 'auth' : said
+      )
   );
   driver.renewed = renewed ? account.id : null;
 }

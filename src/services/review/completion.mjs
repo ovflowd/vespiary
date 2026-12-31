@@ -7,6 +7,7 @@ import { forUpdate } from '#store/sql.mjs';
 import { toJob } from '../job-model.mjs';
 import { enrollReview } from '../merge-policy.mjs';
 import { cancelReviews } from './cancel-reviews.mjs';
+import { endedSince, pushedSince } from './late-answer.mjs';
 import { policyFor } from './policy.mjs';
 import {
   activeSeries,
@@ -20,6 +21,7 @@ import { sha } from './verdict.mjs';
 /** @import { Job, JobResult, QueueDeps, ServiceDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Round } from './prompts.mjs' */
+/** @import { Asked } from './late-answer.mjs' */
 
 /** Serialize all callers on the parent, including orchestrators and the daemon.
  * @param {QueueDeps} deps - Queue services
@@ -261,12 +263,9 @@ async function observePush(deps, row, result) {
     sha.safeParse(result.metadata.commit).success
   ) {
     await cancelPreviousReview(deps, row, result.metadata);
-    await dismiss(
-      deps,
-      row.project_id,
-      row.branch,
-      String(result.metadata.commit)
-    );
+    await dismiss(deps, row.project_id, row.branch, {
+      head: String(result.metadata.commit),
+    });
   }
 }
 
@@ -388,27 +387,36 @@ async function expectedObservation(
   });
 }
 
-/** Invalidate decisions when a published branch moves or disappears.
+/** Invalidate decisions when a published branch moves or disappears. What
+ * Vespiary pushed since somebody asked the host is newer than its answer. With
+ * the rows locked such a push is seen here.
  * @param {ServiceDeps & Pick<QueueDeps,'approvals'|'cancelJob'>} deps - Transaction
  * @param {string} project - Repository
  * @param {string} branch - Published ref
- * @param {string|null} head - Observed commit */
-export async function dismiss(deps, project, branch, head) {
+ * @param {{head:string|null, asked?:Asked}} seen - Observed commit, and when the host was asked for it */
+export async function dismiss(deps, project, branch, { head, asked }) {
   const rows = await deps.store.all(
     `SELECT * FROM jobs WHERE id IN (
        SELECT id FROM jobs WHERE project_id=? AND branch=?
        UNION SELECT review_root FROM jobs WHERE project_id=? AND branch=?
-     ) AND review_status IN ('approved','needs owner','needs owner decision','reviewing','tie-break','triage','paused','pending')${forUpdate(deps.store)}`,
+     ) AND review_status IN ('approved','needs owner','needs owner decision','reviewing','tie-break','triage','paused','pending') ORDER BY id${forUpdate(deps.store)}`,
     [project, branch, project, branch]
   );
+  const late = await pushedSince(deps, asked);
+  if (late) {
+    return;
+  }
   for (const row of rows) {
     const data = fromJson(row.review_data, {});
     const work = await deps.store.get(
-      'SELECT branch, metadata FROM jobs WHERE id=?',
+      'SELECT branch, metadata, finished_at FROM jobs WHERE id=?',
       [data.workId ?? null]
     );
     const metadata = fromJson(work?.metadata, {});
-    if (metadata.pushed !== true && !data.approvedSha) {
+    if (
+      (metadata.pushed !== true && !data.approvedSha) ||
+      endedSince(work, asked)
+    ) {
       continue;
     }
     const expected = await expectedObservation(
@@ -433,3 +441,13 @@ export async function dismiss(deps, project, branch, head) {
     }
   }
 }
+
+/**
+ * Ends the loops of a branch that no longer has what they decided about.
+ * @param {ServiceDeps & Pick<QueueDeps,'approvals'> & {queue:{cancel:NonNullable<QueueDeps['cancelJob']>}}} deps - Shared daemon services
+ * @returns {(project: string, branch: string, head: string | null, asked?: Asked) => Promise<void>} Takes the project, the ref, its current head and since when the host was asked, to leave alone what was pushed later */
+export const observeBranch = deps => (project, branch, head, asked) => {
+  const own = { ...deps, cancelJob: deps.queue.cancel };
+
+  return deps.tx.run(() => dismiss(own, project, branch, { head, asked }));
+};

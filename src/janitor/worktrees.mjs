@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { HOUR_MS } from '#core/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 import { checkoutBaseFile } from '#executor/checkout-base.mjs';
@@ -252,6 +253,22 @@ const idleFor = async (pass, dir) => {
 };
 
 /**
+ * Refuses to remove the folder of a job that started again: sizes and Git take
+ * their time. Asked right before the removal this only narrows the gap, as a
+ * folder has no lock.
+ *
+ * @param {JanitorPass} pass - The running pass
+ * @param {string} dir - The worktree
+ * @returns {Promise<void>}
+ */
+const assertIdle = async (pass, dir) => {
+  const active = await jobActive(pass, basename(dir));
+  if (active) {
+    throw conflict('its job started again');
+  }
+};
+
+/**
  * Removes one idle worktree of a finished job when it is safe to.
  *
  * @param {JanitorPass} pass - The running pass
@@ -272,6 +289,7 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
   const entry = { what: 'worktree', path: dir, bytes: size };
   /** @returns {Promise<void>} */
   const remove = async () => {
+    await assertIdle(pass, dir);
     await safeRemoveTree(dir, [pass.paths.worktreesDir]);
     await rm(checkoutBaseFile(pass.paths, basename(dir)), { force: true });
   };
@@ -284,6 +302,7 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
         note: `idle ${hours}h, no job had it: its start was cut off`,
       },
       async () => {
+        await assertIdle(pass, dir);
         if (commonDir) {
           await dropNew(commonDir, basename(dir));
         }

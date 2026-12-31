@@ -161,11 +161,12 @@ export const approvalFor = async (call, request) => {
 };
 
 /**
- * A confirmation can arrive after the person lost access.
+ * A confirmation can arrive after the person lost access, or after the token
+ * was revoked.
  * @param {ToolCall} call - Caller before the wait
  */
 export async function assertStillAllowed({ services, auth }) {
-  if (isPerson(auth)) {
+  if (isPerson(auth) || auth.tokenId) {
     const scope = await readScope(services, auth);
     const unchanged = await accessUnchanged(services, auth, scope);
     if (!unchanged) {

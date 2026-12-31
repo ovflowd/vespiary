@@ -43,7 +43,7 @@ describe('turning Codex runners off', () => {
    */
   const record = states =>
     t.services.runners.recordStatus(
-      pool.id,
+      pool,
       { state: 'running', busy: 0 },
       states.map((state, index) => ({ n: index + 1, status: { state } }))
     );

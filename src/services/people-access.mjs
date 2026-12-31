@@ -1,9 +1,7 @@
-import { asServer } from './people-basics.mjs';
+import { aloneIn, asServer } from './people-basics.mjs';
 
-/** @import { EventBus } from '#core/events.mjs' */
 /** @import { createPeopleService } from './people.mjs' */
-/** @import { Logger } from 'pino' */
-/** @import { Person } from './types.d.ts' */
+/** @import { Person, ServiceDeps } from './types.d.ts' */
 
 /** @typedef {(personId: string) => Promise<void>} AccessListener */
 /** @typedef {ReturnType<typeof createPeopleService>} PeopleOperations */
@@ -17,14 +15,16 @@ import { asServer } from './people-basics.mjs';
  * logged, as the change stands. Each subscription returns a function
  * that removes its listener.
  *
- * @param {Logger} log - Where a failing listener is logged
- * @param {EventBus} events - Live session invalidation
+ * @param {ServiceDeps} deps - Where a failing listener is logged, and live
+ * session invalidation
  * @param {PeopleOperations} people - The people operations
  * @returns {PeopleOperations & { accessChanged: (person: Person) =>
- * Promise<void>, onAccessChange: (listener: AccessListener) => () => void }}
+ * Promise<void>, onAccessChange: (listener: AccessListener) => () => void,
+ * alone: ReturnType<typeof aloneIn> }}
  * The people service with access listeners
  */
-export const withAccessFeed = (log, events, people) => {
+export const withAccessFeed = (deps, people) => {
+  const { log, events } = deps;
   /** @type {Set<AccessListener>} */
   const listeners = new Set();
 
@@ -65,6 +65,7 @@ export const withAccessFeed = (log, events, people) => {
   return {
     ...people,
     accessChanged,
+    alone: aloneIn(deps),
 
     /**
      * Changes a person, then tells the listeners.

@@ -1,3 +1,5 @@
+import { notFound } from '#core/errors.mjs';
+
 import { RUNNER_SCOPE_PREFIX } from './constants.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -45,7 +47,27 @@ export const rotateToken = async (ctx, deps, { pool, slot, path }) => {
   };
 
   await deps.files.write(path, `${JSON.stringify(config, null, 2)}\n`, 0o640);
-  await ctx.services.runners.setSlotToken(pool.id, slot.n, token.id);
+  await keepSlotToken(ctx, pool, slot, token.id);
+};
+
+/**
+ * Notes the token a slot's config holds now. The pool can be removed since the
+ * reconciler read it, after its tokens were revoked: then this one goes too.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {RunnerPool} pool - The pool, as read
+ * @param {RunnerSlot} slot - The slot
+ * @param {string} tokenId - Its new token
+ * @returns {Promise<void>}
+ */
+export const keepSlotToken = async (ctx, pool, slot, tokenId) => {
+  const { runners, tokens } = ctx.services;
+  const kept = await runners.setSlotToken(pool.id, slot.n, tokenId);
+
+  if (!kept) {
+    await tokens.revoke(tokenId);
+    throw notFound(`runner pool ${pool.name} was removed`);
+  }
 };
 
 /**

@@ -196,7 +196,7 @@ export const reconcilePool = async (ctx, deps, pool, manifest) => {
   const { runners } = ctx.services;
 
   if (!manifest?.kinds.includes(pool.kind)) {
-    await runners.recordStatus(pool.id, NOT_INSTALLED, []);
+    await runners.recordStatus(pool, NOT_INSTALLED, []);
 
     return;
   }
@@ -251,5 +251,5 @@ export const reconcilePool = async (ctx, deps, pool, manifest) => {
     now,
   });
 
-  await runners.recordStatus(pool.id, status, slotStatuses);
+  await runners.recordStatus(pool, status, slotStatuses);
 };

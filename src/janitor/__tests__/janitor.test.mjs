@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs, {
+  chmod,
   lstat,
   mkdir,
   readdir,
@@ -16,7 +17,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
+import { UNFINISHED } from '#executor/checkouts.mjs';
 import { stateFile } from '#executor/state.mjs';
+import { holdAfter } from '#test/hold-after.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { swapFolders } from '#test/swapped-folders.mjs';
 
@@ -362,6 +365,55 @@ describe('janitor', () => {
       true
     );
     assert.equal(report.lastFullAt, now);
+  });
+
+  it('keeps the worktree of a job that starts again while it is looked at', async () => {
+    const dir = t.paths.worktree('demo', jobs.clean);
+    const real = createCommandRunner('git', GIT_ENV);
+    let again = false;
+    const report = await run({
+      apply: true,
+      deps: deps({
+        git: async (args, options) => {
+          const result = await real(args, options);
+          // The last question about the folder.
+          if (args.includes('for-each-ref') && options?.cwd === dir) {
+            again = true;
+            await t.store.run(
+              "UPDATE jobs SET state = 'running' WHERE id = ?",
+              [jobs.clean]
+            );
+          }
+          return result;
+        },
+      }),
+    });
+    assert.ok(again);
+    const left = await exists(dir);
+    assert.ok(left);
+    assert.equal(actionFor(report, dir)?.note, 'kept: its job started again');
+  });
+
+  it('leaves a cut off start alone whose job starts again meanwhile', async context => {
+    const dir = t.paths.worktree('demo', jobs.clean);
+    const list = join(repo, '.git', `new-${jobs.clean}`);
+    await mkdir(list);
+    await chmod(dir, UNFINISHED);
+    await age(dir, now - 3 * DAY);
+    const started = holdAfter(
+      context,
+      t.store,
+      (sql, params) => sql.includes('FROM jobs') && params.includes(jobs.clean),
+      () =>
+        t.store.run("UPDATE jobs SET state = 'running' WHERE id = ?", [
+          jobs.clean,
+        ])
+    );
+    const report = await run({ apply: true });
+    await started;
+    assert.equal(actionFor(report, dir)?.note, 'kept: its job started again');
+    const left = await exists(list);
+    assert.ok(left);
   });
 
   it('gzips idle job logs, deletes logs past retention, removes idle scratch and keeps results', async () => {

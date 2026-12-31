@@ -2,12 +2,17 @@ import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { assignments } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
 import { passing } from '../ci.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { outcomesOf, verifiedLanding, workIds } from './followup-outcomes.mjs';
+import { lockProjects } from '../queue/rows.mjs';
+import {
+  outcomesOf,
+  saveDecision,
+  verifiedLanding,
+  workIds,
+} from './followup-outcomes.mjs';
 import {
   followupOutcomes,
   KEEPER,
@@ -260,28 +265,6 @@ async function readAnswers({ store }, rows, works) {
   return answers;
 }
 
-/** Save one decision, unless the record changed since it was read.
- * @param {ServiceDeps} deps - Transaction
- * @param {Row} row - Record as judged
- * @param {Change} change - Decision
- * @returns {Promise<boolean>} False when the record changed in between. */
-async function apply({ store, clock }, row, change) {
-  const { set, params } = assignments({ checked_at: clock.now(), ...change });
-  const result = await store.run(
-    `UPDATE review_followups SET ${set} WHERE id=? AND issue_url IS NULL AND seen_at=?
-     AND COALESCE(dismissed_at,0)=? AND COALESCE(job_id,'')=? AND review_outcomes=?`,
-    [
-      ...params,
-      row.id,
-      row.seen_at,
-      row.dismissed_at ?? 0,
-      row.job_id ?? '',
-      row.review_outcomes,
-    ]
-  );
-  return result.changes > 0;
-}
-
 /** @param {Row} row - Record nobody works on
  * @param {Map<string,Work>} works - Work items that reported them
  * @returns {Site} Where to look on the target */
@@ -355,13 +338,18 @@ async function sweep(deps, inspect) {
  * @param {{decide:(row:Row)=>Change,reported:(row:Row)=>string}} judged - Verdicts */
 async function save(deps, rows, { decide, reported }) {
   await deps.tx.run(async () => {
+    // As whoever files one or queues a job for it does first.
+    await lockProjects(
+      deps,
+      rows.map(row => String(row.project_id))
+    );
     const dismissed = [];
     const reopened = [];
     const stuck = [];
     const projects = new Map();
     for (const row of rows) {
       const change = decide(row);
-      const saved = await apply(deps, row, change);
+      const saved = await saveDecision(deps, row, change);
       if (!saved || !Object.keys(change).length) {
         continue;
       }

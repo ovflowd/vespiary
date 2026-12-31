@@ -48,16 +48,27 @@ export const createAuthContext = ctx => {
    */
   const checkSetupCode = async (request, value) => {
     setupThrottle.check(request.ip);
+    // Counted before the wait for the store, or guesses sent at once would all
+    // be let in before the first one counts.
+    const takeBack = setupThrottle.fail(request.ip);
+    /** @type {boolean} */
+    let valid;
 
-    const valid = await webSessions.verifySetupCode(value);
+    try {
+      valid = await webSessions.verifySetupCode(value);
+    } catch (error) {
+      // Nobody said that the code is wrong.
+      takeBack();
+      throw error;
+    }
 
     if (!valid) {
-      setupThrottle.fail(request.ip);
-
       throw unauthenticated(
         'the setup code is wrong or expired: get a new one with `vespiary setup-code`'
       );
     }
+
+    takeBack();
   };
 
   /**

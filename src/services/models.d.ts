@@ -433,6 +433,8 @@ export interface Actor {
   askedFor?: string;
   /** Nobody asked for the work being queued. Only Vespiary sets it. */
   selfStarted?: boolean;
+  /** The job whose own agent asks: refused once that job no longer runs. */
+  worker?: string;
   by: string;
 }
 

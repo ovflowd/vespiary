@@ -130,6 +130,8 @@ export interface JobState {
   phase: JobPhase;
   accountId: string | null;
   accountLabel?: string | null;
+  /** The credential it runs with, by fingerprint: null for a login (absent: an older daemon's job). */
+  accountKey?: string | null;
   model: string | null;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   workspace: Workspace | null;

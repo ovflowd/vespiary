@@ -15,7 +15,7 @@ import {
   reconcileWaits,
   withWaits,
 } from './queue/job-waits.mjs';
-import { lockJob, reload } from './queue/rows.mjs';
+import { lockSeriesJob, reload } from './queue/rows.mjs';
 
 /** @import { z as zod } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -292,7 +292,8 @@ const release = async (deps, job, ref, by) => {
  */
 const settleWait = (deps, { job_id: jobId, ref }) =>
   deps.tx.run(async () => {
-    const job = await lockJob(deps, jobId);
+    // `resume` locks the review loop, which comes before its members.
+    const job = await lockSeriesJob(deps, jobId);
     const open = await deps.store.get(
       "SELECT 1 AS one FROM job_waits WHERE job_id = ? AND kind = 'runner' AND ref = ? AND done_at IS NULL",
       [jobId, ref]

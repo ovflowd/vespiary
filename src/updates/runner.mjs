@@ -194,7 +194,6 @@ export class UpdatesRunner {
     const now = ctx.clock.now();
     const latest = await getLatestCache(ctx.services, ctx.nodeId);
     const providers = await ctx.services.settings.get('providers');
-    const previous = await getReport(ctx.services, ctx.nodeId);
     const scan = {
       deps: this.#deps,
       providers: /** @type {Record<string, any>} */ (providers),
@@ -212,19 +211,17 @@ export class UpdatesRunner {
       force,
     });
     const lookups = Object.values(latest).map(entry => entry.at);
-    /** @type {NodeReport} */
-    const report = {
+    const scanned = {
       nodeId: ctx.nodeId,
       checkedAt: now,
       latestCheckedAt: lookups.length ? Math.min(...lookups) : null,
       items: advisories.items,
-      last: previous?.last ?? null,
       system,
       advisories: advisories.status,
     };
 
     await saveLatestCache(ctx.services, ctx.nodeId, latest);
-    await saveReport(ctx.services, report);
+    const report = await saveReport(ctx.services, scanned);
 
     // A satellite's alerts are the primary's to raise, from its sync.
     if (!getRemoteQueue(ctx)) {

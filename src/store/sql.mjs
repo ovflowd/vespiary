@@ -27,6 +27,17 @@ export const forUpdate = store =>
   store.driver === 'postgres' ? ' FOR UPDATE' : '';
 
 /**
+ * Appended to a SELECT whose row the transaction names in another one, as a
+ * foreign key would: whoever removes it with `forUpdate` and then counts its
+ * users waits, or this finds it gone. Only inside a transaction, on SQLite too.
+ *
+ * @param {Store} store - The store the query runs on
+ * @returns {string} ` FOR KEY SHARE` on postgres, else nothing
+ */
+export const forReference = store =>
+  store.driver === 'postgres' ? ' FOR KEY SHARE' : '';
+
+/**
  * A `(?, ?, ...)` placeholder list for an `IN` clause.
  *
  * @param {readonly unknown[]} values - The values to bind

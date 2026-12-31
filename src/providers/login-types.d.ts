@@ -165,6 +165,8 @@ export interface LoginOwner {
   via: string;
   /** The token or web session, so another session of the same person can't */
   key: string;
+  /** Whether they may still sign accounts in, and what to store while they may */
+  holds?: (store?: () => Promise<unknown>) => Promise<boolean>;
 }
 
 /** What tells whether a provider is signed in. */

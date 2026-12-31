@@ -117,3 +117,89 @@ it('keeps the attempt of a job whose account runs out before it starts', async t
   assert.equal(waiting.attempts, 0);
   assert.equal(waiting.error, 'account only is usage limited');
 });
+
+it('leaves a key alone that replaced the one a job ran with', async t => {
+  const h = await createExecutorHarness({
+    agentEnv: {
+      FAKE_AGENT_EXIT: '1',
+      FAKE_AGENT_STDERR:
+        "You've hit your weekly limit · resets Jan 3, 12am (UTC)",
+    },
+  });
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  cleanupExecutors(t, h, executor);
+  const { accounts, queue, projects } = h.services;
+  const only = await reviewedAccount(h.services, {
+    provider: 'claude',
+    label: 'only',
+    authKind: 'api_key',
+    secret: 'sk-test-old',
+  });
+  const { setCooldown } = accounts;
+  t.mock.method(
+    accounts,
+    'setCooldown',
+    async (/** @type {Parameters<typeof setCooldown>} */ ...args) => {
+      // The job ended; its owner already gave the account another key.
+      await h.agentEnv({ FAKE_AGENT_EXIT: '0', FAKE_AGENT_STDERR: '' });
+      await accounts.update(only.id, { secret: 'sk-test-new' });
+      await setCooldown(...args);
+    }
+  );
+  await projects.create({ name: 'demo', sourceKind: 'path', source });
+  const job = await queue.enqueue(
+    { project: 'demo', title: 'Replaced', prompt: 'x', provider: 'claude' },
+    { by: 'test' }
+  );
+  await executor.start();
+  const done = await waitForState(h.services, job.id, ['succeeded', 'failed']);
+  assert.equal(done.state, 'succeeded');
+  const account = await accounts.get(only.id);
+  assert.equal(account.cooldownUntil, null);
+});
+
+for (const [what, stderr] of [
+  ['a short rate limit', 'API Error: 429 too many requests'],
+  ['a refused login', 'Not logged in · Please run /login'],
+]) {
+  it(`leaves a key alone that replaced one with ${what}`, async t => {
+    const h = await createExecutorHarness({
+      agentEnv: { FAKE_AGENT_EXIT: '1', FAKE_AGENT_STDERR: stderr },
+    });
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    cleanupExecutors(t, h, executor);
+    const { accounts, queue, projects } = h.services;
+    const only = await reviewedAccount(h.services, {
+      provider: 'claude',
+      label: 'only',
+      authKind: 'api_key',
+      secret: 'sk-test-old',
+    });
+    const { setError } = accounts;
+    /** @type {(string | null)[]} */
+    const seen = [];
+    t.mock.method(
+      accounts,
+      'setError',
+      async (/** @type {Parameters<typeof setError>} */ ...args) => {
+        await h.agentEnv({ FAKE_AGENT_EXIT: '0', FAKE_AGENT_STDERR: '' });
+        await accounts.update(only.id, { secret: 'sk-test-new' });
+        await setError(...args);
+        const { lastError } = await accounts.get(only.id);
+        seen.push(lastError);
+      }
+    );
+    await projects.create({ name: 'demo', sourceKind: 'path', source });
+    const job = await queue.enqueue(
+      { project: 'demo', title: 'Replaced', prompt: 'x', provider: 'claude' },
+      { by: 'test' }
+    );
+    await executor.start();
+    await waitForState(h.services, job.id, ['succeeded', 'failed', 'parked']);
+    assert.deepEqual(seen, [null]);
+  });
+}

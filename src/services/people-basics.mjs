@@ -34,6 +34,22 @@ export const asCaller = (check, next) =>
   writeCaller.run({ check, writes: 0, wrote: false }, next);
 
 /**
+ * Runs one of a request's many changes that do not depend on one another. Its
+ * first write checks the caller again, so a long batch ends with their access.
+ *
+ * @template T
+ * @param {() => Promise<T>} work - The change
+ * @returns {Promise<T>} What it returned
+ */
+export const asCallerAgain = work => {
+  const caller = writeCaller.getStore();
+
+  return caller
+    ? writeCaller.run({ check: caller.check, writes: 0, wrote: false }, work)
+    : work();
+};
+
+/**
  * Runs what follows from a committed change as the server's own work: the
  * change may have been to its caller's access.
  *
@@ -62,6 +78,21 @@ export const lockPeople = async ({ store }) => {
 
   await writeCaller.getStore()?.check();
 };
+
+/**
+ * Runs `fn` while nobody else changes people, in one transaction, for work that
+ * adds what is missing and must not run twice at once. Holds because of
+ * `lockPeople`, the first lock of all.
+ *
+ * @param {ServiceDeps} deps - The store and transactor
+ * @returns {<T>(fn: () => Promise<T>) => Promise<T>} Returns what `fn` returned
+ */
+export const aloneIn = deps => fn =>
+  deps.tx.run(async () => {
+    await lockPeople(deps);
+
+    return fn();
+  });
 
 /** A statement that changes rows. */
 const WRITE = /^\s*(?:INSERT|UPDATE|DELETE)\b/i;

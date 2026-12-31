@@ -592,6 +592,9 @@ vespiary runners start github-<satellite name>
   its heartbeat is a minute late, the leader shows the pool `down` (or `stopping`, `draining`)
   with the reason. Stop and remove a pool while its satellite is online, so its registrations are
   deleted; otherwise `runners rm` refuses until you delete them on GitHub.
+  A pool of any kind that was started can be removed once its node has looked at it again, or once
+  the node was removed. A look that fails does not count: fix what the node's log gives for
+  `runner reconcile failed`.
 - **Capacity.** A satellite with `agents` shares its job limit with these runners: the primary
   starts runners only into room the satellite's jobs leave, and leases it fewer jobs while they
   run.

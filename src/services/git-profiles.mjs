@@ -4,6 +4,7 @@ import { newId } from '#core/ids.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { toFlag, toJson } from '#store/columns.mjs';
+import { forReference, forUpdate } from '#store/sql.mjs';
 
 import { assertNotPersonal, sameAddress } from './git-addresses.mjs';
 import {
@@ -17,6 +18,7 @@ import {
   toProfile,
   changed,
   clearDefaults,
+  lockDefaults,
   CHECK_VERSION,
 } from './git-records.mjs';
 import { refToId } from './secrets.mjs';
@@ -54,11 +56,13 @@ export const listProfiles = async deps => {
  *
  * @param {GitScope} deps - The store
  * @param {string} id - Its id
+ * @param {string} [lock] - What `forUpdate` or `forReference` appends inside a
+ * transaction
  * @returns {Promise<GitProfileRecord>} The profile
  */
-export const getProfile = async (deps, id) => {
+export const getProfile = async (deps, id, lock = '') => {
   const row = await deps.store.get(
-    `SELECT * FROM git_profiles WHERE id = ? AND ${OWNED}`,
+    `SELECT * FROM git_profiles WHERE id = ? AND ${OWNED}${lock}`,
     [id, ownerOf(deps)]
   );
   if (!row) {
@@ -91,7 +95,8 @@ export const defaultProfile = async (deps, host) => {
 };
 
 /**
- * Checks a referenced account exists.
+ * Checks a referenced account exists, and keeps it until the caller's
+ * transaction, which writes the reference, ends.
  *
  * @param {GitScope} deps - The store
  * @param {string | null | undefined} accountId - The account, if any
@@ -102,7 +107,11 @@ export const accountRef = async (deps, accountId) => {
     return accountId;
   }
 
-  const account = await findAccountRow(deps, accountId);
+  const account = await findAccountRow(
+    deps,
+    accountId,
+    forReference(deps.store)
+  );
   if (!account) {
     throw notFound(`git account ${accountId} not found`);
   }
@@ -161,10 +170,11 @@ export const createProfile = async (deps, input, by) => {
     parseInput(sshPublicKey, data.publicKey, 'public key');
   }
 
-  const accountId = await accountRef(deps, data.accountId);
   const id = newId(ID_PREFIX.gitProfile);
   const now = deps.clock.now();
   await deps.tx.run(async () => {
+    await lockDefaults(deps, 'git_profiles', data.isDefault);
+    const accountId = await accountRef(deps, data.accountId);
     const secretRef = await storeKey(deps.secretsService, data);
     await deps.store.run(
       `INSERT INTO git_profiles (id, name, user_name, user_email, signing, public_key, key_id, secret_ref,
@@ -246,7 +256,6 @@ export const updateProfile = async (deps, id, patch, by) => {
   if (data.userEmail && !sameAddress(data.userEmail, profile.userEmail)) {
     await assertNotPersonal(deps, data.userEmail, by);
   }
-  const accountId = await accountRef(deps, data.accountId);
   const key = data.replacement;
   if (key && (key.signing === 'ssh' || key.signing === 'signer')) {
     parseInput(sshPublicKey, key.publicKey, 'public key');
@@ -255,8 +264,10 @@ export const updateProfile = async (deps, id, patch, by) => {
     throw invalid('only signer profiles have a signer socket');
   }
 
-  const columns = profileColumns(profile, data, accountId);
   await deps.tx.run(async () => {
+    await lockDefaults(deps, 'git_profiles', data.isDefault);
+    const accountId = await accountRef(deps, data.accountId);
+    const columns = profileColumns(profile, data, accountId);
     if (key) {
       columns.signing = key.signing;
       columns.public_key = key.signing === 'none' ? null : key.publicKey;
@@ -330,37 +341,32 @@ export const recordProfileCheck = async (deps, id, updatedAt, check) => {
  * @returns {Promise<void>}
  */
 export const removeProfile = async (deps, id) => {
-  const profile = await getProfile(deps, id);
-
-  if (profile.personId) {
-    // 0.3 lists people's names too, and lets owners choose one.
-    await deps.store.run(
-      'UPDATE git_mappings SET profile_id = NULL WHERE profile_id = ?',
-      [id]
-    );
-  }
-
-  const used = await deps.store.get(
-    'SELECT COUNT(*) AS n FROM git_mappings WHERE profile_id = ?',
-    [profile.id]
-  );
-  if (Number(used?.n) > 0) {
-    throw conflict(
-      `git profile ${profile.name} is used by ${used?.n} mappings`
-    );
-  }
-
   await deps.tx.run(async () => {
-    // Another server may have replaced the key since the profile was read.
-    const removed = await deps.store.get(
-      'DELETE FROM git_profiles WHERE id = ? RETURNING secret_ref',
-      [id]
-    );
-    if (!removed) {
-      throw notFound(`git profile ${id} not found`);
+    // Row FOR UPDATE: a mapping that takes the profile meanwhile is counted,
+    // or finds it gone.
+    const profile = await getProfile(deps, id, forUpdate(deps.store));
+
+    if (profile.personId) {
+      // 0.3 lists people's names too, and lets owners choose one.
+      await deps.store.run(
+        'UPDATE git_mappings SET profile_id = NULL WHERE profile_id = ?',
+        [id]
+      );
     }
-    if (removed.secret_ref) {
-      await deps.secretsService.release(refToId(String(removed.secret_ref)), {
+
+    const used = await deps.store.get(
+      'SELECT COUNT(*) AS n FROM git_mappings WHERE profile_id = ?',
+      [profile.id]
+    );
+    if (Number(used?.n) > 0) {
+      throw conflict(
+        `git profile ${profile.name} is used by ${used?.n} mappings`
+      );
+    }
+
+    await deps.store.run('DELETE FROM git_profiles WHERE id = ?', [profile.id]);
+    if (profile.secretRef) {
+      await deps.secretsService.release(refToId(profile.secretRef), {
         table: 'git_profiles',
         id: profile.id,
       });

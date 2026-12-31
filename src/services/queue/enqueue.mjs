@@ -5,7 +5,7 @@ import { effort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { jobCpuSchema, projectCpuSchema } from '#config/sections/capacity.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { invalid } from '#core/errors.mjs';
+import { forbidden, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { isCheckRun } from '#executor/integration-job.mjs';
@@ -33,7 +33,7 @@ import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
-import { endRank, jobSubject, lockProject, reload } from './rows.mjs';
+import { endRank, jobSubject, lockJob, lockProject, reload } from './rows.mjs';
 import { keepSelfStarted } from './self-started.mjs';
 
 /** @import { refusedTargets } from './refusal-targets.mjs' */
@@ -137,6 +137,27 @@ const inherit = async (deps, project, data, actor) => {
 };
 
 /**
+ * Refuses a job for a worker that ended since its request was let in: who
+ * cancelled it with its sub-jobs did not see this one. Locks the worker's row,
+ * so before the project's.
+ *
+ * @param {QueueDeps} deps - The service's dependencies
+ * @param {string | undefined} worker - The job whose agent asks, if one does
+ * @returns {Promise<void>}
+ */
+const assertStillRuns = async (deps, worker) => {
+  if (!worker) {
+    return;
+  }
+
+  const row = await lockJob(deps, worker);
+
+  if (row.state !== 'running') {
+    throw forbidden('Only assigned running workers may spawn');
+  }
+};
+
+/**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
  *
@@ -160,6 +181,7 @@ export const enqueue = async (deps, input, actor, within) => {
   const { defaultBranch } = project;
   const origin = { managed, rerunId, defaultBranch, by: actor.by };
   return tx.run(async () => {
+    await assertStillRuns(deps, actor.worker);
     const linked = await linkWork(deps, project.id, data, origin);
     await inherit(deps, project.id, data, actor);
     const at = { project, provider, mode, id: linked.loopRoot ?? id };

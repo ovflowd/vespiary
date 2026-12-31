@@ -5,7 +5,7 @@ import { readTail } from '#core/file-tail.mjs';
 import { renderArgsEnv } from '../claude/units.mjs';
 import { INACTIVE_UNIT, STARTUP_GRACE_MS } from '../constants.mjs';
 import { kindOptions } from '../kinds.mjs';
-import { issueSlotToken, slotScope } from '../slot-token.mjs';
+import { issueSlotToken, keepSlotToken, slotScope } from '../slot-token.mjs';
 import { ALIVE, CODEX_UNIT, MCP_TOKEN_ENV } from './constants.mjs';
 import { codexKind } from './kind.mjs';
 import { loginFields, settleLogin, SIGNED_OUT } from './login-state.mjs';
@@ -122,7 +122,7 @@ const syncToken = async (ctx, deps, { pool, slot, layout, wanted }) => {
   // (codex-credential), so the instance user, and the sessions it runs, get
   // no copy on disk.
   await deps.files.write(path, `${MCP_TOKEN_ENV}=${token.token}\n`, 0o600);
-  await ctx.services.runners.setSlotToken(pool.id, slot.n, token.id);
+  await keepSlotToken(ctx, pool, slot, token.id);
 
   return true;
 };
@@ -485,7 +485,7 @@ export const reconcileCodexPool = async (ctx, deps, input) => {
   const { runners } = ctx.services;
 
   if (!manifest) {
-    await runners.recordStatus(pool.id, NOT_INSTALLED, []);
+    await runners.recordStatus(pool, NOT_INSTALLED, []);
 
     return;
   }
@@ -530,5 +530,5 @@ export const reconcileCodexPool = async (ctx, deps, input) => {
     now,
   });
 
-  await runners.recordStatus(pool.id, status, slotStatuses);
+  await runners.recordStatus(pool, status, slotStatuses);
 };

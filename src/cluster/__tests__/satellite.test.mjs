@@ -654,7 +654,7 @@ describe('satellite cluster API', () => {
      * @returns {Promise<void>}
      */
     const runner = activeState =>
-      primary.services.runners.recordStatus(pool.id, { state: 'running' }, [
+      primary.services.runners.recordStatus(pool, { state: 'running' }, [
         { n: 1, status: { state: 'idle', activeState } },
       ]);
     await primary.services.queue.enqueue(

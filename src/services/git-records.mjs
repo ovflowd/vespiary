@@ -356,18 +356,39 @@ export const changed = async ({ tx }, kind, id) => {
  *
  * @param {GitScope} deps - The store, and whose account
  * @param {string} idOrLabel - Its id or label
+ * @param {string} [lock] - What `forReference` appends inside a transaction
  * @returns {Promise<Row | undefined>} The row
  */
-export const findAccountRow = (deps, idOrLabel) =>
+export const findAccountRow = (deps, idOrLabel, lock = '') =>
   deps.store.get(
     `SELECT * FROM git_accounts WHERE (id = ? OR label = ?) AND ${OWNED}
-    ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1`,
+    ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END LIMIT 1${lock}`,
     [idOrLabel, storedName(deps, idOrLabel), ownerOf(deps), idOrLabel]
   );
 
 /**
+ * Makes one of two changes that each set a default wait for the other, so that
+ * `clearDefaults` sees every default there is. Call it first in the transaction,
+ * before a row of the table is locked. SQLite runs one transaction at a time.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {'git_accounts' | 'git_profiles'} table - The table
+ * @param {boolean | undefined} isDefault - Whether the change sets a default
+ * @returns {Promise<void>}
+ */
+export const lockDefaults = async ({ store }, table, isDefault) => {
+  if (isDefault && store.driver === 'postgres') {
+    await store.get('SELECT pg_advisory_xact_lock(hashtext(?))', [
+      `vespiary.defaults:${table}`,
+    ]);
+  }
+};
+
+/**
  * Clears the default flag of the others when one becomes the default: one
- * default per host for accounts, one global default for profiles.
+ * default per host for accounts, one global default for profiles. Holds because
+ * of `lockDefaults` at the start of the transaction. Only rows that are one now:
+ * the others may be locked by whoever removes their person.
  *
  * @param {ServiceDeps} deps - The store
  * @param {'git_accounts' | 'git_profiles'} table - The table
@@ -377,7 +398,7 @@ export const findAccountRow = (deps, idOrLabel) =>
 export const clearDefaults = async ({ store }, table, keep) => {
   if (table === 'git_accounts') {
     await store.run(
-      'UPDATE git_accounts SET is_default = 0 WHERE host = ? AND id != ?',
+      'UPDATE git_accounts SET is_default = 0 WHERE is_default = 1 AND host = ? AND id != ?',
       [keep.host ?? '', keep.id]
     );
 

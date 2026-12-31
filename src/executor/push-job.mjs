@@ -327,7 +327,11 @@ async function sendSaved(
       project: grant.pushProject,
       owner: jobBranchOwner(services.kv, project.id, id),
       landings: watchLandings(services.kv, project.id, grant.pushProject),
-      observe: watchPush(services, project.id, id, grant),
+      observe: watchPush(
+        services,
+        { projectId: project.id, jobId: id, now: deps.host.now },
+        grant
+      ),
       branchRules: grant.branchRules,
       account: grant.transport,
       identity,

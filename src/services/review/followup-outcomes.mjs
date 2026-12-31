@@ -8,6 +8,8 @@ import { followupOutcomes, refOf } from './followup-rules.mjs';
 import { reportersOf } from './followup-work.mjs';
 
 /** @import {Context} from './followup-filing.mjs' */
+/** @import {Change} from './followup-upkeep.mjs' */
+/** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Round} from './prompts.mjs' */
 /** @import {Work} from './followup-work.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -94,6 +96,28 @@ async function recordOutcome(
     ...params,
     row.id,
   ]);
+}
+
+/** Save one decision, unless the record changed since it was read.
+ * @param {ServiceDeps} deps - Transaction
+ * @param {Row} row - Record as judged
+ * @param {Change} change - Decision
+ * @returns {Promise<boolean>} False when the record changed in between. */
+export async function saveDecision({ store, clock }, row, change) {
+  const { set, params } = assignments({ checked_at: clock.now(), ...change });
+  const result = await store.run(
+    `UPDATE review_followups SET ${set} WHERE id=? AND issue_url IS NULL AND seen_at=?
+     AND COALESCE(dismissed_at,0)=? AND COALESCE(job_id,'')=? AND review_outcomes=?`,
+    [
+      ...params,
+      row.id,
+      row.seen_at,
+      row.dismissed_at ?? 0,
+      row.job_id ?? '',
+      row.review_outcomes,
+    ]
+  );
+  return result.changes > 0;
 }
 
 /** Resolve an outcome against the same cards this work could have been shown.

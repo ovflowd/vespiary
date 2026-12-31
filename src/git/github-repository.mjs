@@ -173,6 +173,7 @@ export const githubRepository = async (ctx, project, pulls = false) => {
     if (pulls === 'cleanup') {
       await checkLimit(ctx, account.id);
     }
+    const askedAt = ctx.clock.now();
     const response = await hostRequest(
       fetch,
       `${target.apiUrl}/repos/${path}${suffix}`,
@@ -200,6 +201,7 @@ export const githubRepository = async (ctx, project, pulls = false) => {
         sha:
           response.status === 404 ? null : (response.body?.commit?.sha ?? null),
         maxMinutes: policy.ownershipMaxAgeMinutes,
+        askedAt,
       });
     }
     return repositoryBody(response, suffix, method, pulls === 'ci');

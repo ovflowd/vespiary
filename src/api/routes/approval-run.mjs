@@ -1,5 +1,6 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { asCallerAgain } from '#services/people-basics.mjs';
 
 /**
  * @param {string[]} ids - Selected ids or refs
@@ -13,7 +14,7 @@ export async function runBatch(ids, apply) {
   const skipped = [];
   for (const id of new Set(ids)) {
     try {
-      const ref = await apply(id, batch);
+      const ref = await asCallerAgain(() => apply(id, batch));
       decided.push(ref);
     } catch (error) {
       if (

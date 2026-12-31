@@ -7,6 +7,7 @@ import {
   isVespiaryError,
 } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
+import { forReference } from '#store/sql.mjs';
 
 import { SERIALIZABLE } from './constants.mjs';
 import {
@@ -246,9 +247,12 @@ const context = async (deps, job) => {
   if (matches.length) {
     await tx.run(async () => {
       await trackPersonal(deps, { ...p, job: job.id }, matches);
-      for (const { id } of matches) {
+      // By id, so that two jobs lock the same notes in one order. One that was
+      // deleted since it was read is not there to be locked.
+      for (const id of matches.map(match => match.id).toSorted()) {
         await store.run(
-          'INSERT INTO memory_jobs(job_id,memory_id) VALUES(?,?) ON CONFLICT DO NOTHING',
+          `INSERT INTO memory_jobs(job_id,memory_id)
+           SELECT ?, id FROM memories WHERE id=?${forReference(store)} ON CONFLICT DO NOTHING`,
           [job.id, id]
         );
         await markUsed(deps, id);

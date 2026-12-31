@@ -379,7 +379,9 @@ describe('postgres connections', { skip: !PG_URL }, () => {
 
       await t.other.tx(async db => {
         await db.run(change);
-        const { error } = await failure(() => t.store.run(change));
+        const { error } = await elsewhere.runInAsyncScope(() =>
+          failure(() => t.store.run(change))
+        );
         assert.equal(error.cause.code, '55P03');
         assert.ok(error instanceof StoreAway);
         assert.ok(!(error instanceof CommitUnknown), 'nothing was saved');
@@ -582,8 +584,8 @@ describe('postgres connections', { skip: !PG_URL }, () => {
     await using t = await openCase();
     const change = "UPDATE t SET v = 'x' WHERE id = 1";
 
-    await t.other.tx(async db => {
-      await db.run(change);
+    /** What a daemon that is stopping still has to write. */
+    const writeOn = async () => {
       void t.store.hurry(400);
       const started = performance.now();
       const steps = Array.from({ length: 10 }, () => () => t.store.run(change));
@@ -594,6 +596,11 @@ describe('postgres connections', { skip: !PG_URL }, () => {
 
       const ms = performance.now() - started;
       assert.ok(ms < 1500, `${ms} ms`);
+    };
+
+    await t.other.tx(async db => {
+      await db.run(change);
+      await elsewhere.runInAsyncScope(writeOn);
     });
   });
 

@@ -88,6 +88,50 @@ export async function tell(deps, steps, told) {
   );
 }
 
+/** Locks the project of repairs, so that one decision about them is made at a
+ * time. Rows FOR UPDATE, first those of the jobs it may take back: whoever ends
+ * or resumes a job locks that before the project.
+ * @param {Pick<ServiceDeps,'store'>} deps - Transaction
+ * @param {string} project - Project id
+ * @returns {Promise<boolean>} Whether it has all of them, and no other job came
+ * while it waited for the project. None can come after that. */
+async function lockRepairs({ store }, project) {
+  const lock = forUpdate(store);
+  const jobs = `SELECT id FROM jobs WHERE project_id = ? AND state IN ${sqlList(QUEUE_STATES)}
+     AND created_by IN ${sqlList(ENDS_WITH_REPAIR)}
+     AND (metadata ->> 'ciRepair') IS NOT NULL ORDER BY id`;
+  const params = [project, ...QUEUE_STATES, ...ENDS_WITH_REPAIR];
+  const held = await store.all(jobs + lock, params);
+  await store.get(`SELECT id FROM projects WHERE id = ?${lock}`, [project]);
+  const now = await store.all(jobs, params);
+  const ids = new Set(held.map(({ id }) => id));
+  return now.every(({ id }) => ids.has(id));
+}
+
+/** Decides about the repairs of a project in one transaction that holds
+ * `lockRepairs`, from the start again if a job came meanwhile: locked only now,
+ * it would be locked after the project.
+ * @template T
+ * @param {Pick<ServiceDeps,'store'|'tx'>} deps - Services
+ * @param {string} project - Project id
+ * @param {() => Promise<T>} decide - What to do
+ * @returns {Promise<T>} What it returned */
+export async function withLockedRepairs(deps, project, decide) {
+  for (;;) {
+    const done = await deps.tx.run(async () => {
+      const all = await lockRepairs(deps, project);
+      if (!all) {
+        return;
+      }
+      const value = await decide();
+      return { value };
+    });
+    if (done) {
+      return done.value;
+    }
+  }
+}
+
 /** Take back jobs that Vespiary started by itself for repairs that are over.
  * What waits in the merge queue stays: a person decides about that.
  * @param {Deps} deps - Transaction
@@ -270,12 +314,9 @@ export async function follow(deps, project, config) {
  * @param {string[]} ids - Records of red steps
  * @returns {Promise<void>} */
 export const leaveSteps = (deps, project, ids) =>
-  deps.tx.run(async () => {
+  withLockedRepairs(deps, project, async () => {
     const { store, clock, tx } = deps;
     const now = clock.now();
-    await store.get(`SELECT id FROM projects WHERE id = ?${forUpdate(store)}`, [
-      project,
-    ]);
     const { changes } = await store.run(
       `UPDATE ci_steps SET left_at = ? WHERE project_id = ? AND left_at IS NULL AND id IN ${sqlList(ids)}`,
       [now, project, ...ids]

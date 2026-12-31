@@ -199,12 +199,25 @@ const nodeFetchTool = defineTool({
       path: args.path,
       hash: true,
     });
-    const policy = await files.policyOf(node.id);
-    const access = fetchAccess(policy, { root: args.root, mode: info.mode });
 
-    if (access === 'deny') {
-      throw forbidden(`fetching from ${node.name}:${args.root} is not allowed`);
-    }
+    /**
+     * How the policy lets the fetch through now.
+     *
+     * @returns {Promise<'auto' | 'ask'>} At once, or once a human approves
+     */
+    const readAccess = async () => {
+      const policy = await files.policyOf(node.id);
+      const now = fetchAccess(policy, { root: args.root, mode: info.mode });
+
+      if (now === 'deny') {
+        throw forbidden(
+          `fetching from ${node.name}:${args.root} is not allowed`
+        );
+      }
+
+      return now;
+    };
+    const access = await readAccess();
 
     /**
      * Fetches the file and audits it.
@@ -212,6 +225,8 @@ const nodeFetchTool = defineTool({
      * @returns {Promise<ToolResult>} Where it was saved
      */
     const act = async () => {
+      // An approval can take an hour, and an owner can forbid it meanwhile.
+      await readAccess();
       const saved = await files.fetch(node.id, {
         root: args.root,
         path: args.path,
@@ -315,11 +330,23 @@ const nodePutTool = defineTool({
   async run(args, call) {
     const files = createNodeFiles(call.ctx);
     const node = await files.sharingNode(args.node);
-    const policy = await files.policyOf(node.id);
 
-    if (policy.writes === 'deny' || policy.disabledRoots.includes(args.root)) {
-      throw forbidden(`drops into ${node.name}:${args.root} are not allowed`);
-    }
+    /**
+     * Refuses a drop that the policy forbids now.
+     *
+     * @returns {Promise<void>}
+     */
+    const assertMayDrop = async () => {
+      const policy = await files.policyOf(node.id);
+
+      if (
+        policy.writes === 'deny' ||
+        policy.disabledRoots.includes(args.root)
+      ) {
+        throw forbidden(`drops into ${node.name}:${args.root} are not allowed`);
+      }
+    };
+    await assertMayDrop();
 
     const staged = await files.stageSource(args.source);
     const name = args.name ?? staged.name;
@@ -330,6 +357,8 @@ const nodePutTool = defineTool({
      * @returns {Promise<ToolResult>} The name it got
      */
     const act = async () => {
+      // An approval can take an hour, and an owner can forbid it meanwhile.
+      await assertMayDrop();
       // During the wait the file may have been deleted with its person, and
       // another drop of the same content takes the staged copy with it.
       const { uploader } = await files.stageSource(args.source);

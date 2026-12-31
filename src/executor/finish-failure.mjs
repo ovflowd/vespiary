@@ -62,7 +62,7 @@ const signInReason = (provider, { error, resultText }, diagnosis) => {
  * @returns {Promise<boolean>} Whether it was renewed
  */
 const blameSignIn = async (runtime, item) => {
-  const { accountId, job } = item.state;
+  const { accountId, accountKey, job } = item.state;
   if (!accountId) {
     return false;
   }
@@ -77,7 +77,8 @@ const blameSignIn = async (runtime, item) => {
         () =>
           runtime.ctx.services.accounts.setError(
             accountId,
-            'Authentication failed'
+            'Authentication failed',
+            { held: accountKey }
           )
       )
   );
@@ -99,7 +100,7 @@ const coolAccount = async (
   item,
   { failure, output, signedOut, limit, now }
 ) => {
-  const { accountId } = item.state;
+  const { accountId, accountKey: held } = item.state;
   if (!accountId) {
     return limit ? { availableAt: cooldownUntil(limit, now) } : undefined;
   }
@@ -113,6 +114,7 @@ const coolAccount = async (
         accounts.setCooldown(accountId, {
           until: cooldownUntil(limit, now),
           error: `usage limit: ${scrubText(limit.text, RATE_LIMIT_NOTE_CHARS, item.token)}`,
+          held,
         })
     );
   } else if (SHORT_RATE_LIMIT_PATTERN.test(output) && !signedOut) {
@@ -122,7 +124,8 @@ const coolAccount = async (
       () =>
         accounts.setError(
           accountId,
-          `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`
+          `rate limited: ${scrubText(failure, RATE_LIMIT_NOTE_CHARS)}`,
+          { held }
         )
     );
   } else if (!signedOut) {

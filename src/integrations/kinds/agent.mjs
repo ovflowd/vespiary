@@ -175,7 +175,8 @@ const detach = async (services, users, { by }) => {
     return;
   }
 
-  const orchestrator = await services.settings.get('orchestrator');
+  const { value: orchestrator, version: expectedVersion } =
+    await services.settings.entry('orchestrator');
 
   await services.settings.update(
     'orchestrator',
@@ -186,7 +187,8 @@ const detach = async (services, users, { by }) => {
           ids.has(item.id) ? { ...item, account: null } : item
       ),
     },
-    { by }
+    // Written back whole: refused when somebody saved others meanwhile.
+    { by, expectedVersion }
   );
 };
 

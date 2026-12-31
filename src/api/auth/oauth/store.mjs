@@ -111,7 +111,8 @@ const listClients = async deps => {
 
 /**
  * Forgets clients registered over a day ago and never used: what
- * registration spam leaves behind.
+ * registration spam leaves behind. One that got its first token since it was
+ * read is not the same any more, and stays.
  *
  * @param {StoreDeps} deps - The services and clock
  * @returns {Promise<number>} How many were forgotten
@@ -124,7 +125,12 @@ const pruneClients = async deps => {
   );
 
   for (const client of stale) {
-    await deps.services.kv.delete(KV.clients, client.id);
+    await deps.services.kv.compareAndSet(
+      KV.clients,
+      client.id,
+      client,
+      undefined
+    );
   }
 
   return stale.length;

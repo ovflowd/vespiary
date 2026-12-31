@@ -126,6 +126,7 @@ export const selectAccount = async (runtime, item, fixProvider) => {
     item.state.fixAccountId = account?.id;
   } else {
     item.state.accountLabel = account?.label ?? null;
+    item.state.accountKey = account?.secret.fingerprint ?? null;
   }
   if (!account) {
     return null;

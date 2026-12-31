@@ -121,6 +121,35 @@ rest of the daemon as after any other commit.
 What PostgreSQL adds to an error about the row it refused (`DETAIL` and `CONTEXT`) is dropped, since
 it quotes stored values. The database's own log still has it.
 
+Many requests run side by side, so what one reads can change before it writes. A check that decides
+about a write belongs in the same transaction, and holds only with one of these, named in the code
+beside it:
+
+- a lock on the row it read (`forUpdate` or `forReference`), or an advisory lock where there is no
+  row yet
+- a condition in the `UPDATE` or `DELETE`, with a look at how many rows changed
+- a unique key
+- a `SERIALIZABLE` transaction, whose body can run more than once
+
+Two transactions that take the same locks in opposite order end in a deadlock on PostgreSQL, so
+there is one order: people (`lockPeople`), then the locks for one kind of decision (the choice of
+follow-ups, a new default), then jobs, then the project, then the project's follow-ups. Within a
+review loop, the first work comes before the work under review, and that before its review
+(`lockSeriesJob`). Locks that everybody needs come last: right before the commit the transactor
+writes the audit entries, whose counter is one row (`tx.last`), then the change marks and the
+events. A `SERIALIZABLE` transaction writes its audit entries at once: PostgreSQL refuses it that
+row once another commit changed it, so a long one would fail at every attempt. Renumbering the
+queue takes all its jobs or none (`SKIP LOCKED`) and tries again. A transaction never waits for a
+Git host, another machine or a model. Tests refuse that.
+
+What is kept in memory must not outlive a change: a read that began before a save can end after it,
+and a server that starts follows the changes of others from before its first read.
+
+An approval, a sign-in, a host or a job can answer minutes after it was asked. What was checked
+before the wait is checked again after it: whether an owner still allows the action, and whether who
+started it still may. An answer about a credential, a branch or a runner pool is stored only while it
+is about what is there now.
+
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
 `VESPIARY_MASTER_KEY`). Account APIs use `secret:<id>` references and keep the values private.
 A trusted satellite daemon holding a job lease can receive the Git transport credential for that

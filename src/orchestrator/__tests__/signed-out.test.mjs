@@ -318,8 +318,30 @@ describe('an orchestrator whose login expired', () => {
     assert.equal(h.tmux.sessions.length, length + 1);
   });
 
+  for (const limited of [true, false]) {
+    it(`blames no new key for ${limited ? 'the limit' : 'the failure'} of the old one`, async () => {
+      const { accounts } = h.services;
+      const { id, secret } = await addKey();
+      await accounts.update(id, { secret: 'new' });
+      const limit = /** @type {any} */ ({
+        text: 'limit',
+        resetsAt: h.clock.now() + MIN,
+      });
+      await h.orchestrator.runtime.blameAccount(
+        { id, held: secret.fingerprint },
+        'it failed',
+        limited ? limit : null
+      );
+      const after = await accounts.get(id);
+      assert.equal(after.cooldownUntil, null);
+      assert.equal(after.lastError, null);
+    });
+  }
+
   it('starts at once when nothing ran for want of a login', async () => {
-    await h.services.accounts.setError(own.id, 'Not signed in', 'auth');
+    await h.services.accounts.setError(own.id, 'Not signed in', {
+      failure: 'auth',
+    });
     h.tmux.state.alive = false;
     await ticks(30);
     const before = await h.orchestrator.status();

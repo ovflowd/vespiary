@@ -380,12 +380,15 @@ const addRequests = async (api, each, people) => {
  * What each reader sends, and the id of `alpha`
  */
 export const fillEverything = async (api, count) => {
-  const { services, store } = api;
-  const now = api.clock.now();
+  const { services, clock } = api;
+  const now = clock.now();
   const each = Array.from({ length: count }, (_, index) => index);
 
-  // One commit instead of thousands.
-  return store.tx(async () => {
+  // One commit instead of thousands, made as the services make theirs. In a
+  // store transaction each event is written at once, and its lock, which all
+  // test schemas of the database share, is held while the people lock is asked
+  // for: a test beside this one then deadlocks.
+  return services.people.alone(async () => {
     /** @type {string[]} */
     const projects = [];
     for (const index of each) {

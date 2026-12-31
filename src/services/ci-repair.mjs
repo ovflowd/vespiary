@@ -20,6 +20,7 @@ import {
   put,
   setWaiting,
   tell,
+  withLockedRepairs,
 } from './ci-repair-steps.mjs';
 import {
   ACTOR,
@@ -416,8 +417,8 @@ async function advance(deps, project, steps, facts) {
  * @param {Facts} facts - What GitHub said since the last call
  * @returns {Promise<Want|undefined>} What to ask GitHub before calling again */
 export const repairPass = (deps, { project: id, configOf }, facts) =>
-  deps.tx.run(async () => {
-    const project = await deps.projects.get(id, { idOnly: true, lock: true });
+  withLockedRepairs(deps, id, async () => {
+    const project = await deps.projects.get(id, { idOnly: true });
     const config = isRepairOn(project) ? configOf(project) : undefined;
     const steps = await follow(deps, project, config);
     for (const group of Map.groupBy(steps, s => s.row.repair).values()) {

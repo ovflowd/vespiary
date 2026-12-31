@@ -120,8 +120,8 @@ const providers = async () => ({
  * Sign-ins over pipes (or tmux) with the fake CLI, real account testers and
  * recorded audit rows and credential updates.
  *
- * @param {{ timeoutMs?: number, terminals?: LoginTerminalFactory }} [options] - Timings and
- * the terminal
+ * @param {{ timeoutMs?: number, terminals?: LoginTerminalFactory, holds?: () => Promise<boolean> }} [options] - Timings, the
+ * terminal and whether who started it is an owner still
  * @returns {{logins: LoginSessions, audits: any[], updates: {id: string,
  * secret: string}[], finished: string[], signedIn: string[], start: (account:
  * Account, method?: string) => Promise<LoginSessionView>, until: (id: string,
@@ -182,7 +182,9 @@ const setup = (options = {}) => {
   const start = (account, method) => {
     accounts.set(account.id, account);
 
-    return logins.start(account, { method, owner: OWNER });
+    const owner = options.holds ? { ...OWNER, holds: options.holds } : OWNER;
+
+    return logins.start(account, { method, owner });
   };
 
   /**
@@ -286,6 +288,23 @@ describe('guided sign-in', () => {
     const token = await stat(file);
     assert.equal(token.mode & 0o777, 0o600);
     assert.equal(directory.mode & 0o777, 0o700);
+  });
+
+  it('keeps the previous Copilot login when its starter is no owner any more', async () => {
+    const t = setup({ holds: async () => false });
+    const account = await makeAccount({
+      provider: 'copilot',
+      authKind: 'cli_login',
+    });
+    const dir = accountHome(home, account.id);
+    await writeFile(join(dir, 'config.json'), '{}');
+    await writeFile(join(dir, 'approved'), '');
+    const started = await t.start(account);
+    const done = await t.until(started.id, ['done', 'failed']);
+    assert.equal(done.state, 'failed');
+    assert.match(done.detail ?? '', /not an owner any more/);
+    const saved = await readFile(join(dir, 'config.json'), 'utf8');
+    assert.equal(saved, '{}');
   });
 
   it('accepts a Copilot username differing only in case', async () => {

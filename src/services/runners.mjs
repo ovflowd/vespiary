@@ -10,6 +10,7 @@ import { slotScope } from '#runners/slot-token.mjs';
 import { fromFlag, fromJson, num, toFlag, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
+import { accountRef } from './git-profiles.mjs';
 import { addPoolSchema, updatePoolSchema } from './runner-schemas.mjs';
 import {
   listSlots,
@@ -17,6 +18,7 @@ import {
   setSlotToken,
   slotsInUse,
 } from './runner-slots.mjs';
+import { assertStopped, believable, doubtStopped } from './runner-stopped.mjs';
 import {
   exposure,
   holdJob,
@@ -194,6 +196,15 @@ const poolNode = async ({ store }, data) => {
 };
 
 /**
+ * The git account a GitHub pool is given, by id: `withAccount` looked it up.
+ *
+ * @param {{ options?: Record<string, unknown> }} data - The pool's new fields
+ * @returns {string | undefined} The account, if one is given
+ */
+const givenAccount = ({ options }) =>
+  typeof options?.account === 'string' ? options.account : undefined;
+
+/**
  * Adds a pool on a node, in desired state `stopped` until an admin starts it.
  * The environment secret goes into the secrets store; the pool keeps a ref.
  *
@@ -229,6 +240,8 @@ const addPool = async (deps, input) => {
         `a runner pool named ${name}, or of kind ${data.kind} on this node, exists`
       );
     }
+
+    await accountRef(deps, givenAccount(data));
 
     let secretRef = null;
 
@@ -296,6 +309,7 @@ const updatePool = async (deps, idOrName, patch) => {
     const instances = data.instances ?? pool.instances;
 
     runnerKind(pool.kind).checkChange?.(pool, options);
+    await accountRef(deps, givenAccount(data));
 
     await deps.store.run(
       `UPDATE runner_pools SET instances = ?, label = ?, mcp_enabled = ?, options = ?, updated_at = ?
@@ -338,6 +352,11 @@ const setDesired = async (deps, idOrName, change) => {
 
   await deps.tx.run(async () => {
     const now = deps.clock.now();
+
+    if (!change.slot && (change.restart || desired === 'running')) {
+      const row = await poolRow(deps, pool.id, forUpdate(deps.store));
+      await doubtStopped(deps, row);
+    }
 
     if (change.slot) {
       const result = await deps.store.run(
@@ -419,79 +438,65 @@ const revealSecret = async (deps, poolId) => {
 };
 
 /**
- * Deletes a pool, its slots and its messages, and offers its secret for
- * deletion. Refuses while the reconciler last saw it running or busy.
+ * Deletes a stopped pool, its slots and its messages, and offers its secret
+ * for deletion.
  *
  * @param {RunnersDeps} deps - The store, transactor and secrets
  * @param {string} idOrName - The pool
  * @param {{ deleteSecret?: boolean }} [options] - Also delete the secret
  * @returns {Promise<{ tokenScopes: string[] }>} The token scopes to revoke
  */
-const removePool = async (deps, idOrName, options = {}) => {
-  const pool = await getPool(deps, idOrName);
-  const busy = pool.status.busy ?? 0;
-  const idle = ['stopped', 'not-installed', 'drained', 'unknown'];
+const removePool = (deps, idOrName, options = {}) =>
+  deps.tx.run(async () => {
+    // FOR UPDATE: a start meanwhile is seen, or finds the pool gone.
+    const row = await poolRow(deps, idOrName, forUpdate(deps.store));
+    const pool = toPool(row);
 
-  if (
-    pool.desired !== 'stopped' ||
-    busy > 0 ||
-    !idle.includes(pool.status.state)
-  ) {
-    throw conflict(
-      `stop runner pool ${pool.name} first (it is ${pool.status.state}, ${busy} busy)`
-    );
-  }
-
-  const left = pool.status.registrations ?? 0;
-
-  if (left > 0) {
-    throw conflict(
-      `runner pool ${pool.name} still has ${left} registration(s) on GitHub; wait until the stopped pool has deleted them, or delete them on GitHub`
-    );
-  }
-
-  const slots = await listSlots(deps, pool.id);
-
-  await deps.tx.run(async () => {
-    await deps.store.run('DELETE FROM runner_slots WHERE pool_id = ?', [
-      pool.id,
+    const node = await deps.store.get('SELECT id FROM nodes WHERE id = ?', [
+      pool.nodeId,
     ]);
-    await deps.store.run('DELETE FROM runner_messages WHERE pool_id = ?', [
-      pool.id,
-    ]);
-    // Another server may have changed the credential since the row was read.
-    const removed = await deps.store.get(
-      'DELETE FROM runner_pools WHERE id = ? RETURNING secret_ref',
-      [pool.id]
-    );
 
-    if (options.deleteSecret && removed?.secret_ref) {
-      await deps.secretsService.release(refToId(String(removed.secret_ref)), {
+    assertStopped(pool, Boolean(node));
+
+    const slots = await listSlots(deps, pool.id);
+
+    for (const sql of [
+      'DELETE FROM runner_slots WHERE pool_id = ?',
+      'DELETE FROM runner_messages WHERE pool_id = ?',
+      'DELETE FROM runner_pools WHERE id = ?',
+    ]) {
+      await deps.store.run(sql, [pool.id]);
+    }
+
+    if (options.deleteSecret && row.secret_ref) {
+      await deps.secretsService.release(refToId(String(row.secret_ref)), {
         table: 'runner_pools',
         id: pool.id,
       });
     }
 
     await changed(deps, pool.id, { change: 'removed' });
-  });
 
-  return { tokenScopes: slots.map(slot => slotScope(pool, slot)) };
-};
+    return { tokenScopes: slots.map(slot => slotScope(pool, slot)) };
+  });
 
 /**
  * Stores what the reconciler saw. Emits `runner.updated` only when the state
- * or the busy count changed, so polling does not flood the event log.
+ * or the busy count changed, so polling does not flood the event log. A look
+ * that began before somebody started the pool does not say that it is stopped.
+ * Holds because of the row lock: removing the pool waits, or it is gone here.
  *
  * @param {RunnersDeps} deps - The store, transactor and clock
- * @param {string} poolId - The pool
- * @param {PoolStatus} status - The pool's status
+ * @param {Pick<RunnerPool, 'id' | 'desired'>} pool - The pool as the look found it
+ * @param {PoolStatus} seen - The pool's status
  * @param {{ n: number, status: SlotStatus }[]} slots - Each slot's status
  * @returns {Promise<void>}
  */
-const recordStatus = async (deps, poolId, status, slots) => {
+const recordStatus = async (deps, { id: poolId, desired }, seen, slots) => {
   await deps.tx.run(async () => {
-    const row = await poolRow(deps, poolId);
+    const row = await poolRow(deps, poolId, forUpdate(deps.store));
     const before = fromJson(row.status, {});
+    const status = believable(row, desired, seen);
     const now = deps.clock.now();
 
     await deps.store.run(

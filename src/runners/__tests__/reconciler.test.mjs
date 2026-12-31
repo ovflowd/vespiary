@@ -293,7 +293,7 @@ describe('runner reconciler', () => {
 
     await t.services.runners.setDesired(pool.id, { desired: 'running' });
     await t.services.runners.recordStatus(
-      pool.id,
+      { ...pool, desired: 'running' },
       { state: 'down', busy: 0, downSince: t.clock.now() },
       []
     );
@@ -311,7 +311,7 @@ describe('runner reconciler', () => {
     );
 
     await t.services.runners.recordStatus(
-      pool.id,
+      { ...pool, desired: 'running' },
       { state: 'blocked', busy: 0, downSince: t.clock.now() - 200_000 },
       []
     );
@@ -323,7 +323,7 @@ describe('runner reconciler', () => {
     );
 
     await t.services.runners.recordStatus(
-      pool.id,
+      { ...pool, desired: 'running' },
       { state: 'running', busy: 0 },
       []
     );

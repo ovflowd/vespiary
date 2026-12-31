@@ -8,12 +8,13 @@ import { validateTargets } from './queue/model.mjs';
 /** @import { SettingsDeps } from './types.d.ts' */
 
 /**
- * Sections whose writes must serialize with project model changes.
+ * Sections whose writes must serialize with project model changes and with one
+ * another: each is checked against the others as they are stored.
  * @param {SettingsSection} section - The section being written
  * @returns {boolean} Whether the section affects job targets
  */
 export const affectsTargets = section =>
-  section === 'swarm' || section === 'providers';
+  section === 'swarm' || section === 'providers' || section === 'orchestrator';
 
 /**
  * Validates inherited targets against the complete settings write.

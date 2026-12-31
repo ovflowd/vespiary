@@ -9,7 +9,7 @@ import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { childRoot } from './children.mjs';
-import { dismiss } from './completion.mjs';
+import { observeBranch } from './completion.mjs';
 import { decide, verifyFix } from './decision.mjs';
 import { dismissWaiting } from './dismissal.mjs';
 import { latestPinnedReview, queueReview, reattach } from './dispatch.mjs';
@@ -342,8 +342,8 @@ async function cancelChild(deps, root, data) {
  * waitingCount>, recoverPushes: (node: string|((id:string)=>boolean), push: (id: string) =>
  * Promise<Job>) => ReturnType<typeof recoverPushes>, endFinished: (inspect:
  * Inspect) => ReturnType<typeof endFinishedLoops>, manualCutoff: (id: string)
- * => ReturnType<typeof manualCutoff>, observe: (project: string, branch:
- * string, head: string | null) => Promise<void>, stop: (id: string) =>
+ * => ReturnType<typeof manualCutoff>, observe: ReturnType<typeof
+ * observeBranch>, stop: (id: string) =>
  * ReturnType<typeof control>, control: (id: string, action: 'pause' | 'resume'
  * | 'cancel' | 'dismiss') => ReturnType<typeof control>,
  * finishEnrollment: (request: Enrollment, reason?: string) => Promise<void> }} The review autopilot
@@ -404,15 +404,7 @@ export const createReviewService = deps => ({
    * or null.
    */
   manualCutoff: id => manualCutoff(deps, id),
-  /** @param {string} project - Project id
-   * @param {string} branch - Observed ref
-   * @param {string|null} head - Current head
-   * @returns {Promise<void>} Settles once outdated loops are dismissed.
-   */
-  observe: (project, branch, head) =>
-    deps.tx.run(() =>
-      dismiss({ ...deps, cancelJob: deps.queue.cancel }, project, branch, head)
-    ),
+  observe: observeBranch(deps),
   /**
    * @param {string} id - Series member
    * @returns {ReturnType<typeof control>} The stopped series.

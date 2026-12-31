@@ -118,7 +118,10 @@ export interface ShareState {
   deny: string[];
   limits: FilesConfig['limits'];
   budget: { day: number; bytes: number };
-  commits: Map<string, { at: number; result: Record<string, unknown> }>;
+  commits: Map<
+    string,
+    { at: number; result: Promise<Record<string, unknown>> }
+  >;
   /**
    * Fetches waiting for, or allowed by, the person on the node. Kept in the
    * daemon's memory only: a file would be one a job running as the daemon's

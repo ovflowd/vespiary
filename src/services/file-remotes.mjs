@@ -481,25 +481,23 @@ const usedBy = async ({ store }, id) => {
  * @returns {Promise<void>}
  */
 const remove = async (deps, idOrName) => {
-  const row = await getRow(deps, idOrName);
-  const projects = await usedBy(deps, String(row.id));
-
-  if (projects.length > 0) {
-    throw conflict(
-      `file remote ${row.name} is used by ${projects.join(', ')}; remove those projects first`,
-      { reason: 'in_use', usedBy: projects }
-    );
-  }
-
   await deps.tx.run(async () => {
-    // Another server may have changed the credential since the row was read.
-    const removed = await deps.store.get(
-      'DELETE FROM file_remotes WHERE id = ? RETURNING secret_ref',
-      [row.id]
-    );
+    // Row FOR UPDATE: a project that takes the remote meanwhile is counted, or
+    // finds it gone.
+    const row = await getRow(deps, idOrName, forUpdate(deps.store));
+    const projects = await usedBy(deps, String(row.id));
 
-    if (removed?.secret_ref) {
-      await deps.secretsService.release(refToId(String(removed.secret_ref)), {
+    if (projects.length > 0) {
+      throw conflict(
+        `file remote ${row.name} is used by ${projects.join(', ')}; remove those projects first`,
+        { reason: 'in_use', usedBy: projects }
+      );
+    }
+
+    await deps.store.run('DELETE FROM file_remotes WHERE id = ?', [row.id]);
+
+    if (row.secret_ref) {
+      await deps.secretsService.release(refToId(String(row.secret_ref)), {
         table: 'file_remotes',
         id: String(row.id),
       });

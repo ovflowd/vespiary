@@ -50,6 +50,9 @@ import { prepareStore, storeClockFor } from './start-store.mjs';
  * @returns {Promise<void>}
  */
 const seedAndRegister = async (services, { config, env, nodeId, log }) => {
+  // Before anything is kept in memory, or a change that another server makes
+  // during this start would be missed.
+  await services.eventsLog.followFromHere();
   await services.terms.defer();
   const missing = await checkBootstrapTerms(services, config.seed);
 
@@ -62,17 +65,21 @@ const seedAndRegister = async (services, { config, env, nodeId, log }) => {
 
   // Nobody is here to accept the terms of an account.
   const seed = { ...config.seed, accounts: [] };
-  const seeded = await applySeed({
-    services,
-    seed,
-    env,
-    /**
-     * Refuses a seeded project in Vespiary's own folders.
-     * @param {string} source - Its folder
-     * @returns {Promise<string>} The folder without links
-     */
-    checkFolder: source => assertSeparateFolder(config, source),
-  });
+  // Two servers can start for the first time with one seed: the second one
+  // waits here, then finds everything there.
+  const seeded = await services.people.alone(() =>
+    applySeed({
+      services,
+      seed,
+      env,
+      /**
+       * Refuses a seeded project in Vespiary's own folders.
+       * @param {string} source - Its folder
+       * @returns {Promise<string>} The folder without links
+       */
+      checkFolder: source => assertSeparateFolder(config, source),
+    })
+  );
 
   if (Object.values(seeded).some(items => items.length > 0)) {
     log.info({ seeded }, 'applied seed');

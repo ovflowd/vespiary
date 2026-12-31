@@ -180,6 +180,29 @@ for (const driver of DRIVERS) {
       });
     }
 
+    it('takes no sign-in with a passkey that is being removed', async () => {
+      const commit = await holdOpen(t, () =>
+        t.services.webSessions.removeCredential('cred-2')
+      );
+      const refused = assert.rejects(signIn('cred-2'), {
+        code: 'E_UNAUTHENTICATED',
+      });
+      await sleep(100);
+      await commit();
+      await refused;
+    });
+
+    it('takes no sign-in with a passkey that was removed since it was checked', async () => {
+      const session = await signIn('cred-1');
+      await t.services.webSessions.removeCredential('cred-2');
+
+      await assert.rejects(signIn('cred-2', session), {
+        code: 'E_UNAUTHENTICATED',
+      });
+      const left = await t.services.webSessions.list();
+      assert.equal(left.length, 1);
+    });
+
     for (const [what, remove] of /** @type {const} */ ([
       ['passkey', () => t.services.webSessions.removeCredential('cred-1')],
       ['person', () => t.services.people.remove(ana)],

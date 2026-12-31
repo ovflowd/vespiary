@@ -23,6 +23,8 @@ export interface PoolStatus {
    * connected), `draining`, `drained`, `failed`, `down` or `unknown`.
    */
   state: string;
+  /** Somebody started it, and no look since says that it is stopped. */
+  doubted?: boolean;
   unit?: string;
   activeState?: string;
   busy?: number;

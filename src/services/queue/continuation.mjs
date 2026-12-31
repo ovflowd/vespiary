@@ -11,7 +11,7 @@ import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
 import { holdsOnlyCopy } from './job-node.mjs';
 import { wasApproved } from './own-review.mjs';
-import { assertReviewActive } from './review-stop.mjs';
+import { lockActiveSeries } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 import { standInFor } from './stand-in.mjs';
 
@@ -283,7 +283,7 @@ async function seriesOf(deps, projectId, data, rerunId) {
     return null;
   }
   return data.kind === 'review'
-    ? assertReviewActive(deps, data.kind, source.id)
+    ? lockActiveSeries(deps, source.id, data.parentId)
     : workRoot(deps, source.id);
 }
 

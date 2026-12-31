@@ -165,8 +165,12 @@ export const seedThroughStore = async context => {
     }
 
     onStep('seeding settings, projects, people and accounts');
-    outcome.seed = await seedAll(services, input, env, source =>
-      assertSeparateFolder(config, source)
+    // Two servers can be set up at once with one configuration: the second one
+    // waits, then finds everything there.
+    outcome.seed = await services.people.alone(() =>
+      seedAll(services, input, env, source =>
+        assertSeparateFolder(config, source)
+      )
     );
 
     await saveReviews(services, input);

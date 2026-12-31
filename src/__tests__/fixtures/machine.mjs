@@ -45,4 +45,5 @@ if (
     setFlagsFromString('--semi-space-growth-factor=1');
   }
   await import('./unsynced.mjs');
+  await import('./no-waits.mjs');
 }

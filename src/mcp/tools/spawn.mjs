@@ -43,11 +43,12 @@ const annotations = { destructiveHint: false, openWorldHint: true };
  * own token must not take that person's place.
  * @param {ToolCall} call - Authenticated tool call
  * @param {Job} job - The job that asks
- * @returns {{ principal?: string; by: string; tokenId: undefined; personId: string | undefined; }} The actor the spawned job is queued as.
+ * @returns {{ principal?: string; by: string; worker: string; tokenId: undefined; personId: string | undefined; }} The actor the spawned job is queued as.
  */
 const workerActor = (call, job) => ({
   ...call.actor,
   by: `job:${job.id}`,
+  worker: job.id,
   tokenId: undefined,
   personId: job.requesterPersonId,
 });

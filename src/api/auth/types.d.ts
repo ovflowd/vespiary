@@ -78,7 +78,8 @@ export interface FailureThrottleOptions {
 export interface FailureThrottle {
   /** Throws E_RATE_LIMITED while the client, or all together, hit the cap. */
   check(key: string): void;
-  fail(key: string): void;
+  /** Counts a failure. What it returns takes it back. */
+  fail(key: string): () => void;
   reset(): void;
 }
 

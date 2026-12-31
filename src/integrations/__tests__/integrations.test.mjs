@@ -639,7 +639,11 @@ describe('integrations', () => {
     });
     await d.services.runners.setDesired(pool.id, { desired: 'running' });
     const poolStatus = async (/** @type {string} */ state) => {
-      await d.services.runners.recordStatus(pool.id, { state }, []);
+      await d.services.runners.recordStatus(
+        { ...pool, desired: 'running' },
+        { state },
+        []
+      );
       const ci = await listed('ci');
 
       return ci.get(`ci:${pool.id}`);
@@ -653,7 +657,7 @@ describe('integrations', () => {
     const degraded = await poolStatus('degraded');
     assert.equal(degraded.status, 'failing');
     await d.services.runners.setDesired(pool.id, { desired: 'stopped' });
-    await d.services.runners.recordStatus(pool.id, { state: 'stopped' }, []);
+    await d.services.runners.recordStatus(pool, { state: 'stopped' }, []);
     await d.services.runners.removePool(pool.id);
   });
 

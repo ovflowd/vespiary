@@ -58,6 +58,26 @@ it('holds worker spawns for approval and rejects permission expansion', async t 
   assert.equal(child.state, 'parked');
   assert.equal(child.relations?.[0]?.id, parent.id);
   assert.equal(child.createdBy, `job:${parent.id}`);
+
+  // The worker is cancelled after its request was let in.
+  const { holdJob } = d.services.runners;
+  t.mock.method(
+    d.services.runners,
+    'holdJob',
+    async (/** @type {Parameters<typeof holdJob>} */ ...held) => {
+      await queue.cancel(parent.id, { by: 'owner', cascade: true });
+
+      return holdJob(...held);
+    }
+  );
+  const late = await call(client, 'job_spawn', args);
+  assert.match(late.text, /E_FORBIDDEN.*running workers/);
+  const all = await jobs.list();
+  const spawned = all.filter(job => job.createdBy === child.createdBy);
+  assert.deepEqual(
+    spawned.map(({ id }) => id),
+    [child.id]
+  );
 });
 
 /**

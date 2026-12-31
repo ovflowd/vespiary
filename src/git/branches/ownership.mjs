@@ -55,7 +55,7 @@ const creationId = async (get, branch, sha, since) => {
  * @param {Services} services - Primary
  * @param {Repository} project - Repository
  * @param {string} branch - Short name
- * @param {{sha:string|null,maxMinutes:number,get?:Reader}} observation - Live tip or absence, maximum gap and optional activity check
+ * @param {{sha:string|null,maxMinutes:number,get?:Reader,askedAt?:number}} observation - Live tip or absence, maximum gap, optional activity check and when the host was asked, unless Vespiary just pushed
  * @returns {Promise<any>}
  * The updated observation with its verification flag, or undefined without a saved record.
  */
@@ -63,10 +63,11 @@ export const observe = async (
   { kv, reviews },
   project,
   branch,
-  { sha, maxMinutes, get }
+  { sha, maxMinutes, get, askedAt }
 ) => {
   const key = JSON.stringify([project.id, project.source, branch]);
-  await reviews.observe(project.id, branch, sha);
+  const asked = askedAt === undefined ? undefined : { key, at: askedAt };
+  await reviews.observe(project.id, branch, sha, asked);
   let event = null;
   if (get && sha) {
     event = await creationId(get, branch, sha);
@@ -101,15 +102,15 @@ export const observe = async (
 /**
  * Track both executor publication and an owner's deferred push.
  * @param {Services} services - Primary
- * @param {string} projectId - Job project
- * @param {string} jobId - Publishing job
+ * @param {{projectId:string,jobId:string,now:() => number}} job - Its project,
+ * the publishing job and the clock the servers share, for `pushedAt`: only a
+ * push writes that, while `observedAt` moves with every look
  * @param {GitGrant} grant - Daemon transport
  * @returns {Observer|undefined} Branch observer
  */
 export const watchPush = (
   services,
-  projectId,
-  jobId,
+  { projectId, jobId, now },
   { pushProject, transport }
 ) => {
   if (pushProject?.sourceKind !== 'git') {
@@ -160,6 +161,7 @@ export const watchPush = (
       branch,
       commit: sha,
       jobId,
+      pushedAt: now(),
       observedAt: Date.now(),
       observedSha: sha,
       creationId: null,

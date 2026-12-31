@@ -1,8 +1,10 @@
 import { hash } from 'node:crypto';
 
+import { unauthenticated } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson } from '#store/columns.mjs';
+import { forReference } from '#store/sql.mjs';
 
 import {
   LAST_USED_RESOLUTION_MS,
@@ -119,7 +121,8 @@ const browserKeys = ({ secrets }, sessionId) => ({
 });
 
 /**
- * Starts a dashboard session; only the SHA-256 of its id is stored.
+ * Starts a dashboard session; only the SHA-256 of its id is stored. Refused
+ * when the passkey was removed since it was checked.
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {{ credentialId: string | null, ttlMs: number, ip?: string | null,
@@ -140,6 +143,17 @@ const create = async ({ store, clock, events }, input) => {
     // browsers. The insert locks the passkey, so the old session goes first.
     if (previous) {
       await store.run('DELETE FROM web_sessions WHERE id_hash = ?', [previous]);
+    }
+
+    if (input.credentialId) {
+      const passkey = await store.get(
+        `SELECT id FROM webauthn_credentials WHERE id = ?${forReference(store)}`,
+        [input.credentialId]
+      );
+
+      if (!passkey) {
+        throw unauthenticated('this passkey is not registered here');
+      }
     }
 
     await store.run(

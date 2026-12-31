@@ -197,7 +197,7 @@ const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
  * @returns {Pick<FinalizeInput,'owner'|'names'|'landings'|'observe'>} The records
  */
 const branchRecords = (runtime, item, grant) => {
-  const { services, config } = runtime.ctx;
+  const { services, config, clock } = runtime.ctx;
   const { job } = item.state;
   const satellite = config.cluster.mode === 'satellite';
   const remote = getRemoteQueue(runtime.ctx);
@@ -212,7 +212,15 @@ const branchRecords = (runtime, item, grant) => {
     ),
     observe: satellite
       ? undefined
-      : watchPush(services, job.projectId, item.id, grant),
+      : watchPush(
+          services,
+          {
+            projectId: job.projectId,
+            jobId: item.id,
+            now: clock.now.bind(clock),
+          },
+          grant
+        ),
   };
 };
 

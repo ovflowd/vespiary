@@ -101,6 +101,8 @@ export interface Transactor {
     subject: Subject | null,
     data?: Record<string, unknown>
   ): Promise<VespiaryEvent>;
+  /** Runs a statement that takes a lock everybody needs just before COMMIT (at once outside a transaction and in a SERIALIZABLE one). */
+  last(statement: () => Promise<unknown>): Promise<void>;
   /**
    * Runs `fn` after the surrounding transaction commits and before its events go out (at once outside a
    * transaction), so in-memory state such as caches is current for every listener.

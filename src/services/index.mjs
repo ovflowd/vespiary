@@ -198,9 +198,9 @@ const createWorkflowServices = (deps, options, actions) => {
      */
     setModel: (...args) => queue.setModel(...args),
   };
-  const { clock, log, events } = deps;
+  const { clock, log } = deps;
   const audit = createAuditService(deps);
-  const people = withAccessFeed(log, events, createPeopleService(deps));
+  const people = withAccessFeed(deps, createPeopleService(deps));
   const provider =
     options.issueProvider ??
     forgeProviders({

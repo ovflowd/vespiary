@@ -1,6 +1,6 @@
 import { conflict, notFound } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { forUpdate } from '#store/sql.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import {
   ACTIVE_STATES,
@@ -64,6 +64,32 @@ export const lockJob = async (deps, id) => {
 };
 
 /**
+ * Requires a job's row, locking it FOR UPDATE after those that its review loop
+ * locks before it: the first work, the work under review, then the review.
+ * For whoever goes on to change the loop.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} id - The job id
+ * @returns {Promise<Row>} The row
+ */
+export const lockSeriesJob = async (deps, id) => {
+  const member = await deps.store.get(
+    `SELECT COALESCE(job.review_root, work.review_root, work.id) AS root, work.id AS work
+     FROM jobs job LEFT JOIN jobs work ON work.id = job.parent_id AND job.kind = 'review'
+     WHERE job.id = ?`,
+    [id]
+  );
+
+  for (const before of new Set([member?.root, member?.work])) {
+    if (before) {
+      await findLockedJob(deps, before);
+    }
+  }
+
+  return lockJob(deps, id);
+};
+
+/**
  * Keeps a job's project from being removed until the transaction ends, and
  * refuses when it is gone. Safe beside `projects.remove`, which locks the row
  * FOR UPDATE before it counts the jobs. FOR UPDATE here too and at once:
@@ -83,6 +109,20 @@ export const lockProject = async ({ store }, id) => {
   if (!row) {
     throw notFound(`project ${id} not found`);
   }
+};
+
+/**
+ * Locks several projects FOR UPDATE, by id. Those that are gone are left out.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string[]} ids - The project ids
+ * @returns {Promise<void>}
+ */
+export const lockProjects = async ({ store }, ids) => {
+  await store.all(
+    `SELECT id FROM projects WHERE id IN ${sqlList(ids)} ORDER BY id${forUpdate(store)}`,
+    ids
+  );
 };
 
 /**
@@ -140,15 +180,31 @@ export const endRank = async ({ store }, priority) => {
 
 /**
  * Spreads the ranks of a priority's queued jobs evenly again, once
- * repeated moves left no room between two of them.
+ * repeated moves left no room between two of them. In a transaction of its own
+ * that locks all of them, or none: it never waits for a job while it holds
+ * others, as a lease or a cleared queue may hold that one and want these.
  *
  * @param {ServiceDeps} deps - The store
  * @param {number} priority - The priority
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} Whether it did, which is not while somebody else
+ * holds one of the jobs
  */
 export const renumber = async ({ store }, priority) => {
+  const queued = "FROM jobs WHERE state = 'queued' AND priority = ?";
+
+  if (store.driver === 'postgres') {
+    const held = await store.all(`SELECT id ${queued} FOR UPDATE SKIP LOCKED`, [
+      priority,
+    ]);
+    const all = await store.get(`SELECT COUNT(*) AS n ${queued}`, [priority]);
+
+    if (Number(all?.n) !== held.length) {
+      return false;
+    }
+  }
+
   const rows = await store.all(
-    "SELECT id FROM jobs WHERE state = 'queued' AND priority = ? ORDER BY rank ASC, created_at ASC",
+    `SELECT id ${queued} ORDER BY rank ASC, created_at ASC, id ASC`,
     [priority]
   );
 
@@ -158,6 +214,8 @@ export const renumber = async ({ store }, priority) => {
       row.id,
     ]);
   }
+
+  return true;
 };
 
 /**

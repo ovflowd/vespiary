@@ -17,6 +17,8 @@ import { levelOf } from './log-levels.mjs';
 
 /**
  * @typedef {object} PendingCommit
+ * @property {boolean} serializable Whether it is a SERIALIZABLE one
+ * @property {(() => Promise<unknown>)[]} last Statements to run before those events
  * @property {VespiaryEvent[]} events Events to write and emit on commit
  * @property {(() => void)[]} commits Callbacks to run on commit
  * @property {Set<string>} areas Areas to signal as changed on commit
@@ -155,16 +157,28 @@ const run = async (state, fn, options) => {
     return fn();
   }
 
-  /** @type {PendingCommit} */
-  let pending = { events: [], commits: [], areas: new Set() };
+  const serializable = Boolean(options?.serializable);
+  /** @returns {PendingCommit} Nothing to do yet */
+  const nothing = () => ({
+    serializable,
+    last: [],
+    events: [],
+    commits: [],
+    areas: new Set(),
+  });
+  let pending = nothing();
   /**
    * The whole transaction, from its start again on a retry.
    *
    * @returns {Promise<T>} What `fn` returned
    */
   const body = async () => {
-    pending = { events: [], commits: [], areas: new Set() };
+    pending = nothing();
     const value = await state.pending.run(pending, fn);
+
+    for (const statement of pending.last) {
+      await statement();
+    }
 
     if (state.store.driver === 'postgres') {
       // In one order, so two transactions never wait for each other.
@@ -240,6 +254,28 @@ const append = async (state, type, subject, data = {}) => {
 };
 
 /**
+ * Runs a statement that takes a lock everybody needs, such as the one for the
+ * order of the audit log, just before the surrounding transaction commits: held
+ * earlier, it would be in no one order with the locks taken after it. Runs it
+ * at once outside a transaction, and in a SERIALIZABLE one: there it fails when
+ * another commit changed the row since the transaction began, which a long one
+ * would meet at every attempt if it took the row last.
+ *
+ * @param {TransactorState} state - The pending statements
+ * @param {() => Promise<unknown>} statement - Runs it
+ * @returns {Promise<void>}
+ */
+const last = async (state, statement) => {
+  const pending = state.pending.getStore();
+
+  if (pending && !pending.serializable) {
+    pending.last.push(statement);
+  } else {
+    await statement();
+  }
+};
+
+/**
  * Runs `fn` after the surrounding transaction commits and before its events
  * go out (at once outside a transaction), so in-memory state such as caches
  * is current for every listener.
@@ -283,6 +319,6 @@ export const createTransactor = deps =>
   /** @type {Transactor} */ (
     bindOperations(
       { ...deps, pending: new AsyncLocalStorage() },
-      { run, append, onCommit, changed }
+      { run, append, last, onCommit, changed }
     )
   );

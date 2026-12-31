@@ -385,18 +385,32 @@ const emitRemoteEvents = async ({ store, events, nodeId }, last) => {
 };
 
 /**
+ * Notes where the table ends now, for a tail that starts later: what other
+ * nodes write in between is told then.
+ *
+ * @param {ServiceDeps & { tail: { after: number } }} deps - The store and the
+ * note
+ * @returns {Promise<void>}
+ */
+const followFromHere = async deps => {
+  deps.tail.after = await maxId(deps);
+};
+
+/**
  * Cluster members share one events table: poll it for rows written by other
  * nodes and re-emit them on the local bus (flagged `remote`), so SSE clients
  * and modules here see the whole cluster. Change signals have no row there,
- * so their marks are read too. The first poll only finds where the table
- * ends; a poll still running when the next is due skips it.
+ * so their marks are read too. Without `followFromHere` the first poll only
+ * finds where the table ends; a poll still running when the next is due skips
+ * it.
  *
- * @param {ServiceDeps} deps - The store, the bus, this node's id and logger
+ * @param {ServiceDeps & { tail: { after: number } }} deps - The store, the bus,
+ * this node's id and logger
  * @param {{ intervalMs?: number }} [options] - The poll interval
  * @returns {() => Promise<void>} Stops the tail, once its poll ended
  */
 const startRemoteTail = (deps, options = {}) => {
-  let last = -1;
+  let last = deps.tail.after;
   /** @type {Map<string, string> | null} */
   let marks = null;
 
@@ -461,14 +475,15 @@ const startRemoteTail = (deps, options = {}) => {
  * list: typeof list, recent: typeof recent, latest: typeof latest,
  * orchestratorState: typeof orchestratorState, orchestratorStates: typeof
  * orchestratorStates, maxId: typeof maxId, prune:
- * typeof prune, trim: typeof trim, startRemoteTail: typeof startRemoteTail,
+ * typeof prune, trim: typeof trim, followFromHere: typeof followFromHere,
+ * startRemoteTail: typeof startRemoteTail,
  * sweepAlerts: typeof sweepAlerts, endAlerts: typeof endAlerts, hasFreshAlert:
  * typeof hasFreshAlert, hasOpenAlert: typeof hasOpenAlert, dismissAlerts: typeof dismissAlerts }>} The bound event log
  * operations
  */
 export const createEventsLogService = deps =>
   bindOperations(
-    { ...deps, read: createEventReader() },
+    { ...deps, read: createEventReader(), tail: { after: -1 } },
     {
       append,
       changed,
@@ -480,6 +495,7 @@ export const createEventsLogService = deps =>
       maxId,
       prune,
       trim,
+      followFromHere,
       startRemoteTail,
       sweepAlerts,
       endAlerts,

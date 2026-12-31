@@ -1,4 +1,5 @@
 import { authOf } from '#api/auth/caller.mjs';
+import { whileOwner } from '#api/auth/scope/stream-access.mjs';
 import { validate } from '#api/validation.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { requireTerms } from '#integrations/terms.mjs';
@@ -38,8 +39,15 @@ export const startDevice = async (ctx, request, reply) => {
   );
   const input = await prepareDevice(ctx, { ...body, hostType });
   reply.header('cache-control', 'no-store');
+  const auth = authOf(request);
   const session = await ctx.devices.start(
-    { receipt, key: deviceOwner(request), actor: authOf(request).actor },
+    {
+      receipt,
+      key: deviceOwner(request),
+      actor: auth.actor,
+      /** @returns {Promise<boolean>} Whether they may still add accounts */
+      holds: () => whileOwner(ctx.services, auth),
+    },
     input
   );
   reply.status(201);

@@ -55,7 +55,8 @@ const toEntry = row => ({
 
 /**
  * Writes one audit entry and tells the pages that show what it is about to
- * read it again.
+ * read it again. Inside a transaction it is written at the end: the counter that
+ * numbers the entries is one row, locked until the commit.
  *
  * @param {ServiceDeps} deps - The store, the clock and the transactor
  * @param {{ actor: string, actorPersonId?: string | null, tokenId?: string | null, via: string,
@@ -66,23 +67,27 @@ const toEntry = row => ({
 const append = async ({ store, clock, tx }, entry) => {
   const id = newId(ID_PREFIX.audit);
 
-  await store.run(
-    'INSERT INTO audit (id, at, actor, actor_person_id, token_id, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [
-      id,
-      clock.now(),
-      scrubActor(entry.actor),
-      entry.actorPersonId ?? null,
-      entry.tokenId ?? null,
-      scrubText(entry.via, Infinity),
-      scrubText(entry.action, Infinity),
-      entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),
-      toJson(
-        publicEventData(
-          /** @type {Record<string,unknown>} */ (entry.data ?? {})
-        )
-      ),
-    ]
+  const values = [
+    id,
+    clock.now(),
+    scrubActor(entry.actor),
+    entry.actorPersonId ?? null,
+    entry.tokenId ?? null,
+    scrubText(entry.via, Infinity),
+    scrubText(entry.action, Infinity),
+    entry.target ? scrubText(entry.target, Infinity) : (entry.target ?? null),
+    toJson(
+      publicEventData(/** @type {Record<string,unknown>} */ (entry.data ?? {}))
+    ),
+  ];
+
+  await tx.last(() =>
+    asServer(() =>
+      store.run(
+        'INSERT INTO audit (id, at, actor, actor_person_id, token_id, via, action, target, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        values
+      )
+    )
   );
 
   const [subject = ''] = entry.action.split('.');

@@ -1,4 +1,5 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { SERIALIZABLE } from '#services/constants.mjs';
 import {
   currentBranchRules,
   projectJobBranches,
@@ -129,12 +130,16 @@ export const resolveProject = async (services, project) => {
  * @returns {Promise<void>}
  */
 const remember = async (deps, jobId, record) => {
+  const { kv } = deps.services;
   const key = deps.grantKey ?? jobId;
-  const stored = await deps.services.kv.get(MINTED_NAMESPACE, key);
-  const list = Array.isArray(stored) ? stored : [];
-  await deps.services.kv.set(MINTED_NAMESPACE, key, [...list, record], {
-    encrypt: true,
-  });
+
+  // SERIALIZABLE: of two tokens minted at once, the second reads the list again
+  // and keeps the first, or nobody would ever revoke that one.
+  await kv.transaction(async () => {
+    const stored = await kv.get(MINTED_NAMESPACE, key);
+    const list = Array.isArray(stored) ? stored : [];
+    await kv.set(MINTED_NAMESPACE, key, [...list, record], { encrypt: true });
+  }, SERIALIZABLE);
 };
 
 export { matchesAccountHost } from './hosts.mjs';

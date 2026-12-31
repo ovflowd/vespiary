@@ -26,6 +26,7 @@ import {
   assertHolder,
   jobSubject,
   lockJob,
+  lockSeriesJob,
   reload,
   revokeJobTokens,
 } from './rows.mjs';
@@ -250,7 +251,7 @@ export const complete = async (deps, id, token, result = {}) => {
   const reviewFiles = await recoverReviewFiles(deps, id, token, result);
 
   const job = await deps.tx.run(async () => {
-    const row = await lockJob(deps, id);
+    const row = await lockSeriesJob(deps, id);
 
     assertHolder(row, token);
     await startUsage(deps, row, result.attempt);

@@ -283,7 +283,7 @@ export const reconcileGithubPool = async (ctx, deps, target) => {
     return;
   }
 
-  await ctx.services.runners.recordStatus(pool.id, status, results);
+  await ctx.services.runners.recordStatus(pool, status, results);
 };
 
 /**
@@ -336,7 +336,7 @@ export const createGithubReconciler = (ctx, deps, notInstalled) => {
     }
 
     if ('state' in found) {
-      await ctx.services.runners.recordStatus(pool.id, found, []);
+      await ctx.services.runners.recordStatus(pool, found, []);
 
       return;
     }

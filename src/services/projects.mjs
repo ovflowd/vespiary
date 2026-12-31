@@ -222,7 +222,6 @@ const create = async (deps, input, { check, confirmLoosening } = {}) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
-  const remoteId = await remoteOf(deps, data);
   /** @type {{ enabled: boolean, accountId: string | null }} */
   let push = { enabled: data.pushBranches ?? false, accountId: null };
   if (data.pushBranches === undefined && 'autoPush' in data && data.autoPush) {
@@ -230,6 +229,7 @@ const create = async (deps, input, { check, confirmLoosening } = {}) => {
   }
 
   await tx.run(async () => {
+    const remoteId = await remoteOf(deps, data);
     // SERIALIZABLE: of two writes that both pass, one runs again and sees the
     // other.
     await check?.();

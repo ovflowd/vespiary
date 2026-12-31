@@ -81,7 +81,6 @@ export const createSecurityModule = () => {
      * @returns {Promise<void>}
      */
     async start(ctx) {
-      await writeGateConfig(ctx);
       const rewrite = createGateRewriter(ctx);
       cleanups.push(
         ctx.services.settings.registerValidator(validateGateSettings),
@@ -91,6 +90,9 @@ export const createSecurityModule = () => {
           }
         })
       );
+      // Only now, or a change while it reads would be missed. Writes take turns,
+      // so the one for such a change comes after it.
+      await writeGateConfig(ctx);
     },
 
     /**

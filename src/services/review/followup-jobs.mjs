@@ -1,7 +1,7 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { forUpdate, inProjects, whereClause } from '#store/sql.mjs';
+import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
 import { ACTIVE_STATES } from '../constants.mjs';
@@ -44,6 +44,21 @@ import { activeSeries } from './state.mjs';
 /** Follow-ups one clean-up job takes. */
 export const BATCH = 20;
 const CLEAN_UPS = 'followups.clean-up';
+
+/** One choice of follow-ups for a job per project at a time: the second waits
+ * here and then sees what the first one took. A lock of its own, as the row of
+ * the project is locked after those of jobs, and the choice locks jobs. SQLite
+ * runs one transaction at a time.
+ * @param {ServiceDeps} deps - Transaction
+ * @param {string} project - Project id */
+async function lockChoice({ store }, project) {
+  if (store.driver === 'postgres') {
+    await store.get(
+      "SELECT pg_advisory_xact_lock(hashtext('vespiary.followups:' || ?))",
+      [project]
+    );
+  }
+}
 
 /** Without its marker a job would show a person's notes to the whole project.
  * @param {Deps} deps - Services
@@ -162,9 +177,11 @@ async function claim(
   );
   for (const item of items) {
     const result = await deps.store.run(
-      `UPDATE review_followups AS f SET job_id=?, question=NULL, evidence=NULL WHERE f.id=? AND ${openCondition}`,
-      [job.id, item.id]
+      `UPDATE review_followups AS f SET job_id=?, question=NULL, evidence=NULL
+       WHERE f.id=? AND f.seen_at=? AND f.private_context=? AND ${openCondition}`,
+      [job.id, item.id, item.seenAt, Number(item.privateContext)]
     );
+    // A report meanwhile may have given it other words, or made it private.
     if (!result.changes) {
       throw conflict('Finding already handled');
     }
@@ -195,10 +212,7 @@ export const makeQueueJob =
   (scope, ids, actor, options = {}) =>
     deps.tx.run(async () => {
       const first = await get(scope, ids[0]);
-      await deps.store.get(
-        `SELECT id FROM projects WHERE id=?${forUpdate(deps.store)}`,
-        [first.projectId]
-      );
+      await lockChoice(deps, first.projectId);
       const items = [];
       for (const id of new Set(ids)) {
         const item = await get(scope, id);
@@ -413,10 +427,7 @@ export const makeCleanUp = (deps, enqueue, find) => {
    * @param {JobOptions & {enqueue:Enqueue}} options - Queue entry point
    * @returns {ReturnType<typeof claim>} The job just queued for the project. */
   const start = async (project, scope, actor, options) => {
-    await deps.store.get(
-      `SELECT id FROM projects WHERE id=?${forUpdate(deps.store)}`,
-      [project.id]
-    );
+    await lockChoice(deps, project.id);
     const last = await getValue(deps, CLEAN_UPS, project.id);
     const active = await running(deps, last?.jobId);
     if (active) {
@@ -461,14 +472,22 @@ export const makeCleanUp = (deps, enqueue, find) => {
       );
     },
     cleanUps: makeOverview(deps),
-    /** Wait a day before another attempt after one that could not start.
+    /** Wait a day before another attempt after one that could not start, unless
+     * somebody started one meanwhile.
      * @param {string} projectId - Project
      * @returns {Promise<void>} Settles once the attempt time is stored. */
     postpone: projectId =>
-      setValue(deps, {
-        namespace: CLEAN_UPS,
-        key: projectId,
-        value: { at: deps.clock.now() },
+      deps.tx.run(async () => {
+        await lockChoice(deps, projectId);
+        const last = await getValue(deps, CLEAN_UPS, projectId);
+        const active = await running(deps, last?.jobId);
+        if (!active) {
+          await setValue(deps, {
+            namespace: CLEAN_UPS,
+            key: projectId,
+            value: { at: deps.clock.now() },
+          });
+        }
       }),
   };
 };

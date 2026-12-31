@@ -7,6 +7,7 @@ import {
   isVespiaryError,
   VespiaryError,
 } from '#core/errors.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { read, selection } from './memory-access.mjs';
 import { withRepeats } from './memory-duplicates.mjs';
@@ -89,6 +90,12 @@ export async function writeMany(deps, p, action, targets) {
   ) {
     throw invalid('Expected distinct memories and a bulk action');
   }
+  // Rows FOR UPDATE by id, as a job that starts locks the notes it gets.
+  const ids = targets.flatMap(t => (t.into ? [t.id, t.into.id] : [t.id]));
+  await deps.store.all(
+    `SELECT id FROM memories WHERE id IN ${sqlList(ids)} ORDER BY id${forUpdate(deps.store)}`,
+    ids
+  );
   let ordered = targets;
   if (action === 'merge') {
     ordered = await mergeOrder(deps, p, targets);

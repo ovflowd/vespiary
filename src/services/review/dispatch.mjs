@@ -67,6 +67,12 @@ async function queueChild(ctx, kind) {
   try {
     return await enqueueChild(ctx, kind);
   } catch (error) {
+    // Its job is queued by then: only undoing the whole step takes it back.
+    const { project, deps } = ctx;
+    const kept = await deps.projects.find(project.id, { idOnly: true });
+    if (!kept) {
+      throw error;
+    }
     if (
       error instanceof z.ZodError ||
       (isVespiaryError(error) &&
