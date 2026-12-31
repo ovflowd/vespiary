@@ -1902,12 +1902,17 @@ it('starts a review follow-up on the branch that received the review', async () 
   assert.equal(job.baseRef, 'integration');
 });
 
-for (const checkout of /** @type {const} */ ([
-  'matching',
-  'different',
-  'missing',
+for (const [work, checkout, tip] of /** @type {const} */ ([
+  ['direct', 'matching', 'matching'],
+  ['direct', 'different', 'matching'],
+  ['direct', 'missing', 'matching'],
+  ['continuation', 'matching', 'matching'],
+  ['continuation', 'different', 'matching'],
+  ['continuation', 'missing', 'matching'],
+  ['continuation', 'matching', 'different'],
+  ['continuation', 'matching', 'missing'],
 ])) {
-  it(`enrolls a follow-up on the formerly promoted lane only with matching checkout evidence (${checkout})`, async () => {
+  it(`enrolls formerly promoted follow-up work (${work}, ${checkout} branch, ${tip} tip)`, async () => {
     await using t = await createTestServices();
     const { projects, followups, jobs, queue, kv } = t.services;
     const project = await projects.create({
@@ -1953,27 +1958,50 @@ for (const checkout of /** @type {const} */ ([
     assert.equal(job.baseRef, branch);
     assert.equal(job.parentId, null);
     assert.equal(job.metadata.fixOf, undefined);
-    const commit = 'c'.repeat(40);
+    const checkedOutBase = {
+      matching: branch,
+      different: 'main',
+      missing: undefined,
+    }[checkout];
+    let commit = 'c'.repeat(40);
     const completed = await finish(t, 'Done', {
       commit,
       baseCommit: head,
-      checkedOutBase: {
-        matching: branch,
-        different: 'main',
-        missing: undefined,
-      }[checkout],
+      checkedOutBase: work === 'direct' ? checkedOutBase : branch,
       pushed: true,
       mergeBranch: `vespiary/${jobId}`,
       mergeSource: digest(project.source),
     });
     assert.equal(completed.id, jobId);
+    let workId = jobId;
+    if (work === 'continuation') {
+      const fix = await queue.enqueue(
+        { project: project.id, title: 'fix', prompt: 'edit', parentId: jobId },
+        by
+      );
+      assert.equal(fix.baseRef, branch);
+      assert.equal(fix.metadata.fixOf, jobId);
+      workId = fix.id;
+      commit = 'd'.repeat(40);
+      const fixed = await finish(t, 'Done', {
+        commit,
+        baseCommit: { matching: head, different: next, missing: undefined }[
+          tip
+        ],
+        checkedOutBase,
+        pushed: true,
+        mergeBranch: `vespiary/${workId}`,
+        mergeSource: digest(project.source),
+      });
+      assert.equal(fixed.id, workId);
+    }
     await queue.enqueue(
       {
         project: project.id,
         title: 'manual',
         prompt: 'r',
         kind: 'review',
-        parentId: jobId,
+        parentId: workId,
       },
       by
     );
@@ -1985,19 +2013,19 @@ for (const checkout of /** @type {const} */ ([
       /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
     );
     await discover(ctx);
-    const bases = await jobs.workBases(restored, [jobId]);
-    assert.equal(
-      bases.get(jobId),
-      checkout === 'matching' ? branch : undefined
-    );
+    const bases = await jobs.workBases(restored, [jobId, workId]);
+    const expected =
+      checkout === 'matching' && tip === 'matching' ? branch : undefined;
+    assert.equal(bases.get(jobId), work === 'direct' ? expected : branch);
+    assert.equal(bases.get(workId), expected);
     const queues = await lanes(ctx);
-    const review = await jobs.latestReview(jobId);
+    const review = await jobs.latestReview(workId);
     const refusal = await kv.get('merge.refused', String(review?.id));
     assert.deepEqual(
       queues
-        .filter(lane => lane.entries.some(entry => entry.id === jobId))
+        .filter(lane => lane.entries.some(entry => entry.id === workId))
         .map(lane => lane.base),
-      checkout === 'matching' ? [branch] : [],
+      expected ? [branch] : [],
       refusal
     );
   });

@@ -15,6 +15,8 @@ import { DELETE_CHUNK } from './constants.mjs';
 
 const revision = /^[a-f\d]{40,64}$/i;
 
+/** @typedef {{from?:string,base?:string,stack?:string}} BaseStep */
+
 /** Follow a pinned checkout without guessing between jobs that produced the
  * same commit. A job name alone is never evidence across projects.
  * @param {ServiceDeps['store']} store - Job history
@@ -63,7 +65,7 @@ function followupBase(row) {
  * @param {ServiceDeps['store']} store - Job history
  * @param {string} project - Repository id
  * @param {Row} row - Current hop
- * @returns {Promise<{from?:string,base?:string}>} Next job or terminal branch */
+ * @returns {Promise<BaseStep>} Next job or terminal branch */
 async function step(store, project, row) {
   if (
     row.kind === 'review' ||
@@ -112,7 +114,7 @@ function matchesDefault(row, ref) {
  * @param {string} project - Repository id
  * @param {Row} row - Job built on the ref
  * @param {string} ref - Normalized name
- * @returns {Promise<{from?:string,base?:string}>} A branch or a unique source */
+ * @returns {Promise<BaseStep>} A branch or a unique stack source */
 async function namedBase(store, project, row, ref) {
   const complete = row.state === 'succeeded';
   const tip = complete && revision.test(row.base_commit) ? row.base_commit : '';
@@ -138,20 +140,21 @@ async function namedBase(store, project, row, ref) {
   ) {
     return {};
   }
-  return { from: source.id };
+  return { stack: source.id };
 }
 
-/** @typedef {{base?:string,sources:string[]}} Evidence */
+/** @typedef {{base?:string,target?:string,stack?:string,fix?:string,checkout?:string,sources:string[]}} Evidence */
+/** @typedef {{base:string,target?:string}} ResolvedBase */
 
 /** @param {Map<string,Evidence>} evidence - Recorded branches and dependencies
  * @param {string[]} ids - Requested jobs
  * @returns {Map<string,string>} Only unambiguous branches */
 function agreedBases(evidence, ids) {
-  /** @type {Map<string,string|undefined>} */
+  /** @type {Map<string,ResolvedBase|undefined>} */
   const resolved = new Map();
   /** A cycle, missing source or disagreement leaves the whole chain unknown.
    * @param {string} id - Job in this project
-   * @returns {string|undefined} Branch supported by all evidence */
+   * @returns {ResolvedBase|undefined} Branch supported by all evidence */
   function resolve(id) {
     const item = evidence.get(id);
     if (!item || resolved.has(id)) {
@@ -159,21 +162,33 @@ function agreedBases(evidence, ids) {
     }
     resolved.set(id, undefined);
     let branch = item.base;
+    let target = item.target;
     for (const source of item.sources) {
+      // The job that produced the same tip may have been built for another
+      // branch. A verified registry target already explains this fix's checkout.
+      if (source === item.stack && target) {
+        continue;
+      }
       const other = resolve(source);
-      if (!other || (branch && branch !== other)) {
+      if (!other || (branch && branch !== other.base)) {
         return;
       }
-      branch = other;
+      branch = other.base;
+      if (source === item.fix && other.target === item.checkout) {
+        target ??= other.target;
+      }
     }
-    resolved.set(id, branch);
-    return branch;
+    if (branch) {
+      const result = { base: branch, target };
+      resolved.set(id, result);
+      return result;
+    }
   }
   const bases = new Map();
   for (const id of ids) {
-    const branch = resolve(id);
-    if (branch) {
-      bases.set(id, branch);
+    const result = resolve(id);
+    if (result) {
+      bases.set(id, result.base);
     }
   }
   return bases;
@@ -206,8 +221,8 @@ export async function workBases({ store }, project, ids) {
         [project.id, ...chunk]
       );
       for (const row of jobs) {
-        const { from, base } = await step(store, project.id, row);
-        if (!from && !base) {
+        const { from, base, stack } = await step(store, project.id, row);
+        if (!from && !base && !stack) {
           continue;
         }
         // Jobs stored by earlier versions took the default branch here.
@@ -223,7 +238,22 @@ export async function workBases({ store }, project, ids) {
             ].filter(Boolean)
           ),
         ];
-        evidence.set(row.id, { base, sources });
+        // Check the inferred stack last, after all recorded relationships.
+        const inferred = stack && !sources.includes(stack) ? stack : undefined;
+        if (inferred) {
+          sources.push(inferred);
+        }
+        evidence.set(row.id, {
+          base,
+          target: row.followup_target ? base : undefined,
+          stack: inferred,
+          fix: row.fix,
+          checkout:
+            row.state === 'succeeded' && revision.test(row.base_commit)
+              ? row.checked_out_base
+              : undefined,
+          sources,
+        });
         for (const source of sources.filter(id => !seen.has(id))) {
           seen.add(source);
           pending.add(source);
