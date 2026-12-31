@@ -99,7 +99,7 @@ it('counts only what needs a person and serves each part of the list', async () 
     assert.deepEqual(page.cleanUps, [
       { projectId: project.id, project: 'demo', open: 2, jobId: null },
     ]);
-    assert.equal(page.review.autoCleanUp, false);
+    assert.equal(page.review.autoCleanUp, true);
   }
   const { projects } = await api('/projects');
   assert.deepEqual(

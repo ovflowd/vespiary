@@ -206,7 +206,20 @@ it('reads one outcome per follow-up and ignores contradictions', () => {
 });
 
 for (const driver of DRIVERS) {
-  const services = () => createTestServices({ driver });
+  /**
+   * Services where only a test that means to starts a clean-up, so that no job
+   * takes the follow-ups while their closing is looked at.
+   *
+   * @returns {Promise<TestServices>} The services
+   */
+  const services = async () => {
+    const t = await createTestServices({ driver });
+    await t.services.settings.update('swarm', {
+      review: { autoCleanUp: false },
+    });
+
+    return t;
+  };
 
   it(`files only defects somebody can hit and that the loop leaves (${driver})`, async () => {
     await using t = await services();
@@ -1643,7 +1656,19 @@ ${report(head, [])}`,
     assert.deepEqual([page.total, page.counts], [1, { Open: 1 }]);
   });
 
-  it(`cleans up by itself only when asked, once a day and one at a time (${driver})`, async () => {
+  it(`cleans up by itself unless switched off (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { queue } = t.services;
+    await reviewed(t, [minor('a', { origin: 'out-of-scope' })]);
+
+    await pass(t);
+
+    const queued = await queue.list({ state: 'queued' });
+    const own = queued.filter(job => job.createdBy === 'vespiary');
+    assert.equal(own.length, 1);
+  });
+
+  it(`cleans up by itself once switched on, once a day and one at a time (${driver})`, async () => {
     await using t = await services();
     const { settings, queue, followups } = t.services;
     await reviewed(t, [

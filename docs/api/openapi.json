@@ -8045,7 +8045,7 @@
                             "type": "boolean"
                           },
                           "autoCleanUp": {
-                            "default": false,
+                            "default": true,
                             "type": "boolean"
                           },
                           "softLimit": {
