@@ -160,8 +160,8 @@
   "overrides": {
     "katex": "^0.18.2",
     "test-exclude": {
-      "glob": "^14.0.6",
-      "minimatch": "^11.0.8"
+      "glob": "^15.0.5",
+      "minimatch": "^11.0.25"
     }
   }
 }
