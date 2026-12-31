@@ -9,14 +9,16 @@ import { KEEPER } from '../review/followup-rules.mjs';
 
 /** @import { Actor, QueueDeps } from '../types.d.ts' */
 
-/** Creators that start such work. A CI repair has a mark of its own, which
- * asks a person for any change. */
+/** Creators that start such work. */
 const ITSELF = new Set([KEEPER]);
 
 /** @param {{createdBy:string,metadata:Record<string,unknown>}} job - Stored job
  * @returns {boolean} Whether nobody asked for its work */
 export const startedByItself = ({ createdBy, metadata }) =>
-  ITSELF.has(createdBy) || metadata.selfStarted === true;
+  ITSELF.has(createdBy) ||
+  metadata.selfStarted === true ||
+  // Nobody asked for a CI repair either, nor for what continues one.
+  metadata.ciRepairWork === true;
 
 /** @param {{parentId?:string|null,parent?:string,followUpOf?:string,metadata:Record<string,unknown>}} data - New job
  * @param {string} by - Who queues it

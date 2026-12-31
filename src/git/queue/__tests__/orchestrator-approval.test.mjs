@@ -344,10 +344,12 @@ for (const driver of DRIVERS) {
         );
       }
       const repair = await verdict({ ciRepairWork: true });
-      assert.equal(
-        repair.why,
-        'Needs you. This repair needs individual approval.'
-      );
+      assert.deepEqual(repair, { may: true });
+      const unread = await verdict({
+        ciRepairWork: true,
+        protectedChange: undefined,
+      });
+      assert.equal(unread.may, false);
 
       await repo.review({ id, head }, 'CHANGES REQUESTED');
       const later = await verdict({});

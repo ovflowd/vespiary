@@ -100,7 +100,8 @@ const SHOWN = 200;
 export function unaskedChange(entry, parts = [entry]) {
   const { candidate, head, reviewedBase, protectedChange: note } = entry;
   // Work without a candidate cannot land, and is read while it gets one.
-  if (!candidate || !parts.some(part => part.selfStarted)) {
+  const unasked = parts.some(part => part.selfStarted || part.ciRepairWork);
+  if (!candidate || !unasked) {
     return;
   }
   const current = note?.head === head && note.base === reviewedBase;
@@ -138,8 +139,6 @@ function needsPerson({ repair, candidate }, parts, policy) {
   const repaired =
     repair || parts.some(({ gate, mergeFix }) => gate?.of || mergeFix);
   return Boolean(
-    // Nobody asked for a CI repair, so no approval given before knows it.
-    parts.some(part => part.ciRepairWork) ||
     (repair && !vetted(repair, candidate)) ||
     parts.some(part => unconfirmed(part, policy)) ||
     (!policy.autoLandAfterRepair && repaired)

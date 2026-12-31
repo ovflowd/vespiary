@@ -491,8 +491,8 @@ that nothing approved is missing and no test was weakened. `requireLightweightRe
 not waive this review. An approved repair replaces the original entry and goes through the
 queue like any reviewed work. If the target did not move, the reviewed commit itself lands.
 Set `autoLandAfterRepair` to false to require a decision for each repair.
-A [repair of red CI](ci-observe.md#let-vespiary-repair-it) that Vespiary started by itself always needs
-one, whatever this setting and a standing approval say.
+A [repair of red CI](ci-observe.md#let-vespiary-repair-it) is not one of these: it is
+[work that Vespiary started by itself](#work-that-vespiary-started-by-itself).
 
 The repair keeps the author, requester and age of the original approval, so a standing grant
 or `staleDays` covers it only if it covers the original too. Work that continues a repair
@@ -1056,7 +1056,8 @@ A cluster member from before this setting ignores it. While it leads, such work 
 ### Work that Vespiary started by itself
 
 Nobody asked for a [clean-up of follow-ups](review-convergence.md#who-acts-on-them) that Vespiary
-starts by itself, or that the orchestrator queues without a request of a person. If such work changes
+starts by itself, or that the orchestrator queues without a request of a person, nor for a
+[repair of red CI](ci-observe.md#let-vespiary-repair-it). If such work changes
 one of these files, no standing or automatic approval lands it, so a person has to approve it. The
 [orchestrator](#allow-the-orchestrator-to-approve) approves no work that changes one. They count in
 every folder, also when the work moves or deletes them.
@@ -1078,8 +1079,12 @@ This also holds for what continues such work, such as a check repair, a conflict
 round or another job on its branch, and for work that lands together with it. In a batch, Vespiary
 knows only after building, so the entry leaves the batch and the rest is built again. Its other
 changes land as any work does. Work that a person queued, or other work the orchestrator queued, is
-not affected. A [repair of red CI](ci-observe.md#let-vespiary-repair-it) needs a decision for any
-change.
+not affected.
+
+A repair of red CI could also turn a step green by taking the test away. So it needs a decision too
+where it deletes or moves a test file, leaves fewer tests in one, or skips one, for example with
+`.skip(`, `.only(`, `t.Skip(`, `#[ignore]`, `@Disabled` or `pytest.mark.skip`. Vespiary counts what
+it can read in the files. A test that was made to assert less is for the review to see.
 
 Vespiary goes by file names. A file that a script imports or calls counts only in one of these
 folders or where a command, a `package.json`, a workflow, an action, a recipe or the settings of a

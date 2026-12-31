@@ -18,11 +18,13 @@ import {
   scriptsOf,
   toolWordsOf,
 } from './protected-path.mjs';
+import { mayHoldTests, weakensTests } from './weakened-tests.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Job, Project } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @typedef {{checks:string[][],regenerate:{command:string[]}[]}} Commands */
+/** @typedef {{from:string,to:string,commands:string[],repairs:boolean}} Range */
 
 /** @param {Pick<Project,'setupCommand'>} project - Project
  * @param {Commands} policy - Queue requirements
@@ -168,27 +170,42 @@ async function namedIn(options, commit) {
   ];
 }
 
+/** @param {GitOptions} options - Private repo
+ * @param {{old:string,next:string,path:string}} change - One changed file
+ * @param {{run:string[],repairs:boolean}} judged - What runs the checks, and
+ * whether the work repairs CI
+ * @returns {Promise<boolean>} Whether a person has to see it */
+async function holds(options, { old, next, path }, { run, repairs }) {
+  const isManifest = posix.basename(path).toLowerCase() === 'package.json';
+  const tests = repairs && mayHoldTests(path);
+  if (!isManifest && !tests) {
+    return isProtectedPath(path, { commands: run });
+  }
+  const before = await textOf(options, old);
+  const after = await textOf(options, next);
+  const manifest = isManifest ? { before, after } : undefined;
+  return (
+    isProtectedPath(path, { commands: run, manifest }) ||
+    (tests && weakensTests(path, before, after))
+  );
+}
+
 /** Moved files count under both paths.
  * @param {GitOptions} options - Private repo with both commits
- * @param {{from:string,to:string,commands:string[]}} range - Change to read
+ * @param {Range} range - Change to read
  * @returns {Promise<string>} Its first protected path, empty if it has none */
-async function firstProtected(options, { from, to, commands }) {
+async function firstProtected(options, { from, to, commands, repairs }) {
   const changes = await changesIn(options, from, to);
   const named = await namedIn(options, from);
-  const run = [...commands, ...named];
-  for (const { modes, old, next, path } of changes) {
+  const judged = { run: [...commands, ...named], repairs };
+  for (const change of changes) {
     // Another commit of a submodule is other code, under any name.
-    if (modes.includes(GITLINK)) {
-      return path;
+    if (change.modes.includes(GITLINK)) {
+      return change.path;
     }
-    let manifest;
-    if (posix.basename(path).toLowerCase() === 'package.json') {
-      const before = await textOf(options, old);
-      const after = await textOf(options, next);
-      manifest = { before, after };
-    }
-    if (isProtectedPath(path, { commands: run, manifest })) {
-      return path;
+    const held = await holds(options, change, judged);
+    if (held) {
+      return change.path;
     }
   }
   return '';
@@ -196,7 +213,7 @@ async function firstProtected(options, { from, to, commands }) {
 
 /** A Git that was stopped says nothing about the work, so it is asked again.
  * @param {GitOptions} options - Private repo
- * @param {{from:string,to:string,commands:string[]}} range - Change to read
+ * @param {Range} range - Change to read
  * @returns {Promise<string|null>} As `firstProtected`, null if unreadable */
 const read = async (options, range) => {
   try {
@@ -225,7 +242,8 @@ export async function noteReviewedChange(
   }
   const { head, reviewedBase } = entry;
   const commands = commandsOf(p, policy);
-  const range = { from: String(reviewedBase), to: head, commands };
+  const repairs = parts.some(part => part.ciRepairWork);
+  const range = { from: String(reviewedBase), to: head, commands, repairs };
   const path = await read(options, range);
   entry.protectedChange = { head, base: reviewedBase, path };
 }
@@ -257,6 +275,7 @@ export async function noteCandidateChange(options, { entry, project, policy }) {
     return;
   }
   const commands = commandsOf(project, policy);
-  note.path = await read(options, { from, to, commands });
+  const repairs = Boolean(entry.ciRepairWork);
+  note.path = await read(options, { from, to, commands, repairs });
   note.candidate = to;
 }

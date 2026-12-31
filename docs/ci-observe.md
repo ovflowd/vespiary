@@ -108,11 +108,15 @@ GitHub gives no cause, and you hear nothing until a person is needed.
 | `machine` | Tells you once. No code is changed. If the step fails again more than a day later, it looks once more, and only once           |
 | `account` | The same                                                                                                                       |
 
-The repair is reviewed like other work. **A person approves each repair before it lands**, whatever
-standing approval the project has. That also goes for its fix rounds and reruns, for one that you start
-again yourself, and for what the merge queue repairs in it. If the steps fail again in a newer run that
-has the landed repair, or the repair changed nothing, a second one starts with the report of the first.
-Two repairs of one branch never work at the same time.
+The repair is reviewed like other work and lands like other work: with your approval, a standing or
+automatic one, or the [orchestrator's](merge-queue.md#allow-the-orchestrator-to-approve). **A repair
+that changes what can affect CI waits for a person**, whatever standing approval the project has: a
+pipeline, a check script, a dependency, a setting of a test or build tool and the rest of
+[these files](merge-queue.md#work-that-vespiary-started-by-itself), or one that deletes or skips
+tests. That also goes for its fix rounds and reruns, for one that you start again yourself, and for
+what the merge queue repairs in it. If the steps fail again in a newer run that has the landed
+repair, or the repair changed nothing, a second one starts with the report of the first. Two repairs
+of one branch never work at the same time.
 
 Vespiary stops and sends one message when it reaches a limit:
 
