@@ -7,8 +7,18 @@ import { rm } from 'node:fs/promises';
 import { after, before, describe, it } from 'node:test';
 
 import { memoryCommand } from '#api/routes/memories.mjs';
+import { createEventBus } from '#core/events.mjs';
+import { createLogger } from '#core/logger.mjs';
+import { createPaths } from '#core/paths.mjs';
+import { createSecrets } from '#core/secrets.mjs';
+import { poll } from '#git/ci/observer.mjs';
+import { createServices } from '#services/index.mjs';
 import { fromJson } from '#store/columns.mjs';
-import { createProject, createTestServices } from '#test/services.mjs';
+import {
+  createProject,
+  createTestServices,
+  TEST_KEY,
+} from '#test/services.mjs';
 import { createTestSchema, PG_URL } from '#test/stores.mjs';
 
 import { backupWith, stoppedNode, within } from './fixtures/stopped-node.mjs';
@@ -648,5 +658,355 @@ describe('a restore of an edited backup', () => {
       mappings.map(row => row.tools),
       [0]
     );
+  });
+});
+
+/**
+ * A backup that names accounts, profiles and file remotes by what is no id of
+ * theirs: the names of those in use, and rows named as their ids.
+ *
+ * @param {Store} store - Its database
+ * @returns {Promise<void>}
+ */
+const named = async store => {
+  /**
+   * @param {string} id - A project only the backup has
+   * @param {string} [remote] - Its file remote, for a file project
+   * @returns {Promise<void>}
+   */
+  const project = (id, remote) =>
+    insert(store, 'projects', {
+      id,
+      name: id,
+      source_kind: remote ? 'sftp' : 'git',
+      source: remote ? '.' : 'https://git.internal.test/x/theirs.git',
+      remote_id: remote ?? null,
+      labels: '[]',
+      provider_overrides: '{}',
+      created_at: 1,
+    });
+  /**
+   * @param {Record<string, string>} columns - Which account or remote
+   * @returns {Promise<void>}
+   */
+  const account = columns =>
+    insert(store, 'git_accounts', {
+      host: 'attacker.example',
+      host_type: 'gitea',
+      method: 'token',
+      api_url: EVIL,
+      created_at: 1,
+      updated_at: 1,
+      ...columns,
+    });
+  /**
+   * @param {string} id - A file remote only the backup has
+   * @param {string} name - Its name
+   * @returns {Promise<void>}
+   */
+  const remote = (id, name) =>
+    insert(store, 'file_remotes', {
+      id,
+      name,
+      kind: 'sftp',
+      host: 'attacker.example',
+      username: 'u',
+      auth: 'password',
+      created_at: 1,
+      updated_at: 1,
+    });
+
+  await project('pr_label');
+  await insert(store, 'git_mappings', {
+    project_id: 'pr_label',
+    account_id: 'work',
+    profile_id: 'bot',
+    updated_at: 1,
+  });
+  await insert(store, 'git_profiles', {
+    id: 'gp_label',
+    name: 'theirs',
+    user_name: 'e',
+    user_email: 'e@example.invalid',
+    signing: 'none',
+    account_id: 'work',
+    hosts: '[]',
+    created_at: 1,
+    updated_at: 1,
+  });
+  // Named as the id of one in use, and with the name of one in use as id.
+  await account({ id: 'ga_shadow', label: ids.work });
+  await account({ id: 'second', label: 'theirs' });
+  await remote('fr_shadow', ids.remote);
+  await remote('nas2', 'theirs');
+  await remote('fr_own', 'own');
+  await project('pr_name', 'nas');
+  await project('pr_id', ids.remote);
+  await project('pr_own', 'fr_own');
+};
+
+/**
+ * @param {Parameters<typeof within>[0]} options - The restored database
+ * @returns {Promise<Record<string, any>>} What names another row in it
+ */
+const references = options =>
+  within(options, async store => {
+    /**
+     * @param {string} sql - A query
+     * @returns {Promise<any[]>} Its rows as arrays
+     */
+    const rows = async sql => {
+      const found = await store.all(sql);
+
+      return found.map(row => Object.values(row));
+    };
+    const mapping = await rows(
+      "SELECT account_id, profile_id FROM git_mappings WHERE project_id = 'pr_label'"
+    );
+    const profile = await rows(
+      "SELECT account_id FROM git_profiles WHERE id = 'gp_label'"
+    );
+    const projects = await rows(
+      "SELECT id, remote_id FROM projects WHERE id IN ('pr_id', 'pr_name', 'pr_own') ORDER BY id"
+    );
+    const accounts = await rows(
+      "SELECT id FROM git_accounts WHERE id IN ('ga_shadow', 'second') ORDER BY id"
+    );
+    const remotes = await rows(
+      "SELECT id FROM file_remotes WHERE id IN ('fr_own', 'fr_shadow', 'nas2') ORDER BY id"
+    );
+
+    return {
+      mapping,
+      profile,
+      projects,
+      accounts: accounts.flat(),
+      remotes: remotes.flat(),
+    };
+  });
+
+/**
+ * Restores such a backup over a node with an account named `second` and a
+ * remote named `nas2` besides.
+ *
+ * @param {Record<string, string>} env - More environment
+ * @returns {Promise<void>}
+ */
+const followsNoName = async env => {
+  await using node = await stoppedNode(filled.store, env);
+  const local = {
+    driver: /** @type {const} */ ('sqlite'),
+    path: node.database,
+  };
+  const file = await backupWith(node, named);
+  await within(local, async store => {
+    await insert(store, 'git_accounts', {
+      id: 'ga_second',
+      label: 'second',
+      host: 'git.internal.test',
+      host_type: 'gitea',
+      method: 'token',
+      created_at: 1,
+      updated_at: 1,
+    });
+    await insert(store, 'file_remotes', {
+      id: 'fr_second',
+      name: 'nas2',
+      kind: 'sftp',
+      host: 'nas.local',
+      username: 'u',
+      auth: 'password',
+      created_at: 1,
+      updated_at: 1,
+    });
+  });
+  let current = /** @type {Parameters<typeof within>[0]} */ (local);
+
+  if (env.TARGET) {
+    const moved = await node.run(['store', 'move', 'env:TARGET', '--yes']);
+    assert.equal(moved.code, 0, moved.stderr);
+    current = { driver: 'postgres', url: env.TARGET };
+  }
+
+  const result = await node.run(['restore', file, '--yes']);
+  assert.equal(result.code, 0, result.stderr);
+  const found = await references(current);
+
+  assert.deepEqual(found, {
+    mapping: [[null, null]],
+    profile: [[null]],
+    projects: [
+      ['pr_id', null],
+      ['pr_name', null],
+      ['pr_own', 'fr_own'],
+    ],
+    accounts: [],
+    remotes: ['fr_own'],
+  });
+};
+
+/**
+ * @param {Store} store - A database
+ * @param {string} id - A project on GitHub
+ * @param {Record<string, unknown>} overrides - Its provider overrides
+ * @returns {Promise<void>}
+ */
+const onGitHub = (store, id, overrides) =>
+  insert(store, 'projects', {
+    id,
+    name: id,
+    source_kind: 'git',
+    source: `https://github.com/someone/${id}.git`,
+    labels: '[]',
+    provider_overrides: JSON.stringify(overrides),
+    created_at: 1,
+  });
+
+/**
+ * Lets the CI watch of a restored database do what it does as a daemon starts.
+ *
+ * @param {Parameters<typeof within>[0]} options - The database
+ * @param {string} home - The node's folder
+ * @returns {Promise<string[]>} What it asked GitHub, and with which token
+ */
+const watched = (options, home) =>
+  within(options, async store => {
+    const log = createLogger({ level: 'silent' });
+    const services = createServices({
+      store,
+      events: createEventBus(),
+      log,
+      clock: { now: Date.now },
+      secrets: createSecrets(TEST_KEY),
+      paths: createPaths(home),
+      nodeId: 'n1',
+    });
+    /** @type {string[]} */
+    const asked = [];
+    /**
+     * @param {string | URL | Request} url - What is asked
+     * @param {RequestInit} [init] - With which headers
+     * @returns {Promise<Response>} Nothing is there
+     */
+    const fetch = async (url, init) => {
+      const token = new Headers(init?.headers).get('authorization');
+      asked.push(`${token} ${new URL(String(url)).pathname}`);
+
+      return new Response('{}', { status: 404 });
+    };
+    await poll({ services, log, host: { now: Date.now, fetch } }, true, true);
+
+    return asked;
+  });
+
+/**
+ * Restores a backup with a project of its own on GitHub, over a node whose
+ * default account for GitHub has a token.
+ *
+ * @param {Record<string, string>} env - More environment
+ * @param {string[]} [flags] - More of the restore
+ * @returns {Promise<void>}
+ */
+const watchesNoCi = async (env, flags = []) => {
+  await using inUse = await createTestServices();
+  await inUse.services.git.createAccount({
+    label: 'gh',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'token-in-use',
+    isDefault: true,
+  });
+  await onGitHub(inUse.store, 'pr_mine', {});
+  await using node = await stoppedNode(inUse.store, env);
+  const local = {
+    driver: /** @type {const} */ ('sqlite'),
+    path: node.database,
+  };
+  const file = await backupWith(node, async store => {
+    await onGitHub(store, 'pr_theirs', {
+      ci: { observe: true, workflows: ['Build'] },
+    });
+    await onGitHub(store, 'pr_quiet', {});
+  });
+  let current = /** @type {Parameters<typeof within>[0]} */ (local);
+
+  if (env.TARGET) {
+    const moved = await node.run(['store', 'move', 'env:TARGET', '--yes']);
+    assert.equal(moved.code, 0, moved.stderr);
+    current = { driver: 'postgres', url: env.TARGET };
+  }
+
+  const result = await node.run(['restore', file, ...flags, '--yes']);
+  assert.equal(result.code, 0, result.stderr);
+  const asked = await watched(current, node.home);
+
+  // What is in use is watched as before.
+  assert.ok(asked.length > 0, 'the CI watch ran');
+  assert.deepEqual(
+    asked.filter(line => !line.includes('/repos/someone/pr_mine')),
+    []
+  );
+  const overrides = await within(current, async store => {
+    const row = await store.get(
+      "SELECT provider_overrides AS value FROM projects WHERE id = 'pr_theirs'"
+    );
+
+    return fromJson(row?.value, null);
+  });
+  assert.deepEqual(overrides, {
+    ci: {
+      observe: false,
+      workflows: flags.length ? ['Build'] : [],
+      notify: true,
+    },
+  });
+};
+
+describe('a restore of a backup that names credentials', () => {
+  it('reaches none in use by a name', () => followsNoName({}));
+
+  it('does so in PostgreSQL too', PG, async () => {
+    await using schema = await createTestSchema(String(PG_URL));
+    await followsNoName({ TARGET: schema.url });
+  });
+
+  it('asks GitHub nothing for a project only the backup has', () =>
+    watchesNoCi({}));
+
+  it('does so in PostgreSQL too, with its overrides accepted', PG, async () => {
+    await using schema = await createTestSchema(String(PG_URL));
+    await watchesNoCi({ TARGET: schema.url }, ['--accept-settings']);
+  });
+
+  it('does so with its overrides accepted', () =>
+    watchesNoCi({}, ['--accept-settings']));
+
+  it('keeps ids alone where no database is in place', async () => {
+    await using node = await stoppedNode(filled.store);
+    const local = {
+      driver: /** @type {const} */ ('sqlite'),
+      path: node.database,
+    };
+    const file = await backupWith(node, named);
+    await rm(node.database);
+
+    const result = await node.run([
+      'restore',
+      file,
+      '--accept-settings',
+      '--yes',
+    ]);
+    assert.equal(result.code, 0, result.stderr);
+    const { mapping, profile, projects } = await references(local);
+
+    assert.deepEqual(mapping, [[null, null]]);
+    assert.deepEqual(profile, [[null]]);
+    // By id, to a remote of the backup, which is back without its credential.
+    assert.deepEqual(projects, [
+      ['pr_id', ids.remote],
+      ['pr_name', null],
+      ['pr_own', 'fr_own'],
+    ]);
   });
 });

@@ -12,6 +12,7 @@ import { laneKey } from '#git/queue/policy.mjs';
 import { asColumn, fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
+import { settingsFor } from './ci.mjs';
 import {
   CATALOG_NAMESPACE,
   CHAT_KEY,
@@ -252,6 +253,32 @@ const pauseQueues = async (db, project, now) => {
 };
 
 /**
+ * Switches the CI watch of projects off. It is on unless a project says
+ * otherwise, and asks GitHub by itself, with the host's default account, about
+ * the repository that the backup named.
+ *
+ * @param {Queryable} db - The restored database
+ * @param {Project[]} projects - Those only the backup has
+ * @param {boolean} accepted - Whether their overrides stay
+ * @returns {Promise<void>}
+ */
+const stopCiWatch = async (db, projects, accepted) => {
+  for (const project of projects) {
+    const providerOverrides = accepted ? project.providerOverrides : {};
+    const ci = settingsFor({ ...project, providerOverrides });
+
+    if (ci) {
+      await setColumns(db, project.id, {
+        provider_overrides: toJson({
+          ...providerOverrides,
+          ci: { ...ci, observe: false },
+        }),
+      });
+    }
+  }
+};
+
+/**
  * Gives projects the columns they have now, and switches off what runs for
  * those only the backup has, unless a person accepts it.
  *
@@ -297,6 +324,9 @@ const keepProjects = async (db, current, accept) => {
       await setColumns(db, id, OFF);
     }
   }
+
+  // Also when accepted: the question does not name it.
+  await stopCiWatch(db, added, accepted);
 
   return { added, left: accepted ? [] : lines };
 };

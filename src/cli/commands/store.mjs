@@ -128,7 +128,7 @@ const printRunning = (
 ) => {
   if (projects.length > 0) {
     out.line(
-      `only the backup had these projects, so their merge queues are paused: ${projects.join(', ')}`
+      `only the backup had these projects, so their merge queues are paused and their CI is not watched: ${projects.join(', ')}`
     );
   }
 

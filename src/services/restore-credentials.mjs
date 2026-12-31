@@ -73,6 +73,18 @@ const HOLDERS = [
 ];
 
 /**
+ * The columns that name a row of another table, which Vespiary stores by id.
+ *
+ * @type {readonly [table: string, column: string, of: string][]}
+ */
+const REFERENCES = [
+  ['git_mappings', 'account_id', 'git_accounts'],
+  ['git_mappings', 'profile_id', 'git_profiles'],
+  ['git_profiles', 'account_id', 'git_accounts'],
+  ['projects', 'remote_id', 'file_remotes'],
+];
+
+/**
  * @param {Holder} holder - The table
  * @param {Row} row - A row of it
  * @returns {string} The row as a person knows it
@@ -144,18 +156,22 @@ const putSecrets = async (db, secrets) => {
  * credential
  */
 const keepHolder = async (db, holder, current) => {
-  const { table, unique, off } = holder;
+  const { table, unique, named, off } = holder;
   const ids = new Set(current.map(row => row.id));
   const restored = await db.all(`SELECT * FROM ${table}`);
   /** @type {string[]} */
   const bare = [];
 
   for (const row of restored) {
-    // One in use comes back as it is, and takes its name.
+    // One in use comes back as it is, and takes its name. Some lookups take an
+    // id or a name, so neither of a row may be the other one of a row in use.
     const taken =
       ids.has(row.id) ||
-      current.some(mine =>
-        unique.some(columns => columns.every(key => mine[key] === row[key]))
+      current.some(
+        mine =>
+          unique.some(columns =>
+            columns.every(key => mine[key] === row[key])
+          ) || named.some(key => row[key] === mine.id || mine[key] === row.id)
       );
 
     if (taken) {
@@ -198,8 +214,24 @@ const keepHolder = async (db, holder, current) => {
 };
 
 /**
- * Keeps which account and profile each project uses. A project must not reach a
- * credential in use by a mapping that only the backup has.
+ * Unsets what holds anything but an id. An account and a file remote are found
+ * by their name too, so an edited backup would reach one in use by a value that
+ * no check of ids sees.
+ *
+ * @param {Queryable} db - The restored database, with its rows that stay
+ * @returns {Promise<void>}
+ */
+const unsetNames = async db => {
+  for (const [table, column, of] of REFERENCES) {
+    await db.run(
+      `UPDATE ${table} SET ${column} = NULL WHERE ${column} NOT IN (SELECT id FROM ${of})`
+    );
+  }
+};
+
+/**
+ * Keeps which account, profile and file remote each project uses. A project
+ * must not reach a credential in use by a mapping that only the backup has.
  *
  * @param {Queryable} db - The restored database
  * @param {RunningState} current - What is in use
@@ -223,8 +255,15 @@ const keepMappings = async (db, current) => {
     }
   }
 
-  const projects = await db.all('SELECT id FROM projects');
+  const projects = await db.all('SELECT id, remote_id FROM projects');
   const there = new Set(projects.map(row => row.id));
+
+  // A file project names its remote itself.
+  for (const { id, remote_id: remote } of projects) {
+    if (!current.projects.has(String(id)) && held.has(remote)) {
+      await db.run('UPDATE projects SET remote_id = NULL WHERE id = ?', [id]);
+    }
+  }
 
   for (const row of current.mappings) {
     if (there.has(row.project_id)) {
@@ -254,6 +293,8 @@ export const keepCredentials = async (db, current) => {
     );
     bare.push(...found);
   }
+
+  await unsetNames(db);
 
   // The `gh` of a job is for a person to give again. What is in use keeps its.
   await db.run('UPDATE git_mappings SET tools = 0');

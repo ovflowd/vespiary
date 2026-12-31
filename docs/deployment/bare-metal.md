@@ -663,7 +663,8 @@ it. So a restore ends access and holds work, and says what it did:
   accounts, commit profiles and which of them a project uses, file remotes and runner pools. A token
   never moves to another address. Ones only the backup has come back without their credential:
   accounts are off, a profile neither signs nor is a default, a runner pool names no Git account,
-  and you enter the credential again.
+  and you enter the credential again. A project only the backup has uses no Git account, profile or
+  file remote in use: a file project of that kind has to be removed and added again.
   Stored credentials that only the backup has do not come back.
 - **Projects keep their name, source, default branch, labels, setup command, provider overrides**
   (with the checks and rules in them), sync settings, and whether they install for reviews and push
@@ -674,7 +675,8 @@ it. So a restore ends access and holds work, and says what it did:
   used. The same is true of other records that tell a node what to do or whom to ask, such as
   messages that wait to be sent and channel sign-ins: those in use stay.
 - **What only the backup has comes back switched off.** A project has its merge queue paused, the
-  orchestrator approves nothing there, and it has no setup command, overrides, review install or
+  orchestrator approves nothing there, its [CI is not watched](../ci-observe.md) until you turn
+  that on, and it has no setup command, overrides, review install or
   pushed branches: `restore` lists those and asks whether to keep them (`--accept-settings` answers;
   the API never keeps them). MCP servers come back unapproved, skills off, notes for agents
   archived, and catalog hubs and node file rules not at all.
