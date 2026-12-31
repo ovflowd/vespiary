@@ -239,19 +239,22 @@ esac`
       !boxed.args.includes('--proc'),
       'this smoke test needs a worker that denies fresh procfs'
     );
-    await t.test('Node sees its own executable at /proc/self/exe', async () => {
+    await t.test('Node reports its own executable', async () => {
       const node = await runCommand(
         boxed.command,
         [
           ...boxed.args.slice(0, -1 - args.length),
           process.execPath,
           '-p',
-          'require("node:fs").readlinkSync("/proc/self/exe")',
+          'JSON.stringify([require("node:fs").readlinkSync("/proc/self/exe"), process.execPath])',
         ],
         { cwd: dir, env, timeoutMs: 20_000 }
       );
       assert.equal(node.code, 0, node.stderr);
-      assert.equal(node.stdout.trim(), process.execPath);
+      assert.deepEqual(JSON.parse(node.stdout), [
+        process.execPath,
+        process.execPath,
+      ]);
     });
     await t.test('Codex reports thread.started', async () => {
       const result = await runCommand(boxed.command, boxed.args, {
