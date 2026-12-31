@@ -95,7 +95,11 @@ for (const {
       },
     });
     const check = {
-      item: localItem(command('e2e')),
+      // Of a check that picks its own tests, the runs of all of it count.
+      item: localItem(
+        /** @type {{whole?:string[]}|undefined} */ (step)?.whole ??
+          command('e2e')
+      ),
       kind: /** @type {const} */ ('local'),
       name: 'e2e',
       result: /** @type {const} */ ('passed'),

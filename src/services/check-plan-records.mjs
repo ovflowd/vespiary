@@ -22,8 +22,8 @@ import { deleteKey, getValue, setValue } from './kv.mjs';
  * the landing ran it, and `red` the commit it failed on.
  * @typedef {{name:string,items:string[],run:string[],ci?:string,estimated:boolean,end?:'held'|'wrong'|'unknown',on?:string,red?:string}} Recorded */
 /** `job` is the check that runs afterwards what nothing ran, `done` once that
- * one was read.
- * @typedef {{entry:string,sha:string,at:number,branch:string,folder:string,left:Recorded[],landedAt?:number,job?:string,done?:boolean}} PlanRecord */
+ * one was read, `told` once a person heard that it waits.
+ * @typedef {{entry:string,sha:string,at:number,branch:string,folder:string,left:Recorded[],landedAt?:number,job?:string,done?:boolean,told?:boolean}} PlanRecord */
 /** @typedef {{item:string,folder:string,at:number,times:number}} Wrong */
 /** `off` says that the queue stopped following plans of the list with that
  * mark, and since when earlier landings no longer count.
@@ -146,7 +146,8 @@ export async function planLanded(deps, project, branch, { commits, ran }) {
       ) {
         record.landedAt = deps.clock.now();
         for (const item of record.left) {
-          const on = item.items.flatMap(id => ran[id] ?? []);
+          // A command that picks its own tests ran nothing for certain.
+          const on = ran[localItem(item.run)] ?? [];
           // A batch is checked on its last commit, which holds this one.
           item.on = on.includes(record.sha) ? record.sha : on[0];
         }
@@ -168,7 +169,7 @@ export async function trustedNodes({ store }) {
 /** @param {ServiceDeps} deps - Database
  * @param {string} project - Project id
  * @param {Pick<PlanRecord,'entry'|'sha'>} of - Which plan
- * @param {Pick<PlanRecord,'job'|'done'>} change - The check that runs the rest, or that it was read */
+ * @param {Pick<PlanRecord,'job'|'done'|'told'>} change - The check that runs the rest, that it was read, or that its wait was told */
 export async function planRan(deps, project, { entry, sha }, change) {
   await edit(deps, project, ({ list }) => {
     const record = list.find(one => one.entry === entry && one.sha === sha);
@@ -302,6 +303,23 @@ function isRed(history, step, { trusted, branch }) {
   );
 }
 
+/** @param {Step} step - One step
+ * @param {Counted[]} own - Counted runs of its commands
+ * @param {Set<string>} trusted - Nodes whose runs count
+ * @returns {Run[]} Those that say something, newest first */
+function tellingRuns(step, own, trusted) {
+  // Of a command that picks its own tests, only a failure says something.
+  const whole = step.selects && step.whole && localItem(step.whole);
+  return own
+    .flatMap(entry =>
+      !whole || entry.step.item === whole
+        ? entry.runs
+        : entry.runs.filter(run => run.result === 'failed')
+    )
+    .filter(run => trusted.has(run.node))
+    .toSorted((a, b) => b.at - a.at);
+}
+
 /** @typedef {Pick<StepFacts,'red'|'failedHere'|'wrongHere'|'runs'|'unclear'|'waiting'|'usualMs'|'failed'|'stopped'>} HistoryFacts */
 
 /** Only landed commits count, and only what a node that is known to be no
@@ -336,10 +354,7 @@ export async function planFacts(
   const facts = steps.map(step => {
     const ids = itemsOf(step);
     const own = ids.flatMap(id => byItem.get(id) ?? []);
-    const runs = own
-      .flatMap(entry => entry.runs)
-      .filter(run => trusted.has(run.node))
-      .toSorted((a, b) => b.at - a.at);
+    const runs = tellingRuns(step, own, trusted);
     const stats = statsOf(runs);
     const passedAt = Math.max(
       0,

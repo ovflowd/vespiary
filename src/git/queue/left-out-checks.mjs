@@ -1,6 +1,9 @@
 /** What happens after a landing that left checks out: what nothing has run is
  * run, and a failure marks the landing that was thought not to need it. */
 
+import { WAIT_MS } from '#services/check-plan-records.mjs';
+import { runsProviderJobs } from '#services/nodes.mjs';
+
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { countChecks, enqueueCheck } from './check-jobs.mjs';
 
@@ -10,6 +13,55 @@ import { countChecks, enqueueCheck } from './check-jobs.mjs';
 /** @import { Lane } from './types.d.ts' */
 
 const WAITING = new Set(['queued', 'leased', 'running']);
+
+/** The node for what a change leaves out: the leader, or else another one that
+ * could lead, as a satellite's pass proves nothing.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Its labels
+ * @returns {Promise<string|undefined>} None if no node can take the run */
+export async function laterNode({ services, nodeId }, { labels }) {
+  const { provider } = await services.settings.get('swarm');
+  const nodes = await services.nodes.list();
+  const able = nodes.filter(
+    node =>
+      node.role !== 'satellite' &&
+      !node.draining &&
+      node.capacity !== 0 &&
+      node.capabilities.includes('agents') &&
+      runsProviderJobs(node.platform, provider) &&
+      labels.every(label => node.labels.includes(label))
+  );
+  return (able.find(node => node.id === nodeId) ?? able[0])?.id;
+}
+
+/** A run that waits for a node that is gone or busy says nothing either.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Project
+ * @param {PlanRecord} record - Landed days ago, with checks that have not run */
+async function tellWaiting({ services, clock }, p, record) {
+  const { jobs, checkHistory, eventsLog } = services;
+  let job;
+  if (record.job) {
+    job = await jobs.get(record.job).catch(() => undefined);
+  }
+  const over = record.job && !(job && WAITING.has(job.state));
+  const since = job?.createdAt ?? Number(record.landedAt);
+  if (over || clock.now() - since <= WAIT_MS) {
+    return;
+  }
+  const names = record.left.map(item => item.name).join(', ');
+  await eventsLog.append('alert', {
+    subject: { kind: 'project', id: p.id },
+    data: {
+      level: 'warn',
+      kind: 'checks.left-out',
+      projectId: p.id,
+      alertTitle: 'A check still waits after landing',
+      text: `${names} has not run since ${record.sha.slice(0, 12)} landed in ${p.name}, so nothing says that it passes there. Check that a node can take the run and that the queue is not paused.`,
+    },
+  });
+  await checkHistory.planRan(p.id, record, { told: true });
+}
 
 /** Nothing else would say so: a change can make its own check hang.
  * @param {ModuleContext} ctx - Leader
@@ -32,13 +84,29 @@ async function tellSilent({ services }, p, record) {
   });
 }
 
+/** A restart can come between saving a landing and noting it, so the queue's
+ * own entries say what landed.
+ * @param {Lane} lane - Queue
+ * @param {number} now - For a landing without a time
+ * @returns {Map<string,number>} Landed commits, with when */
+const landedIn = ({ entries }, now) =>
+  new Map(
+    entries.flatMap(e =>
+      e.state === 'landed' && e.candidate
+        ? [[e.candidate, e.finishedAt ?? now]]
+        : []
+    )
+  );
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {Lane} lane - Queue
  * @param {string} branch - Where it lands */
 async function settle(ctx, p, lane, branch) {
   const { jobs, checkHistory, eventsLog } = ctx.services;
-  const { wrong, run, read } = await checkHistory.settlePlans(p.id, branch);
+  const landed = landedIn(lane, ctx.clock.now());
+  const due = await checkHistory.settlePlans(p.id, branch, landed);
+  const { wrong, run, read, late } = due;
   for (const { entry, sha, names, unseen } of wrong) {
     const e = lane.entries.find(item => item.id === entry);
     if (e?.plan?.candidate === sha) {
@@ -72,6 +140,9 @@ async function settle(ctx, p, lane, branch) {
     await tellSilent(ctx, p, record);
     await checkHistory.planRan(p.id, record, { done: true });
   }
+  for (const record of late) {
+    await tellWaiting(ctx, p, record);
+  }
   if (lane.paused) {
     return;
   }
@@ -86,13 +157,17 @@ async function settle(ctx, p, lane, branch) {
   }
 }
 
-/** Run on the landed commit what nothing ran, on the leader, so not on the node
- * that only did the work.
+/** Run on the landed commit what nothing ran, on a node that could lead, so not
+ * on one that only does the work.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {PlanRecord} record - Landed, with those checks */
 async function runLater(ctx, p, record) {
   const { kv, checkHistory } = ctx.services;
+  const nodeAffinity = await laterNode(ctx, p);
+  if (!nodeAffinity) {
+    return;
+  }
   await kv.transaction(async () => {
     const job = await enqueueCheck(
       ctx,
@@ -101,7 +176,7 @@ async function runLater(ctx, p, record) {
       {
         ref: record.sha,
         checks: record.left.map(item => item.run),
-        nodeAffinity: ctx.nodeId,
+        nodeAffinity,
       }
     );
     await checkHistory.planRan(p.id, record, { job });

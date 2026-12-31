@@ -293,6 +293,51 @@ for (const driver of DRIVERS) {
     assert.deepEqual(now, ['wrong']);
   });
 
+  it(`takes only all of a check that picks its own tests for a pass of it (${driver})`, async () => {
+    await using project = await setup(driver);
+    const { t, p } = project;
+    const step = {
+      name: 'e2e',
+      command: e2e,
+      whole: lint,
+      selects: true,
+      when: [],
+      tests: [],
+    };
+    const facts = async () => {
+      const about = { steps: [step], folder: '' };
+      const found = await t.services.checkHistory.planFacts(
+        p,
+        /** @type {any} */ (about)
+      );
+      return found.facts[0];
+    };
+    for (let commit = 0; commit < 3; commit++) {
+      await result(t, p, { commit, result: 'passed', command: lint });
+    }
+    await t.store.run("UPDATE check_history SET result='unclear' WHERE sha=?", [
+      sha(2),
+    ]);
+    await result(t, p, { commit: 3, result: 'passed' });
+    let now = await facts();
+    assert.equal(now.unclear, true);
+    assert.equal(now.runs, 2);
+    // A failure of either command is a result.
+    await result(t, p, { commit: 4, result: 'failed' });
+    now = await facts();
+    assert.deepEqual([now.runs, now.failed], [3, 1]);
+    // Nor does a run of the picking command on the landing note it as run.
+    await note(t, p, 5, [
+      { ...item(e2e), items: [localItem(e2e), localItem(lint)], run: lint },
+    ]);
+    await t.services.checkHistory.planLanded(p, 'main', {
+      commits: [sha(5)],
+      ran: { [localItem(e2e)]: [sha(5)] },
+    });
+    const stored = await plans(t, p);
+    assert.equal(stored.list[0].left[0].on, undefined);
+  });
+
   it(`is red from a failure until a pass that says enough (${driver})`, async () => {
     await using project = await setup(driver);
     const { t, p } = project;
