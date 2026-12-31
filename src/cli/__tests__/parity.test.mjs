@@ -1080,6 +1080,8 @@ describe('CLI parity with the dashboard', () => {
       await run(['nodes', 'tunnel', 'n_paritytwo']);
       await run(['nodes', 'tunnel']);
       await run(['nodes', 'tunnel', '--history']);
+      // 409 on this primary, which proves the command reaches the route.
+      await run(['nodes', 'primary']);
       await run(['nodes', 'capabilities', 'n_paritytwo', '--enable', 'files'], {
         check: true,
       });

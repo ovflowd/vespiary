@@ -562,3 +562,6 @@ export const BACKUP_FILE_MODE = 0o600;
 
 /** Transaction options for read-modify-write operations on PostgreSQL. */
 export const SERIALIZABLE = Object.freeze({ serializable: true });
+
+/** The kv namespace of when each node was added, by node id. */
+export const NODE_JOINED = 'node-joined';

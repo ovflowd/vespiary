@@ -4,6 +4,7 @@ import { withTimeout } from '#core/schedule.mjs';
 import { RECORD_STOP_MS } from './constants.mjs';
 import { createNodeFiles } from './files/primary.mjs';
 import { createDropDelivery } from './files/queue.mjs';
+import { dropCopy } from './follow-copy.mjs';
 import { createNodeMonitor } from './health.mjs';
 import { isLoopbackHost } from './primary.mjs';
 import { getRecords, getRemoteQueue } from './queue.mjs';
@@ -112,6 +113,9 @@ export const createClusterModule = (options = {}) => {
 
         return;
       }
+
+      // Left from when this node had a primary.
+      await dropCopy(ctx);
 
       const monitor = createNodeMonitor(ctx, options.monitor);
 

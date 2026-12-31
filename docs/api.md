@@ -671,6 +671,8 @@ The protocol satellites speak to the primary, and the state of the cluster.
 | `POST /cluster/usage`          | node       | Record token usage                             |
 | `POST /cluster/samples`        | node       | Record resource samples                        |
 | `POST /cluster/records`        | node       | Record usage and resource samples together     |
+| `POST /cluster/copy`           | node       | Read what a node keeps of the primary          |
+| `GET /cluster/primary-view`    | admin      | Read a satellite's copy of its primary         |
 
 ### Runners
 

@@ -1,4 +1,4 @@
-import { MINUTE_MS } from '#core/constants.mjs';
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 
 export const LEADER_LEASE = 'leader';
 
@@ -186,6 +186,32 @@ export const JOB_WAITS_FEATURE = 'job-waits';
 /** The primary takes usage and samples together at `/cluster/records`. */
 export const RECORD_BATCHES_FEATURE = 'record-batches';
 
+/**
+ * The primary answers `/cluster/copy`: what a node keeps to show while its
+ * primary is away.
+ */
+export const NODE_COPY_FEATURE = 'node-copy';
+/** On a satellite, its copy of the primary's projects and jobs. */
+export const KV_COPY_KEY = 'primary-copy';
+/** The most projects, open jobs, finished jobs and bytes of one copy. */
+export const COPY_PROJECTS = 50;
+export const COPY_OPEN_JOBS = 200;
+export const COPY_FINISHED_JOBS = 50;
+export const COPY_BYTES = 256 * 1024;
+export const COPY_TITLE_CHARS = 200;
+/** A project is in a node's copy this long after it last ran one of its jobs. */
+export const COPY_RECENT_MS = 7 * DAY_MS;
+/** A node asks with every fourth heartbeat, once a minute. */
+export const COPY_EVERY_BEATS = 4;
+/** A call that hangs gives way, so that the next heartbeat is not held up. */
+export const COPY_TIMEOUT_MS = 10_000;
+/** After this long without an answer the dashboard says so. */
+export const COPY_STALE_MS = 3 * MINUTE_MS;
+/** After this long without an answer a node deletes its copy. */
+export const COPY_MAX_AGE_MS = DAY_MS;
+/** How often a node saves that its unchanged copy was confirmed. */
+export const COPY_CONFIRM_MS = HOUR_MS;
+
 export const PRIMARY_FEATURES = Object.freeze([
   ROLLOUT_FEATURE,
   GIT_GRANTS_FEATURE,
@@ -205,4 +231,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   JOB_WAITS_FEATURE,
   SEEN_TESTS_FEATURE,
   RECORD_BATCHES_FEATURE,
+  NODE_COPY_FEATURE,
 ]);

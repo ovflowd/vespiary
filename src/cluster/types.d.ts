@@ -177,6 +177,8 @@ export interface RemoteQueueClient {
   info(): Promise<PrimaryInfo>;
   /** Registers (or re-registers) this node and binds the token to its id. */
   join(info: JoinInfo): Promise<{ node: NodeInfo; primary: PrimaryInfo }>;
+  /** What this node keeps of the primary, given the digest it has. */
+  copy(have?: string): Promise<unknown>;
   /** Node liveness for the primary's registry, with the latest host stats. */
   nodeHeartbeat(update?: { stats?: Record<string, unknown> }): Promise<{
     draining: boolean;

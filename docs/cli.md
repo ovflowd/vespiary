@@ -294,7 +294,8 @@ The rest are groups of subcommands:
   `capabilities` (what a node does: `agents`, `runners`, `files`), `tunnel` (a satellite's tunnel:
   `nodes tunnel` for the local listener or a satellite's own end,
   `nodes tunnel <id>` for one satellite on the primary;
-  [cluster.md](cluster.md#tunnel-status)), `drain`, `undrain`, `rm` (ends the node's token too), and
+  [cluster.md](cluster.md#tunnel-status)), `primary` (on a satellite, what its primary last sent it,
+  [cluster.md](cluster.md#what-a-node-keeps-of-its-primary)), `drain`, `undrain`, `rm` (ends the node's token too), and
   `files` for the folders nodes share: `list`, and per node `roots`, `ls`, `stat`, `fetch`, `put`,
   `policy`, `queue` and `unqueue` (drops waiting for a node that is asleep), and on the node itself
   `held`, `accept` and `reject` (drops and fetches that wait for you)
@@ -367,7 +368,7 @@ Most pages match the group of the same name.
   `updates ls --node <id>` for its Update and `updates ls --all --node <id>` for its Info, and
   `nodes files ... <node>` for its Files (`nodes files queue|unqueue` for drops waiting for it,
   and `nodes files held|accept|reject` on the node itself for what waits for you there), and
-  `nodes tunnel <id>` for a satellite's Tunnel.
+  `nodes tunnel <id>` for a satellite's Tunnel, and `nodes primary` for a satellite's Primary page.
 - Updates: `updates ls|releases|check|apply|cancel`; its **Security only** is `updates ls --security`, which
   keeps only components with advisories in `--json` too and cannot be combined with `--all`.
 - Job: `jobs logs <id> -f` (`--pretty` for the transcript, `--stderr` for the Stderr tab,

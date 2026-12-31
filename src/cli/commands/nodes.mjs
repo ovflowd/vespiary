@@ -23,7 +23,7 @@ import { registerNodeTunnel } from './node-tunnel.mjs';
 import { registerSamples } from './samples.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
+/** @import { Client, Column, CommandContext, Io, Output } from '../types.d.ts' */
 
 const NODE_ID = 'node id (see vespiary nodes ls)';
 
@@ -177,6 +177,72 @@ const registerListing = (io, nodes) => {
     const node = await client.get(`/nodes/${enc(id)}`);
 
     ctx.out.result(node);
+  });
+};
+
+/** @type {Column[]} */
+const COPIED_COLUMNS = [
+  { key: 'project' },
+  { key: 'title' },
+  { key: 'state' },
+  { key: 'priority', align: 'right' },
+  { key: 'here', label: 'on this node' },
+];
+
+/**
+ * What a satellite keeps of its primary, as lines and a table.
+ *
+ * @param {Output} out - The output layer
+ * @param {any} view - `GET /cluster/primary-view`
+ */
+const printPrimary = (out, view) => {
+  const { copy } = view;
+  out.pairs([
+    ['primary', view.primary],
+    [view.stale ? 'silent since' : 'as of', formatTime(view.answeredAt)],
+    ...(copy?.cut
+      ? [/** @type {[string, string]} */ (['left out', 'some jobs'])]
+      : []),
+  ]);
+
+  if (!copy) {
+    return;
+  }
+
+  const names = new Map(
+    copy.projects.map((/** @type {any} */ p) => [p.id, p.name])
+  );
+  out.table(
+    copy.jobs.map((/** @type {any} */ job) => ({
+      project: names.get(job.projectId),
+      title: job.title ?? `(${job.kind} job, title not sent)`,
+      state: job.state,
+      priority: job.priority,
+      here: job.here ? 'yes' : 'no',
+    })),
+    COPIED_COLUMNS
+  );
+};
+
+/**
+ * Registers `nodes primary`, for a satellite.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} nodes - The `nodes` command
+ * @returns {void}
+ */
+const registerPrimary = (io, nodes) => {
+  const command = nodes
+    .command('primary')
+    .description(
+      'on a satellite: the projects and jobs its primary last sent it, also while it is away'
+    );
+
+  bind(io, clientOptions(command), async ctx => {
+    const client = await ctx.client();
+    const view = await client.get('/cluster/primary-view');
+
+    ctx.out.result(view, data => printPrimary(ctx.out, data));
   });
 };
 
@@ -398,6 +464,7 @@ export const registerNodeCommands = (io, program) => {
   registerAdd(io, nodes);
   registerCapabilities(io, nodes);
   registerNodeTunnel(io, nodes);
+  registerPrimary(io, nodes);
   registerNodeFileCommands(io, nodes);
 
   for (const [name, description] of DRAINING) {

@@ -25646,6 +25646,80 @@
         ]
       }
     },
+    "/api/v1/cluster/copy": {
+      "post": {
+        "operationId": "readNodeCopy",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Read what a node keeps of the primary",
+        "description": "Roles: `node`.\n\nThe projects and jobs that concern the calling node, by a list of allowed fields: its projects with id and name, the jobs it holds and the newest 50 it finished with title and times, and the queued jobs of those projects it could take, without title, only if it reported an agent user. Answers `{ \"unchanged\": true }` when `have` is the digest of what it would send, else `{ \"digest\": \"...\", \"copy\": { \"projects\": [], \"jobs\": [], \"cut\": false } }`.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "have": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "node"
+        ]
+      }
+    },
+    "/api/v1/cluster/primary-view": {
+      "get": {
+        "operationId": "getPrimaryView",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Read a satellite's copy of its primary",
+        "description": "Roles: `admin`.\n\nOn a satellite: `primary`, when it last answered (`answeredAt`), whether that is more than 3 minutes ago (`stale`) and the `copy` of its projects and jobs, both null without one. Read only. Any other node answers 409.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/cluster/updates": {
       "post": {
         "operationId": "syncUpdates",

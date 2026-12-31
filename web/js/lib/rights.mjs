@@ -58,6 +58,7 @@ export const EVERY_PROJECT = Object.freeze({});
  */
 const ADMIN_PAGES = [
   '/tunnel',
+  '/primary',
   '/updates',
   '/integrations',
   '/accounts',

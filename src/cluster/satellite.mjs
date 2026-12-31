@@ -22,6 +22,7 @@ import {
   forgetRemoved,
   loginStats,
 } from './follow-accounts.mjs';
+import { dropRefusedCopy, expireCopy, followCopy } from './follow-copy.mjs';
 import { followRules } from './follow-rules.mjs';
 import { longestWait } from './forward-port.mjs';
 import { createNodeOps } from './node-ops.mjs';
@@ -215,6 +216,7 @@ const heartbeat = async (ctx, client, log) => {
   await mirrorCapabilities(ctx, self, result.capabilities);
   await followAccounts(ctx, result.accounts, log);
   await followRules(ctx, result.rules, log);
+  await followCopy(ctx, client, log);
 };
 
 /**
@@ -315,6 +317,7 @@ export const createSatelliteAgent = (ctx, options) => {
    */
   const round = async () => {
     await forgetRemoved(ctx, log);
+    await expireCopy(ctx, client.baseUrl, log);
 
     try {
       if (!joined) {
@@ -354,6 +357,7 @@ export const createSatelliteAgent = (ctx, options) => {
 
       const forgotten = isVespiaryError(error) && FORGOTTEN.has(error.code);
       joined &&= !forgotten;
+      await dropRefusedCopy(ctx, error, log);
 
       const loud = failures === 1 || failures % WARN_EVERY_FAILURES === 0;
 

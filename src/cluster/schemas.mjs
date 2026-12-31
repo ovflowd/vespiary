@@ -15,7 +15,14 @@ import { sampleSchema } from '#services/samples.mjs';
 import { usageSchema } from '#services/usage.mjs';
 import { fitsInteger } from '#store/sql.mjs';
 
-import { MAX_RECORDS } from './constants.mjs';
+import {
+  COPY_BYTES,
+  COPY_FINISHED_JOBS,
+  COPY_OPEN_JOBS,
+  COPY_PROJECTS,
+  COPY_TITLE_CHARS,
+  MAX_RECORDS,
+} from './constants.mjs';
 
 const nodeIdSchema = z.string().regex(/^n_[0-9a-z]{4,60}$/, 'not a node id');
 
@@ -175,4 +182,54 @@ export const tunnelQuery = z.strictObject({
   hours: z.coerce.number().int().min(0).max(168).default(24),
   limit: z.coerce.number().int().min(1).max(100).default(8),
   offset: z.coerce.number().int().min(0).max(2147483647).default(0),
+});
+
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+
+export const copyBody = z.strictObject({ have: digest.optional() });
+
+const short = z.string().max(200);
+const moment = z.number().int().nonnegative();
+
+// Objects that drop unknown fields: a newer primary may send more, and a node
+// keeps none of it.
+const nodeCopy = z.object({
+  projects: z.array(z.object({ id: short, name: short })).max(COPY_PROJECTS),
+  jobs: z
+    .array(
+      z.object({
+        id: short,
+        projectId: short,
+        title: z.string().max(COPY_TITLE_CHARS).optional(),
+        kind: short,
+        state: short,
+        priority: z.number().int(),
+        createdAt: moment.optional(),
+        startedAt: moment.nullable().optional(),
+        finishedAt: moment.nullable().optional(),
+        here: z.boolean().optional(),
+      })
+    )
+    .max(COPY_OPEN_JOBS + COPY_FINISHED_JOBS),
+  cut: z.boolean(),
+});
+
+/** What a node takes of the answer to `/cluster/copy`. */
+export const copyAnswer = z.union([
+  z.object({ unchanged: z.literal(true) }),
+  z.object({
+    digest,
+    copy: nodeCopy.refine(
+      copy => Buffer.byteLength(JSON.stringify(copy)) <= COPY_BYTES,
+      'too large'
+    ),
+  }),
+]);
+
+/** The row a node keeps, with when and from whom it got it. */
+export const storedCopy = z.object({
+  primary: z.string(),
+  digest,
+  savedAt: moment,
+  copy: nodeCopy,
 });

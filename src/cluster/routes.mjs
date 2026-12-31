@@ -1,6 +1,7 @@
 import { mountRoutes } from '#api/mount-routes.mjs';
 
 import { requireNode } from './binding.mjs';
+import { copyRoutes } from './copy-routes.mjs';
 import { registerNodeFileRoutes } from './files/routes.mjs';
 import { joinRoutes } from './join-routes.mjs';
 import { leaseRoutes } from './lease-routes.mjs';
@@ -25,6 +26,7 @@ export const registerClusterRoutes = async (app, ctx) => {
     ...joinRoutes(node),
     ...leaseRoutes(node),
     ...nodeRoutes(),
+    ...copyRoutes(node),
   ]);
   await registerNodeFileRoutes(app, ctx, mountRoutes);
 };

@@ -11,6 +11,7 @@ import {
   ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
   CHECK_RUNS_FEATURE,
+  COPY_TIMEOUT_MS,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
   SEEN_TESTS_FEATURE,
@@ -555,6 +556,20 @@ export const createRemoteQueueClient = options => {
      */
     supports: feature =>
       seen.features === null ? null : seen.features.includes(feature),
+
+    /**
+     * Asks for what this node keeps of the primary's projects and jobs.
+     *
+     * @param {string} [have] - The digest of the copy it has
+     * @returns {Promise<unknown>} The primary's answer, to be checked
+     */
+    copy: have =>
+      primary.request(
+        'POST',
+        '/cluster/copy',
+        { have },
+        { timeoutMs: COPY_TIMEOUT_MS }
+      ),
 
     /**
      * Exercises the authenticated lease path without user jobs.

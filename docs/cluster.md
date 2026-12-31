@@ -458,6 +458,40 @@ A satellite acts only on what the primary gave it:
 After an update of the primary, update the satellites that review. An older one starts a review
 where the node that did the work said it started.
 
+### What a node keeps of its primary
+
+A satellite's dashboard has a **Primary** page, for owners, and `vespiary nodes primary` shows the
+same. It lists what the primary last sent about the projects and jobs that concern this node, so you
+can still look while the primary is away. It is read only: nothing there can be cancelled, retried,
+approved or opened, and the node's own queue and jobs never see it. Nothing has to be set up.
+
+The node asks once a minute. The primary answers with the whole list when it changed, and the node
+keeps it as one entry in its database, so what the primary no longer has goes with the next answer.
+
+It holds:
+
+| Which                                                  | What of it                                               |
+| ------------------------------------------------------ | -------------------------------------------------------- |
+| Projects the node holds a job of, or ran one in 7 days | Id and name                                              |
+| Jobs the node holds, and its newest 50 of those 7 days | Id, project, title, kind, state, priority and times      |
+| Queued jobs of those projects that the node could take | Id, project, kind, state and priority, without the title |
+
+Titles have secrets masked and are cut at 200 characters. No prompt, result, log, branch,
+repository, setting, cost, person, approval, request, alert or other node is in it. File projects are
+left out, and a node without the `agents` [capability](#capabilities) gets nothing. A copy holds at
+most 50 projects, 200 open jobs and 256 KB, and the page says when something was left out.
+
+Whoever owns the machine can read the copy, with no rights on the primary checked. Queued jobs go
+only to a node with an [agent user](security.md#agent-user), since without one every job on the node
+can read its database. That a node has one is **the node's own word**, so this protects an honest
+node only: a changed one can claim it, and then learns the ids of queued jobs, not their titles.
+
+After 3 minutes without an answer the page says since when the primary is silent. After 24 hours, and
+as soon as the primary refuses the node's token or no longer knows the node, the node deletes the
+copy. A node that is offline or was changed keeps what it has until then: nobody can take that back.
+
+Update the primary first: an older primary is not asked, and an older satellite does not ask.
+
 ### Adding a machine over SSH
 
 One command makes a node of a Linux machine that you can open with `ssh`, or updates one that is a

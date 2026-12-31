@@ -26,6 +26,7 @@ import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs/index.mjs';
 import { createMemoriesService } from './memories.mjs';
+import { createNodeCopiesService } from './node-copy.mjs';
 import { createNodesService } from './nodes.mjs';
 import { createNotificationLock } from './notification-lock.mjs';
 import { inboxOf } from './notifications.mjs';
@@ -140,6 +141,7 @@ export const createServices = options => {
     usageWindows: createUsageWindowsService(deps),
     ...createMeasurements(deps),
     nodes: createNodesService(deps),
+    nodeCopies: createNodeCopiesService(deps),
     tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
     joinCodes: createJoinCodesService(deps),

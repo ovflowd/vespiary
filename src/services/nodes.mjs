@@ -18,7 +18,8 @@ import { parseInput } from '#core/validation.mjs';
 import { fromFlag, fromJson, num, toFlag, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import { ACTIVE_STATES_SQL } from './constants.mjs';
+import { ACTIVE_STATES_SQL, NODE_JOINED } from './constants.mjs';
+import { setValue } from './kv.mjs';
 import { assertTokenLive, revokeNodeTokens } from './tokens.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -248,6 +249,26 @@ const assertStillAdmitted = async (deps, nodeId, tokenId) => {
 };
 
 /**
+ * Writes down that a node was added, in its transaction. When matters: a node
+ * added under the id of a removed one is another node, and what that one ran is
+ * not told to it.
+ *
+ * @param {ServiceDeps} deps - The store, transactor and clock
+ * @param {number} at - When
+ * @param {Record<string, unknown> & { nodeId: string }} node - What the event
+ * says of the node
+ * @returns {Promise<void>}
+ */
+const recordJoin = async (deps, at, node) => {
+  await setValue(deps, {
+    namespace: NODE_JOINED,
+    key: node.nodeId,
+    value: at,
+  });
+  await deps.tx.append('node.joined', { kind: 'node', id: node.nodeId }, node);
+};
+
+/**
  * Upserts a node on (re)start. Keeps the draining flag across restarts and
  * emits `node.joined` the first time. The stored name can differ from the one
  * sent, which may mean another node.
@@ -324,11 +345,8 @@ const register = async (deps, input, { tokenId } = {}) => {
          stats, capabilities, platform) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '{}', ?, ?)`,
       [name, ...fields, now, now, data.id, toJson(capabilities), platform]
     );
-    await tx.append(
-      'node.joined',
-      { kind: 'node', id: data.id },
-      { nodeId: data.id, name, role: data.role, capabilities }
-    );
+    const { id: nodeId, role } = data;
+    await recordJoin(deps, now, { nodeId, name, role, capabilities });
   });
 
   return get(deps, data.id);

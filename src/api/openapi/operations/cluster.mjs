@@ -1,5 +1,6 @@
 import {
   completeBody,
+  copyBody,
   failBody,
   joinBody,
   leaseBody,
@@ -173,6 +174,23 @@ const CLUSTER = [
       'A node sends what it collected, numbered per start of its daemon: a batch sent twice is saved once. Skipped are records of a job the node does not hold, samples of another node or of the orchestrator, and samples older than an hour. Final usage is not taken here.',
     body: recordsBody,
   }),
+  protocol('copy', {
+    id: 'readNodeCopy',
+    summary: 'Read what a node keeps of the primary',
+    description:
+      'The projects and jobs that concern the calling node, by a list of allowed fields: its projects with id and name, the jobs it holds and the newest 50 it finished with title and times, and the queued jobs of those projects it could take, without title, only if it reported an agent user. Answers `{ "unchanged": true }` when `have` is the digest of what it would send, else `{ "digest": "...", "copy": { "projects": [], "jobs": [], "cut": false } }`.',
+    body: copyBody,
+  }),
+  {
+    method: 'GET',
+    path: `${V1}/cluster/primary-view`,
+    id: 'getPrimaryView',
+    tag: 'Cluster',
+    summary: "Read a satellite's copy of its primary",
+    description:
+      'On a satellite: `primary`, when it last answered (`answeredAt`), whether that is more than 3 minutes ago (`stale`) and the `copy` of its projects and jobs, both null without one. Read only. Any other node answers 409.',
+    roles: ADMIN,
+  },
   protocol('updates', {
     id: 'syncUpdates',
     tag: 'Updates',

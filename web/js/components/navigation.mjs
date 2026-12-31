@@ -116,6 +116,12 @@ const NAV = [
     group: 'Observe',
     counted: ['satellite connected', 'satellites connected'],
   },
+  {
+    path: '/primary',
+    label: 'Primary',
+    icon: 'history',
+    group: 'Observe',
+  },
   { path: '/updates', label: 'Updates', icon: 'updates', group: 'Observe' },
   {
     path: '/projects',
@@ -147,7 +153,7 @@ const NAV = [
 
 /**
  * The sidebar's groups of pages, without those the signed-in person may not
- * open.
+ * open, and those only a satellite has.
  *
  * @param {Rights} [current] - Their rights, the signed-in caller's by default
  * @returns {[string, NavItem[]][]} Each group with its pages
@@ -158,7 +164,8 @@ export const navGroups = current =>
       NAV.filter(
         item =>
           pageAllowed(item.path, current) &&
-          (item.path !== '/setup' || wizardOpen())
+          (item.path !== '/setup' || wizardOpen()) &&
+          (item.path !== '/primary' || status.value?.node?.mode === 'satellite')
       ),
       item => item.group
     )

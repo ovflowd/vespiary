@@ -18,7 +18,7 @@ import { PLACE } from '../lease-turns.mjs';
  *
  * @type {Record<StoreDriver, string>}
  */
-const LABELS_FIT = {
+export const LABELS_FIT = {
   sqlite:
     'NOT EXISTS (SELECT 1 FROM json_each(jobs.labels) WHERE value NOT IN (SELECT value FROM json_each(?)))',
   postgres: 'labels <@ ?::jsonb',

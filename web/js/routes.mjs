@@ -26,6 +26,7 @@ import { NodesPage } from './pages/nodes.mjs';
 import { OrchestratorPage } from './pages/orchestrator.mjs';
 import { OverviewPage } from './pages/overview.mjs';
 import { ReviewLoopsPage } from './pages/overview/reviews.mjs';
+import { PrimaryPage } from './pages/primary.mjs';
 import { ProfilePage } from './pages/profile.mjs';
 import { ProjectsPage } from './pages/projects.mjs';
 import { QueuePage } from './pages/queue.mjs';
@@ -96,6 +97,7 @@ const ROUTES = [
   ['/logs', 'Logs', () => html`<${LogsPage} />`],
   ['/nodes', 'Nodes', () => html`<${NodesPage} />`],
   ['/tunnel', 'Tunnel', () => html`<${TunnelPage} />`],
+  ['/primary', 'Primary', () => html`<${PrimaryPage} />`],
   ['/updates', 'Updates', () => html`<${UpdatesPage} />`],
   ['/projects', 'Projects', () => html`<${ProjectsPage} />`],
   [

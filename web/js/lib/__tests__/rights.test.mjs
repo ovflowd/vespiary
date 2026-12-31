@@ -36,6 +36,7 @@ const {
   pageRefusal,
 } = await import('../rights.mjs');
 const { navGroups } = await import('../../components/navigation.mjs');
+const { status } = await import('../status.mjs');
 const { ICON_NAMES } = await import('../../components/icons.mjs');
 const { ProjectLink } = await import('../../components/project-link.mjs');
 const { JobActions } = await import('../../components/job-actions.mjs');
@@ -369,6 +370,17 @@ describe('Sidebar navigation', () => {
     const pages = paths(OWNER);
     assert.equal(pages[pages.indexOf('/nodes') + 1], '/tunnel');
     assert.ok(!paths(MEMBER).includes('/tunnel'));
+  });
+
+  it('shows Primary on a satellite only, and to owners only', t => {
+    t.after(() => {
+      status.value = null;
+    });
+    assert.ok(!paths(OWNER).includes('/primary'));
+
+    status.value = /** @type {any} */ ({ node: { mode: 'satellite' } });
+    assert.ok(paths(OWNER).includes('/primary'));
+    assert.ok(!paths(MEMBER).includes('/primary'));
   });
 });
 
