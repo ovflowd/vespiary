@@ -146,6 +146,20 @@ export const initialCapabilities = (declared, platform) => {
 export const runsAgents = node =>
   fromJson(node.capabilities, ['agents']).includes('agents');
 
+const appliedJobs = z.object({
+  applied: z.object({ jobs: z.number().int().min(0).max(1000) }),
+});
+
+/**
+ * The number of jobs the dashboard set for a node, as the node says it runs
+ * with it.
+ *
+ * @param {Pick<NodeInfo, 'stats'>} node - The node
+ * @returns {number | undefined} It, when one is in force
+ */
+export const dashboardJobs = node =>
+  appliedJobs.safeParse(node.stats?.nodeLimits).data?.applied.jobs;
+
 /**
  * Maps a `nodes` row.
  *

@@ -1,16 +1,24 @@
 import { z } from 'zod';
 
-export const memorySize = z.string().regex(/^[1-9]\d{0,5}[MG]$/);
+export const memorySize = z
+  .string()
+  .regex(/^[1-9]\d{0,5}[MG]$/, 'Use a size such as 8G or 512M.');
 
 export const memoryPoolSchema = z
   .strictObject({
     maxTotal: z
       .string()
-      .regex(/^(?:[1-9]\d{0,5}[MG]|(?:[1-9]\d?|100)%)$/)
+      .regex(
+        /^(?:[1-9]\d{0,5}[MG]|(?:[1-9]\d?|100)%)$/,
+        'Use a size such as 32G, or a share such as 75%.'
+      )
       .default('75%'),
     reserveForHost: z
       .string()
-      .regex(/^(?:[1-9]\d{0,5}[MG]|(?:0|[1-9]\d?)%)$/)
+      .regex(
+        /^(?:[1-9]\d{0,5}[MG]|(?:0|[1-9]\d?)%)$/,
+        'Use a size such as 4G, or a share such as 10%.'
+      )
       .default('10%'),
     auto: z.boolean().default(true),
     pressureAvg10: z.number().min(0.1).max(100).default(5),

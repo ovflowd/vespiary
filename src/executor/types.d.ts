@@ -446,14 +446,17 @@ export interface JobCapacity {
   /** The jobs it runs at once now; null when not known on this node. */
   limit: number | null;
   /**
-   * `capabilities` without the `agents` capability (0), `node` from its own
-   * `cluster.capacity`, `settings` from `swarm.maxConcurrentJobs`.
+   * `capabilities` without the `agents` capability (0), `dashboard` as set for
+   * the node in the dashboard, `node` from its own `cluster.capacity`,
+   * `settings` from `swarm.maxConcurrentJobs`.
    */
-  source: 'capabilities' | 'node' | 'settings';
+  source: 'capabilities' | 'dashboard' | 'node' | 'settings';
   /** `cluster.capacity` in the node's config, or null when unset. */
   node: number | null;
   /** `swarm.maxConcurrentJobs` of the settings it reads, or null when unknown here. */
   settings: number | null;
+  /** What the dashboard set for the node, when it set a number. */
+  dashboard?: number;
   /** Runner slots running on it, which take their share of its capacity. */
   runnerSlots: number;
 }

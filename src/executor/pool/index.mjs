@@ -7,6 +7,7 @@ import { DEFAULT_JOB_MEMORY } from '#services/queue/memory.mjs';
 import { fileCache } from '../job-memory.mjs';
 import { cpuOffer, hostMemory, waitingForMemory } from '../limits.mjs';
 import { assessMemory, explainsPsi, growthRoom } from '../memory-policy.mjs';
+import { limitsInForce } from '../node-limits.mjs';
 import { memoryCounter, memoryPressure } from './cgroup.mjs';
 import {
   poolSlots,
@@ -156,13 +157,10 @@ export const weighMemory = (runtime, { memory: host, psi }, pool, jobs) => {
  * Current usage, headroom, and any enforcement diagnostic.
  */
 const poolSnapshot = async (runtime, limit) => {
-  const { settings } = runtime.ctx.services;
-  const [{ memory }, { limits, launcher: kind }, hostSample] =
-    await Promise.all([
-      settings.get('swarm'),
-      settings.get('executor'),
-      runtime.sampleCapacityHost(),
-    ]);
+  const [{ memory, limits, launcher: kind }, hostSample] = await Promise.all([
+    limitsInForce(runtime.ctx),
+    runtime.sampleCapacityHost(),
+  ]);
   const { memory: host, psi, cpus, available, load } = hostSample;
   const requested = resolveMemory(memory.maxTotal, host.total);
   const reserve = resolveMemory(memory.reserveForHost, host.total);

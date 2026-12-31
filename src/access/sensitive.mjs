@@ -76,6 +76,8 @@ export const SENSITIVE = Object.freeze({
   approvals: { page: '/#/approvals', where: 'Approvals', token: false },
   /** Commands on the server, protections, MCP servers, skills, machines. */
   commands: { token: true },
+  /** How many jobs a node runs and what they may take of its machine. */
+  limits: { page: '/#/nodes', where: 'Nodes', token: false },
   /** Updates of Vespiary, its tools and system packages. */
   updates: { token: true },
   /** Backups, which hold everything. */

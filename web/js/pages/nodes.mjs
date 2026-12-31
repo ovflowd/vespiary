@@ -32,6 +32,7 @@ import { AddNodeDialog } from './nodes/add-node.mjs';
 import { NodeCapabilities } from './nodes/capabilities.mjs';
 import { NodeFiles } from './nodes/files.mjs';
 import { Housekeeping } from './nodes/housekeeping.mjs';
+import { NodeLimits } from './nodes/limits.mjs';
 import { NodeActions, drainAction } from './nodes/node-actions.mjs';
 import { reachBadge } from './nodes/reach.mjs';
 import { NodeTunnel } from './nodes/tunnel.mjs';
@@ -115,6 +116,7 @@ const DIALOG_TITLES = {
   files: 'Files on',
   tunnel: 'Tunnel of',
   info: '',
+  limits: 'Settings of',
 };
 
 /**
@@ -161,6 +163,8 @@ const DialogBody = ({ kind, node, selfId, reload }) => {
       return html`<${Housekeeping} node=${node} selfId=${selfId} />`;
     case 'update':
       return html`<${NodeUpdatesPanel} node=${node} />`;
+    case 'limits':
+      return html`<${NodeLimits} node=${node} reload=${reload} />`;
     case 'tunnel':
       return html`<${NodeTunnel} node=${node} />`;
     case 'files':
@@ -175,8 +179,8 @@ const DialogBody = ({ kind, node, selfId, reload }) => {
 };
 
 /**
- * The open dialog of one node: its housekeeping, updates, shared files,
- * tunnel or info.
+ * The open dialog of one node: its settings, housekeeping, updates, shared
+ * files, tunnel or info.
  *
  * @param
  * {{ dialog: { kind: NodeDialogKind, node: any } | null, selfId: string | undefined, onClose: () => void, reload: () => Promise<void> }}
@@ -190,7 +194,7 @@ export const NodeDialog = ({ dialog, selfId, onClose, reload }) =>
     title=${dialog ? `${DIALOG_TITLES[dialog.kind]} ${dialog.node.name}`.trim() : ''}
     onClose=${onClose}
     wide=${true}
-    actions=${dialog ? html`<${CliCommands} commands=${dialogCommands(dialog.kind, dialog.node)} />` : null}
+    actions=${dialog && dialog.kind !== 'limits' ? html`<${CliCommands} commands=${dialogCommands(dialog.kind, dialog.node)} />` : null}
   >
     ${dialog ? html`<${DialogBody} ...${dialog} selfId=${selfId} reload=${reload} />` : null}
   <//>`;

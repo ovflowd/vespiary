@@ -1116,6 +1116,12 @@ const cases = () => [
     token: true,
   },
   {
+    route: 'PUT /api/v1/nodes/:id/limits',
+    path: `/nodes/${d.daemon.ctx.nodeId}/limits`,
+    body: { jobs: 1 },
+    sentence: /^Change the job and memory limits of the node \S+$/,
+  },
+  {
     route: 'PATCH /api/v1/nodes/:id/forward',
     path: `/nodes/${d.daemon.ctx.nodeId}/forward`,
     body: {

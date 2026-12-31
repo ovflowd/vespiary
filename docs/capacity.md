@@ -28,6 +28,33 @@ host reserve, at most six fit on the host. Five running jobs leave three starts 
 `swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots
 also consume capacity. The scheduler checks all constraints again before each start.
 
+## Set a node's limits
+
+An owner changes what a node may take of its machine with the gear on its card on the **Nodes**
+page, also for a satellite nobody has a shell on: jobs at once, memory for all jobs, memory left for
+the host, memory, cores and processes per job, and the **Processor load limit**. The load limit
+(`swarm.memory.loadPerCpu`) is how busy the processor may be before the node takes no new job: its
+one-minute load per core. At 1.5, a node with 4 cores takes no new job while its load is above 6.
+
+A value set there goes over the node's `config.yaml` and settings, and an empty field keeps the
+node's own. Cores per job are what a job gets unless its project or the job asks for another number.
+Set above the node's `executor.limits.cpuQuota`, they raise that maximum too. **Use the node's own** clears all of them. Nothing restarts: a node applies them at its
+next look for work, a satellite after its next heartbeat or when it is back, and running jobs keep
+the limits they started with. The dialog says what holds now, and whether the node still has to
+take what you set. It needs a fresh passkey, no API token may do it, and the change is in the audit
+log as `node.limits`. The API has it as `PUT /api/v1/nodes/:id/limits`.
+
+On a node with a separate agent user, the installed `vespiary-agent@.service` bounds each job's
+memory, processor quota and process count, and only root can change that. A higher memory or core
+value is kept but does not apply: the dialog says which and what holds instead. The process count is
+the unit's alone there, so it cannot be set. To raise a bound, run `vespiary install service` as
+root on the node. It reads the memory values set in the dashboard, and takes the quota and the
+process count from the node's `executor.limits`. The memory pool of all jobs follows the value set
+without root.
+
+The primary and the node both refuse values the machine cannot give, such as more memory or cores
+than it has. A node with an older version takes none until it is updated.
+
 ## CPU cores and affinity
 
 An owner can set the default and maximum CPU cores per job in the local executor settings.

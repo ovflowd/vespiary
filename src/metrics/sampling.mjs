@@ -1,6 +1,7 @@
 import { poolReading } from '#cluster/pool-reading.mjs';
 import { getSamples } from '#cluster/queue.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
+import { limitsReport } from '#executor/node-limits.mjs';
 import { liveCapacity } from '#executor/pool/index.mjs';
 
 import { LOOP_ALERT_EVERY_MS } from './constants.mjs';
@@ -130,11 +131,15 @@ const recordHost = async (ctx, log, { host, eventLoop }) => {
   const dataDisk = diskFor(host.disks, ctx.paths.home);
   try {
     const capacity = liveCapacity.get(ctx.services);
+    const nodeLimits = await limitsReport(ctx).catch(error => {
+      log.debug({ err: error }, 'limits not reported');
+    });
     await ctx.services.nodes.heartbeat(ctx.nodeId, {
       stats: {
         ...host,
         dataDisk,
         eventLoop,
+        nodeLimits,
         pool: poolReading.safeParse(capacity).data,
         memoryWarning:
           capacity && capacity.requested > capacity.hostTotal

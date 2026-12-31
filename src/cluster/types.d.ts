@@ -188,6 +188,8 @@ export interface RemoteQueueClient {
     rules?: unknown;
     /** What it says of the accounts reported; older primaries omit it. */
     accounts?: unknown;
+    /** What its dashboard set for this node; older primaries omit it. */
+    limits?: unknown;
   }>;
   /** Sends the updates report; returns the pending request and a check. */
   smokeLease(): Promise<{ smoke: boolean }>;

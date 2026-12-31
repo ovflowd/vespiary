@@ -94,19 +94,23 @@ export const installedLimits = output => {
 
 const PROBE_UNIT = 'vespiary-agent@probe.service';
 
+/** The unit's own settings, without what the slices above it allow. */
+const OWN_PROPERTIES = 'MemoryMax,TasksMax,CPUQuotaPerSecUSec,LoadState';
+const EFFECTIVE_PROPERTIES = `${OWN_PROPERTIES},EffectiveMemoryMax,EffectiveTasksMax`;
+
 /** Query a template instance without starting it.
  * @param {string} [unit] - Instance name
+ * @param {string} [properties] - What to ask for
  * @returns {Promise<{ memoryMax: number | null; tasksMax: number | null; cpuQuota: string | null; } | null>}
  * Null when the unit cannot be queried.
  */
-export const installed = async (unit = PROBE_UNIT) => {
+export const installed = async (
+  unit = PROBE_UNIT,
+  properties = EFFECTIVE_PROPERTIES
+) => {
   const result = await runCommand(
     'systemctl',
-    [
-      'show',
-      unit,
-      '--property=MemoryMax,EffectiveMemoryMax,TasksMax,EffectiveTasksMax,CPUQuotaPerSecUSec,LoadState',
-    ],
+    ['show', unit, `--property=${properties}`],
     { timeoutMs: SYSTEMD_PROBE_TIMEOUT_MS }
   );
   if (
@@ -118,6 +122,14 @@ export const installed = async (unit = PROBE_UNIT) => {
   }
   return installedLimits(result.stdout);
 };
+
+/**
+ * What the installed agent unit itself bounds a job to, which only root can
+ * change.
+ *
+ * @returns {ReturnType<typeof installed>} Null when systemd does not say
+ */
+export const unitBounds = () => installed(PROBE_UNIT, OWN_PROPERTIES);
 
 /**
  * Whether the installed agent unit is one of a release that keeps jobs of the

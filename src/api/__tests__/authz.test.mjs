@@ -155,6 +155,7 @@ const READS = new Set([
   'GET /api/v1/models/catalogue',
   'GET /api/v1/nodes',
   'GET /api/v1/nodes/:id',
+  'GET /api/v1/nodes/:id/limits',
   'GET /api/v1/nodes/:id/live',
   'GET /api/v1/nodes/:id/samples',
   'GET /api/v1/orchestrator/status',

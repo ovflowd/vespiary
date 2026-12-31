@@ -10,7 +10,12 @@ import {
   OTHER_NODE_WAIT_MS,
 } from '../constants.mjs';
 import { jobSearch } from '../job-search.mjs';
-import { list, runsAgents, runsProviderJobs } from '../nodes.mjs';
+import {
+  dashboardJobs,
+  list,
+  runsAgents,
+  runsProviderJobs,
+} from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { childRoot } from '../review/children.mjs';
 import { routeJob } from './fallbacks.mjs';
@@ -163,11 +168,11 @@ export const jobHold = async (deps, id, nodes, offerOf) => {
 export const hasOtherNode = async (deps, row, asked) => {
   const { nodes, offerOf, nodeId, now, authors } = asked;
   const others = matching(liveNodes(nodes, now), row).filter(
-    ({ id, role, draining, capacity }) =>
-      id !== nodeId &&
-      !(role === 'satellite' && authors.has(id)) &&
-      !draining &&
-      capacity !== 0
+    node =>
+      node.id !== nodeId &&
+      !(node.role === 'satellite' && authors.has(node.id)) &&
+      !node.draining &&
+      (dashboardJobs(node) ?? node.capacity) !== 0
   );
   if (!others.length) {
     return false;

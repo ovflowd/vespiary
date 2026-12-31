@@ -6,6 +6,7 @@ import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
 import { sandboxProblemOf } from '#executor/jail-health.mjs';
+import { followLimits } from '#executor/node-limits.mjs';
 import { agentStats } from '#providers/agent-report.mjs';
 
 import {
@@ -170,10 +171,10 @@ const report = async (ctx, client, stats) => {
  * comes from its own settings the primary cannot read, its build id, whether
  * it has an agent user, which Git hooks need, why it could not apply the
  * primary's rules, and whether the primary's accounts are signed in here. Then
- * mirrors the primary's drain flag and capabilities and follows its accounts
- * and its rules. The rules come last, since jobs may be leased from then on.
- * What it reports rides in the stats, which an older primary keeps without
- * reading.
+ * mirrors the primary's drain flag and capabilities and follows its accounts,
+ * the limits its dashboard set for this node and its rules. The rules come
+ * last, since jobs may be leased from then on. What it reports rides in the
+ * stats, which an older primary keeps without reading.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RemoteQueueClient} client - The primary's client
@@ -215,6 +216,7 @@ const heartbeat = async (ctx, client, log) => {
 
   await mirrorCapabilities(ctx, self, result.capabilities);
   await followAccounts(ctx, result.accounts, log);
+  await followLimits(ctx, result.limits, log);
   await followRules(ctx, result.rules, log);
   await followCopy(ctx, client, log);
 };

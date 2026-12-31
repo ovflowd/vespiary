@@ -613,6 +613,8 @@ The machines of a cluster, their health and capabilities, and the executor and j
 | `GET /nodes/forwards`           | admin | List the SSH connections to nodes                    |
 | `PATCH /nodes/:id/forward`      | admin | Move or end the SSH connection to a node             |
 | `GET /nodes/:id`                | read  | Read a node                                          |
+| `GET /nodes/:id/limits`         | read  | Read a node's limits                                 |
+| `PUT /nodes/:id/limits`         | admin | Set a node's limits                                  |
 | `GET /nodes/:id/samples`        | read  | Read a node's resource samples                       |
 | `GET /nodes/:id/live`           | read  | Ask a node how it is                                 |
 | `GET /nodes/:id/tunnel`         | admin | Read a satellite's tunnel                            |

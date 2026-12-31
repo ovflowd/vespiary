@@ -84,8 +84,9 @@ for its Housekeeping, those buttons are disabled and the card says why; so is an
 
 ### Capacity
 
-A node runs at most its own `cluster.capacity` jobs at once (`init --capacity`,
-`VESPIARY_NODE_CAPACITY`), or `swarm.maxConcurrentJobs` from the settings it reads when its config
+A node runs at most as many jobs at once as
+[the gear on its card](capacity.md#set-a-nodes-limits) sets, else its own `cluster.capacity`
+(`init --capacity`, `VESPIARY_NODE_CAPACITY`), or `swarm.maxConcurrentJobs` from the settings it reads when its config
 sets none, less the [runner slots](runners.md) running on it. A node without `agents` runs none.
 Members share their settings; a satellite reads its own, not the primary's, and reports its limit
 in its heartbeat. `vespiary nodes ls`, `vespiary executor`, `vespiary providers` and

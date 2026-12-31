@@ -64,6 +64,7 @@ const GLOBAL = {
   'GET /api/v1/models/catalogue': 'the local model catalogue',
   'GET /api/v1/nodes': 'the nodes and how busy each is',
   'GET /api/v1/nodes/:id': 'a node',
+  'GET /api/v1/nodes/:id/limits': "a node's limits",
   'GET /api/v1/nodes/:id/live': "a node's health",
   'GET /api/v1/nodes/:id/samples': "a node's load",
   'GET /api/v1/login-tools': 'the sign-in CLIs',

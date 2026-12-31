@@ -7,7 +7,12 @@ import { roleProblem } from '#providers/roles.mjs';
 
 import { LEASE_OFFERS } from '../constants.mjs';
 import { getValue } from '../kv.mjs';
-import { list as listNodes, runsAgents, runsProviderJobs } from '../nodes.mjs';
+import {
+  dashboardJobs,
+  list as listNodes,
+  runsAgents,
+  runsProviderJobs,
+} from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { jobLabels } from '../queue/metadata.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
@@ -56,7 +61,7 @@ async function eligibleNodes({ deps, project, work }, node) {
       (!node || runner.id === node) &&
       runsAgents(runner) &&
       !runner.draining &&
-      runner.capacity !== 0 &&
+      (dashboardJobs(runner) ?? runner.capacity) !== 0 &&
       !(runner.role === 'satellite' && isFileProject(project)) &&
       labels.every(label => runner.labels.includes(label))
   );

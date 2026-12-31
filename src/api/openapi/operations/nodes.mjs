@@ -15,6 +15,7 @@ import { capabilityChangeSchema } from '#services/nodes.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
+import { NODE_LIMITS } from './node-limits.mjs';
 
 /** @import { Operation } from '../types.d.ts' */
 
@@ -81,6 +82,7 @@ const NODES = [
     roles: READ,
     params: idParams,
   },
+  ...NODE_LIMITS,
   {
     method: 'GET',
     path: `${V1}/nodes/:id/samples`,

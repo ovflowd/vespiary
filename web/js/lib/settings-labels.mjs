@@ -103,7 +103,7 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'swarm.review.autoShipWhenTriaged':
     'What is left becomes follow-ups. When this is off, an owner decides.',
   'swarm.maxConcurrentJobs':
-    'Per node. A node can override it with its own capacity.',
+    "Per node. A node's gear on the Nodes page can set another.",
   'swarm.review.paused':
     'Pause all review loops, including projects with their own review settings.',
   'swarm.review.provider':

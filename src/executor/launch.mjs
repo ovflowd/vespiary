@@ -20,6 +20,7 @@ import { newTrackedJob, readPid, resetAttempt } from './job-files.mjs';
 import { askToLaunch } from './launcher-health.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
 import { jobCpu } from './limits.mjs';
+import { limitsInForce } from './node-limits.mjs';
 import {
   POOL_SLICE,
   startIsolatedLimits,
@@ -249,6 +250,7 @@ const startWrapper = async (
  */
 const startPrepared = async (runtime, item, prepared) => {
   const executor = await runtime.ctx.services.settings.get('executor');
+  const { limits } = await limitsInForce(runtime.ctx);
   const launcher = await chooseLauncher(runtime, executor, prepared.env);
   const { queue } = runtime;
   const { job, attempt } = item.state;
@@ -292,7 +294,7 @@ const startPrepared = async (runtime, item, prepared) => {
   await saveState(runtime.paths, item);
   item.pid = await startWrapper(runtime, item, {
     launcher,
-    limits: executor.limits,
+    limits,
     env: prepared.env,
   });
   await watchResources(item);
