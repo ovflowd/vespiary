@@ -364,7 +364,7 @@ const readMessages = async (context, options, base) => {
  * @param {FinalizeResult} result - Evidence */
 const saveIntegration = async (context, input, options, result) => {
   const { workspace } = input;
-  const before = await position(context, options);
+  const before = await position(context, options, Boolean(input.seal));
   if (
     input.job.createdBy === 'merge-queue' &&
     input.job.metadata?.replayChange === true

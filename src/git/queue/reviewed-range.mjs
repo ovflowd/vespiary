@@ -21,6 +21,18 @@ const unknownRange =
  * False when the required commit cannot be proven reachable.
  */
 export async function includesCommit(options, tip, candidate) {
+  // Whoever asks for one commit twice wants to know whether it is there, and
+  // most of the time it is not. Only a full id can be compared below.
+  let excluded = false;
+  if (tip !== candidate && /^[a-f0-9]{40}$/.test(candidate)) {
+    const merged = await runGit(['merge-base', candidate, tip], options);
+    // The merge base of a commit and its descendant is the commit itself. A
+    // tag or a missing object never gets this answer.
+    if (merged.code === 0 && merged.stdout.trim() === candidate) {
+      return true;
+    }
+    excluded = merged.code === 0;
+  }
   const probe = await runGit(['cat-file', '--batch-check=%(objecttype)'], {
     ...options,
     input: `${candidate}\n`,
@@ -33,6 +45,9 @@ export async function includesCommit(options, tip, candidate) {
   }
   if (probe.stdout.trim() !== 'commit') {
     throw conflict('Invalid candidate');
+  }
+  if (excluded) {
+    return false;
   }
   const ancestry = await runGit(
     ['merge-base', '--is-ancestor', candidate, tip],

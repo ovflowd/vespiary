@@ -29,6 +29,9 @@ const lossy = text => text.includes('\uFFFD');
  * @param {string} to - Commit or tree
  * @returns {Promise<Changes>} Every file that differs */
 export async function changes(run, from, to) {
+  if (from === to) {
+    return new Map();
+  }
   const args = ['-r', '-z', '--raw', '--no-abbrev', '--no-renames'];
   const out = await run(['diff-tree', ...args, from, to]);
   const fields = out.split('\0');
