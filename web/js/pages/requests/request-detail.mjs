@@ -133,6 +133,18 @@ const replyDraft = id => {
   return { draft, update };
 };
 
+const OWN_HINT =
+  'You wrote this request, so your reply goes to the orchestrator as your next message. If you close the request with it, it is only saved here.';
+
+/**
+ * @param {{ source: string, personId?: string | null }} request - The request
+ * @returns {boolean} Whether the viewer wrote it themself, in chat or here
+ */
+const isOwnRequest = ({ source, personId }) =>
+  (source === 'chat' || source === 'web') &&
+  Boolean(personId) &&
+  personId === authState.value?.user?.person?.id;
+
 /**
  * Preserve a draft when the thread closes while composing.
  * @param {{text:string, discard:()=>void}} props - Saved reply and discard action
@@ -148,11 +160,12 @@ const UnsentReply = ({ text, discard }) =>
 /**
  * Replies to an open request and optionally closes it.
  *
- * @param {{ id: string, readOnly?: boolean, onSent: (closed: boolean) => Promise<void> | void }}
- * props - Request id, editability and the callback after sending
+ * @param {{ id: string, readOnly?: boolean, own?: boolean, onSent: (closed: boolean) => Promise<void> | void }}
+ * props - Request id, editability, whether the viewer asked it, and the
+ * callback after sending
  * @returns {Markup} The form
  */
-export const ReplyForm = ({ id, readOnly, onSent }) => {
+export const ReplyForm = ({ id, readOnly, own, onSent }) => {
   const { draft, update } = replyDraft(id);
   const { text, close, busy, pendingClose } = draft.value;
   /** Clears the stored reply.
@@ -195,7 +208,7 @@ export const ReplyForm = ({ id, readOnly, onSent }) => {
       onInput=${(/** @type {string} */ value) => update({ text: value })}
       textarea=${{ disabled: pendingClose }}
       rows=${4}
-      hint="Delivered to where the request came from (same chat, DM stays DM)."
+      hint=${own ? OWN_HINT : 'Delivered to where the request came from (same chat, DM stays DM).'}
     />
     <div class="row between">
       <${CheckField}
@@ -310,6 +323,7 @@ export const RequestView = ({ data, onClose, onReopen, onReplied }) => {
         key=${data.id}
         id=${data.id}
         readOnly=${!canReply}
+        own=${isOwnRequest(data)}
         onSent=${onReplied}
       />`
     }

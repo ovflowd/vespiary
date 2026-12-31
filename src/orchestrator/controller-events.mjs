@@ -1,6 +1,7 @@
 import { can } from '#access/index.mjs';
 import { GATE_OWNER_KIND } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
+import { NEVER_SENT } from '#services/request-follow-up.mjs';
 
 import { startsOn } from './cli-login.mjs';
 import { FINISHED_JOB_EVENTS, WATCHED_SECTIONS } from './constants.mjs';
@@ -15,6 +16,7 @@ import { currentOwnerRequest, queueMessage } from './wake-events.mjs';
 import { requestKey } from './wake.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { HumanRequest } from '#services/request-types.d.ts' */
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
@@ -95,45 +97,60 @@ const deliverOwnerLine = async (
 };
 
 /**
- * A new request: the owner's own chat messages are typed into a tmux session
- * (or wake a headless one). The tmux guard picks up other requests on its tick,
- * messages the owner only forwarded too.
+ * How many replies the requester wrote right before this one that nobody
+ * answered. This one replaces their queued lines, so it has to name them.
+ *
+ * @param {HumanRequest} request - The request
+ * @param {string} replyId - The reply being handed over
+ * @returns {number} The count, without the request itself
+ */
+const earlierReplies = ({ replies = [] }, replyId) => {
+  const before = replies.slice(
+    0,
+    replies.findIndex(item => item.id === replyId)
+  );
+  const answered = before.findLastIndex(
+    item => item.deliveredAt !== NEVER_SENT
+  );
+
+  return before.length - 1 - answered;
+};
+
+/**
+ * Hands a person's words on a request to the orchestrator: an owner's are typed
+ * into a tmux session (or queued for a headless one), anything else wakes it.
+ * The tmux guard picks up what is not typed on its tick.
  *
  * @param {Wiring} wiring - The controller's parts
- * @param {VespiaryEvent} event - The `request.posted` event
+ * @param {object} words - What arrived
+ * @param {string} words.requestId - The request it is on
+ * @param {string | null} words.personId - Who may have it typed in
+ * @param {string} [words.replyId] - The reply holding them, else the request's
+ * text
  * @returns {Promise<void>}
  */
-const onRequestPosted = async (wiring, event) => {
+const handOver = async (wiring, { requestId, personId, replyId }) => {
   const { runtime, headless } = wiring;
   const { services } = runtime;
-  const { data } = event;
-  if (data.pending === false || typeof data.requestId !== 'string') {
-    return;
-  }
 
   // Each orchestrator hears every request; only the one it goes to acts.
-  const mine = await runtime.coordinator.owns(
-    runtime.id,
-    'request',
-    data.requestId
-  );
+  const mine = await runtime.coordinator.owns(runtime.id, 'request', requestId);
   if (!mine) {
     return;
   }
 
-  if (
-    data.source !== 'chat' ||
-    typeof data.personId !== 'string' ||
-    data.forwarded === true
-  ) {
+  if (!personId) {
     headless.wake();
 
     return;
   }
 
-  const person = await services.people.get(data.personId).catch(() => null);
-  const request = await services.requests.get(data.requestId);
-  if (!person || !can(person, 'decision.authorize')) {
+  const person = await services.people.get(personId).catch(() => null);
+  const request = await services.requests.get(requestId);
+  const text = replyId
+    ? request.replies?.find(item => item.id === replyId)?.text
+    : request.text;
+  if (!person || !text || !can(person, 'decision.authorize')) {
     headless.wake();
 
     return;
@@ -146,11 +163,57 @@ const onRequestPosted = async (wiring, event) => {
   const line = ownerChatMessage({
     requestId: request.id,
     name: person.name,
-    platform: channel?.platform ?? 'chat',
+    platform: channel?.platform ?? request.source,
     dm: request.chatKind === 'dm',
-    text: request.text,
+    text,
+    earlier: replyId ? earlierReplies(request, replyId) : null,
   });
   await deliverOwnerLine(wiring, request, line);
+};
+
+/**
+ * A new request: the owner's own chat messages are typed in. Messages the
+ * owner only forwarded are not their words.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {VespiaryEvent} event - The `request.posted` event
+ * @returns {Promise<void>}
+ */
+const onRequestPosted = async (wiring, { data }) => {
+  if (data.pending === false || typeof data.requestId !== 'string') {
+    return;
+  }
+
+  const typed =
+    data.source === 'chat' &&
+    typeof data.personId === 'string' &&
+    data.forwarded !== true;
+  await handOver(wiring, {
+    requestId: data.requestId,
+    personId: typed ? String(data.personId) : null,
+  });
+};
+
+/**
+ * Whoever asked wrote again on their request: it arrives as their chat message
+ * would. Only what was written at the dashboard is typed in as theirs, since a
+ * program can write with their token.
+ *
+ * @param {Wiring} wiring - The controller's parts
+ * @param {VespiaryEvent} event - The `request.replied` event
+ * @returns {Promise<void>}
+ */
+const onRequestReplied = async (wiring, { data }) => {
+  const { own, closed, requestId, replyId, personId, present } = data;
+  if (own !== true || closed === true || typeof requestId !== 'string') {
+    return;
+  }
+
+  await handOver(wiring, {
+    requestId,
+    personId: present === true ? String(personId) : null,
+    replyId: String(replyId),
+  });
 };
 
 /**
@@ -408,6 +471,7 @@ export const subscribeEvents = wiring => {
 
   return [
     events.on('request.posted', guarded(onRequestPosted)),
+    events.on('request.replied', guarded(onRequestReplied)),
     events.on('request.reopened', guarded(onRequestReopened)),
     events.on('approval.decided', guarded(onApproval)),
     events.on('approval.expired', guarded(onApproval)),

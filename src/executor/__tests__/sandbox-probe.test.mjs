@@ -239,11 +239,24 @@ esac`
       !boxed.args.includes('--proc'),
       'this smoke test needs a worker that denies fresh procfs'
     );
+    const node = await runCommand(
+      boxed.command,
+      [
+        ...boxed.args.slice(0, -1 - args.length),
+        process.execPath,
+        '-p',
+        'process.execPath',
+      ],
+      { cwd: dir, env, timeoutMs: 20_000 }
+    );
     const result = await runCommand(boxed.command, boxed.args, {
       cwd: dir,
       env,
+      input: '',
       timeoutMs: 20_000,
     });
+    assert.equal(node.code, 0, node.stderr);
+    assert.equal(node.stdout.trim(), process.execPath);
     assert.match(result.stdout, /"type":"thread\.started"/, result.stderr);
   });
 

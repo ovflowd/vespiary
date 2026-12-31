@@ -17,11 +17,13 @@ import { result } from './result.mjs';
 /**
  * @param {ToolCall} call - Authenticated caller
  * @returns
- * {{ agentOnly: boolean; by: string; principal?: string; }}
- * The actor, any audit principal, and whether the caller has agent-only access.
+ * {{ agentOnly: boolean; by: string; principal?: string; personId?: string | null; }}
+ * The actor, any audit principal, the person a token acts as, and whether the
+ * caller has agent-only access.
  */
 export const requestActor = call => ({
   ...call.actor,
+  personId: call.auth.personId,
   agentOnly: call.auth.role !== 'admin',
 });
 

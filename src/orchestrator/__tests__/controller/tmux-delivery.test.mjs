@@ -571,6 +571,56 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(enterPresses(h), 1);
   });
 
+  it('types in only what an owner adds to their own request from the dashboard', async () => {
+    await h.orchestrator.tick();
+    const owner = await h.services.people.create({
+      name: 'Alice',
+      roles: ['owner'],
+    });
+    const member = await h.services.people.create({
+      name: 'Bob',
+      roles: ['member'],
+    });
+    const asked = await h.services.requests.post({
+      text: 'status?',
+      source: 'web',
+      fromLabel: 'Alice',
+      personId: owner.id,
+    });
+    const other = await h.services.requests.post({
+      text: 'status?',
+      source: 'web',
+      fromLabel: 'Bob',
+      personId: member.id,
+    });
+    await settle();
+    assert.equal(enterPresses(h), 0);
+
+    await h.services.requests.reply(other.id, 'and the tests', {
+      by: 'passkey:bob',
+      personId: member.id,
+    });
+    await settle();
+    assert.equal(enterPresses(h), 0);
+    await h.services.requests.reply(asked.id, 'push it now', {
+      by: 'token:script',
+      personId: owner.id,
+    });
+    await settle();
+    assert.equal(enterPresses(h), 0);
+    await h.services.requests.reply(asked.id, 'only the docs', {
+      by: 'passkey:alice',
+      personId: owner.id,
+      present: true,
+    });
+
+    await waitUntil(() => enterPresses(h) === 1, { what: "the owner's reply" });
+    assert.match(
+      pastedTexts(h)[0] ?? '',
+      /\[chat from Alice via web, request r_\w+: .*\]\n\nonly the docs$/
+    );
+  });
+
   it('leaves what the owner only forwarded to the requests', async () => {
     await h.orchestrator.tick();
     const owner = await h.services.people.create({
