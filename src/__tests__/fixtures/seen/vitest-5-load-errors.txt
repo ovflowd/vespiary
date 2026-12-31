@@ -1,0 +1,28 @@
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  load/a.test.mjs [ load/a.test.mjs ]
+Error: Cannot find module './gone.mjs' imported from /work/shop/load/a.test.mjs
+ ❯ load/a.test.mjs:1:1
+      1| import './gone.mjs';
+       | ^
+      2| import { test } from 'vitest';
+      3| test('x', () => {});
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  load/b.test.mjs > y
+Error: no
+ ❯ load/b.test.mjs:3:9
+      1| import { test } from 'vitest';
+      2| test('y', () => {
+      3|   throw new Error('no');
+       |         ^
+      4| });
+      5|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

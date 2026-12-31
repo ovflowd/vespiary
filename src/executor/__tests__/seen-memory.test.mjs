@@ -14,8 +14,9 @@ const READER = pathToFileURL(`${import.meta.dirname}/../seen-tests.mjs`).href;
 const HEAP_MAX = 50;
 
 /** @param {Shape} shape - Output of a check that ends with 1
+ * @param {string} [source] - Its text, if that is another one
  * @returns {{said:number|null,names:number,endMs:number}} How many failed, how many are named, and the time at the end */
-function measure(shape) {
+function measure(shape, source = String(shape)) {
   const { status, stdout, stderr } = spawnSync(
     process.execPath,
     [
@@ -28,7 +29,7 @@ function measure(shape) {
         const bytes = Buffer.from(text);
         for (let i = 0; i < bytes.length; i += 65536) to(bytes.subarray(i, i + 65536));
       };
-      (${shape})(print(seen.output), print(seen.error));
+      (${source})(print(seen.output), print(seen.error));
       const start = performance.now();
       const said = seen.end(1, { cwd: '/w', mask: String });
       const endMs = performance.now() - start;
@@ -76,4 +77,111 @@ it('of Node keeps no long names and no chunks of the output', () => {
   // It took 171 ms.
   assert.ok(endMs < 50, String(endMs));
   assert.deepEqual([said, names], [166, 1]);
+});
+
+it('of Vitest keeps no suites without an end', () => {
+  // It took more than 1.8 GB, which ended the program.
+  const { said } = measure((out, err) => {
+    const fails = Array.from({ length: 200 }, (_, n) => ` FAIL  a.js > x${n}`);
+    err(`⎯⎯ Failed Tests 200 ⎯⎯\n${fails.join('\n')}\n`);
+    out(' RUN  v5.1.2 /w\n\n ❯ a.js (200 tests | 200 failed) 90000ms\n');
+    for (let n = 0; n < 1000; n++) {
+      out(`${' '.repeat(3 + 2 * n)}❯ ${'a'.repeat(3500 - 2 * n)} (200)\n`);
+    }
+    for (let n = 0; n < 200; n++) {
+      out(`${' '.repeat(2003)}× t${n} 40000ms\n`);
+    }
+    out(
+      '\n Test Files  1 failed (1)\n      Tests  200 failed (200)\n   Duration  1s\n'
+    );
+  });
+  assert.equal(said, null);
+});
+
+/** @type {Shape} */
+const belowLongSuites = out => {
+  out(' RUN  v5.1.2 /w\n\n ❯ a.js (201 tests | 1 failed) 90000ms\n');
+  for (let n = 0; n < 31; n++) {
+    out(`${' '.repeat(3 + 2 * n)}❯ ${'漢'.repeat(4000)} (201)\n`);
+  }
+  for (let n = 0; n < 200; n++) {
+    out(`${' '.repeat(65)}MARK t${n} 40000ms\n`);
+  }
+};
+
+for (const mark of ['×', '✓']) {
+  it(`of Vitest joins no long names of suites (${mark})`, () => {
+    const { said } = measure(
+      belowLongSuites,
+      String(belowLongSuites).replace('MARK', mark)
+    );
+    assert.equal(said, null);
+  });
+}
+
+it('of Vitest keeps no chunks of the output', () => {
+  const { said, names, endMs } = measure((out, err) => {
+    const noise = `漢${'x'.repeat(60_000)}\n`;
+    err('⎯⎯ Failed Tests 200 ⎯⎯\n');
+    for (let n = 0; n < 200; n++) {
+      err(` FAIL  number/${n}.test.js > failed test number ${n}\n${noise}`);
+    }
+    out(' RUN  v5.1.2 /w\n\n');
+    for (let n = 0; n < 200; n++) {
+      out(
+        ` ❯ folder/of/${n}.js (1 test) 90000ms\n   ✓ suite number ${n} (1)\n     ✓ slow test number ${n} 40000ms\nstderr | folder/of/${n}.js > x\n${noise}`
+      );
+    }
+    for (let n = 0; n < 200; n++) {
+      out(
+        ` ❯ number/${n}.test.js (1 test | 1 failed) 90000ms\n   × failed test number ${n} 5ms\n${noise}`
+      );
+    }
+    out(
+      '\n Test Files  200 failed | 200 passed (400)\n      Tests  200 failed | 200 passed (400)\n   Duration  1s\n'
+    );
+  });
+  assert.deepEqual([said, names], [200, 25]);
+  assert.ok(endMs < 50, String(endMs));
+});
+
+it('of Playwright keeps no chunks of the output', () => {
+  const { said, names, endMs } = measure(out => {
+    const noise = `漢${'x'.repeat(60_000)}\n`;
+    out('Running 600 tests using 1 worker\n\n');
+    for (let n = 0; n < 200; n++) {
+      out(
+        `  ✓  ${2 * n + 1} a.js:${n}:1 › slow test number ${n} (40.0s)\n  ✘  ${2 * n + 2} a.js:${n}:2 › failed test number ${n} (1ms)\n${noise}`
+      );
+    }
+    for (let n = 0; n < 200; n++) {
+      out(`  ✘  ${n + 401} a.js:${n}:3 › flaky test number ${n} (1ms)\n`);
+    }
+    for (const [kind, column] of [
+      ['failed', 2],
+      ['flaky', 3],
+    ]) {
+      out(`  200 ${kind}\n`);
+      for (let n = 0; n < 200; n++) {
+        out(`    a.js:${n}:${column} › ${kind} test number ${n} ───\n`);
+      }
+    }
+    out('  200 passed (1.0h)\n');
+  });
+  assert.deepEqual([said, names], [200, 25]);
+  assert.ok(endMs < 50, String(endMs));
+});
+
+it('of Playwright keeps little for each of many tests', () => {
+  const { said } = measure(out => {
+    out('Running 400000 tests using 1 worker\n\n');
+    for (let n = 0; n < 400_000; n += 1000) {
+      const lines = Array.from(
+        { length: 1000 },
+        (_, k) => `  ✓  ${(n + k) * 7919 * 32} a.js:1:1 › x (1ms)`
+      );
+      out(`${lines.join('\n')}\n`);
+    }
+  });
+  assert.equal(said, null);
 });

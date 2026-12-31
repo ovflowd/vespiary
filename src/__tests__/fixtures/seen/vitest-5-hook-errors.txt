@@ -1,0 +1,30 @@
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  hook/a.test.mjs > s
+Error: hook
+ ❯ hook/a.test.mjs:4:11
+      2| describe('s', () => {
+      3|   afterAll(() => {
+      4|     throw new Error('hook');
+       |           ^
+      5|   });
+      6|   test('x', () => {});
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  hook/a.test.mjs > y
+Error: no
+ ❯ hook/a.test.mjs:9:9
+      7| });
+      8| test('y', () => {
+      9|   throw new Error('no');
+       |         ^
+     10| });
+     11|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+

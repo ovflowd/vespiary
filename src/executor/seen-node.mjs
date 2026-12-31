@@ -15,9 +15,13 @@ import { SLOW_MS } from './check-evidence.mjs';
 /** `folders` are those that its error names the file in.
  * @typedef {{line:string,file:string,folders:Set<string>}} Failure */
 /** @typedef {{file:string,naming:boolean,failures:Failure[]}} Listing The list at the end */
-/** @typedef {{path:string,ms:number}} Slow */
 /** `file` is as the runner sees it from its own folder.
  * @typedef {{path?:string,ms:number,file:string,folders:string[]}} Failed Without a path if nobody can tell its name */
+/** Not every runner prints the file of a test that passed.
+ * @typedef {Pick<Failed,'path'|'ms'> & Partial<Failed>} Slow */
+/** What a run says, if all of it agrees. `flaky` counts what the runner itself repeated,
+ * `untimed` says that it prints no times.
+ * @typedef {{ran:number,failed:Failed[],flaky?:number,slow:Slow[],untimed?:boolean}} Read */
 
 /** Characters of a line, and of a name with those of the suites around it. */
 export const LINE_MAX = 4096;
@@ -25,8 +29,8 @@ export const LINE_MAX = 4096;
  * looking for secrets in all of it takes long. */
 export const PATH_MAX = 600;
 /** Lines kept of each kind. */
-const LINES_MAX = 200;
-const DEPTH_MAX = 32;
+export const LINES_MAX = 200;
+export const DEPTH_MAX = 32;
 
 /** What Node prints after the tree, in this order. */
 const TOTALS = [
@@ -91,11 +95,11 @@ function pathOf(titles) {
 /** A part of a string can keep all of it, here a whole chunk of the output.
  * @param {string} text - To remember
  * @returns {string} It, on its own */
-const alone = text => Buffer.from(text).toString();
+export const alone = text => Buffer.from(text).toString();
 
 /** @param {string} text - Name
  * @returns {number} A small number that equal names share */
-function numberOf(text) {
+export function numberOf(text) {
   let sum = 0;
   for (let i = 0; i < text.length; i++) {
     sum = Math.imul(sum + text.charCodeAt(i) + 1, 16_777_619);
@@ -199,7 +203,7 @@ function readTree(tree, line) {
 
 /** @param {Failure|undefined} failure - Whose error this is
  * @param {string} line - Of the error, which names files with their whole path */
-function readError(failure, line) {
+export function readError(failure, line) {
   const at = failure ? line.indexOf(`/${failure.file}:`) : -1;
   if (failure && at !== -1 && failure.folders.size < 2) {
     const before = line.slice(0, at);
@@ -250,7 +254,7 @@ const known = result =>
  * @param {Record<string,number>} totals - What Node counted
  * @param {Tree} tree - Lines before that
  * @param {Listing} listing - Lines after it
- * @returns {{ran:number,failed:Failed[],slow:Slow[]}} The tests to tell about */
+ * @returns {Read} The tests to tell about */
 function agreed(totals, tree, { failures }) {
   const { open, results, names, failed, slow } = tree;
   const { tests, suites, pass, fail, cancelled, skipped, todo } = totals;
@@ -287,7 +291,7 @@ function agreed(totals, tree, { failures }) {
   };
 }
 
-/** @returns {{line:(line:string,whole:boolean)=>void,result:()=>ReturnType<typeof agreed>}}
+/** @returns {{line:(line:string,whole:boolean)=>void,result:()=>Read}}
  * Takes each line, or its start if it is too long. Both throw if there is nothing to say */
 export function nodeReader() {
   /** @type {Tree} */
@@ -324,7 +328,7 @@ export function nodeReader() {
         readTree(tree, line);
       }
     },
-    /** @returns {ReturnType<typeof agreed>} The tests to tell about */
+    /** @returns {Read} The tests to tell about */
     result: () => {
       requireProof(counted === TOTALS.length);
       return agreed(totals, tree, listing);

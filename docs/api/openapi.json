@@ -24255,7 +24255,9 @@
                             "format": {
                               "type": "string",
                               "enum": [
-                                "node"
+                                "node",
+                                "vitest",
+                                "playwright"
                               ]
                             },
                             "ran": {
@@ -24272,6 +24274,9 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 1000000000
+                            },
+                            "untimed": {
+                              "type": "boolean"
                             },
                             "tests": {
                               "maxItems": 25,

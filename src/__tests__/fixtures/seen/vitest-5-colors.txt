@@ -1,0 +1,23 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.1.2 [39m[90m/work/shop[39m
+
+ [31m❯[39m red/cart.test.mjs [2m([22m[2m7 tests[22m[2m | [22m[31m3 failed[39m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 9[2mms[22m[39m
+   [31m❯[39m cart [2m(6)[22m
+     [32m✓[39m is empty[32m 1[2mms[22m[39m
+     [31m❯[39m totals [2m(3)[22m
+[31m       [31m×[31m shows the discount[39m[32m 5[2mms[22m[39m
+       [32m✓[39m comes back[32m 1[2mms[22m[39m[33m (retry x1)[39m
+[31m       [31m×[31m never works[39m[32m 0[2mms[22m[39m[33m (retry x1)[39m
+     [2m[90m↓[39m[22m is shared
+     [32m✓[39m is known[32m 1[2mms[22m[39m
+[31m   [31m×[31m sends[39m[32m 1[2mms[22m[39m
+ [31m❯[39m red/mail.test.mjs [2m([22m[2m3 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[32m 6[2mms[22m[39m
+[31m   [31m×[31m sends[39m[32m 4[2mms[22m[39m
+[31m   [31m×[31m twice[39m[32m 0[2mms[22m[39m
+[31m   [31m×[31m twice[39m[32m 0[2mms[22m[39m
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[31m6 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[2m | [22m[36m1 expected fail[39m[2m | [22m[33m1 skipped[39m[90m (10)[39m
+[2m   Start at [22m 05:59:59
+[2m   Duration [22m 184ms[2m (tests 40%, import 35%, worker 14%, transform 10%, environment 1%)[22m
+

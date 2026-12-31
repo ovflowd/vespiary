@@ -1,0 +1,29 @@
+
+Running 2 tests using 1 worker
+
+  ✓  1 red/cart.spec.mjs:3:3 › cart › is empty (0ms)
+  ✘  2 red/cart.spec.mjs:6:5 › cart › totals › comes back (2ms)
+  ✓  3 red/cart.spec.mjs:6:5 › cart › totals › comes back (retry #1) (2ms)
+
+
+  1) red/cart.spec.mjs:6:5 › cart › totals › comes back ────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 1
+    Received: 0
+
+      4 |   test.describe('totals', () => {
+      5 |     test('shows the discount', () => expect({ off: 1 }).toEqual({ off: 2 }));
+    > 6 |     test('comes back', ({}, { retry }) => expect(retry).toBe(1));
+        |                                                         ^
+      7 |     test('gives up', ({}, { retry }) => {
+      8 |       test.skip(retry === 1, 'nobody is there');
+      9 |       throw new Error('once');
+        at /work/shop/red/cart.spec.mjs:6:57
+
+    Error Context: test-results/red-cart-cart-totals-comes-back/error-context.md
+
+  1 flaky
+    red/cart.spec.mjs:6:5 › cart › totals › comes back ─────────────────────────────────────────────
+  1 passed (447ms)

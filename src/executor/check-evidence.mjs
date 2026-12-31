@@ -47,10 +47,12 @@ const smallCount = z.int().min(0).max(1_000_000_000);
  * only the history and the pages for people use it. */
 export const seenSchema = z
   .object({
-    format: z.enum(['node']),
+    format: z.enum(['node', 'vitest', 'playwright']),
     ran: smallCount,
     failed: smallCount,
     flaky: smallCount,
+    // The runner printed no times, so nobody knows which tests were slow.
+    untimed: z.boolean().optional(),
     tests: z
       .array(
         z.object({

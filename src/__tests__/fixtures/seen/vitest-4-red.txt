@@ -1,0 +1,21 @@
+
+ RUN  v4.1.12 /work/shop
+
+ ❯ red/cart.test.mjs (7 tests | 3 failed | 1 skipped) 10ms
+     ✓ is empty 1ms
+       × shows the discount 5ms
+       ✓ comes back 1ms (retry x1)
+       × never works 0ms (retry x1)
+     ↓ is shared
+     ✓ is known 1ms
+   × sends 1ms
+ ❯ red/mail.test.mjs (3 tests | 3 failed) 7ms
+   × sends 5ms
+   × twice 1ms
+   × twice 0ms
+
+ Test Files  2 failed (2)
+      Tests  6 failed | 2 passed | 1 expected fail | 1 skipped (10)
+   Start at  06:00:02
+   Duration  251ms (transform 12ms, setup 0ms, import 28ms, tests 17ms, environment 0ms)
+

@@ -4,7 +4,7 @@ import { api } from './api.mjs';
 import { plural, spacedDuration, truncate } from './format.mjs';
 import { useResource } from './use-resource.mjs';
 
-/** @import { CheckLabel, CheckOverview, KnownCheck, KnownFailures } from '../check-types.d.ts' */
+/** @import { CheckLabel, CheckOverview, KnownCheck, KnownFailures, ShownTest } from '../check-types.d.ts' */
 /** @import { Resource, Tone } from '../types.d.ts' */
 
 /** @typedef {{id:string,labels:CheckLabel[],text:string}} Note What is known about a failure */
@@ -129,6 +129,20 @@ export const reasonsOf = check =>
   check.labels
     .map((label, i) => because(i ? 'It' : 'This check', check, label))
     .join(' ');
+
+/** @param {ShownTest} test - Notable test
+ * @returns {string} What happened to it */
+export const testLine = ({ failed, flaky, longestMs, seen }) =>
+  [
+    failed > 0 && `failed on ${plural(failed, 'commit')}`,
+    flaky > 0 &&
+      `passed and failed on the same commit, on ${plural(flaky, 'commit')}`,
+    // Playwright prints 88 seconds as "1.5m".
+    longestMs !== null &&
+      `took up to ${seen ? 'about ' : ''}${spacedDuration(longestMs)}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
 /** Being slow explains no failure.
  * @param {CheckLabel[]} labels - Of a check or a test

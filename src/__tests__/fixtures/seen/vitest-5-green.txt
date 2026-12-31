@@ -1,0 +1,18 @@
+
+ RUN  v5.1.2 /work/shop
+
+ ✓ green/mail.test.mjs (1 test) 2ms
+stdout | green/cart.test.mjs > says a word
+   ✓ invented 90000ms
+
+ ✓ green/cart.test.mjs (7 tests | 1 skipped | 1 todo) 31406ms
+   ✓ cart (5)
+     ✓ totals (2)
+       ✓ waits for the bank 31001ms
+   ✓ warms up 402ms
+
+ Test Files  2 passed (2)
+      Tests  6 passed | 1 skipped | 1 todo (8)
+   Start at  06:00:22
+   Duration  31.49s (tests 100%)
+

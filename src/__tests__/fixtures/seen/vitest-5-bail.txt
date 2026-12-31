@@ -1,0 +1,19 @@
+
+ RUN  v5.1.2 /work/shop
+
+ ❯ red/cart.test.mjs (7 tests | 1 failed | 1 skipped) 10ms
+   ❯ cart (6)
+     ✓ is empty 1ms
+     ❯ totals (3)
+       × shows the discount 7ms
+       · comes back
+       · never works
+     ↓ is shared
+     · is known
+   · sends
+
+ Test Files  1 failed (2)
+      Tests  1 failed | 1 passed | 1 skipped (7)
+   Start at  06:00:01
+   Duration  118ms (tests 36%, import 34%, transform 16%, worker 13%, environment 1%)
+

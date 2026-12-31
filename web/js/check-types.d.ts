@@ -31,6 +31,8 @@ export interface ShownTest {
   failed: number;
   flaky: number;
   longestMs: number | null;
+  /** Only the runner printed its name, and its time as exactly as it does. */
+  seen?: boolean;
 }
 
 /** What is known about a check, beside a failure of it. */

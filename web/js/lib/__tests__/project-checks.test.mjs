@@ -13,6 +13,7 @@ import {
   notesOnRuns,
   reasonsOf,
   summaryOf,
+  testLine,
 } from '../project-checks.mjs';
 
 const MINUTE = 60_000;
@@ -199,6 +200,19 @@ it('says nothing of others if every test that failed is flaky', () => {
   assert.deepEqual(notes([check], [red(['z', 'x'])]), [
     'flaky: The test “adds up” also failed by chance on 2 commits.',
   ]);
+});
+
+it('says what happened to a test, and no printed time as an exact one', () => {
+  const long = test({ failed: 1, flaky: 0, longestMs: 90_000 });
+  assert.equal(testLine(long), 'failed on 1 commit, took up to 1 min 30 s');
+  assert.equal(
+    testLine({ ...long, seen: true }),
+    'failed on 1 commit, took up to about 1 min 30 s'
+  );
+  assert.equal(
+    testLine(test({ failed: 0, flaky: 2 })),
+    'passed and failed on the same commit, on 2 commits'
+  );
 });
 
 it('explains no failure with a slow check or test', () => {

@@ -8,6 +8,7 @@ import {
   notesOnRuns,
   reasonsOf,
   summaryOf,
+  testLine,
   useKnownFailures,
   useProjectChecks,
 } from '../lib/project-checks.mjs';
@@ -161,18 +162,6 @@ const Stopped = ({ changes, total, flaky }) =>
       )}
     </ul>
   </div>`;
-
-/** @param {ShownTest} test - Notable test
- * @returns {string} What happened to it */
-const testLine = ({ failed, flaky, longestMs }) =>
-  [
-    failed > 0 && `failed on ${plural(failed, 'commit')}`,
-    flaky > 0 &&
-      `passed and failed on the same commit, on ${plural(flaky, 'commit')}`,
-    longestMs !== null && `took up to ${spacedDuration(longestMs)}`,
-  ]
-    .filter(Boolean)
-    .join(', ');
 
 /** @param {{tests:ShownTest[]}} props - The worst first
  * @returns {Markup} The tests that failed, passed on retry or were slow */

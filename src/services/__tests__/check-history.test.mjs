@@ -360,6 +360,61 @@ for (const driver of DRIVERS) {
       );
     });
 
+    it('says nothing of tests that a runner repeated until they passed', async () => {
+      // Playwright counts them, but it takes one that was skipped then for one too.
+      const seen = {
+        ...printed(0),
+        format: /** @type {const} */ ('playwright'),
+        flaky: 2,
+      };
+      for (const letter of ['a', 'b', 'c', 'd', 'e']) {
+        await landed(commit(letter), [ran(0), ran(1, { seen })]);
+      }
+      const { checkHistory } = t.services;
+      const checks = await checkHistory.overview(project);
+      const step = checks.find(({ name }) => name === 'npm test');
+      assert.deepEqual(
+        [step?.labels, step?.failed, step?.flaky, step?.share],
+        [[], 0, 0, { passed: 5, of: 5 }]
+      );
+      assert.deepEqual(
+        step?.tests.map(({ name, labels, failed, flaky }) => [
+          name,
+          labels,
+          failed,
+          flaky,
+        ]),
+        [['slow', ['slow'], 0, 0]]
+      );
+    });
+
+    it('takes no test for fast in a run without times', async () => {
+      for (const letter of ['a', 'b', 'c', 'd', 'e']) {
+        await landed(commit(letter), [ran(0), ran(1, { seen: printed(0) })]);
+      }
+      // Another reporter, which says only which tests failed.
+      const { tests, ...sums } = printed(1);
+      const [failed] = tests;
+      const seen = { ...sums, untimed: true, tests: [failed] };
+      for (const letter of ['1', '2', '3', '4', '5', '6']) {
+        await landed(commit(letter), [ran(0), ran(1, { code: 1, seen })]);
+      }
+      const { checkHistory } = t.services;
+      const checks = await checkHistory.overview(project);
+      const step = checks.find(({ name }) => name === 'npm test');
+      assert.deepEqual(
+        step?.tests.map(({ name, labels, failed: count }) => [
+          name,
+          labels,
+          count,
+        ]),
+        [
+          ['slow', ['slow'], 0],
+          ['case 0', [], 6],
+        ]
+      );
+    });
+
     it('never counts what a runner printed together with a report', async () => {
       const id = testId(1);
       const test = { id, file: 'a.js', name: 'one', durationMs: 40_000 };

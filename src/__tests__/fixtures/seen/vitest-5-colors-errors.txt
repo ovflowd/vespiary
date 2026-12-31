@@ -1,0 +1,105 @@
+[90mstderr[2m | red/cart.test.mjs[2m > [22m[2msends
+[22m[39mno mail
+
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 6 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m red/cart.test.mjs[2m > [22mcart[2m > [22mtotals[2m > [22mshows the discount
+[31m[1mAssertionError[22m: expected { off: 1 } to deeply equal { off: 2 }[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[2m  {[22m
+[32m-   "off": 2,[39m
+[31m+   "off": 1,[39m
+[2m  }[22m
+
+[36m [2m❯[22m red/cart.test.mjs:[2m6:57[22m[39m
+    [90m  4|[39m   [34mtest[39m([32m'is empty'[39m[33m,[39m () [33m=>[39m {})[33m;[39m
+    [90m  5|[39m   [34mdescribe[39m([32m'totals'[39m[33m,[39m () [33m=>[39m {
+    [90m  6|[39m     test('shows the discount', () => expect({ off: 1 }).toEqual({ off:…
+    [90m   |[39m                                                         [31m^[39m
+    [90m  7|[39m     [34mtest[39m([32m'comes back'[39m[33m,[39m { retry[33m:[39m [34m1[39m }[33m,[39m () [33m=>[39m {
+    [90m  8|[39m       [35mif[39m (tries[33m++[39m [33m===[39m [34m0[39m) [35mthrow[39m [35mnew[39m [33mError[39m([32m'once'[39m)[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/6]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m red/cart.test.mjs[2m > [22mcart[2m > [22mtotals[2m > [22mnever works[2m (initial run, 1st retry)[22m
+[31m[1mError[22m: always[39m
+[36m [2m❯[22m red/cart.test.mjs:[2m11:13[22m[39m
+    [90m  9|[39m     })[33m;[39m
+    [90m 10|[39m     [34mtest[39m([32m'never works'[39m[33m,[39m { retry[33m:[39m [34m1[39m }[33m,[39m () [33m=>[39m {
+    [90m 11|[39m       [35mthrow[39m [35mnew[39m [33mError[39m([32m'always'[39m)[33m;[39m
+    [90m   |[39m             [31m^[39m
+    [90m 12|[39m     })[33m;[39m
+    [90m 13|[39m   })[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/6]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m red/cart.test.mjs[2m > [22msends
+[31m[1mAssertionError[22m: expected 1 to be 2 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 2[39m
+[31m+ 1[39m
+
+[36m [2m❯[22m red/cart.test.mjs:[2m19:18[22m[39m
+    [90m 17|[39m [34mtest[39m([32m'sends'[39m[33m,[39m () [33m=>[39m {
+    [90m 18|[39m   console[33m.[39m[34merror[39m([32m'no mail'[39m)[33m;[39m
+    [90m 19|[39m   expect[33m.[39m[34msoft[39m([34m1[39m)[33m.[39m[34mtoBe[39m([34m2[39m)[33m;[39m
+    [90m   |[39m                  [31m^[39m
+    [90m 20|[39m   expect[33m.[39m[34msoft[39m([34m2[39m)[33m.[39m[34mtoBe[39m([34m3[39m)[33m;[39m
+    [90m 21|[39m })[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/6]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m red/cart.test.mjs[2m > [22msends
+[31m[1mAssertionError[22m: expected 2 to be 3 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 3[39m
+[31m+ 2[39m
+
+[36m [2m❯[22m red/cart.test.mjs:[2m20:18[22m[39m
+    [90m 18|[39m   console[33m.[39m[34merror[39m([32m'no mail'[39m)[33m;[39m
+    [90m 19|[39m   expect[33m.[39m[34msoft[39m([34m1[39m)[33m.[39m[34mtoBe[39m([34m2[39m)[33m;[39m
+    [90m 20|[39m   expect[33m.[39m[34msoft[39m([34m2[39m)[33m.[39m[34mtoBe[39m([34m3[39m)[33m;[39m
+    [90m   |[39m                  [31m^[39m
+    [90m 21|[39m })[33m;[39m
+    [90m 22|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/6]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m red/mail.test.mjs[2m > [22msends
+[31m[1mAssertionError[22m: expected 'a' to be 'b' // Object.is equality[39m
+
+Expected: [32m"b"[39m
+Received: [31m"a"[39m
+
+[36m [2m❯[22m red/mail.test.mjs:[2m2:33[22m[39m
+    [90m  1|[39m [35mimport[39m { expect[33m,[39m test } [35mfrom[39m [32m'vitest'[39m[33m;[39m
+    [90m  2|[39m [34mtest[39m([32m'sends'[39m[33m,[39m () [33m=>[39m [34mexpect[39m([32m'a'[39m)[33m.[39m[34mtoBe[39m([32m'b'[39m))[33m;[39m
+    [90m   |[39m                                 [31m^[39m
+    [90m  3|[39m test[33m.[39m[34meach[39m([[34m1[39m[33m,[39m [34m2[39m])([32m'twice'[39m[33m,[39m () [33m=>[39m {
+    [90m  4|[39m   [35mthrow[39m [35mnew[39m [33mError[39m([32m'both'[39m)[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/6]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m red/mail.test.mjs[2m > [22mtwice
+[41m[1m FAIL [22m[49m red/mail.test.mjs[2m > [22mtwice
+[31m[1mError[22m: both[39m
+[36m [2m❯[22m red/mail.test.mjs:[2m4:9[22m[39m
+    [90m  2|[39m [34mtest[39m([32m'sends'[39m[33m,[39m () [33m=>[39m [34mexpect[39m([32m'a'[39m)[33m.[39m[34mtoBe[39m([32m'b'[39m))[33m;[39m
+    [90m  3|[39m test[33m.[39m[34meach[39m([[34m1[39m[33m,[39m [34m2[39m])([32m'twice'[39m[33m,[39m () [33m=>[39m {
+    [90m  4|[39m   [35mthrow[39m [35mnew[39m [33mError[39m([32m'both'[39m)[33m;[39m
+    [90m   |[39m         [31m^[39m
+    [90m  5|[39m })[33m;[39m
+    [90m  6|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/6]⎯[22m[39m
+

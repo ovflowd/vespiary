@@ -18,10 +18,12 @@ import {
   SLOW_KEPT,
   SLOW_MS,
 } from './check-evidence.mjs';
-import { LINE_MAX, nodeReader, requireProof } from './seen-node.mjs';
+import { LINE_MAX, nodeReader, PATH_MAX, requireProof } from './seen-node.mjs';
+import { playwrightReader } from './seen-playwright.mjs';
+import { vitestReader } from './seen-vitest.mjs';
 
 /** @import { Seen } from './check-evidence.mjs' */
-/** @import { Failed } from './seen-node.mjs' */
+/** @import { Read } from './seen-node.mjs' */
 /** @typedef {{cwd:string,mask:(text:string)=>string}} Place Where the check ran, and what hides secrets */
 /** `file` is the one below the check's own folder, if it is known.
  * @typedef {{id:string,path:string,ms:number,file:string,result:'failed'|'passed'}} Known */
@@ -30,10 +32,18 @@ import { LINE_MAX, nodeReader, requireProof } from './seen-node.mjs';
 const BYTES_MAX = 64 * 1024 * 1024;
 /** Of all runs of a job. */
 const TIME_MAX_MS = 1000;
-/** The sums of other runners. One of them beside Node's can mean that it ran
- * Node, or that the check has two parts. */
-const OTHER_RUNNER =
-  /^(?:Tests:? +\d|Test (?:Files|Suites):? +\d|(?:=+ )?\d+ (?:pass|fail|flaky|examples?,)|# tests \d|test result: |ok {2}\t|--- (?:PASS|FAIL): |OK \(\d+ test)/;
+/** The sum of a runner. Two kinds can mean that one runner ran the other, or that
+ * the check has two parts. */
+const SUM =
+  /^(?:ℹ tests \d|Tests:? +\d|Test (?:Files|Suites):? +\d|(?:=+ )?\d+ (?:pass|fail|flaky|examples?,)|# tests \d|test result: |ok {2}\t|--- (?:PASS|FAIL): |OK \(\d+ test)/;
+/** Those of the runners that are read. */
+const READ = {
+  node: /^ℹ/,
+  vitest: /^Test(?:s| Files) {2}/,
+  playwright: /^\d+ (?:failed|flaky|passed \([\d.]+[a-z]+\))$/,
+};
+/** @typedef {keyof typeof READ} Format */
+const formats = /** @type {Format[]} */ (Object.keys(READ));
 /** Nobody sees these, and a secret with one inside is not recognized. */
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
@@ -137,13 +147,12 @@ function bounded(spentBefore) {
   };
 }
 
-/** Node names a file from the folder it was started in, which can be another one
- * than the check's. The error of a failed test has the whole path.
- * @param {Failed[]} failed - All of one run, so of one folder
+/** A runner names a file from the folder it was started in, which can be another
+ * one than the check's. Something else in its output has the whole path.
+ * @param {Set<string>} folders - Those that a run names, which had only one
  * @param {string} cwd - Of the check
  * @returns {(file:string)=>string} The file below that folder, or nothing if it is not certain */
-function fileFinder(failed, cwd) {
-  const folders = new Set(failed.flatMap(test => test.folders));
+function fileFinder(folders, cwd) {
   const [folder] = folders;
   return file => {
     if (folders.size !== 1 || !file) {
@@ -167,7 +176,9 @@ function harmless(text, mask) {
   }
   const line = onOneLine(text);
   const spellings = new Set([text.replaceAll(UNSEEN, ''), line]);
-  return [...spellings].every(value => mask(value) === value) ? line : undefined;
+  return [...spellings].every(value => mask(value) === value)
+    ? line
+    : undefined;
 }
 
 /** @param {Known} test - What was read
@@ -190,17 +201,20 @@ function toTest({ id, path, ms, file, result }, { mask }) {
   ];
 }
 
-/** @param {string} file - As the runner names it, if it does
+/** @param {Format} format - Of the output
+ * @param {string} file - As the runner names it, if it does
  * @param {string} path - Whole name
  * @returns {string} Id, which no test of a report has */
-const idOf = (file, path) =>
-  hash('sha256', JSON.stringify(['node', file, path]));
+const idOf = (format, file, path) =>
+  hash('sha256', JSON.stringify([format, file, path]));
 
-/** @param {ReturnType<ReturnType<typeof nodeReader>['result']>} read - What agrees in itself
+/** @param {Format} format - Of the output
+ * @param {Read} read - What agrees in itself
  * @param {number|null} code - Exit code of the check
  * @param {Place} place - Of the check
  * @returns {{sums:Omit<Seen,'tests'>,tests:Known[]}} What to keep, before anybody looked at the names */
-function summarize({ ran, failed, slow }, code, { cwd }) {
+function summarize(format, read, code, { cwd }) {
+  const { ran, failed, flaky = 0, slow, untimed } = read;
   requireProof(code === Number(failed.length > 0));
   // A file that cannot load is no test.
   requireProof(
@@ -208,34 +222,43 @@ function summarize({ ran, failed, slow }, code, { cwd }) {
       ({ file, path }) => file && !`/${file}`.endsWith(`/${path ?? '/'}`)
     )
   );
-  const find = fileFinder(failed, cwd);
-  const red = failed.flatMap(({ path, ms, file }) =>
-    path ? [{ id: idOf(file, path), path, ms, file }] : []
+  const folders = [...failed, ...slow].flatMap(test => test.folders ?? []);
+  const find = fileFinder(new Set(folders), cwd);
+  /** @type {Known[]} */
+  const tests = [
+    ...failed.map(test => ({
+      ...test,
+      result: /** @type {const} */ ('failed'),
+    })),
+    ...slow.map(test => ({ ...test, result: /** @type {const} */ ('passed') })),
+  ].flatMap(({ path, ms, file = '', result }) =>
+    path && path.length <= PATH_MAX
+      ? [{ id: idOf(format, file, path), path, ms, file, result }]
+      : []
   );
-  const same = Map.groupBy(red, test => test.id);
+  const same = Map.groupBy(tests, test => test.id);
+  /** @param {Known['result']} result - How they went
+   * @returns {Known[]} The tests that nothing else has the name of */
+  const alone = result =>
+    tests.filter(
+      test => test.result === result && same.get(test.id)?.length === 1
+    );
   return {
-    sums: { format: 'node', ran, failed: failed.length, flaky: 0 },
+    sums: {
+      format,
+      ran,
+      failed: failed.length,
+      flaky,
+      ...(untimed && { untimed }),
+    },
     tests: [
-      ...red
-        .filter(test => same.get(test.id)?.length === 1)
+      ...alone('failed')
         .toSorted((a, b) => (a.id < b.id ? -1 : 1))
-        .slice(0, FAILED_KEPT)
-        .map(test => ({
-          ...test,
-          file: find(test.file),
-          result: /** @type {const} */ ('failed'),
-        })),
-      ...slow
+        .slice(0, FAILED_KEPT),
+      ...alone('passed')
         .toSorted((a, b) => b.ms - a.ms)
-        .slice(0, SLOW_KEPT)
-        .map(({ path, ms }) => ({
-          id: idOf('', path),
-          path,
-          ms,
-          file: '',
-          result: /** @type {const} */ ('passed'),
-        })),
-    ],
+        .slice(0, SLOW_KEPT),
+    ].map(test => ({ ...test, file: find(test.file) })),
   };
 }
 
@@ -244,19 +267,41 @@ function summarize({ ran, failed, slow }, code, { cwd }) {
  * @returns {{output:(chunk:Buffer)=>void,error:(chunk:Buffer)=>void,spentMs:()=>number,heldUpMs:()=>number,end:(code:number|null,place:Place)=>Seen|undefined}}
  * Handlers of the two streams, the time they took and by how much they held up the check, and what the run says */
 export function seenTests(spentBefore = 0) {
-  const node = nodeReader();
+  /** @typedef {ReturnType<typeof nodeReader> & Partial<ReturnType<typeof vitestReader>>} Reader */
+  /** @type {Map<Format,Reader>} */
+  const readers = new Map([
+    ['node', nodeReader()],
+    ['vitest', vitestReader()],
+    ['playwright', playwrightReader()],
+  ]);
+  /** @type {Format|undefined} */
+  let format;
   const { run, requireTime, spentMs, heldUpMs } = bounded(spentBefore);
   let bytes = 0;
-  /** @param {string} line - Of either stream */
-  const look = line => {
+  /** All read along, and what one cannot read ends only that one.
+   * @param {'line'|'error'} stream - Where the line is from
+   * @returns {(line:string,whole:boolean)=>void} Handler */
+  const look = stream => (line, whole) => {
     requireTime();
-    requireProof(!OTHER_RUNNER.test(line.trimStart()));
+    const text = line.trimStart();
+    if (SUM.test(text)) {
+      const own = formats.find(name => READ[name].test(text));
+      // No runner here has its sum on stderr, so it is that of another run.
+      requireProof(own && stream === 'line' && (!format || format === own));
+      format = own;
+    }
+    for (const [name, reader] of readers) {
+      try {
+        reader[stream]?.(line, whole);
+      } catch {
+        readers.delete(name);
+      }
+    }
+    // The checks after this one need the time.
+    requireProof(readers.size);
   };
-  const stdout = lines((line, whole) => {
-    look(line);
-    node.line(line, whole);
-  });
-  const stderr = lines(look);
+  const stdout = lines(look('line'));
+  const stderr = lines(look('error'));
   /** @param {ReturnType<typeof lines>} stream - Where the output belongs
    * @returns {(chunk:Buffer)=>void} Handler */
   const reading = stream => chunk => {
@@ -278,7 +323,11 @@ export function seenTests(spentBefore = 0) {
       run(() => {
         stdout.end();
         stderr.end();
-        const { sums, tests } = summarize(node.result(), code, place);
+        const read = format && readers.get(format)?.result();
+        if (!format || !read) {
+          return;
+        }
+        const { sums, tests } = summarize(format, read, code, place);
         return {
           ...sums,
           tests: tests.flatMap(test => {

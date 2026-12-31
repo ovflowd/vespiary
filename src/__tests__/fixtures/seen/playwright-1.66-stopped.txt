@@ -1,0 +1,36 @@
+
+Running 8 tests using 1 worker
+
+  ✓  1 red/cart.spec.mjs:3:3 › cart › is empty (1ms)
+  ✘  2 red/cart.spec.mjs:5:5 › cart › totals › shows the discount (3ms)
+Testing stopped early after 1 maximum allowed failures.
+
+
+  1) red/cart.spec.mjs:5:5 › cart › totals › shows the discount ────────────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+    -   "off": 2,
+    +   "off": 1,
+      }
+
+      3 |   test('is empty', () => {});
+      4 |   test.describe('totals', () => {
+    > 5 |     test('shows the discount', () => expect({ off: 1 }).toEqual({ off: 2 }));
+        |                                                         ^
+      6 |     test('comes back', ({}, { retry }) => expect(retry).toBe(1));
+      7 |     test('gives up', ({}, { retry }) => {
+      8 |       test.skip(retry === 1, 'nobody is there');
+        at /work/shop/red/cart.spec.mjs:5:57
+
+    Error Context: test-results/red-cart-cart-totals-shows-the-discount/error-context.md
+
+  1 failed
+    red/cart.spec.mjs:5:5 › cart › totals › shows the discount ─────────────────────────────────────
+  6 did not run
+  1 passed (248ms)
+  1 error was not a part of any test, see above for details

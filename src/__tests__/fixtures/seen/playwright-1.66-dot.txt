@@ -1,0 +1,155 @@
+
+Running 8 tests using 1 worker
+·×F×±×°°×F×°F°
+
+  1) red/cart.spec.mjs:5:5 › cart › totals › shows the discount ────────────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+    -   "off": 2,
+    +   "off": 1,
+      }
+
+      3 |   test('is empty', () => {});
+      4 |   test.describe('totals', () => {
+    > 5 |     test('shows the discount', () => expect({ off: 1 }).toEqual({ off: 2 }));
+        |                                                         ^
+      6 |     test('comes back', ({}, { retry }) => expect(retry).toBe(1));
+      7 |     test('gives up', ({}, { retry }) => {
+      8 |       test.skip(retry === 1, 'nobody is there');
+        at /work/shop/red/cart.spec.mjs:5:57
+
+    Error Context: test-results/red-cart-cart-totals-shows-the-discount/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+    -   "off": 2,
+    +   "off": 1,
+      }
+
+      3 |   test('is empty', () => {});
+      4 |   test.describe('totals', () => {
+    > 5 |     test('shows the discount', () => expect({ off: 1 }).toEqual({ off: 2 }));
+        |                                                         ^
+      6 |     test('comes back', ({}, { retry }) => expect(retry).toBe(1));
+      7 |     test('gives up', ({}, { retry }) => {
+      8 |       test.skip(retry === 1, 'nobody is there');
+        at /work/shop/red/cart.spec.mjs:5:57
+
+    Error Context: test-results/red-cart-cart-totals-shows-the-discount-retry1/error-context.md
+
+  2) red/cart.spec.mjs:14:1 › sends @mail ──────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      12 |   test.skip('is shared', () => {});
+      13 | });
+    > 14 | test('sends', { tag: '@mail' }, () => expect(1).toBe(2));
+         |                                                 ^
+      15 |
+        at /work/shop/red/cart.spec.mjs:14:49
+
+    Error Context: test-results/red-cart-sends/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      12 |   test.skip('is shared', () => {});
+      13 | });
+    > 14 | test('sends', { tag: '@mail' }, () => expect(1).toBe(2));
+         |                                                 ^
+      15 |
+        at /work/shop/red/cart.spec.mjs:14:49
+
+    Error Context: test-results/red-cart-sends-retry1/error-context.md
+
+  3) red/mail.spec.mjs:3:1 › sends ─────────────────────────────────────────────────────────────────
+
+    Error: no mail
+
+      2 | test.describe.configure({ mode: 'serial' });
+      3 | test('sends', () => {
+    > 4 |   throw new Error('no mail');
+        |         ^
+      5 | });
+      6 | test('is told', () => {});
+      7 |
+        at /work/shop/red/mail.spec.mjs:4:9
+
+    Error Context: test-results/red-mail-sends/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: no mail
+
+      2 | test.describe.configure({ mode: 'serial' });
+      3 | test('sends', () => {
+    > 4 |   throw new Error('no mail');
+        |         ^
+      5 | });
+      6 | test('is told', () => {});
+      7 |
+        at /work/shop/red/mail.spec.mjs:4:9
+
+    Error Context: test-results/red-mail-sends-retry1/error-context.md
+
+  4) red/cart.spec.mjs:6:5 › cart › totals › comes back ────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 1
+    Received: 0
+
+      4 |   test.describe('totals', () => {
+      5 |     test('shows the discount', () => expect({ off: 1 }).toEqual({ off: 2 }));
+    > 6 |     test('comes back', ({}, { retry }) => expect(retry).toBe(1));
+        |                                                         ^
+      7 |     test('gives up', ({}, { retry }) => {
+      8 |       test.skip(retry === 1, 'nobody is there');
+      9 |       throw new Error('once');
+        at /work/shop/red/cart.spec.mjs:6:57
+
+    Error Context: test-results/red-cart-cart-totals-comes-back/error-context.md
+
+  5) red/cart.spec.mjs:7:5 › cart › totals › gives up ──────────────────────────────────────────────
+
+    Error: once
+
+       7 |     test('gives up', ({}, { retry }) => {
+       8 |       test.skip(retry === 1, 'nobody is there');
+    >  9 |       throw new Error('once');
+         |             ^
+      10 |     });
+      11 |   });
+      12 |   test.skip('is shared', () => {});
+        at /work/shop/red/cart.spec.mjs:9:13
+
+    Error Context: test-results/red-cart-cart-totals-gives-up/error-context.md
+
+  3 failed
+    red/cart.spec.mjs:5:5 › cart › totals › shows the discount ─────────────────────────────────────
+    red/cart.spec.mjs:14:1 › sends @mail ───────────────────────────────────────────────────────────
+    red/mail.spec.mjs:3:1 › sends ──────────────────────────────────────────────────────────────────
+  2 flaky
+    red/cart.spec.mjs:6:5 › cart › totals › comes back ─────────────────────────────────────────────
+    red/cart.spec.mjs:7:5 › cart › totals › gives up ───────────────────────────────────────────────
+  1 skipped
+  1 did not run
+  1 passed (2.0s)

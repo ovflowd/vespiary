@@ -128,6 +128,23 @@ it('names the tests of a check without a reader, and only of such a check', asyn
   assert.equal(report.seen, undefined);
 });
 
+it('reads Vitest from both of its streams', async t => {
+  const next = await runner(t);
+  const files = ['vitest-5-red', 'vitest-5-red-errors'].map(name =>
+    RED.replace('node-26-red', name)
+  );
+  const [, , script] = printsRed;
+  const both = script
+    .replace(JSON.stringify(RED), JSON.stringify(files[0]))
+    .replace(
+      ';',
+      `;process.stderr.write(require('node:fs').readFileSync(${JSON.stringify(files[1])}));`
+    );
+  const { seen, code } = await next([process.execPath, '-e', both]);
+  assert.deepEqual([code, seen?.format, seen?.failed], [1, 'vitest', 6]);
+  assert.equal(seen?.tests.length, 4);
+});
+
 it('an error while reading changes nothing about the check', async t => {
   const next = await runner(t);
   const record = await next(printsRed, {

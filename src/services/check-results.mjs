@@ -70,11 +70,12 @@ const folderOf = file => {
   return folder === '.' ? '' : folder;
 };
 
-/** @param {Seen} seen - What a run without a report printed
- * @returns {{failures:number,tests:TestResult[],seen:true}} As `notable` gives it */
-const notableSeen = ({ failed, flaky, tests }) => ({
+/** Without times, a run says as little about them as one that nothing could read.
+ * @param {Seen} seen - What a run without a report printed
+ * @returns {{failures:number|null,tests:TestResult[],seen:true}} As `notable` gives it */
+const notableSeen = ({ failed, flaky, untimed, tests }) => ({
   seen: true,
-  failures: failed + flaky,
+  failures: untimed ? null : failed + flaky,
   tests: tests
     .slice(0, TESTS_MAX)
     .map(({ id, name, file, result, durationMs = null }) => ({
