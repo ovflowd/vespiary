@@ -8,7 +8,7 @@ wait_up() { for _ in $(seq 60); do curl -fsS -o /dev/null "http://127.0.0.1:7700
 state() { systemctl is-active vespiary.service vespiary.socket vespiary-agent.socket vespiary-memory.socket | tr '\n' ' '; echo; vespiary --version; systemctl show vespiary.service -p ExecStart -p User -p DropInPaths -p NRestarts | cut -c1-240; }
 
 # GitHub's image lets anybody write here, which no server does and Vespiary rightly refuses.
-chown root:root /usr/local /usr/local/bin; chmod go-w /usr/local /usr/local/bin; ls -ld /usr/local /usr/local/bin
+chown root:root /opt /usr/local /usr/local/bin; chmod go-w /opt /usr/local /usr/local/bin; chmod -R go-w /opt/node; ls -ld /opt /opt/node /opt/node/bin /usr/local /usr/local/bin
 say "the released version, as on the host"
 useradd --system --home-dir /var/lib/vespiary --create-home --shell /bin/bash vespiary
 useradd --system --no-create-home --home-dir /nonexistent --gid vespiary --shell /usr/sbin/nologin vespiary-agent
