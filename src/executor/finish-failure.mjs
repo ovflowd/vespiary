@@ -9,6 +9,7 @@ import {
 import { blameLogin } from '#providers/login-files.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { namesRefusal, refusedSignIn } from '#providers/sign-in-refusal.mjs';
+import { fitsInteger } from '#store/sql.mjs';
 
 import { triedLogins } from './account-lending.mjs';
 import { LOGIN_RENEWED, RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
@@ -302,7 +303,7 @@ export const fail = async (runtime, item, status) => {
         item.stopping !== 'timeout' &&
         status?.reason !== 'provider-config' &&
         status?.reason !== 'spawn-error',
-      exitCode: status?.exitCode ?? null,
+      exitCode: fitsInteger(status?.exitCode ?? null),
       memory: {
         peak: Math.max(item.memoryPeak ?? 0, status?.memoryPeak ?? 0),
         oom,

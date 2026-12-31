@@ -1,24 +1,11 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { jobStatusSchema } from '#executor/schemas.mjs';
-
 import { completeBody, failBody, runningBody } from '../schemas.mjs';
 
 const lease = { jobId: 'j', leaseToken: 't' };
 
 it('an exit code that no column holds does not keep a job from ending', () => {
-  const status = {
-    signal: null,
-    reason: 'exit',
-    error: null,
-    isError: false,
-    sessionId: null,
-    resultText: '',
-    usage: [],
-    startedAt: 1,
-    finishedAt: 2,
-  };
   for (const [sent, kept] of [
     [0, 0],
     [255, 255],
@@ -32,7 +19,6 @@ it('an exit code that no column holds does not keep a job from ending', () => {
     for (const [schema, body] of /** @type {const} */ ([
       [completeBody, lease],
       [failBody, { ...lease, error: 'red' }],
-      [jobStatusSchema, status],
     ])) {
       const { exitCode } = schema.parse({ ...body, exitCode: sent });
       assert.equal(exitCode, kept);

@@ -5,8 +5,10 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { describeFailure, failureLog } from '../failure.mjs';
+import { fail } from '../finish-failure.mjs';
+import { jobStatusSchema } from '../schemas.mjs';
 
-/** @import { JobStatus, TrackedJob } from '../types.d.ts' */
+/** @import { ExecutorRuntime, JobStatus, TrackedJob } from '../types.d.ts' */
 
 /**
  * @param {Partial<TrackedJob>} [overrides]
@@ -237,4 +239,42 @@ describe('failureLog', () => {
       assert.equal(text, `its ${closed}.log (EACCES) could not be read`);
     }
   });
+});
+
+it('says an exit code that the database cannot hold, and sends none', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-exit-'));
+  /** @type {any[]} */
+  const sent = [];
+  const file = join(dir.path, 'none');
+  const runtime = /** @type {ExecutorRuntime} */ (
+    /** @type {unknown} */ ({
+      paths: { job: () => ({ dir: dir.path, stderr: file, setup: file }) },
+      ctx: { clock: { now: () => 0 } },
+      log: { warn: () => {} },
+      flags: { running: true },
+      timings: { retryMs: 1 },
+      queue: {
+        fail: async (/** @type {unknown[]} */ ...args) => {
+          sent.push(args[2]);
+        },
+      },
+    })
+  );
+  const job = { provider: 'claude', metadata: {} };
+  for (const [exitCode, stored] of [
+    // An access violation on Windows.
+    [0xc0000005, null],
+    [7, 7],
+  ]) {
+    const tracked = item({
+      id: 'j',
+      state: /** @type {any} */ ({ job, timeoutMin: 30 }),
+    });
+    // As it comes from the file that the wrapper wrote.
+    const ended = jobStatusSchema.parse(status({ exitCode }));
+    await fail(runtime, tracked, ended);
+    const { error, exitCode: code } = sent.at(-1);
+    assert.match(error, new RegExp(`exit code ${exitCode}\\b`));
+    assert.equal(code, stored);
+  }
 });

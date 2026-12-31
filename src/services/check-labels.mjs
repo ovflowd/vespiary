@@ -172,21 +172,18 @@ function isSlow(results, slowMs) {
  * are no longer among those that count. It is information: nothing is left out,
  * and no result changes, because of one.
  * @param {Run[]} runs - Counted runs of a step or a test, newest first
- * @param {{now:number,slowMs:number}} limits - Clock, and from when it is slow
+ * @param {{now:number,slowMs:number,tried?:boolean}} limits - Clock, from when it is slow, and of a test whether its step has enough results: each flake is proof by itself, however few runs name the test
  * @param {Run[]} [timed] - The runs that say something about its time, if they are others
  * @returns {Label[]} What to say about it */
-export function labelsOf(runs, { now, slowMs }, timed = runs) {
+export function labelsOf(runs, { now, slowMs, tried }, timed = runs) {
   const results = perCommit(runs);
   /** @type {Label[]} */
   const labels = [];
-  if (enough(results) && flakesIn(results) >= FLAKY_COMMITS) {
+  if ((tried ?? enough(results)) && flakesIn(results) >= FLAKY_COMMITS) {
     labels.push('flaky');
   }
   if (isSlow(perCommit(timed), slowMs)) {
     labels.push('slow');
-  }
-  if (!enough(results)) {
-    return labels;
   }
   const flakes = new Set(
     results

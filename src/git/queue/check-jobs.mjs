@@ -126,7 +126,8 @@ export async function countChecks({ services, log }, lane, commits, own) {
   const branch = qualifiedBranchName(lane.base);
   try {
     const earlier = await checkHistory.waitingJobs(lane.project, commits);
-    for (const id of new Set([...own, ...earlier])) {
+    // A pass is kept of a test that failed before, so the failure comes first.
+    for (const id of new Set([...earlier, ...own])) {
       // Its record can be deleted.
       const job = await jobs.get(id).catch(() => undefined);
       if (job) {

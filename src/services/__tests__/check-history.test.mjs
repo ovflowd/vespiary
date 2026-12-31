@@ -10,6 +10,7 @@ import { pino } from 'pino';
 
 import { createSecrets } from '#core/secrets.mjs';
 import { compactTests } from '#executor/check-report.mjs';
+import { countChecks } from '#git/queue/check-jobs.mjs';
 import { pruneTables } from '#janitor/tables.mjs';
 import { createServices } from '#services/index.mjs';
 import { overlap } from '#test/overlap.mjs';
@@ -1082,6 +1083,29 @@ for (const driver of DRIVERS) {
       assert.deepEqual(gone, [['case 1', [], 2, 0]]);
       const passed = await said('passed');
       assert.deepEqual(passed, [['case 1', ['flaky'], 0, 2]]);
+    });
+
+    it('sees a flake from its first run on, and names it after the second', async () => {
+      const fails = ran(1, { code: 1, compact: report(3, n => n === 1) });
+      const passes = ran(1, { compact: report(3) });
+      const ctx = /** @type {any} */ ({
+        services: t.services,
+        log: { warn: assert.fail },
+      });
+      const lane = { project: project.id, base: 'main' };
+      const said = [];
+      // Red, run again and landed, on the last two of five commits.
+      for (const letter of ['a', 'b', 'c', 'd', 'e']) {
+        if (letter > 'c') {
+          await checked(commit(letter), [ran(0), fails]);
+        }
+        const last = await checked(commit(letter), [ran(0), passes]);
+        await countChecks(ctx, lane, [commit(letter)], [last.id]);
+        const checks = await t.services.checkHistory.overview(project);
+        const step = checks.find(({ name }) => name === 'npm test');
+        said.push(step?.tests.map(test => [test.labels, test.flaky]));
+      }
+      assert.deepEqual(said, [[], [], [], [[[], 1]], [[['flaky'], 2]]]);
     });
 
     it('settles a job whatever numbers its node sends', async () => {

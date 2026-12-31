@@ -249,6 +249,17 @@ it('takes no test for fast because nothing read a run', () => {
   assert.deepEqual(most, ['slow'], 'four of five are enough');
 });
 
+it('calls a test flaky at its second flake, if its check ran often enough', () => {
+  // Nobody knew the test before, so no other run names it.
+  const flake = listed('a', { result: 'flaky' });
+  const runs = runsOf('pppxx', n => ({ tests: n > 2 ? [flake] : [] }));
+  const own = testRuns(runs, 'a');
+  assert.deepEqual(labelsOf(own, { ...limits, tried: true }), ['flaky']);
+  assert.deepEqual(labelsOf(own, { ...limits, tried: false }), []);
+  const once = testRuns(runs.slice(0, 4), 'a');
+  assert.deepEqual(labelsOf(once, { ...limits, tried: true }), []);
+});
+
 it('knows of a test only what its rows say', () => {
   const runs = runsOf('pfffx', n => ({
     failures: [null, 1, 2, null, 1][n],
