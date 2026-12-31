@@ -16,6 +16,7 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { flakesIn } from '../check-flakes.mjs';
 import { saveResults } from '../check-rows.mjs';
+import { completionOutcome } from '../job-model.mjs';
 
 const DAY = 86_400_000;
 const unit = ['npm', 'test'];
@@ -154,9 +155,10 @@ for (const driver of DRIVERS) {
     /** A check job of the queue, finished on its commit.
      * @param {string} sha - What the queue asked for
      * @param {CheckRun[]} checkRuns - What the node says
-     * @param {{node?:string,parent?:string,content?:string}} [more]
+     * @param {{node?:string,parent?:string,content?:string}} [more] - Where it ran, for which work, and what it says it tested
      * @returns {Promise<Job>} */
-    const checked = async (sha, checkRuns, { node = 'node' } = {}) => {
+    const checked = async (sha, checkRuns, more = {}) => {
+      const { node = 'node', parent, content } = more;
       await t.services.queue.enqueue(
         {
           project: project.id,
@@ -164,6 +166,7 @@ for (const driver of DRIVERS) {
           prompt: 'checks',
           mode: 'ro',
           baseRef: sha,
+          parentId: parent,
           metadata: { checks: [unit] },
         },
         queue
@@ -177,8 +180,18 @@ for (const driver of DRIVERS) {
           checkRuns,
           mergeReport: [code ? `${code}-${'e'.repeat(64)}` : 'ok'],
           baseCommit: sha,
+          testedContent: content,
         },
       });
+    };
+    /** @returns {Promise<string>} Work that waits for its checks */
+    const work = async () => {
+      const job = await t.services.queue.enqueue(
+        { project: project.id, title: 'work', prompt: 'x' },
+        { by: 'person:a' }
+      );
+      await t.services.queue.cancel(job.id, { by: 'person:a' });
+      return job.id;
     };
     /** Count jobs whose commit landed, as the queue does.
      * @param {Job[]} jobs */
@@ -542,6 +555,71 @@ for (const driver of DRIVERS) {
       await t.services.projects.update(project.id, { source: '/srv/third' });
       await count(old);
       await none();
+    });
+
+    for (const [kind, run] of /** @type {const} */ ([
+      ['printed', printed],
+      ['reported', reported],
+    ])) {
+      it(`compares a commit built again of the same work, ${kind}`, async () => {
+        const parent = await work();
+        const content = 'b'.repeat(64);
+        // It failed, so it never landed. Then somebody retried.
+        const first = await checked(commit(1), [run(['pays'])], {
+          parent,
+          content,
+        });
+        const again = await checked(commit(2), [run()], { parent, content });
+        assert.equal(again.metadata.testedContent, content);
+        await count(again);
+        const found = await flakes();
+        assert.deepEqual(found, [on('pays', 2)]);
+        const [row] = await rows();
+        assert.equal(row.job_id, first.id);
+      });
+    }
+
+    /** @type {[string,object,object?][]} */
+    const apart = [
+      ['tested something else', { content: 'c'.repeat(64) }],
+      ['says nothing of what it tested', { content: undefined }],
+      ['was for other work', { parent: undefined }],
+      ['ran on another node', { node: 'other' }],
+      ['neither says what it tested', { content: undefined }, {}],
+    ];
+    for (const [what, before, after] of apart) {
+      it(`compares no commit whose check ${what}`, async () => {
+        const parent = await work();
+        const content = 'b'.repeat(64);
+        const same = { parent, content };
+        await checked(commit(1), [printed(['pays'])], { ...same, ...before });
+        const again = await checked(commit(2), [printed()], {
+          ...same,
+          ...(after && { content: undefined }),
+        });
+        await count(again);
+        await none();
+      });
+    }
+
+    it('compares no rebuilt commit of before the project got another repository', async () => {
+      const parent = await work();
+      const same = { parent, content: 'b'.repeat(64) };
+      await checked(commit(1), [printed(['pays'])], same);
+      await t.services.projects.update(project.id, { source: '/srv/another' });
+      t.clock.advance(1000);
+      const again = await checked(commit(2), [printed()], same);
+      await count(again);
+      await none();
+    });
+
+    it('takes what a job tested only from its own completion', () => {
+      const row = {
+        metadata: JSON.stringify({ testedContent: 'b'.repeat(64) }),
+        created_by: 'merge-queue',
+      };
+      const { metadata } = completionOutcome(row, /** @type {any} */ ({}));
+      assert.equal(metadata.testedContent, undefined);
     });
 
     it('adds no row that the other reads of the history see', async () => {

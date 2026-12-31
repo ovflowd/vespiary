@@ -54,6 +54,9 @@ export interface Workspace {
   instructions?: InstructionFile[];
   pendingMerge?: string;
   integratedTree?: string;
+  /** For a check job of the queue: a digest of the tree, parents and message
+   * of the commit it tests. */
+  testedContent?: string;
   /** False when an earlier attempt's worktree was reused. */
   created: boolean;
 }

@@ -175,6 +175,7 @@ const recordMetadata = (item, status, metadata) => {
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
   metadata.checkRuns = status.checkRuns;
+  metadata.testedContent = item.state.workspace?.testedContent;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
   metadata.gatePassed = status.gatePassed ?? false;

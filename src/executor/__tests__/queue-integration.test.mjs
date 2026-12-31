@@ -165,7 +165,7 @@ async function fixture(t, policy, names, setupCommand) {
 }
 
 it('integrates, checks and lands a batch with a real executor', async t => {
-  const { source, until } = await fixture(
+  const { source, until, store } = await fixture(
     t,
     {
       batchSize: 3,
@@ -180,6 +180,14 @@ it('integrates, checks and lands a batch with a real executor', async t => {
     git(source, ['log', '--reverse', '--format=%s', 'main']).split('\n'),
     ['init', 'target', 'a', 'b', 'c']
   );
+  // Each check job says what it tested, and the primary keeps that.
+  const checks = await store.all(
+    "SELECT metadata FROM jobs WHERE created_by='merge-queue' AND title LIKE 'Check %'"
+  );
+  assert.ok(checks.length);
+  for (const { metadata } of checks) {
+    assert.match(JSON.parse(metadata).testedContent, /^[a-f0-9]{64}$/);
+  }
 });
 
 it('starts an integration queued before the upgrade at its base', async t => {

@@ -84,17 +84,42 @@ export function flakesIn(observed) {
   return [...flakes.values()];
 }
 
+/** The queue can build a commit again of the same work, for example after a
+ * retry: other dates, so another id, but the same tree, parents and message.
+ * Its check job says what it tested in one digest.
+ * @param {Pick<ServiceDeps,'store'>} deps - Database, in a transaction
+ * @param {Job} job - Counted check job
+ * @returns {Promise<Row[]>} Ended checks of the same work that tested the same under another id, three at most */
+async function rebuiltJobs(
+  { store },
+  { parentId, projectId, baseRef, metadata }
+) {
+  const content = metadata.testedContent;
+  if (!parentId || typeof content !== 'string') {
+    return [];
+  }
+  return store.all(
+    `SELECT * FROM jobs WHERE parent_id=? AND project_id=? AND created_by='merge-queue'
+    AND state='succeeded' AND base_ref<>? AND metadata ->> 'testedContent'=?
+    ORDER BY created_at DESC,id LIMIT ${JOBS_COMPARED}`,
+    [parentId, projectId, baseRef, content]
+  );
+}
+
 /** The check jobs that ran the same commit on the same node, as far as they are
- * counted. A green run has something to compare with only where one was not.
+ * counted, and those that ran the same content under another id. A green run has
+ * something to compare with of the first kind only where one was not.
  * @param {Pick<ServiceDeps,'store'>} deps - Database, in a transaction
  * @param {Job} job - Counted check job
  * @param {StepResult[]} results - What it says
- * @returns {Promise<Job[]>} The newest of them, three at most */
-export async function earlierJobs({ store }, job, results) {
+ * @returns {Promise<Job[]>} The newest of them, three at most of each kind */
+export async function earlierJobs(deps, job, results) {
+  const { store } = deps;
   const steps = results.filter(step => step.result !== 'unclear');
   if (!steps.length) {
     return [];
   }
+  const rebuilt = await rebuiltJobs(deps, job);
   const red = steps.some(step => troubled(step).length > 0);
   const rows = await store.all(
     `SELECT job_id,MAX(at) AS at FROM check_history${indexedBy(store, 'check_history_counted')}
@@ -110,13 +135,13 @@ export async function earlierJobs({ store }, job, results) {
     ]
   );
   if (!rows.length) {
-    return [];
+    return rebuilt.map(toJob);
   }
-  const found = await store.all(
+  const alike = await store.all(
     `SELECT * FROM jobs WHERE id IN ${sqlList(rows)}`,
     rows.map(row => row.job_id)
   );
-  return found.map(toJob);
+  return [...alike, ...rebuilt].map(toJob);
 }
 
 /** Delete all but the newest rows of a project. Its steps say where to look, as

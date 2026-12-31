@@ -279,6 +279,7 @@ const RESULT_KEYS = [
   'subjectBody',
   'targetCommit',
   'targetConflicts',
+  'testedContent',
   'testsKept',
   'testsOnlyFix',
   'worktree',
@@ -310,6 +311,7 @@ const RUN_KEYS = new Set([
   'subjectBody',
   'targetCommit',
   'targetConflicts',
+  'testedContent',
   'testsKept',
   'testsOnlyFix',
 ]);

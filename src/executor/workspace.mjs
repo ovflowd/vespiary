@@ -1,3 +1,4 @@
+import { hash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
@@ -52,6 +53,29 @@ import {
  *   WorkspaceManagerDeps,
  * } from './types.d.ts'
  */
+
+/** A commit that is built again of the same work has other dates, so another
+ * id. What it holds says that it is the same, so a check job reports that too.
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {Job} job - The job
+ * @param {Workspace} workspace - Its checkout, before anything ran in it
+ * @returns {Promise<string|undefined>} A digest of the tree, parents and message of its commit, for a check job of the queue */
+async function contentOf(context, job, { repoDir, baseCommit }) {
+  if (!isCheckRun(job) || !repoDir) {
+    return;
+  }
+  const raw = await context.probe(
+    ['cat-file', 'commit', String(baseCommit)],
+    context.at(repoDir)
+  );
+  const end = raw?.indexOf('\n\n') ?? -1;
+  if (end === -1) {
+    return;
+  }
+  const headers = String(raw).slice(0, end).split('\n');
+  const kept = headers.filter(line => /^(?:tree|parent) /.test(line));
+  return hash('sha256', JSON.stringify([kept, String(raw).slice(end + 2)]));
+}
 
 /**
  * A git project's workspace: a worktree of the project's shared clone.
@@ -401,6 +425,10 @@ async function prepareWorkspace(context, job, project, auth) {
         `${relative(workspace.root, workspace.cwd)} does not exist at ${job.baseRef ?? 'HEAD'}`
       );
     }
+  }
+  const testedContent = await contentOf(context, job, workspace);
+  if (testedContent) {
+    workspace.testedContent = testedContent;
   }
   if (!readsHistory(job) || !workspace.isGit) {
     return integrateBase(context, workspace, job, { auth });

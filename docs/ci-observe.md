@@ -227,8 +227,10 @@ times, does not end the label **Slow**.
 ### Tests that failed by chance
 
 Vespiary learns this from second runs that happen anyway, and runs nothing for it. Such a run is the
-check of the target after a change failed, a **Retry** of the same commit, or the retry of a test by a
-check with a [reader](merge-queue.md#compare-individual-tests). When a commit is on the branch,
+check of the target after a change failed, a **Retry**, or the retry of a test by a check with a
+[reader](merge-queue.md#compare-individual-tests). A Retry can make the queue build the commit again:
+with the same files, parents and message it counts as the same commit, once the node that runs the check
+is updated. When a commit is on the branch,
 Vespiary compares what its checks said on one node, and keeps each test that failed in one run and
 passed in another:
 
