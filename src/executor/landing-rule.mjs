@@ -111,9 +111,15 @@ export async function unlike(run, landing) {
  * work never edited show nothing but such changes.
  * @param {Run} run - Protected Git
  * @param {Landing} landing - Target, reviewed range and what lands
+ * @param {string} [known] - `sharedVersion` of the same commits, if the caller has it
  * @returns {Promise<Set<string>>} Empty if the review covers all of it */
-export async function differences(run, landing) {
+export async function differences(run, landing, known) {
   const found = await unlike(run, landing);
+  if (known === landing.fork) {
+    return found;
+  }
+  // Any other version can be a commit that Git only made for the caller. No ref
+  // holds it, so it can be gone by now and is made again.
   const shared = await sharedVersion(run, landing);
   if (shared === landing.fork) {
     return found;
@@ -138,9 +144,11 @@ const refuse = paths => {
 /** The rule for every landing, checked where a candidate is built and again
  * right before the push: only what a review has seen may land.
  * @param {Run} run - Protected Git
- * @param {Landing & {repaired?:string[]}} landing - Also the files whose exact result had a review of its own */
-export async function assertReviewed(run, { repaired = [], ...landing }) {
-  const found = await differences(run, landing);
+ * @param {Landing & {repaired?:string[]}} landing - Also the files whose exact result had a review of its own
+ * @param {string} [known] - `sharedVersion` of the same commits, if the caller has it */
+export async function assertReviewed(run, landing, known) {
+  const { repaired = [], ...rest } = landing;
+  const found = await differences(run, rest, known);
   refuse(found.difference(new Set(repaired)));
 }
 
@@ -149,13 +157,14 @@ export async function assertReviewed(run, { repaired = [], ...landing }) {
  * @param {Run} run - Protected Git
  * @param {Range} range - Target and reviewed range
  * @param {string} [attributes] - Commit whose merge attributes apply
- * @returns {Promise<Merged>} Every reviewed file is in conflict if Git crashes */
+ * @returns {Promise<Merged & {shared?:string}>} Also the version it merged from. Every reviewed file is in conflict if Git crashes */
 const mergeOwn = async (run, range, attributes = range.base) => {
   const { base, head, fork } = range;
   try {
     const shared = await sharedVersion(run, range);
     const args = [`--merge-base=${shared}`, base, head];
-    return await mergeTree(run, attributes, args);
+    const merged = await mergeTree(run, attributes, args);
+    return { ...merged, shared };
   } catch (error) {
     ignoreCrash(error);
     const conflicts = await changedPaths(run, fork, head);
@@ -177,26 +186,35 @@ export async function mergesUnaided(run, range) {
  * @param {Range} range - Target and reviewed range
  * @returns {Promise<string>} Tree that lands without another review */
 export async function mergeReviewed(run, range) {
-  const { tree, conflicts } = await mergeOwn(run, range);
+  const { tree, conflicts, shared } = await mergeOwn(run, range);
   if (conflicts.size) {
     throw conflict(
       `Reviewed changes conflict with target in ${named(conflicts)}`
     );
   }
-  await assertReviewed(run, { ...range, result: tree });
+  await assertReviewed(run, { ...range, result: tree }, shared);
   return tree;
 }
 
 /** @param {Run} run - Protected Git
  * @param {Range} range - Target and reviewed range
+ * @param {string} [known] - Tree of the target, if the caller has it
  * @returns {Promise<boolean>} Whether the target has the complete reviewed change */
-export async function isContained(run, range) {
-  const { tree, conflicts } = await mergeOwn(run, range);
-  const target = await run(['rev-parse', `${range.base}^{tree}`]);
-  if (conflicts.size || tree !== target.trim()) {
+export async function isContained(run, range, known) {
+  const { tree, conflicts, shared } = await mergeOwn(run, range);
+  if (conflicts.size) {
     return false;
   }
-  const found = await differences(run, { ...range, result: range.base });
+  let target = known;
+  if (!target) {
+    const out = await run(['rev-parse', `${range.base}^{tree}`]);
+    target = out.trim();
+  }
+  if (tree !== target) {
+    return false;
+  }
+  const landing = { ...range, result: range.base };
+  const found = await differences(run, landing, shared);
   return !found.size;
 }
 

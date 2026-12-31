@@ -70,15 +70,23 @@ export function cleanIntegration(job, tip, source) {
 
 export const completeReport = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
 
+/** @param {GitOptions} options - Private repo
+ * @param {string} head - Reviewed commit
+ * @param {Set<string>} [here] - What `fetchHeads` found, if several were needed
+ * @returns {Promise<boolean>} Whether the repo has it with all its files */
+const isHere = async (options, head, here) =>
+  here ? here.has(head) : includesCommit(options, head, head);
+
 /** Patch IDs ignore whitespace and survive reverts. Require a clean merge of
  * the exact reviewed change that leaves the target tree unchanged.
  * @param {GitOptions} options - Private repo
- * @param {{source:string,tip:string}} target - Protected branch
+ * @param {{source:string,tip:string,tree?:string,here?:Set<string>}} target - Protected branch, its tree and what `fetchHeads` found
  * @param {Entry} entry - Reviewed revision
  * @returns {Promise<boolean | undefined>}
  * Undefined when available evidence is insufficient to establish equivalence.
  */
-export async function contains(options, { source, tip }, entry) {
+export async function contains(options, target, entry) {
+  const { source, tip, tree, here } = target;
   const { head, reviewedBase } = entry;
   delete entry.overlap;
   if (tip === head) {
@@ -87,7 +95,7 @@ export async function contains(options, { source, tip }, entry) {
   if (!reviewedBase || entry.netRange) {
     return false;
   }
-  const present = await includesCommit(options, head, head);
+  const present = await isHere(options, head, here);
   if (!present) {
     const fetched = await gitTry(
       ['fetch', '--no-tags', '--', source, head],
@@ -111,7 +119,8 @@ export async function contains(options, { source, tip }, entry) {
   const range = { base: tip, head, fork: reviewedBase };
   const found = await isContained(
     (args, input) => git(args, { ...options, input }),
-    range
+    range,
+    tree
   ).catch(() => false);
   const { files = 0, contained = 0 } = covered ?? {};
   if (!found && contained < files && contained * 2 > files) {
@@ -175,15 +184,50 @@ async function boundaries(ctx, p, lane, entries) {
   return unproven;
 }
 
+/** Ask the host once for all reviewed commits of a pass. A fetch that fails can
+ * leave commits without their files, so what is here is settled before it, and
+ * after a failure whoever needs a commit fetches it alone.
+ * @param {GitOptions} options - Private repo with nothing but the target
+ * @param {{source:string,tip:string}} target - Pinned remote and protected branch
+ * @param {Entry[]} entries - Work to compare
+ * @returns {Promise<Set<string>|undefined>} The commits that are here with all their files, unknown for a single one */
+const fetchHeads = async (options, { source, tip }, entries) => {
+  const heads = [...new Set(entries.map(({ head }) => head))];
+  if (heads.length < 2) {
+    return;
+  }
+  const input = heads.map(head => `${head}\n`).join('');
+  const check = ['cat-file', '--batch-check=%(objectname)'];
+  const found = await git(check, { ...options, input });
+  const here = new Set(found.split('\n'));
+  const missing = heads.filter(head => !here.has(head));
+  if (missing.length > 1) {
+    // Without the first setting Git writes a small pack as single files while it
+    // arrives. No ref says that the target is here, so without the last one the
+    // host sends all of it again.
+    const args = ['-c', 'fetch.unpackLimit=1', 'fetch', '--no-tags'];
+    const known = `--negotiation-tip=${tip}`;
+    const out = await gitTry(
+      [...args, known, '--', source, ...missing],
+      options
+    );
+    if (out !== null) {
+      missing.forEach(head => here.add(head));
+    }
+  }
+  return here;
+};
+
 /** @param {GitOptions} options - Private repo
- * @param {string} source - Pinned remote
+ * @param {{source:string,here?:Set<string>}} remote - Pinned remote, and what `fetchHeads` found
  * @param {Entry} entry - Latest approved work
  * @param {{ctx:ModuleContext,lane:Lane,bases:string[],removed:Entry[]}} range - Proposed boundaries and links
  * @returns {Promise<boolean>} Whether comparison can proceed */
-async function prove(options, source, entry, { ctx, lane, bases, removed }) {
+async function prove(options, remote, entry, { ctx, lane, bases, removed }) {
+  const { source, here } = remote;
   try {
     const { head } = entry;
-    const present = await includesCommit(options, head, head);
+    const present = await isHere(options, head, here);
     if (!present) {
       await git(['fetch', '--no-tags', '--', source, head], options);
     }
@@ -263,7 +307,7 @@ function batch(entries) {
 /** One unreadable change must not hold up the others.
  * @param {ModuleContext} ctx - Daemon
  * @param {GitOptions} options - Private repo
- * @param {{source:string,tip:string,base:string}} target - Protected branch
+ * @param {{source:string,tip:string,tree:string,base:string,here?:Set<string>}} target - Protected branch, its tree and what `fetchHeads` found
  * @param {Entry} entry - Reviewed work */
 async function compare(ctx, options, target, entry) {
   entry.comparedAt = ctx.clock.now();
@@ -316,12 +360,19 @@ async function inspect(ctx, p, lane, entries) {
       return { refs, settled };
     }
     await git(['init', '--bare', '--quiet'], options);
-    await fetchHistory(options, p.source, lane.base, tip);
+    const tree = await fetchHistory(options, p.source, lane.base, tip);
     noteAnswer(lane);
+    const needed = pending.filter(
+      e =>
+        unproven.has(e) ||
+        (compared.has(e) && e.head !== tip && e.reviewedBase && !e.netRange)
+    );
+    const target = { source: p.source, tip, tree, base: lane.base };
+    const here = await fetchHeads(options, target, needed);
     for (const entry of pending) {
       const range = unproven.get(entry);
       if (range) {
-        const ready = await prove(options, p.source, entry, {
+        const ready = await prove(options, { ...target, here }, entry, {
           ctx,
           lane,
           ...range,
@@ -333,12 +384,7 @@ async function inspect(ctx, p, lane, entries) {
       if (!compared.has(entry)) {
         continue;
       }
-      await compare(
-        ctx,
-        options,
-        { source: p.source, tip, base: lane.base },
-        entry
-      );
+      await compare(ctx, options, { ...target, here }, entry);
     }
     return { refs, settled };
   } catch (error) {

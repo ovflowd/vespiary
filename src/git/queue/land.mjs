@@ -408,7 +408,8 @@ function isIntegrationBranch(branch, id) {
 /** @param {GitOptions} options - Private repository
  * @param {string} source - Project remote
  * @param {string} base - Protected branch
- * @param {string} tip - Advertised commit */
+ * @param {string} tip - Advertised commit
+ * @returns {Promise<string>} Its tree */
 export async function fetchHistory(options, source, base, tip) {
   await git(
     [
@@ -420,12 +421,16 @@ export async function fetchHistory(options, source, base, tip) {
     ],
     options
   );
-  const shallow = await git(['rev-parse', '--is-shallow-repository'], options);
-  if (shallow.trim() !== 'false') {
+  const state = await git(
+    ['rev-parse', '--is-shallow-repository', 'FETCH_HEAD', 'FETCH_HEAD^{tree}'],
+    options
+  );
+  const [shallow, fetched, tree] = state.trim().split('\n');
+  if (shallow !== 'false') {
     throw conflict('Incomplete history');
   }
-  const fetched = await git(['rev-parse', 'FETCH_HEAD'], options);
-  if (fetched.trim() !== tip) {
+  if (fetched !== tip) {
     throw conflict('Base moved during reconciliation');
   }
+  return tree;
 }

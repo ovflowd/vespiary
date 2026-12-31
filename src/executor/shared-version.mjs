@@ -64,6 +64,9 @@ export async function mergeTree(run, target, args, inspect) {
  * @param {string} to - Commit or tree
  * @returns {Promise<Set<string>>} Paths whose content or mode differs */
 export async function changedPaths(run, from, to) {
+  if (from === to) {
+    return new Set();
+  }
   const out = await run([
     'diff-tree',
     '-r',
@@ -103,12 +106,11 @@ export async function record(run, tree, parents = []) {
  * @returns {Promise<string>} A commit. Where its own parts disagree it holds conflict markers, which no landing can match */
 export async function sharedVersion(run, { base, head, fork }) {
   const found = await run(['merge-base', '--all', base, head]);
-  const list = await run([
-    'merge-base',
-    '--independent',
-    fork,
-    ...found.trim().split('\n'),
-  ]);
+  const bases = found.trim().split('\n');
+  if (bases.length === 1 && bases[0] === fork) {
+    return fork;
+  }
+  const list = await run(['merge-base', '--independent', fork, ...bases]);
   const tips = list.trim().split('\n');
   const [first = fork, ...others] = tips.filter(tip => tip !== fork);
   let shared = first;
