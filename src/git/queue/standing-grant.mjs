@@ -107,7 +107,7 @@ export const grantStanding = async (
   lane,
   { actor, hours, scope, includeWaiting = false, reviewKeys, passkey }
 ) => {
-  const { policy, terms } = await laneFor(ctx, p, lane.base);
+  const { policy, terms, basis } = await laneFor(ctx, p, lane.base);
   const { approvalMode, approvalHours, checks, requiredChecks } = policy;
   const automatic = approvalMode === 'automatic';
   if (automatic && hours !== undefined) {
@@ -143,12 +143,14 @@ export const grantStanding = async (
     since,
     passkey,
     rules: digestRules(rules),
+    basis,
     authorityRevision: revision,
     ...(automatic
       ? { automatic: true, until: Number.MAX_SAFE_INTEGER }
       : { until: since + length * 3600000 }),
     ...coverage,
   };
+  delete lane.grantEnded;
   lane.declined = declinedAfter(lane, coverage);
   reconsiderSelected(lane);
   await turnedOn(ctx, lane);

@@ -220,7 +220,7 @@ async function withdrawRejection(ctx, lane, id, actor) {
     forgetApprovals(row, vetoes);
   }
   if (vetoes.includes(String(lane.grant?.actor))) {
-    dropGrant(lane);
+    dropGrant(lane, ctx.clock.now(), { why: 'rejection', by: actor });
   }
   // Safe beside an answer given now: only those read above are lifted, each up
   // to its own time, so a newer one holds.

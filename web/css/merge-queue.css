@@ -54,6 +54,10 @@
   gap: 0.5rem;
   padding: var(--lane-inset, 0.8rem);
 }
+/* The way back on is in view, as wide as its words. */
+.merge-grant .merge-turn-on {
+  justify-self: start;
+}
 .merge-approval {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -90,6 +94,12 @@
 .merge-note > .icon {
   flex: none;
   margin-block-start: 0.15em;
+}
+/* A name is part of the sentence, so its full stop stays with it. */
+.merge-note .user-link,
+.merge-note .user-link > .truncate {
+  display: inline;
+  white-space: normal;
 }
 .merge-note[data-tone='warn'] > .icon,
 .merge-note[data-tone='warn'] strong {

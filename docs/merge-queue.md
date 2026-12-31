@@ -180,7 +180,7 @@ Automatic clean-up groups follow-ups by branch and leaves those with unknown bas
 Both apply to Git projects and to path projects that have a default branch.
 
 `mergeQueue.queueReviewedWork` decides for a project whether approved work joins by itself.
-The **Queue reviewed work** button (a bolt) at the head of the queue sets it, and so do `vespiary merge-queue automatic`
+The **Queue reviewed work** button (a list) at the head of the queue sets it, and so do `vespiary merge-queue automatic`
 and `vespiary merge-queue manual`. If the project has more than one queue, for several target
 branches or because an earlier queue still keeps its entries, the switch counts for the queue of
 that branch only and wins over the setting there. If a project does not set it, work
@@ -944,13 +944,14 @@ Confirm with an owner's passkey. One confirmation covers every
 grant given in that time asks for no other. The prompt for an automatic grant says that it lasts
 until somebody revokes it, and names the waiting work if the grant includes it. Saving settings
 alone grants nothing.
-When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
-changes need individual approval. The prompt returns when a window expires.
+When the grant is **Off**, its box says why, as far as that was recorded: what changed in the
+settings, who revoked it, or when it expired. An owner turns it on again with the button there.
+Until an owner confirms, changes need individual approval.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
-At the top of each branch, **Queue reviewed work** is the bolt button beside pause and settings,
+At the top of each branch, **Queue reviewed work** is the list button beside pause and settings,
 pressed while it is on, and the branch's rules are the line under its name. The approval has its
-own box. Its menu holds, as your rights allow, the button that starts the grant (**Renew for** on
-a standing approval that is on), **Include waiting work**, **Revoke**, and on the queue page
+own box. Its menu holds, as your rights allow, **Renew for** on a standing approval that is on,
+**Include waiting work**, **Revoke**, and on the queue page
 **Approve all waiting landings** when one queue is shown. A warning about particular entries links
 to their tab.
 Use **Revoke** in that menu, or

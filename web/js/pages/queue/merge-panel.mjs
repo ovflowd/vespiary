@@ -186,7 +186,7 @@ function MergeLane({ lane, project, prefix, approvals, reload, more }) {
         </div>
         ${tab === 'Active' && html`<${Refused} refused=${lane.refused ?? []} />`}`
     }
-    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && lane.automatic === false && laneRights(lane).manages && html`<p>Turn on “Queue reviewed work”, the ${html`<${Icon} name="bolt" />`} button above, to add work as soon as its review approves it.</p>`}<//>`}
+    ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && lane.automatic === false && laneRights(lane).manages && html`<p>Turn on “Queue reviewed work”, the ${html`<${Icon} name="queue" />`} button above, to add work as soon as its review approves it.</p>`}<//>`}
   <//>`;
 }
 /** Approved work the queue did not take. A manual queue can have many.

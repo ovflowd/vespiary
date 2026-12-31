@@ -12,6 +12,7 @@ import { qualifiedBranchName, queueAddress } from '../branches/work-target.mjs';
 import { installationBase, relativeRepository } from '../hosts.mjs';
 import { parseRemote, repositoryHost, repoWebUrl } from '../remote.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
+import { grantBasis } from './grant-basis.mjs';
 import { leftBehind } from './legacy-lanes.mjs';
 import { standingTerms } from './standing-terms.mjs';
 import { group } from './summary.mjs';
@@ -302,7 +303,7 @@ function pinnedTerms(p, base, policy) {
  * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch
- * @returns {Promise<{ policy: EffectivePolicy; key: string; terms: string; formerKey: string; base: string; }>}
+ * @returns {Promise<{ policy: EffectivePolicy; key: string; terms: string; formerKey: string; base: string; basis: Record<string,string>; }>}
  * Current and legacy keys plus the terms used to compare decisions.
  */
 export async function laneFor(ctx, p, target) {
@@ -334,7 +335,9 @@ export async function laneFor(ctx, p, target) {
     ])
   );
 
-  return { policy, key, terms, formerKey, base };
+  const basis = grantBasis(p, policy, standing);
+
+  return { policy, key, terms, formerKey, base, basis };
 }
 /** A page of the host is a convenience, so a source that cannot be read has none.
  * @param {string} source - Repository URL

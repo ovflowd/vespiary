@@ -1079,7 +1079,6 @@ export const ExpiredGrant = {
   },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('Approval window expired')).toBeVisible();
-    await openActions(canvas, 'Standing approval');
     await userEvent.click(
       canvas.getByRole('button', { name: 'Approve for 8 h' })
     );

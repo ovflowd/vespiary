@@ -34,7 +34,6 @@ const PATHS = /** @type {Record<string, string[]>} */ ({
   pin: ['M8 3h8l-1 7 4 4v1H5v-1l4-4z', 'M12 15v7'],
   archive: ['M3 4h18v5H3z', 'M5 9v11h14V9', 'M10 13h4'],
   upload: ['M12 16V3', 'M7 8l5-5 5 5', 'M4 15v5h16v-5'],
-  bolt: ['M14 2 4 14h7l-1 8 10-12h-7z'],
   collapseConsole: ['M6 15l6-6 6 6'],
   fitConsole: ['M3 5v14M21 5v14M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3'],
   fullscreen: ['M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6'],

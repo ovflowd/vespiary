@@ -1,5 +1,6 @@
 // What an owner left out of a grant stays known when the grant is gone.
 
+import { expiry } from './grant-basis.mjs';
 import { digest } from './policy.mjs';
 
 /** @import { Entry, Lane } from './types.d.ts' */
@@ -33,9 +34,14 @@ export const declinedAfter = (lane, coverage) => {
 };
 
 /** A grant that ends leaves behind what its giver left out, also one from
- * before the queue noted that when it was given.
- * @param {Pick<Lane,'entries'|'grant'|'declined'>} lane - Queue to change */
-export const dropGrant = lane => {
+ * before the queue noted that when it was given, and why it ended.
+ * @param {Pick<Lane,'entries'|'grant'|'declined'|'grantEnded'>} lane - Queue to change
+ * @param {number} now - Server time
+ * @param {Lane['grantEnded']} ended - Why, and who did it */
+export const dropGrant = (lane, now, ended) => {
+  if (lane.grant) {
+    lane.grantEnded = expiry(lane.grant, now) ?? ended;
+  }
   lane.declined = declinedAfter(lane, lane.grant);
   delete lane.grant;
 };

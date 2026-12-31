@@ -183,7 +183,7 @@ export const endGrant = async (ctx, lane) => {
   if (state === 'stands') {
     return;
   }
-  dropGrant(lane);
+  dropGrant(lane, ctx.clock.now(), { why: state, by: lane.grant.actor });
   for (const entry of lane.entries) {
     delete entry.accepted;
     if (!entry.approved && ['Waiting', 'Landing'].includes(group(entry))) {

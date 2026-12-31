@@ -174,6 +174,25 @@ export type Entry = {
   finishedAt?: number;
 };
 
+export type GrantEnd = {
+  why:
+    | 'settings'
+    | 'revoked'
+    | 'rejection'
+    | 'lost'
+    | 'rules'
+    | 'unkeyed'
+    | 'expired';
+  by?: string;
+  /** When it ran out. */
+  at?: number;
+  /** For `settings` until it is stored: when the grant would have run out. */
+  until?: number;
+  /** For `settings`: the parts it was given under, and those that changed. */
+  basis?: Record<string, string>;
+  changed?: string[];
+};
+
 export type Lane = {
   reportedChecks?: string[];
   yieldCheckPoll?: boolean;
@@ -195,6 +214,8 @@ export type Lane = {
     passkey?: string;
     /** The landing approval rule it was given under (`digestRules`). */
     rules?: string;
+    /** A digest of each part of the settings it was given under. */
+    basis?: Record<string, string>;
     automatic?: boolean;
     authorityRevision?: number;
     covered?: string[];
@@ -202,6 +223,8 @@ export type Lane = {
     /** The unticked commits by job, whichever review of them is current. */
     excludedCommits?: string[];
   };
+  /** Why the last grant was taken away, until the next one. */
+  grantEnded?: GrantEnd;
   /** Commits an owner ever left out of a grant, which the orchestrator does
    * not approve. */
   declined?: string[];

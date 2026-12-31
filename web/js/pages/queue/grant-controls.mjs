@@ -16,6 +16,8 @@ import { lastMissingGrantCheck } from '../../lib/merge-reasons.mjs';
 import { isAdmin, may } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { activateGrant, checkPolicy } from './grant-dialog.mjs';
+import { GrantNote } from './grant-note.mjs';
+import { GrantOff } from './grant-off.mjs';
 import { laneRights } from './merge-actions.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
@@ -106,14 +108,9 @@ function blocker(lane, active, blocked) {
       }
     );
   }
+  // Why a grant is off says `GrantOff`.
   if (!active) {
-    return {
-      tone: 'warn',
-      title: lane.grant ? 'Approval window expired' : 'Landing grant is off',
-      text: isAdmin()
-        ? `Choose “${grantLabel(lane, false)}” in the ⋯ menu and confirm with your passkey, or approve landings individually.`
-        : 'Changes need individual approval until an owner enables the grant with a passkey.',
-    };
+    return;
   }
   const waitingForChecks = checkWait(live);
   const individual = live.find(
@@ -135,19 +132,20 @@ function blocker(lane, active, blocked) {
 }
 
 /** What the signed-in person may do with the grant, what ends it last. Giving
- * one is an owner's: it lands without asking.
+ * one is an owner's: it lands without asking. While it is off, the card has a
+ * button for that.
  * @param {{lane:any,active:boolean,waiting:number,grant:(includeWaiting:boolean)=>Promise<void>,revoke:(()=>Promise<void>)|undefined,more?:Markup}} props - Saved policy, its actions and the queue's own
  * @returns {Markup} The menu, or nothing when it would be empty */
 function GrantMenu({ lane, active, waiting, grant, revoke, more }) {
   const automatic = lane.approvalMode === 'automatic';
   const kind = automatic ? 'Automatic landing' : 'Standing approval';
-  const approves = isAdmin() && (!active || !automatic);
+  const renews = isAdmin() && active && !automatic;
   const includes = isAdmin() && waiting > 0;
-  if (!approves && !includes && !revoke && !more) {
+  if (!renews && !includes && !revoke && !more) {
     return null;
   }
   return html`<${ActionMenu} label=${`${kind} actions`}>
-    ${approves && html`<${ActionButton} class="small ghost" onClick=${() => grant(false)}><${Icon} name=${active ? 'rerun' : 'check'} />${grantLabel(lane, active)}<//>`}
+    ${renews && html`<${ActionButton} class="small ghost" onClick=${() => grant(false)}><${Icon} name="rerun" />${grantLabel(lane, active)}<//>`}
     ${includes && html`<${ActionButton} class="small ghost" onClick=${() => grant(true)}><${Icon} name="plus" />Include waiting work (${waiting})<//>`}
     ${more}
     ${revoke && html`<${ActionButton} class="small ghost danger" label=${`Revoke ${kind.toLowerCase()}`} onClick=${revoke}><${Icon} name="close" />Revoke<//>`}
@@ -170,15 +168,6 @@ function GrantState({ lane, active, menu }) {
     ${menu}
   </div>`;
 }
-
-/** One line about the grant, inside its box.
- * @param {{title:string,tone?:string,role?:'status',children?:Markup}} props - What happened and what to do
- * @returns {Markup} The line */
-const GrantNote = ({ title, tone = 'info', role, children }) =>
-  html`<p class="merge-note" data-tone=${tone} role=${role}>
-    <${Icon} name=${{ ok: 'check', warn: 'alert' }[tone] ?? 'info'} />
-    <span><strong>${title}</strong> ${children}</span>
-  </p>`;
 
 /** @param {{lane:any,active:boolean,included:number,obstacle:ReturnType<typeof blocker>,onShow?:(tab:string)=>void}} props - What was just
  * included, what stands in the way, and how to open the entries it is about
@@ -250,6 +239,14 @@ export function GrantControls({
   return html`<div class="merge-grant small">
     <${Notice} tone="warn" class="merge-landing">
       <${GrantState} ...${{ lane, active, menu }} />
+      ${
+        !active &&
+        html`<${GrantOff}
+          ...${{ lane, dateTime }}
+          label=${grantLabel(lane, false)}
+          turnOn=${!locked && isAdmin() ? () => grant(false) : undefined}
+        />`
+      }
       <${GrantNotes} ...${{ lane, active, included, obstacle, onShow }} />
     <//>
   </div>`;

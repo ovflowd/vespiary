@@ -21,7 +21,7 @@ export async function revoke(ctx, p, old, { input, actor, behind }) {
   const { audit } = ctx.services;
   const { id, action } = input;
   const lane = structuredClone(old);
-  dropGrant(lane);
+  dropGrant(lane, ctx.clock.now(), { why: 'revoked', by: actor });
   for (const entry of lane.entries) {
     delete entry.accepted;
   }
