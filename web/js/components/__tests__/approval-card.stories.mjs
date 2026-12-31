@@ -647,6 +647,16 @@ export const DecidingDenied = {
   },
 };
 
+/** What the server says of a request only an owner may answer. */
+const FOR_OWNERS = {
+  approve: false,
+  deny: false,
+  cancel: false,
+  dismiss: false,
+  owners: true,
+  options: [],
+};
+
 /**
  * A change to an issue, for somebody who may approve but is no owner.
  *
@@ -669,6 +679,7 @@ export const IssueChangeForAnApprover = {
       kind: 'issue.write',
       summary: 'Post comment on acme-web#214\n\nThe fix is in v4.18.1.',
       detail: {},
+      may: FOR_OWNERS,
     }),
   },
 };
@@ -731,6 +742,7 @@ export const GatedOwnerCommand = {
     approval: approval({
       kind: 'gate.owner',
       requestedBy: 'token:orchestrator',
+      may: FOR_OWNERS,
       summary: `Vespiary administration: ${OWNER_COMMAND.slice(0, 300)}… (+${OWNER_COMMAND.length - 300} more characters in the detail)`,
       detail: { scope: 'orchestrator', tool: 'Bash', command: OWNER_COMMAND },
     }),

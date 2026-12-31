@@ -28,6 +28,8 @@ export interface Job {
   followUps?: JobLink[];
   relatedJobs?: JobLink[];
   waitingForSubJobs?: boolean;
+  /** What somebody else must answer before the job may run. */
+  waits?: import('./queue/types.d.ts').JobWait[];
   aggregate?: {
     total: number;
     succeeded: number;
@@ -222,6 +224,16 @@ export interface Approval {
   decidedAt: number | null;
   /** A person closed it without answering. */
   dismissed?: boolean;
+  /** Vespiary worded the request itself. */
+  serverFiled: boolean;
+  /**
+   * How the answer was given, and by which person. None for one that an older
+   * version recorded.
+   */
+  answered?: {
+    how: import('#access/answers.mjs').Way;
+    person?: string;
+  };
 }
 
 export type AuthKind = (typeof AUTH_KINDS)[number];

@@ -4,14 +4,13 @@ import { collapseWhitespace, truncate } from '#core/text.mjs';
 import { lacksChange } from '#services/approval-input.mjs';
 import {
   GATE_OWNER_KIND,
-  OWNER_APPROVAL_KINDS,
   PERMISSIONS,
   PERSON_ROLES,
-  SYSTEM_UPDATE_KIND,
   TRUSTED_ROLES,
 } from '#services/constants.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
+import { answerRule } from './answers.mjs';
 import { approvesForServer, grantsOf } from './groups.mjs';
 import { matchesRoles } from './index.mjs';
 
@@ -26,6 +25,7 @@ import { matchesRoles } from './index.mjs';
  * @property {string} sentence - What would happen, for the prompt
  * @property {number} [since] - A confirmation must be newer than this
  * @property {boolean} [sessionOnly] - Refused to the CLI on the server too
+ * @property {boolean} [person] - A person's token may take it too
  * @property {string} [page] - Its address on the dashboard, if not its line's
  * @property {string} [where] - What the menu calls that page
  */
@@ -296,56 +296,53 @@ const approvalSentence = ({ kind, ref, detail }) => {
 };
 
 /**
- * What approving a request does that is on the list, or null for one that is
- * not: denying never is, nor is one more review round, nor one tool call of an
- * MCP server that is allowed already. Neither is what only owners may give, for
- * anybody else, nor an edit that does not show its change: no passkey helps
- * them, and the decision itself says so (`approvals.decide`).
- *
  * @param {Pick<Approval, 'kind' | 'ref' | 'detail'>} approval - The request
+ * @param {SensitiveLine} line - Its line
+ * @returns {string} What approving it does
+ */
+const lineSentence = (approval, line) => {
+  if (line === 'updates') {
+    return `Approve the system upgrade ${approval.ref}`;
+  }
+
+  return line === 'landing'
+    ? `Accept the open findings of a review (${approval.ref})`
+    : approvalSentence(approval);
+};
+
+/**
+ * What approving a request does that is on the list, or null for one that is
+ * not: denying never is, nor is what `answerRule` gives no line. Neither is
+ * what only owners may give, for anybody else, nor an edit that does not show
+ * its change: no passkey helps them, and the decision itself says so
+ * (`approvals.decide`).
+ *
+ * @param {Pick<Approval, 'kind' | 'ref' | 'detail'> &
+ * { serverFiled?: boolean }} approval - The request
  * @param {Pick<ApprovalDecision, 'approve' | 'reviewChoice'> & { owner?: boolean }}
  * decision - The answer, and whether an owner gives it
  * @returns {SensitiveAction | null} The action
  */
 export const approvalAction = (approval, decision) => {
   const { approve, reviewChoice, owner = true } = decision;
-  const { kind, ref, detail } = approval;
-  const place = {
+  const { line, ways } = answerRule(approval, { reviewChoice });
+
+  if (!approve || lacksChange(approval) || !line) {
+    return null;
+  }
+
+  if (!owner && line !== 'updates') {
+    return null;
+  }
+
+  return {
+    line,
+    person: ways.includes('token'),
     // The address chat already links to: notices drop what follows a `#`.
-    page: `/approvals/${encodeURIComponent(ref)}`,
+    page: `/approvals/${encodeURIComponent(approval.ref)}`,
     where: 'Approvals',
+    sentence: lineSentence(approval, line),
   };
-
-  if (!approve || lacksChange(approval)) {
-    return null;
-  }
-
-  if (kind === SYSTEM_UPDATE_KIND) {
-    return {
-      line: 'updates',
-      ...place,
-      sentence: `Approve the system upgrade ${ref}`,
-    };
-  }
-
-  if (!owner) {
-    return null;
-  }
-
-  if (kind === 'approval' && reviewChoice === 'land') {
-    return {
-      line: 'landing',
-      ...place,
-      sentence: `Accept the open findings of a review (${ref})`,
-    };
-  }
-
-  // A server and one call of its tools are requests of the same kind.
-  const toolCall = kind === 'mcp-server' && detail.tool !== undefined;
-
-  return OWNER_APPROVAL_KINDS.includes(kind) && !toolCall
-    ? { line: 'approvals', ...place, sentence: approvalSentence(approval) }
-    : null;
 };
 
 /**
@@ -430,7 +427,8 @@ export const refuseElsewhere = async (services, action) => {
  * Throws unless the caller may take a sensitive action now. The CLI on the
  * server always may, since whoever opens its socket has the server. A session
  * needs a passkey confirmation of the last ten minutes. A token may only what
- * its line says, with full power.
+ * its line says, with full power, or what a person's token may (`person`),
+ * which the decision itself then checks.
  *
  * Call it before anything has happened: the dashboard shows the sentence,
  * asks for the passkey and sends the same request again.
@@ -466,13 +464,12 @@ export const assertConfirmed = async (
     return;
   }
 
-  if (
-    auth.via === 'token' &&
-    auth.role === 'admin' &&
-    SENSITIVE[action.line].token &&
-    !action.sessionOnly
-  ) {
-    return;
+  if (auth.via === 'token' && !action.sessionOnly) {
+    const full = auth.role === 'admin' && SENSITIVE[action.line].token;
+
+    if (full || (action.person && auth.personRoles !== undefined)) {
+      return;
+    }
   }
 
   await refuseElsewhere(services, action);

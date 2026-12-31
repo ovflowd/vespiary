@@ -30,7 +30,7 @@ export const decideSix = async h => {
     await h.services.approvals.decide(approval.ref, {
       approve: true,
       by: 'owner',
-      via: 'cli',
+      via: 'socket',
       roles: ['owner'],
     });
   }

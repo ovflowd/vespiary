@@ -197,7 +197,7 @@ describe('what waits for the person on a node', () => {
     await d.services.approvals.decide(asked.ref, {
       approve: true,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
 
@@ -351,7 +351,7 @@ describe('drops queued for a node that is asleep', () => {
     await d.services.approvals.decide(asked.ref, {
       approve: true,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
 
@@ -659,7 +659,7 @@ describe('drops queued for a node that is asleep', () => {
       await approvals.decide(asked.ref, {
         approve: true,
         by: 'owner',
-        via: 'test',
+        via: 'socket',
         roles: ['owner'],
       });
 

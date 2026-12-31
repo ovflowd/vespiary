@@ -109,10 +109,12 @@ async function approvedRequest(services, id) {
 /** @param {Services} services - Shared store
  * @param {Action} input - Owner action
  * @param {(state:Catalog)=>void} [review] - Capture the version actually compared on write
+ * @param {string} [requesterId] - The token that asks, which then may not
+ * approve what this files, nor may another program of its person
  * @returns {Promise<{ bundle: string } | undefined>} The exported bundle, for
  * an export action.
  */
-export async function changeCatalog(services, input, review) {
+export async function changeCatalog(services, input, review, requesterId) {
   const previous = await rawCatalog(services);
   /** @type {Catalog} */
   const next = structuredClone(
@@ -128,7 +130,7 @@ export async function changeCatalog(services, input, review) {
       next.registry = await registryPage(next.sources);
       break;
     case 'save': {
-      await saveServer(services, next, input);
+      await saveServer(services, next, input, requesterId);
       break;
     }
     case 'hub':
@@ -152,7 +154,7 @@ export async function changeCatalog(services, input, review) {
       break;
     }
     case 'install': {
-      await install(services, next, input);
+      await install(services, next, input, requesterId);
       break;
     }
     case 'remove':
@@ -183,10 +185,11 @@ async function persist(services, previous, next) {
 
 /** @param {Services} services - Owner approval queue
  * @param {Server} server - Full declaration
+ * @param {string} [requesterId] - The token that asks
  * @returns {Promise<{ server: Server, revision: string, approvalId: string,
  * approved: boolean }>} The pending entry awaiting the owner.
  */
-async function requestApproval(services, server) {
+async function requestApproval(services, server, requesterId) {
   const revision = hash('sha256', JSON.stringify(server));
   const warning = suspicious(server)
     ? ' Possible instruction override or data exfiltration.'
@@ -197,6 +200,7 @@ async function requestApproval(services, server) {
       summary: `Allow MCP server ${server.name}? Review untrusted tools, launch settings and scope.${warning}`,
       detail: { revision, server },
       requestedBy: 'catalog',
+      requesterId,
       timeoutSec: 86400,
     },
     { system: true }
@@ -211,8 +215,9 @@ async function requestApproval(services, server) {
 
 /** @param {Services} services - Store and approvals
  * @param {Catalog} next - Atomic catalog update
- * @param {Extract<Action,{action:'install'}>} input - Reviewed pin */
-async function install(services, next, input) {
+ * @param {Extract<Action,{action:'install'}>} input - Reviewed pin
+ * @param {string} [requesterId] - The token that asks */
+async function install(services, next, input, requesterId) {
   const entry = publication(next, input.hub);
   if (!entry?.index) {
     throw conflict('Refresh and review this pin first');
@@ -227,7 +232,7 @@ async function install(services, next, input) {
   const isServer = 'server' in row;
   if (isServer) {
     const server = reviewedServer(next.servers[input.name], row.server, input);
-    const approval = await requestApproval(services, server);
+    const approval = await requestApproval(services, server, requesterId);
     next.servers[input.name] = {
       ...approval,
       hub: input.hub,
@@ -239,7 +244,12 @@ async function install(services, next, input) {
     if (scoped) {
       return;
     }
-    const approvalId = await skillApproval(services, entry.source, row);
+    const approvalId = await skillApproval(
+      services,
+      entry.source,
+      row,
+      requesterId
+    );
     next.skills[input.name] = {
       skill: row,
       hub: input.hub,
@@ -367,10 +377,11 @@ function mergeScope(previous, input) {
  * @param {Services} services - Approval queue
  * @param {Hub} source - Owner trust settings
  * @param {Skill} row - Rechecked pin
+ * @param {string} [requesterId] - The token that asks
  * @returns {Promise<string | undefined>} The approval request id; nothing for a
  * verified skill.
  */
-async function skillApproval(services, source, row) {
+async function skillApproval(services, source, row, requesterId) {
   if (row.status === 'verified') {
     return;
   }
@@ -390,6 +401,7 @@ async function skillApproval(services, source, row) {
         checksum: row.checksum,
       },
       requestedBy: 'catalog',
+      requesterId,
       timeoutSec: 86400,
     },
     { system: true }
@@ -410,12 +422,13 @@ function publication(next, hub) {
 
 /** @param {Services} services - Approval queue
  * @param {Catalog} next - Catalog
- * @param {Extract<Action,{action:'save'}>} input - Edited declaration */
-async function saveServer(services, next, input) {
+ * @param {Extract<Action,{action:'save'}>} input - Edited declaration
+ * @param {string} [requesterId] - The token that asks */
+async function saveServer(services, next, input, requesterId) {
   const { server } = input;
   const prior = next.servers[server.name];
   checkRevision(prior, input);
-  const approval = await requestApproval(services, server);
+  const approval = await requestApproval(services, server, requesterId);
   next.servers[server.name] = {
     ...approval,
     hub: prior?.hub ?? '',

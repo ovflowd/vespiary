@@ -209,7 +209,7 @@ describe('an orchestrator whose login expired', () => {
     await h.services.approvals.decide(approval.ref, {
       approve: true,
       by: 'owner',
-      via: 'cli',
+      via: 'socket',
       roles: ['owner'],
     });
     await h.services.requests.post({

@@ -118,7 +118,7 @@ for (const driver of DRIVERS) {
         },
         requestedBy: 'token:job',
       });
-    const anOwner = { by: 'owner', via: 'cli', roles: ['owner'] };
+    const anOwner = { by: 'owner', via: 'socket', roles: ['owner'] };
 
     it('keeps the change of an edit as an approver sees it, and takes a yes', async () => {
       const approval = await edit({

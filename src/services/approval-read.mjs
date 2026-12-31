@@ -36,6 +36,19 @@ const summaryOf = ({ kind, summary }) =>
   );
 
 /**
+ * How an answer was given. The token it used stays in the column, so that what
+ * readers see names nothing but people.
+ *
+ * @param {unknown} stored - The column
+ * @returns {NonNullable<Approval['answered']>} The record
+ */
+const answeredOf = stored => {
+  const { how, person } = fromJson(stored, {});
+
+  return { how, ...(person && { person }) };
+};
+
+/**
  * Maps an `approvals` row.
  *
  * @param {Row} row - The row
@@ -60,6 +73,8 @@ export const toApproval = row => ({
   createdAt: Number(row.created_at),
   expiresAt: Number(row.expires_at),
   decidedAt: num(row.decided_at),
+  serverFiled: Boolean(row.server_filed),
+  ...(row.answered && { answered: answeredOf(row.answered) }),
 });
 
 /**

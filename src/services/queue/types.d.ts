@@ -1,5 +1,14 @@
 import type { FailureKind } from '../models.d.ts';
 
+/** One answer a job waits for before it may run. */
+export interface JobWait {
+  kind: string;
+  id: string;
+  ref?: string;
+  state?: string;
+  since: number;
+}
+
 export interface LeaseRequest {
   nodeId: string;
   capacity?: number | null;

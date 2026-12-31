@@ -4,7 +4,6 @@ import { can } from '#access/index.mjs';
 import { askerOf } from '#access/principal.mjs';
 import { assertConfirmed, counted, isConfirmed } from '#access/sensitive.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
-import { newId } from '#core/ids.mjs';
 import {
   assertMayDismissLanding,
   checkLandingChoice,
@@ -29,6 +28,7 @@ import {
 } from '../auth/rights.mjs';
 import { visibleApproval } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
+import { runBatch } from './approval-run.mjs';
 import { optionAction } from './landing-action.mjs';
 import { assertLandingConfirmed } from './merge-queue.mjs';
 
@@ -226,56 +226,26 @@ export const bulkApprove = async (ctx, request) => {
   const auth = authOf(request);
   assertOwner(auth);
   const { ids } = validate(bulkBody, request.body, 'body');
+  // As of the route's check, so that a long batch does not run out of time.
+  const freshPasskey = isConfirmed(auth, ctx.clock.now());
   const { batch, decided, skipped } = await runBatch(ids, (id, key) =>
     ctx.services.approvals.approveSelected(id, key, {
       ...deciderOf(auth),
       by: auth.personId ? `person:${auth.personId}` : auth.actor,
       principal: askerOf(auth),
       via: auth.via,
+      freshPasskey,
     })
   );
   return { batch, approved: decided, skipped };
 };
 
 /**
- * @param {string[]} ids - Selected ids or refs
- * @param {(id:string,batch:string)=>Promise<string>} apply - Decide one request
- * @returns {Promise<{ batch: string, decided: string[], skipped: { id: string, reason: string }[] }>}
- * Completed decisions and the reasons other selections were skipped.
- */
-async function runBatch(ids, apply) {
-  const batch = newId('batch');
-  const decided = [];
-  const skipped = [];
-  for (const id of new Set(ids)) {
-    try {
-      const ref = await apply(id, batch);
-      decided.push(ref);
-    } catch (error) {
-      if (
-        !isVespiaryError(error) ||
-        ![
-          'E_CONFLICT',
-          'E_CONFIRM',
-          'E_FORBIDDEN',
-          'E_INVALID',
-          'E_NOT_FOUND',
-        ].includes(error.code)
-      ) {
-        throw error;
-      }
-      skipped.push({ id, reason: error.message });
-    }
-  }
-  return { batch, decided, skipped };
-}
-
-/**
  * @param {RouteContext} ctx - Services
  * @param {Auth} auth - Caller
  * @param {Approval} pending - Visible request
  * @param {z.output<typeof decisionAnswer> & { now?: number }} input - The chosen
- * option and note, and `now` as of `assertConfirmed`
+ * option and note, and `now` as of `assertConfirmed`, which a batch passes
  * @returns {Promise<Approval>} The updated request with its recorded decision.
  */
 export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
@@ -309,6 +279,7 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
       via: auth.via,
       principal: askerOf(auth),
       passkeyConfirmed: landing?.lands === true || action !== null,
+      freshPasskey: isConfirmed(auth, now ?? ctx.clock.now()),
       landingChecked: landing?.allowed,
       ownLanding: landing?.own,
       ...deciderOf(auth),
@@ -470,6 +441,7 @@ export const bulkDecide = async (ctx, request) => {
       await ctx.services.approvals.decide(pending.id, {
         reviewChoice,
         passkeyConfirmed: confirmed,
+        freshPasskey: isConfirmed(auth, now),
         approve: input.action === 'review',
         by: auth.actor,
         principal: askerOf(auth),

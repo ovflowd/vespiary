@@ -172,12 +172,14 @@ export const isChecksProposal = ({ kind, detail }) =>
     )
   );
 
-/** The choices that change Vespiary itself. */
-const OWNER_ACTIONS = new Set([
-  'add_checks',
-  'connect_channel',
-  'reauthorize',
-  'accept_terms',
+/** The choices that `steer` covers. Any other but `land` is for owners. */
+export const STEERED_ACTIONS = new Set([
+  'request_clarification',
+  'extend_review_cap',
+  'cancel_review',
+  'resume',
+  'set_model',
+  'cancel',
 ]);
 
 /**
@@ -201,6 +203,10 @@ export const mayChoose = (person, { action }, { project, target, landing }) => {
     return true;
   }
 
+  if (action && action.type !== 'land' && !STEERED_ACTIONS.has(action.type)) {
+    return false;
+  }
+
   const projects = target === undefined ? [project] : [project, target];
 
   if (landing || action?.type === 'land') {
@@ -209,10 +215,6 @@ export const mayChoose = (person, { action }, { project, target, landing }) => {
         item !== null &&
         can(person, 'decision.authorize', projectResource(item))
     );
-  }
-
-  if (action && OWNER_ACTIONS.has(action.type)) {
-    return false;
   }
 
   return projects.every(item =>

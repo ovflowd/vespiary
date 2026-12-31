@@ -170,7 +170,7 @@ export const approve = async (d, ref) => {
   await d.services.approvals.decide(ref, {
     approve: true,
     by: 'owner',
-    via: 'test',
+    via: 'socket',
     roles: ['owner'],
   });
 };

@@ -335,15 +335,6 @@ export const CHECKS_KEY = 'checks:';
  */
 export const GATE_OWNER_KIND = 'gate.owner';
 
-/**
- * Every approval kind only an owner may give, whatever the project. All but one
- * tool call of an MCP server need a fresh passkey (`approvalAction`).
- */
-export const OWNER_APPROVAL_KINDS = Object.freeze([
-  ...CATALOG_APPROVAL_KINDS,
-  GATE_OWNER_KIND,
-]);
-
 /** Approval kinds that mean something only while the job that needs them runs. */
 export const JOB_BOUND_KINDS = Object.freeze([
   'gate',

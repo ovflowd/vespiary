@@ -51,7 +51,7 @@ describe('system package updates', () => {
     daemon.services.approvals.decide(ref, {
       approve,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
 

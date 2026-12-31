@@ -199,7 +199,7 @@ describe('MCP for people: the operator role and its tools', () => {
     await d.services.approvals.decide(asked.data.ref, {
       approve: false,
       by: 'owner',
-      via: 'test',
+      via: 'socket',
       roles: ['owner'],
     });
     const denied = await ok(operator, 'queue_cancel', {

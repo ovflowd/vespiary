@@ -39,7 +39,7 @@ describe('MCP server', () => {
     await d.services.approvals.decide(approval.ref, {
       roles: ['owner'],
       by: 'Owner',
-      via: 'test',
+      via: 'socket',
       approve: true,
       option: 'Defer',
     });

@@ -5,7 +5,6 @@ import { REASONS } from '#security/patterns.mjs';
 import {
   GATE_OWNER_KIND,
   JOB_BOUND_KINDS,
-  OWNER_APPROVAL_KINDS,
   SYSTEM_APPROVAL_KINDS,
 } from '#services/constants.mjs';
 
@@ -615,11 +614,7 @@ describe('chat approval messages', () => {
 
   it('has a case for every kind Vespiary files', () => {
     const covered = new Set(cases.map(([, , kind]) => kind));
-    const filed = [
-      ...SYSTEM_APPROVAL_KINDS,
-      ...JOB_BOUND_KINDS,
-      ...OWNER_APPROVAL_KINDS,
-    ];
+    const filed = [...SYSTEM_APPROVAL_KINDS, ...JOB_BOUND_KINDS];
     assert.deepEqual(
       filed.filter(kind => !covered.has(kind)),
       [],

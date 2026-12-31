@@ -134,7 +134,7 @@ for (const driver of DRIVERS) {
         await approvals.decide(held.approvalRef, {
           approve: true,
           by: 'owner',
-          via: 'cli',
+          via: 'socket',
           roles: ['owner'],
           permissions: null,
           passkeyConfirmed: true,

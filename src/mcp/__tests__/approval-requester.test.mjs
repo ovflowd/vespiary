@@ -50,7 +50,7 @@ describe('MCP approvals: whose request it is goes by the stored id, not the labe
     d.services.approvals.decide(ref, {
       approve: true,
       by: 'alice',
-      via: 'cli',
+      via: 'socket',
       roles: ['owner'],
     });
 

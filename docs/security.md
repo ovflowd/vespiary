@@ -136,9 +136,10 @@ an owner can; and then it still can't make one.
 - **What it reads** is what its person reads, in the same projects. The list limits what is done with
   a token, and an empty one only reads. Left out are the person's private [notes](memories.md), and
   even their number, and, without "Everything an owner can do", the pages only owners open.
-- **"Everything an owner can do"** is for an owner's CLI on another machine. The first five
-  [sensitive actions](#sensitive-actions) stay out of its reach. It ends for good once its person is
-  no longer an owner.
+- **"Everything an owner can do"** is for an owner's CLI on another machine. Of the
+  [sensitive actions](#sensitive-actions) without a "yes" in the table, it can only do one thing:
+  approve a new MCP server or an unsigned skill. It ends
+  for good once its person is no longer an owner.
 - **It ends** after 90 days, unless its person chose another time or none, and they are told a week
   before. It also ends when they or an owner revoke it, and when they are removed from People.
 - **It can't approve what its person asked for,** nor what another token of theirs did: two programs
@@ -147,7 +148,7 @@ an owner can; and then it still can't make one.
   [landing approval rule](merge-queue.md#authorize-landing) counts such approvals, another person
   has to approve it. When the token that asked is gone, only a person can
   answer. Somebody who holds the tokens of two people can still ask with one and answer with the
-  other.
+  other. An MCP server or a skill that a token saves or installs counts as asked for by that token.
 - **Private notes stay out of the work it starts.** A job queued with a token, or for a request
   posted with one, runs without them, since the token could read them in the result.
 - **At most ten approvals** that one token, or the agent of one job, asked for may be open. The next
@@ -484,17 +485,18 @@ works without another prompt until the ten minutes are over. Using the dashboard
 them. A stolen session can therefore do none of this, unless it was taken in those ten minutes. When
 its person confirms again, the browser gets a new cookie and the stolen one stops working.
 
-| Actions                                                                                                                                                                                                                                                                                                                                                                                                                                                             | With a full-power token |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| **Who may do what:** adding a person or a group, giving somebody a role, a group, more permissions or more projects, and giving a group more permissions                                                                                                                                                                                                                                                                                                            | no                      |
-| **Ways in, and what speaks in one's name:** passkeys, sign-in links, chat identities and codes that link one, Git accounts and their credentials, signing keys                                                                                                                                                                                                                                                                                                      | no                      |
-| **Turning on browser notifications**                                                                                                                                                                                                                                                                                                                                                                                                                                | no                      |
-| **Tokens and MCP clients**                                                                                                                                                                                                                                                                                                                                                                                                                                          | no                      |
-| **Accepting a review's open findings,** with a passkey used after the request. And [landing](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                    | no                      |
-| **Approvals only owners may give:** new MCP servers, unsigned skills and [an agent's questions about changing Vespiary itself](#the-confirmation-gate). Also adding [checks an agent proposes](merge-queue.md#let-agents-propose-checks), approving many requests at once, and standing approvals. One more review round, a write to an issue and [a job's call of an MCP tool](mcp-servers.md#tool-approvals) are not on the list                                  | no                      |
-| **Commands and protections:** settings that run a program, decide who can sign in, or guard something; folders of this server as projects, a project's setup command and the rules it lands by; secrets; MCP servers and skills; fetching a local model, which brings instructions of its own; runner pools; the server a chat bot talks to, and linking its WhatsApp phone; new machines, and [connecting to a node](#ssh-connections-to-nodes) at another address | yes                     |
-| **Updates** of Vespiary, agent CLIs, system packages and Node.js, and the approval of a system upgrade                                                                                                                                                                                                                                                                                                                                                              | yes                     |
-| **Backups**                                                                                                                                                                                                                                                                                                                                                                                                                                                         | yes                     |
+| Actions                                                                                                                                                                                                                                                                                                                                                                                                                                                             | With a full-power token   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| **Who may do what:** adding a person or a group, giving somebody a role, a group, more permissions or more projects, and giving a group more permissions                                                                                                                                                                                                                                                                                                            | no                        |
+| **Ways in, and what speaks in one's name:** passkeys, sign-in links, chat identities and codes that link one, Git accounts and their credentials, signing keys                                                                                                                                                                                                                                                                                                      | no                        |
+| **Turning on browser notifications**                                                                                                                                                                                                                                                                                                                                                                                                                                | no                        |
+| **Tokens and MCP clients**                                                                                                                                                                                                                                                                                                                                                                                                                                          | no                        |
+| **Accepting a review's open findings,** with a passkey used after the request. And [landing](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                    | no                        |
+| **Saying yes to new MCP servers and unsigned skills,** which only owners may                                                                                                                                                                                                                                                                                                                                                                                        | only a person's own token |
+| **Other approvals only owners may give:** [an agent's questions about changing Vespiary itself](#the-confirmation-gate), adding [checks an agent proposes](merge-queue.md#let-agents-propose-checks), approving many requests at once, and standing approvals. One more review round, a write to an issue and [a job's call of an MCP tool](mcp-servers.md#tool-approvals) are not on the list                                                                      | no                        |
+| **Commands and protections:** settings that run a program, decide who can sign in, or guard something; folders of this server as projects, a project's setup command and the rules it lands by; secrets; MCP servers and skills; fetching a local model, which brings instructions of its own; runner pools; the server a chat bot talks to, and linking its WhatsApp phone; new machines, and [connecting to a node](#ssh-connections-to-nodes) at another address | yes                       |
+| **Updates** of Vespiary, agent CLIs, system packages and Node.js, and the approval of a system upgrade                                                                                                                                                                                                                                                                                                                                                              | yes                       |
+| **Backups**                                                                                                                                                                                                                                                                                                                                                                                                                                                         | yes                       |
 
 The dashboard shows what is about to happen, such as "Make Bob an owner", asks for the passkey and
 sends the request again. The server refuses it before anything has happened, and it writes that
@@ -512,9 +514,13 @@ show it.
   free are listed in `src/services/settings-owners.mjs`.
 - **Chat and MCP can't ask for a passkey.** There, these actions are refused with a link to the
   dashboard. In chat this means giving somebody more with `/allow`, and approving a system upgrade or
-  what is in the row about approvals. Denying still works in chat.
+  what is in the two rows about approvals. Denying still works in chat.
 - **A full-power token,** one that can do everything an owner can or an older `admin` token, was
   confirmed when it was made. It may do the last three; over MCP, only an `admin` token does.
+- **A person's own token answers a little more.** With "Everything an owner can do", an owner's may
+  approve a new MCP server and an unsigned skill. With `approve`
+  for the whole server, anybody's may approve a system upgrade. A token of nobody, such as an older
+  `admin` token, may not approve the first two. No token answers what it asked for itself.
 - **The CLI on the server is never asked.** Whoever can open its socket already has the server.
   A landing and checks an agent proposes still need an owner's own session.
 - **Whoever may talk to the orchestrator** talks to an agent with Vespiary's own rights on the
@@ -804,7 +810,9 @@ Only people answer approvals: someone with the `approve` permission for the appr
 (an `owner` or `approver`, or a person given it of their own or by a group) in a chat group or in a
 direct message. Identity, rights and project are checked in a direct message as in a
 group. Turn `messaging.approvals.inDm` off to accept answers only in the group. [Some](#sensitive-actions) are only for owners, who approve them on the dashboard with
-their passkey. Dashboard chat cards link to the Approvals page, which requires the same `approve`
+their passkey, or with a token of their own where [the list](#sensitive-actions) says so. A request
+that Vespiary files itself and has no rule for is only for owners: they approve it with their
+passkey or with the CLI on the server, not with a token or in chat. Dashboard chat cards link to the Approvals page, which requires the same `approve`
 permission for the project. CLI admins may decide through the same service, and so may
 [a token](#tokens) of somebody with that permission, when its list has it.
 the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
@@ -1327,8 +1335,9 @@ Vespiary would mask a part of its `detail.command`, or if that is not one string
 
 Only an owner answers one about Vespiary administration, or one of the orchestrator about a security
 or system configuration file, in chat, on the dashboard, on the CLI and over the API, and approving
-it needs [their passkey](#sensitive-actions). Otherwise somebody who only approves could have the
-orchestrator make them an owner.
+it needs [their passkey](#sensitive-actions) or the CLI on the server, not a token. Otherwise
+somebody who only approves, or holds a token of theirs, could have the orchestrator make them an
+owner.
 
 Gated jobs and orchestrators require Claude Code 2.1.295 or later. Vespiary refuses to launch
 them if it cannot verify that version. Claude Code blocks the call if the hook cannot start,
@@ -2086,7 +2095,7 @@ nodejs.org release folder with a newer release of its major line
   and Vespiary's to drop from the vendored keys (`scripts/vendor-node-release-keys.mjs`).
 - **Who decides.** Every run needs an `updates.system` approval, which names the node and every
   package with its versions; a person approves it on the dashboard with
-  [their passkey](#sensitive-actions) or with the CLI, not in chat, and the request, the approval and
+  [their passkey](#sensitive-actions), with their own [token](#tokens) or with the CLI, not in chat, and the request, the approval and
   the outcome are audited. The approval gate is in the daemon, though: anything that
   runs as the daemon's user can write a request and start the unit with whatever allowlisted
   packages it likes, without one. That includes the orchestrator, always, and agent jobs unless an

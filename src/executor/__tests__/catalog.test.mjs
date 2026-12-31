@@ -105,7 +105,7 @@ it('materializes a reviewed folder read-only only in selected private homes', as
     approve: true,
     by: 'owner',
     roles: ['owner'],
-    via: 'cli',
+    via: 'socket',
   });
   const catalog = await readCatalog(services);
   assert.ok(catalog);
@@ -200,7 +200,7 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
       approve: name === 'write',
       by: 'human',
       roles: ['owner'],
-      via: 'cli',
+      via: 'socket',
     });
     const allowed = await pending;
     assert.equal(allowed, name === 'write');

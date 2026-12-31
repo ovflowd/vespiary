@@ -357,7 +357,7 @@ export const create = async (deps, input, origin = {}) => {
 
     const inserted = await store.run(
       `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, escalated_by, session_id, job_id, state, created_at,
-         expires_at, decision_key, review_series_id, decision_recipient, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+         expires_at, decision_key, review_series_id, decision_recipient, project_id, server_filed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (decision_key) DO NOTHING`,
       [
         id,
@@ -376,6 +376,7 @@ export const create = async (deps, input, origin = {}) => {
         origin.reviewSeriesId ?? null,
         origin.decisionRecipient ?? null,
         origin.projectId ?? null,
+        origin.system ? 1 : 0,
       ]
     );
     if (!inserted.changes) {

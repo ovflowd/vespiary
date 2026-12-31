@@ -73,6 +73,13 @@ export interface ApprovalDecision {
   /** Only the REST guard can attest to an interactive confirmation. */
   passkeyConfirmed?: boolean;
   /**
+   * The session used its passkey in the last ten minutes. Only the REST guard
+   * can attest to it, as with `passkeyConfirmed`.
+   */
+  freshPasskey?: boolean;
+  /** The request's reference was repeated with the answer. */
+  named?: boolean;
+  /**
    * Only the merge queue can attest that the decider may approve this
    * landing, which matters when they asked for it themselves.
    */

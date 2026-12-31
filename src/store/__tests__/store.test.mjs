@@ -77,6 +77,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '097_ci_repairs',
   '100_check_history',
   '101_followup_filers',
+  '102_job_waits',
 ]);
 
 const TABLES = [
@@ -103,6 +104,7 @@ const TABLES = [
   'link_codes',
   'approvals',
   'approval_messages',
+  'job_waits',
   'webauthn_credentials',
   'web_sessions',
   'push_devices',
@@ -113,6 +115,14 @@ const TABLES = [
   'installation_history',
   'kv',
 ];
+
+/**
+ * @param {string} approvalId - The approval of the hold
+ * @param {boolean} [released] - Whether it was answered
+ * @returns {string} The metadata of a job with a runner hold
+ */
+const hold = (approvalId, released) =>
+  JSON.stringify({ runnerHold: { approvalId, released } });
 
 for (const driver of DRIVERS) {
   describe(`store (${driver})`, () => {
@@ -316,6 +326,55 @@ for (const driver of DRIVERS) {
       });
     }
 
+    it('carries open runner holds over to job waits', async () => {
+      await using fresh = await createTestStore(driver, { migrate: false });
+      const { store } = fresh;
+      await migrate(store, {
+        migrations: MIGRATIONS.filter(({ id }) => id < '102'),
+      });
+      const jobs = {
+        parked: ['parked', hold('a_one')],
+        cancelled: ['cancelled', hold('a_two', false)],
+        released: ['queued', hold('a_three', true)],
+        unnamed: ['parked', hold('')],
+        plain: ['queued', '{}'],
+        ...(driver === 'sqlite' && { broken: ['parked', '{bad'] }),
+      };
+      for (const [id, [state, metadata]] of Object.entries(jobs)) {
+        await store.run(
+          `INSERT INTO jobs (id, project_id, title, prompt, kind, provider, mode, rank,
+            state, max_attempts, created_by, created_at, updated_at, metadata)
+           VALUES (?,'p','t','t','agent','codex','ro',1,?,1,'user',1,7,?)`,
+          [id, state, metadata]
+        );
+      }
+      await store.run(
+        `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, state, created_at, expires_at)
+         VALUES ('a_one','A-1','runner.job','s','{}','x','pending',1,2)`
+      );
+      await migrate(store);
+      const waits = await store.all(
+        'SELECT job_id, kind, ref, created_at, done_at FROM job_waits ORDER BY job_id'
+      );
+      assert.deepEqual(
+        waits.map(row => ({ ...row, created_at: Number(row.created_at) })),
+        [
+          ['cancelled', 'a_two'],
+          ['parked', 'a_one'],
+        ].map(([job_id, ref]) => ({
+          job_id,
+          kind: 'runner',
+          ref,
+          created_at: 7,
+          done_at: null,
+        }))
+      );
+      const approval = await store.get(
+        'SELECT answered, server_filed FROM approvals'
+      );
+      assert.deepEqual({ ...approval }, { answered: null, server_filed: 0 });
+    });
+
     it('deduplicates queue rows without losing an uncertain landing', async () => {
       await using fresh = await createTestStore(driver, { migrate: false });
       const { store } = fresh;
@@ -415,7 +474,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '101_followup_filers');
+      assert.equal(applied.at(-1), '102_job_waits');
       await store.all('SELECT checked_out_base FROM jobs');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
@@ -503,7 +562,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '101_followup_filers']
+        ['030_audit_publication', '102_job_waits']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -594,7 +653,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '101_followup_filers');
+          assert.equal(applied.at(-1), '102_job_waits');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(
@@ -633,6 +692,7 @@ for (const driver of DRIVERS) {
         '097_ci_repairs',
         '100_check_history',
         '101_followup_filers',
+        '102_job_waits',
       ]);
       const repeated = await migrate(store);
       assert.deepEqual(repeated, []);

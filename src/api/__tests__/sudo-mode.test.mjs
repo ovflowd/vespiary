@@ -24,7 +24,7 @@ import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
 /** @import { TestBrowser } from '../auth/__tests__/fixtures/browser.mjs' */
 
 /** @typedef {{ status: number, body: any }} Answer */
-/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, elsewhere?: RegExp, landing?: boolean }} Case */
+/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, person?: boolean, elsewhere?: RegExp, landing?: boolean }} Case */
 
 /** @type {TestDaemon} */
 let d;
@@ -885,6 +885,7 @@ const cases = () => [
     path: `/approvals/${ids.escalation}/approve`,
     body: { reviewChoice: 'land' },
     sentence: `Accept the open findings of a review (${ids.escalation})`,
+    person: true,
   },
   {
     route: 'POST /api/v1/approvals/:ref/choose',
@@ -913,12 +914,14 @@ const cases = () => [
     elsewhere: new RegExp(
       `under Approvals: https://hive\\.example/approvals/${ids.server}$`
     ),
+    person: true,
   },
   {
     route: 'POST /api/v1/approvals/:ref/approve',
     path: `/approvals/${ids.gate}/approve`,
     body: {},
     sentence: `Let an agent go ahead with “${ADMINISTRATION}”`,
+    person: true,
   },
   {
     route: 'POST /api/v1/approvals/bulk-approve',
@@ -1350,8 +1353,11 @@ describe('sudo mode: actions on the list', () => {
     });
 
     for (const item of cases()) {
-      // One that is nobody's, and an owner's own.
-      for (const token of [adminToken, ownToken]) {
+      // One that is nobody's, and an owner's own, which may answer what
+      // `approval-answers.test.mjs` shows.
+      const tokens = item.person ? [adminToken] : [adminToken, ownToken];
+
+      for (const token of tokens) {
         const earlier = await snapshot();
         const answer = await send(item, (method, path, body) =>
           withToken(token, method, path, body)

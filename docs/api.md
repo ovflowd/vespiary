@@ -130,8 +130,11 @@ would happen, and nothing has happened yet. Confirm with `POST /auth/login/optio
 session cookie of that answer. The old one stops working. It must be a passkey of the same person.
 
 A token can't confirm. An `admin` token, or a person's with `owner` in its list, may change commands
-and protections, start updates and download backups. For anything else on the list it gets
-`E_FORBIDDEN`, with where to do it on the dashboard. The unix socket is never asked.
+and protections, start updates and download backups. A person's own token may also approve a system
+upgrade, with `approve` for the whole server, and an owner's with `owner` in its list a new MCP
+server or an unsigned skill. For anything else on the
+list a token gets `E_FORBIDDEN`, with where to do it on the dashboard. The unix socket is never
+asked.
 
 A landing is among them, with a narrower rule: only an owner's passkey session approves one. One
 confirmation covers every landing for ten minutes, and an older session gets `E_CONFIRM`. Any other

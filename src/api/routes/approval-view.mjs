@@ -1,6 +1,6 @@
 import { hasErrorCode, isVespiaryError } from '#core/errors.mjs';
 import { landingWork } from '#git/queue/landing-decision.mjs';
-import { mayDecide } from '#services/approval-decision.mjs';
+import { isForOwners, mayDecide } from '#services/approval-decision.mjs';
 import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
@@ -24,6 +24,7 @@ import { landingView } from './landing-view.mjs';
  * @property {boolean} cancel - Withdraw it
  * @property {boolean} dismiss - Close it without an answer
  * @property {string[]} options - The options of a decision they may choose
+ * @property {boolean} owners - Whether only an owner may answer, whoever looks
  */
 
 const GONE =
@@ -115,6 +116,7 @@ export const viewMay = async (ctx, auth, approval) => {
       deny: !decision && decides('approve', { approve: false }),
       cancel,
       dismiss,
+      owners: isForOwners(approval),
       options: decision
         ? decisionDetail(approval)
             .options.map(({ label }) => label)

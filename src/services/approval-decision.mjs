@@ -1,17 +1,10 @@
+import { answerRule } from '#access/answers.mjs';
 import { isGranted } from '#access/groups.mjs';
 import { can, projectResource } from '#access/index.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 
 import { projectOf } from './approval-query.mjs';
-import {
-  ISSUE_WRITE_KIND,
-  MCP_CONFIRM_KIND,
-  NODE_FILES_FETCH_KIND,
-  NODE_FILES_PUT_KIND,
-  OWNER_APPROVAL_KINDS,
-  QUEUE_CLEAR_KIND,
-  SYSTEM_UPDATE_KIND,
-} from './constants.mjs';
+import { SYSTEM_UPDATE_KIND } from './constants.mjs';
 import { isDecision, mayChoose } from './decision-input.mjs';
 import { decisionDetail } from './decisions.mjs';
 import { peopleBehind } from './tokens.mjs';
@@ -28,16 +21,6 @@ import { peopleBehind } from './tokens.mjs';
 
 /** What a review files when it is stuck, or out of rounds. */
 export const REVIEW_KINDS = new Set(['approval', 'review-cap']);
-
-/** What changes the server or a machine, whatever asked for it. */
-const SERVER_KINDS = new Set([
-  SYSTEM_UPDATE_KIND,
-  NODE_FILES_FETCH_KIND,
-  NODE_FILES_PUT_KIND,
-]);
-
-/** The destructive tool calls that wait for a yes. */
-const CONFIRMATION_KINDS = new Set([MCP_CONFIRM_KIND, QUEUE_CLEAR_KIND]);
 
 /**
  * Refuses whoever may answer nothing at all. Ask before the approval is read,
@@ -60,15 +43,13 @@ export const assertAnswersSome = (decision, verb) => {
 };
 
 /**
- * Whether only an owner may decide an approval, whatever its project. A
- * confirmation says so itself when what it changes is for owners.
+ * Whether only an owner may decide an approval, whatever its project.
  *
- * @param {Pick<Approval, 'kind' | 'detail'>} approval - The approval
+ * @param {Pick<Approval, 'kind' | 'detail' | 'serverFiled'>} approval - The
+ * approval
  * @returns {boolean} True when it is
  */
-export const isForOwners = ({ kind, detail }) =>
-  [...OWNER_APPROVAL_KINDS, ISSUE_WRITE_KIND].includes(kind) ||
-  (CONFIRMATION_KINDS.has(kind) && detail?.owner === true);
+export const isForOwners = approval => answerRule(approval).who === 'owner';
 
 /**
  * The projects of the jobs the options of a decision act on.
@@ -159,44 +140,45 @@ export const mayDecide = (
     );
   }
 
-  return mayDecideRequest(person, approval.kind, project, approve);
+  return mayDecideRequest(person, approval, project, approve);
 };
 
 /**
  * `mayDecide` for what is no decision and not for owners alone.
  *
  * @param {Principal} person - Who
- * @param {string} kind - The approval's kind
+ * @param {Approval} approval - The approval
  * @param {ApprovalScope['project']} project - Its project
  * @param {boolean} approve - Whether they say yes
  * @returns {boolean} Whether they may
  */
-const mayDecideRequest = (person, kind, project, approve) => {
+const mayDecideRequest = (person, approval, project, approve) => {
   const resource = projectResource(project);
+  const { who } = answerRule(approval);
 
-  if (SERVER_KINDS.has(kind) || (kind === 'gate' && !project)) {
+  // A gate question of no project is about the server.
+  if (who === 'system' || (approval.kind === 'gate' && !project)) {
     return can(person, 'job.approve', { scope: 'system' });
   }
 
-  if (CONFIRMATION_KINDS.has(kind)) {
-    return (
-      isGranted(person, 'manage', project) ||
-      (!approve && can(person, 'job.approve', resource))
-    );
+  switch (who) {
+    case 'confirm':
+      return (
+        isGranted(person, 'manage', project) ||
+        (!approve && can(person, 'job.approve', resource))
+      );
+    case 'manage':
+      return isGranted(person, 'manage', project);
+    case 'authorize':
+      return can(person, 'decision.authorize', resource);
+    case 'approve':
+      return (
+        can(person, 'job.approve', resource) ||
+        (!project && isGranted(person, 'manage', null))
+      );
+    default:
+      return false;
   }
-
-  if (REVIEW_KINDS.has(kind)) {
-    return isGranted(person, 'manage', project);
-  }
-
-  if (kind === 'land') {
-    return can(person, 'decision.authorize', resource);
-  }
-
-  return (
-    can(person, 'job.approve', resource) ||
-    (!project && isGranted(person, 'manage', null))
-  );
 };
 
 /**

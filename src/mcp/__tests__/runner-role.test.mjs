@@ -137,7 +137,7 @@ describe('the runner MCP role', () => {
     await d.services.approvals.decide(ref, {
       approve: true,
       by: 'alice',
-      via: 'cli',
+      via: 'socket',
       roles: ['owner'],
     });
     const settled = await d.services.runners.settleHeldJobs();
@@ -220,7 +220,7 @@ describe('the runner MCP role', () => {
     await d.services.approvals.decide(queued.data.approvalRef, {
       approve: false,
       by: 'alice',
-      via: 'cli',
+      via: 'socket',
       roles: ['owner'],
     });
     const settled = await d.services.runners.settleHeldJobs();

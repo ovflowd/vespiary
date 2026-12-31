@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { askerOf } from '#access/principal.mjs';
 import { approvalAction, isConfirmed } from '#access/sensitive.mjs';
 import { REF_ALPHABET } from '#core/constants.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 import { mayDecide } from '#services/approval-decision.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 import {
@@ -177,7 +177,17 @@ const requestApproval = async (ctx, request, reply) => {
     Math.max(0, approval.expiresAt - clock.now()) + 1000
   );
 
-  return services.approvals.waitFor(approval.id, remainingMs);
+  const answer = await services.approvals.waitFor(approval.id, remainingMs);
+
+  if (answer.state === 'approved') {
+    const { ok, reason } = services.approvals.answerStands(answer);
+
+    if (!ok) {
+      throw forbidden(String(reason));
+    }
+  }
+
+  return answer;
 };
 
 /**
@@ -252,16 +262,18 @@ const decide = action =>
       'body'
     );
     const { createdAt } = pending;
+    const now = ctx.clock.now();
+    const named = confirm === pending.ref;
     const passkey =
-      action === 'approve' &&
-      isConfirmed(auth, ctx.clock.now(), createdAt) &&
-      confirm === pending.ref;
+      action === 'approve' && named && isConfirmed(auth, now, createdAt);
 
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(
       pending.id,
       {
         reviewChoice,
         passkeyConfirmed: passkey,
+        freshPasskey: isConfirmed(auth, now),
+        named,
         approve: action === 'approve',
         by: auth.actor,
         principal: askerOf(auth),
@@ -420,7 +432,7 @@ const ROUTES = [
     method: 'POST',
     url: '/approvals/:ref/choose',
     preHandler: requireAction('steer'),
-    sensitive: { lines: ['landing', 'commands'], action: chooses },
+    sensitive: { lines: ['landing', 'commands', 'approvals'], action: chooses },
     handler: choose,
   },
   {

@@ -158,7 +158,7 @@ it('requires verified attribution for issue actions and an owner decision for fo
       roles: ['approver'],
       principal: member.id,
       approve: true,
-      via: 'test',
+      via: 'socket',
     }),
     { code: 'E_FORBIDDEN' }
   );
@@ -167,7 +167,7 @@ it('requires verified attribution for issue actions and an owner decision for fo
     roles: ['owner'],
     principal: owner.id,
     approve: true,
-    via: 'test',
+    via: 'socket',
   });
   await run('issue_update', { ...args, approval_ref: ref });
   assert.deepEqual(writes, ['update:12:closed']);

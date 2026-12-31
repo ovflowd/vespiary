@@ -427,7 +427,7 @@ describe('a private chat request', () => {
       approve: true,
       option: 'Answer in note',
       note: 'Use the vault.',
-      via: 'dashboard',
+      via: 'web',
     });
     const thread = await d.services.requests.get(id);
     assert.equal(thread.replies?.at(-1)?.text, 'Use the vault.');

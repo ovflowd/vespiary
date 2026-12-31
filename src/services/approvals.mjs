@@ -4,6 +4,12 @@ import { bindOperations } from '#core/operations.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { probeReviewed } from './approval-acceptance.mjs';
+import {
+  answeredBy,
+  answerStands,
+  assertWayCounts,
+  decidedDetail,
+} from './approval-answer.mjs';
 import { create } from './approval-create.mjs';
 import {
   assertAnswersSome,
@@ -71,23 +77,6 @@ const isRemoval = (approval, decision) =>
   );
 
 /**
- * @param {Approval} approval - The pending approval
- * @param {ApprovalDecision} decision - The decision
- * @returns {Approval['detail']} What the decided approval keeps
- */
-const decidedDetail = ({ kind, detail }, decision) =>
-  kind === 'approval'
-    ? {
-        ...detail,
-        choice: decision.approve
-          ? (decision.reviewChoice ?? 'another')
-          : 'cancel',
-        ...(decision.via === 'web' &&
-          decision.passkeyConfirmed && { passkeyConfirmed: true }),
-      }
-    : detail;
-
-/**
  * Records a decision on a pending approval, inside the caller's transaction.
  *
  * @param {ApprovalsDeps} deps - The store, transactor and clock
@@ -104,7 +93,7 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
     approval.detail.removalApplied = true;
   }
   const result = await store.run(
-    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?, detail = ?, decision_key = NULL
+    `UPDATE approvals SET state = ?, decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?, detail = ?, answered = ?, decision_key = NULL
      WHERE id = ? AND state = 'pending'`,
     [
       state,
@@ -113,6 +102,7 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
       decision.personId ?? null,
       clock.now(),
       toJson(decidedDetail(approval, decision)),
+      toJson(answeredBy(decision)),
       approval.id,
     ]
   );
@@ -192,6 +182,7 @@ const decide = async (deps, ref, given) => {
     await assertNotOwnProgram(deps, row, decision);
 
     await assertOwnerChoice(deps, approval, decision, source);
+    assertWayCounts(approval, decision);
     await recordDecision(deps, approval, decision, row.review_series_id);
 
     return { id: approval.id, selfDecision };
@@ -429,7 +420,7 @@ export const cancel = async (deps, idOrRef, actor) => {
  * typeof list, pending: typeof pending, scopeOf: typeof scopeOf, decide: typeof decide, approveSelected:
  * typeof approveSelected, listRules: typeof listRules, saveRule: typeof
  * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, dismiss: typeof dismiss, mayDismiss: typeof mayDismiss, expireDue:
- * typeof expireDue, waitFor: typeof waitFor, addMessage: typeof addMessage,
+ * typeof expireDue, waitFor: typeof waitFor, answerStands: typeof answerStands, addMessage: typeof addMessage,
  * findByMessage: typeof findByMessage, countPending: typeof countPending,
  * projectOf: typeof projectOf }>} The approval operations with their services
  * bound.
@@ -473,6 +464,7 @@ export const createApprovalsService = (
       mayDismiss,
       expireDue,
       waitFor,
+      answerStands,
       addMessage,
       findByMessage,
       countPending,

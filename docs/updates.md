@@ -317,8 +317,9 @@ How a run goes:
    `system:packages` to confirm. Vespiary files an approval, `updates.system`, naming the node and
    every package with its installed and candidate version, and saves the request, which waits for
    it. Both are audited (`updates.apply`, with the packages and the approval's ref).
-2. Someone approves it on the dashboard, with [their passkey](security.md#sensitive-actions), or
-   with the CLI (`vespiary approvals approve <ref>`). Chat can only deny it. Denied, withdrawn or
+2. Someone approves it on the dashboard, with [their passkey](security.md#sensitive-actions), with
+   the CLI (`vespiary approvals approve <ref>`) or with their own
+   [token](security.md#tokens). Chat can only deny it. Denied, withdrawn or
    expired, the request closes as cancelled (`updates.cancel`). Cancelling the request withdraws the
    approval.
 3. Approved, the node is drained, unless it already was, and waits until no job runs there at all,

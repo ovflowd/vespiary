@@ -13,18 +13,6 @@ import { Badge } from './ui/badge.mjs';
 const OWNERS_ONLY = 'Only an owner can decide';
 
 /**
- * What only an owner decides, as the server's `isForOwners`.
- *
- * @param {any} approval - An approval
- * @returns {boolean} Whether it is one of those
- */
-const forOwners = ({ kind, detail }) =>
-  ['mcp-server', 'unsigned-skill', 'gate.owner', 'issue.write'].includes(
-    kind
-  ) ||
-  (['mcp.confirm', 'queue.clear'].includes(kind) && detail?.owner === true);
-
-/**
  * Why each answer is refused. The server says what this viewer `may` do; a
  * reason handed in only words a refusal then. What nobody may approve has a
  * reason of its own.
@@ -35,9 +23,9 @@ const forOwners = ({ kind, detail }) =>
  */
 export const refusals = (approval, denied) => {
   const { may } = approval;
-  if (forOwners(approval) && !isAdmin()) {
+  if (may?.owners && !isAdmin()) {
     const reason = OWNERS_ONLY;
-    return { approve: reason, deny: reason, dismiss: may ? null : reason };
+    return { approve: reason, deny: reason, dismiss: null };
   }
   if (!may) {
     return { approve: denied, deny: denied, dismiss: denied };
