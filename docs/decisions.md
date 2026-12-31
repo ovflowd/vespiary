@@ -13,7 +13,8 @@ reference and, when the instance has a public URL, a link to the card. The chat 
 nothing. For a landing, Vespiary never sends the address of the change in chat: open the dashboard
 to [look at it](merge-queue.md#authorize-landing). An unanswered decision that reaches one hour
 appears on Overview. Vespiary does not send the message again unless you set
-[decision reminders](messaging.md#what-vespiary-sends).
+[decision reminders](messaging.md#what-vespiary-sends). Proposed checks can wait, so they are never
+overdue and nobody is reminded of them.
 
 In the dashboard, choose an option and confirm it. You can also use the CLI for decisions
 that do not need a dashboard dialog or passkey.
@@ -27,7 +28,9 @@ vespiary approvals choose <ref> "Defer" --note "Wait for the next release window
 
 Only owners and administrators can select an option. A landing choice needs a fresh dashboard
 owner passkey and authorizes exactly the candidate and base the merge queue checked. Use the
-original credential or terms dialog to sign in, replace credentials, or acknowledge terms.
+original credential, terms or channel dialog to sign in, replace credentials, acknowledge terms or
+connect a chat channel. Adding checks that an agent proposed needs an owner's
+[passkey](security.md#sensitive-actions) too.
 
 ## File a decision from the orchestrator
 
@@ -53,12 +56,19 @@ questions offer a written answer or deferral. Use the tool to supply precise cho
   `cancel_review`. `review_allowance` shows the cap for the work item, including approved
   extensions. File minor review findings as follow-ups before landing reviewed work.
 - The merge queue files a decision when the checked candidate needs approval. An explicit
-  `land` option must reference the same tested candidate and project policy. When the base or
-  candidate changes, a new approval is required.
+  `land` option must reference the same tested candidate and project policy. The approval it gives
+  counts for the reviewed commit and review, so a moved target alone does not need a new one
+  ([While work waits](merge-queue.md#while-work-waits)).
 - Use `reauthorize` with an account ID or `accept_terms` with an integration review ID to open
   the owner's credential or acknowledgement workflow. Enter credentials only in the provider
   flow or account credential form. Vespiary verifies the owner's receipt for that target
   before it records the choice.
+- To connect or change a chat channel, call [`propose_channel`](mcp.md#integrations) instead.
+  Vespiary words this decision itself and opens the channel form with the proposed values. It
+  records the choice once the owner has saved the channel
+  ([how it works](messaging.md#let-an-agent-prepare-a-channel)).
+- To add checks to a project, call [`propose_checks`](mcp.md#approvals). Jobs can do that too, for
+  their own project ([how it works](merge-queue.md#let-agents-propose-checks)).
 - For an ambiguous requirement or conflict, link the job or request so the orchestrator can
   resume with the owner's answer.
 - For a budget or usage decision, an owner can choose `set_model` to change the provider or

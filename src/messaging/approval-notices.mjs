@@ -1,25 +1,21 @@
-import { accessFor, projectResource } from '#access/index.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { cutMark, cutText } from '#core/text.mjs';
-import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
+import { cutText } from '#core/text.mjs';
+import { mayDecide } from '#services/approval-decision.mjs';
 import { DECISION_OVERDUE, isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
-import { senderById } from '#web/lib/actors.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
+import { announcement, publicTitle } from './approval-message.mjs';
+import { codeSpan } from './approval-text.mjs';
 import {
-  APPROVAL_DETAIL_SHOWN,
+  APPROVAL_BRIEF_CHARS,
   APPROVAL_MESSAGES_NAMESPACE,
+  APPROVAL_SHOWN_NAMESPACE,
   ROUTINE_PRESETS,
-  SUMMARY_CHARS,
-  THUMBS_DOWN,
-  THUMBS_UP,
 } from './constants.mjs';
-import { mayReceiveApproval } from './notification-audience.mjs';
 import { enqueueInternal } from './outbox.mjs';
-import { short } from './progress-lines.mjs';
-import { openPage, plainText, stamp, todo } from './style.mjs';
+import { openPage, plainText, todo } from './style.mjs';
 
 /** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -27,169 +23,6 @@ import { openPage, plainText, stamp, todo } from './style.mjs';
 /** @import { ChannelRuntime, HubDeps, OutboundMessage } from './types.d.ts' */
 
 /** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
-
-/**
- * @param {string} text - Text without a backtick
- * @returns {string} A Markdown code span.
- */
-const codeSpan = text => `\`${text}\``;
-
-/**
- * Shows an approval detail as a code span. A backtick would end the span early
- * (chat markup has no escape for it), so it becomes a look-alike; a cut is
- * spelled out, so nobody approves a command believing they saw all of it.
- *
- * @param {unknown} value - The detail
- * @returns {string} The detail as a code span
- */
-const detailValue = value => {
-  const text = (
-    typeof value === 'string' ? value : JSON.stringify(value)
-  ).replaceAll('`', 'ˋ');
-
-  return cutText(text, APPROVAL_DETAIL_SHOWN, { wrap: codeSpan });
-};
-
-/**
- * An approval's summary as chat shows it: whole when it fits, else cut after
- * its last line that does, so no code span in it is left open.
- *
- * @param {string} summary - The summary
- * @returns {string} What chat shows
- */
-const chatSummary = summary => {
-  if (summary.length <= SUMMARY_CHARS) {
-    return summary;
-  }
-
-  const end = summary.lastIndexOf('\n', SUMMARY_CHARS - 2);
-
-  return end > 0
-    ? `${summary.slice(0, end)}\n${cutMark(summary.length - end).trim()}`
-    : cutText(summary, SUMMARY_CHARS);
-};
-
-/**
- * The lines for the details an approval has among those named.
- *
- * @param {Approval} approval - The approval
- * @param {string[]} keys - The details to list
- * @returns {string[]} One line per detail
- */
-const detailLines = ({ detail }, keys) =>
-  keys
-    .filter(key => typeof detail[key] === 'string' && detail[key] !== '')
-    .map(key => `- ${key}: ${detailValue(detail[key])}`);
-
-/**
- * What an announcement says of an approval. A command comes first, where no
- * platform cuts it and no markup in the text before it can end its code span
- * or hide it. The requester is named in words: masking takes `token:<label>`
- * for a secret and hides the rest of the message.
- *
- * @param {Approval} approval - The approval
- * @returns {string} The description as Markdown
- */
-const description = approval => {
-  const requester = senderById(approval.requestedBy, short);
-  const job =
-    approval.jobId && !requester.includes(short(approval.jobId))
-      ? ` for job ${short(approval.jobId)}`
-      : '';
-
-  return [
-    ...detailLines(approval, ['command']),
-    `**${chatSummary(approval.summary)}**`,
-    `Requested by ${requester}${job} (${approval.kind}).`,
-    ...detailLines(approval, ['cwd', 'path', 'project', 'branch', 'reason']),
-  ].join('\n');
-};
-
-/**
- * Whether chat may approve an approval: not a write back whose change list,
- * or a command, that its announcement cuts, nor either when masking changes
- * the announcement, since nobody may approve what they were not shown.
- * Denying is always allowed.
- *
- * @param {Approval} approval - The approval
- * @returns {boolean} True when chat shows enough of it to approve
- */
-export const approvableInChat = approval => {
-  const { command } = approval.detail;
-  const isCommand = typeof command === 'string';
-  if (!isCommand && approval.kind !== SOURCE_WRITE_KIND) {
-    return true;
-  }
-
-  const fits = isCommand
-    ? command.length <= APPROVAL_DETAIL_SHOWN
-    : approval.summary.length <= SUMMARY_CHARS;
-  const text = description(approval);
-
-  return fits && scrubText(text, Infinity) === text;
-};
-
-/**
- * How to answer an approval in chat. One that chat may not approve can only
- * be denied here, and the line says where to read and approve it.
- *
- * @param {Approval} approval - The approval
- * @param {ApprovalNoticeOptions} options - The
- * instance's time zone, and whether private messages and reactions answer it
- * @returns {string} The line
- */
-const answerLine = (approval, { timezone, inDm, reactions }) => {
-  const expires = `Expires at ${stamp(approval.expiresAt, timezone)}.`;
-  const where = inDm ? '' : ' in the group';
-
-  if (
-    approval.kind === 'approval' &&
-    approval.detail.type === 'decision_request'
-  ) {
-    const yes =
-      Array.isArray(approval.detail.choices) &&
-      approval.detail.choices.includes('another')
-        ? `use \`yes ${approval.ref}\`${where} for one more round, or `
-        : '';
-    return todo(
-      `${yes || 'use '}\`no ${approval.ref}\`${where} to cancel. All options are in Approvals. ${expires}`
-    );
-  }
-  if (!approvableInChat(approval)) {
-    return todo(
-      `chat shows only part of this: read the whole of it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\`. Deny it with \`no ${approval.ref}\`${where}. ${expires}`
-    );
-  }
-  const unanswered = `\`dismiss ${approval.ref}\` closes it unanswered.`;
-  if (!inDm) {
-    return todo(
-      `answer \`yes ${approval.ref}\` or \`no ${approval.ref}\` in the group, or open Approvals. ${expires} ${unanswered}`
-    );
-  }
-
-  const how = reactions
-    ? `, quote this message with yes/no, or react ${THUMBS_UP}/${THUMBS_DOWN}`
-    : ' or quote this message with yes/no';
-
-  return todo(
-    `answer \`yes ${approval.ref}\` or \`no ${approval.ref}\`${how}. ${expires} ${unanswered}`
-  );
-};
-
-/**
- * Writes the announcement of a pending approval. How to answer one that chat
- * may not approve comes first: masking can hide all that follows a word.
- *
- * @param {Approval} approval - The approval
- * @param {ApprovalNoticeOptions} options - The
- * instance's time zone, and whether private messages and reactions answer it
- * @returns {string} The announcement as Markdown
- */
-const announcement = (approval, options) => {
-  const parts = [description(approval), answerLine(approval, options)];
-
-  return (approvableInChat(approval) ? parts : parts.toReversed()).join('\n\n');
-};
 
 /** Formats the title separately so masking cannot consume the rest of the notice.
  * @param {string} summary - The original decision title
@@ -200,7 +33,9 @@ export const decisionTitle = summary => {
     summary.replaceAll(/[\s\p{Cc}\p{Z}]+/gu, ' ').replaceAll('`', 'ˋ'),
     ''
   ).trim();
-  const shown = title ? detailValue(title) : 'Untitled decision';
+  const shown = title
+    ? cutText(title, APPROVAL_BRIEF_CHARS, { wrap: codeSpan })
+    : 'Untitled decision';
   return scrubText(summary, Infinity) === summary &&
     scrubText(shown, Infinity) === shown
     ? shown
@@ -228,22 +63,18 @@ export const decisionNotice = (approval, publicUrl, overdue) => {
 };
 
 /**
- * Who an approval mentions: everyone allowed to approve, by role or by their
- * own permissions, and nobody whose own permissions took it away. One for
- * owners mentions nobody else, who could not answer it.
+ * Who an approval mentions: everyone who may say yes to it (`mayDecide`), so
+ * nobody is asked who could not answer.
  *
  * @param {Services} services - People access
  * @param {Approval} approval - Pending approval
  * @returns {Promise<string[]>} Their IDs
  */
 const approvers = async (services, approval) => {
-  const project = await services.approvals.projectOf(approval);
-  const people = await accessFor(services.people).peopleWith(
-    'job.approve',
-    projectResource(project)
-  );
+  const scope = await services.approvals.scopeOf(approval);
+  const people = await services.people.list();
   return people
-    .filter(person => mayReceiveApproval(approval, person))
+    .filter(person => mayDecide(person, approval, scope))
     .map(person => person.id);
 };
 
@@ -265,12 +96,35 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
 
   const instance = await services.settings.get('instance');
   const decision = isDecision(approval);
-  const text = decision
-    ? decisionNotice(approval, instance.publicUrl, event.data.reminder === true)
-    : announcement(approval, {
-        timezone: instance.timezone,
-        ...hub.messagingSettings().approvals,
-      });
+  // What a group post and a digest say.
+  const line = `${publicTitle(approval)}\n${todo(
+    `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
+  )}`;
+  let text;
+
+  if (decision) {
+    text = decisionNotice(
+      approval,
+      instance.publicUrl,
+      event.data.reminder === true
+    );
+  } else {
+    const full = await announcement(services, approval, {
+      timezone: instance.timezone,
+      ...hub.messagingSettings().approvals,
+    });
+    text = full ?? line;
+
+    // Without a record chat cannot approve. A private send adds its message.
+    if (full) {
+      await services.kv.set(
+        APPROVAL_SHOWN_NAMESPACE,
+        approval.id,
+        { line, sent: {} },
+        { encrypt: true }
+      );
+    }
+  }
 
   const recipientIds = await approvers(services, approval);
 
@@ -280,11 +134,7 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
       kind: 'approval',
       category: 'approvals',
       reminder: event.data.reminder === true,
-      groupText: decision
-        ? undefined
-        : todo(
-            `review approval \`${approval.ref}\` on the dashboard’s Approvals page before answering.`
-          ),
+      groupText: decision ? undefined : line,
       text,
       approvalId: approval.id,
       ref: approval.ref,
@@ -355,6 +205,7 @@ export const announceOutcome = async ({ services, hub, clock }, event) => {
       ? hub.runtime(via.split(':')[1] ?? '')
       : null;
   const approvalId = String(data.approvalId ?? event.subjectId);
+  await services.kv.delete(APPROVAL_SHOWN_NAMESPACE, approvalId);
   const sentTo = await services.kv.get(APPROVAL_MESSAGES_NAMESPACE, approvalId);
 
   if (!sentTo) {
@@ -398,6 +249,17 @@ export const recordApprovalMessage = async (services, sent) => {
   );
 
   await services.approvals.addMessage(approval.id, runtime.id, messageId);
+
+  const record = await services.kv.get(APPROVAL_SHOWN_NAMESPACE, approval.id);
+
+  if (record) {
+    await services.kv.set(
+      APPROVAL_SHOWN_NAMESPACE,
+      approval.id,
+      { ...record, sent: { ...record.sent, [runtime.id]: message.text } },
+      { encrypt: true }
+    );
+  }
 
   if (dm) {
     return;

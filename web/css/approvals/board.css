@@ -99,6 +99,11 @@
 .approval-actions.row {
   min-width: 0;
 }
+/* Every card answers at one height: the menu of a review loop, an icon, does
+   not make its row taller than the rows with words only. */
+.approval .approval-actions.row.control-row[data-size='small'] {
+  --control-height: var(--control-sm);
+}
 @container (min-width: 46rem) {
   .approval-header {
     grid-template-columns: minmax(14rem, 1fr) auto auto;
@@ -114,11 +119,18 @@
   .approval-header > :not(.approval-heading, .approval-details) {
     grid-column: 1 / -1;
   }
+  .approval-header > .badge {
+    justify-self: start;
+  }
   .approval-details.small {
     padding-inline: 0.25rem;
   }
   .approval-line {
     font-size: 0.78rem;
+  }
+  .approval-actions .badge {
+    font-size: 0.72rem;
+    padding-inline: 0.35rem;
   }
 }
 .landing-change > p {

@@ -10,6 +10,7 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease } from '../usage-lease.mjs';
 import { changeAccount } from './account.mjs';
 import { lockForResume } from './continuation.mjs';
+import { unfinishedWork } from './metadata.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import {
   endRank,
@@ -201,9 +202,13 @@ export const resume = async (deps, id, actor, options = {}) => {
     await assertReviewActive(deps, row.kind, row.id);
     const metadata = releaseHold(row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
+    Object.assign(
+      metadata,
+      unfinishedWork(row, clock.now(), options.startFresh)
+    );
 
     await store.run(
-      `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, finished_at = NULL,
+      `UPDATE jobs SET state = 'queued', attempts = 0, available_at = NULL, error = NULL, started_at = NULL, finished_at = NULL,
          lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, updated_at = ?, metadata = ?
        WHERE id = ? AND state = ?`,
       [clock.now(), toJson(metadata), id, row.state]
@@ -244,6 +249,10 @@ export const retry = async (deps, id, actor, options = {}) => {
     await assertReviewActive(deps, row.kind, row.id);
     const metadata = releaseHold(row, options, actor.by);
     await changeAccount(deps, row, metadata, options);
+    Object.assign(
+      metadata,
+      unfinishedWork(row, clock.now(), options.startFresh)
+    );
     const rank = await endRank(deps, Number(row.priority));
 
     await store.run(

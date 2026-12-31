@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
 import { it, mock } from 'node:test';
 
-import { controls, inspectFailed } from '#git/queue/control.mjs';
+import {
+  controls,
+  inspectFailed,
+  projectActions,
+  publicActions,
+} from '#git/queue/control.mjs';
 
 mock.module('#git/queue/control.mjs', {
-  namedExports: { controls, inspectFailed, control: async () => {} },
+  namedExports: {
+    controls,
+    control: async () => {},
+    inspectFailed,
+    projectActions,
+    publicActions,
+  },
 });
 let releaseAddress = 'release';
 mock.module('#git/queue/merge.mjs', {
@@ -61,7 +72,7 @@ for (const address of [
       },
     };
     const list = /** @type {any} */ (MERGE_ROUTES[0]).handler;
-    const [queue, release] = await list(ctx);
+    const [queue, release] = await list(ctx, { auth: { role: 'admin' } });
     assert.deepEqual(queue.refused, []);
     assert.deepEqual(release.refused, [{ ...refusal, base: address }]);
     assert.deepEqual(asked, ['j_open', 'j_check', 'j_gone']);

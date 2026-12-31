@@ -1,7 +1,7 @@
 import { api } from '../lib/api.mjs';
 import { dateTime } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { deniedReason, may } from '../lib/rights.mjs';
 import { href, jobPath, navigate } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useResource } from '../lib/use-resource.mjs';
@@ -10,6 +10,7 @@ import { CopyButton } from './buttons/copy-button.mjs';
 import { ChipsField } from './chips-field.mjs';
 import { countWords } from './count-label.mjs';
 import { CheckField } from './fields/check-field.mjs';
+import { Entry } from './key-values.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
@@ -155,7 +156,7 @@ export function RefreshCi({ project, jobId }) {
     });
     toast('CI refresh scheduled.', 'ok');
   }
-  return isAdmin()
+  return may('steer', { id: project, name: project })
     ? html`<${ActionButton} class="small" onClick=${refresh}>Refresh CI<//>`
     : null;
 }
@@ -256,10 +257,7 @@ export function KnownChecks({ project }) {
   );
   const items = /** @type {any[]} */ (data?.items ?? []);
   return html`<section class="stack" aria-label="Known problems">
-    <p class="muted">
-      Checks that failed in reviews although the reviewed change did not cause
-      it.
-    </p>
+    <p class="muted">Checks that already failed on the target.</p>
     <${ErrorNotice} error=${error} />
     ${data && !items.length && html`<p class="muted">None right now.</p>`}
     <ul class="known-checks">
@@ -276,8 +274,9 @@ export function KnownChecks({ project }) {
             <span class="small muted"
               >Reported
               ${item.reports === 1 ? 'once' : `${item.reports} times`}, last
-              <${Time} at=${item.seenAt}
-            /></span>
+              <${Time} at=${item.seenAt} />
+              ${item.createdAt && html` · first <${Time} at=${item.createdAt} />`}</span
+            >
           </li>`
       )}
     </ul>
@@ -300,4 +299,27 @@ export function CommitHash({ sha, base, url, label }) {
     <//>
     <${CopyButton} compact text=${sha} label=${label} />
   </span>`;
+}
+
+/** Measurements kept with the job, including each retry.
+ * @param {{runs:unknown}} props - Command outcomes
+ * @returns {Markup} Check entries */
+export function CheckRuns({ runs }) {
+  return html`${
+    Array.isArray(runs) &&
+    runs.map(
+      (/** @type {any} */ run) =>
+        run &&
+        typeof run.command === 'string' &&
+        html`<${Entry}
+          term=${run.state === 'target' ? 'Target check' : 'Check'}
+        >
+          <code class="break-anywhere">${run.command}</code>
+          <div>${`${run.durationMs} ms · ${run.reason} ${run.code ?? ''}`}</div>
+          ${run.state === 'flaky' && html`<${Badge} tone="warn" plain>flaky<//>`}
+          ${run.state === 'inherited' && html`<${Badge} tone="warn">known failure<//>`}
+          ${typeof run.decision === 'string' && html`<div class="break-anywhere">${String(run.decision)}</div>`}
+        <//>`
+    )
+  }`;
 }

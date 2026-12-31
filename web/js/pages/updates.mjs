@@ -11,13 +11,12 @@ import { Loaded } from '../components/ui/loaded.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { Time } from '../components/ui/time.mjs';
 import { advisoryError } from '../lib/advisories.mjs';
-import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
+import { useUpdates } from '../lib/resources.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { needsUpdate, uncheckedItems } from '../lib/updates.mjs';
-import { useResource } from '../lib/use-resource.mjs';
 import { SkillUpdates } from './integrations/catalog.mjs';
 import { SecurityFilter, SecurityView } from './updates/advisories.mjs';
 import { ClusterUpdate } from './updates/cluster.mjs';
@@ -28,9 +27,6 @@ import {
 } from './updates/node-updates.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-
-/** How often the page reloads, to follow a pending update. */
-const REFRESH_MS = 5000;
 
 /**
  * Asks every node to check, this one at once and the others on their next
@@ -112,10 +108,7 @@ const AllUpdates = ({ due, current, nodes, reload }) =>
  * @returns {Markup} The page
  */
 export const UpdatesPage = () => {
-  const updates = useResource(signal => api.get('/updates', { signal }), [], {
-    events: ['node.*'],
-    intervalMs: REFRESH_MS,
-  });
+  const updates = useUpdates();
   /** @type {any[]} */
   const nodes = updates.data?.nodes ?? [];
   const due = nodes.filter(needsUpdate);

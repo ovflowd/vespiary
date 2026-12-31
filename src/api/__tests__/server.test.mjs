@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { dirname } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
+import { BODY_LIMIT } from '#api/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { VERSION } from '#core/version.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { tempDirectory } from '#test/temp.mjs';
@@ -17,6 +22,18 @@ before(async () => {
   d = await startTestDaemon();
 });
 after(() => d.stop());
+
+/**
+ * @param {number} usedPercent - Read @param {number} observedAt - When
+ * @returns {{ kind: string; usedPercent: number; resetsAt: null; windowMinutes: number; observedAt: number; }} A usage window.
+ */
+const reading = (usedPercent, observedAt) => ({
+  kind: 'session',
+  usedPercent,
+  resetsAt: null,
+  windowMinutes: 300,
+  observedAt,
+});
 
 describe('API server', () => {
   it('accepts a bodyless follow-up export and checks the requested record', async () => {
@@ -83,6 +100,27 @@ describe('API server', () => {
       assert.deepEqual(downBody, { ok: false, error: 'E_UNAVAILABLE' });
     } finally {
       d.services.health.ping = ping;
+    }
+  });
+
+  it('answers an unknown route before its body, counted by the rate limit', async () => {
+    const sent = httpRequest(`${d.url}/nothing`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'content-length': String(BODY_LIMIT),
+      },
+    });
+
+    try {
+      sent.flushHeaders();
+      const [response] = await once(sent, 'response', {
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(response.statusCode, 404);
+      assert.ok(response.headers['x-ratelimit-remaining']);
+    } finally {
+      sent.destroy();
     }
   });
 
@@ -160,6 +198,45 @@ describe('API server', () => {
     } finally {
       await d.services.settings.update('orchestrator', { instances: [] });
     }
+  });
+
+  it('names an orchestrator whose question was not filed, also while its proposal of checks waits', async () => {
+    const { approvals, kv } = d.services;
+    await kv.set('orchestrator', 'unfiledDecision', true);
+    const option = { label: 'No', consequence: 'Nothing changes.' };
+    const card = {
+      title: 'Add checks to demo',
+      context: 'An agent asks.',
+      options: [{ ...option, label: 'Add checks' }, option],
+    };
+    const by = 'token:orchestrator';
+    const status = async () => {
+      const response = await d.adminFetch('/api/v1/status');
+      const body = await expectJson(response, 200);
+      return body.approvals.unfiledDecisions;
+    };
+    const action = {
+      type: /** @type {const} */ ('add_checks'),
+      project: 'p_demo',
+      commands: [['npm', 'test']],
+      source: 'AGENTS.md',
+    };
+    const proposal = await approvals.createDecision(
+      {
+        ...card,
+        options: [{ ...option, label: 'Add checks', action }, option],
+      },
+      { by, proposal: true }
+    );
+    const waiting = await status();
+    assert.deepEqual(waiting, ['main']);
+    const question = await approvals.createDecision(card, { by });
+    const filed = await status();
+    assert.deepEqual(filed, []);
+    for (const { ref } of [proposal, question]) {
+      await approvals.cancel(ref, { by: 'test' });
+    }
+    await kv.delete('orchestrator', 'unfiledDecision');
   });
 
   it('requires authentication over TCP and rejects bad bearer tokens', async () => {
@@ -781,6 +858,8 @@ describe('API server', () => {
     const schema = await d.adminFetch('/api/v1/settings/schema');
     const schemaBody = await expectJson(schema, 200);
     assert.equal(schemaBody.sections.swarm.type, 'object');
+    assert.ok(schemaBody.managers.open.includes('requests'));
+    assert.ok(schemaBody.managers.owners.includes('cluster'));
     const multi = await d.adminFetch('/api/v1/settings', {
       method: 'PATCH',
       body: { swarm: { maxAttempts: 4 }, instance: { name: 'hive' } },
@@ -819,7 +898,7 @@ describe('API server', () => {
 
     const token = await d.adminFetch('/api/v1/tokens', {
       method: 'POST',
-      body: { label: 'once', role: 'agent', ttlSec: 3600 },
+      body: { label: 'once', role: 'observer', ttlSec: 3600 },
     });
     const tokenBody = await expectJson(token, 201);
     assert.equal(token.headers.get('cache-control'), 'no-store');
@@ -848,12 +927,13 @@ describe('API server', () => {
       });
       await expectJson(refused, 403);
     }
-    for (const role of ['agent', 'orchestrator', 'admin', 'admin']) {
-      const issued = await d.adminFetch('/api/v1/tokens', {
-        method: 'POST',
-        body: { role, label: 'cli' },
-      });
-      const { token } = await expectJson(issued, 201);
+    for (const role of /** @type {const} */ ([
+      'agent',
+      'orchestrator',
+      'admin',
+      'admin',
+    ])) {
+      const { token } = await d.services.tokens.create({ role, label: 'cli' });
       const asked = await d.httpFetch(path, {
         token,
         method: 'POST',
@@ -879,12 +959,11 @@ describe('API server', () => {
     assert.equal(audit[0]?.data.selfApproved, undefined);
   });
 
-  it('lets the CLI approve a request from a CLI-created agent token', async () => {
-    const created = await d.adminFetch('/api/v1/tokens', {
-      method: 'POST',
-      body: { label: 'cli worker', role: 'agent' },
+  it('lets the CLI approve a request from an agent token', async () => {
+    const { token } = await d.services.tokens.create({
+      label: 'worker',
+      role: 'agent',
     });
-    const { token } = await expectJson(created, 201);
     const asked = await d.httpFetch('/api/v1/approvals', {
       token,
       method: 'POST',
@@ -1095,6 +1174,98 @@ describe('API server', () => {
     );
     const unlinkedBody = await expectJson(unlinked, 200);
     assert.deepEqual(unlinkedBody.identities, {});
+  });
+
+  it('lists an account once when a node also reads its limits', async () => {
+    const { accounts, nodes, usageWindows } = d.services;
+    const account = await accounts.create({
+      provider: 'codex',
+      label: 'shared',
+      authKind: 'api_key',
+      secret: 'sk-shared-0123456789',
+    });
+    await usageWindows.record({
+      provider: 'codex',
+      accountId: account.id,
+      windows: [reading(12, 1)],
+    });
+    await nodes.register({
+      id: 'n_reader',
+      name: 'reader',
+      role: 'satellite',
+      version: VERSION,
+    });
+    await nodes.heartbeat('n_reader', {
+      stats: {
+        codexLimits: [
+          {
+            provider: 'codex',
+            accountId: account.id,
+            label: 'shared',
+            windows: [reading(40, 2)],
+          },
+        ],
+      },
+    });
+    const response = await d.adminFetch('/api/v1/usage/limits');
+    const { limits } = await expectJson(response, 200);
+    const rows = limits.filter(
+      (/** @type {any} */ row) => row.accountId === account.id
+    );
+    assert.deepEqual(
+      rows.map((/** @type {any} */ row) => [
+        row.label,
+        row.windows[0]?.usedPercent,
+      ]),
+      [['shared', 40]]
+    );
+    const other = await accounts.create({
+      provider: 'claude',
+      label: 'other',
+      authKind: 'api_key',
+      secret: 'sk-ant-other-0123456789',
+    });
+    await nodes.heartbeat('n_reader', {
+      stats: {
+        codexLimits: [account.id, other.id].map(accountId => ({
+          provider: 'codex',
+          accountId,
+          label: 'ahead',
+          windows: [{ ...reading(1, 0), observedAt: 9e15 }],
+        })),
+      },
+    });
+    // Later than the node's sign of life, which bounds what it read.
+    await sleep(5);
+    await usageWindows.record({
+      provider: 'codex',
+      accountId: account.id,
+      windows: [{ ...reading(77, 0), observedAt: Date.now() }],
+    });
+    await usageWindows.record({
+      provider: 'claude',
+      accountId: other.id,
+      windows: [reading(55, 1)],
+    });
+    const later = await d.adminFetch('/api/v1/usage/limits');
+    const current = await expectJson(later, 200);
+    const percent = (/** @type {string} */ id) =>
+      current.limits
+        .filter((/** @type {any} */ row) => row.accountId === id)
+        .map((/** @type {any} */ row) => [
+          row.provider,
+          row.windows[0]?.usedPercent,
+        ]);
+    const shared = percent(account.id);
+    assert.deepEqual(shared, [['codex', 77]]);
+    const foreign = percent(other.id);
+    assert.deepEqual(foreign, [
+      ['claude', 55],
+      ['codex', 1],
+    ]);
+    await accounts.remove(other.id);
+    await nodes.remove('n_reader', { by: 'test' });
+    await accounts.remove(account.id);
   });
 
   it('reports usage, nodes and job files', async () => {

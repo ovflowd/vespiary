@@ -16,6 +16,9 @@ import { fieldErrors } from '../../../lib/api.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/integrations/runners');
+const { authState } = await import('../../../lib/session.mjs');
+// The cards are an owner's: nobody else gets Configure and Remove.
+authState.value = /** @type {any} */ ({ user: { rights: { admin: true } } });
 const { SourceInputs } = await import('../kinds/github-credential.mjs');
 const { kindView, unknownKind } = await import('../kinds/index.mjs');
 const { addBody, changeBody, poolNodes, restartText, savePool } =
@@ -639,6 +642,7 @@ const cardButtons = (kind, desired) =>
 describe('pool cards', () => {
   it('offer the actions of a kind the API lists', () => {
     assert.deepEqual(cardButtons(listed('claude'), 'running'), [
+      'Review terms',
       'Drain',
       'Restart orchestrator',
       'Configure',

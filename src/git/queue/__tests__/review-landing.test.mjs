@@ -10,6 +10,7 @@ import { processProject, tick } from '../processor.mjs';
 import { readLane } from '../state.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
+
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
 it('retires approved reviews on every confirmed landing', async () => {

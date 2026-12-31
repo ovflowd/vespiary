@@ -10,12 +10,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
+import { KeyMask } from '#core/key-mask.mjs';
 import { checkFolders } from '#executor/check-environment.mjs';
 import { gateSpec } from '#executor/completion-gate.mjs';
 import { runChecks } from '#executor/run-checks.mjs';
 import { finishGate } from '#executor/run-gate.mjs';
 import { setupInvocation } from '#executor/setup-invocation.mjs';
 import { createSupervisor } from '#executor/supervisor.mjs';
+import { environmentKeys } from '#providers/job-keys.mjs';
 
 /** @import { AgentIo, WrapperRun } from '#executor/types.d.ts' */
 
@@ -63,7 +65,12 @@ for (const layout of ['/home/vespiary', '/var/lib/vespiary']) {
           : { checks, checksEnv: gate.env }),
       };
       const run = /** @type {WrapperRun} */ (
-        /** @type {unknown} */ ({ env, spec, files: { scratch } })
+        /** @type {unknown} */ ({
+          env,
+          mask: new KeyMask(environmentKeys(env)),
+          spec,
+          files: { scratch },
+        })
       );
       const io = /** @type {AgentIo} */ (
         /** @type {unknown} */ ({
@@ -128,10 +135,15 @@ for (const layout of ['/home/vespiary', '/var/lib/vespiary']) {
         assert.equal(seen.env.GIT_ATTR_NOSYSTEM, '1');
         assert.equal(seen.env.GIT_CONFIG_VALUE_1, cwd);
         assert.equal(seen.env.GIT_CONFIG_VALUE_2, '/dev/null');
-        assert.equal(seen.env.GIT_CONFIG_KEY_4, 'core.excludesFile');
-        assert.equal(seen.env.GIT_CONFIG_VALUE_4, '/dev/null');
-        assert.equal(seen.env.GIT_CONFIG_KEY_5, 'core.attributesFile');
-        assert.equal(seen.env.GIT_CONFIG_VALUE_5, '/dev/null');
+        for (const [index, key, value] of [
+          [4, 'core.commitGraph', 'false'],
+          [5, 'core.multiPackIndex', 'false'],
+          [6, 'core.excludesFile', '/dev/null'],
+          [7, 'core.attributesFile', '/dev/null'],
+        ]) {
+          assert.equal(seen.env[`GIT_CONFIG_KEY_${index}`], key);
+          assert.equal(seen.env[`GIT_CONFIG_VALUE_${index}`], value);
+        }
         assert.equal(env.HOME, scratch);
         assert.notEqual(seen.env.HOME, seen.env.TMPDIR);
         for (const [key, dir] of Object.entries(run.checkDirs)) {

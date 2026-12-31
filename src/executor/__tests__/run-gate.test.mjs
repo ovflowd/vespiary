@@ -234,6 +234,14 @@ describe('a failed check', () => {
     assert.doesNotMatch(prompt, /✖ second \(1ms\)/);
   });
 
+  it('takes no name from a line that lost its start', async () => {
+    // What is kept starts right after the word that says what the line holds.
+    const kept = '✖ Pa55phraseQwertyuiop\n'.padEnd(48 * 1024, 'ok\n');
+    const { error, prompt } = await runCheck(`password: ${kept}`);
+    assert.doesNotMatch(error + prompt, /Failed tests|Pa55phrase/);
+    assert.match(prompt, /ok$/m);
+  });
+
   it('takes an output of just the kept length as whole', async () => {
     const printed = '✖ first (1ms)\n'.padEnd(48 * 1024, 'ok\n');
     const { error } = await runCheck(printed);
@@ -324,6 +332,13 @@ describe('secrets in the output of a check', () => {
     });
   }
 
+  it('stay hidden after a quote far above that never closes', async () => {
+    const { stored, prompt } = await runCheck(
+      `api_key: "cut\n${'ok\n'.repeat(3000)}password="Pa55phraseQwertyuiop"\n`
+    );
+    assert.doesNotMatch(stored + prompt, /Pa55phrase/);
+  });
+
   for (const [name, printed] of [
     [
       'that a test logged and then compared',
@@ -338,6 +353,21 @@ describe('secrets in the output of a check', () => {
       const { stored, prompt } = await runCheck(printed);
       assert.doesNotMatch(stored + prompt, /Pa55phrase/);
       assert.match(stored, /cookie: \[redacted\]/);
+    });
+  }
+
+  for (const [name, begin] of [
+    ['a private key', '-----BEGIN PRIVATE KEY-----'],
+    [
+      'a private key with colors in its first line',
+      '-----BEGIN \u001b[1mPRIVATE KEY-----',
+    ],
+  ]) {
+    it(`are no test names inside ${name}`, async () => {
+      const { stored, prompt } = await runCheck(
+        `${begin}\n✖ Pa55phraseQwertyuiop\n-----END PRIVATE KEY-----\n`
+      );
+      assert.doesNotMatch(stored + prompt, /Failed tests|Pa55phrase/);
     });
   }
 

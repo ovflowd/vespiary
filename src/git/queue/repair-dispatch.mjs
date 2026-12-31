@@ -6,6 +6,7 @@ import {
   REPAIR_BASE_RULE,
   REPAIR_REVIEW_RULE,
 } from './constants.mjs';
+import { plain } from './recall.mjs';
 import {
   nextTarget,
   restart,
@@ -102,6 +103,10 @@ export async function retryRepair(
 ) {
   const { e, policy } = request;
   const r = e.repair;
+  if (r?.cheap) {
+    plain(e, reason);
+    return;
+  }
   if (!r?.pending?.length) {
     throw conflict(reason);
   }

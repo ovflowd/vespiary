@@ -6,7 +6,11 @@ import { audit, batchAudit } from '../audit.mjs';
 import { actorOf } from '../auth/caller.mjs';
 import { expectedVersion } from '../revision.mjs';
 import { idParams, validate } from '../validation.mjs';
-import { assertMayChangeJob, mutationResult } from './queue-again.mjs';
+import {
+  assertMayChangeJob,
+  mutationResult,
+  QUEUE_RUNNERS,
+} from './queue-again.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
@@ -28,7 +32,7 @@ export const moveJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { to } = validate(moveBody, request.body, 'body');
 
-  await assertMayChangeJob(ctx, request, id);
+  await assertMayChangeJob(ctx, request, id, [...QUEUE_RUNNERS]);
 
   const job = await ctx.services.queue.move(id, to, actorOf(request));
 
@@ -52,7 +56,7 @@ export const setPriority = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { priority } = validate(priorityBody, request.body, 'body');
 
-  await assertMayChangeJob(ctx, request, id);
+  await assertMayChangeJob(ctx, request, id, [...QUEUE_RUNNERS]);
 
   const job = await ctx.services.queue.setPriority(id, priority, {
     ...actorOf(request),

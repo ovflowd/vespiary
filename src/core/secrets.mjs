@@ -1,10 +1,13 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createECDH,
   createHmac,
+  createPrivateKey,
   hash,
   hkdfSync,
   randomBytes,
+  sign,
 } from 'node:crypto';
 import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -242,6 +245,56 @@ const parseSealed = text => {
 };
 
 /**
+ * Derives a value for one use from the master key, without revealing the key.
+ *
+ * @param {Buffer} key - The 32-byte master key
+ * @param {string} use - What it is for
+ * @param {number} bytes - How long it is
+ * @returns {Buffer} The value
+ */
+const derive = (key, use, bytes) =>
+  Buffer.from(hkdfSync('sha256', key, Buffer.alloc(0), use, bytes));
+
+/**
+ * All leaders sharing a master key advertise the same Web Push identity.
+ * @param {Buffer} material - Installation master key
+ * @returns {Secrets['vapid']} Public point and ES256 signer
+ */
+function vapidKey(material) {
+  const order =
+    0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+  const seed = derive(material, 'vespiary:web-push:1', 48);
+  const scalar = (BigInt(`0x${seed.toString('hex')}`) % (order - 1n)) + 1n;
+  const d = Buffer.from(scalar.toString(16).padStart(64, '0'), 'hex');
+  const pair = createECDH('prime256v1');
+  pair.setPrivateKey(d);
+  const point = pair.getPublicKey();
+  const key = createPrivateKey({
+    format: 'jwk',
+    key: {
+      kty: 'EC',
+      crv: 'P-256',
+      d: d.toString('base64url'),
+      x: point.subarray(1, 33).toString('base64url'),
+      y: point.subarray(33).toString('base64url'),
+    },
+  });
+  return {
+    publicKey: point.toString('base64url'),
+    /**
+     * Sign an encoded VAPID token with a raw ES256 signature.
+     * @param {string} data - JWT header and claims
+     * @returns {string} Encoded signature
+     */
+    sign: data =>
+      sign('sha256', Buffer.from(data), {
+        key,
+        dsaEncoding: 'ieee-p1363',
+      }).toString('base64url'),
+  };
+}
+
+/**
  * AES-256-GCM with a random 96-bit nonce per message. `aad` binds a
  * ciphertext to its row so it cannot be swapped.
  *
@@ -254,18 +307,14 @@ export const createSecrets = key => {
   }
 
   const material = Buffer.from(key);
-  const fingerprintKey = Buffer.from(
-    hkdfSync(
-      'sha256',
-      material,
-      Buffer.alloc(0),
-      'vespiary:secret-fingerprint',
-      32
-    )
-  );
+  const fingerprintKey = derive(material, 'vespiary:secret-fingerprint', 32);
 
   return {
+    vapid: vapidKey(material),
     keyId: hash('sha256', material, 'hex').slice(0, 8),
+    primaryId: derive(material, 'vespiary:primary-id', 16).toString(
+      'base64url'
+    ),
 
     /**
      * Fingerprints a value with a key derived from the master key.

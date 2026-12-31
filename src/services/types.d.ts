@@ -20,6 +20,7 @@ import type { createBoardService } from './board.mjs';
 import type { ApprovalsDeps } from './decision-types.d.ts';
 import type { createEventsLogService } from './events-log.mjs';
 import type { createFileRemotesService } from './file-remotes.mjs';
+import type { MachineServices } from './forward-types.d.ts';
 import type { createGitService } from './git.mjs';
 import type { createIntegrationCacheService } from './integration-cache.mjs';
 import type { createJobsService } from './jobs.mjs';
@@ -35,12 +36,18 @@ import type {
 import type { createNodesService } from './nodes.mjs';
 import type { withAccessFeed } from './people-access.mjs';
 import type { createProjectsService } from './projects.mjs';
+import type { createPushDevices } from './push-devices.mjs';
 import type { createQueueService } from './queue.mjs';
 import type { createRequestsService } from './requests.mjs';
 import type { ReviewServices } from './review/types.d.ts';
 import type { createRunnersService } from './runners.mjs';
 import type { createSamplesService } from './samples.mjs';
 import type { createSecretsService } from './secrets.mjs';
+import type {
+  SettingsEntry,
+  SettingsService,
+  SettingsValidator,
+} from './settings-types.d.ts';
 import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTokensService } from './tokens.mjs';
 import type { createTunnelSessions } from './tunnel-sessions.mjs';
@@ -50,7 +57,9 @@ import type { createWebChatService } from './web-chat.mjs';
 import type { createWebSessionsService } from './web-sessions.mjs';
 
 export type * from './chat-models.d.ts';
+export type * from './forward-types.d.ts';
 export type * from './models.d.ts';
+export type * from './settings-types.d.ts';
 export type { ApprovalDecision, ApprovalsDeps } from './decision-types.d.ts';
 
 /** Module-level operations `(deps, ...args)` with their deps bound. */
@@ -97,6 +106,8 @@ export interface Transactor {
    * transaction), so in-memory state such as caches is current for every listener.
    */
   onCommit(fn: () => void): void;
+  /** Tells open dashboards to read an area of data again, once the surrounding transaction commits. */
+  changed(area: string): Promise<void>;
 }
 
 export interface TransactorDeps {
@@ -113,7 +124,7 @@ export interface ServiceDeps extends TransactorDeps {
 }
 
 export interface QueueOptions {
-  /** How long a lease lasts without a heartbeat (default 60 s). */
+  /** How long a lease lasts without a heartbeat (default 5 min). */
   leaseTtlMs?: number;
   /** The delay before a retryable failure is picked up again. */
   backoffMs?: (attempt: number) => number;
@@ -155,9 +166,6 @@ export interface RunnersDeps extends ServiceDeps {
 export type SecretsService = ReturnType<typeof createSecretsService>;
 export type FileRemotesService = ReturnType<typeof createFileRemotesService>;
 export type SourceWritesService = ReturnType<typeof createSourceWritesService>;
-export type IntegrationCacheService = ReturnType<
-  typeof createIntegrationCacheService
->;
 export type WebChatService = ReturnType<typeof createWebChatService>;
 
 export interface FileRemotesDeps extends ServiceDeps {
@@ -165,19 +173,21 @@ export interface FileRemotesDeps extends ServiceDeps {
 }
 export type TokensService = ReturnType<typeof createTokensService>;
 export type UsageService = ReturnType<typeof createUsageService>;
-export type UsageWindowsService = ReturnType<typeof createUsageWindowsService>;
 export type WebSessionsService = ReturnType<typeof createWebSessionsService>;
 
 export interface WebSession {
   idHash: string;
   credentialId: string | null;
+  /** The passkey that last confirmed in it: at first the one signed in with. */
+  confirmedWith: string | null;
   userLabel: string | null;
   /** The person whose passkey started the session. */
   personId: string | null;
   personName: string | null;
-  /** That person's roles and own permissions, which decide what it may do. */
+  /** That person's rights, which decide what it may do. */
   personRoles: PersonRole[];
   personPermissions: PersonPermissions | null;
+  personGroups: Person['groups'];
   createdAt: number;
   expiresAt: number;
   lastSeenAt: number;
@@ -240,7 +250,7 @@ export type PersonTarget =
       identities?: Identities;
     };
 
-export interface Services extends ReviewServices {
+export interface Services extends ReviewServices, MachineServices {
   ci: ReturnType<typeof import('./ci.mjs').createCiService>;
   jobComments: ReturnType<
     typeof import('./issues/job-comments.mjs').createJobComments
@@ -258,14 +268,15 @@ export interface Services extends ReviewServices {
   requests: RequestsService;
   board: BoardService;
   people: PeopleService;
+  groups: ReturnType<typeof import('./groups.mjs').createGroupsService>;
   approvals: ApprovalsService;
   runners: RunnersService;
   fileRemotes: FileRemotesService;
   sourceWrites: SourceWritesService;
-  integrationCache: IntegrationCacheService;
+  integrationCache: ReturnType<typeof createIntegrationCacheService>;
   webChat: WebChatService;
   usage: UsageService;
-  usageWindows: UsageWindowsService;
+  usageWindows: ReturnType<typeof createUsageWindowsService>;
   samples: SamplesService;
   nodes: NodesService;
   tunnelSessions: ReturnType<typeof createTunnelSessions>;
@@ -273,6 +284,7 @@ export interface Services extends ReviewServices {
   audit: AuditService;
   eventsLog: EventsLogService;
   logs: LogsService;
+  pushDevices: ReturnType<typeof createPushDevices>;
   webSessions: WebSessionsService;
   kv: KvService;
   withNotificationLock: ReturnType<
@@ -293,56 +305,6 @@ export interface StoreBackup {
   handle: FileHandle;
   size: number;
   sha256: string;
-}
-
-export interface SettingsEntry {
-  section: SettingsSection;
-  value: any;
-  /** 0 means never written (defaults). */
-  version: number;
-  updatedAt: number | null;
-  updatedBy: string | null;
-  /** Set when a newer version stored it: `value` holds the defaults. */
-  unreadable?: true;
-}
-
-/** Cross-slice validation hook, e.g. providers refusing a role they cannot fill. Return a message (or throw) to reject. */
-export type SettingsValidator = (
-  section: SettingsSection,
-  value: any,
-  all: Settings,
-  previous: Settings
-) => string | void | Promise<string | void>;
-
-export interface SettingsWriteOptions {
-  by?: string | null;
-  /** Optimistic concurrency: `E_CONFLICT` when the section's version differs. */
-  expectedVersion?: number | null;
-  /** Swap the whole section instead of merging. */
-  replace?: boolean;
-}
-
-export interface SettingsService {
-  ruleRevisions(): Promise<Record<string, number>>;
-  get<S extends SettingsSection>(section: S): Promise<Settings[S]>;
-  getAll(): Promise<Settings>;
-  entry(section: string): Promise<SettingsEntry>;
-  entries(): Promise<SettingsEntry[]>;
-  update(
-    section: string,
-    patch: unknown,
-    options?: SettingsWriteOptions
-  ): Promise<SettingsEntry>;
-  updateMany(
-    patches: Record<string, unknown>,
-    options?: Omit<SettingsWriteOptions, 'expectedVersion'> & {
-      versions?: Record<string, number | null | undefined>;
-    }
-  ): Promise<SettingsEntry[]>;
-  isWritten(section: string): Promise<boolean>;
-  registerValidator(validator: SettingsValidator): () => void;
-  defaults(): Settings;
-  invalidate(): void;
 }
 
 export interface SettingsDeps extends ServiceDeps {
@@ -377,6 +339,7 @@ export interface QueueDeps extends ServiceDeps {
   accounts: AccountsService;
   settings: SettingsService;
   projects: ProjectsService;
+  startedAt: number;
   leaseTtlMs: number;
   backoffMs: (attempt: number) => number;
 }
@@ -407,6 +370,8 @@ export interface LogQuery {
   includeAudit?: boolean;
   /** Event types left out, as those only admins read. */
   excludeTypes?: readonly string[];
+  /** Leaves out the chat accounts of people, which only owners read. */
+  hideChats?: boolean;
 }
 
 /** One line of the log: an event, or an audit entry. */

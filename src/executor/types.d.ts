@@ -72,6 +72,10 @@ export interface AgentAccess {
 
 /** A leased job. On a satellite it also carries the primary's project and agent access. */
 export type ExecJob = LeasedJob & {
+  /** Frozen on this node so edits to its defaults only affect later leases. */
+  reservedCores?: number | null;
+  /** Local send time of the request that granted or renewed a deferred lease. */
+  leaseSentAt?: number;
   project?: Project;
   agent?: AgentAccess;
   restart?: Pick<Workspace, 'repositoryIdentity'>;
@@ -79,8 +83,12 @@ export type ExecJob = LeasedJob & {
   checkedLater?: boolean;
   /** A merge commit would prevent replay of the reviewed range. */
   rebaseQueue?: boolean;
+  /** Resolved by the primary for satellite jobs. */
+  firstFixModel?: string;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
+  /** A satellite's own checks, which its gate runs next to `jobChecks`. */
+  ownChecks?: string[][];
 };
 
 /** Isolated: the login files copied into the job's own account home, by name, with the login they last got from it. */
@@ -139,6 +147,9 @@ export interface JobState {
   catalogServers?: Declaration[];
   closeCatalog?: () => Promise<void>;
   lentLogin: LentLogin | null;
+  fixLogin?: LentLogin & { provider: string };
+  /** Another account the first fix uses, also in that account's own home. */
+  fixAccountId?: string;
   /** The key of each login in the account's own home when a job that runs there chose it, by file (absent: a copy, or an older daemon's job). */
   ownLogins?: Record<string, string>;
   /** Set when the agent starts (setup does not count). */
@@ -274,11 +285,10 @@ export interface ExecutorTimings {
   monitorMs: number;
   cancelGraceMs: number;
   endGraceMs: number;
-  leaseTtlMs: number;
   retryMs: number;
   accountCooldownMs: number;
   /** Since the last renewal that went through, when a job is stopped so it is gone before its lease runs out. */
-  fenceAfterMs: number;
+  fenceAfterMs: (leaseTtlMs?: number) => number;
 }
 
 /** What changes while the executor runs. */
@@ -293,7 +303,7 @@ export interface ExecutorFlags {
   readying: boolean;
   readyFailures: number;
   readySkips: number;
-  /** Why the executor is not ready yet, for the status route (doctor); null once ready. */
+  /** Why the executor is not ready, for the status route (doctor); null once ready. */
   notReady: string | null;
   agentUid: number | null;
   /** The owner was told that the agent user runs a service manager. */
@@ -380,9 +390,14 @@ export interface AgentEndpoint {
 }
 
 export interface LaunchSpecInput {
+  reviewResume?: string[];
+  comparison?: Pick<
+    LaunchSpec,
+    'readers' | 'checkBase' | 'targetRuns' | 'allowInherited'
+  >;
   invocation: Invocation;
   gate?: LaunchSpec['gate'];
-  reviewResume?: string[];
+  prePush: NonNullable<LaunchSpec['prePush']>;
   workspace: Workspace;
   setup: LaunchSpec['setup'];
   /** `swarm.jobTimeoutMin`. */
@@ -392,6 +407,8 @@ export interface LaunchSpecInput {
 export interface AgentEnvInput {
   workspace: Pick<Workspace, 'root' | 'isGit'>;
   reviewExport?: boolean;
+  /** Whether the job changes the repository. */
+  writes?: boolean;
   scratch?: string;
   jobId: string;
   project: Project;

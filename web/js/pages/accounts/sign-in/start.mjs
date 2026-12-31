@@ -31,13 +31,15 @@ export const ManualCommand = ({ command }) =>
 
 /**
  * The method picker and the start button, with the hand-run command as a
- * fallback.
+ * fallback on this node: it names the account's folder here.
  *
- * @param {{ info: any, onStart: (method: string) => void, busy: boolean }}
- * props - GET /accounts/:id/login, the start handler and whether it runs
+ * @param
+ * {{ info: any, node?: { name: string }, onStart: (method: string) => void, busy: boolean }}
+ * props - GET /accounts/:id/login, the other node it signs in on, the start
+ * handler and whether it runs
  * @returns {Markup} The form
  */
-export const StartForm = ({ info, onStart, busy }) => {
+export const StartForm = ({ info, node, onStart, busy }) => {
   /** @type {any[]} */
   const flows = info.flows ?? [];
   const [method, setMethod] = useState(flows[0]?.method ?? '');
@@ -63,11 +65,12 @@ export const StartForm = ({ info, onStart, busy }) => {
             ${info.unguided ?? 'This provider has no guided sign-in.'}
           </p>`
         : html`<p>
-            The node runs the provider's sign-in and gives you a link to open on
-            any device. Nothing opens on the server.
+            ${node?.name ?? 'The node'} runs the provider's sign-in and gives
+            you a link to open on any device.
+            ${node ? `The login stays on ${node.name}.` : 'Nothing opens on the server.'}
           </p>`
     }
-    <${ManualCommand} command=${loginCommand(info, method)} />
+    ${node ? null : html`<${ManualCommand} command=${loginCommand(info, method)} />`}
     ${
       flows.length > 0
         ? html`<${FormActions}>

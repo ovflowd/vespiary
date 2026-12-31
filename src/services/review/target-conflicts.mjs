@@ -34,6 +34,18 @@ function conflictKey(project, work) {
   }
 }
 
+/** @param {Job} work - Work to review
+ * @returns {boolean} Whether it has conflicts that name no target commit, which
+ * nothing can clear */
+function unbound({ state, metadata: { targetCommit, targetConflicts } }) {
+  return (
+    state === 'succeeded' &&
+    typeof targetCommit !== 'string' &&
+    Array.isArray(targetConflicts) &&
+    targetConflicts.length > 0
+  );
+}
+
 /** Publication checks the immediate checkout, which may be a stack branch.
  * @param {Job['baseRef']} baseRef - Original checkout request
  * @param {string|null} checkedOutBase - Exact host branch selected by checkout
@@ -80,7 +92,7 @@ export async function probeConflict(deps, row) {
 export async function recheckConflict({ deps, project, work }, probe) {
   const key = conflictKey(project, work);
   if (!key) {
-    return false;
+    return unbound(work);
   }
   if (probe?.key === key) {
     const row = await deps.store.get(

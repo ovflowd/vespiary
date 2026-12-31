@@ -4,7 +4,7 @@ import { cutText, truncate } from '#core/text.mjs';
 import { ACTIVE_STATES, PERSON_ROLES } from '#services/constants.mjs';
 
 import { statusLines } from './brief.mjs';
-import { jobProjectScope, mayRun } from './command-access.mjs';
+import { jobProjectScope, mayRun, queueReplyNeeds } from './command-access.mjs';
 import { CommandError, refusalFor } from './command-errors.mjs';
 import { CHAT_LIST_LIMIT, RECENTLY_FINISHED } from './constants.mjs';
 import { gateFailureInChat } from './gate-failure.mjs';
@@ -256,7 +256,7 @@ export const dispatchChatCommand = async (ctx, command, visibility = {}) => {
   try {
     visibility.requiredPermission =
       spec.replyPermission ??
-      (spec.permission === 'queue' ? 'queue' : undefined);
+      (spec.permission === 'queue' ? queueReplyNeeds(ctx.person) : undefined);
     if (
       spec.roles &&
       spec.roles.length < PERSON_ROLES.length &&

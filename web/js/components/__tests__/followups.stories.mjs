@@ -122,7 +122,6 @@ const list = items =>
   html`<${FollowupsList}
     items=${items}
     refresh=${() => {}}
-    admin
     review=${{ enabled: false, convergence: 'strict' }}
   />`;
 export const Empty = { render: () => list([]) };

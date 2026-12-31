@@ -5,6 +5,7 @@ import { FINISHED_STATES } from './constants.mjs';
 import { toJob } from './job-model.mjs';
 import { lockJob } from './queue/rows.mjs';
 import { autoAnswer } from './request-autoanswer.mjs';
+import { MISSED, missedFollowUp } from './request-follow-up.mjs';
 import { alertBlocker } from './request-maintenance.mjs';
 import { reply } from './request-thread.mjs';
 
@@ -88,8 +89,8 @@ const askOwner = async (deps, id, data, escalator) => {
  * @returns {Promise<Approval>} The approval that was
  * opened
  */
-export const escalate = (deps, id, text, actor) =>
-  deps.tx.run(async () => {
+export const escalate = async (deps, id, text, actor) => {
+  const opened = await deps.tx.run(async () => {
     const row = await deps.store.get(
       `SELECT * FROM requests WHERE id = ?${forUpdate(deps.store)}`,
       [id]
@@ -101,6 +102,10 @@ export const escalate = (deps, id, text, actor) =>
       throw conflict(
         'original requester unknown. Ask them to post a new request'
       );
+    }
+    const untold = await missedFollowUp(deps, row, { agentOnly: true });
+    if (untold) {
+      return null;
     }
     const approval = await askOwner(
       deps,
@@ -120,6 +125,13 @@ export const escalate = (deps, id, text, actor) =>
     );
     return approval;
   });
+
+  if (!opened) {
+    throw conflict(MISSED);
+  }
+
+  return opened;
+};
 
 /** Resolve known requests before their posted event reaches listeners.
  * @param {RequestDeps} deps - Services

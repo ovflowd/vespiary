@@ -5,8 +5,12 @@ import { scrubRecord } from '#core/scrub.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { toFlag, toJson } from '#store/columns.mjs';
 
+import { assertNotPersonal, sameAddress } from './git-addresses.mjs';
 import {
   findAccountRow,
+  OWNED,
+  ownerOf,
+  storedName,
   sshPublicKey,
   profileCreate,
   profileUpdate,
@@ -27,16 +31,20 @@ import { refToId } from './secrets.mjs';
  *   GitProfileRecord,
  * } from '#git/types.d.ts'
  */
-/** @import { SecretsService, ServiceDeps } from './types.d.ts' */
+/** @import { GitScope } from './git-records.mjs' */
+/** @import { SecretsService } from './types.d.ts' */
 
 /**
- * Lists the profiles, by name.
+ * Lists Vespiary's profiles, or a person's, by name.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {GitScope} deps - The store, and whose profiles
  * @returns {Promise<GitProfileRecord[]>} The profiles
  */
-export const listProfiles = async ({ store }) => {
-  const rows = await store.all('SELECT * FROM git_profiles ORDER BY name');
+export const listProfiles = async deps => {
+  const rows = await deps.store.all(
+    `SELECT * FROM git_profiles WHERE ${OWNED} ORDER BY name`,
+    [ownerOf(deps)]
+  );
 
   return rows.map(toProfile);
 };
@@ -44,14 +52,15 @@ export const listProfiles = async ({ store }) => {
 /**
  * Reads a profile by id.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {GitScope} deps - The store
  * @param {string} id - Its id
  * @returns {Promise<GitProfileRecord>} The profile
  */
 export const getProfile = async (deps, id) => {
-  const row = await deps.store.get('SELECT * FROM git_profiles WHERE id = ?', [
-    id,
-  ]);
+  const row = await deps.store.get(
+    `SELECT * FROM git_profiles WHERE id = ? AND ${OWNED}`,
+    [id, ownerOf(deps)]
+  );
   if (!row) {
     throw notFound(`git profile ${id} not found`);
   }
@@ -62,7 +71,7 @@ export const getProfile = async (deps, id) => {
 /**
  * The profile a host defaults to, else the global default.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {GitScope} deps - The store
  * @param {string | null} host - The repository's host, if known
  * @returns {Promise<{ profile: GitProfileRecord, from: 'host-default' | 'default' } | null>}
  * The profile and why it applies
@@ -84,7 +93,7 @@ export const defaultProfile = async (deps, host) => {
 /**
  * Checks a referenced account exists.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {GitScope} deps - The store
  * @param {string | null | undefined} accountId - The account, if any
  * @returns {Promise<string | null | undefined>} Its id
  */
@@ -128,16 +137,21 @@ const storeKey = async (secrets, data) => {
 /**
  * Adds a profile; a private key goes to the secrets table.
  *
- * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
+ * @param {GitScope & { secretsService: SecretsService }} deps - The store,
  * transactor, clock and secrets
  * @param {input<typeof profileCreate>} input - The profile
+ * @param {string | null} [by] - The person who adds it, in their own session
  * @returns {Promise<GitProfileRecord>} The profile
  */
-export const createProfile = async (deps, input) => {
+export const createProfile = async (deps, input, by) => {
   const data = parseInput(profileCreate, input, 'git profile');
+  if (!deps.personId) {
+    await assertNotPersonal(deps, data.userEmail, by);
+  }
+  const name = storedName(deps, data.name);
   const existing = await deps.store.get(
     'SELECT id FROM git_profiles WHERE name = ? OR id = ?',
-    [data.name, data.name]
+    [name, name]
   );
   if (existing) {
     throw conflict(`git profile ${data.name} already exists`);
@@ -154,11 +168,11 @@ export const createProfile = async (deps, input) => {
     const secretRef = await storeKey(deps.secretsService, data);
     await deps.store.run(
       `INSERT INTO git_profiles (id, name, user_name, user_email, signing, public_key, key_id, secret_ref,
-         signer_socket, account_id, github_user, hosts, is_default, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         signer_socket, account_id, github_user, hosts, is_default, created_at, updated_at, person_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
-        data.name,
+        name,
         data.userName,
         data.userEmail,
         data.signing,
@@ -172,6 +186,7 @@ export const createProfile = async (deps, input) => {
         toFlag(data.isDefault),
         now,
         now,
+        deps.personId ?? null,
       ]
     );
     if (data.isDefault) {
@@ -218,14 +233,19 @@ const profileColumns = (profile, data, accountId) => {
 /**
  * Replaces key material only when new signing options were prepared.
  *
- * @param {ServiceDeps & { secretsService: SecretsService }} deps - Store and secrets
+ * @param {GitScope & { secretsService: SecretsService }} deps - Store and secrets
  * @param {string} id - The profile
  * @param {input<typeof profileUpdate>} patch - What changes
+ * @param {string | null} [by] - The person who changes it, in their own session
  * @returns {Promise<GitProfileRecord>} The profile
  */
-export const updateProfile = async (deps, id, patch) => {
+export const updateProfile = async (deps, id, patch, by) => {
   const data = parseInput(profileUpdate, patch, 'git profile change');
   const profile = await getProfile(deps, id);
+  // An address that is there already stays, whoever it belongs to.
+  if (data.userEmail && !sameAddress(data.userEmail, profile.userEmail)) {
+    await assertNotPersonal(deps, data.userEmail, by);
+  }
   const accountId = await accountRef(deps, data.accountId);
   const key = data.replacement;
   if (key && (key.signing === 'ssh' || key.signing === 'signer')) {
@@ -280,7 +300,7 @@ export const updateProfile = async (deps, id, patch) => {
 /**
  * Stores the result of a profile's check.
  *
- * @param {ServiceDeps} deps - The store
+ * @param {GitScope} deps - The store
  * @param {string} id - The profile
  * @param {number} updatedAt - Version checked
  * @param {GitCheck} check - The check
@@ -301,15 +321,25 @@ export const recordProfileCheck = async (deps, id, updatedAt, check) => {
 };
 
 /**
- * Removes a profile and its key. Refused while a mapping uses it.
+ * Removes a profile and its key. Refused while a mapping uses it. None can use
+ * a person's, so none keeps it.
  *
- * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
+ * @param {GitScope & { secretsService: SecretsService }} deps - The store,
  * transactor and secrets
  * @param {string} id - The profile
  * @returns {Promise<void>}
  */
 export const removeProfile = async (deps, id) => {
   const profile = await getProfile(deps, id);
+
+  if (profile.personId) {
+    // 0.3 lists people's names too, and lets owners choose one.
+    await deps.store.run(
+      'UPDATE git_mappings SET profile_id = NULL WHERE profile_id = ?',
+      [id]
+    );
+  }
+
   const used = await deps.store.get(
     'SELECT COUNT(*) AS n FROM git_mappings WHERE profile_id = ?',
     [profile.id]

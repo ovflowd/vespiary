@@ -42,4 +42,5 @@ export const recentSubjects = ref => [
   '-10',
   '--format=%s',
   ref,
+  '--',
 ];

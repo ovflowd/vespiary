@@ -1,7 +1,7 @@
 # Dashboard Markdown
 
 Use Markdown in job results, chat, memories, requests, and approvals. Markdown
-files in the changes viewer have a preview alongside the diff.
+files in the changes of a write-back have a preview alongside the diff.
 
 ## Text and tables
 

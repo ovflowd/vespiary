@@ -8,6 +8,8 @@ import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
 import { lockNodeLeases, runsAgents, runsProviderJobs } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
+import { heartbeat } from '../active.mjs';
+import { noteFinalCommits } from '../final-commits-note.mjs';
 import { resolveFollowupDependencies } from '../followup-dependency.mjs';
 import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
@@ -30,7 +32,7 @@ import { claimFirst } from './claim.mjs';
  *
  * @param {QueueDeps} deps - The store and master key
  * @param {LeaseRequest} request - The lease request
- * @returns {Promise<Row | undefined>} The job's row, if it is still leased
+ * @returns {Promise<{ row: Row, replayUntil: number } | undefined>} The held job and original expiry
  */
 const replayedLease = async (deps, { nodeId, requestId }) => {
   if (!requestId) {
@@ -43,10 +45,12 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
     return undefined;
   }
 
-  return deps.store.get(
+  const row = await deps.store.get(
     `SELECT * FROM jobs WHERE id = ? AND lease_node = ? AND state = 'leased'${forUpdate(deps.store)}`,
     [last.jobId, nodeId]
   );
+  // Requests stored before the upgrade have no deadline. Let them expire.
+  return row ? { row, replayUntil: last.replayUntil ?? 0 } : undefined;
 };
 
 /**
@@ -137,6 +141,8 @@ const fullProviders = async ({ store }, { nodeId, providerLimits }) => {
 };
 
 /**
+ * Whether a node has room for one more job.
+ *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
  * @param {Row | undefined} node - The node's row
@@ -175,7 +181,11 @@ const claimWithRoom = async (deps, request, { node, now, hooked }) => {
   await turns.save(row);
   const blocked = turns.blocked();
   if (!row && blocked) {
-    request.memoryBlocked?.(blocked);
+    if ('memory' in blocked) {
+      request.memoryBlocked?.(blocked.memory);
+    } else {
+      request.cpuBlocked?.();
+    }
   }
 
   return row;
@@ -212,8 +222,16 @@ const leaseInTx = async (deps, request) => {
   const replayed = await replayedLease(deps, request);
 
   if (replayed) {
-    const stopped = await reviewStopped(deps, replayed.kind, replayed.id, true);
-    return stopped ? null : toLeasedJob(replayed);
+    const { row, replayUntil } = replayed;
+    const stopped = await reviewStopped(deps, row.kind, row.id, true);
+    // Only the original lease period admits retries. Each accepted reply
+    // needs a full period for fencing, even when it arrives near expiry.
+    if (stopped || clock.now() >= replayUntil) {
+      return null;
+    }
+    const job = toLeasedJob(row);
+    const renewal = await heartbeat(deps, job.id, job.leaseToken);
+    return { ...job, ...renewal };
   }
 
   await recordOffer(deps, request);
@@ -252,23 +270,28 @@ const leaseInTx = async (deps, request) => {
     nodeId: request.nodeId,
   });
 
-  const leased = await store.get('SELECT * FROM jobs WHERE id = ?', [row.id]);
+  const current = await store.get('SELECT * FROM jobs WHERE id = ?', [row.id]);
+  const leased = await noteFinalCommits(deps, request, current);
 
   if (request.requestId) {
     await setValue(deps, {
       namespace: LEASE_REQUESTS,
       key: request.nodeId,
-      value: { requestId: request.requestId, jobId: row.id },
+      value: {
+        requestId: request.requestId,
+        jobId: row.id,
+        replayUntil: Number(leased.lease_expires_at),
+      },
     });
   }
 
-  return toLeasedJob(/** @type {Row} */ (leased));
+  return { ...toLeasedJob(leased), leaseTtlMs: deps.leaseTtlMs };
 };
 
 /**
  * Atomically leases the first eligible queued job for a node. With a
  * `requestId`, a request repeated because its response was lost gets the
- * job the first one leased, as long as the node still holds it.
+ * job the first one leased, while the node holds it within the original period.
  *
  * @param {QueueDeps} deps - The service's dependencies
  * @param {LeaseRequest} request - The node, its capacity, labels and

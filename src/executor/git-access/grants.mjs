@@ -2,6 +2,7 @@ import { GIT_GRANTS_FEATURE } from '#cluster/constants.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
+import { signWithProfile } from '#git/signing.mjs';
 
 /** @import { GrantDeps } from '#git/grant.mjs' */
 /** @import { GitModuleOptions } from '#git/host-deps.mjs' */
@@ -22,10 +23,12 @@ const EMPTY_GRANT = Object.freeze({
  * @typedef {object} GitGrants
  * @property {(item: TrackedJob, purpose: GrantPurpose) => Promise<GitGrant>}
  * grant - The job's grant from the store, or from the primary on a satellite
+ * @property {(item: TrackedJob, kind: 'ssh' | 'gpg', data: Buffer) => Promise<string>}
+ * sign - Signs a final commit with the key of the job's profile, on a node with
+ * the store
  * @property {(item: TrackedJob) => Promise<void>} release - Revokes the
  * tokens minted for the job
  */
-
 /**
  * Where the executor gets git grants: the store on standalone and member
  * nodes, the primary on a satellite, so a satellite commits and pushes with
@@ -82,6 +85,27 @@ export const createGitGrants = (ctx, hostOptions = {}) => {
       const grant = await remote.gitGrant(item.id, item.token, purpose);
 
       return grant;
+    },
+
+    /**
+     * Signs a final commit with the key Vespiary holds.
+     *
+     * @param {TrackedJob} item - The job
+     * @param {'ssh' | 'gpg'} kind - The profile's kind of key
+     * @param {Buffer} data - The commit
+     * @returns {Promise<string>} The armored signature
+     */
+    async sign(item, kind, data) {
+      const { signature } = await signWithProfile(
+        deps(),
+        {
+          jobId: item.id,
+          projectId: item.state.job.projectId,
+          via: 'executor',
+        },
+        { format: kind === 'gpg' ? 'openpgp' : 'ssh', data }
+      );
+      return signature;
     },
 
     /**

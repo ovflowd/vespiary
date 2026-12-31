@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { VERSION } from '#core/version.mjs';
+import { reportProblem } from '#src/review/contract.mjs';
 
 import { endAlerts } from '../alert-lifecycle.mjs';
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
@@ -65,24 +66,51 @@ export async function failedReview(ctx, job, round, report = round?.report) {
     const retry = refused ? { ...ctx, refused: job } : ctx;
     return round ? requestReview(retry, true) : requestTriage(retry);
   }
-  const failures = recordFailure(data, job, refused, round);
+  const problem = inspectionProblem(ctx, job, { refused, round, report });
+  const declined = problem === 'declined';
+  const failures = recordFailure(data, job, { refused, declined, round });
+  const final = finalFailure(job, round, problem);
+  if (final) {
+    delete data.triageId;
+    return save(ctx, 'stuck', final);
+  }
   const spent = spentRetries(job, failures);
   if (spent) {
-    await retireParked(ctx, job);
-    delete data.triageId;
-    if (round) {
-      const continued = await standingEscalation(ctx);
-      if (continued) {
-        return;
-      }
-    }
-    if (round) {
-      noteFailure(ctx, job);
-    }
-    return save(ctx, 'stuck', stuckReason(job, spent, { refused, round }));
+    return giveUp(ctx, job, stuckReason(job, spent, { refused, round }), round);
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
   return save(ctx, round ? reviewStage(data) : 'triage');
+}
+
+/** @param {Context} ctx - Loop out of retries
+ * @param {Job} job - Last attempt
+ * @param {string} reason - Why it stops
+ * @param {Round} [round] - Absent for triage
+ * @returns {Promise<void>} Settles once a rule continued it or it is stuck */
+async function giveUp(ctx, job, reason, round) {
+  await retireParked(ctx, job);
+  delete ctx.data.triageId;
+  if (round) {
+    const continued = await standingEscalation(ctx);
+    if (continued) {
+      return;
+    }
+    noteFailure(ctx, job);
+  }
+  return save(ctx, 'stuck', reason);
+}
+
+/** @param {Job} job - Failed attempt
+ * @param {Round|undefined} round - Absent for triage
+ * @param {ReturnType<typeof reportProblem>} problem - What is wrong with the report
+ * @returns {string|undefined} Why no other attempt may follow */
+function finalFailure(job, round, problem) {
+  if (problem === 'incomplete') {
+    return round ? refusedReason(round) : failureReason(job);
+  }
+  return job.error?.startsWith('Review format correction changed')
+    ? job.error
+    : undefined;
 }
 
 /** @param {Context} ctx - Loop out of retries
@@ -93,13 +121,19 @@ function noteFailure({ data, deps, project }, job) {
   data.failureSetup = setupOf(project);
 }
 
+/** @param {Round} round - Attempt with a refused report
+ * @param {string} [after] - What the retries used up
+ * @returns {string} Why the series stopped, in words that offer a fresh review */
+const refusedReason = (round, after = '') =>
+  `Review report refused${after}. ${round.reviewFailure} Request a fresh review, preferably with another model.`;
+
 /** @param {Job} job - Last failed attempt
  * @param {string} spent - What the retries used up
  * @param {{refused:boolean,round?:Round}} attempt - Policy refusal and round
  * @returns {string} Why the series stopped */
 function stuckReason(job, spent, { refused, round }) {
   if (round && job.state === 'succeeded' && !refused) {
-    return `Review report refused after ${spent}. ${round.reviewFailure} Request a fresh review, preferably with another model.`;
+    return refusedReason(round, ` after ${spent}`);
   }
   const stage = round ? 'Review infrastructure' : 'Independent triage';
   const reason = refused
@@ -157,40 +191,66 @@ function failureReason(job) {
   return job.error ?? 'Invalid review output.';
 }
 
+/** A reviewer that declined, or left the inspection incomplete, is not asked
+ * again. A provider policy refusal has its own retry.
+ * @param {Context} ctx - Locked series
+ * @param {Job} job - Failed attempt
+ * @param {{refused:boolean,round?:Round,report?:string}} attempt - Provider policy refusal, the round (absent for triage) and the full reply
+ * @returns {ReturnType<typeof reportProblem>} Why the same reviewer cannot retry
+ */
+function inspectionProblem({ work }, job, { refused, round, report = '' }) {
+  if (job.state === 'succeeded' && !refused) {
+    const { commit } = work.metadata;
+    return reportProblem(report, commit, job.metadata.reviewFiles, !round);
+  }
+}
+
+/** @param {Job} job - Failed attempt
+ * @param {Round} round - Its round
+ * @param {boolean} refused - Provider policy refusal
+ * @returns {string|undefined} What the history says about it */
+function attemptFailure(job, round, refused) {
+  if (refused) {
+    return 'Provider declined the review under its policy.';
+  }
+  return job.state === 'succeeded' ? round.reviewFailure : failureReason(job);
+}
+
 /** Count a failed attempt without spending a review round.
  * @param {Context['data']} data - Review series
  * @param {Job} job - Failed job
- * @param {boolean} refused - Provider policy refusal
- * @param {Round} [round] - Absent for triage
+ * @param {{refused:boolean,declined:boolean,round?:Round}} attempt - Provider policy refusal, whether the reviewer declined, and the round, absent for triage
  * @returns {number} Consecutive failures
  */
-function recordFailure(data, job, refused, round) {
+function recordFailure(data, job, { refused, declined, round }) {
   const key = round ? 'failures' : 'triageFailures';
   const failures = (data[key] ?? 0) + 1;
   data[key] = failures;
-  if (round) {
-    let reason =
-      job.state === 'succeeded' ? round.reviewFailure : failureReason(job);
-    if (refused) {
-      reason = 'Provider declined the review under its policy.';
+  if (!round) {
+    const previous = data.history.at(-1);
+    if (declined && previous) {
+      (previous.declinedTriage ??= []).push(job.provider);
     }
-    data.history.push({
-      reviewId: job.id,
-      refused: job.state === 'succeeded' && !refused,
-      provider: round.provider,
-      model: round.model ?? job.model,
-      workId: round.workId,
-      head: round.head,
-      finishedAt: round.finishedAt,
-      verdict: 'review failed',
-      reviewedSha: null,
-      reviewFailure: reason,
-      blockers: [],
-      minors: [],
-    });
-    if (!refused && job.state === 'succeeded') {
-      data.contractFailures = (data.contractFailures ?? 0) + 1;
-    }
+    return failures;
+  }
+  const finished = job.state === 'succeeded';
+  data.history.push({
+    reviewId: job.id,
+    refused: finished && !refused,
+    ...(finished && { declined: declined || refused }),
+    provider: round.provider,
+    model: round.model ?? job.model,
+    workId: round.workId,
+    head: round.head,
+    finishedAt: round.finishedAt,
+    verdict: 'review failed',
+    reviewedSha: null,
+    reviewFailure: attemptFailure(job, round, refused),
+    blockers: [],
+    minors: [],
+  });
+  if (!refused && finished) {
+    data.contractFailures = (data.contractFailures ?? 0) + 1;
   }
   return failures;
 }

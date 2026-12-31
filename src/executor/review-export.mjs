@@ -7,7 +7,11 @@ import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { runToFile } from '#sources/stream.mjs';
 
-import { SETUP_TIMEOUT_MS } from './constants.mjs';
+import {
+  REAL_OBJECTS,
+  REAL_OBJECTS_ARGS,
+  SETUP_TIMEOUT_MS,
+} from './constants.mjs';
 import { checkInstallTree } from './review-install.mjs';
 import { clearInstructions, fitsInto } from './review-instructions.mjs';
 import { sandboxedCommand } from './sandbox-probe.mjs';
@@ -269,6 +273,10 @@ const privateIndex = async (source, commit, scratch, path) => {
     `--object-format=${commit.length === 64 ? 'sha256' : 'sha1'}`,
     repo,
   ]);
+  // For a Git that does not get the reviewer's environment.
+  for (const [key, value] of REAL_OBJECTS) {
+    await git(['-C', repo, 'config', key, value]);
+  }
   const meta = join(repo, '.git');
   await mkdir(join(meta, 'info'), { recursive: true });
   await writeFile(
@@ -333,7 +341,10 @@ const exportGit = (scratch, path) => {
    * @returns {Promise<string>} Git stdout without its final newline, if captured
    */
   return async (args, { input, outFile } = {}) => {
-    const git = { command: 'git', args: ['--no-replace-objects', ...args] };
+    const git = {
+      command: 'git',
+      args: ['--no-replace-objects', ...REAL_OBJECTS_ARGS, ...args],
+    };
     const boxed = await sandboxedCommand([scratch], git, env);
     const options = { env, timeoutMs: SETUP_TIMEOUT_MS };
     const running =

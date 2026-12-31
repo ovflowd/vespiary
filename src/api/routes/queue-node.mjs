@@ -2,9 +2,9 @@ import { z } from 'zod';
 
 import { audit } from '../audit.mjs';
 import { actorOf } from '../auth/caller.mjs';
-import { requireAdmin } from '../auth/guard.mjs';
+import { requireEverywhere } from '../auth/guard.mjs';
 import { idParams, validate } from '../validation.mjs';
-import { assertMayChangeJob, mutationResult } from './queue-again.mjs';
+import { mutationResult } from './queue-again.mjs';
 
 /** @import { RouteSpec } from '../types.d.ts' */
 
@@ -20,7 +20,6 @@ export const nodeBody = z.strictObject({
 const setJobNode = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { nodeId } = validate(nodeBody, request.body, 'body');
-  await assertMayChangeJob(ctx, request, id);
   const job = await ctx.services.queue.setNode(id, nodeId, actorOf(request));
   await audit(ctx.services, request, {
     action: 'job.node',
@@ -30,10 +29,11 @@ const setJobNode = async (ctx, request) => {
   return mutationResult(ctx, request, job);
 };
 
-/** Only owners pick nodes, as when queueing a job. @type {RouteSpec} */
+/** A node runs jobs of every project, so picking one is for who operates them
+ * all. @type {RouteSpec} */
 export const nodeRoute = {
   method: 'POST',
   url: '/jobs/:id/node',
-  preHandler: requireAdmin(),
+  preHandler: requireEverywhere('operate'),
   handler: setJobNode,
 };

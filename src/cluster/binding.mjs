@@ -1,5 +1,10 @@
 import { authOf } from '#api/auth/caller.mjs';
-import { conflict, forbidden, unauthenticated } from '#core/errors.mjs';
+import {
+  conflict,
+  forbidden,
+  TOKEN_REFUSED,
+  unauthenticated,
+} from '#core/errors.mjs';
 import { TOKEN_BINDINGS } from '#services/constants.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
@@ -88,6 +93,22 @@ export const requireNode = config => async request => {
 };
 
 /**
+ * Refuses a node token that ended after its request was let in: the body may
+ * have taken a while to arrive.
+ *
+ * @param {Services} services - The service layer
+ * @param {Auth} auth - The caller
+ * @returns {Promise<void>}
+ */
+export const assertNodeToken = async (services, { tokenId }) => {
+  const token = await services.tokens.lookup(tokenId ?? '');
+
+  if (!token) {
+    throw unauthenticated(TOKEN_REFUSED);
+  }
+};
+
+/**
  * The registered node a joined `node` token stands for.
  *
  * @param {Services} services - The service layer
@@ -95,7 +116,11 @@ export const requireNode = config => async request => {
  * @returns {Promise<string>} The node id
  */
 export const nodeOf = async (services, request) => {
-  const nodeId = await boundNode(services, authOf(request));
+  const auth = authOf(request);
+
+  await assertNodeToken(services, auth);
+
+  const nodeId = await boundNode(services, auth);
 
   if (!nodeId) {
     throw forbidden(

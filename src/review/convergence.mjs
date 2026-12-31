@@ -1,5 +1,12 @@
 /** @import {Finding} from './contract.mjs' */
 
+/** @param {string} path - Repository-relative path
+ * @returns {boolean} Whether a change here counts as a test or snapshot */
+export const testPath = path =>
+  /(?:^|\/)(?:tests?|__tests__|__snapshots__|specs?)(?:\/|$)|\.(?:test|spec)\.[^/]+$|\.snap$/.test(
+    path
+  );
+
 const correctness = new Set(['wrong-result', 'decision-violation']);
 const releaseClasses = new Set([
   ...correctness,
@@ -43,6 +50,17 @@ export function releaseExclusion(item, baseConfirmed) {
   }
 }
 
+/** @param {Finding} item - Finding of the full initial review
+ * @returns {Pick<FindingDecision,'blocks'|'rule'>} Whether it blocks, and why */
+const firstVerdict = item => {
+  if (item.class === 'test-gap' && item.origin === 'pre-existing-in-branch') {
+    return { blocks: false, rule: 'missing-coverage' };
+  }
+  return correctness.has(item.class)
+    ? { blocks: true, rule: 'release-correctness' }
+    : { blocks: item.blocking, rule: 'full-review' };
+};
+
 /** Apply the owner's release bar before considering whether an issue recurred.
  * After the first review only a carried blocker, a regression of the fix or a
  * release class that is reproduced or high impact in an ordinary flow can
@@ -63,14 +81,15 @@ export function classify(item, first, prior) {
   if (exclusion) {
     return result(false, exclusion);
   }
+  if (
+    item.class === 'failing-check' &&
+    reproduction &&
+    reachable !== 'theoretical'
+  ) {
+    return result(true, 'reproduced-release-class');
+  }
   if (first) {
-    if (item.class === 'test-gap' && origin === 'pre-existing-in-branch') {
-      return result(false, 'missing-coverage');
-    }
-    if (correctness.has(item.class)) {
-      return result(true, 'release-correctness');
-    }
-    return result(item.blocking, 'full-review');
+    return { ...item, ...firstVerdict(item) };
   }
   if (carried(item, prior)) {
     return result(true, 'previous-unfixed');

@@ -75,13 +75,13 @@ function matchingBlocker(item, prior) {
     : exact;
 }
 
-/** Find whether review two's blocker is still linked on the same head.
+/** Collect the reported classes of the blocker across same-head retries.
  * @param {FindingDecision} item - Finding being assessed
  * @param {Round} round - Review being assessed
  * @param {Round[]} history - Series history including this review
- * @returns {boolean} Whether the second-review release threshold applies
+ * @returns {{classes:Set<Finding['class']>,second:boolean}} Classes and whether review two's threshold applies
  */
-export function secondReviewThreshold(item, round, history) {
+export function triageReleaseContext(item, round, history) {
   const structured = history.filter(
     entry => entry.reviewedSha && entry.findings
   );
@@ -89,19 +89,21 @@ export function secondReviewThreshold(item, round, history) {
     entry => entry.reviewId === round.reviewId
   );
   let current = item;
+  const classes = new Set([item.class]);
   for (let i = index - 1; i >= 1; i--) {
     const prior = structured[i];
     if (prior.head !== round.head || prior.reviewId !== current.linkedReview) {
-      return false;
+      return { classes, second: false };
     }
     const blockers = (prior.findings ?? []).filter(entry => entry.blocks);
     const match = matchingBlocker(current, blockers);
     if (match === -1) {
-      return false;
+      return { classes, second: false };
     }
     current = blockers[match];
+    classes.add(current.class);
   }
-  return index >= 1;
+  return { classes, second: index >= 1 };
 }
 
 /** Reconcile a report against completed structured reviews only. A passing

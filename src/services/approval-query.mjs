@@ -3,6 +3,7 @@ import { inProjects, textSearch } from '#store/sql.mjs';
 /** @import { Approval, ServiceDeps, SqlCondition } from './types.d.ts' */
 
 const approvalProject = `COALESCE(
+  approvals.project_id,
   (SELECT j.project_id FROM jobs j WHERE j.id = approvals.job_id),
   (SELECT j.project_id FROM jobs j
     WHERE j.id = approvals.review_series_id OR j.review_series_id = approvals.review_series_id
@@ -89,8 +90,8 @@ export const approvalConditions = query => [
 ];
 
 /**
- * The project an approval is about: its job's, or null for one tied to no
- * job.
+ * The project an approval is about: the one Vespiary filed it for or its
+ * job's, or null for one of no project.
  *
  * @param {ServiceDeps} deps - The store
  * @param {Approval} approval - The approval

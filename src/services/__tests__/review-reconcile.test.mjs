@@ -990,7 +990,13 @@ it('checks independently confirmed draft-loss reachability before accepting tria
 });
 
 it('keeps reproduced release blockers through both triage protocols', async t => {
-  for (const [protocol, kind, severity, retries] of /** @type {const} */ ([
+  for (const [
+    protocol,
+    kind,
+    severity,
+    retries,
+    retryClass,
+  ] of /** @type {const} */ ([
     ['scoped', 'logic', 'high'],
     ['scoped', 'wrong-result', 'medium'],
     ['scoped', 'decision-violation', 'medium'],
@@ -1001,15 +1007,17 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
     ['scoped', 'wrong-result', 'medium', ['different pass']],
     ['scoped', 'decision-violation', 'medium', ['different pass']],
     ['scoped', 'decision-violation', 'medium', ['different pass', 'absent']],
+    ['scoped', 'wrong-result', 'medium', ['different pass'], 'logic'],
+    ['scoped', 'decision-violation', 'medium', ['different pass'], 'logic'],
     ['boolean', 'wrong-result', 'medium'],
     ['boolean', 'decision-violation', 'medium'],
     ['boolean', 'wrong-result', 'high'],
   ])) {
     await t.test(
-      `protocol=${protocol}, class=${kind}, severity=${severity}, retry=${retries?.join(' → ') ?? 'none'}`,
+      `protocol=${protocol}, class=${kind}, severity=${severity}, retry=${retries?.join(' → ') ?? 'none'}${retryClass ? `, retry class=${retryClass}` : ''}`,
       async () => {
         await using db = await createTestServices();
-        const { reviews, jobs, queue, followups } = db.services;
+        const { approvals, reviews, jobs, queue, followups } = db.services;
         const scoped = protocol === 'scoped';
         const item = finding({
           ...uncertain,
@@ -1024,14 +1032,19 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
             autoFix: !retries,
           },
         });
+        let repeated = item;
         for (const retry of retries ?? []) {
           await finish(db, 'incomplete', { baseCommit: next, model: 'second' });
           await reviews.tick();
           await retryPinned(db, id);
-          const repeated = {
+          repeated = finding({
             ...item,
+            ...(retryClass && {
+              class: retryClass,
+              origin: 'previous-unfixed',
+            }),
             comparison: retryComparisons[retry],
-          };
+          });
           await finish(db, report(next, [repeated]), {
             baseCommit: next,
             model: 'first',
@@ -1049,7 +1062,7 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
             inspected: { ...inspected, sha: next },
             answers: [
               {
-                id: item.id,
+                id: repeated.id,
                 ...(scoped
                   ? { outcome: 'accepted-with-follow-up' }
                   : { ship: true }),
@@ -1064,11 +1077,29 @@ it('keeps reproduced release blockers through both triage protocols', async t =>
         );
         await reviews.tick();
         const root = await jobs.get(id);
-        assert.equal(root.autopilot?.approvedSha, undefined);
-        const round = root.autopilot?.history?.at(-1);
-        assert.equal(round?.findings?.[0].blocks, true);
+        const { autopilot } = root;
+        assert.ok(autopilot?.history);
+        assert.equal(autopilot.approvedSha, undefined);
+        const round = autopilot.history.at(-1);
+        assert.ok(round?.findings);
+        const [recorded] = round.findings;
+        assert.equal(recorded.blocks, true);
+        assert.equal(recorded.class, repeated.class);
+        if (retryClass) {
+          const prior = autopilot.history.at(-2);
+          assert.ok(prior);
+          assert.equal(recorded.linkedReview, prior.reviewId);
+          assert.deepEqual(recorded.priorComparison, item.comparison);
+          const [request] = await approvals.list({
+            jobId: id,
+            state: 'pending',
+          });
+          const { choices } = request.detail;
+          assert.ok(Array.isArray(choices));
+          assert.ok(!choices.includes('land'));
+        }
         if (scoped) {
-          assert.equal(round?.findings?.[0].rule, 'independent-blocker');
+          assert.equal(recorded.rule, 'independent-blocker');
         }
         const { items } = await followups.list(
           { projects: null },
@@ -1251,6 +1282,7 @@ function registryReports(source) {
           comparison: { ...comparison, head: run(next, 0) },
         }
       : uncertain),
+    ...(source.includes('without comparison') && { comparison: undefined }),
     reproduction,
     location: { ...wrong.location, symbol: alias ? 'save.items' : 'save' },
   });
@@ -1287,6 +1319,11 @@ it('closes linked verified fixes on landing with privacy-aware evidence', async 
     ],
     [
       'landed registry first-time alias, independent opinion',
+      false,
+      'The pinned head returns the expected count.',
+    ],
+    [
+      'landed registry first-time alias, independent opinion without comparison',
       false,
       'The pinned head returns the expected count.',
     ],

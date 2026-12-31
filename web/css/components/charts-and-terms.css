@@ -169,3 +169,7 @@
     white-space: normal;
   }
 }
+
+.usage-fix {
+  font-weight: 400;
+}

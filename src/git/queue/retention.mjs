@@ -1,6 +1,7 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 
+import { turnedDownBy } from './approvals.mjs';
 import { stamp } from './digest.mjs';
 import { saveFinished } from './finished-work.mjs';
 import { live, retire } from './hygiene.mjs';
@@ -105,6 +106,13 @@ export async function tidy(ctx, p, lane, { historyDays, staleDays }) {
     reviewExpired(now, e.reviewedAt, staleDays);
   const needed = new Set(lane.entries.filter(live).flatMap(e => e.depends));
   const roots = lane.entries.filter(e => !old(e) || needed.has(e.id));
+  // A rejection must not run out: a later round of the work reads it here.
+  for (const e of lane.entries.filter(old)) {
+    const { vetoes } = await turnedDownBy(ctx, lane, e);
+    if (vetoes.length) {
+      roots.push(e);
+    }
+  }
   const kept = replacementHistory(lane, roots, true);
   for (const e of lane.entries.filter(row => !kept.has(row.id))) {
     await saveFinished(ctx.services, p, lane, e);

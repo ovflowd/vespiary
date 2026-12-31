@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 
 import type { auditEntrySchema } from './audit.mjs';
+import type { editChangeSchema } from './edit-change.mjs';
 import type { gateConfigSchema, hookInputSchema } from './gate-config.mjs';
 
 export type GateDecision = 'deny' | 'ask';
@@ -30,6 +31,9 @@ export type HookInput = z.input<typeof hookInputSchema>;
 
 /** A tool call's arguments, as the hook input carries them. */
 export type ToolInput = Record<string, unknown>;
+
+/** What an edit changes: replaced texts, a whole file, or one cell of a notebook. */
+export type EditChange = z.output<typeof editChangeSchema>;
 
 /** A split shell command: segments and separators, and the squashed segments alone. */
 export interface SplitCommand {

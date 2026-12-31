@@ -133,23 +133,28 @@
   white-space: pre-wrap;
 }
 
-.markdown :is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag) {
+:is(.hljs-keyword, .hljs-selector-tag, .hljs-doctag) {
   color: var(--chart-4);
 }
-.markdown :is(.hljs-string, .hljs-regexp, .hljs-addition) {
+:is(.hljs-string, .hljs-regexp, .hljs-addition) {
   color: var(--ok);
 }
-.markdown :is(.hljs-comment, .hljs-quote) {
+:is(.hljs-comment, .hljs-quote) {
   color: var(--muted);
 }
-.markdown :is(.hljs-number, .hljs-literal, .hljs-meta) {
+:is(.hljs-number, .hljs-literal, .hljs-meta) {
   color: var(--warn);
 }
-.markdown :is(.hljs-title, .hljs-attr, .hljs-name, .hljs-type) {
+:is(.hljs-title, .hljs-attr, .hljs-name, .hljs-type) {
   color: var(--info);
 }
-.markdown .hljs-deletion {
+.hljs-deletion {
   color: var(--danger);
+}
+
+/* The log panel has a dark background in both themes. */
+.log :is(.hljs-addition, .hljs-deletion, .hljs-comment, .hljs-meta) {
+  color-scheme: dark;
 }
 
 .markdown blockquote,

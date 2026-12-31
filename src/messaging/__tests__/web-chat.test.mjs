@@ -324,10 +324,10 @@ describe('dashboard chat', () => {
   it('requires every project in a list reply and keeps ordinary answers', () =>
     checkQueueVisibility('Lists', 'one', 'two'));
 
-  it('lets an owner decide requests from their agent token on the dashboard', async () => {
+  it('lets an owner decide requests from their own token on the dashboard', async () => {
     const owner = await signIn('Self', { roles: ['owner'] });
     const issued = await send(owner.headers, 'POST', '/api/v1/tokens', {
-      json: { role: 'agent', label: 'worker' },
+      json: { permissions: ['owner'], label: 'worker' },
     });
     assert.equal(issued.status, 201);
     const agent = { authorization: `Bearer ${issued.body.token}` };
@@ -1405,5 +1405,207 @@ describe('dashboard chat with chat settings of a newer version', () => {
     await settings.update('messaging', {}, { replace: true });
     await pruned();
     assert.equal(query(messages).length, 0);
+  });
+});
+
+/** Send an edit under the given session.
+ * @returns {ReturnType<typeof send>} Response
+ */
+const change = (
+  /** @type {Record<string,string>} */ headers,
+  /** @type {object} */ json
+) => send(headers, 'POST', '/conversations', { json });
+
+describe('private conversations', () => {
+  it('lists, switches, renames, clears and deletes only the selected chat', async () => {
+    const { headers, id } = await signIn('Threads', { roles: ['member'] });
+    await send(headers, 'POST', '/messages', { json: { text: '/help' } });
+    await threadUntil(id, rows => rows.length === 2);
+    const created = await change(headers, { action: 'create', title: 'Build' });
+    assert.equal(created.status, 200);
+    const conversationId = created.body.id;
+    const path = `/messages?conversationId=${conversationId}`;
+    const empty = await send(headers, 'GET', path);
+    assert.deepEqual(empty.body.messages, []);
+    assert.equal(empty.body.conversations.length, 2);
+    await send(headers, 'POST', '/messages', {
+      json: { conversationId, text: '/help' },
+    });
+    await threadUntil(id, rows => rows.length === 4);
+    const page = await send(headers, 'GET', path);
+    assert.equal(page.body.messages.length, 2);
+    assert.equal(page.body.unread, 1);
+    await send(headers, 'POST', '/read', {
+      json: { conversationId, messageId: page.body.messages[1].id },
+    });
+    await change(headers, {
+      action: 'rename',
+      conversationId,
+      title: 'Release',
+    });
+    /** @type {any[]} */
+    const told = [];
+    const stop = d.daemon.ctx.events.on('webchat.message', event =>
+      told.push(event.data)
+    );
+    await change(headers, { action: 'clear', conversationId });
+    stop();
+    assert.deepEqual(told, [{ personId: id, conversationId }]);
+    const cleared = await send(headers, 'GET', path);
+    assert.deepEqual(cleared.body.messages, []);
+    assert.ok(
+      cleared.body.conversations.some(
+        (/** @type {any} */ c) => c.title === 'Release'
+      )
+    );
+    const original = await send(headers, 'GET', '/messages');
+    assert.equal(original.body.messages.length, 2);
+    assert.equal(original.body.unread, 1);
+    await change(headers, { action: 'delete', conversationId });
+    const gone = await send(headers, 'GET', path);
+    assert.equal(gone.status, 404);
+  });
+
+  it('refuses another person even an owner, on every operation', async () => {
+    const first = await signIn('Private', { roles: ['member'] });
+    const { headers } = await signIn('Other chat owner', { roles: ['owner'] });
+    const created = await change(first.headers, {
+      action: 'create',
+      title: 'Secret title',
+    });
+    const conversationId = created.body.id;
+    assert.ok(conversationId);
+    const list = await send(headers, 'GET', '/messages');
+    assert.doesNotMatch(JSON.stringify(list.body), /Secret title/);
+    const read = await send(
+      headers,
+      'GET',
+      `/messages?conversationId=${conversationId}`
+    );
+    assert.equal(read.status, 404);
+    for (const [path, json] of /** @type {[string,object][]} */ ([
+      ['/messages', { text: 'hello' }],
+      ['/read', { messageId: 12 }],
+      ['/conversations', { action: 'rename', title: 'mine' }],
+      ['/conversations', { action: 'clear' }],
+      ['/conversations', { action: 'delete' }],
+    ])) {
+      const answer = await send(headers, 'POST', path, {
+        json: { ...json, conversationId },
+      });
+      assert.equal(answer.status, 404);
+    }
+    const denied = await change({}, { action: 'create', title: 'unknown' });
+    assert.equal(denied.status, 401);
+  });
+
+  it('keeps waiting and delayed replies in the originating conversation', async () => {
+    const { id, headers } = await signIn('Delayed', { roles: ['member'] });
+    const created = await change(headers, {
+      action: 'create',
+      title: 'Question',
+    });
+    const conversationId = created.body.id;
+    assert.ok(conversationId);
+    await send(headers, 'POST', '/messages', {
+      json: { conversationId, text: 'How is it going?' },
+    });
+    const [asked] = await threadUntil(id, rows => rows[0]?.requestId);
+    const main = await send(headers, 'GET', '/messages');
+    assert.equal(main.body.waiting, null);
+    const path = `/messages?conversationId=${conversationId}`;
+    const waiting = await send(headers, 'GET', path);
+    assert.equal(waiting.body.waiting.requestId, asked.requestId);
+    await d.services.requests.reply(asked.requestId, 'On track', {
+      by: 'orchestrator',
+    });
+    await module.hub()?.sweepReplies();
+    await threadUntil(id, rows => rows.length === 2);
+    const answered = await send(headers, 'GET', path);
+    assert.equal(answered.body.messages[1].text, 'On track');
+    await send(headers, 'POST', '/messages', { json: { text: 'New subject' } });
+    const rows = await threadUntil(
+      id,
+      items => items.length === 3 && items[2].requestId
+    );
+    const unrelated = await d.services.requests.get(rows[2].requestId);
+    assert.doesNotMatch(unrelated.text, /On track/);
+  });
+  it('takes a reply from the Requests page as the next message of its asker', async () => {
+    const { id, headers } = await signIn('Page replier', { roles: ['owner'] });
+    const created = await change(headers, { action: 'create', title: 'Docs' });
+    const conversationId = created.body.id;
+    await send(headers, 'POST', '/messages', {
+      json: { conversationId, text: 'What is left?' },
+    });
+    const [asked] = await threadUntil(id, rows => rows[0]?.requestId);
+    /** @type {any[]} */
+    const told = [];
+    const stop = d.daemon.ctx.events.on('webchat.message', event =>
+      told.push(event.data)
+    );
+
+    const answer = await send(
+      headers,
+      'POST',
+      `/api/v1/requests/${asked.requestId}/reply`,
+      { json: { text: 'Only the docs' } }
+    );
+    await module.hub()?.sweepReplies();
+    stop();
+
+    assert.equal(answer.status, 201);
+    assert.deepEqual(told, [{ personId: id }]);
+    const path = `/messages?conversationId=${conversationId}`;
+    const page = await send(headers, 'GET', path);
+    assert.deepEqual(
+      page.body.messages.map((/** @type {any} */ row) => [
+        row.direction,
+        row.text,
+      ]),
+      [
+        ['in', 'What is left?'],
+        ['in', 'Only the docs'],
+      ]
+    );
+    assert.equal(page.body.waiting.requestId, asked.requestId);
+    const request = await d.services.requests.get(asked.requestId);
+    assert.equal(request.waitingOn, 'agent');
+  });
+
+  it('clears only dialogue, including file access, and keeps pending requests separate', async () => {
+    const { id, headers } = await signIn('Clear history', { roles: ['owner'] });
+    const file = await send(headers, 'PUT', '/uploads', {
+      raw: PNG,
+      name: 'photo.png',
+    });
+    assert.equal(file.status, 201);
+    await send(headers, 'POST', '/messages', {
+      json: { text: 'Please review', uploads: [file.body.id] },
+    });
+    const [asked] = await threadUntil(id, items => items[0]?.requestId);
+    await d.services.webChat.append({
+      personId: id,
+      direction: 'out',
+      kind: 'progress',
+      text: 'Notice',
+    });
+    const result = await change(headers, {
+      action: 'clear',
+      conversationId: 'main',
+    });
+    assert.equal(result.status, 200);
+    const pending = await d.services.requests.get(asked.requestId);
+    assert.equal(pending.status, 'open');
+    await d.services.requests.reply(asked.requestId, 'Arrived later', {
+      by: 'orchestrator',
+    });
+    await module.hub()?.sweepReplies();
+    const page = await send(headers, 'GET', '/messages');
+    assert.deepEqual(page.body.messages, []);
+    const notices = await d.services.webChat.notices(id);
+    assert.ok(notices.some(item => item.text === 'Notice'));
+    const gone = await send(headers, 'GET', `/uploads/${file.body.id}`);
+    assert.equal(gone.status, 404);
   });
 });

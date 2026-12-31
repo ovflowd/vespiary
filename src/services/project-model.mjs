@@ -2,11 +2,13 @@ import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
 import { safeRemote } from '#git/remote.mjs';
-import { fromFlag, fromJson } from '#store/columns.mjs';
+import { fromFlag, fromJson, toFlag, toJson } from '#store/columns.mjs';
 
-import { storedOverrides } from './merge-policy.mjs';
+import { serializeOverrides, storedOverrides } from './merge-policy.mjs';
 
-/** @import { Row } from '#store/types.d.ts' */
+/** @import { z } from 'zod' */
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
+/** @import { updateSchema } from './projects.mjs' */
 /** @import { Project } from './types.d.ts' */
 
 /**
@@ -55,4 +57,31 @@ export const toProject = (row, includeLegacyCi = false) => {
     revision: Number(row.revision),
     version: hash('sha256', JSON.stringify(project)),
   };
+};
+
+/**
+ * The columns an update writes, for the fields it sets.
+ *
+ * @param {z.output<typeof updateSchema>} data - The validated update
+ * @param {Record<string, unknown> | null} previous - Original stored overrides
+ * @returns {[string, SqlValue][]} Column and value pairs
+ */
+export const changedColumns = (data, previous) => {
+  /** @type {Record<string, SqlValue | undefined>} */
+  const columns = {
+    source: data.source,
+    default_branch: data.defaultBranch,
+    setup_command: data.setupCommand,
+    review_install:
+      data.reviewInstall === undefined ? undefined : toFlag(data.reviewInstall),
+    push_branches:
+      data.pushBranches === undefined ? undefined : toFlag(data.pushBranches),
+    labels: data.labels === undefined ? undefined : toJson(data.labels),
+    provider_overrides: serializeOverrides(data, previous),
+    sync: data.sync === undefined ? undefined : toJson(data.sync),
+  };
+
+  return /** @type {[string, SqlValue][]} */ (
+    Object.entries(columns).filter(([, value]) => value !== undefined)
+  );
 };

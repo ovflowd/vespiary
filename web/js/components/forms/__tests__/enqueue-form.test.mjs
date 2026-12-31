@@ -28,3 +28,12 @@ describe('jobBody', () => {
     assert.equal('gpu' in jobBody(draft, []), false);
   });
 });
+
+it('sends CPU choices in cores and omits empty overrides', () => {
+  const draft = { project: 'demo', prompt: 'test' };
+  assert.equal('cpu' in jobBody(draft, []), false);
+  assert.deepEqual(
+    jobBody({ ...draft, cpuCores: '1.5', cpuAffinity: '0,2' }, []).cpu,
+    { cores: 1.5, affinity: '0,2' }
+  );
+});

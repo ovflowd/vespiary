@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
 import { authOf } from '#api/auth/caller.mjs';
-import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { requireAction, requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { assertMayIn } from '#api/auth/rights.mjs';
 import { readScope, visibleProject } from '#api/auth/scope/visibility.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
@@ -334,6 +335,7 @@ const getSnapshot = async (ctx, request) => {
  */
 const pullProject = async (ctx, request) => {
   const project = await fileProject(ctx, request);
+  assertMayIn(authOf(request), 'steer', project);
   const state = await refreshSnapshot(ctx.sources(), project, { force: true });
 
   await audit(ctx.services, request, {
@@ -510,7 +512,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/projects/:id/pull',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     handler: pullProject,
   },
 ];

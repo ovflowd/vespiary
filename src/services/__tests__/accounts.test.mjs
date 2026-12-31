@@ -66,6 +66,17 @@ describe('accounts service', () => {
     assert.match(String(limited.reason), /usage limited/);
   });
 
+  it('holds an account for a usage limit at most eight days', async () => {
+    const { accounts } = t.services;
+    const { id } = await reviewedCodexLogin(t.services);
+    await accounts.setCooldown(id, {
+      until: t.clock.now() + 900 * 86_400_000,
+      error: 'quota',
+    });
+    const saved = await accounts.get(id);
+    assert.equal(saved.cooldownUntil, t.clock.now() + 8 * 86_400_000);
+  });
+
   it('removes URL credentials from legacy errors, checks and logs before storage', async () => {
     const { accounts, git } = t.services;
     const { id } = await reviewedCodexLogin(t.services);
@@ -418,6 +429,26 @@ describe('accounts service', () => {
         code: 'E_CONFLICT',
       }
     );
+  });
+
+  it('refuses a label another account of the provider has', async () => {
+    const { accounts } = t.services;
+    const a = await accounts.create({
+      provider: 'codex',
+      label: 'a',
+      authKind: 'cli_login',
+    });
+    for (const provider of /** @type {const} */ (['codex', 'claude'])) {
+      await accounts.create({ provider, label: 'b', authKind: 'cli_login' });
+    }
+    await assert.rejects(accounts.update(a.id, { label: 'b' }), {
+      code: 'E_CONFLICT',
+      message: 'account codex/b already exists',
+    });
+    const same = await accounts.update(a.id, { label: 'a', weight: 2 });
+    assert.equal(same.weight, 2);
+    const renamed = await accounts.update(a.id, { label: 'c' });
+    assert.equal(renamed.label, 'c');
   });
 
   it('rotates a Perplexity key independently of a legacy shared account', async () => {

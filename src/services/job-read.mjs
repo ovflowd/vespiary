@@ -2,6 +2,7 @@ import { hasErrorCode, notFound } from '#core/errors.mjs';
 import { readTailOrGzipped } from '#core/file-tail.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
+import { checkNote } from '#executor/check-report.mjs';
 import { named } from '#executor/landing-rule.mjs';
 import { passkeyAcceptance } from '#git/queue/review-approval.mjs';
 import { fromJson } from '#store/columns.mjs';
@@ -329,6 +330,7 @@ export const readResult = async (deps, id, aggregate = false) => {
   const job = await get(deps, id);
   const { gateChecks, targetConflicts } = job.metadata;
   const note = [
+    checkNote(job.metadata.checkRuns),
     gateChecks === 'jobChecks' && `${SHORTER_CHECKS}\n\n`,
     job.pushSkipped &&
       "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n",

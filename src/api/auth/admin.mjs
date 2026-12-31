@@ -1,15 +1,21 @@
-import { conflict, notFound } from '#core/errors.mjs';
+import { conflict, notFound, forbidden } from '#core/errors.mjs';
 import { wizardBody } from '#services/web-setup.mjs';
 
 import { audit } from '../audit.mjs';
 import { validate } from '../validation.mjs';
 import { authOf } from './caller.mjs';
 import { requireAdmin, requireRead } from './guard.mjs';
-import { createInvite, listInvites, revokeInvite } from './invites.mjs';
+import {
+  createInvite,
+  listInvites,
+  revokeInvite,
+  invites,
+} from './invites.mjs';
 import {
   listPasskeys,
   removePasskey,
   updatePasskey,
+  movesPasskey,
 } from './passkey-admin.mjs';
 import {
   listSessions,
@@ -18,6 +24,8 @@ import {
 } from './session-admin.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { RouteSpec } from '../types.d.ts' */
 /** @import { AuthContext } from './types.d.ts' */
 
@@ -52,6 +60,28 @@ const createSetupCode = async (ctx, request, reply) => {
 };
 
 /**
+ * The setup code makes the first owner. Nobody has a passkey before that, so
+ * a token is sent to the server instead of the dashboard.
+ *
+ * @param {AuthContext} _ctx - The auth route context
+ * @param {FastifyRequest} request - The request
+ * @returns {SensitiveAction} The action
+ * @throws {VespiaryError} `E_FORBIDDEN` for a token
+ */
+const opensSetup = (_ctx, request) => {
+  if (authOf(request).via === 'token') {
+    throw forbidden(
+      'a token cannot make a setup code: run `vespiary setup-code` on the server'
+    );
+  }
+
+  return {
+    line: 'waysIn',
+    sentence: 'Make the code that sets up the first owner',
+  };
+};
+
+/**
  * Only the session identifies whose profile to return. Tokens have no profile.
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The signed-in caller
@@ -68,9 +98,13 @@ const profile = async (ctx, request) => {
   }
   const { passkeys } = await listPasskeys(ctx, request);
   const { sessions } = await listSessions(ctx, request);
+  const open = await ctx.services.webSessions.listInvites({
+    personId: auth.personId,
+  });
   return {
     person,
     passkeys: passkeys.filter(key => key.person?.id === auth.personId),
+    invites: open,
     sessions: sessions.filter(session => session.person?.id === auth.personId),
   };
 };
@@ -108,6 +142,7 @@ export const ADMIN_ROUTES = [
     method: 'POST',
     url: '/auth/setup-code',
     preHandler: admin,
+    sensitive: { lines: ['waysIn'], action: opensSetup },
     handler: createSetupCode,
   },
   {
@@ -120,6 +155,7 @@ export const ADMIN_ROUTES = [
     method: 'PATCH',
     url: '/auth/passkeys/:id',
     preHandler: admin,
+    sensitive: { lines: ['waysIn'], action: movesPasskey },
     handler: updatePasskey,
   },
   {
@@ -162,6 +198,7 @@ export const ADMIN_ROUTES = [
     method: 'POST',
     url: '/auth/invites',
     preHandler: admin,
+    sensitive: { lines: ['waysIn'], action: invites },
     handler: createInvite,
   },
 ];

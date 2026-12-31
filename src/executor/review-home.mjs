@@ -3,6 +3,8 @@ import { join, relative } from 'node:path';
 
 import { CONFIG_FOLDERS } from '#providers/constants.mjs';
 
+import { reproductionModuleUrl } from './reproduce.mjs';
+
 /** @import { WrapperRun } from './types.d.ts' */
 
 /** The home the project's setup ran with, for checks that need what it put there. */
@@ -71,10 +73,9 @@ export const freshHome = async ({ spec, env, files }) => {
  * @param {string} home - Fresh review home
  * @param {(string|null)[]} pins - Validated revision IDs */
 export async function installComparison(home, pins) {
-  const url = new URL('./reproduce.mjs', import.meta.url);
   await writeFile(
     join(home, 'reproduce.mjs'),
-    `import {reproduce} from ${JSON.stringify(url.href)}\nawait reproduce(import.meta.dirname, ${JSON.stringify(pins)})\n`,
+    `import {reproduce} from ${JSON.stringify(reproductionModuleUrl)}\nawait reproduce(import.meta.dirname, ${JSON.stringify(pins)})\n`,
     { flag: 'wx', mode: 0o600 }
   );
 }

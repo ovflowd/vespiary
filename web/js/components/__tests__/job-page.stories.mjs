@@ -681,6 +681,69 @@ export const TabsResult = {
   render: () => html`<${Files} initial="result" />`,
 };
 
+/** @param {string} endpoint - Request of the page
+ * @returns {Promise<any>} What the API answers for the finished job */
+const readJob = async endpoint => {
+  const path = jobPath(JOB.id);
+  switch (endpoint.split('?')[0]) {
+    case path:
+      return JOB;
+    case `${path}/result`:
+      return RESULT;
+    case `${path}/output`:
+      return { text: 'Finished', next: 8 };
+    case '/approvals':
+      return { approvals: [] };
+    case `/projects/${PROJECT.id}`:
+      return PROJECT;
+    case `${path}/usage`:
+      return { totals: { records: 0 } };
+    case `${path}/samples`:
+      return { samples: [] };
+    default:
+      return [];
+  }
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const NotQueued = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      const answer = await readJob(endpoint);
+      return answer === JOB
+        ? { ...JOB, kind: 'agent', metadata: { ...JOB.metadata, pushed: true } }
+        : answer;
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${MergeContext.Provider}
+      value=${{
+        data: [
+          lane([], {
+            project: PROJECT.id,
+            refused: [{ ...refused[0], id: JOB.id }],
+          }),
+        ],
+        loading: false,
+        error: null,
+        reload: async () => {},
+        replace: () => {},
+      }}
+    >
+      <${JobPage} id=${JOB.id} />
+    <//>`,
+  play: async ({ canvas }) => {
+    const notice = await canvas.findByText(
+      'Approved, but not queued: automatic queuing was off.'
+    );
+    await expect(notice).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Add to merge queue' })
+    ).toBeVisible();
+  },
+};
+
 /** @type {StoryObj<typeof JobHeader>} */
 export const ResultHeadingNavigation = {
   render: () => html`<div data-job></div>`,
@@ -692,26 +755,7 @@ export const ResultHeadingNavigation = {
     const original = window.location.href;
     const originalRoute = location.value;
     const path = jobPath(JOB.id);
-    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
-      switch (endpoint.split('?')[0]) {
-        case path:
-          return JOB;
-        case `${path}/result`:
-          return RESULT;
-        case `${path}/output`:
-          return { text: 'Finished', next: 8 };
-        case '/approvals':
-          return { approvals: [] };
-        case `/projects/${PROJECT.id}`:
-          return PROJECT;
-        case `${path}/usage`:
-          return { totals: { records: 0 } };
-        case `${path}/samples`:
-          return { samples: [] };
-        default:
-          return [];
-      }
-    });
+    const get = spyOn(api, 'get').mockImplementation(readJob);
     const post = spyOn(api, 'post').mockResolvedValue({ items: [] });
     try {
       navigate(path, { replace: true });
@@ -738,63 +782,6 @@ export const ResultHeadingNavigation = {
       post.mockRestore();
       get.mockRestore();
     }
-  },
-};
-
-/** @type {StoryObj<typeof JobHeader>} */
-export const NotQueued = {
-  beforeEach: () => {
-    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
-      switch (endpoint.split('?')[0]) {
-        case jobPath(JOB.id):
-          return {
-            ...JOB,
-            kind: 'agent',
-            metadata: { ...JOB.metadata, pushed: true },
-          };
-        case `${jobPath(JOB.id)}/output`:
-          return { text: 'Finished', next: 8 };
-        case `/projects/${PROJECT.id}`:
-          return PROJECT;
-        case '/approvals':
-          return { approvals: [] };
-        case `${jobPath(JOB.id)}/usage`:
-          return { totals: { records: 0 } };
-        case `${jobPath(JOB.id)}/samples`:
-          return { samples: [] };
-        default:
-          return [];
-      }
-    });
-    return () => get.mockRestore();
-  },
-  render: () =>
-    html`<${MergeContext.Provider}
-      value=${{
-        data: [
-          lane([], {
-            project: PROJECT.id,
-            refused: [{ ...refused[0], id: JOB.id }],
-          }),
-        ],
-        loading: false,
-        error: null,
-        reload: async () => {},
-        replace: () => {},
-      }}
-    >
-      <${JobPage} id=${JOB.id} />
-    <//>`,
-  play: async ({ canvas }) => {
-    const notice = await canvas.findByText(
-      'Approved, but not queued: automatic queuing was off.'
-    );
-    await expect(notice).toBeVisible();
-    // The page reads the output as well, which the mock has to answer.
-    await canvas.findByText('Finished');
-    await expect(
-      canvas.getByRole('button', { name: 'Add to merge queue' })
-    ).toBeVisible();
   },
 };
 
@@ -1159,6 +1146,64 @@ export const AutomaticAccountOnSatellite = {
     await expect(canvas.getByText('Automatic')).toBeVisible();
     await expect(canvas.getByText('Personal · OpenAI Codex')).toBeVisible();
     await expect(canvas.queryByText('acc_personal')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CheckRuns = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{
+        ...JOB,
+        metadata: {
+          checkRuns: [
+            { command: 'npm test', durationMs: 345, code: 1, reason: 'exit' },
+            {
+              command: 'npm test',
+              durationMs: 201,
+              code: 0,
+              reason: 'exit',
+              state: 'flaky',
+            },
+          ],
+        },
+      }}
+      project=${PROJECT}
+    />`,
+  async play({ canvasElement }) {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('flaky')).toBeVisible();
+    await expect(canvas.getByText(/345 ms.*exit.*1/)).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const DiffReport = {
+  render: () =>
+    html`<${ResultBody}
+      text=${'diff --git a/total.js b/total.js\n--- a/total.js\n+++ b/total.js\n@@ -1 +1 @@\n-round(lines)\n+round(total)'}
+    />`,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => {
+      expect(canvasElement.querySelector('.hljs-addition')).toHaveTextContent(
+        '+round(total)'
+      );
+      expect(canvasElement.querySelector('.hljs-deletion')).toHaveTextContent(
+        '-round(lines)'
+      );
+    });
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const DifferentCpuLimits = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{ ...JOB, resources: { cpu: { cores: 3.5, actualCores: 2, affinity: '0-3', actualAffinity: null } } }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('3.5 requested · 2 measured')).toBeVisible();
+    await expect(canvas.getByText('0-3 requested · Unverified')).toBeVisible();
   },
 };
 

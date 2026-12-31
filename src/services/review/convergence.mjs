@@ -6,12 +6,11 @@ import {
   previousComparisonHead,
   reconcile,
   reproducedReleaseRule,
-  secondReviewThreshold,
+  triageReleaseContext,
 } from '#src/review/reconcile.mjs';
 import { toJson } from '#store/columns.mjs';
 
-import { tracked } from './followup-filing.mjs';
-import { linkVerificationAliases } from './followup-match.mjs';
+import { linkVerificationAliases, tracked } from './followup-match.mjs';
 import { structuredVerdict } from './reports.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -177,23 +176,18 @@ export function independentReviewer(original, candidate) {
  * @param {Round[]} history - Series history including this review
  * @returns {boolean} Whether the defect bars acceptance */
 export function blocksTriageAcceptance(item, answer, round, history) {
-  const confirmed = { class: item.class, ...answer };
-  if (answer.reachable !== 'theoretical' && isSerious(confirmed)) {
-    return true;
-  }
   const observation = comparisonEvidence(item, round.head).primary?.head;
   const reproduced = observation
     ? observation.sha === round.head && observation.exit === 1
     : Boolean(item.reproduction);
-  return (
-    reproduced &&
-    Boolean(
-      reproducedReleaseRule(
-        confirmed,
-        secondReviewThreshold(item, round, history)
-      )
-    )
-  );
+  const { classes, second } = triageReleaseContext(item, round, history);
+  return [...classes].some(kind => {
+    const confirmed = { ...answer, class: kind };
+    return (
+      (answer.reachable !== 'theoretical' && isSerious(confirmed)) ||
+      (reproduced && Boolean(reproducedReleaseRule(confirmed, second)))
+    );
+  });
 }
 
 /**

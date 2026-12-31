@@ -151,6 +151,22 @@ describe('usage limits and rate limits', () => {
     );
   });
 
+  it('keeps no reset more than eight days away', () => {
+    const latest = NOW + 8 * 24 * HOUR;
+    for (const notice of [
+      'usage limit reached, try again in 900000 days',
+      `usage limit reached, try again in ${'9'.repeat(400)} days`,
+      'Claude AI usage limit reached|9999999999999',
+      'usage limit reached, resets Dec 19, 2999, 12am (UTC)',
+    ]) {
+      assert.equal(usageLimitOf(notice, NOW)?.resetsAt, latest, notice);
+    }
+    assert.equal(
+      cooldownUntil({ text: 'x', resetsAt: NOW + 900 * 24 * HOUR }, NOW),
+      latest
+    );
+  });
+
   it('describes a reset in UTC', () => {
     assert.equal(describeReset(Date.UTC(2026, 11, 19)), '2026-12-19 00:00 UTC');
     assert.equal(describeReset(null), 'at an unknown time');

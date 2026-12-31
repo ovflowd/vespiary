@@ -1071,7 +1071,7 @@ const ELSEWHERE = {
   'src/git/queue/containment.mjs': ['diff'],
   'src/git/queue/equivalence.mjs': ['diff'],
   'src/git/queue/integration.mjs': ['diff', 'diff'],
-  'src/sources/diff.mjs': ['diff', 'diff', 'diff', 'diff'],
+  'src/git/range-diff.mjs': ['diff'],
   'src/sources/writes.mjs': ['diff'],
   // The files it pulls never have a `.git`, and agents cannot write there.
   'src/sources/snapshot.mjs': ['add', 'commit', 'status'],

@@ -21,7 +21,8 @@ export const MemoryHistory = ({ item, close, done }) => {
   const list = useResource(
     signal =>
       api.post('/memories', { action: 'history', id: item.id }, { signal }),
-    [item.id]
+    [item.id],
+    { events: ['changed.memory'], intervalMs: 60_000 }
   );
   /** @param {number} version - Earlier text */
   const restore = async version => {

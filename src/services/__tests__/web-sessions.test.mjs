@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { CONFIRMED_MS } from '#access/sensitive.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -137,14 +138,125 @@ for (const driver of DRIVERS) {
         personId: owner.id,
         label: 'phone',
         ttlMs: 1000,
+        by: 'cli',
       });
       const checked = await t.services.webSessions.checkInvite(invite.code);
       assert.equal(checked?.label, 'phone');
       assert.deepEqual(checked?.person, { id: owner.id, name: 'Owner' });
       const consumed = await t.services.webSessions.consumeInvite(invite.code);
-      assert.deepEqual(consumed, { label: 'phone', personId: owner.id });
+      assert.deepEqual(consumed, {
+        label: 'phone',
+        personId: owner.id,
+        by: 'cli',
+      });
       const twice = await t.services.webSessions.consumeInvite(invite.code);
       assert.equal(twice, null);
+    });
+
+    it('a confirmed session gets a new id, the old one ends, and its key stays', async () => {
+      const { people, webSessions } = t.services;
+      const owner = await people.create({ name: 'Owner', roles: ['owner'] });
+      await webSessions.addCredential({
+        id: 'cred-1',
+        userLabel: 'laptop',
+        personId: owner.id,
+        publicKey: new Uint8Array([1]),
+      });
+      const ttlMs = 60_000;
+      const first = await webSessions.create({ credentialId: 'cred-1', ttlMs });
+      const before = await webSessions.verify(first.sessionId, { ttlMs });
+      assert.ok(before);
+      /** @type {string[]} */
+      const revoked = [];
+      t.events.onRevocation(key => revoked.push(key));
+
+      const stranger = await webSessions.confirm(first.sessionId, {
+        personId: 'pe_other',
+        ttlMs,
+      });
+      assert.equal(stranger, null, 'somebody else confirms nothing');
+      t.clock.advance(1000);
+      let { idHash } = before;
+      let { sessionId } = first;
+
+      for (const round of [1, 2]) {
+        const renewed = await webSessions.confirm(sessionId, {
+          personId: owner.id,
+          ttlMs,
+        });
+        assert.ok(renewed, String(round));
+        const old = await webSessions.verify(sessionId, { ttlMs });
+        assert.equal(old, null, String(round));
+        assert.equal(revoked.at(-1), `session:${idHash}`);
+        const now = await webSessions.verify(renewed.sessionId, { ttlMs });
+        assert.equal(now?.key, before.key, String(round));
+        assert.notEqual(now?.idHash, idHash);
+        assert.equal(now?.createdAt, t.clock.now());
+        ({ idHash } = now);
+        ({ sessionId } = renewed);
+      }
+
+      t.clock.advance(ttlMs + 1);
+      const late = await webSessions.confirm(sessionId, {
+        personId: owner.id,
+        ttlMs,
+      });
+      assert.equal(late, null, 'one that ended stays ended');
+      const other = await webSessions.create({ credentialId: 'cred-1', ttlMs });
+      const apart = await webSessions.verify(other.sessionId, { ttlMs });
+      assert.notEqual(apart?.key, before.key);
+    });
+
+    it('a passkey that goes takes the confirmations it may have given along, and no session', async () => {
+      const { people, webSessions } = t.services;
+      const owner = await people.create({ name: 'Owner', roles: ['owner'] });
+      const other = await people.create({ name: 'Other', roles: ['owner'] });
+      const ttlMs = 60_000;
+      const now = t.clock.now();
+      const ids = /** @type {const} */ ([
+        ['cred-1', owner.id],
+        ['cred-2', owner.id],
+        ['cred-3', owner.id],
+        ['unused', owner.id],
+        ['cred-4', other.id],
+      ]);
+
+      for (const [id, personId] of ids) {
+        await webSessions.addCredential({
+          id,
+          userLabel: id,
+          personId,
+          publicKey: Buffer.from('k'),
+        });
+      }
+
+      const mine = await webSessions.create({ credentialId: 'cred-1', ttlMs });
+      const theirs = await webSessions.create({
+        credentialId: 'cred-4',
+        ttlMs,
+      });
+      await webSessions.removeCredential('unused');
+      const still = await webSessions.verify(mine.sessionId, { ttlMs });
+      assert.equal(still?.createdAt, now);
+      await webSessions.touchCredential('cred-2', 1);
+      await webSessions.removeCredential('cred-2');
+      const left = await webSessions.verify(mine.sessionId, { ttlMs });
+      assert.ok(left && now - left.createdAt > CONFIRMED_MS);
+      const apart = await webSessions.verify(theirs.sessionId, { ttlMs });
+      assert.equal(apart?.createdAt, now);
+
+      const confirmed = await webSessions.confirm(mine.sessionId, {
+        personId: owner.id,
+        ttlMs,
+      });
+      assert.ok(confirmed);
+      await webSessions.touchCredential('cred-3', 1);
+      await webSessions.updateCredential('cred-3', { personId: other.id });
+      const moved = await webSessions.verify(confirmed.sessionId, { ttlMs });
+      assert.ok(moved && now - moved.createdAt > CONFIRMED_MS);
+      await webSessions.removeCredential('cred-1');
+      const ended = await webSessions.verify(confirmed.sessionId, { ttlMs });
+      assert.equal(ended, null);
     });
 
     it('a session in constant use still ends at its maximum age', async () => {
@@ -239,6 +351,43 @@ for (const driver of DRIVERS) {
         left[0]?.id ?? ''
       );
       assert.equal(unchecked.id, left[0]?.id);
+    });
+
+    it('withdraws the links a person made for themselves with a passkey that goes', async () => {
+      const { people, webSessions } = t.services;
+      const ana = await people.create({ name: 'Ana' });
+      const bob = await people.create({ name: 'Bob' });
+      for (const id of ['moved', 'removed']) {
+        await webSessions.addCredential({
+          id,
+          userLabel: id,
+          personId: ana.id,
+          publicKey: new Uint8Array([1]),
+        });
+      }
+      const others = [
+        { personId: ana.id, label: 'by bob', by: bob.id },
+        { personId: bob.id, label: 'for bob', by: ana.id },
+      ];
+      for (const input of others) {
+        await webSessions.createInvite(input);
+      }
+      const own = { personId: ana.id, label: 'own', by: ana.id };
+      for (const change of [
+        () => webSessions.updateCredential('moved', { personId: bob.id }),
+        () => webSessions.removeCredential('removed'),
+      ]) {
+        await webSessions.createInvite(own);
+        await webSessions.updateCredential('removed', { userLabel: 'desk' });
+        const before = await webSessions.listInvites();
+        assert.equal(before.length, 3, 'a new name withdraws nothing');
+        await change();
+        const left = await webSessions.listInvites();
+        assert.deepEqual(left.map(invite => invite.label).toSorted(), [
+          'by bob',
+          'for bob',
+        ]);
+      }
     });
 
     it("renames and moves passkeys, never to someone who doesn't exist", async () => {

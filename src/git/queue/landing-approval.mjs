@@ -1,30 +1,48 @@
-import { accessFor, projectResource } from '#access/index.mjs';
-import { HOUR_MS } from '#core/constants.mjs';
-import { forbidden, VespiaryError } from '#core/errors.mjs';
+import { forbidden, conflict, VespiaryError } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
-import { lostApprovers } from '#services/landing-approvers.mjs';
-import { authorityRevision } from '#services/landing-revisions.mjs';
 
-import { contributors, nameContributors, ownPart } from '../contributors.mjs';
+import { nameContributors } from '../contributors.mjs';
+import { askToTurnOn } from './alerts.mjs';
+import {
+  approver,
+  countedApprovals,
+  grantState,
+  mayApprove,
+  rulesFor,
+  settle,
+  turnedDownBy,
+} from './approvals.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
+import { edit } from './edit-entry.mjs';
+import {
+  approvalsOf,
+  boundTo,
+  ofThisVersion,
+  unapprove,
+} from './entry-approvals.mjs';
+import { restsOnGrant } from './grant-cover.mjs';
+import { policyFor } from './policy.mjs';
 import { group } from './summary.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
-/** @typedef {{denied?:string,own?:boolean,alone?:boolean,lost?:boolean}} Right */
-/** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
-/** @typedef {Pick<Entry,'id'|'author'|'requester'|'people'>} Tested */
-
-export const NEEDS_OWNER =
-  'Only an owner can approve landing, on the dashboard with a passkey.';
+/** @import { output } from 'zod' */
+/** @import { controls } from './control.mjs' */
+/** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
 
 const ended =
   'Another person can approve this work now, so the queue asks again';
 const approvalLost =
   'Whoever approved this can no longer authorize landings, so the queue asks again';
-const grantLost =
-  'Whoever gave the standing approval can no longer authorize landings, so it ended';
+const raised = 'This needs more approvals now, so the queue waits for them';
+/** Why a grant ended, for the history of the work it no longer covers. */
+const grantEnds = {
+  lost: 'Whoever gave the standing approval can no longer authorize landings, so it ended',
+  rules: 'The landing approval rule changed, so the standing approval ended',
+  unkeyed:
+    'Automatic landing was turned on in an earlier release, which kept no record of the passkey, so it ended',
+};
 
 /** What allowed a landing stopped counting before the push. */
 export class ApprovalEnded extends VespiaryError {
@@ -34,168 +52,71 @@ export class ApprovalEnded extends VespiaryError {
   }
 }
 
-/** Whether a landing may rest on someone. Asked anew every time, because a
- * person can lose the role or the account after they approved.
- * @param {ModuleContext} ctx - Daemon
- * @param {Pick<Lane,'project'|'name'>} lane - Queue of the project
- * @param {string} actor - Who approved, or gave the standing approval
- * @returns {Promise<boolean>} Whether they are a person who can authorize landings on the project now */
-export const holdsRight = async ({ services }, { project, name }, actor) => {
-  const allowed = await accessFor(services.people).peopleWith(
-    'decision.authorize',
-    projectResource({ id: project, name })
-  );
-
-  return allowed.some(({ id }) => actor === `person:${id}`);
-};
-
-/** @param {ModuleContext} ctx - Daemon
- * @param {Lane} lane - Current grant and project
- * @param {string} actor - Grant giver
- * @returns {Promise<boolean>} Whether the same authority still holds */
-async function grantStands(ctx, lane, actor) {
-  if (lane.grant?.actor !== actor) {
-    return false;
-  }
-  const revision = await authorityRevision(ctx.services.kv, actor);
-  return (
-    revision === (lane.grant.authorityRevision ?? 0) &&
-    holdsRight(ctx, lane, actor)
-  );
-}
-
-/** Another person who can approve landings, or may in a moment.
- * @param {ModuleContext} ctx - Daemon
- * @param {Owned} lane - Queue of the project
- * @param {string} me - Person who approves their own work
- * @returns {Promise<{hint?:string}|undefined>} Nobody, or what this person can do if the other cannot approve yet */
-const otherApprover = async ({ services, clock }, { project, name }, me) => {
-  const allowed = await accessFor(services.people).peopleWith(
-    'decision.authorize',
-    projectResource({ id: project, name })
-  );
-  const passkeys = await services.webSessions.listCredentials();
-  const holders = new Set(passkeys.map(({ personId }) => personId));
-  const able = allowed.filter(({ id }) => holders.has(id));
-  if (able.length !== 1 || able[0].id !== me) {
-    return {};
-  }
-  if (holders.has(null)) {
-    return {
-      hint: 'A passkey belongs to nobody. Give it to a person or remove it to approve this yourself.',
-    };
-  }
-  const invites = await services.webSessions.listInvites();
-  const invited = allowed.find(
-    ({ id }) => id !== me && invites.some(({ person }) => person?.id === id)
-  );
-  if (invited) {
-    return {
-      hint: `${invited.name} has an open invite as an owner. Withdraw it to approve this yourself.`,
-    };
-  }
-  const now = clock.now();
-  const lost = await lostApprovers(services.kv, now);
-  const last = lost
-    .filter(({ id }) => id !== me)
-    .toSorted((a, b) => b.until - a.until)[0];
-  if (last) {
-    const hours = Math.ceil((last.until - now) / HOUR_MS);
-
-    return {
-      hint: `${last.name} could until recently, so you can approve it yourself in ${hours} ${hours === 1 ? 'hour' : 'hours'}.`,
-    };
-  }
-};
-
-/** Decide whether someone may approve the landing of an entry. Another person
- * has to, unless nobody else can. An answer holds only for the moment it is
- * given, so the queue asks again before it lands.
- * @param {ModuleContext} ctx - Daemon
- * @param {Owned} lane - Queue of the entry
- * @param {Tested} entry - Tested work
- * @param {string} actor - Who approves. Only a person can
- * @returns {Promise<Right>} Why not, and whether it is their own work or they are the only approver */
-export const landingRight = async (ctx, lane, entry, actor) => {
-  const person = /^person:(.+)$/.exec(actor)?.[1];
-  if (!person) {
-    return { denied: NEEDS_OWNER };
-  }
-  const held = await holdsRight(ctx, lane, actor);
-  if (!held) {
-    return { denied: NEEDS_OWNER, lost: true };
-  }
-  let { people } = entry;
-  if (!people) {
-    people = await contributors(ctx, lane, entry);
-  }
-  const part = ownPart({ ...entry, people }, actor);
-  if (!part) {
-    return {};
-  }
-  const other = await otherApprover(ctx, lane, person);
-  if (!other) {
-    return { alone: true };
-  }
-  const denied = `${part}, so another person has to approve it.`;
-
-  return {
-    own: true,
-    denied: other.hint ? `${denied} ${other.hint}` : denied,
-  };
-};
-
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {string} id - Work to approve
  * @param {string} actor - Caller
- * @returns {Promise<boolean>} Whether they approve their own work because nobody else can */
+ * @returns {Promise<boolean>} Whether they had a part in the work */
 export async function assertApprover(ctx, lane, id, actor) {
   const entry = lane.entries.find(e => e.id === id);
   if (!entry) {
     return false;
   }
-  const { denied, alone } = await landingRight(ctx, lane, entry, actor);
+  const { denied, own, already } = await mayApprove(ctx, lane, entry, actor);
   if (denied) {
-    throw forbidden(denied);
+    throw already ? conflict(denied) : forbidden(denied);
   }
-  return Boolean(alone);
+  return Boolean(own);
 }
 
-/** The last word before a push.
- * @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Work about to land */
-export const assertStands = async (ctx, lane, entry) => {
-  const actor = entry.actor ?? '';
-  if (entry.approved !== actor) {
-    const held = await grantStands(ctx, lane, actor);
-    if (!held) {
-      throw new ApprovalEnded();
-    }
-    return;
+/** Keeps an owner's word on a landing as an answered approval.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {output<typeof controls>} input - Decision
+ * @param {string} actor - Who decided, whose right the queue checked */
+export async function recordLand(ctx, lane, input, actor) {
+  const { action, id } = input;
+  if (action === 'approve' || action === 'grant') {
+    const requester =
+      lane.entries.find(e => e.id === id)?.requester ?? 'merge-queue';
+    const approval = await ctx.services.approvals.create(
+      {
+        kind: 'land',
+        summary: `Land ${input.candidate ?? 'reviewed work'} on ${lane.name}/${lane.base}`,
+        requestedBy: requester,
+        detail: { ...input, queue: lane.key },
+        jobId: action === 'approve' ? id : undefined,
+      },
+      { system: true }
+    );
+    await ctx.services.approvals.decide(approval.id, {
+      approve: true,
+      by: actor,
+      via: 'merge-queue',
+      roles: ['owner'],
+      landingChecked: true,
+    });
   }
-  const { denied } = await landingRight(ctx, lane, entry, actor);
-  if (denied) {
-    throw new ApprovalEnded();
-  }
-};
+}
 
 /** What the audit log keeps of an approval of one's own work.
- * @param {boolean} [alone] - Whether nobody else could approve
- * @returns {{ selfApproved: boolean; onlyApprover: boolean; } | { selfApproved?: undefined; onlyApprover?: undefined; }}
- * Empty metadata unless the requester was the only approver.
+ * @param {boolean} [own] - Whether the person had a part in it
+ * @returns {{ selfApproved: boolean; } | { selfApproved?: undefined; }}
+ * Empty metadata unless the person approved work they had a part in.
  */
-export const ownApproval = alone =>
-  alone ? { selfApproved: true, onlyApprover: true } : {};
+export const ownApproval = own => (own ? { selfApproved: true } : {});
 
 const open = new Set(['needs decision', 'approved', 'landing', 'checking']);
+
+/** No candidate is there to land yet, but approvals carry over to the next. */
+const unbuilt = new Set(['waiting', 'rebasing', 'repairing']);
 
 /** Stop a landing. One push carries a whole batch, so all of it waits again.
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Work that may not land as it stands */
 export const takeBack = (lane, entry) => {
   for (const item of landingUnits(lane, leaderOf(lane, entry))) {
+    delete item.accepted;
     // Checks that still run have to finish first.
     if (
       (item === entry && item.state !== 'checking') ||
@@ -203,7 +124,22 @@ export const takeBack = (lane, entry) => {
     ) {
       item.state = 'needs decision';
       delete item.actor;
+      delete item.ready;
     }
+  }
+};
+
+/** The last word before a push: everything counts again. What may no longer
+ * land must not stay stored as `landing`.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Work about to land
+ * @param {Policy} policy - Queue requirements */
+export const assertStands = async (ctx, lane, entry, policy) => {
+  const who = await approver(ctx, lane, entry, policy);
+  if (!who || who !== entry.actor) {
+    takeBack(lane, entry);
+    throw new ApprovalEnded();
   }
 };
 
@@ -213,27 +149,33 @@ const note = (entry, why) => {
   entry.history = [...(entry.history ?? []), why].slice(-20);
 };
 
-/** A standing approval ends for good once its giver loses the right.
+/** A standing approval ends for good once its giver loses the right or the
+ * rule it was given under changes.
  * @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Queue without a push under way */
+ * @param {Lane} lane - Queue without a push under way
+ * @returns {Promise<keyof typeof grantEnds|undefined>} Why it ended, if it did */
 export const endGrant = async (ctx, lane) => {
-  const { grant } = lane;
-  if (!grant) {
+  if (!lane.grant) {
     return;
   }
-  const held = await grantStands(ctx, lane, grant.actor);
-  if (held) {
+  const state = await grantState(ctx, lane);
+  if (state === 'stands') {
     return;
   }
   delete lane.grant;
   for (const entry of lane.entries) {
+    delete entry.accepted;
     if (!entry.approved && ['Waiting', 'Landing'].includes(group(entry))) {
       if (entry.state === 'landing') {
+        if (!restsOnGrant(entry)) {
+          continue;
+        }
         takeBack(lane, entry);
       }
-      note(entry, grantLost);
+      note(entry, grantEnds[state]);
     }
   }
+  return state;
 };
 
 /** @param {Approval} approval - Linked landing request
@@ -244,18 +186,65 @@ export function choseLanding(approval) {
   return approval.state === 'approved' && picked?.action?.type === 'land';
 }
 
-/** @param {Lane} lane - Current queue
- * @param {Entry} entry - Work whose individual approval no longer applies */
-function withdrawApproval(lane, entry) {
+/** Releases before 0.2.0 kept one approval, and could ask again during a CI
+ * wait. That request supersedes it, even when the checks have recovered.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Approved work
+ * @returns {Promise<boolean>} Whether its approval was dropped */
+const askedAgain = async (ctx, lane, entry) => {
+  if (entry.approvals || !entry.decisionRef) {
+    return false;
+  }
+  const answer = await ctx.services.approvals.get(entry.decisionRef);
+  if (choseLanding(answer)) {
+    return false;
+  }
   takeBack(lane, entry);
-  delete entry.approved;
-  delete entry.approvedBase;
-  delete entry.approvedHead;
-}
+  unapprove(entry);
+  return true;
+};
 
-/** Take back what no longer allows a landing: a standing approval or an approval
- * whose giver lost the right, and an approval that its own author or requester
- * gave while nobody else could, once somebody else can. The rest of a batch
+/** Which version the approvals of unbuilt work are about is not known yet, so
+ * only those go that their giver lost.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Work without a candidate to land */
+const dropLost = async (ctx, lane, entry) => {
+  const held = approvalsOf(entry);
+  const { kept, lost } = await countedApprovals(ctx, lane, entry, held);
+  if (kept.length < held.length) {
+    entry.approvals = kept;
+    note(entry, lost ? approvalLost : ended);
+  }
+};
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Any work
+ * @returns {Promise<boolean>} Whether it has a candidate whose approvals have to be counted again */
+const holdsApproval = async (ctx, lane, entry) => {
+  if (entry.accepted && entry.decisionRef) {
+    const { vetoes } = await turnedDownBy(ctx, lane, entry);
+    if (vetoes.length) {
+      delete entry.accepted;
+    }
+  }
+  if (!approvalsOf(entry).length) {
+    return false;
+  }
+  if (unbuilt.has(entry.state)) {
+    await dropLost(ctx, lane, entry);
+  }
+  if (!open.has(entry.state)) {
+    return false;
+  }
+  const superseded = await askedAgain(ctx, lane, entry);
+  return !superseded;
+};
+
+/** Take back what no longer allows a landing: a standing approval, and every
+ * approval that stopped counting, which is gone for good. The rest of a batch
  * keeps its own.
  * Work from before the queue kept the names of its people gets them first.
  * @param {ModuleContext} ctx - Leader
@@ -265,31 +254,76 @@ export const withdrawEnded = async (ctx, lane) => {
     return;
   }
   await nameContributors(ctx, lane);
-  await endGrant(ctx, lane);
+  const grantEnd = await endGrant(ctx, lane);
+  if (grantEnd === 'unkeyed') {
+    await askToTurnOn(ctx, lane);
+  }
   for (const entry of lane.entries) {
-    if (!entry.approved || !open.has(entry.state)) {
+    const judged = await holdsApproval(ctx, lane, entry);
+    if (!judged) {
       continue;
     }
-    // Older leaders could ask again during a CI wait. The linked request
-    // supersedes the earlier approval, even when the checks have recovered.
-    if (entry.decisionRef) {
-      const answer = await ctx.services.approvals.get(entry.decisionRef);
-      if (!choseLanding(answer)) {
-        withdrawApproval(lane, entry);
-        continue;
-      }
+    const { kept, lost } = await countedApprovals(ctx, lane, entry);
+    const dropped = kept.length < ofThisVersion(entry).length;
+    entry.approvals = kept;
+    const { minApprovals } = await rulesFor(ctx, lane);
+    let short = kept.length < minApprovals;
+    if (entry.approved && !short) {
+      const { vetoes } = await turnedDownBy(ctx, lane, entry);
+      short = vetoes.length > 0;
     }
-    const { denied, lost } = await landingRight(
-      ctx,
-      lane,
-      entry,
-      entry.approved
-    );
-    if (!denied) {
+    const unmarked = short && Boolean(entry.approved);
+    if (unmarked) {
+      delete entry.approved;
+      delete entry.approvedBase;
+      delete entry.approvedHead;
+    }
+    if (!dropped && !unmarked) {
       continue;
     }
-    withdrawApproval(lane, entry);
-    delete entry.decisionRef;
-    note(entry, lost ? approvalLost : ended);
+    const project = await ctx.services.projects.get(lane.project);
+    const policy = await policyFor(ctx, project);
+    const stands = await approver(ctx, lane, entry, policy);
+    if (!stands) {
+      takeBack(lane, entry);
+      delete entry.decisionRef;
+      const why = lost ? approvalLost : ended;
+      note(entry, dropped ? why : raised);
+    }
   }
 };
+
+/** An approval in the queue supersedes an earlier answer, such as Keep parked.
+ * An open request stays for whoever else has to approve.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Entry} entry - Work just approved */
+async function dropAnswered(ctx, entry) {
+  if (!entry.decisionRef) {
+    return;
+  }
+  const { state } = await ctx.services.approvals.get(entry.decisionRef);
+  if (state !== 'pending') {
+    delete entry.decisionRef;
+  }
+}
+
+/** Add the caller's approval, and mark the entry once there are enough.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {output<typeof controls>} input - What to approve
+ * @param {{by:string,at:number,passkey?:string}} caller - Who, when and with which passkey
+ * @returns {Promise<boolean>} Whether they had a part in the work */
+export async function approve(ctx, lane, input, caller) {
+  const own = await assertApprover(ctx, lane, input.id, caller.by);
+  const entry = /** @type {Entry} */ (
+    lane.entries.find(e => e.id === input.id)
+  );
+  const bound = entry ? boundTo(lane, entry) : {};
+  edit(lane.entries, input, { ...caller, ...bound });
+  await dropAnswered(ctx, entry);
+  const enough = await settle(ctx, lane, entry);
+  if (enough) {
+    entry.state = 'approved';
+  }
+  return own;
+}

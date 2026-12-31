@@ -2,7 +2,7 @@ import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { mayEverywhere } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -10,10 +10,12 @@ import { href, jobPath } from '../../lib/router.mjs';
 /** @typedef {{projectId:string,project:string,open:number,jobId:string|null}} CleanUp */
 
 /** Agents clear the list one project at a time.
- * @param {{items:CleanUp[],automatic:boolean,refresh:()=>void,admin?:boolean}} props - Projects with open follow-ups
+ * @param {{items:CleanUp[],automatic:boolean,refresh:()=>void}} props - Projects with open follow-ups
  * @returns {Markup} The agent cleanup card when there are cleanup candidates
  */
-export function CleanUps({ items, automatic, refresh, admin = isAdmin() }) {
+export function CleanUps({ items, automatic, refresh }) {
+  // One clean-up takes a role that manages every project.
+  const manages = mayEverywhere('manage');
   /** @param {string} project - Where to clean up */
   const start = async project => {
     await api.post('/followups/clean-up', { project });
@@ -41,7 +43,7 @@ export function CleanUps({ items, automatic, refresh, admin = isAdmin() }) {
               ${
                 jobId
                   ? html`<a href=${href(jobPath(jobId))}>Clean-up running</a>`
-                  : admin &&
+                  : manages &&
                     html`<${ActionButton}
                       class="small"
                       label=${`Clean up ${project} with an agent`}
@@ -54,7 +56,7 @@ export function CleanUps({ items, automatic, refresh, admin = isAdmin() }) {
       </ul>
       <p class="small muted">
         ${automatic ? 'This also runs by itself, once a day per project.' : 'This can also run by itself, once a day per project.'}
-        ${admin && html` <a href=${href('/settings/swarm/review')}>${automatic ? 'Change this' : 'Turn it on'}</a>`}
+        ${manages && html` <a href=${href('/settings/swarm/review')}>${automatic ? 'Change this' : 'Turn it on'}</a>`}
       </p>
     <//>`
   );

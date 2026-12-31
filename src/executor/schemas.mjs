@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
 import { policyFields } from '#config/sections/git-policy.mjs';
+import { fixUsage } from '#services/fix-usage.mjs';
 import { sha } from '#services/review/verdict.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
+import { checkRunsSchema } from './check-report.mjs';
 import {
   DEFAULT_CANCEL_GRACE_MS,
   GPU_PROBE_OUTPUT_MAX,
@@ -19,10 +21,40 @@ import { AGENT_GROUP } from './job-group.mjs';
  */
 export const launchSpecSchema = z.strictObject({
   version: z.literal(1),
+  readers: z
+    .array(z.enum(['node', 'junit']).nullable())
+    .max(64)
+    .optional(),
+  checkBase: z
+    .string()
+    .regex(/^[a-f0-9]{40,64}$/)
+    .optional(),
+  targetRuns: checkRunsSchema.optional(),
+  allowInherited: z.boolean().optional(),
   queueIntegration: z.boolean().optional(),
   checks: z.array(z.array(z.string()).min(1)).optional(),
   gate: z
     .strictObject({
+      firstFix: z
+        .strictObject({
+          target: fixUsage.shape.target,
+          spent: z.boolean().optional(),
+          base: z
+            .string()
+            .regex(/^[a-f0-9]{40,64}$/)
+            .optional(),
+          invocation: z
+            .strictObject({
+              provider: fixUsage.shape.provider.unwrap(),
+              model: z.string().nullable(),
+              parser: z.string(),
+              command: z.string().min(1),
+              args: z.array(z.string()),
+              accountId: fixUsage.shape.accountId,
+            })
+            .optional(),
+        })
+        .optional(),
       commands: z.array(z.array(z.string()).min(1)),
       root: z.string().min(1),
       resumeArgs: z.array(z.string()),
@@ -50,6 +82,7 @@ export const launchSpecSchema = z.strictObject({
       commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
       comparisons: z.array(sha.nullable()).max(2).optional(),
       account: z.boolean(),
+      files: z.array(z.string()).optional(),
       resumeArgs: z.array(z.string()).optional(),
       // What the reviewer may follow. The export has none of the reviewed ones.
       instructions: z
@@ -96,6 +129,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  * queue stores.
  */
 export const jobStatusSchema = z.object({
+  checkRuns: checkRunsSchema.optional(),
   gatePassed: z.boolean().optional(),
   rechecked: z.boolean().optional(),
   gateFailureSummary: z.string().max(1200).optional(),
@@ -127,6 +161,7 @@ export const jobStatusSchema = z.object({
     .array(
       z.object({
         model: z.string().min(1).max(200).nullable(),
+        fix: fixUsage.optional(),
         inputTokens: tokenCount,
         outputTokens: tokenCount,
         cacheReadTokens: tokenCount,

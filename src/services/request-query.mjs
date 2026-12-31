@@ -4,7 +4,7 @@ import { whereClause } from '#store/sql.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 /** @typedef {z.infer<typeof requestGroup>} Group */
-/** @typedef {{group?:Group,waitingOn?:'agent'|'human'|'none',status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, exceptPersonId?:string, holder?:string}} RequestQuery */
+/** @typedef {{group?:Group,waitingOn?:'agent'|'human'|'none',status?: 'open'|'closed', limit?:number, offset?:number, before?:string, personId?:string, exceptPersonId?:string, holder?:string, dmReader?:string|null}} RequestQuery */
 
 export const requestGroup = z.enum([
   'waiting',
@@ -22,6 +22,24 @@ const groups = {
   answered,
   closed: `status = 'closed' AND NOT (${answered})`,
 };
+
+/**
+ * A request somebody else than a person wrote. What a program of theirs asked
+ * with a token counts too: nobody else may be there to answer it.
+ */
+export const WRITTEN_BY_OTHERS =
+  "(person_id IS NULL OR person_id <> ? OR source NOT IN ('chat', 'web'))";
+
+/**
+ * Leaves out the private chat requests of everybody but the reader.
+ *
+ * @param {string | null} reader - A person id, or null for no person
+ * @returns {[string, string | null]} The condition and its parameter
+ */
+export const readableChats = reader => [
+  "(chat_kind IS NULL OR chat_kind <> 'dm' OR person_id = ?)",
+  reader,
+];
 
 /** Keeps the cursor comparison aligned with the queue's sort order.
  * @param {Group} [group] - Queue being paged
@@ -41,10 +59,8 @@ export const requestFilter = query =>
     query.waitingOn && ['waiting_on = ?', query.waitingOn],
     query.status && ['status = ?', query.status],
     query.personId && ['person_id = ?', query.personId],
-    query.exceptPersonId && [
-      '(person_id IS NULL OR person_id <> ?)',
-      query.exceptPersonId,
-    ],
+    query.dmReader !== undefined && readableChats(query.dmReader),
+    query.exceptPersonId && [WRITTEN_BY_OTHERS, query.exceptPersonId],
     query.before && [
       oldestFirst(query.group) ? 'id > ?' : 'id < ?',
       query.before,
@@ -79,11 +95,12 @@ export const countMatching = ({ store }, query) =>
 /** Count visible conversations by queue. Waiting includes both human and agent queues.
  * @param {ServiceDeps} deps - Store
  * @param {string} [personId] - Restricted poster
+ * @param {string | null} [dmReader] - Whose private chats to count
  * @returns {Promise<{ waiting: number, human: number, agent: number, answered:
  * number, closed: number }>} A count for each queue.
  */
-export const countGroups = async ({ store }, personId) => {
-  const { where, params } = requestFilter({ personId });
+export const countGroups = async ({ store }, personId, dmReader) => {
+  const { where, params } = requestFilter({ personId, dmReader });
   const select = Object.entries(groups).map(
     ([name, sql]) => `COUNT(CASE WHEN ${sql} THEN 1 END) AS ${name}`
   );

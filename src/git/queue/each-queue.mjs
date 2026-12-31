@@ -1,5 +1,5 @@
 import { advertisedQueueBranch } from '../review-target.mjs';
-import { closeInactiveCheckIncidents } from './alerts.mjs';
+import { closeInactiveCheckIncidents } from './check-incidents.mjs';
 import { defaultBranchKey, laneBases, laneKey, policyFor } from './policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */

@@ -37,6 +37,8 @@ export interface GitCheck {
   missing?: string[];
   /** Per mapped repository: whether it can be written. */
   repos?: { repo: string; canWrite?: boolean; ok: boolean; detail: string }[];
+  /** A person's credential cannot be opened, so its host was not asked. */
+  unreadable?: boolean;
 }
 
 /** A git account as the API shows it: never its secret. */
@@ -58,6 +60,12 @@ export interface GitAccount {
   expiresAt: number | null;
   lastCheck: GitCheck | null;
   connection?: Connection;
+  /** Whose account it is. Vespiary's own have none of these three. */
+  personId?: string;
+  /** Whether they chose it as the one their jobs use on its host. */
+  personDefault?: boolean;
+  /** The addresses its host confirmed as theirs. */
+  emails?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -86,6 +94,9 @@ interface GitProfile {
   hosts: string[];
   isDefault: boolean;
   lastCheck: GitCheck | null;
+  /** Whose name it is. Vespiary's own have neither. */
+  personId?: string;
+  personDefault?: boolean;
   createdAt: number;
   updatedAt: number;
 }

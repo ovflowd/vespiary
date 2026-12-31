@@ -26,15 +26,16 @@ import { mergeEntries } from '../lib/merge-queue.mjs';
 import { dropReason } from '../lib/merge-reasons.mjs';
 import { queueAddress } from '../lib/queue-address.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { may, QUEUE_OPERATORS } from '../lib/rights.mjs';
 import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { usePending } from './approvals/use-pending.mjs';
 import { JobApprovals } from './job/approval-notice.mjs';
+import { JobChanges, showsChanges } from './job/changes.mjs';
 import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
-import { readJobReport } from './job/job-report.mjs';
+import { fencedDiff, readJobReport } from './job/job-report.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
@@ -82,7 +83,7 @@ export const ResultBody = ({ text }) =>
     ? html`<${Markdown}
         anchorPrefix=${RESULT_ANCHOR}
         copyHeadingLinks
-        source=${text}
+        source=${fencedDiff(text) ?? text}
       />`
     : html`<p class="muted log-empty">
         No result yet. The agent writes it when it finishes.
@@ -242,8 +243,9 @@ const Overview = ({ job, reload, tab, setTab }) => {
  * @returns {Markup} The page content
  */
 const JobView = ({ job, reload, tab, setTab }) => {
-  const section =
-    location.value.query.get('section') === 'related' ? 'related' : 'overview';
+  const sections = sectionsOf(job);
+  const asked = location.value.query.get('section');
+  const section = sections.find(({ id }) => id === asked)?.id ?? 'overview';
   return html`<${JobHeader} job=${job} reload=${reload}>
       <${ReviewActions} key=${`review-${job.id}`} job=${job} reload=${reload} />
       <${MergeAction} key=${job.id} job=${job} />
@@ -255,17 +257,23 @@ const JobView = ({ job, reload, tab, setTab }) => {
         onDeleted=${() => navigate('/queue?view=history')}
       />
     <//>
-    <${JobTabs} job=${job} section=${section} />
+    <${Tabs}
+      label="Job sections"
+      value=${section}
+      onChange=${selectSection}
+      tabs=${sections}
+    />
     <${TabPanel} id=${section}
-      >${
-        section === 'related'
-          ? html`<${ChildList} job=${job} reload=${reload} />`
-          : html`<${Overview}
-              job=${job}
-              reload=${reload}
-              tab=${tab}
-              setTab=${setTab}
-            />`
+      >${section === 'changes' && html`<${JobChanges} job=${job} />`}
+      ${section === 'related' && html`<${ChildList} job=${job} reload=${reload} />`}
+      ${
+        section === 'overview' &&
+        html`<${Overview}
+          job=${job}
+          reload=${reload}
+          tab=${tab}
+          setTab=${setTab}
+        />`
       }<//
     > `;
 };
@@ -329,7 +337,7 @@ const QueueNote = ({ job }) =>
 /** @param {any} job - Work
  * @returns {boolean} Whether a person can change its queue membership */
 const canQueue = job =>
-  isAdmin() &&
+  may(QUEUE_OPERATORS, { id: job.projectId }) &&
   job.kind === 'agent' &&
   job.state === 'succeeded' &&
   job.metadata?.pushed &&
@@ -437,23 +445,13 @@ export const JobCatalog = ({ catalog }) =>
 const selectSection = value =>
   setQuery({ section: value === 'overview' ? null : value });
 
-/**
- * @param {{job:any,section:string}} props - Current job section
- * @returns {Markup} Tabs for switching among job sections
- */
-function JobTabs({ job, section }) {
-  return html`
-    <${Tabs}
-      label="Job sections"
-      value=${section}
-      onChange=${selectSection}
-      tabs=${[
-        { id: 'overview', label: 'Overview' },
-        {
-          id: 'related',
-          label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
-        },
-      ]}
-    />
-  `;
-}
+/** @param {any} job - Job with its related jobs
+ * @returns {{id:string,label:string}[]} The sections its page has */
+const sectionsOf = job => [
+  { id: 'overview', label: 'Overview' },
+  ...(showsChanges(job) ? [{ id: 'changes', label: 'Changes' }] : []),
+  {
+    id: 'related',
+    label: `Sub-jobs & follow-ups (${job.relatedJobs?.length ?? 0})`,
+  },
+];

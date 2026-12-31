@@ -38,6 +38,94 @@ it('keeps absent patches eligible for integration', async () => {
   }
 });
 
+/** Keep the first entry at the head of its branch, where work is built on it:
+ * a standing approval that waits for required checks.
+ * @param {Awaited<ReturnType<typeof setup>>['ctx']} ctx - Leader
+ * @param {Awaited<ReturnType<typeof setup>>['p']} p - Project */
+const holdFirst = async (ctx, p) => {
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+  ctx.requiredChecks = async () => async () => false;
+};
+
+/** An entry whose integration runs Git hooks.
+ * @param {TestServices} t - Fixture
+ * @returns {Promise<{ step: (id?: string) => Promise<Entry>; integration: Job; refuse: (node: string, offer: { noGitHooks?: boolean; unavailable?: Record<string, string>; }) => Promise<void>; }>} The step function, job and repository of the entry.
+ */
+async function hooked(t) {
+  const { add, step, reviewed, different, run } = await patches(t);
+  const { jobs, nodes, queue, settings } = t.services;
+  await add(reviewed);
+  await run('branch', '-f', 'main', different);
+  const { state, integration: id } = await step();
+  assert.equal(state, 'rebasing');
+  const integration = await jobs.get(String(id));
+  await settings.update('gitPolicy', {
+    prePush: [{ command: ['npm', 'run', 'lint'] }],
+  });
+  /** @param {string} node - A live node that asks for work in vain
+   * @param {{noGitHooks?:boolean,unavailable?:Record<string,string>}} offer - Why */
+  async function refuse(node, offer) {
+    await nodes.register({
+      id: node,
+      name: node,
+      role: 'standalone',
+      version: '1',
+    });
+    const request = { nodeId: node, unavailable: {}, ...offer };
+    const job = await queue.lease(request);
+    assert.equal(job, null);
+  }
+  return { step, integration, refuse };
+}
+
+it('fails an entry whose integration no node can run because of Git hooks', async () => {
+  await using t = await createTestServices();
+  const { step, integration, refuse } = await hooked(t);
+  await refuse('node', { noGitHooks: true });
+  const stuck = await step();
+  assert.equal(stuck.state, 'failed');
+  assert.match(String(stuck.reason), /the agent user that Git hooks need/);
+  const { state } = await t.services.jobs.get(integration.id);
+  assert.equal(state, 'cancelled');
+});
+
+it('lets an entry wait for a node that can run its Git hooks but is busy or away', async () => {
+  const by = { by: 'test' };
+  const limited = 'has no account outside cooldown or usage limits';
+  // Nodes are listed by name.
+  for (const [plain, capable] of [
+    ['a', 'b'],
+    ['b', 'a'],
+  ]) {
+    await using t = await createTestServices();
+    const { nodes, queue } = t.services;
+    const { step, integration, refuse } = await hooked(t);
+    const { id, provider } = integration;
+    /** @param {string} hold - Why the job waits, for the queue page */
+    const waits = async hold => {
+      const entry = await step();
+      assert.equal(entry.state, 'rebasing', `${capable}: ${hold}`);
+      const all = await nodes.list();
+      const reason = await queue.jobHold(id, all);
+      assert.equal(reason, hold, capable);
+    };
+    await refuse(capable, { unavailable: { [provider]: limited } });
+    await refuse(plain, { noGitHooks: true });
+    await waits(`${getProvider(provider).label} ${limited}`);
+
+    await nodes.setDraining(capable, true, by);
+    await waits('no matching node has the agent user that Git hooks need');
+    await nodes.setDraining(capable, false, by);
+    t.clock.advance(STALE_AFTER_MS + 1);
+    await refuse(plain, { noGitHooks: true });
+    await waits('no matching node has the agent user that Git hooks need');
+
+    await nodes.remove(capable, by);
+    const alone = await step();
+    assert.equal(alone.state, 'failed', capable);
+  }
+});
+
 it('checks the full reviewed range after a pre-enrollment revert', async () => {
   for (const path of ['enrollment', 'sweep', 'report', 'missing base']) {
     await using t = await createTestServices();
@@ -459,7 +547,10 @@ for (const driver of DRIVERS) {
 
 it('limits preparation to the configured depth', async () => {
   await using t = await createTestServices();
-  const { run, add, step, head, ctx, p } = await setup(t);
+  const { run, add, step, head, ctx, p } = await setup(t, {
+    approvalMode: 'standing',
+  });
+  await holdFirst(ctx, p);
   const tree = await run('rev-parse', `${head}^{tree}`);
   const second = await run('commit-tree', tree, '-p', head, '-m', 'second');
   const third = await run('commit-tree', tree, '-p', second, '-m', 'third');
@@ -540,83 +631,4 @@ it('shows every waiting entry of a paused queue as blocked', async () => {
     summary(lane, t.clock.now()).map(e => e.status),
     ['Blocked · paused', 'queued behind 1 · Blocked · paused']
   );
-});
-
-/** An entry whose integration runs Git hooks.
- * @param {TestServices} t - Fixture
- * @returns {Promise<{ step: (id?: string) => Promise<Entry>; integration: Job; refuse: (node: string, offer: { noGitHooks?: boolean; unavailable?: Record<string, string>; }) => Promise<void>; }>} The step function, job and repository of the entry.
- */
-async function hooked(t) {
-  const { add, step, reviewed, different, run } = await patches(t);
-  const { jobs, nodes, queue, settings } = t.services;
-  await add(reviewed);
-  await run('branch', '-f', 'main', different);
-  const { state, integration: id } = await step();
-  assert.equal(state, 'rebasing');
-  const integration = await jobs.get(String(id));
-  await settings.update('gitPolicy', {
-    prePush: [{ command: ['npm', 'run', 'lint'] }],
-  });
-  /** @param {string} node - A live node that asks for work in vain
-   * @param {{noGitHooks?:boolean,unavailable?:Record<string,string>}} offer - Why */
-  async function refuse(node, offer) {
-    await nodes.register({
-      id: node,
-      name: node,
-      role: 'standalone',
-      version: '1',
-    });
-    const request = { nodeId: node, unavailable: {}, ...offer };
-    const job = await queue.lease(request);
-    assert.equal(job, null);
-  }
-  return { step, integration, refuse };
-}
-
-it('fails an entry whose integration no node can run because of Git hooks', async () => {
-  await using t = await createTestServices();
-  const { step, integration, refuse } = await hooked(t);
-  await refuse('node', { noGitHooks: true });
-  const stuck = await step();
-  assert.equal(stuck.state, 'failed');
-  assert.match(String(stuck.reason), /the agent user that Git hooks need/);
-  const { state } = await t.services.jobs.get(integration.id);
-  assert.equal(state, 'cancelled');
-});
-
-it('lets an entry wait for a node that can run its Git hooks but is busy or away', async () => {
-  const by = { by: 'test' };
-  const limited = 'has no account outside cooldown or usage limits';
-  // Nodes are listed by name.
-  for (const [plain, capable] of [
-    ['a', 'b'],
-    ['b', 'a'],
-  ]) {
-    await using t = await createTestServices();
-    const { nodes, queue } = t.services;
-    const { step, integration, refuse } = await hooked(t);
-    const { id, provider } = integration;
-    /** @param {string} hold - Why the job waits, for the queue page */
-    const waits = async hold => {
-      const entry = await step();
-      assert.equal(entry.state, 'rebasing', `${capable}: ${hold}`);
-      const all = await nodes.list();
-      const reason = await queue.jobHold(id, all);
-      assert.equal(reason, hold, capable);
-    };
-    await refuse(capable, { unavailable: { [provider]: limited } });
-    await refuse(plain, { noGitHooks: true });
-    await waits(`${getProvider(provider).label} ${limited}`);
-
-    await nodes.setDraining(capable, true, by);
-    await waits('no matching node has the agent user that Git hooks need');
-    await nodes.setDraining(capable, false, by);
-    t.clock.advance(STALE_AFTER_MS + 1);
-    await refuse(plain, { noGitHooks: true });
-    await waits('no matching node has the agent user that Git hooks need');
-
-    await nodes.remove(capable, by);
-    const alone = await step();
-    assert.equal(alone.state, 'failed', capable);
-  }
 });

@@ -68,8 +68,9 @@ installer with `--no-init` and rerun `vespiary install service --launchd`. Repea
 after changing the Node executable.
 
 To uninstall, stop as above, remove the plist and run
-`npm uninstall --global --prefix "$HOME/.local" vespiary`. Revoke the node token on the primary.
-State, logs and shared folders remain. Review them before deleting any data.
+`npm uninstall --global --prefix "$HOME/.local" vespiary`. On the primary, remove the node
+(`vespiary nodes rm <node-id>`), which also ends its token. State, logs and shared folders remain.
+Review them before deleting any data.
 
 ## Verification
 

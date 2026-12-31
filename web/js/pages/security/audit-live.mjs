@@ -4,6 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { LIVE_RETRY_MS } from '../../lib/constants.mjs';
 import { LIVE_LIST_TOP_PX, scrollToNewest } from '../live-list-scroll.mjs';
 
+/** @import { LiveStream } from '../../types.d.ts' */
 /** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import { RefObject } from 'preact' */
 
@@ -27,8 +28,8 @@ const prepend = (page, entry) => {
 };
 
 /**
- * Follow the same server-side filters as the snapshot. Native retries use
- * Last-Event-ID. A replacement source needs the cursor in its URL again.
+ * Follow the same server-side filters as the snapshot. A stream that comes back
+ * sends its last event id. A replacement needs the cursor in its URL again.
  * @param {string} filters - Applied query
  * @param {Page|undefined} snapshot - First successful read
  * @param {(entry:any)=>void} receive - Matching record
@@ -43,7 +44,7 @@ const useAuditStream = (filters, snapshot, receive) => {
       return undefined;
     }
     let cursor = snapshot.items[0]?.id ?? '';
-    /** @type {EventSource | undefined} */
+    /** @type {LiveStream | undefined} */
     let source;
     /** @type {ReturnType<typeof setTimeout>|undefined} */
     let timer;

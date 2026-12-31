@@ -1,16 +1,20 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { addOwner, createTestServices } from '#test/services.mjs';
+import { addOwner, createUpgradedServices } from '#test/services.mjs';
 
-import { checkLandingChoice, landingDecision } from '../landing-decision.mjs';
+import {
+  checkLandingChoice,
+  landingDecision,
+  notePasskey,
+} from '../landing-decision.mjs';
 import { readLane, saveLane } from '../state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from '../merge.mjs' */
 
 it('binds a landing choice to the checked candidate and requires a distinct owner with a passkey', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
   const { projects, queue, approvals } = t.services;
   const project = await projects.create({
@@ -77,7 +81,7 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
     choice,
     'person:owner'
   );
-  assert.deepEqual(canConfirm, { lands: true, alone: false });
+  assert.deepEqual(canConfirm, { lands: true, own: false, allowed: true });
   const decision = {
     approve: true,
     by: 'person:owner',
@@ -88,6 +92,13 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
   await assert.rejects(approvals.decide(approval.ref, decision), {
     code: 'E_FORBIDDEN',
   });
+  await t.services.webSessions.addCredential({
+    id: 'key-owner',
+    userLabel: 'Desk',
+    personId: 'owner',
+    publicKey: Buffer.from('key'),
+  });
+  await notePasskey(ctx, approval, { by: decision.by, passkey: 'key-owner' });
   await approvals.decide(approval.ref, { ...decision, passkeyConfirmed: true });
   const moved = { ...entry, base: 'd'.repeat(40) };
   await landingDecision(ctx, lane, moved);

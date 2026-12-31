@@ -167,10 +167,10 @@ const moving = [
 const all = [...moving, ...fixes, ...stuck];
 
 /**
- * @param {{entries:any[],extra?:object}} props - Queue that answers its switch
+ * @param {{entries:any[],extra?:object,approvals?:boolean}} props - Queue that answers its switch
  * @returns {VNode} Markup for the merge list.
  */
-function Queue({ entries, extra }) {
+function Queue({ entries, extra, approvals }) {
   const [automatic, setAutomatic] = useState(true);
   return html`<${MergeList}
     projects=${[{ id: 'project', name: 'Dashboard', sourceKind: 'git', source: 'https://github.com/example/dashboard' }]}
@@ -178,6 +178,7 @@ function Queue({ entries, extra }) {
       data: [lane(entries, { automatic, ...extra })],
       reload: async () => setAutomatic(value => !value),
     }}
+    approvals=${approvals}
   />`;
 }
 
@@ -202,6 +203,7 @@ export default {
     html`<${Queue}
       entries=${parameters.entries ?? all}
       extra=${parameters.extra}
+      approvals=${parameters.approvals}
     />`,
 };
 
@@ -277,35 +279,19 @@ export const RepairingFailed = {
 export const NeedsPerson = {
   parameters: { entries: stuck, query: '&state=failed' },
   play: async ({ canvas, canvasElement }) => {
-    for (const [summary, full] of [
-      [
-        'oxfmt is not installed in the check job',
-        'oxfmt is not installed in the check job. Add an install step before it, then retry.',
-      ],
-      [
-        'Check 1 already fails on the target branch',
-        'Check 1 already fails on the target branch. Fix it there, then retry.',
-      ],
-      [
-        'build-1 lost its connection',
-        'build-1 lost its connection. Check the node, then retry.',
-      ],
-      [
-        died,
-        `${died}. The node may have restarted or run out of memory. Check it, then retry.`,
-      ],
-      [
-        'git fetch failed: fatal: the remote end hung up unexpectedly',
-        'git fetch failed: fatal: the remote end hung up unexpectedly. Retry when the Git host answers again.',
-      ],
+    // What a person has to act on shows in full, with nothing to hover for.
+    for (const full of [
+      'oxfmt is not installed in the check job. Add an install step before it, then retry.',
+      'Check 1 already fails on the target branch. Fix it there, then retry.',
+      'build-1 lost its connection. Check the node, then retry.',
+      `${died}. The node may have restarted or run out of memory. Check it, then retry.`,
+      'git fetch failed: fatal: the remote end hung up unexpectedly. Retry when the Git host answers again.',
     ]) {
-      const reason = canvas.getByText(summary, { selector: '.merge-reason' });
+      const reason = canvas.getByText(full, { selector: '.merge-reason' });
       await expect(reason).toBeVisible();
-      reason.scrollIntoView({ block: 'center', behavior: 'instant' });
-      await userEvent.hover(reason);
-      const tip = await canvas.findByRole('tooltip');
-      await expect(tip).toHaveTextContent(full);
-      await userEvent.keyboard('{Escape}');
+      await expect(reason).not.toHaveClass('truncate');
+      await expect(reason).toHaveAttribute('data-explained', 'false');
+      await expect(reason.scrollWidth).toBeLessThanOrEqual(reason.clientWidth);
     }
     await expect(
       row(canvas, 'Sort the nodes by name').getByRole('link', {
@@ -407,14 +393,14 @@ export const Switch = {
   play: async ({ canvas }) => {
     const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
     try {
-      const toggle = canvas.getByRole('switch', {
+      const toggle = canvas.getByRole('button', {
         name: 'Queue reviewed work',
       });
-      await expect(toggle).toBeChecked();
-      await expect(canvas.getByText('On')).toBeVisible();
-      await userEvent.click(canvas.getByText('Queue reviewed work'));
-      await waitFor(() => expect(toggle).not.toBeChecked());
-      await expect(canvas.getByText('Off')).toBeVisible();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(toggle);
+      await waitFor(() =>
+        expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      );
       await expect(post).toHaveBeenCalledTimes(1);
       await expect(post.mock.calls[0][1]).toMatchObject({
         action: 'manual',
@@ -515,5 +501,66 @@ export const NothingToRetry = {
     await expect(
       canvas.getByRole('button', { name: 'Remove all failed' })
     ).toBeVisible();
+  },
+};
+
+/** Work then lands for hours without a question, so one click is not enough.
+ * @type {StoryObj} */
+export const StandingApproval = {
+  parameters: {
+    entries: [],
+    extra: { approvalMode: 'standing', approvalHours: 8 },
+    approvals: true,
+  },
+  decorators: [story => html`${story()}<${ConfirmHost} />`],
+  play: async ({ canvas, canvasElement }) => {
+    // The dialog shows the rules as saved, not as this page last read them.
+    const get = spyOn(api, 'get').mockResolvedValue([
+      lane([], {
+        approvalMode: 'standing',
+        approvalHours: 8,
+        grantPreview: { github: 'passing', reviews: [] },
+      }),
+    ]);
+    const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
+    const screen = within(canvasElement.ownerDocument.body);
+    /** @param {string} answer - Button of the dialog */
+    const ask = async answer => {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Standing approval actions' })
+      );
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Approve for 8 h' })
+      );
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Start standing approval for 8 hours',
+      });
+      await expect(
+        within(dialog).getByText(
+          'Eligible new reviews can land automatically for 8 hours.'
+        )
+      ).toBeVisible();
+      await expect(dialog).toHaveTextContent('Dashboard→main');
+      await expect(post).not.toHaveBeenCalled();
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: answer })
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    try {
+      await ask('Cancel');
+      await expect(post).not.toHaveBeenCalled();
+      await ask('Confirm with passkey');
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      await expect(post.mock.calls[0][1]).toMatchObject({
+        action: 'grant',
+        id: 'project',
+        base: 'main',
+        hours: 8,
+      });
+    } finally {
+      get.mockRestore();
+      post.mockRestore();
+    }
   },
 };

@@ -9,6 +9,7 @@ import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { Loaded } from '../../components/ui/loaded.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { stopPushOrWarn } from '../../lib/push.mjs';
 import { endSession } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useRecords } from '../../lib/use-pagination.mjs';
@@ -32,6 +33,7 @@ const revokeAllSessions = async () => {
     return;
   }
 
+  await stopPushOrWarn();
   await api.post('/auth/sessions/revoke-all', {});
   await endSession();
 };
@@ -45,11 +47,13 @@ const revokeAllSessions = async () => {
 export const SessionsPanel = ({ personId } = {}) => {
   const sessions = useResource(
     signal => api.get('/auth/sessions', { signal }),
-    []
+    [],
+    { events: ['changed.person', 'changed.auth'], intervalMs: 60_000 }
   );
   const credentials = useResource(
     signal => api.get('/auth/passkeys', { signal }),
-    []
+    [],
+    { events: ['changed.person', 'changed.auth'], intervalMs: 60_000 }
   );
   /** @type {any[]} */
   const list = (sessions.data?.sessions ?? []).filter(
@@ -59,6 +63,9 @@ export const SessionsPanel = ({ personId } = {}) => {
 
   /** @param {any} session - The session to end */
   const revoke = async session => {
+    if (session.current) {
+      await stopPushOrWarn();
+    }
     await api.del(`/auth/sessions/${encodeURIComponent(session.id)}`);
     toast('Session ended.', 'ok');
 

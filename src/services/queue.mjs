@@ -7,6 +7,7 @@ import {
   heartbeat,
   markRunning,
   reclaimExpired,
+  recordFinalCommit,
 } from './queue/active.mjs';
 import { cancel, clear, park, resume, retry } from './queue/control.mjs';
 import { enqueue } from './queue/enqueue.mjs';
@@ -57,11 +58,13 @@ const defaultBackoffMs = attempt =>
  * holds: typeof holds, jobHold: typeof jobHold, lease: typeof lease, heartbeat:
  * typeof heartbeat, waits: typeof waits, markRunning: typeof markRunning,
  * complete: typeof complete, fail: typeof fail, reclaimExpired: typeof
- * reclaimExpired, memoryHistoryStatus: typeof memoryHistoryStatus,
- * resetMemoryHistory: typeof resetMemoryHistory, leasedBy: typeof leasedBy,
- * cancelReviews: typeof cancelReviews, cancel: typeof cancel, park: typeof park, resume: typeof resume, retry:
- * typeof retry, rerun: typeof rerun, rerunInput: typeof rerunInput, move:
- * typeof move, setPriority: typeof setPriority, clear: typeof clear }>} The
+ * reclaimExpired, recordFinalCommit: typeof recordFinalCommit,
+ * memoryHistoryStatus: typeof memoryHistoryStatus, resetMemoryHistory: typeof
+ * resetMemoryHistory, leasedBy: typeof leasedBy, cancelReviews: typeof
+ * cancelReviews, cancel: typeof cancel, park:
+ * typeof park, resume: typeof resume, retry: typeof retry, rerun: typeof rerun,
+ * rerunInput: typeof rerunInput, move: typeof move, setPriority: typeof
+ * setPriority, clear: typeof clear }>} The
  * bound queue operations
  */
 export const createQueueService = (deps, services, options = {}) =>
@@ -69,6 +72,7 @@ export const createQueueService = (deps, services, options = {}) =>
     {
       ...deps,
       ...services,
+      startedAt: deps.clock.now(),
       cancelJob: cancel.bind(null, deps),
       leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
       backoffMs: options.backoffMs ?? defaultBackoffMs,
@@ -88,6 +92,7 @@ export const createQueueService = (deps, services, options = {}) =>
       complete,
       fail,
       reclaimExpired,
+      recordFinalCommit,
       memoryHistoryStatus,
       resetMemoryHistory,
       leasedBy,

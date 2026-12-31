@@ -5,7 +5,20 @@ import { bindOperations } from '#core/operations.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { postKind } from './notification-posts.mjs';
-import { messageOf, list, readState, notices } from './web-chat-history.mjs';
+import {
+  conversations,
+  changeConversation,
+  nameConversation,
+  pruneConversations,
+  selectedChat,
+} from './web-chat-conversations.mjs';
+import {
+  chatContext,
+  messageOf,
+  list,
+  readState,
+  notices,
+} from './web-chat-history.mjs';
 
 /** @import {ChatDeps} from './web-chat-history.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -41,17 +54,51 @@ const uploadOf = row => ({
 });
 
 /**
+ * Route immediate answers by inbound message and deferred ones by request.
+ * What answers neither goes to the original chat, or the oldest one left.
+ * @param {ServiceDeps} deps - Transcript
+ * @param {WebChatMessageInput} input - Message to append
+ * @returns {Promise<{id:string,cleared:boolean}>} Destination
+ */
+const destination = async (deps, input) => {
+  const ref = input.sourceMessageId ?? input.requestId;
+  if (input.direction === 'out' && ref) {
+    const row = await deps.store.get(
+      `SELECT conversation_id,cleared FROM web_chat_messages
+ WHERE person_id=? AND direction='in' AND ${input.sourceMessageId ? 'id' : 'request_id'}=? ORDER BY id DESC LIMIT 1`,
+      [input.personId, ref]
+    );
+    if (row) {
+      return {
+        id: String(row.conversation_id),
+        cleared: Number(row.cleared) === 1,
+      };
+    }
+  }
+  if (input.conversationId) {
+    return { id: input.conversationId, cleared: false };
+  }
+  const chats = await conversations(deps, input.personId);
+  return { id: selectedChat(chats), cleared: false };
+};
+
+/**
  * Adds a message to a person's thread.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @param {WebChatMessageInput} input - What was said, by whom
+ * @param {WebChatMessageInput} original - What was said, by whom
  * @returns {Promise<WebChatMessage>} The stored message
  */
-const append = async ({ store, clock }, input) => {
+const append = async (deps, original) => {
+  const { store, clock } = deps;
+  const { id, cleared } = await destination(deps, original);
+  const input = cleared
+    ? { ...original, text: '', parts: [], notificationKeys: undefined }
+    : original;
   const row = await store.get(
     `INSERT INTO web_chat_messages
-       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects, notification_kind, required_permission)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+       (person_id, direction, kind, text, parts, request_id, created_at, owner_only, approval_id, project_id, required_roles, required_projects, notification_kind, required_permission, conversation_id, cleared)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     [
       input.personId,
       input.direction,
@@ -67,6 +114,8 @@ const append = async ({ store, clock }, input) => {
       toJson(input.requiredProjects ?? []),
       postKind(input),
       input.requiredPermission ?? null,
+      id,
+      cleared ? 1 : 0,
     ]
   );
 
@@ -79,9 +128,20 @@ const append = async ({ store, clock }, input) => {
  * @param {ServiceDeps} deps - The store and clock
  * @param {string} personId - Whose thread
  * @param {number} messageId - The last message read
- * @returns {Promise<void>}
+ * @param {string} [conversationId] - Selected chat
+ * @returns {Promise<string>} The selected conversation
  */
-const markRead = async ({ store, clock }, personId, messageId) => {
+const markRead = async (deps, personId, messageId, conversationId) => {
+  const { store, clock } = deps;
+  const chats = await conversations(deps, personId);
+  const id = selectedChat(chats, conversationId);
+  if (id !== 'main') {
+    await store.run(
+      'UPDATE web_chat_conversations SET read_id=? WHERE person_id=? AND id=? AND read_id<?',
+      [messageId, personId, id, messageId]
+    );
+    return id;
+  }
   await store.run(
     `INSERT INTO web_chat_reads (person_id, read_id, updated_at) VALUES (?, ?, ?)
      ON CONFLICT (person_id) DO UPDATE SET
@@ -90,6 +150,7 @@ const markRead = async ({ store, clock }, personId, messageId) => {
        updated_at = excluded.updated_at`,
     [personId, messageId, clock.now()]
   );
+  return id;
 };
 
 /**
@@ -168,7 +229,10 @@ const addUpload = async ({ store, clock }, input) => {
  */
 const upload = async ({ store }, personId, id) => {
   const row = await store.get(
-    'SELECT * FROM web_chat_uploads WHERE id = ? AND person_id = ?',
+    `SELECT * FROM web_chat_uploads WHERE id = ? AND person_id = ?
+       AND (message_id IS NULL OR EXISTS (
+         SELECT 1 FROM web_chat_messages m WHERE m.id = web_chat_uploads.message_id
+         AND m.person_id = web_chat_uploads.person_id AND m.cleared = 0))`,
     [id, personId]
   );
 
@@ -248,15 +312,20 @@ const attach = async (deps, personId, ids, messageId) => {
 /**
  * Adds what a person wrote, with the files they uploaded for it.
  *
- * @param {ServiceDeps} deps - The store, transactor and clock
- * @param {{ personId: string, text: string, uploadIds: string[] }} input
+ * @param {ChatDeps} deps - The store, people, transactor and clock
+ * @param {{ personId: string, text: string, conversationId?:string, uploadIds: string[] }} input
  * - Who, what, and which uploads
  * @returns {Promise<{ message: WebChatMessage, uploads: WebChatUpload[] }>}
  * The message and its files
  */
-const post = (deps, { personId, text, uploadIds }) =>
+const post = (deps, { personId, text, uploadIds, conversationId }) =>
   deps.tx.run(async () => {
+    await deps.people.get(personId, { lock: true, idOnly: true });
+    const chats = await conversations(deps, personId);
+    const id = selectedChat(chats, conversationId);
+    await nameConversation(deps, personId, id, text);
     const message = await append(deps, {
+      conversationId: id,
       personId,
       direction: 'in',
       kind: 'text',
@@ -299,6 +368,12 @@ const deleteUploads = async ({ store }, where, params) => {
   return rows.map(row => String(row.path));
 };
 
+/** A person's message with an answer that is owed or on its way. */
+const awaited = `direction = 'in' AND EXISTS (
+  SELECT 1 FROM requests r WHERE r.id = web_chat_messages.request_id
+    AND (r.status = 'open' OR EXISTS (
+      SELECT 1 FROM replies p WHERE p.request_id = r.id AND p.delivered_at IS NULL)))`;
+
 /**
  * Forgets what is old: uploads nobody sent within `pendingBefore`, and
  * messages, with their uploads, from before `before`.
@@ -320,9 +395,18 @@ const prune = (deps, { before, pendingBefore }) =>
       [before]
     );
 
-    await deps.store.run('DELETE FROM web_chat_messages WHERE created_at < ?', [
-      before,
-    ]);
+    // A message whose answer may still come keeps saying where it goes, without
+    // its text: 2 is past the retention, 1 is what the person cleared.
+    await deps.store.run(
+      `UPDATE web_chat_messages SET cleared = 2, text = '', parts = '[]'
+       WHERE created_at < ? AND cleared = 0 AND ${awaited}`,
+      [before]
+    );
+    await deps.store.run(
+      `DELETE FROM web_chat_messages WHERE created_at < ? AND NOT (${awaited})`,
+      [before]
+    );
+    await pruneConversations(deps, before);
 
     return [...pending, ...old];
   });
@@ -341,12 +425,12 @@ const uploadPaths = async ({ store }) => {
 };
 
 /**
- * The dashboard chat's transcript: one thread per person, the files they
+ * The dashboard chat's transcript: private conversations, the files they
  * upload, and how far they read. Requests and replies stay where they are;
  * this only keeps what the panel shows.
  *
  * @param {ChatDeps} deps - The store, transactor and clock
- * @returns {BoundOperations<{ append: typeof append, list: typeof list,
+ * @returns {BoundOperations<{ chatContext:typeof chatContext, conversations: typeof conversations, changeConversation: typeof changeConversation, append: typeof append, list: typeof list,
  * readState: typeof readState, notices: typeof notices, markRead: typeof
  * markRead, markReceived: typeof markReceived, linkRequest: typeof linkRequest,
  * addUpload: typeof addUpload, upload: typeof upload, pendingUploads: typeof
@@ -355,6 +439,9 @@ const uploadPaths = async ({ store }) => {
  */
 export const createWebChatService = deps =>
   bindOperations(deps, {
+    chatContext,
+    conversations,
+    changeConversation,
     append,
     list,
     readState,

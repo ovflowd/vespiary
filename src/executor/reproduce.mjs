@@ -7,6 +7,8 @@ import { leadGroups } from '#core/process-group.mjs';
 import { runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
+export const reproductionModuleUrl = import.meta.url;
+
 /** @param {string} home - Scratch home of the review agent
  * @param {(string|null)[]} pins - Reviewed, previous and original base revisions */
 export async function reproduce(home, [head, previous, base]) {

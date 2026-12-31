@@ -152,10 +152,11 @@ function useScope({ count, total, more, remove }, expanded) {
   const distinct = differentScopes(
     hasMatching,
     remove.preview,
-    Boolean(selected.data && matching.data),
-    matchingSize - selectedSize
+    Boolean((onlyMatching || selected.data) && matching.data),
+    // A selection that cannot be used still has to be left by choice.
+    onlyMatching ? Infinity : matchingSize - selectedSize
   );
-  const all = onlyMatching || (distinct && expanded);
+  const all = distinct && expanded;
   return {
     ...activeScope(remove, all ? matching : selected, all, all ? total : count),
     all,

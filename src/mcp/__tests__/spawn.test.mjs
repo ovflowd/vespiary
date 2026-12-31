@@ -131,3 +131,61 @@ it('queues none of a split when a part exceeds the spawn budget', async t => {
   });
   assert.equal(split.data.created.length, 5);
 });
+
+it('says which branch each part is for and takes another one', async t => {
+  const { d, root, client } = await orchestratorSpawn(t);
+  const source = { project: root.projectId, title: 'Build', prompt: 'Develop' };
+  const { queue } = d.services;
+  const actor = { by: 'owner' };
+  const next = await queue.enqueue({ ...source, baseRef: 'next' }, actor);
+  const part = { title: 'Test', prompt: 'Exercise the API', mode: 'rw' };
+  const split = await ok(client, 'job_split', {
+    job: next.id,
+    parts: [part, { ...part, base_ref: 'release' }],
+  });
+  assert.deepEqual(
+    split.data.created.map((/** @type {Job} */ job) => job.baseRef),
+    ['next', 'release']
+  );
+  const baseRef = 'a'.repeat(40);
+  const pinned = await queue.enqueue({ ...source, baseRef }, actor);
+  const refused = await call(client, 'job_create_followup', {
+    from_job: pinned.id,
+    ...part,
+  });
+  assert.match(refused.text, /E_INVALID.*is not known.*Name the base branch/);
+});
+
+it('lets a worker on a job branch spawn work from the same place', async t => {
+  const d = await startTestDaemon({ modules: [createMcpModule()] });
+  t.after(() => d.stop());
+  const { id: project } = await createProject(d.services);
+  const { queue, tokens, memories } = d.services;
+  const baseRef = 'refs/heads/vespiary/j_0123456789abcdefghijkl';
+  const job = await queue.enqueue(
+    { project, title: 'Build', prompt: 'Develop', mode: 'rw', baseRef },
+    { by: 'owner' }
+  );
+  const token = await tokens.create({
+    label: 'worker',
+    role: 'agent',
+    scope: `job:${job.id}`,
+  });
+  const client = await connect(d.url, token.token);
+  t.after(() => client.close());
+  const lease = await queue.lease({ nodeId: d.daemon.ctx.nodeId });
+  assert.equal(lease?.id, job.id);
+  await queue.markRunning(job.id, lease.leaseToken);
+  await memories.grant(token.id);
+  const part = { title: 'Test', prompt: 'Exercise the API' };
+  for (const kind of ['sub', 'followup']) {
+    const spawned = await ok(client, 'job_spawn', { ...part, kind });
+    assert.equal(spawned.data.created[0].baseRef, baseRef);
+  }
+  const named = await call(client, 'job_spawn', {
+    ...part,
+    kind: 'sub',
+    base_ref: 'main',
+  });
+  assert.match(named.text, /base_ref/);
+});

@@ -14,6 +14,9 @@ const MAX_SHARE = 0.6;
 
 export const OPEN_KEY = 'vespiary.chat.open';
 
+/** The conversation shown last, which a reload opens again. */
+export const CONVERSATION_KEY = 'vespiary.chat.conversation';
+
 /**
  * The panel's width, kept inside its bounds for the window.
  *
@@ -53,7 +56,7 @@ let preferenceOwner = /** @type {string | undefined} */ (undefined);
 chatIdentity.subscribe(() => {
   resetChat();
   if (typeof window !== 'undefined') {
-    for (const key of [OPEN_KEY, WIDTH_KEY]) {
+    for (const key of [OPEN_KEY, WIDTH_KEY, CONVERSATION_KEY]) {
       writePreference(key, null);
       if (preferenceOwner) {
         writePreference(`${key}.${preferenceOwner}`, null);

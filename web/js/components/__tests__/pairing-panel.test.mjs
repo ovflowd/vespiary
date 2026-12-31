@@ -21,6 +21,7 @@ it('polls in one loop when the status changes while it asks', async t => {
   const listeners = [];
   t.mock.module(new URL('../../lib/live.mjs', import.meta.url), {
     namedExports: {
+      onReopen: () => () => {},
       subscribe: (
         /** @type {string} */ _event,
         /** @type {(event: any) => void} */ listener

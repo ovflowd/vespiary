@@ -34,7 +34,7 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'Read a project',
     description:
-      'By id or name. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.',
+      "By id or name. A commit's page on the Git host is at `commitRoot` followed by its hash; `commitRoot` is null for a project without one. The address assumes that the host has web pages; a plain SSH server has none. `installCommand` installs its packages, or is null if the clone on this node has no `package.json`.",
     roles: READ,
     projects: 'scoped',
     params: idParams,
@@ -45,10 +45,23 @@ export const PROJECTS = [
     id: 'createProject',
     tag: 'Projects',
     summary: 'Add a project',
-    description: `For a Git URL, set \`autoPush\` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit \`pushBranches\` takes precedence. On a standalone node, a \`path\` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a \`warning\` naming any other projects whose folders overlap. A file project names its \`remote\` and a folder under the remote's root as \`source\`. ${restoreCi}`,
+    description: `For a Git URL, set \`autoPush\` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit \`pushBranches\` takes precedence. On a standalone node, a \`path\` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a \`warning\` naming any other projects whose folders overlap. A file project names its \`remote\` and a folder under the remote's root as \`source\`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with \`autoPush: true\` at most and nothing that runs a command or weakens a check. ${restoreCi}`,
     roles: ADMIN,
+    person: 'may `manage` in every project, for a hosted Git URL',
     body: projectCreate,
     status: 201,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/projects/:id/members`,
+    id: 'listProjectMembers',
+    tag: 'Projects',
+    summary: 'List who is in which group in a project',
+    description:
+      'Names only, with the groups each has there, and the `groups` the caller may give.',
+    roles: ADMIN,
+    person: 'may `manage` in the project',
+    params: idParams,
   },
   {
     method: 'PATCH',
@@ -56,8 +69,10 @@ export const PROJECTS = [
     id: 'updateProject',
     tag: 'Projects',
     summary: 'Change a project',
-    description: `Pass the project's \`version\` as \`expectedVersion\` to reject a stale edit with 409. A file project's \`sync\` is replaced whole, and it has no \`defaultBranch\`. ${restoreCi}`,
+    description: `Pass the project's \`version\` as \`expectedVersion\` to reject a stale edit with 409. A file project's \`sync\` is replaced whole, and it has no \`defaultBranch\`. Also a dashboard person who manages the project, who may set only what runs no command and weakens no protection; \`labels\` and review accounts only if they manage every project. ${restoreCi}`,
     roles: ADMIN,
+    person:
+      "may `manage` in the project, for the fields that are not an owner's",
     params: idParams,
     headers: [
       {
@@ -74,7 +89,9 @@ export const PROJECTS = [
     id: 'deleteProject',
     tag: 'Projects',
     summary: 'Remove a project by ID',
+    description: 'Also a dashboard person who owns the project.',
     roles: ADMIN,
+    person: 'may `own` the project',
     params: idParams,
     status: 204,
   },

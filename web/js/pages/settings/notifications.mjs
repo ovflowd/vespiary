@@ -7,6 +7,7 @@ import {
   DAILY_NOTIFICATION_TIME,
   REMINDER_BACKOFF_CAP_MINUTES,
 } from '../../lib/notification-defaults.mjs';
+import { pageAllowed } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 
 /** @import { DraftForm } from '../../components/draft-status.mjs' */
@@ -25,6 +26,15 @@ const categories = {
   brief: 'Daily brief',
   messages: 'Messages and mentions',
 };
+
+const CHANNELS = '/integrations/chat';
+
+/** @returns {Markup} Where a channel's summaries are chosen, linked for who may
+ * open it */
+const channelSettings = () =>
+  pageAllowed(CHANNELS)
+    ? html`<a href=${href(CHANNELS)}>channel settings</a>`
+    : 'channel settings';
 
 /** @param {{label:string,value:string,set:(next:string)=>void,inherit:string}} props - Category and its delivery rule
  * @returns {Markup} Frequency and optional interval
@@ -88,7 +98,7 @@ export const NotificationFields = ({ draft }) => {
       />
     </div>
     <p class="muted">
-      ${route === 'group' ? html`Only summaries enabled in <a href=${href('/people')}>channel settings</a> can go to the group. Everyone there can see them.` : 'Channel rules override the base schedule. Delayed approvals may expire before you see them.'}
+      ${route === 'group' ? html`Only summaries enabled in ${channelSettings()} can go to the group. Everyone there can see them.` : 'Channel rules override the base schedule. Delayed approvals may expire before you see them.'}
     </p>
     ${
       progress.level === 'attention' &&

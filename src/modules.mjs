@@ -1,4 +1,5 @@
 import { createAuthModule } from '#api/auth/index.mjs';
+import { createForwardsModule } from '#cluster/forwards.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createKeyedLocks, withTimeout } from '#core/schedule.mjs';
 import { createExecutorModule } from '#executor/index.mjs';
@@ -38,6 +39,7 @@ export const createDefaultModules = () => {
     createAuthModule(),
     createMcpModule(),
     createClusterModule(),
+    createForwardsModule(),
     createGitModule(),
     createMetricsModule(),
     createAlertsModule(),

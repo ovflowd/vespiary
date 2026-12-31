@@ -5,11 +5,12 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { lockJob } from '../queue/rows.mjs';
+import { workBases } from '../work-base.mjs';
 import { findingJson } from './followup-rules.mjs';
 import { reportersOf, workStates } from './followup-work.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
-/** @import {ServiceDeps} from '../types.d.ts' */
+/** @import {Actor,Project,ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Followup} from './followups.mjs' */
 /** @import {Context} from './followup-filing.mjs' */
@@ -152,6 +153,57 @@ export async function matchingReport(
   return match;
 }
 
+/** Only link public records on the same source, visible on this branch.
+ * @param {Context} ctx - Locked work
+ * @param {string[]} ids - Validated fingerprints
+ * @returns {Promise<Map<string,string>>} Visible follow-ups by fingerprint */
+export async function tracked({ deps, root, project }, ids) {
+  if (!ids.length) {
+    return new Map();
+  }
+  const rows = await deps.store.all(
+    `SELECT f.id,f.fingerprint,a.fingerprint AS alias_fingerprint FROM review_followups f
+     LEFT JOIN review_followup_aliases a ON a.followup_id=f.id
+       AND a.project_id=f.project_id AND a.source_digest=f.source_digest
+       AND a.fingerprint IN ${sqlList(ids)}
+       AND NOT EXISTS (SELECT 1 FROM review_followups exact WHERE exact.project_id=f.project_id
+         AND exact.source_digest=f.source_digest AND exact.fingerprint=a.fingerprint AND exact.duplicate=0)
+     WHERE f.project_id=? AND f.source_digest=?
+     AND f.duplicate=0 AND f.private_context=0
+     AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.export_started_at IS NULL
+     AND (f.landed=1 OR ',' || f.works || ',' LIKE ?)
+     AND (f.fingerprint IN ${sqlList(ids)} OR a.fingerprint IS NOT NULL)`,
+    [...ids, root.projectId, digest(project.source), `%,${root.id},%`, ...ids]
+  );
+  const requested = new Set(ids);
+  const links = new Map();
+  for (const reports of Map.groupBy(rows, row => row.id).values()) {
+    const [{ id, fingerprint, alias_fingerprint: alias }] = reports;
+    if (requested.has(fingerprint)) {
+      links.set(String(fingerprint), String(id));
+    } else if (reports.length === 1 && alias) {
+      // When siblings name the same card, filing only trusts the exact match.
+      links.set(String(alias), String(id));
+    }
+  }
+  return links;
+}
+
+/** @param {Row|undefined} row - Canonical match
+ * @param {string} source - Repository digest
+ * @param {string} rootId - Work that received the review
+ * @returns {row is Row} Whether the card can be linked for verification */
+export function visibleMatch(row, source, rootId) {
+  return (
+    row?.source_digest === source &&
+    Number(row.private_context) === 0 &&
+    row.dismissed_at === null &&
+    row.issue_url === null &&
+    row.export_started_at === null &&
+    (Number(row.landed) === 1 || reportersOf(row).includes(rootId))
+  );
+}
+
 /** Link newly discovered aliases for focused verification. Use the same
  * visibility as existing links and leave alias registration to filing.
  * @param {Pick<Context,'deps'|'root'|'project'>} ctx - Locked work
@@ -174,23 +226,20 @@ export async function linkVerificationAliases(
       item,
       findings
     );
-    if (
-      row?.source_digest === source &&
-      Number(row.private_context) === 0 &&
-      row.dismissed_at === null &&
-      row.issue_url === null &&
-      row.export_started_at === null &&
-      (Number(row.landed) === 1 || reportersOf(row).includes(root.id))
-    ) {
+    if (visibleMatch(row, source, root.id)) {
       links.set(item.id, String(row.id));
     }
   }
 }
 
-/** @param {ServiceDeps} deps - Transaction
+/** @typedef {{project:Project,bases:Map<string,string>}} Targets Project and the known branches of its work */
+
+/** A fix for another branch is no place for a case, even in the same function.
+ * @param {ServiceDeps} deps - Transaction
  * @param {Followup[]} items - Newly selected cases
+ * @param {Targets} targets - Where their work belongs
  * @returns {Promise<Map<string|undefined,Followup[]>>} Cases grouped by continuation source */
-export async function pendingFixes(deps, items) {
+export async function pendingFixes(deps, items, { project, bases }) {
   const rows = await deps.store.all(
     `SELECT f.job_id,f.finding,f.source_digest,f.private_context FROM review_followups f
      JOIN jobs j ON j.id=f.job_id AND j.project_id=f.project_id
@@ -213,6 +262,11 @@ export async function pendingFixes(deps, items) {
         ]
       : [];
   });
+  const targets = await workBases(
+    deps,
+    project,
+    active.map(row => row.jobId)
+  );
   return Map.groupBy(
     items,
     item =>
@@ -220,20 +274,36 @@ export async function pendingFixes(deps, items) {
         row =>
           item.sourceDigest === row.sourceDigest &&
           item.privateContext === row.privateContext &&
+          targets.get(row.jobId) === bases.get(item.workId) &&
           overlaps(row.prior, item.finding)
       )?.jobId
   );
+}
+
+/** Whoever adds to a job shares its private notes and counts as its author, so
+ * only the one who queued it may.
+ * @param {Row} root - Existing fix
+ * @param {Actor} actor - Who adds to it
+ * @returns {boolean} Whether they queued it */
+function queuedBy(root, { by, personId, tokenId }) {
+  const token = fromJson(root.metadata, {}).tokenId;
+  if (tokenId || token) {
+    return tokenId === token;
+  }
+  return personId
+    ? root.requester_id === personId
+    : !root.requester_id && root.created_by === by;
 }
 
 /** Only an unstarted follow-up job can take more instructions. Otherwise
  * use the queue's ordinary continuation checks and the latest review round.
  * @param {ServiceDeps} deps - Transaction
  * @param {Followup[]} items - New cases
- * @param {string} prompt - Their instructions
- * @param {boolean} append - Direct request without an enqueue hook
+ * @param {Targets} targets - Where their work belongs
+ * @param {{prompt:string,actor:Actor|undefined}} options - Their instructions, and who may add to a waiting job of theirs
  * @returns {Promise<{joined?:string,parentId?:string,dependsOn?:string[],deferFrom?:string}>} Job to reuse or continue */
-export async function continueFix(deps, items, prompt, append) {
-  const compatible = await pendingFixes(deps, items);
+export async function continueFix(deps, items, targets, { prompt, actor }) {
+  const compatible = await pendingFixes(deps, items, targets);
   if (compatible.size > 1) {
     throw conflict(
       'These findings have different continuation sources. Queue them separately.'
@@ -245,7 +315,8 @@ export async function continueFix(deps, items, prompt, append) {
   }
   const root = await lockJob(deps, id);
   if (
-    append &&
+    actor &&
+    queuedBy(root, actor) &&
     root.state === 'queued' &&
     !root.attempts &&
     Number(root.followup_fix) === 1

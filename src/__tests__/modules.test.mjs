@@ -168,6 +168,7 @@ describe('module registry', () => {
         'auth',
         'mcp',
         'cluster',
+        'forwards',
         'git',
         'metrics',
         'alerts',
@@ -183,7 +184,7 @@ describe('module registry', () => {
     );
     assert.deepEqual(
       modules.filter(module => module.leaderOnly).map(module => module.name),
-      ['messaging', 'orchestrator']
+      ['forwards', 'messaging', 'orchestrator']
     );
   });
 });

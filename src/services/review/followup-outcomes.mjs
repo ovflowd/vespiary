@@ -3,7 +3,7 @@ import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { assignments, forUpdate } from '#store/sql.mjs';
 
-import { matchingReport } from './followup-match.mjs';
+import { matchingReport, visibleMatch } from './followup-match.mjs';
 import { followupOutcomes, refOf } from './followup-rules.mjs';
 import { reportersOf } from './followup-work.mjs';
 
@@ -156,6 +156,14 @@ async function recordRepeats(ctx, round, source) {
     );
     if (row && !reported.has(row.id)) {
       reported.add(row.id);
+      // The independent opinion needs the link even when the initial report
+      // had no comparison and filing has only just registered the alias.
+      if (
+        item.rule === 'inconclusive' &&
+        visibleMatch(row, source, ctx.root.id)
+      ) {
+        item.followupId ??= String(row.id);
+      }
       if (!(item.rule === 'already-fixed' && item.followupId === row.id)) {
         await recordOutcome(ctx, round, row, { status: 'open', detail: '' });
       }

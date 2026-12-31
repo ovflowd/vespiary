@@ -113,7 +113,7 @@ export async function assertOwnerChoice(deps, approval, decision, source) {
     await checkQueue(ctx, actions.land);
     if (!confirmed(decision)) {
       throw forbidden(
-        'Confirm Accept findings in the dashboard with a fresh owner passkey.'
+        'Confirm Accept findings in the dashboard with a passkey, after the request.'
       );
     }
     assertSource(ctx, source);

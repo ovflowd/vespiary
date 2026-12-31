@@ -5,9 +5,17 @@ import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { displayCommand } from '#security/call-text.mjs';
+import { MAX_APPROVAL_CHANGE } from '#security/constants.mjs';
+import {
+  changeSize,
+  displayChange,
+  editChangeSchema,
+  maskChange,
+} from '#security/edit-change.mjs';
 import { MASKED_TOKEN } from '#security/patterns.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
+import { isGateEdit } from '#web/lib/file-edits.mjs';
 
 import { expireRow } from './approval-expiry.mjs';
 import {
@@ -24,10 +32,13 @@ import {
   APPROVAL_SHORT_REF_LENGTH,
   DECISION_KIND,
   GATE_OWNER_KIND,
+  MAX_OPEN_ASKS,
   SYSTEM_APPROVAL_KINDS,
 } from './constants.mjs';
 
 /** @import { z } from 'zod' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
+/** @import { EditChange } from '#security/types.d.ts' */
 /** @import { Approval, ApprovalsDeps, ServiceDeps } from './types.d.ts' */
 
 /**
@@ -87,6 +98,46 @@ const assertJobExists = async ({ store }, jobId) => {
 };
 
 /**
+ * What the gate's question about an edit changes, as it is stored and shown.
+ * The hook checked the same, but a satellite's may be older, and any agent can
+ * send a request of its own.
+ *
+ * @param {z.output<typeof createApprovalSchema>} data - Validated input
+ * @returns {EditChange | undefined} The change; none for another request, and
+ * for one of an older hook, which can only be denied (`lacksChange`)
+ */
+const shownChange = ({ kind, detail }) => {
+  const { change, command } = detail;
+
+  if (!isGateEdit({ kind, detail }) || change === undefined) {
+    return undefined;
+  }
+
+  const { data } = editChangeSchema.safeParse(change);
+
+  if (!data || !command || displayCommand(String(command)) !== command) {
+    throw invalid(
+      'detail.change must say what the edit changes, and detail.command in which file, as it is shown'
+    );
+  }
+
+  const shown = displayChange(data);
+
+  if (changeSize(shown) > MAX_APPROVAL_CHANGE) {
+    throw invalid(
+      `the change is longer than an approver is shown (${MAX_APPROVAL_CHANGE} characters): make smaller edits`
+    );
+  }
+  if (!isDeepStrictEqual(maskChange(shown), shown)) {
+    throw invalid(
+      'an approver would not see the whole change. Leave out what looks like a secret'
+    );
+  }
+
+  return shown;
+};
+
+/**
  * Masks what a caller asks for. A command that masking would hide a part of is
  * refused instead: whoever asked may run all of it after a yes. So is one
  * whose token the gate hook of an older satellite has masked itself. That hook
@@ -101,7 +152,12 @@ const scrubRequest = data => {
     data.kind = gateKind(data.detail);
   }
   const { command } = data.detail;
+  const change = shownChange(data);
   scrubApproval(data);
+
+  if (change) {
+    data.detail.change = change;
+  }
 
   if (command === undefined || command === null) {
     return;
@@ -119,6 +175,55 @@ const scrubRequest = data => {
     );
   }
   data.detail.command = displayCommand(command);
+};
+
+/**
+ * Refuses one more approval when a job's agent, or a person's token, has
+ * `MAX_OPEN_ASKS` open. What Vespiary files itself and what the orchestrator
+ * asks is not counted: the eleventh landing that waits would fail its job, and
+ * one talkative person would block everybody.
+ *
+ * @param {ServiceDeps} deps - The store and clock, inside the transaction
+ * @param {string | undefined} asker - Who asks
+ * @param {{ system?: boolean, escalatedBy?: string }} origin - Whether
+ * Vespiary files it, and who passed it on
+ * @returns {Promise<void>}
+ * @throws {VespiaryError} `E_CONFLICT`
+ */
+const assertFewOpen = async ({ store, clock }, asker, origin) => {
+  if (origin.system || origin.escalatedBy) {
+    return;
+  }
+
+  // Locked, or two at the same time would both see the ninth.
+  const token = await store.get(
+    `SELECT id, role, scope, person_id FROM api_tokens WHERE id = ?${forUpdate(store)}`,
+    [asker ?? '']
+  );
+  const ofJob = token?.role === 'agent' && token.scope?.startsWith('job:');
+
+  if (!ofJob && !token?.person_id) {
+    return;
+  }
+
+  // Each run of a job has a token of its own.
+  const [askers, value] = ofJob
+    ? ['SELECT id FROM api_tokens WHERE scope = ?', token.scope]
+    : ['?', token.id];
+  const own = [...SYSTEM_KINDS];
+  const row = await store.get(
+    `SELECT COUNT(*) AS n FROM approvals
+      WHERE state = 'pending' AND expires_at > ? AND escalated_by IS NULL
+        AND requester_id IN (${askers})
+        AND kind NOT IN (${own.map(() => '?').join(', ')})`,
+    [clock.now(), value, ...own]
+  );
+
+  if (Number(row?.n) >= MAX_OPEN_ASKS) {
+    throw conflict(
+      `${MAX_OPEN_ASKS} approvals ${ofJob ? 'this job' : 'this token'} asked for are still open: wait for an answer first`
+    );
+  }
 };
 
 /** @param {ServiceDeps} deps - Transaction and audit
@@ -173,7 +278,8 @@ const expireDecisionKey = async (deps, key, now) => {
  * around it.
  * @param {ApprovalsDeps} deps - Approval store
  * @param {z.output<typeof createApprovalSchema>} data - What is asked now
- * @param {{ system?: boolean, repeatable?: boolean }} origin - Who files it
+ * @param {{ system?: boolean, repeatable?: boolean, projectId?: string }} origin
+ * - Who files it, and the project of a confirmation
  * @param {number} now - Current time
  * @returns {Promise<string|undefined>} Id of the dismissed request */
 const dismissedTwin = async ({ store }, data, origin, now) => {
@@ -182,7 +288,7 @@ const dismissedTwin = async ({ store }, data, origin, now) => {
     return;
   }
   const rows = await store.all(
-    "SELECT id, job_id, detail FROM approvals WHERE state = 'cancelled' AND kind = ? AND requested_by = ? AND summary = ? AND expires_at > ?",
+    "SELECT id, job_id, project_id, detail FROM approvals WHERE state = 'cancelled' AND kind = ? AND requested_by = ? AND summary = ? AND expires_at > ?",
     [data.kind, data.requestedBy, data.summary, now]
   );
   const asked = JSON.parse(String(toJson(data.detail)));
@@ -191,6 +297,7 @@ const dismissedTwin = async ({ store }, data, origin, now) => {
     return (
       dismissed === true &&
       (row.job_id ?? null) === (data.jobId ?? null) &&
+      (row.project_id ?? null) === (origin.projectId ?? null) &&
       ((asked.detected === true && detail.detected === true) ||
         isDeepStrictEqual(detail, asked))
     );
@@ -216,9 +323,10 @@ const assertKindFiled = (data, origin) => {
  *
  * @param {ApprovalsDeps} deps - The store, transactor, clock and settings
  * @param {z.input<typeof createApprovalSchema>} input - What needs approving
- * @param {{ system?: boolean, repeatable?: boolean, silent?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string }} [origin] - Trusted
- * daemon context for a reserved kind or an escalated decision. `repeatable`
- * marks what a program files by itself
+ * @param {{ system?: boolean, repeatable?: boolean, silent?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string, projectId?: string }} [origin] - Trusted
+ * daemon context for a reserved kind or an escalated decision, and the project
+ * a confirmation without a job acts on. `repeatable` marks what a program
+ * files by itself
  * @returns {Promise<Approval>} The pending approval, or the dismissed one that
  * asked the same
  */
@@ -238,16 +346,18 @@ export const create = async (deps, input, origin = {}) => {
 
   const storedId = await tx.run(async () => {
     const now = clock.now();
+    const expiresAt = now + timeoutMs;
     const twin = await dismissedTwin(deps, data, origin, now);
     if (twin) {
       return twin;
     }
     const ref = await uniqueRef(deps);
     await expireDecisionKey(deps, origin.decisionKey, now);
+    await assertFewOpen(deps, data.requesterId, origin);
 
     const inserted = await store.run(
       `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, escalated_by, session_id, job_id, state, created_at,
-         expires_at, decision_key, review_series_id, decision_recipient) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
+         expires_at, decision_key, review_series_id, decision_recipient, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
          ON CONFLICT (decision_key) DO NOTHING`,
       [
         id,
@@ -261,10 +371,11 @@ export const create = async (deps, input, origin = {}) => {
         data.sessionId ?? null,
         data.jobId ?? null,
         now,
-        now + timeoutMs,
+        expiresAt,
         origin.decisionKey ?? null,
         origin.reviewSeriesId ?? null,
         origin.decisionRecipient ?? null,
+        origin.projectId ?? null,
       ]
     );
     if (!inserted.changes) {
@@ -275,11 +386,7 @@ export const create = async (deps, input, origin = {}) => {
       return String(existing?.id);
     }
     if (!origin.silent) {
-      await announceRequest(deps, data, {
-        id,
-        ref,
-        expiresAt: now + timeoutMs,
-      });
+      await announceRequest(deps, data, { id, ref, expiresAt });
     }
     return id;
   });

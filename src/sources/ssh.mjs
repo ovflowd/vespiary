@@ -5,7 +5,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { PROBE_TIMEOUT_MS, SSH_CONNECT_TIMEOUT_SEC } from './constants.mjs';
 import { fingerprintOf, hostKeyAlias } from './credentials.mjs';
 
-/** @import { FileRemote, HostKey, RunFiles, SourceTools } from './types.d.ts' */
+/** @import { HostKey, RunFiles, SourceTools, SshServer } from './types.d.ts' */
 
 const KEY_TYPES = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))$/u;
 
@@ -14,7 +14,7 @@ const KEY_TYPES = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521))$/u;
  * config, only the pinned key accepted, no agent, no forwarding, no
  * connection sharing.
  *
- * @param {FileRemote} remote - The remote
+ * @param {SshServer} remote - The remote
  * @param {RunFiles} files - Its run files
  * @returns {string[]} The arguments
  */

@@ -33,6 +33,7 @@ dialog::backdrop {
 dialog > form,
 dialog > .dialog-body {
   display: grid;
+  /* A long value to copy wraps, and does not push its button out. */
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   padding: 1.25rem;
@@ -252,6 +253,23 @@ dialog button:not(.icon, .badge, .control-row > *) {
 
 .stacked-table tbody :is(th, td) {
   overflow-wrap: anywhere;
+}
+.task-table .job-title {
+  width: 50%;
+}
+@container (width < 54rem) {
+  .task-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .task-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .task-table .job-title {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
 }
 .calls-table tbody th {
   font-weight: 400;

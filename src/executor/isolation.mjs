@@ -25,9 +25,9 @@ import { isPortRefused } from './port-probe.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
 import { agentReplySchema, agentRequestSchema } from './schemas.mjs';
-import { runExecWrapper } from './wrapper.mjs';
 
 /** @import { AgentReply, AgentRequest } from './types.d.ts' */
+/** @import { runExecWrapper } from './wrapper.mjs' */
 
 /**
  * Reads one newline-terminated line from a socket, decoding characters split
@@ -247,13 +247,7 @@ const runProbe = async (request, { env, gpuProbe }) => {
  * @returns {Promise<number>} The exit code
  */
 export const serveAgentRequest = async options => {
-  const {
-    home,
-    fd = 0,
-    env = process.env,
-    run = runExecWrapper,
-    gpuProbe = probeGpu,
-  } = options;
+  const { home, fd = 0, env = process.env, run, gpuProbe = probeGpu } = options;
   const socket =
     options.socket ?? new Socket({ fd, readable: true, writable: true });
   const line = await readLine(socket);
@@ -284,7 +278,12 @@ export const serveAgentRequest = async options => {
     return 1;
   }
 
-  return run({
+  // Loaded only now: the daemon waits for the answer above, and beside many
+  // busy jobs each bit of work before it takes long.
+  const wrapper = await import('./wrapper.mjs');
+  const start = run ?? wrapper.runExecWrapper;
+
+  return start({
     jobId: request.jobId,
     home,
     env: launcherEnv(request.env, env),

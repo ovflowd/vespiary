@@ -13,7 +13,6 @@ import { AgentDefault, AgentModels } from '../agent-default.mjs';
 import { CardAction, CardActions } from '../card-actions.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
-import { InlineCode } from '../markdown.mjs';
 import { modelSetting } from '../model-settings.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 
@@ -23,16 +22,13 @@ import { expectCardPadding } from './card-padding.mjs';
 /**
  * The details and actions the Integrations page puts below the tags.
  *
- * @param {{ step?: 'pair' | 'setup' }} props - The step left
+ * @param {{ step?: 'pair' }} props - The step left
  * @returns {VNode} The details and actions
  */
 const Body = ({ step }) =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
     <${CardActions}
-      leading=${html`
-        ${step === 'pair' ? html`<button type="button" class="small">Pair</button>` : null}
-        ${step === 'setup' ? html`<a class="button small" href="#/integrations/files">Set up</a>` : null}
-      `}
+      leading=${step === 'pair' ? html`<button type="button" class="small">Pair</button>` : null}
     >
       <${CardAction} label="Test" icon="check" onClick=${fn()} />
     <//>`;
@@ -77,6 +73,7 @@ export const Connected = {
       'Account settings for Work',
       'Provider settings for all OpenAI Codex accounts',
       'Disable Work',
+      'Open Work',
       'Test Work',
     ]) {
       await expect(canvas.getByRole('button', { name }).offsetTop).toBe(
@@ -118,9 +115,14 @@ export const Failing = {
   render: () => agent('failing'),
   beforeEach: () => defaultFixture(),
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('Sign-in needed')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Sign in' })).toHaveClass(
+      'primary'
+    );
     await expect(
-      within(canvasElement).getByRole('button', { name: 'Sign in' })
-    ).toHaveClass('primary');
+      canvas.queryByRole('button', { name: 'Sign in again' })
+    ).toBeNull();
   },
 };
 
@@ -159,30 +161,28 @@ export const NeedsPairing = {
 };
 
 /**
- * An SFTP remote whose host key is not pinned yet: Set up before Test,
- * and the command in its detail as code, not backticks.
+ * An SFTP remote whose host key is not pinned yet: Set up, on its own page,
+ * before Test, and the command in its detail as code, not backticks.
  *
  * @type {StoryObj<typeof IntegrationCard>}
  */
 export const NeedsSetup = {
-  args: {
-    kind: 'sftp',
-    group: 'file',
-    name: 'web',
-    description: html`<${InlineCode}
-      text="SFTP · deploy@files.example.com:22 · host key not pinned yet: \`vespiary integrations pin file:web\`"
-    />`,
-    tags: ['File remote'],
-    status: INTEGRATION_STATUSES.needs_setup,
-  },
-  render: args =>
+  render: () =>
     html`<div class="integration-grid">
-      <${IntegrationCard} ...${args}><${Body} step="setup" /><//>
+      <${IntegrationItem}
+        item=${{ ref: 'fr_1', name: 'web', kind: 'sftp', group: 'file', status: 'needs_setup', usedBy: 0, users: [], signIn: false, removable: true, detail: 'deploy@files.example.com:22 · host key not pinned yet: `vespiary integrations pin file:web`', acceptance: { person: 'Owner', at: 1 } }}
+        onSignIn=${fn()}
+        onPair=${fn()}
+        reload=${fn()}
+      />
     </div>`,
-  play: async ({ canvasElement }) => {
+  play: async ({ canvas, canvasElement }) => {
     const code = canvasElement.querySelector('.integration-description code');
     await expect(code).toHaveTextContent('vespiary integrations pin file:web');
     await expect(canvasElement.textContent).not.toContain('`');
+    await expect(
+      canvas.getByRole('link', { name: 'Set up web' })
+    ).toHaveAttribute('href', '#/integrations/files/fr_1');
   },
 };
 

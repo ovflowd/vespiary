@@ -79,12 +79,13 @@ it('recovers missing review evidence from the pinned diff on the leader', async 
   }
 });
 
-it('repairs missing inspection evidence and files a downgraded finding against the pinned head', async () => {
+it('replaces a review missing inspection evidence and files a downgraded finding against the pinned head', async () => {
   await using t = await createTestServices();
   const root = await setup(t, { convergence: 'converge' });
   const { reviews, queue, jobs, followups } = t.services;
+  await t.services.settings.update('swarm', { fallbacks: ['claude'] });
   await reviews.tick();
-  await finish(
+  const incomplete = await finish(
     t,
     block('vespiary-review', {
       version: 1,
@@ -97,6 +98,8 @@ it('repairs missing inspection evidence and files a downgraded finding against t
   await awaitRetry(t, 15000);
   const [repair] = await queue.list();
   assert.match(repair.prompt, /inspected/);
+  assert.notEqual(repair.provider, incomplete.provider);
+  assert.match(repair.prompt, /R00 full review/);
   assert.match(repair.prompt, /Invalid inspected \(invalid_type\)\./);
   assert.ok(repair.prompt.includes(JSON.stringify(paths)));
   await finish(t, report(head, [finding()]));
@@ -671,6 +674,27 @@ for (const stage of ['review', 'triage', 'tie-break']) {
     });
   }
 }
+
+it('finishes the same review after three connection losses without exhausting continuations', async () => {
+  await using db = await createTestServices({ queue: { backoffMs: () => 0 } });
+  const root = await setup(db, { convergence: 'converge' });
+  const { reviews, queue, jobs } = db.services;
+  await reviews.tick();
+  const [review] = await queue.list();
+  for (let i = 0; i < 3; i++) {
+    const lease = await queue.lease({ nodeId: 'node' });
+    assert.equal(lease?.id, review.id);
+    db.clock.advance(300_001);
+    await queue.reclaimExpired();
+    await reviews.tick();
+  }
+  const done = await finish(db, report(head, []));
+  assert.equal(done.id, review.id);
+  await reviews.tick();
+  const work = await jobs.get(root.id);
+  assert.equal(work.autopilot?.status, 'approved');
+  assert.equal(db.eventsOf('job.cancelled').length, 0);
+});
 
 it('replaces an incremental fix approval with a review from the original base', async () => {
   await using t = await createTestServices();

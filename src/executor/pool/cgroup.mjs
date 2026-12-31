@@ -1,3 +1,5 @@
+/** @import {PidInfo} from '../types.d.ts' */
+/** @import {jobCpu} from '../limits.mjs' */
 import { readFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { basename, dirname, join } from 'node:path';
@@ -6,6 +8,7 @@ import { readCgroupPath } from '#core/cgroup-stats.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import { SYSTEMD_PROBE_TIMEOUT_MS } from '../constants.mjs';
+import { installed, cpuReport } from '../controls.mjs';
 import { systemdAvailable, withUserRuntimeDir } from '../launcher.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
@@ -259,3 +262,70 @@ export const controlJob = async (runtime, item, [verb, ...properties]) => {
   );
   return result.code === 0;
 };
+
+/** Tighten a system unit while its wrapper is waiting. Older brokers
+ * refuse these operations. The caller checks the resulting kernel values.
+ * @param {ExecutorRuntime} runtime - Daemon
+ * @param {string} dir - Verified job group
+ * @param {{cores:number|null,cpuAffinity?:string}} request - CPU controls
+ */
+async function isolatedCpu(runtime, dir, { cores, cpuAffinity }) {
+  if (dirname(dir) !== SYSTEM_POOL) {
+    return;
+  }
+  const unit = basename(dir);
+  if (cores) {
+    await isolatedControl(runtime, `cpu ${unit} ${Math.round(cores * 100)} -`);
+  }
+  if (cpuAffinity) {
+    await isolatedControl(runtime, `affinity ${unit} ${cpuAffinity} -`);
+  }
+}
+/** @param {ExecutorRuntime} runtime - Daemon
+ * @param {TrackedJob} item - Verified wrapper
+ * @param {ReturnType<typeof jobCpu>} cpu - CPU settings */
+export async function recordIsolatedLimits(runtime, item, cpu) {
+  const dir = item.state.wrapper?.group;
+  if (dir) {
+    const actual = await installed(basename(dir));
+    await isolatedCpu(runtime, dir, cpu);
+    const report = await cpuReport(dir, cpu);
+    item.limits = {
+      memoryMax: actual?.memoryMax ?? null,
+      tasksMax: actual?.tasksMax ?? null,
+      state: actual ? 'enforced' : 'unknown',
+      detached: false,
+      ...report,
+    };
+  }
+}
+
+/** @param {TrackedJob} item - Launched job
+ * @param {PidInfo|null} pid - Reported pid
+ * @param {ReturnType<typeof jobCpu>} cpu - CPU settings
+ * @param {{memoryMax:number|null,tasksMax:number}} requested - Configured bounds
+ * @returns {Promise<NonNullable<TrackedJob['limits']>>} Readback for this attempt only */
+export async function userLimits(item, pid, cpu, requested) {
+  let dir = null;
+  if (item.state.launcher === 'systemd' && pid) {
+    dir = await jobGroup(pid.pid);
+  }
+  const expected = `vespiary-job-${item.id}-${item.state.attempt}.service`;
+  const group = dir && basename(dir) === expected ? dir : null;
+  const report = await cpuReport(group, cpu);
+  const detached = item.state.launcher === 'detached';
+  if (!group) {
+    return { ...requested, ...report, state: 'configured', detached };
+  }
+  const [memoryMax, tasksMax] = await Promise.all([
+    memoryCounter(group, 'memory.max'),
+    memoryCounter(group, 'pids.max'),
+  ]);
+  return {
+    memoryMax,
+    tasksMax,
+    ...report,
+    state: memoryMax || tasksMax ? 'enforced' : 'unknown',
+    detached,
+  };
+}

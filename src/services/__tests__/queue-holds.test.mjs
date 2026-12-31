@@ -8,13 +8,11 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { accountReasons } from '../queue/availability.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
-/** @import { Project } from '../types.d.ts' */
 /** @import { createTestServices } from '#test/services.mjs' */
-/** @import { NodeInfo, LeasedJob } from '../types.d.ts' */
+/** @import { Project, NodeInfo, LeasedJob } from '../types.d.ts' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
-
 /** @type {Project} */
 let project;
 
@@ -392,8 +390,8 @@ queueSuite(
     describe('jobs every live node refuses', () => {
       it('leaves writing jobs with Git hooks to a node that can run them, and says why they wait', async () => {
         const { queue, projects, settings, jobs } = t.services;
-        const plain = await join('plain', 'member');
-        const isolated = await join('isolated', 'member');
+        const plain = await join('plain', 'satellite');
+        const isolated = await join('isolated', 'satellite');
         await settings.update('gitPolicy', {
           prePush: [{ command: ['npm', 'run', 'lint'] }],
         });
@@ -457,12 +455,12 @@ queueSuite(
           'an older node as before'
         );
 
-        // A satellite reads the global policy from its own settings.
+        // A satellite runs its primary's global hooks too.
         await join('sat', 'satellite');
         await projects.update(project.id, { providerOverrides: {} });
-        const own = await enqueue('satellite settings');
+        await enqueue('primary settings');
         const run = await poll('sat', true);
-        assert.equal(run?.id, own.id);
+        assert.equal(run, null);
       });
 
       it('says the same in any order when one node lacks the model and one the agent user', async () => {
@@ -683,8 +681,8 @@ queueSuite(
       assert.equal(third?.id, pinned.id);
     });
   },
-  (services, created) => {
+  (services, testProject) => {
     t = services;
-    project = created;
+    project = testProject;
   }
 );

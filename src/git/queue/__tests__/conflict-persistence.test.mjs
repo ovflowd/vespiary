@@ -8,34 +8,9 @@ import { processProject } from '../processor.mjs';
 import { nextTarget, restart, reviewTarget } from '../repair-policy.mjs';
 import { requeue, TARGET_RETRIES } from '../retry.mjs';
 import { lab } from './queue-lab.mjs';
-import { workers } from './repair-lab.mjs';
-
-/** @import {Lab} from './queue-lab.mjs' */
+import { twoConflicts, workers } from './repair-lab.mjs';
 
 const checks = [['npm', 'test']];
-
-/** Two approved commits that each conflict with the target.
- * @param {Lab} repo - Checkout
- * @returns {Promise<string>} Queued work */
-async function twoConflicts(repo) {
-  const { commit, work, publish, submit, review } = repo;
-  const start = await commit('start', {
-    'one.mjs': 'one\n',
-    'two.mjs': 'two\n',
-  });
-  await publish('HEAD');
-  await commit('work on one', { 'one.mjs': 'work one\n' });
-  await commit('work on two', { 'two.mjs': 'work two\n' });
-  const item = await submit(start);
-  await review(item);
-  await work('switch', '-qC', 'target', start);
-  await commit('target renames things', {
-    'one.mjs': 'target one\n',
-    'two.mjs': 'target two\n',
-  });
-  await publish('HEAD');
-  return item.id;
-}
 
 it('resolves conflicting commits one after another on one attempt', async () => {
   await using t = await createTestServices();
