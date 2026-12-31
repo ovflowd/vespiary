@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, readdir, rename, rm } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFileAtomic } from '#core/atomic-write.mjs';
@@ -261,7 +261,11 @@ export const installRunner = async (root, download, deps) => {
   const before = await cachedVersion(root);
 
   if (before !== download.version) {
-    await writeFileAtomic(current, `${download.version}\n`, { mode: 0o644 });
+    await writeFileAtomic(current, `${download.version}\n`, { mode: 0o640 });
+    // The daemon's UMask=0077 narrows the mode open() gets, and every slot
+    // reads this file first: set it again so a new runner version does not
+    // take all slots out of service.
+    await chmod(current, 0o640);
   }
 
   await prune(dir, download.version);
