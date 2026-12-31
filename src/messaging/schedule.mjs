@@ -40,7 +40,7 @@ const routine = ({ presets }, level) =>
 
 /** Resolve the most specific rule without granting a new route.
  * @param {MessagingSettings} settings - Live settings
- * @param {Pick<OutboundMessage,'category'|'presets'> & { fallback?: string }} message - Notice and optional default
+ * @param {Pick<OutboundMessage,'category'|'presets'|'quietDefault'> & { fallback?: string }} message - Notice and optional defaults
  * @param {string} channel - Channel id
  * @param {boolean} group - Public summary
  * @returns {string} Delivery frequency
@@ -63,8 +63,10 @@ export const frequencyFor = (
   if (category === 'brief' && !progress.dailyBrief) {
     return 'never';
   }
+  // A group hears nothing on its own, so the preset's own default is private.
+  const notice = group ? { ...message, quietDefault: undefined } : message;
   return (
-    override ?? message.fallback ?? presetFrequency(message, progress.level)
+    override ?? message.fallback ?? presetFrequency(notice, progress.level)
   );
 };
 
@@ -88,13 +90,14 @@ const ROUTINE = new Set(['progress', 'finished']);
 /** What asks a person to act or is addressed to them. */
 const ASKED = new Set(['approvals', 'questions', 'messages']);
 
-/** @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
+/** @param {Pick<OutboundMessage,'category'|'presets'|'quietDefault'>} message - Notice
  * @param {MessagingSettings['progress']['level']} level - Base schedule
  * @returns {string} The frequency before overrides
  */
 const presetFrequency = (message, level) => {
   if (level === 'attention') {
-    return ASKED.has(message.category ?? '') ? 'immediate' : 'never';
+    const asked = ASKED.has(message.category ?? '') ? 'immediate' : 'never';
+    return message.quietDefault ?? asked;
   }
   return message.category === 'brief' ? 'daily' : routine(message, level);
 };
@@ -309,7 +312,7 @@ export const remember = async (deps, message, target) => {
 
 /** Avoid building a brief or storing progress that no route wants.
  * @param {HubDeps['hub']} hub - Active channels
- * @param {Pick<OutboundMessage,'category'|'presets'>} notice - Category and presets
+ * @param {Pick<OutboundMessage,'category'|'presets'|'quietDefault'>} notice - Category and defaults
  * @returns {boolean} Whether a route can use this notice
  */
 export const wanted = (hub, notice) =>

@@ -109,6 +109,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'messaging.progress.level': 'Job updates',
   'messaging.progress.dailyBrief': 'Daily brief at',
   'messaging.approvals.timeoutSec': 'Time to answer (s)',
+  'messaging.approvals.inDmKinds': 'Direct messages may approve',
   'messaging.approvals.reactions': 'Accept thumbs up or down',
   'messaging.attachments.types': 'File types',
   'messaging.voice.transcriber': 'Transcribe with',
@@ -183,6 +184,13 @@ const CHOICES = /** @type {Record<string, Record<string, string>>} */ ({
   'orchestrator.mode': {
     tmux: 'In a terminal you can open (tmux)',
     headless: 'In the background',
+  },
+  'messaging.approvals.inDmKinds': {
+    commands: 'Commands',
+    edits: 'Changes to protected files',
+    requests: 'Agents’ own requests',
+    tools: 'Tool calls',
+    other: 'Landing work and everything else',
   },
   'orchestrator.routing': {
     'least-loaded': 'The one with the least work',

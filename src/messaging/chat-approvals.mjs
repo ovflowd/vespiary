@@ -1,16 +1,15 @@
 import { can, projectResource } from '#access/index.mjs';
-import { approvalAction, refuseElsewhere } from '#access/sensitive.mjs';
-import { forbidden, hasErrorCode } from '#core/errors.mjs';
-import { isForOwners } from '#services/approval-decision.mjs';
+import { hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
-import { assertChatApproves, chatBar, shownOn } from './approval-message.mjs';
+import { approvableInPrivate, privateLimit } from './approval-kinds.mjs';
+import { chatBar } from './approval-message.mjs';
 import { notClear, notOpen, stillOpen, verdictText } from './approval-text.mjs';
 import { auditChat, recordInbound } from './chat-audit.mjs';
+import { answererOf, tryDecide } from './chat-decide.mjs';
 import { acknowledge, replyTo } from './chat-replies.mjs';
 import {
-  APPROVAL_SHOWN_NAMESPACE,
   DM_CONTEXT_NAMESPACE,
   THUMBS_DOWN,
   THUMBS_UP,
@@ -19,7 +18,7 @@ import {
 import { isBareAnswer } from './intent.mjs';
 import { mayApprove } from './model.mjs';
 
-/** @import { Approval, ApprovalDecision, Person } from '#services/types.d.ts' */
+/** @import { Approval, Person } from '#services/types.d.ts' */
 /**
  * @import {
  *   ChannelRuntime,
@@ -48,95 +47,6 @@ const firstKnown = async ({ services }, refs) => {
         throw error;
       }
     }
-  }
-
-  return null;
-};
-
-/**
- * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
- * @returns {Omit<ApprovalDecision, 'approve'>} Who answers, as the approvals
- * service takes it
- */
-const answererOf = ({ runtime, person }) => ({
-  by: person.name,
-  principal: person.id,
-  via: `${runtime.config.platform}:${runtime.id}`,
-  roles: person.roles,
-  permissions: person.permissions,
-});
-
-/**
- * Decides an approval for a person and records it, with what its message said.
- * A yes or 👍 is refused with E_FORBIDDEN as `assertChatApproves` says.
- *
- * @param {HubDeps} deps - Services
- * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
- * @param {Approval} approval - The approval
- * @param {boolean} approve - Their answer
- * @returns {Promise<void>}
- */
-const decide = async (deps, who, approval, approve) => {
-  if (isDecision(approval)) {
-    throw forbidden('Choose an option on the dashboard’s Approvals page');
-  }
-  if (who.runtime.id === WEB_CHANNEL_ID) {
-    throw forbidden('Open the Approvals page to approve or deny this request');
-  }
-
-  const owner = can(who.person, 'instance.owner');
-
-  if (isForOwners(approval) && !owner) {
-    throw forbidden('Only owners can decide this approval');
-  }
-
-  const sensitive = approvalAction(approval, { approve, owner });
-
-  if (sensitive) {
-    await refuseElsewhere(deps.services, {
-      ...sensitive,
-      sentence: `Approve ${approval.ref}`,
-    });
-  }
-  // Read before deciding, which forgets it.
-  const record = await deps.services.kv.get(
-    APPROVAL_SHOWN_NAMESPACE,
-    approval.id
-  );
-
-  await assertChatApproves(deps.services, approval, { approve, record });
-  await deps.services.approvals.decide(approval.ref, {
-    approve,
-    ...answererOf(who),
-  });
-  await auditChat(deps, who, {
-    action: approve ? 'approval.approve' : 'approval.deny',
-    target: approval.ref,
-    data: { approvalId: approval.id, shown: shownOn(record, who.runtime.id) },
-  });
-  who.runtime.stats.approvals += 1;
-};
-
-/**
- * @param {HubDeps} deps - Services
- * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and sender
- * @param {Approval} approval - The approval being answered
- * @param {boolean} approve - Their answer
- * @returns {Promise<string | null>} Null on success, a refusal on denial of
- * permission, or an empty string on conflict. Only written replies explain conflicts.
- */
-export const tryDecide = async (deps, who, approval, approve) => {
-  try {
-    await decide(deps, who, approval, approve);
-  } catch (error) {
-    if (hasErrorCode(error, 'E_FORBIDDEN')) {
-      return `Not decided: ${/** @type {Error} */ (error).message}.`;
-    }
-    if (hasErrorCode(error, 'E_CONFLICT')) {
-      return '';
-    }
-
-    throw error;
   }
 
   return null;
@@ -310,7 +220,8 @@ const applyAnswer = async (deps, answered, target, approve) => {
   const { runtime, message, person } = answered;
   const options = await approvalReply(deps.services, person, target);
 
-  const refused = await tryDecide(deps, { runtime, person }, target, approve);
+  const who = { runtime, person, chatKind: message.chatKind };
+  const refused = await tryDecide(deps, who, target, approve);
 
   if (refused !== null) {
     await replyTo(deps, answered, refused || notOpen(target), options);
@@ -506,7 +417,11 @@ export const tryApproval = async (deps, inbound, parsed) => {
   // A decision has options, so any yes or no to it gets told where they are.
   if (!isDecision(target) && !isClear(answer, about)) {
     const options = await approvalReply(deps.services, inbound.person, target);
-    const text = notClear(about, !chatBar(target));
+    const settings = deps.hub.messagingSettings();
+    const limit = privateLimit(settings, inbound.message.chatKind);
+    const bar = chatBar(target);
+    const kept = !bar && !approvableInPrivate(target, limit.privateKinds);
+    const text = notClear(about, !bar && !kept, kept, limit.grouped);
     await replyTo(deps, inbound, text, options);
 
     return true;

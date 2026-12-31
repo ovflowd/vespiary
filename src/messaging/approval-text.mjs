@@ -88,10 +88,12 @@ const readWhole = approval =>
  * to the wrong one, and it offers no yes to what chat may not approve.
  *
  * @param {Approval[]} about - The open approvals it named or quoted
- * @param {boolean} approvable - Whether chat may approve the first
+ * @param {boolean} approvable - Whether this chat may approve the first
+ * @param {boolean} [kept] - Whether only private chat may not
+ * @param {boolean} [grouped] - Whether there is a group
  * @returns {string} The explanation
  */
-export const notClear = (about, approvable) => {
+export const notClear = (about, approvable, kept, grouped) => {
   const [first] = /** @type {[Approval]} */ (about);
   const { ref } = first;
 
@@ -103,9 +105,15 @@ export const notClear = (about, approvable) => {
     return `Not decided. ${LACKS_CHANGE}. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
   }
 
-  return approvable
-    ? `Not decided: to answer, send only \`yes ${ref}\` or \`no ${ref}\`. ${NOT_PASSED_ON}`
-    : `Not decided: \`${ref}\` can only be approved on the dashboard. ${readWhole(first)}, and approve it there. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
+  if (approvable) {
+    return `Not decided: to answer, send only \`yes ${ref}\` or \`no ${ref}\`. ${NOT_PASSED_ON}`;
+  }
+  const bar = kept
+    ? 'can’t be approved in a private chat'
+    : 'can only be approved on the dashboard';
+  const there = kept && grouped ? 'there or in the group' : 'there';
+
+  return `Not decided: \`${ref}\` ${bar}. ${readWhole(first)}, and approve it ${there}. To deny it, send only \`no ${ref}\`. ${NOT_PASSED_ON}`;
 };
 
 /**

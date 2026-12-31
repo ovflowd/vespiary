@@ -61,6 +61,8 @@ export const internalNotifySchema = notifySchema.extend({
   warningKey: z.string().optional(),
   // A note of the orchestrator: who gets it in the daily digest without a rule.
   digestFor: z.array(z.string()).optional(),
+  // What the default preset does with it privately, without a rule.
+  quietDefault: z.enum(['immediate', 'daily']).optional(),
   // Only trusted producers supply a separate, public summary. Never copy the DM.
   groupText: z.string().min(1).optional(),
   notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
@@ -168,6 +170,7 @@ export const put = async (services, message, { now, done }) => {
     requestId,
     warningKey,
     digestFor,
+    quietDefault,
     ...prepared
   } = await prepareNotification(services, message);
   const id = newId('mo', now);
@@ -177,6 +180,7 @@ export const put = async (services, message, { now, done }) => {
     groupText,
     warningKey,
     digestFor,
+    quietDefault,
     schedule: { category, presets, reminder, requestId },
     createdAt: now,
     done,

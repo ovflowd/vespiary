@@ -128,6 +128,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'HH:MM in the instance time zone. Under Needs attention only, the overview also needs a Daily brief rule. Leave empty to turn it off and keep daily digests at 11:00.',
   'messaging.approvals.inDm':
     'Approvals arrive as direct messages. When this is off, answer them in the group or on the Approvals page.',
+  'messaging.approvals.inDmKinds':
+    'A no counts for every kind. What is left out can still be approved in the group or on the Approvals page.',
   'messaging.attachments.maxBytes': 'Larger attachments are refused.',
   'messaging.rateLimit.perHour': 'Outgoing messages per hour per channel.',
   'messaging.web.enabled':

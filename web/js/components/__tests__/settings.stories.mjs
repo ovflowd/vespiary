@@ -139,7 +139,13 @@ export default {
           const patch = JSON.parse(String(init.body));
           save(patch);
           const previousRules = /** @type {any} */ (value).notifications;
+          const previousAnswers = /** @type {any} */ (value).approvals;
           Object.assign(value, patch);
+          if (patch.approvals) {
+            Object.assign(value, {
+              approvals: { ...previousAnswers, ...patch.approvals },
+            });
+          }
           if (patch.notifications) {
             Object.assign(value, {
               notifications: { ...previousRules, ...patch.notifications },
@@ -885,6 +891,11 @@ export const Notifications = {
     await expect(
       canvas.getAllByRole('option', { name: 'Default · Never' }).length
     ).toBeGreaterThan(0);
+    for (const name of ['Given-up jobs at once', 'Landed work daily']) {
+      await expect(
+        canvas.getByRole('option', { name: `Default · ${name}` })
+      ).toBeInTheDocument();
+    }
     await expect(canvas.getByLabelText('Daily brief at')).toHaveValue('');
     await expect(
       canvas.getByLabelText('Daily brief at')
@@ -902,6 +913,33 @@ export const Notifications = {
         notifications: {
           channels: { wa: { dm: { finished: 'daily' } } },
           reminderMinutes: 60,
+        },
+      })
+    );
+  },
+};
+
+/** @type {StoryObj<typeof SettingsPage>} */
+export const DirectMessageKinds = {
+  args: { section: 'messaging', tab: 'approvals' },
+  async play({ canvasElement }) {
+    const canvas = within(canvasElement);
+    const kinds = await canvas.findByRole('group', {
+      name: 'Direct messages may approve',
+    });
+    const boxes = within(kinds).getAllByRole('checkbox');
+    await expect(boxes).toHaveLength(5);
+    for (const box of boxes) {
+      await expect(box).toBeChecked();
+    }
+    await userEvent.click(
+      within(kinds).getByRole('checkbox', { name: 'Tool calls' })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        approvals: {
+          inDmKinds: ['commands', 'edits', 'requests', 'other'],
         },
       })
     );

@@ -22,7 +22,7 @@ it('rejects invalid notification rules and times', () => {
   }
 });
 
-it('tells nobody about events or the daily brief unless a rule turns them on', async t => {
+it('tells nobody about routine events or the daily brief unless a rule turns them on', async t => {
   const h = await createHarness({
     messaging: { progress: { dailyBrief: '00:00' } },
   });

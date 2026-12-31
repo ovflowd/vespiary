@@ -1,12 +1,13 @@
 import { listensTo } from '#services/permissions.mjs';
 
 import { notOpen, verdictText } from './approval-text.mjs';
-import { tryDecide } from './chat-approvals.mjs';
 import { recordInbound } from './chat-audit.mjs';
+import { tryDecide } from './chat-decide.mjs';
 import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { baseEmoji } from './intent.mjs';
 import { mayApprove, platformReactionSchema } from './model.mjs';
 
+/** @typedef {{runtime:ChannelRuntime, person:Person, chatKind:string}} Answerer */
 /**
  * @import {
  *   Approval,
@@ -54,7 +55,7 @@ const readReaction = ({ hub }, { config }, raw) => {
  * Decides an approval by a reaction, or says why it did not.
  *
  * @param {RouterDeps} deps - Router dependencies
- * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
+ * @param {Answerer} who - Channel, person and where they reacted
  * @param {Approval} approval - The approval the message announced
  * @param {boolean} approve - Their answer
  * @returns {Promise<string | null>} Null when it decided, else why not, empty
@@ -124,7 +125,7 @@ export const handleReaction = async (deps, runtime, raw) => {
     channel: runtime.id,
     recipientIds: [person.id],
   };
-  const who = { runtime, person };
+  const who = { runtime, person, chatKind: reaction.chatKind };
   const refused = await decideOrExplain(deps, who, approval, approve);
 
   if (refused !== null) {

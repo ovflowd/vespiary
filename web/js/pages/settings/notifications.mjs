@@ -103,12 +103,13 @@ export const NotificationFields = ({ draft }) => {
     ${
       progress.level === 'attention' &&
       html`<p class="muted">
-        Chat sends only approvals, questions, direct messages and mentions until
-        you turn on more. That includes the daily brief.
+        Until you turn on more, chat sends approvals, questions, direct messages
+        and mentions. A job that gave up reaches owners at once, and landed work
+        joins a daily digest. The daily brief is off.
       </p>`
     }
     <div class="form-grid">
-      ${Object.entries(categories).map(([key, label]) => html`<${Rule} key=${key} label=${label} value=${rules?.[key] ?? 'inherit'} inherit=${inherited(key, id, notifications, progress.level)} set=${(/** @type {string} */ next) => change(key, next)} />`)}
+      ${Object.entries(categories).map(([key, label]) => html`<${Rule} key=${key} label=${label} value=${rules?.[key] ?? 'inherit'} inherit=${inherited(key, target, notifications, progress.level)} set=${(/** @type {string} */ next) => change(key, next)} />`)}
     </div>
     <${Timing} draft=${draft} />
   </div>`;
@@ -191,13 +192,20 @@ const Timing = ({ draft }) => {
     </div>
   </div>`;
 };
+/** What the default preset still sends privately of a category that is off. */
+const QUIET_DEFAULTS = /** @type {Record<string, string>} */ ({
+  failed: 'Default · Given-up jobs at once',
+  info: 'Default · Landed work daily',
+});
+
 /** @param {string} key - Category
- * @param {string} id - Channel id or empty
+ * @param {string} target - `<channel id>:<dm or group>`, or empty
  * @param {any} notifications - Shared rules
  * @param {string} level - Base preset
  * @returns {string} Inherited frequency
  */
-const inherited = (key, id, notifications, level) => {
+const inherited = (key, target, notifications, level) => {
+  const [id, route] = target.split(':');
   if (id) {
     const common = notifications.defaults?.[key];
     if (common && common !== 'inherit') {
@@ -209,7 +217,8 @@ const inherited = (key, id, notifications, level) => {
   if (level !== 'attention') {
     return `Use ${level} preset`;
   }
-  return ['approvals', 'questions', 'messages'].includes(key)
-    ? 'Default · Immediately'
-    : 'Default · Never';
+  if (['approvals', 'questions', 'messages'].includes(key)) {
+    return 'Default · Immediately';
+  }
+  return (route !== 'group' && QUIET_DEFAULTS[key]) || 'Default · Never';
 };

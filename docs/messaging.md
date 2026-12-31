@@ -239,6 +239,8 @@ Vespiary checks each message in this order:
    pending approval that has not expired. To accept answers only in the group, set
    `messaging.approvals.inDm` off (`vespiary messaging approvals --in-dm off`). To ignore reactions,
    set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`).
+   To allow only some kinds in private chat, see
+   [what a private chat may approve](#what-a-private-chat-may-approve).
 
    The message is a short notice: a title, who asked, at most 200 characters of the command, tool,
    file or the summary's first line, the [risk](dashboard.md#approvals) where a fixed rule names
@@ -332,7 +334,8 @@ The emoji tells the category, is always the same for it and appears nowhere else
 
 Jobs are worded `Queued`, `Started`, `Done`, `Failed`, `Back in the queue`, `Parked`, `Held`
 and `Cancelled`, followed by `job` and the last six characters of its id. Approvals go by their
-four-character reference. A limit that ends on another day shows its date. Times are in
+four-character reference. A parked job says why; one that waits for an approval has no line of its
+own, since the approval asks. A limit that ends on another day shows its date. Times are in
 `instance.timezone` with the zone's name, including the ones a provider gave in UTC. Links appear
 when `instance.publicUrl` is set. Vespiary removes emoji from text the orchestrator writes and adds
 the header itself.
@@ -391,7 +394,8 @@ or [phone](assets/screenshots/notifications-phone-light.png), also in dark mode 
 
 Chat is quiet by default. Under the **Needs attention only** preset (`attention`), which applies
 until you choose another, it sends the first notice of an approval, questions, direct messages and
-mentions. Everything else waits for a rule you set.
+mentions. It also sends [a job that gave up and landed work](#gave-up-and-landed). Everything else
+waits for a rule you set.
 
 | Category    | What it covers                                                                                                        | Default   |
 | ----------- | --------------------------------------------------------------------------------------------------------------------- | --------- |
@@ -406,6 +410,18 @@ mentions. Everything else waits for a rule you set.
 | `info`      | Informational alerts                                                                                                  | Never     |
 | `usage`     | Usage warnings, pauses, resets and recoveries                                                                         | Never     |
 | `brief`     | The owners’ daily overview, including aggregate activity and the board                                                | Never     |
+
+#### Gave up and landed
+
+Without a rule, the default preset tells two things on its own, privately and never in a group:
+
+- **A job gave up**: at once, to owners. It failed for good, or it is parked after its last attempt
+  or because it cannot run as set up. A job you parked or cancelled, one that waits for an approval
+  or for another job, and the merge queue's, review's and CI repair's own jobs are left out.
+- **The merge queue landed work**: in the daily digest, to the people who receive the alerts about
+  that project's jobs.
+
+The `failed` rule covers the first and the `info` rule the second. Set either to `never` to stop it.
 
 #### Notes of the orchestrator
 
@@ -496,7 +512,8 @@ failed jobs and warnings. Verbose adds starts, retries, cancellations and agent 
 Without custom rules, normal and verbose retain the old batched progress and waiting-request
 reminders. With rules or quiet hours, lines about progress and finished jobs that wait at the same
 time share a message. A failure keeps its own, unless quiet hours held it back. Choose `attention`
-to receive only what asks you to act or is addressed to you. Existing explicit rules still apply.
+to receive only what asks you to act or is addressed to you, plus
+[what gave up and landed](#gave-up-and-landed). Existing explicit rules still apply.
 
 ```sh
 vespiary messaging progress attention --brief 09:00
@@ -519,6 +536,33 @@ access before sending it privately.
 as `progress`, and an `alert` counts as `errors`, even when addressed. The default preset leaves
 both out, although the command reports them as queued. Run with an orchestrator token, the command
 follows the [rules for its notes](#notes-of-the-orchestrator).
+
+### What a private chat may approve
+
+By default a private chat answers every kind of approval that chat can answer. To leave some out,
+open **Settings → Messaging → Approvals** and untick them under **Direct messages may approve**, or
+name the ones that stay. The setting holds for the whole installation:
+
+```sh
+vespiary messaging approvals --in-dm-kinds commands,tools
+vespiary messaging approvals --in-dm-kinds all
+```
+
+| Kind       | What it is                                                                             |
+| ---------- | -------------------------------------------------------------------------------------- |
+| `commands` | A command the gate asks about                                                          |
+| `edits`    | An agent's edit of a protected file, asked by the gate                                 |
+| `requests` | What an agent asks in its own words                                                    |
+| `tools`    | One call of an MCP server's tool, and confirmations of MCP and issue changes           |
+| `other`    | Everything else Vespiary files, such as landing work, write backs, held jobs and files |
+
+A gate question in other words than the gate's own, such as one for a rule you added, needs both
+`requests` and its `commands` or `edits`.
+
+It only takes away. A no counts for every kind, and the group and the Approvals page answer as
+before. The private message about a kind that is left out says where to approve it. What needs
+[a passkey](security.md#sensitive-actions) stays that way. An older Vespiary cannot read the setting:
+before going back to one, set it to `all`.
 
 ## The dashboard's own chat
 

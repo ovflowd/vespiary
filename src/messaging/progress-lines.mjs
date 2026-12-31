@@ -76,6 +76,59 @@ const doneLine = (data, job) => {
 };
 
 /**
+ * A parked job, worded by why it was parked. One that waits for an approval has
+ * no line: the approval asks for itself.
+ *
+ * @param {EventData} data - Event data
+ * @param {string} job - The job's short id and title
+ * @returns {ProgressLine | null} The line
+ */
+const parkedLine = ({ reason, error }, job) => {
+  /**
+   * @param {string} state - State wording
+   * @param {string} detail - What follows the job
+   * @param {string} action - What a person can do
+   * @returns {ProgressLine} A line every preset but the default one sends
+   */
+  const asks = (state, detail, action) => [
+    0,
+    `${about(state, job)}${detail}\n${todo(action)}`,
+  ];
+
+  if (reason === 'approval') {
+    return null;
+  }
+  if (reason === 'held') {
+    return [2, about(STATES.held, job)];
+  }
+  if (reason === 'attempts') {
+    return asks(
+      `${STATES.parked} after its last attempt`,
+      '',
+      'retry or cancel it.'
+    );
+  }
+  if (reason === 'target') {
+    return asks(
+      `${STATES.parked}, it cannot run as set up`,
+      suffix(error),
+      'fix that and retry it, or cancel it.'
+    );
+  }
+  // A dependency is named in a sentence of the scheduler's.
+  const sentence = String(reason ?? '');
+  const named = sentence.replaceAll(/\bj_[a-z0-9]{22}\b/g, short);
+
+  return named === sentence
+    ? asks(STATES.parked, '', 'retry or cancel it.')
+    : asks(
+        STATES.parked,
+        suffix(named),
+        'retry the job it names, or cancel this one.'
+      );
+};
+
+/**
  * The line for a job event.
  *
  * @param {string} type - Event type
@@ -108,12 +161,7 @@ const jobLine = (type, data, job, gate) => {
         `${about(STATES.requeued, job)} (${String(data.reason ?? 'retry')})`,
       ];
     case 'job.parked':
-      return data.reason === 'held'
-        ? [2, about(STATES.held, job)]
-        : [
-            0,
-            `${about(`${STATES.parked} after its last attempt`, job)}\n${todo('retry or cancel it.')}`,
-          ];
+      return parkedLine(data, job);
     case 'job.cancelled':
       return [2, about(STATES.cancelled, job)];
     default:

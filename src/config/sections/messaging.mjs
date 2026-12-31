@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { DAILY_NOTIFICATION_TIME } from '#web/lib/notification-defaults.mjs';
 
-import { PLATFORMS } from '../constants.mjs';
+import { PLATFORMS, PRIVATE_ANSWER_KINDS } from '../constants.mjs';
 import { httpUrl, positiveInt, secretValue, slug } from '../fields.mjs';
 
 const ATTACHMENT_TYPES = [
@@ -97,10 +97,19 @@ export const progressSchema = z
   })
   .prefault({});
 
+// Stored only while something is left out: older versions cannot read the key.
+const privateKinds = z
+  .array(z.enum(PRIVATE_ANSWER_KINDS))
+  .transform(kinds =>
+    PRIVATE_ANSWER_KINDS.every(kind => kinds.includes(kind)) ? undefined : kinds
+  )
+  .optional();
+
 const approvalsSchema = z
   .strictObject({
     timeoutSec: positiveInt.max(86_400).default(600),
     inDm: z.boolean().default(true),
+    inDmKinds: privateKinds,
     reactions: z.boolean().default(true),
   })
   .prefault({});

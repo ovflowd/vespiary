@@ -22,6 +22,15 @@ export const PLATFORMS = /** @type {const} */ ([
   'slack',
 ]);
 
+/** The kinds of approval a private chat may be allowed to approve. */
+export const PRIVATE_ANSWER_KINDS = /** @type {const} */ ([
+  'commands',
+  'edits',
+  'requests',
+  'tools',
+  'other',
+]);
+
 export const SECRET_REF = /^secret:[a-z]+_[0-9a-z]+$/;
 
 export const LOG_LEVELS = /** @type {const} */ ([

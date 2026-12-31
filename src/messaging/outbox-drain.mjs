@@ -100,7 +100,15 @@ const messageOf = ({
   groupText,
   warningKey,
   digestFor,
-}) => ({ ...message, ...schedule, groupText, warningKey, digestFor });
+  quietDefault,
+}) => ({
+  ...message,
+  ...schedule,
+  groupText,
+  warningKey,
+  digestFor,
+  quietDefault,
+});
 
 /**
  * Delivers one outbox entry once it is due: it is deleted once fully delivered

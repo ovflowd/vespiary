@@ -22,6 +22,7 @@ import {
 } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { createLineWriter, groupLine, short } from './progress-lines.mjs';
+import { gaveUpNotice, isLanding } from './quiet-defaults.mjs';
 import { humanRequest } from './request-notices.mjs';
 import { wanted } from './schedule.mjs';
 import { marked } from './style.mjs';
@@ -120,10 +121,8 @@ const onAlert = async (deps, event) => {
   if (data.notifyChat === false) {
     return;
   }
-  const { name, alertLevel, source, category, presets, enabled } = alertPolicy(
-    deps,
-    data
-  );
+  const { name, alertLevel, source, category, presets, enabled, quietDefault } =
+    alertPolicy(deps, data);
   if (!enabled && !deps.hub.messagingSettings().notifications) {
     return;
   }
@@ -161,6 +160,7 @@ const onAlert = async (deps, event) => {
           : undefined,
       category,
       presets,
+      quietDefault,
       requestId: source === 'request.blocker' ? data.requestId : undefined,
       alertEventId: event.id,
       groupText: `${['Critical alert', 'Warning', 'Notice'][alertLevel]}${kind === 'alert' ? '' : ` (${kind})`}. Details are under Alerts on the dashboard.`,
@@ -239,8 +239,10 @@ const progressLine = async (deps, state, event) => {
         preset !== 'attention' && described[0] <= PROGRESS_LEVELS[preset]
     );
     const enabled = presets.includes(settings.progress.level);
-    if (settings.notifications) {
-      const notice = { category, presets };
+    const { level } = settings.progress;
+    const { own, atOnce } = await gaveUpNotice(deps.services, event, level);
+    if (settings.notifications || atOnce) {
+      const notice = { category, presets, ...own };
       if (wanted(deps.hub, notice)) {
         await enqueueInternal(
           deps.services,
@@ -525,7 +527,7 @@ export const createProgressReporter = deps => {
 
 /** @param {HubDeps} deps - Current preset
  * @param {Record<string,any>} data - Alert properties
- * @returns {{name:string,alertLevel:number,source:string,category:ReturnType<typeof alertCategory>,presets:Level[],enabled:boolean}} Default routing
+ * @returns {{name:string,alertLevel:number,source:string,category:ReturnType<typeof alertCategory>,presets:Level[],enabled:boolean,quietDefault?:'daily'}} Default routing
  */
 const alertPolicy = (deps, data) => {
   const name = String(data.level ?? 'warn');
@@ -541,6 +543,10 @@ const alertPolicy = (deps, data) => {
       : alertLevel <= PROGRESS_LEVELS[preset] || data.broadcast === true
   );
   const { level } = deps.hub.messagingSettings().progress;
-  const enabled = presets.includes(level);
-  return { name, alertLevel, source, category, presets, enabled };
+  const quietDefault =
+    level === 'attention' && isLanding(data)
+      ? /** @type {const} */ ('daily')
+      : undefined;
+  const enabled = presets.includes(level) || Boolean(quietDefault);
+  return { name, alertLevel, source, category, presets, enabled, quietDefault };
 };

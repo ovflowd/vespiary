@@ -10,6 +10,7 @@ export interface OutboxEntry {
   groupText?: string;
   warningKey?: string;
   digestFor?: string[];
+  quietDefault?: OutboundMessage['quietDefault'];
   message: OutboundMessage;
   createdAt: number;
   /** Targets already delivered (`group:<channel>`, `dm:<person>`). */

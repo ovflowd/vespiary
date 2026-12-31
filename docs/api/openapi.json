@@ -8924,6 +8924,19 @@
                             "default": true,
                             "type": "boolean"
                           },
+                          "inDmKinds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "commands",
+                                "edits",
+                                "requests",
+                                "tools",
+                                "other"
+                              ]
+                            }
+                          },
                           "reactions": {
                             "default": true,
                             "type": "boolean"

@@ -853,7 +853,8 @@ group can read the reference. It grants no permission to answer. The approval ex
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own or by a group) in a chat group or in a
 direct message. Identity, rights and project are checked in a direct message as in a
-group. Turn `messaging.approvals.inDm` off to accept answers only in the group. [Some](#sensitive-actions) are only for owners, who approve them on the dashboard with
+group. Turn `messaging.approvals.inDm` off to accept answers only in the group, or choose
+[which kinds](messaging.md#what-a-private-chat-may-approve) a direct message may approve. [Some](#sensitive-actions) are only for owners, who approve them on the dashboard with
 their passkey, or with a token of their own where [the list](#sensitive-actions) says so. A request
 that Vespiary files itself and has no rule for is only for owners: they approve it with their
 passkey or with the CLI on the server, not with a token or in chat. Dashboard chat cards link to the Approvals page, which requires the same `approve`

@@ -6,6 +6,7 @@ import { DECISION_OVERDUE, isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
+import { hasGroup } from './approval-kinds.mjs';
 import { announcement, publicTitle } from './approval-message.mjs';
 import { codeSpan } from './approval-text.mjs';
 import {
@@ -109,10 +110,12 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
       event.data.reminder === true
     );
   } else {
+    const { approvals, channels } = hub.messagingSettings();
     const full = await announcement(services, approval, {
       timezone: instance.timezone,
       now: clock.now(),
-      ...hub.messagingSettings().approvals,
+      grouped: hasGroup({ channels }),
+      ...approvals,
     });
     text = full ?? line;
 

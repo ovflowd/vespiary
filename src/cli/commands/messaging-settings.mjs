@@ -1,3 +1,4 @@
+import { PRIVATE_ANSWER_KINDS } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 
 import { choice } from '../arguments.mjs';
@@ -27,6 +28,15 @@ const approvalsPatch = opts => {
 
   if (opts.inDm !== undefined) {
     approvals.inDm = parseBoolean(opts.inDm);
+  }
+
+  if (opts.inDmKinds !== undefined) {
+    approvals.inDmKinds =
+      opts.inDmKinds === 'all'
+        ? PRIVATE_ANSWER_KINDS
+        : String(opts.inDmKinds)
+            .split(',')
+            .map(kind => kind.trim());
   }
 
   if (opts.reactions !== undefined) {
@@ -156,6 +166,10 @@ const registerApprovalsAndVoice = (io, messaging) => {
       parseDurationSec
     )
     .option('--in-dm <on|off>', 'accept approval replies in direct messages')
+    .option(
+      '--in-dm-kinds <list>',
+      `kinds a direct message may approve: all, or some of ${PRIVATE_ANSWER_KINDS.join(',')}`
+    )
     .option('--reactions <on|off>', 'accept 👍/👎 reactions')
     .description('how approvals are asked and answered in chat');
 
@@ -163,7 +177,7 @@ const registerApprovalsAndVoice = (io, messaging) => {
     const patch = approvalsPatch(ctx.opts);
 
     if (Object.keys(patch).length === 0) {
-      throw invalid('give --timeout, --in-dm or --reactions');
+      throw invalid('give --timeout, --in-dm, --in-dm-kinds or --reactions');
     }
 
     const client = await ctx.client();

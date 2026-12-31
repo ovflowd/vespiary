@@ -280,6 +280,7 @@ const OPEN = [
   'landing.minApprovals',
   'landing.orchestratorApproves',
   'messaging.approvals.inDm',
+  'messaging.approvals.inDmKinds',
   'messaging.approvals.reactions',
   'messaging.approvals.timeoutSec',
   'messaging.attachments.maxBytes',
