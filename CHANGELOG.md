@@ -4,9 +4,12 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
-## 0.2.0 (2026-12-30)
+## 0.2.1 (2026-12-30)
 
-0.2.0 is about who may do what: new built-in groups and custom ones, roles per project, and settings for how many approvals a landing needs. It also adds opt-in browser notifications, CPU limits for jobs and separate private conversations in the dashboard chat.
+This release follows 0.1.3. There is no 0.2.0: an earlier release had that number and was
+withdrawn, and it cannot be used again.
+
+0.2.1 is about who may do what: new built-in groups and custom ones, roles per project, and settings for how many approvals a landing needs. It also adds opt-in browser notifications, CPU limits for jobs and separate private conversations in the dashboard chat.
 
 ### Upgrading
 
@@ -227,6 +230,15 @@ Rolling back to 0.1.3 needs no restore, but first remove `mergeQueue.checkReader
 - Reject malformed current CI settings during bootstrap and config import so a
   failed restore cannot silently enable CI observation or drop workflow filters.
 - Reject a job pinned to a runner whose known architecture cannot run the selected local provider.
+- The confirmation gate, which runs before each command, file read and file edit of a Claude Code
+  agent, and the programs that sign its commits start several times faster and use much less memory.
+  Being faster changes nothing
+  in what they decide, print or sign, and there is nothing to configure.
+- Jobs start with much less work: the process that runs a job, and the launcher that starts it as the
+  separate agent user, no longer load every command of the CLI first. About 260 to 340 ms of CPU less
+  for each job.
+- Looking for the next job no longer gets slower with each finished one. With SQLite and 20 waiting
+  jobs, the daemon stopped for about 50 ms every time in a project with 30,000 finished jobs.
 
 ## 0.1.3 (2026-12-30)
 

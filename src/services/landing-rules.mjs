@@ -77,12 +77,12 @@ export const loosensProject = (defaults, before = {}, after = {}) =>
     );
   });
 
-/** The first release with this rule. */
-const FIRST_WITH_RULE = '0.2.0';
+/** The first release with this rule. The withdrawn 0.2.0 does not have it. */
+const FIRST_WITH_RULE = '0.2.1';
 const LAST_OLD_RC = '0.3.0-rc.12';
 
 /** The numbering started again after the 0.3.0 release candidates, so those
- * are older than 0.2.0 although they compare as newer.
+ * are older than 0.2.1 although they compare as newer.
  * @param {string} version - A member's release
  * @returns {boolean} Whether it keeps to this rule */
 const knowsRule = version =>

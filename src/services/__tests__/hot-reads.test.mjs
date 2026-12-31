@@ -366,3 +366,16 @@ it('reads only the projects of alerts the inbox still shows, and survives a bad 
   );
   assert.equal(t.eventsOf('alert').length, before, 'reading raises no alert');
 });
+
+it('finds the fix that a waiting job continues by its id at each lease', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  const plan = await planOf(
+    t,
+    () => t.services.queue.lease({ nodeId: 'node' }),
+    /j\.followup_wait_for/
+  );
+  // By project and state it would read every finished job of the project.
+  assert.match(plan, /SEARCH r USING INDEX sqlite_autoindex_jobs_1 \(id=\?\)/);
+  assert.doesNotMatch(plan, /jobs_project/);
+});

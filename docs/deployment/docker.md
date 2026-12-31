@@ -15,7 +15,7 @@ After cloning the release, prepare the Docker host with the
 ```sh
 git clone https://github.com/ovflowd/vespiary.git
 cd vespiary/deploy/compose
-sed 's|^VESPIARY_IMAGE=.*|VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:0.2.0|' .env.example > .env
+sed 's|^VESPIARY_IMAGE=.*|VESPIARY_IMAGE=ghcr.io/ovflowd/vespiary:0.2.1|' .env.example > .env
 docker compose up -d
 docker compose exec vespiary vespiary setup-code
 ```
@@ -42,7 +42,7 @@ The Compose file:
   start, or with `vespiary config set dashboard.origins` after.
 - Runs with a read-only root filesystem, no capabilities, `no-new-privileges` and a 1 GiB `/tmp`.
 - Keeps SQLite in the volume. For PostgreSQL, uncomment `COMPOSE_PROFILES`, `POSTGRES_PASSWORD`
-  and `VESPIARY_STORE_URL` in `.env` and start again. Do this only on a new installation. Vespiary does not move your data: the new database starts empty, and the files of your earlier jobs are then removed. Save the volume first if you want to keep them.
+  and `VESPIARY_STORE_URL` in `.env` and start again. Do this only on a new installation. Vespiary does not move your data: the new database starts empty, and the files of your earlier jobs and dashboard chats are then removed. Save the volume first if you want to keep them.
 
 `.env.example` documents every variable.
 
@@ -231,7 +231,7 @@ docker run -d --name vespiary --restart unless-stopped \
   --read-only --tmpfs /tmp:size=1g --cap-drop ALL --security-opt no-new-privileges \
   --security-opt seccomp=deploy/coder/docker/vespiary-seccomp.json \
   --security-opt apparmor=vespiary-container \
-  ghcr.io/ovflowd/vespiary:0.2.0
+  ghcr.io/ovflowd/vespiary:0.2.1
 docker exec vespiary vespiary config add dashboard.origins http://localhost:7700
 docker exec vespiary vespiary setup-code
 ```

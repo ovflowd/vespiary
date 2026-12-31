@@ -126,7 +126,7 @@ for what is done with one. Search it for the token's id to see all of that. Only
 follow-ups, and about how an update of one node ended, have just the token's name. End a token right
 away on the dashboard or with `vespiary tokens revoke <id>`.
 
-**Tokens from before 0.2.0 have a role instead of a person.** They keep working through 0.2 and stop
+**Tokens from before 0.2 have a role instead of a person.** They keep working through 0.2 and stop
 with 0.3.0. **Security → API tokens** calls them "Old token". The ones made on the server, and those
 from before 0.3.0-rc.4, belong to **Nobody** there, and `vespiary doctor` warns about them. Make a new
 one for each program, and revoke the old. An MCP client may also [sign in](mcp.md#oauth).
