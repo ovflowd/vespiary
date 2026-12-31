@@ -25,6 +25,7 @@ import {
   ReplaceSecretDialog,
 } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
+import { NodeAgents } from './accounts/node-agents.mjs';
 import { SignIn } from './accounts/sign-in/dialog.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -133,8 +134,16 @@ const useAccountActions = (rows, reload, page) =>
   useListActions(rows, commands, reload, { page });
 
 /**
+ * @param {{ reviews?: Map<string, (() => Promise<boolean>) | undefined> }} props
+ * Outstanding terms by account
+ * @returns {Markup} The CLIs of this node, then those of its satellites
+ */
+const AgentClis = ({ reviews }) =>
+  html`<${ProviderStatus} /> <${NodeAgents} reviews=${reviews} />`;
+
+/**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
- * on this node: the Agents section of the Integrations page.
+ * on this node and its satellites: the Agents section of the Integrations page.
  *
  * @param {{reviews?: Map<string, (() => Promise<boolean>) | undefined>}} props - Known accounts and any outstanding terms
  * @returns {Markup} The panel
@@ -189,7 +198,7 @@ export const AccountsPanel = ({ reviews } = {}) => {
         )}
       <//>
     <//>
-    <${ProviderStatus} />
+    <${AgentClis} reviews=${reviews} />
     <${AccountDialogs}
       adding=${Boolean(dialog.adding)}
       replacing=${dialog.replacing}

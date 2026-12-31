@@ -3,6 +3,10 @@ import { describe, it } from 'node:test';
 
 import { ownBuild } from '#core/build.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { registerDetector } from '#providers/detector.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { createSatelliteAgent } from '../satellite.mjs';
 
@@ -10,6 +14,72 @@ import { createSatelliteAgent } from '../satellite.mjs';
 /** @import { RemoteQueueClient } from '../types.d.ts' */
 
 describe('satellite agent', () => {
+  for (const driver of DRIVERS) {
+    it(`heartbeats with its agent CLIs once it has looked (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      await t.services.nodes.register({
+        id: t.nodeId,
+        name: 'sat',
+        role: 'satellite',
+        version: '1',
+      });
+      /** @type {any[]} */
+      const beats = [];
+      const ctx = /** @type {ModuleContext} */ (
+        /** @type {unknown} */ ({
+          nodeId: t.nodeId,
+          paths: t.paths,
+          services: t.services,
+          log: createLogger({ level: 'silent' }),
+          config: {
+            cluster: {
+              mode: 'satellite',
+              nodeName: 'sat',
+              labels: [],
+              capacity: 2,
+              capabilities: ['agents'],
+            },
+            executor: { agentUser: null },
+          },
+        })
+      );
+      registerDetector(
+        ctx,
+        /** @type {any} */ ({
+          detect: async () => ({ installed: true, version: '1.2.3' }),
+        })
+      );
+      const client = /** @type {RemoteQueueClient} */ (
+        /** @type {unknown} */ ({
+          baseUrl: 'https://primary.test',
+          join: async () => ({ primary: { instance: 'in_1' } }),
+          nodeHeartbeat: async (/** @type {any} */ { stats }) => {
+            beats.push(stats);
+
+            return { draining: false };
+          },
+        })
+      );
+      const agent = createSatelliteAgent(ctx, { client });
+
+      await waitUntil(async () => {
+        await agent.runOnce();
+
+        return Boolean(beats.at(-1)?.agents);
+      });
+
+      // The first heartbeat does not wait for the CLIs.
+      assert.equal(beats[0].agents, undefined);
+      if (process.platform === 'linux') {
+        assert.deepEqual(beats.at(-1).agents[0].detected, {
+          installed: true,
+          version: '1.2.3',
+          authenticated: undefined,
+        });
+      }
+    });
+  }
+
   it('heartbeats without its job limit when it cannot work it out', async () => {
     /** @type {any[]} */
     const beats = [];

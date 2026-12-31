@@ -286,7 +286,9 @@ Before you reinstall a satellite under its old name, run `vespiary nodes rm <old
 joins as `<name>-2`, and the old name still means the node that is gone. If that happened, remove the
 old node and restart the satellite.
 
-The satellite's login is separate from the primary's, for the same account
+You can do this from the primary's dashboard too: **Integrations**, then **Agents**, lists each
+satellite's agent CLIs with a **Sign in** for each. The satellite's login is separate from the
+primary's, for the same account
 ([providers.md](providers.md#signing-in-on-a-satellite)). Disabling or removing the account on the
 primary reaches the satellite too. A satellite can also have accounts the primary doesn't know: run
 `vespiary accounts add codex --cli-login --login` on it.

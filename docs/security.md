@@ -1273,6 +1273,10 @@ sign-in answers only the token or web session that started it: another admin get
   The restarted daemon never installs it. Start a new sign-in and remove the abandoned directory
   once the old CLI has exited.
 
+A satellite's heartbeat says which agent CLIs it has, their versions and whether its jobs find a
+login, never a path, an error text or anything from a login file. Whoever may read the cluster sees
+this, and the dashboard takes only the providers it knows, yes or no answers and the version from it.
+
 A sign-in [on a satellite](providers.md#signing-in-on-a-satellite) follows the same rules, and each
 side checks what the other sends:
 

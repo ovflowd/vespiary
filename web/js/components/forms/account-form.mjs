@@ -87,15 +87,16 @@ export const WeightField = props =>
   />`;
 
 /**
- * The label and weight of an account.
+ * The label and weight of an account. A form that only needs a name leaves
+ * the weight at its default.
  *
  * @param
- * {{ draft: Record<string, any>, set: (key: 'label' | 'weight') => (value: string) => void, errors: Record<string, string>, suggested?: string }}
- * props - Field values, a setter factory, field errors and the label an
- * empty one takes, for a new account
+ * {{ draft: Record<string, any>, set: (key: 'label' | 'weight') => (value: string) => void, errors: Record<string, string>, suggested?: string, labelOnly?: boolean }}
+ * props - Field values, a setter factory, field errors, the label an empty
+ * one takes, for a new account, and whether to ask for nothing else
  * @returns {Markup} The fields
  */
-export const LabelAndWeight = ({ draft, set, errors, suggested }) =>
+export const LabelAndWeight = ({ draft, set, errors, suggested, labelOnly }) =>
   html`<div class="form-grid">
     <${TextField}
       label="Label"
@@ -106,12 +107,16 @@ export const LabelAndWeight = ({ draft, set, errors, suggested }) =>
       hint=${suggested && 'Left empty, it takes the name shown.'}
       error=${errors.label}
     />
-    <${WeightField}
-      value=${draft.weight}
-      onInput=${set('weight')}
-      required=${!suggested}
-      error=${errors.weight}
-    />
+    ${
+      labelOnly
+        ? null
+        : html`<${WeightField}
+            value=${draft.weight}
+            onInput=${set('weight')}
+            required=${!suggested}
+            error=${errors.weight}
+          />`
+    }
   </div>`;
 
 /**
@@ -161,25 +166,27 @@ const ProviderAndKind = ({
  * Adds a provider account (API key, OAuth token or CLI login). POST /accounts.
  *
  * @param
- * {{ onDone: (account: any) => void, onCancel?: () => void, provider?: string }}
- * props - Called with the new account, cancel handler, and the provider picked
- * first
+ * {{ onDone: (account: any) => void, onCancel?: () => void, provider?: string, authKind?: AuthKind }}
+ * props - Called with the new account, cancel handler, the provider picked
+ * first, and a credential kind that leaves no choice of either
  * @returns {Markup} The form
  */
 export const AccountForm = ({
   onDone,
   onCancel,
   provider: initialProvider = 'claude',
+  authKind: fixedKind,
 }) => {
-  const edits = useNewAccount(initialProvider);
+  const edits = useNewAccount(initialProvider, fixedKind);
   const { values: draft, set } = edits;
   const { provider, authKind } = draft;
   const info = accountProvider(provider);
   const kinds = Object.keys(info?.auth ?? {});
   const kind = kinds.includes(authKind) ? authKind : (kinds[0] ?? 'api_key');
   const existing = useAccounts();
+  const name = info?.label ?? provider;
   const suggested = freeLabel(
-    `${info?.label ?? provider} ${AUTH_KIND_LABELS[kind]}`,
+    fixedKind ? name : `${name} ${AUTH_KIND_LABELS[kind]}`,
     (existing.data?.accounts ?? []).map((/** @type {any} */ item) => item.label)
   );
 
@@ -191,19 +198,24 @@ export const AccountForm = ({
   });
 
   return html`<form class="form" onSubmit=${form.onSubmit}>
-    <${ProviderAndKind}
-      provider=${provider}
-      setProvider=${set('provider')}
-      kind=${kind}
-      kinds=${kinds}
-      setKind=${set('authKind')}
-      error=${form.errors.authKind}
-    />
+    ${
+      fixedKind
+        ? null
+        : html`<${ProviderAndKind}
+            provider=${provider}
+            setProvider=${set('provider')}
+            kind=${kind}
+            kinds=${kinds}
+            setKind=${set('authKind')}
+            error=${form.errors.authKind}
+          />`
+    }
     <${LabelAndWeight}
       draft=${draft}
       set=${set}
       errors=${form.errors}
       suggested=${suggested}
+      labelOnly=${Boolean(fixedKind)}
     />
     <${SecretField}
       kind=${kind}
@@ -222,19 +234,21 @@ export const AccountForm = ({
 
 /**
  * @param {string} initialProvider - Default provider for this entry point
+ * @param {string} [fixedKind] - The credential kind of an entry point that
+ * offers no choice
  * @returns {ReturnType<typeof useDraftForm>} The account draft initialized with the entry point's provider.
  */
-function useNewAccount(initialProvider) {
+function useNewAccount(initialProvider, fixedKind) {
   const initial = {
     provider: initialProvider,
-    authKind: '',
+    authKind: fixedKind ?? '',
     label: '',
     secrets: {},
     weight: '1',
   };
   return useDraftForm({
     key: 'account-create',
-    entityId: initialProvider,
+    entityId: fixedKind ? `${initialProvider}:${fixedKind}` : initialProvider,
     serverValue: initial,
     fields: draftFields(initial, ['secrets']),
   });

@@ -588,8 +588,9 @@ On **Agents**, **Installed** and an agent account's own page, choose **Sign in**
 for the agent account. **Sign in** is a labelled button while a sign-in is needed; signing in again
 is an icon. Review the current terms first if prompted. A **Connected** account may have
 passed a check on another machine. CLI sign-in runs on the node answering the dashboard request. On
-the primary, the account's page also signs a CLI login in on a
-[satellite](providers.md#signing-in-on-a-satellite), under **Other nodes**. Otherwise, run
+the primary, the **Agents** page and the account's own page also sign a CLI login in on a
+[satellite](providers.md#signing-in-on-a-satellite): in its **Agent CLIs on <name>** table, or under
+**Other nodes**. Otherwise, run
 `vespiary accounts ls` on the other node and use its provider and label, for example
 `vespiary accounts login codex/default`. [Satellites](cluster.md#satellites) have their own
 accounts.

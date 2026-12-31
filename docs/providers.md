@@ -449,7 +449,22 @@ vespiary accounts login claude/me --node gpu-box --qr      # paste the code the 
 vespiary accounts login codex/me --node gpu-box --cancel   # stop the one running there
 ```
 
-In the dashboard, open the account's page and choose **Sign in** under **Other nodes**.
+In the dashboard, on the primary, go to **Integrations**, then **Agents**. Each satellite that runs
+agents has a table **Agent CLIs on <name>**: which CLIs it has, their versions and whether its jobs
+find a login. Choose **Sign in** or **Sign in again** on a row (Claude Code, Codex, Grok and Copilot;
+owners only). The dashboard uses the provider's account, asks which one when there are several, and
+adds one when there is none. Where the primary runs that provider too, it has you sign a new account
+in on the primary first: once a node has an account, its jobs use it instead of the CLI's own login.
+The same sign-in is on the account's own page, under **Other nodes**.
+
+- A satellite reports its CLIs with its heartbeat and looks again about every 10 minutes, so one you
+  installed or signed in by hand there can take that long to show.
+- A satellite that is offline shows what it last reported, without **Sign in**. One that runs an older
+  Vespiary has no report: update it to see its CLIs.
+- From then on, its jobs of that provider use the account, not the satellite's own CLI login.
+- Installing a missing CLI is done on the satellite itself; the copy button gives the command.
+  Members of a PostgreSQL cluster have no tunnel: use their own dashboard. They share the accounts,
+  so sign a new one in on each of them too, or their jobs of that provider can wait.
 
 The satellite runs the provider's CLI and keeps the login. Only the link, the code and the outcome
 travel over its [tunnel](cluster.md#the-tunnel). Once the sign-in works, the satellite adds the

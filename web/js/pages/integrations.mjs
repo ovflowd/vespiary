@@ -182,7 +182,7 @@ export const LoginScope = () => {
     </p>
     ${login && orchestratorLogin(current)}
     ${[...waiting.values()].map(job => signedOut(job, node.id))}
-    ${cluster && html`<p>On the primary, a CLI account’s own page also signs it in on a satellite, under Other nodes. Otherwise, on the other node, run <code>vespiary accounts ls</code> to check its account labels, then <code>vespiary accounts login provider/label</code>.</p>`}
+    ${cluster && html`<p>On the primary, sign a satellite in from its Agent CLIs table on the Agents tab, or from a CLI account’s own page, under Other nodes. Otherwise, on the other node, run <code>vespiary accounts ls</code> to check its account labels, then <code>vespiary accounts login provider/label</code>.</p>`}
   <//>`;
 };
 

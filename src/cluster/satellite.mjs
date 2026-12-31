@@ -6,6 +6,7 @@ import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
 import { sandboxProblemOf } from '#executor/jail-health.mjs';
+import { agentStats } from '#providers/agent-report.mjs';
 
 import {
   HEARTBEAT_MS,
@@ -191,6 +192,7 @@ const heartbeat = async (ctx, client, log) => {
     ...self.stats,
     ...capacity,
     ...logins,
+    ...agentStats(ctx),
     ...(limits && {
       codexLimits: limits
         .filter(record => record.provider === 'codex')
