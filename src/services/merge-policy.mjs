@@ -22,7 +22,7 @@ import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { get as getJob } from './job-read.mjs';
 import { getValue, keys, setValue } from './kv.mjs';
-import { clearHistory, readReview } from './merge-history.mjs';
+import { clearHistory, commissioned, readReview } from './merge-history.mjs';
 import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
 import { workBases } from './work-base.mjs';
@@ -92,8 +92,11 @@ export async function latestReview({ store }, id) {
  * a clear history for both the published commit and the work it continues.
  * @param {ServiceDeps} deps - Job store
  * @param {{id:string,head:string,review:string}} entry - Reviewed work
+ * @param {boolean} [fixRounds] - Whether blockers of earlier rounds that its
+ * own loop got past are fine
  * @returns {Promise<boolean>} Whether this review can stand on its own */
-export async function independentReview(deps, { id, head, review }) {
+export async function independentReview(deps, entry, fixRounds) {
+  const { id, head, review } = entry;
   // The daemon queues check repair reviews as merge-queue. A review
   // attached to a loop later keeps its original creator.
   const latest = await latestReview(deps, id);
@@ -103,18 +106,11 @@ export async function independentReview(deps, { id, head, review }) {
     latest.state !== 'succeeded' ||
     latest.metadata.verdict !== 'APPROVED' ||
     latest.metadata.reviewedSha !== head ||
-    latest.metadata.ownWork ||
-    latest.metadata.byHand ||
-    !(
-      latest.createdBy === 'review-autopilot' ||
-      latest.createdBy === 'merge-queue' ||
-      // A copy a person asked for keeps the instructions of its source.
-      (/^person:[^:]+$/.test(latest.createdBy) && !latest.metadata.tokenId)
-    )
+    !commissioned(latest)
   ) {
     return false;
   }
-  return clearHistory(deps.store, latest, id, head);
+  return clearHistory(deps.store, latest, { id, head, fixRounds });
 }
 
 /** @param {ServiceDeps['store']} store - Job store

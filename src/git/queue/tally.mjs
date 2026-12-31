@@ -79,7 +79,7 @@ export const approver = async (ctx, lane, entry, policy) => {
   return people.length >= needed ? people.at(-1) : granted;
 };
 
-/** @typedef {{granted:Entry[],orchestrator:boolean}} Resting */
+/** @typedef {{granted:Entry[],orchestrated:Set<Entry>,orchestrator:boolean}} Resting */
 
 /** The orchestrator's approval holds as a grant without a giver does, also
  * once a person approved what it had already selected.
@@ -87,23 +87,24 @@ export const approver = async (ctx, lane, entry, policy) => {
  * @param {{lane:Lane,units:Entry[]}} work - What one push would land
  * @param {Policy} policy - Queue requirements
  * @returns {Promise<Resting>} Those that would land on the standing approval or
- * the orchestrator's, and whether it is the orchestrator's for all of them */
+ * the orchestrator's, which of them on the latter, and whether that is all */
 export const restingOnGrant = async (ctx, { lane, units }, policy) => {
   /** @type {Entry[]} */
   const granted = [];
-  let others = false;
+  /** @type {Set<Entry>} */
+  const orchestrated = new Set();
   for (const item of units) {
     const { people, needed, covers } = await tally(ctx, lane, item, policy);
     const by = item.actor ?? covers;
     const enough = by && new Set([...people, by]).size >= needed;
-    const orchestrated = [item.actor, covers].includes(ORCHESTRATOR);
-    if (
-      orchestrated ||
-      (lane.grant && people.length < needed && Boolean(enough))
-    ) {
+    if (by === ORCHESTRATOR || covers === ORCHESTRATOR) {
+      orchestrated.add(item);
       granted.push(item);
-      others ||= !orchestrated;
+    } else if (lane.grant && people.length < needed && Boolean(enough)) {
+      granted.push(item);
     }
   }
-  return { granted, orchestrator: granted.length > 0 && !others };
+  const orchestrator =
+    granted.length > 0 && orchestrated.size === granted.length;
+  return { granted, orchestrated, orchestrator };
 };

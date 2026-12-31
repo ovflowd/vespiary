@@ -74,7 +74,7 @@ let offered = 0;
 
 /** Reviewed work on its own branch, put in the queue.
  * @param {Lab} repo - Fixture
- * @param {{files?:Record<string,string|null>,by?:string}} [work] - What it changes and who queued it
+ * @param {{files?:Record<string,string|null>,by?:string,review?:boolean}} [work] - What it changes, who queued it and whether it is reviewed here
  * @returns {Promise<{id:string,head:string}>} Its job */
 export const offer = async (repo, work = {}) => {
   const name = `work-${offered++}`;
@@ -86,7 +86,9 @@ export const offer = async (repo, work = {}) => {
   repo.hooks.queuedBy = work.by;
   const item = await repo.submit(start);
   repo.hooks.queuedBy = undefined;
-  await repo.review(item);
+  if (work.review !== false) {
+    await repo.review(item);
+  }
   return item;
 };
 

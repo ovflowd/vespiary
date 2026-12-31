@@ -1039,6 +1039,17 @@ It leaves an entry to a person, whose request says why, when:
 - an owner left the commit unticked in a standing or automatic approval, also once that approval is
   gone.
 
+Work that needed a fix round lands too, though a standing approval leaves it to you. The blockers of
+earlier rounds are settled when the [review loop](review-convergence.md) approved exactly this commit
+with its last review, that review has no blocker, Vespiary itself queued the review of every round,
+and the fix report answered every blocker. A disputed blocker is settled only where another model,
+provider or account dismissed it, and a blocker of the landing commit itself only that way. The entry
+still waits for a person when somebody accepted the findings, a triage let a blocker ship, another
+review asked for changes on the commit or its branch, or a review was removed. It also waits where
+you queued one of the loop's reviews yourself, since whoever asks for a review writes its prompt.
+This covers the entry's own loop only: work below it or carried with it needs a history without
+blockers, and so does work that a standing or automatic approval covers.
+
 It needs a required status check on GitHub, as a [standing approval](#standing-approvals) does, also
 when the queue has no `checks` of its own. A required check that is skipped or neutral
 [passes](#queue-and-review). On another host, on a branch that requires no check or

@@ -197,9 +197,10 @@ export const forgetTurnedDown = entry => {
  * land without enough people
  * @returns {Promise<boolean>} Whether the history of a review or decision
  * requires personal approval */
-const refuseHistory = async (ctx, lane, { granted, orchestrator }) => {
+const refuseHistory = async (ctx, lane, { granted, orchestrated }) => {
   let found = false;
   for (const item of granted) {
+    const orchestrator = orchestrated.has(item);
     const required = await needsReviewDecision(ctx, lane, item, orchestrator);
     if (required) {
       found = true;
@@ -227,7 +228,7 @@ export async function needsReviewDecision(
   entry,
   orchestrator = entry.actor === ORCHESTRATOR
 ) {
-  const found = await reviewDecisionReason(ctx, lane, entry);
+  const found = await reviewDecisionReason(ctx, lane, entry, orchestrator);
   if (found) {
     const refusal = orchestrator
       ? 'The orchestrator may not approve this'

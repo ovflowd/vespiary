@@ -109,7 +109,7 @@ export async function orchestratorVerdict(ctx, lane, entry, policy) {
     return { may: false, why: asker };
   }
   const queue = /** @type {Lane} */ (lane);
-  const review = await reviewDecisionReason(ctx, queue, entry);
+  const review = await reviewDecisionReason(ctx, queue, entry, true);
   if (!review) {
     return { may: true };
   }

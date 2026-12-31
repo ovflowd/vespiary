@@ -1,3 +1,4 @@
+/** @import { Job } from '#services/types.d.ts' */
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { standsOnNote } from '#services/queue/stand-in.mjs';
 import { branchWarning } from '#services/work-base.mjs';
@@ -91,12 +92,32 @@ export async function landingWarning(ctx, lane, entry) {
   return { warning, marker };
 }
 
+/** @param {Job|undefined|null} latest - Newest review of the work
+ * @param {{review?:string}} part - Work a grant would rely on
+ * @returns {string} Why its review cannot stand on its own */
+function heldReason(latest, part) {
+  if (latest?.metadata.verdict === 'CHANGES REQUESTED') {
+    return 'A later review asked for changes.';
+  }
+  if (latest && latest.id !== part.review) {
+    return 'A newer review superseded this approval.';
+  }
+  if (latest?.metadata.ownWork) {
+    return 'The node that wrote the work also reviewed it.';
+  }
+  return latest?.metadata.byHand
+    ? 'Somebody queued or changed its review by hand.'
+    : 'Review history requires individual approval.';
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Work whose reviews a grant would rely on
+ * @param {boolean} [orchestrator] - Whether the orchestrator's approval would.
+ * For the entry itself it accepts fix rounds its own loop got past
  * @returns {Promise<{warning?:string,reason?:string}|undefined>} Why the work
  * needs a person: the branch it was built for, or its review history */
-export async function reviewDecisionReason(ctx, lane, entry) {
+export async function reviewDecisionReason(ctx, lane, entry, orchestrator) {
   const { jobs, projects } = ctx.services;
   const project = await projects.get(lane.project);
   const parts = new Set([entry, ...carried(lane, entry)]);
@@ -110,24 +131,13 @@ export async function reviewDecisionReason(ctx, lane, entry) {
     if (onSatellite) {
       return { reason: 'A satellite took part in repairing this work.' };
     }
-    const independent = await jobs.independentReview(part);
+    const independent = await jobs.independentReview(
+      part,
+      orchestrator && part === entry
+    );
     if (!independent) {
       const latest = await jobs.latestReview(part.id);
-      if (latest?.metadata.verdict === 'CHANGES REQUESTED') {
-        return { reason: 'A later review asked for changes.' };
-      }
-      if (latest && latest.id !== part.review) {
-        return { reason: 'A newer review superseded this approval.' };
-      }
-      if (latest?.metadata.ownWork) {
-        return { reason: 'The node that wrote the work also reviewed it.' };
-      }
-      if (latest?.metadata.byHand) {
-        return {
-          reason: 'Somebody queued or changed its review by hand.',
-        };
-      }
-      return { reason: 'Review history requires individual approval.' };
+      return { reason: heldReason(latest, part) };
     }
     const below = await unapprovedBelow(ctx, project, lane, part.review);
     if (below) {
