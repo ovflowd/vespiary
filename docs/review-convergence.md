@@ -285,7 +285,8 @@ two tries before an upgrade move there without an alert.
 
 Vespiary starts a clean-up by itself, at most once a day per project whose review
 loops are on. It uses your provider's usage: set `swarm.review.autoCleanUp` to
-`false` to start them yourself. It never takes what needs your decision, nor what
+`false` to start them yourself. While reviews are paused, one that is queued already
+waits too. It never takes what needs your decision, nor what
 a job [filed](#bugs-noticed-outside-a-review) where its spawns need approval.
 
 ### Commands

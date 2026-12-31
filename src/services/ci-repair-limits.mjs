@@ -17,6 +17,7 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { qualifiedBranchName } from '#web/lib/queue-address.mjs';
 
 import { getValue } from './kv.mjs';
+import { KEEPER } from './review/followup-rules.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Project, QueueDeps, ServiceDeps, SettingsService } from './types.d.ts' */
@@ -121,10 +122,14 @@ export async function isRepairPaused(deps, project, branch) {
 
 /** @param {QueueDeps} deps - Queue
  * @param {Row} row - Queued job
- * @returns {Promise<'CI repair is off'|'CI repair is paused'|null>} Why a job of
- * a repair has to wait */
+ * @returns {Promise<'CI repair is off'|'CI repair is paused'|'review autopilot is paused'|null>}
+ * Why a job that Vespiary started, a repair or a clean-up, has to wait */
 export async function repairHold(deps, row) {
-  const { ciRepair, ciBranch } = fromJson(row.metadata, {});
+  const { ciRepair, ciBranch, followups } = fromJson(row.metadata, {});
+  if (followups && row.created_by === KEEPER) {
+    const { review } = await deps.settings.get('swarm');
+    return review.paused ? 'review autopilot is paused' : null;
+  }
   if (!ciRepair || !AUTOMATIC.has(row.created_by)) {
     return null;
   }

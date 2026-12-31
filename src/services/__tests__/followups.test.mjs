@@ -1717,6 +1717,37 @@ ${report(head, [])}`,
     assert.equal(stillOne.length, 1);
   });
 
+  it(`holds a queued clean-up of its own while reviews are paused (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { settings, queue } = t.services;
+    await reviewed(t, [minor('a', { origin: 'out-of-scope' })]);
+    await pass(t);
+    const queued = await queue.list({ state: 'queued' });
+    const own = queued.find(job => job.createdBy === 'vespiary');
+    const { id } = await t.services.projects.get('demo');
+    const asked = await queue.enqueue(
+      { project: id, title: 'Clean up', prompt: 'x', metadata: own?.metadata },
+      by
+    );
+    /** @returns {Promise<string[]>} The jobs a node gets now */
+    const taken = async () => {
+      const jobs = [];
+      for (let i = 0; i < 2; i++) {
+        const job = await queue.lease({ nodeId: 'local' });
+        jobs.push(...(job ? [job.id] : []));
+      }
+      return jobs;
+    };
+    await settings.update('swarm', { review: { paused: true } });
+    const paused = await taken();
+    assert.deepEqual(paused, [asked.id], 'only the one a person asked for');
+    const { reasons } = await queue.holds([]);
+    assert.deepEqual(reasons, { 'review autopilot is paused': 1 });
+    await settings.update('swarm', { review: { paused: false } });
+    const resumed = await taken();
+    assert.deepEqual(resumed, [own?.id]);
+  });
+
   it(`stops after two failed tries at a follow-up and says so once (${driver})`, async () => {
     await using t = await services();
     const { settings, queue, followups } = t.services;
