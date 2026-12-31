@@ -4,6 +4,7 @@ import { DIGEST_PENDING, DIGEST_SENT, inboxOf } from './notifications.mjs';
 /** @import {Store} from '#store/types.d.ts' */
 /** @import {OccurrenceGroups} from './notification-groups.mjs' */
 /** @import {Person,ServiceDeps,Services} from './types.d.ts' */
+/** @typedef {{seen:Set<string>,legacy:Set<string>}} DigestHistorySnapshot */
 
 // Keep the original namespace so existing completion lines still replay.
 const DIGEST_POSITIONS = 'notification-sent-completions';
@@ -26,20 +27,33 @@ export const savePending = async (services, id, queue) => {
  * Bind digest history to the shared store and preserve pre-upgrade keys.
  * @param {Store} store - Shared database
  * @param {Services['kv']} kv - Legacy history
- * @returns {{read:(id:string)=>Promise<string[]>,
+ * @returns {{snapshot:(id:string)=>Promise<DigestHistorySnapshot>,
+ * read:(id:string)=>Promise<string[]>,
  * remember:(id:string,keys:Iterable<string>)=>Promise<void>}} Digest history
  */
-export const createDigestHistory = (store, kv) => ({
+export const createDigestHistory = (store, kv) => {
   /**
    * @param {string} id - Personal channel key
-   * @returns {Promise<string[]>} Delivered occurrences
+   * @returns {Promise<DigestHistorySnapshot>} Delivered keys and legacy headlines
    */
-  async read(id) {
-    const legacy = await kv.get(DIGEST_SENT, id);
-    return deliveryHistory(store, id, legacy);
-  },
-  remember: rememberDelivery.bind(null, store),
-});
+  const snapshot = async id => {
+    /** @type {string[] | undefined} */
+    const saved = await kv.get(DIGEST_SENT, id);
+    const legacy = saved ?? [];
+    const seen = await deliveryHistory(store, id, legacy);
+    return { seen: new Set(seen), legacy: new Set(legacy) };
+  };
+  return {
+    snapshot,
+    /** @param {string} id - Personal channel key
+     * @returns {Promise<string[]>} All delivered keys */
+    async read(id) {
+      const { seen } = await snapshot(id);
+      return [...seen];
+    },
+    remember: rememberDelivery.bind(null, store),
+  };
+};
 
 /**
  * Record successful delivery independently of the remaining batch's age.

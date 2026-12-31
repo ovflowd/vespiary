@@ -1,4 +1,32 @@
 /** @import {Store} from '#store/types.d.ts' */
+/** @import {OccurrenceGroups} from './notification-groups.mjs' */
+
+/**
+ * Legacy headlines acknowledged their entire group at the time. Any
+ * occurrence newer than the headline still needs its own acknowledgement.
+ * @param {OccurrenceGroups} groups - Currently visible groups, newest first
+ * @param {{seen:ReadonlySet<string>,legacy:ReadonlySet<string>}} history - All seen keys and legacy headlines
+ * @returns {string[]} Older occurrences that inherit delivery
+ */
+export const inheritedDeliveryKeys = (groups, { seen, legacy }) => {
+  /** @type {string[]} */
+  const keys = [];
+  if (!legacy.size) {
+    return keys;
+  }
+  for (const group of groups.values()) {
+    const first = group.findIndex(({ row }) => legacy.has(row.key));
+    if (first < 0) {
+      continue;
+    }
+    for (const { row } of group.slice(first + 1)) {
+      if (!seen.has(row.key)) {
+        keys.push(row.key);
+      }
+    }
+  }
+  return keys;
+};
 
 /**
  * Read exact occurrence markers alongside the pre-upgrade history.

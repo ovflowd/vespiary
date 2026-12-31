@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { unreadOccurrences } from '#services/notification-groups.mjs';
+import { inheritedDeliveryKeys } from '#services/notification-history.mjs';
 import { inboxOf, deliverySchema } from '#services/notifications.mjs';
 
 import { lookupRecipient } from '../direct-message.mjs';
@@ -57,21 +58,7 @@ export async function testDevice(services, person, id) {
  * @param {OccurrenceGroups} groups - Currently visible groups, newest first
  */
 async function acknowledgeLegacy(devices, person, device, groups) {
-  if (!device.legacy.size) {
-    return;
-  }
-  const keys = [];
-  for (const group of groups.values()) {
-    const first = group.findIndex(({ row }) => device.legacy.has(row.key));
-    if (first < 0) {
-      continue;
-    }
-    for (const { row } of group.slice(first + 1)) {
-      if (!device.seen.has(row.key)) {
-        keys.push(row.key);
-      }
-    }
-  }
+  const keys = inheritedDeliveryKeys(groups, device);
   if (keys.length) {
     await devices.acknowledge(person, device.id, keys);
     for (const key of keys) {

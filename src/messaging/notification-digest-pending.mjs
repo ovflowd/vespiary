@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { savePending } from '#services/notification-digests.mjs';
+import { inheritedDeliveryKeys } from '#services/notification-history.mjs';
 import {
   DIGEST_PENDING,
   digestLine,
@@ -77,8 +78,8 @@ export const collectPending = async (
   person,
   { id, now, eligible }
 ) => {
-  const [previous, waiting, lastSent] = await Promise.all([
-    services.digestHistory.read(id),
+  const [history, waiting, lastSent] = await Promise.all([
+    services.digestHistory.snapshot(id),
     services.kv.get(DIGEST_PENDING, id),
     services.kv.get('notification-last-sent', id),
   ]);
@@ -90,9 +91,17 @@ export const collectPending = async (
     pending: waiting,
     occurrenceGroups,
   });
-  const seen = new Set(previous);
+  const inherited = inheritedDeliveryKeys(occurrenceGroups, history);
+  if (inherited.length) {
+    await services.kv.transaction(() =>
+      services.digestHistory.remember(id, inherited)
+    );
+    for (const key of inherited) {
+      history.seen.add(key);
+    }
+  }
   const { groups, queue } = pendingGroups(items, occurrenceGroups, {
-    seen,
+    seen: history.seen,
     waiting,
     now,
     eligible,

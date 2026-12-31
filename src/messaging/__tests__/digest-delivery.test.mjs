@@ -526,6 +526,81 @@ for (const channel of ['web', 'telegram']) {
   });
 }
 
+for (const [scenario, expected] of /** @type {const} */ ([
+  ['unchanged legacy group', 0],
+  ['newer occurrence after legacy acknowledgement', 1],
+  ['exact occurrence marker', 1],
+])) {
+  it(`reconciles Telegram digest history: ${scenario}`, async t => {
+    h = await createHarness({
+      channels: [
+        { id: 'tg', platform: 'telegram', secrets: { botToken: '123:abc' } },
+      ],
+    });
+    const { services, clock, store } = h;
+    const person = await services.people.get('Alice');
+    await linkChat(h, person.id, 'tg', { from: '456', chatId: '456' });
+    h.sent('tg').length = 0;
+    const owner = `person:${person.id}`;
+    const subscription = `${owner}:telegram`;
+    await services.kv.set('notification-delivery', owner, {
+      action: 'delivery',
+      kinds: ['alert'],
+      channels: ['telegram'],
+      start: 0,
+      end: 0,
+    });
+    const alert = () =>
+      services.eventsLog.append('alert', {
+        data: { level: 'error', kind: 'test.error', text: 'Repeated alert' },
+      });
+    await alert();
+    clock.advance(1);
+    await alert();
+    const inbox = await inboxOf(services, person, clock.now());
+    const group = inbox.items.find(item => item.kind === 'alert');
+    assert.equal(group?.occurrences, 2);
+    const older = group.history?.[0]?.key;
+    assert.ok(older);
+    const exact = scenario === 'exact occurrence marker';
+    if (exact) {
+      await services.digestHistory.remember(subscription, [group.key]);
+    } else {
+      await services.kv.set('notification-sent', subscription, [group.key]);
+    }
+
+    clock.advance(600000);
+    const writes = [[older]];
+    if (scenario === 'newer occurrence after legacy acknowledgement') {
+      await alert();
+      const current = await inboxOf(services, person, clock.now());
+      const newest = current.items.find(item => item.kind === 'alert');
+      assert.equal(newest?.occurrences, 3);
+      writes.push([newest.key]);
+    }
+    const remember = t.mock.method(services.digestHistory, 'remember');
+    await deliverInbox(digestContext(h));
+    assert.equal(dms(h, 'tg').length, expected);
+    assert.deepEqual(
+      remember.mock.calls.map(({ arguments: [, keys] }) => [...keys]),
+      writes
+    );
+    const markers = await store.all(
+      'SELECT occurrence FROM notification_delivery_markers WHERE scope = ?',
+      [subscription]
+    );
+    assert.deepEqual(
+      new Set(markers.map(row => row.occurrence)),
+      new Set([...writes.flat(), ...(exact ? [group.key] : [])])
+    );
+    const saved = await services.kv.get('notification-sent', subscription);
+    assert.deepEqual(saved, exact ? undefined : [group.key]);
+    clock.advance(600000);
+    await deliverInbox(digestContext(h));
+    assert.equal(dms(h, 'tg').length, expected);
+  });
+}
+
 for (const total of [1000, 1001]) {
   it(`does not resend a digest with ${total} open unread requests`, async () => {
     h = await createHarness({
