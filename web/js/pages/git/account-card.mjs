@@ -109,7 +109,7 @@ const AccountActions = ({
  * it is its host's default, its last test and expiry, and its buttons.
  *
  * @param
- * {{ account: any, page?: string, check?: Markup, onTest: (account: any) => Promise<void>, onRemove?: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, onEdit?:()=>void, status?: { label: string, tone: Tone, icon?: string, detail?: string }, actions?: Markup, menu?: Markup, children?: Markup }}
+ * {{ account: any, page?: string, check?: Markup, onTest: (account: any) => Promise<void>, onRemove?: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, onEdit?:()=>void, onToggleCiWrite?:()=>Promise<void>, status?: { label: string, tone: Tone, icon?: string, detail?: string }, actions?: Markup, menu?: Markup, children?: Markup }}
  * props - The account, the path of its own page for a list to link, its
  * selection control, its test and remove actions, and what its own page shows
  * in place of the last test, beside its test, in its menu in place of Remove,
@@ -124,6 +124,7 @@ export const AccountCard = ({
   onRemove,
   onVerify,
   onEdit,
+  onToggleCiWrite,
   status,
   actions,
   menu,
@@ -156,7 +157,7 @@ export const AccountCard = ({
       >
       ${account.isDefault ? html`<${Badge} tone="info" plain=${true}>Default for ${account.host}<//>` : null}
     </div>
-    ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} />` : null}
+    ${account.connection && onVerify && onEdit ? html`<${GitGrantsPanel} account=${account} onVerify=${onVerify} onEdit=${onEdit} onToggleCiWrite=${onToggleCiWrite} />` : null}
     <${GitLoginTool} method=${account.method} hostType=${account.hostType} />
     ${account.expiresAt ? html`<p class="muted small">Expires <${Time} at=${account.expiresAt} /></p>` : null}
     ${children}

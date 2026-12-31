@@ -40,13 +40,30 @@ export async function checkOwner({ custom, destination, ref, commit }, old) {
   }
   return async status => {
     const flag = old ? ' ' : '*';
-    const confirmed = status.split('\n').some(line => {
-      const [action, pair] = line.split('\t');
-      return action === flag && pair?.endsWith(`:${ref}`);
-    });
-    if (!confirmed) {
+    if (!confirmedUpdate(status, ref, flag)) {
       throw conflict('push refused: cannot confirm job branch update');
     }
     await record?.(commit);
   };
+}
+
+/** @param {string} status - Porcelain push output
+ * @param {string} ref - Destination
+ * @param {string} flag - Expected update kind
+ * @returns {boolean} Whether Git confirmed this exact update */
+function confirmedUpdate(status, ref, flag) {
+  return status.split('\n').some(line => {
+    const [action, pair] = line.split('\t');
+    return action === flag && pair?.endsWith(`:${ref}`);
+  });
+}
+
+/** Only a confirmed fast-forward displaces the advertised commit.
+ * @param {PublicationTarget} target - Authorized destination
+ * @param {string} status - Porcelain result
+ * @param {string} previous - Advertised SHA */
+export async function observeUpdate(target, status, previous) {
+  const { destination, commit, ref, observe } = target;
+  const move = confirmedUpdate(status, ref, ' ') ? { previous } : undefined;
+  await observe?.(destination.branch, commit, move);
 }

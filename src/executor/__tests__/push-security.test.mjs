@@ -86,47 +86,71 @@ for (const rejectCleanup of [false, true]) {
   });
 }
 
-it('checks the current project patterns again on a deferred custom push', async t => {
-  const { pushJob } = await import('../push-job.mjs');
-  const h = await createExecutorHarness();
-  const source = await createSourceRepo();
-  h.track(source);
-  const executor = h.executor();
-  cleanupExecutors(t, h, executor);
-  const branch = 'feat/ui-tabs';
-  const providerOverrides = { jobBranchPatterns: ['feat/ui-*'] };
-  const project = await h.services.projects.create({
-    name: 'demo',
-    sourceKind: 'git',
-    source: `file://${source}`,
-    defaultBranch: 'main',
-    providerOverrides,
-    setupCommand: 'echo generated > setup-output.txt',
+for (const branchCase of [
+  'removed custom pattern',
+  'unrelated round with rerun metadata',
+]) {
+  it(`uses the job branch on a deferred push with ${branchCase}`, async t => {
+    const { pushJob } = await import('../push-job.mjs');
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    cleanupExecutors(t, h, executor);
+    const branch = 'feat/ui-tabs';
+    const providerOverrides = { jobBranchPatterns: ['feat/ui-*'] };
+    const project = await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      defaultBranch: 'main',
+      providerOverrides,
+      setupCommand: 'echo generated > setup-output.txt',
+    });
+    let original;
+    if (branchCase === 'unrelated round with rerun metadata') {
+      original = await h.services.queue.enqueue(
+        { project: 'demo', title: 'Earlier job', prompt: 'Go.' },
+        { by: 'test' }
+      );
+      await h.store.run('UPDATE jobs SET state=? WHERE id=?', [
+        'succeeded',
+        original.id,
+      ]);
+    }
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        title: 'Edit',
+        prompt: 'Go.',
+        branch,
+        provider: 'claude',
+        ...(original && { metadata: { rerunOf: original.id } }),
+      },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    await h.services.projects.update(project.id, { providerOverrides: {} });
+    const legacyBranch = original ? `vespiary/${original.id}-r2` : branch;
+    if (original) {
+      await h.store.run('UPDATE jobs SET branch=? WHERE id=?', [
+        legacyBranch,
+        job.id,
+      ]);
+    }
+    const sent = await pushJob(h.ctx, job.id);
+    assert.equal(sent.metadata.pushed, true);
+    assert.equal(sent.branch, `vespiary/${job.id}`);
+    assert.equal(git(source, ['branch', '--list', legacyBranch]), '');
+    assert.equal(git(source, ['rev-parse', sent.branch]), done.metadata.commit);
   });
-  const job = await h.services.queue.enqueue(
-    {
-      project: 'demo',
-      title: 'Edit',
-      prompt: 'Go.',
-      branch,
-      provider: 'claude',
-    },
-    { by: 'test' }
-  );
-  await executor.start();
-  const done = await waitForState(h.services, job.id, [
-    'succeeded',
-    'failed',
-    'parked',
-  ]);
-  assert.equal(done.state, 'succeeded', done.error ?? '');
-  await h.services.projects.update(project.id, { providerOverrides: {} });
-  const sent = await pushJob(h.ctx, job.id);
-  assert.equal(sent.metadata.pushed, true);
-  assert.equal(sent.branch, `vespiary/${job.id}`);
-  assert.equal(git(source, ['branch', '--list', branch]), '');
-  assert.equal(git(source, ['rev-parse', sent.branch]), done.metadata.commit);
-});
+}
 
 it('keeps an allowed custom name on a deferred push', async t => {
   const { pushJob } = await import('../push-job.mjs');

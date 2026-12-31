@@ -40,6 +40,7 @@ it('starts one landing worker even with a stored automatic grant', async test =>
       [
         5000,
         CLI_REFRESH_MS,
+        5000, // Queued run cancellation is independent of CI observation.
         CREDENTIAL_RETRY_MS,
         5000,
         5000,
@@ -226,7 +227,24 @@ for (const driver of DRIVERS) {
         { project: p.id, title: 'work', prompt: 'work', branch },
         { by: 'agent' }
       );
-    await enqueue('vespiary/j_0123456789012345678901-r1');
+    const work = await queue.enqueue(
+      { project: p.id, title: 'work', prompt: 'work' },
+      { by: 'agent' }
+    );
+    const lease = await queue.lease({ nodeId: 'node' });
+    assert.ok(lease);
+    const workBranch = `vespiary/${work.id}`;
+    await queue.markRunning(work.id, lease.leaseToken, { branch: workBranch });
+    await queue.enqueue(
+      {
+        project: p.id,
+        title: 'fix',
+        prompt: 'fix',
+        parentId: work.id,
+        branch: `${workBranch}-r1`,
+      },
+      { by: 'agent' }
+    );
     await assert.rejects(enqueue('feature'), /non-job branch/);
     for (const branch of ['production', 'stable', 'extra']) {
       await assert.rejects(enqueue(branch), /protected/);

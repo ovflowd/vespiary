@@ -29,19 +29,23 @@ const GIT = /** @type {const} */ ({
 });
 
 /**
- * Replacing what an account signs in with. The account is read by id, as the
- * route changes it.
+ * Describe a sensitive change to the account the route changes by id.
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {string} id - The account
+ * @param {string} [action] - Words before the account label
  * @returns {Promise<SensitiveAction>} The action
  */
-const replaces = async (ctx, id) => {
+const accountAction = async (
+  ctx,
+  id,
+  action = 'Replace the credential of the Git account'
+) => {
   const account = await ctx.services.git.getAccount(id, { idOnly: true });
 
   return {
     ...GIT,
-    sentence: `Replace the credential of the Git account ${quoted(account.label)}`,
+    sentence: `${action} ${quoted(account.label)}`,
   };
 };
 
@@ -60,7 +64,7 @@ export const addsAccount = body => async (ctx, request) => {
   const input = /** @type {any} */ (readWithoutTerms(body, request));
 
   if (input.accountId) {
-    return replaces(ctx, input.accountId);
+    return accountAction(ctx, input.accountId);
   }
 
   const host = input.host ?? new URL(input.baseUrl).host;
@@ -82,7 +86,24 @@ export const replacesCredential = (body, field) => async (ctx, request) => {
   const { id = '' } = /** @type {{ id?: string }} */ (request.params);
   const input = /** @type {any} */ (validate(body, request.body, 'body'));
 
-  return input[field] === undefined ? null : replaces(ctx, id);
+  return input[field] === undefined ? null : accountAction(ctx, id);
+};
+
+/**
+ * Replacing a credential or allowing CI write grants account authority.
+ *
+ * @param {z.ZodType<{token:string}|{enableCiWrite:boolean}>} body - Permissions update
+ * @returns {ActionReader} The action's reader
+ */
+export const changesPermissions = body => async (ctx, request) => {
+  const { id = '' } = /** @type {{ id?: string }} */ (request.params);
+  const input = validate(body, request.body, 'body');
+  if ('token' in input) {
+    return accountAction(ctx, id);
+  }
+  return input.enableCiWrite
+    ? accountAction(ctx, id, 'Allow CI write for the Git account')
+    : null;
 };
 
 /**

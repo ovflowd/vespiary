@@ -139,6 +139,9 @@ const HostSetup = ({ draft, set, server, onReport }) => {
       value=${kind}
       options=${Object.keys(HOSTS)}
       onChange=${(/** @type {string} */ next) => {
+        if (next !== 'github' && draft.selected.ci === 'write') {
+          set('selected')({ ...draft.selected, ci: 'read' });
+        }
         set('kind')(next);
         set('baseUrl')(HOSTS[next]);
         set('auth')(METHODS[next]?.[0]?.value);
@@ -250,6 +253,7 @@ const AccessFields = ({ draft, set, plan, replacement, server }) => {
     ${replacement ? html`<p>Renewal keeps existing and requested permissions. You can add more below.</p>` : null}
     <${GitPermissionPicker}
       value=${draft.selected}
+      github=${draft.kind === 'github'}
       unavailable=${unsupported}
       onChange=${set('selected')}
     />
