@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { adoptQueues } from '../adoption.mjs';
+import { adoptQueues, saveControl } from '../adoption.mjs';
 import { digest, laneFor, policyFor } from '../policy.mjs';
 import { readLane } from '../state.mjs';
 
@@ -358,4 +358,26 @@ it('keeps a qualified implicit lane from earlier terms for the same repository',
   const lane = await readLane(ctx, updated);
   assert.equal(lane.base, 'refs/heads/next');
   assert.equal(lane.entries[0]?.id, id);
+});
+
+it('keeps what an owner left out of the grants of queues it brings back or revokes', async () => {
+  await using t = await createTestServices();
+  const ctx = contextOf(t);
+  const p = await projectWith(t, standing);
+  const id = await work(t, p);
+  const key = await inUse(t, p, [entry(id, { state: 'waiting' })]);
+  const left = await t.services.kv.get(ns, key);
+  left.grant.excludedCommits = ['left-out'];
+  await t.services.kv.set(ns, key, left);
+
+  const old = await readLane(ctx, p);
+  await saveControl(ctx, p, { old, lane: old, action: 'revoke' });
+  const revoked = await t.services.kv.get(ns, key);
+  assert.equal(revoked.grant, undefined);
+  assert.deepEqual(revoked.declined, ['left-out']);
+
+  await t.services.kv.set(ns, key, left);
+  await adoptQueues(ctx, p, 'main');
+  const { declined } = await readLane(ctx, p);
+  assert.deepEqual(declined, ['left-out']);
 });

@@ -1,8 +1,9 @@
 import { onOneLine, truncate } from '#core/text.mjs';
 
 import { ownPart } from '../contributors.mjs';
+import { ORCHESTRATOR } from './constants.mjs';
+import { commitKey, reviewKey } from './declined.mjs';
 import { inherited, ofThisVersion } from './entry-approvals.mjs';
-import { digest } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
 import { vetted } from './repair-policy.mjs';
 
@@ -14,17 +15,8 @@ import { vetted } from './repair-policy.mjs';
 // What work a standing or automatic approval is about. Whether it still stands
 // is in `approvals.mjs`.
 
-/** @param {Entry} entry - Reviewed work
- * @returns {string} A single review of an exact change */
-export const reviewKey = ({ id, head, review }) =>
-  digest(JSON.stringify([id, head, review]));
-
-/** @param {Entry} entry - Reviewed work
- * @returns {string} An exact change, whoever reviewed it */
-export const commitKey = ({ id, head }) => digest(JSON.stringify([id, head]));
-
 /** A grant stored by an earlier release names the review only.
- * @param {NonNullable<Lane['grant']>} grant - Current authorization
+ * @param {Pick<NonNullable<Lane['grant']>,'excluded'|'excludedCommits'>} grant - Current authorization
  * @param {Entry} entry - Reviewed work
  * @returns {boolean} Whether its giver left it out */
 const excludes = ({ excluded, excludedCommits }, entry) =>
@@ -38,7 +30,17 @@ const excludes = ({ excluded, excludedCommits }, entry) =>
  * @param {Entry} entry - Work selected to land
  * @returns {boolean} Whether it lands on a grant */
 export const restsOnGrant = entry =>
+  entry.actor !== ORCHESTRATOR &&
   !ofThisVersion(entry).some(({ by }) => by === entry.actor);
+
+/** An owner who left a commit out of a grant said "not this one". For the
+ * orchestrator that holds after the grant is gone.
+ * @param {Granted & Pick<Lane,'declined'>} lane - Current queue
+ * @param {Entry} entry - Reviewed work
+ * @returns {boolean} Whether an owner left it out */
+export const declined = (lane, entry) =>
+  excludes(lane.grant ?? {}, entry) ||
+  Boolean(lane.declined?.includes(commitKey(entry)));
 
 /** Earlier work that lands with an entry: what its combined range adds, and
  * check repairs, unless the queue found that the entry does not hold them.
@@ -110,15 +112,20 @@ export function unaskedChange(entry, parts = [entry]) {
   if (path === null) {
     return `${why} and could not check which files it changes.`;
   }
-  const shown = truncate(onOneLine(path).replaceAll('`', "'"), SHOWN);
-  return `${why}, and it changes \`${shown}\`.`;
+  return `${why}, and it changes ${shownPath(path)}.`;
 }
+
+/** @param {string} path - A changed file
+ * @returns {string} It in a sentence */
+export const shownPath = path =>
+  `\`${truncate(onOneLine(path).replaceAll('`', "'"), SHOWN)}\``;
 
 /** @param {string|undefined} warning - What a request warns about
  * @param {Entry} entry - Work it asks about
+ * @param {string} [why] - Why the orchestrator may not approve it
  * @returns {string} What a person reads before the request itself */
-export const before = (warning, entry) =>
-  [warning, unaskedChange(entry)]
+export const before = (warning, entry, why) =>
+  [warning, unaskedChange(entry) ?? why]
     .filter(Boolean)
     .map(text => `${text} `)
     .join('');

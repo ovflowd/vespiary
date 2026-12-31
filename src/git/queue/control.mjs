@@ -16,6 +16,7 @@ import {
   turnedDownBy,
 } from './approvals.mjs';
 import { settleBatches } from './batch.mjs';
+import { dropGrant } from './declined.mjs';
 import {
   assertIdle,
   edit,
@@ -37,7 +38,7 @@ import { enrollmentTarget, laneBases, policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { revoke } from './revocation.mjs';
 import { setAutomatic } from './rules.mjs';
-import { grantStanding, TURNED_DOWN } from './standing-grant.mjs';
+import { forgetTurnedDown, grantStanding } from './standing-grant.mjs';
 import { readLane, readWorkLane, reviewed } from './state.mjs';
 
 /** @import { QueueControl, Enrollment, Entry, Lane } from './types.d.ts' */
@@ -219,16 +220,13 @@ async function withdrawRejection(ctx, lane, id, actor) {
     forgetApprovals(row, vetoes);
   }
   if (vetoes.includes(String(lane.grant?.actor))) {
-    delete lane.grant;
+    dropGrant(lane);
   }
   // Safe beside an answer given now: only those read above are lifted, each up
   // to its own time, so a newer one holds.
   entry.lifted = { ...entry.lifted, ...latest };
   delete entry.decisionRef;
-  if (entry.reason === TURNED_DOWN) {
-    delete entry.reason;
-    delete entry.unproven;
-  }
+  forgetTurnedDown(entry);
 }
 /** Without a branch, a stop would end one queue and leave the others landing.
  * @param {ModuleContext} ctx - Daemon

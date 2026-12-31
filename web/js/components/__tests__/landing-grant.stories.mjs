@@ -192,3 +192,14 @@ export const GrantsOnlyCheckedReviews = {
     }
   },
 };
+
+/** @type {StoryObj<typeof GrantControls>} */
+export const OrchestratorApproves = {
+  args: { lane: lane([], { ...long, orchestratorApproves: true }) },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('The orchestrator may approve')
+    ).toBeVisible();
+    await expect(canvas.queryByText('Landing grant is off')).toBeNull();
+  },
+};

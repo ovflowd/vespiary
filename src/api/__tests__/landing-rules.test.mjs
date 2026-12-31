@@ -164,6 +164,7 @@ describe('who may loosen the landing approval rule', () => {
     assert.deepEqual(logged.data.landingBefore, {
       minApprovals: 1,
       countOwnApprovals: false,
+      orchestratorApproves: false,
     });
   });
 

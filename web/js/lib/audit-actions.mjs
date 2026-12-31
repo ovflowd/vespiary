@@ -209,6 +209,10 @@ export const AUDIT_ACTIONS = new Map([
   ['person.permissions', 'Changed the permissions of a person'],
   ['project.create', 'Created a project'],
   ['project.update', 'Updated a project'],
+  [
+    'project.orchestrator-approval',
+    'Changed whether the orchestrator may approve',
+  ],
   ['project.delete', 'Removed a project'],
   ['project.import', 'Imported a project'],
   ['queue.clear', 'Cleared the queue'],

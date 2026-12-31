@@ -50,6 +50,28 @@ function grantLabel(lane, active) {
   return `${verb} for ${lane.approvalHours} h`;
 }
 
+/** How the reason of work that waits for checks begins. */
+const CHECK_WAITS = [
+  'The standing approval waits for the required checks of ',
+  "The orchestrator's approval waits for the required checks of ",
+  'Waiting for successful GitHub checks',
+];
+
+/** @param {any[]} live - Work that waits or lands
+ * @returns {{title:string,text:string,tab:string} | undefined} The wait for checks */
+function checkWait(live) {
+  const waiting = live.find(e =>
+    CHECK_WAITS.some(start => e.reason?.startsWith(start))
+  );
+  if (waiting) {
+    return {
+      tab: waiting.category,
+      title: 'Waiting for GitHub checks',
+      text: 'Check that the required workflows run on the candidate branch and pass.',
+    };
+  }
+}
+
 /** @param {any} lane - Current queue and observed landing results
  * @param {boolean} active - Whether the approval window is open
  * @param {boolean} blocked - Whether a previous push needs reconciliation
@@ -76,6 +98,14 @@ function blocker(lane, active, blocked) {
       text: `${candidateCheck(checked)} This candidate still needs individual approval.`,
     };
   }
+  if (!active && lane.orchestratorApproves) {
+    return (
+      checkWait(live) ?? {
+        title: 'The orchestrator may approve',
+        text: 'Reviewed work lands once GitHub’s required checks pass.',
+      }
+    );
+  }
   if (!active) {
     return {
       tone: 'warn',
@@ -85,12 +115,7 @@ function blocker(lane, active, blocked) {
         : 'Changes need individual approval until an owner enables the grant with a passkey.',
     };
   }
-  const waitingForChecks = live.find(
-    e =>
-      e.reason?.startsWith(
-        'The standing approval waits for the required checks of '
-      ) || e.reason?.startsWith('Waiting for successful GitHub checks')
-  );
+  const waitingForChecks = checkWait(live);
   const individual = live.find(
     e =>
       !e.approved &&
@@ -106,13 +131,7 @@ function blocker(lane, active, blocked) {
       title: 'Some work needs individual approval',
     };
   }
-  if (waitingForChecks) {
-    return {
-      tab: waitingForChecks.category,
-      title: 'Waiting for GitHub checks',
-      text: 'Check that the required workflows run on the candidate branch and pass.',
-    };
-  }
+  return waitingForChecks;
 }
 
 /** What the signed-in person may do with the grant, what ends it last. Giving

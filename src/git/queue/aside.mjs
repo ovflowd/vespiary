@@ -9,7 +9,7 @@ import {
   NoRequiredChecks,
   RequiredCIFailed,
 } from '../required-ci.mjs';
-import { approver, turnedDownBy } from './approvals.mjs';
+import { turnedDownBy } from './approvals.mjs';
 import { landingUnits, releaseAll } from './batch.mjs';
 import {
   isAside,
@@ -24,6 +24,7 @@ import { nextEntry } from './merge.mjs';
 import { accept, plain } from './recall.mjs';
 import { requeue } from './retry.mjs';
 import { ciReady, holdGranted, refusedRecall } from './standing-grant.mjs';
+import { approver } from './tally.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */

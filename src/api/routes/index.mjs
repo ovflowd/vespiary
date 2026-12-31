@@ -19,6 +19,7 @@ import { registerLogRoutes } from './logs.mjs';
 import { registerMemberRoutes } from './members.mjs';
 import { registerMemoryRoutes } from './memories.mjs';
 import { registerNodeRoutes } from './nodes.mjs';
+import { registerOrchestratorApprovalRoutes } from './orchestrator-approval.mjs';
 import { registerPeopleRoutes } from './people.mjs';
 import { registerProjectRoutes } from './projects.mjs';
 import { registerQueueRoutes } from './queue.mjs';
@@ -47,6 +48,7 @@ const REGISTRARS = [
   registerAccountRoutes,
   registerTermsRoutes,
   registerProjectRoutes,
+  registerOrchestratorApprovalRoutes,
   registerQueueRoutes,
   registerReferenceRoutes,
   registerJobRoutes,

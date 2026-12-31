@@ -1,5 +1,6 @@
 import { VespiaryError, isVespiaryError } from '#core/errors.mjs';
 
+import { declinedAfter } from './declined.mjs';
 import { needsReconciliation, resetEntry } from './edit-entry.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { laneFor } from './policy.mjs';
@@ -66,6 +67,7 @@ export function underTerms(lane, terms) {
     ...lane,
     terms,
     grant: undefined,
+    declined: declinedAfter(lane, lane.grant),
     entries: entries.map(e =>
       e.state === 'waiting' ||
       busy.has(e) ||

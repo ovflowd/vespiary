@@ -143,6 +143,93 @@ export const contributors = async (ctx, { entries }, entry, token) => {
   );
 };
 
+/** Also the job whose agent started it, and what it follows up or is a sub-job
+ * of. Work asked for by one person can go on under another name that way.
+ * @param {Job} job - Any job
+ * @returns {unknown[]} Every job it comes from */
+const comesFrom = job => [
+  ...sources(job),
+  job.createdBy.match(/^job:(.+)/)?.[1],
+  ...(job.relations ?? [])
+    .filter(({ type }) => type === 'parent' || type === 'followUpOf')
+    .map(({ relatedId }) => relatedId),
+];
+
+/** The orchestrator's own token is nobody's on purpose: it acts on its own, or
+ * notes whom it acts for.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {string} id - Token that queued work
+ * @returns {Promise<boolean>} Whether it cannot say for whom */
+const namesNobody = async (ctx, id) => {
+  const behind = await ctx.services.tokens.peopleBehind(id);
+  if (!behind || behind[0]) {
+    return !behind;
+  }
+  const { role } = await ctx.services.tokens.get(id);
+  return role !== 'orchestrator';
+};
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Job} job - Any job
+ * @returns {Promise<{names:(string|undefined)[],unsaid:boolean}>} Who asked for
+ * it, and whether a token that did cannot say for whom */
+const askedForJob = async (ctx, job) => {
+  if (job.kind === 'review') {
+    return { names: [], unsaid: false };
+  }
+  const by = await creators(ctx, job);
+  const more = await askers(ctx, job.metadata);
+  const names = [...by, ...more];
+  const id = tokenPrincipal(String(job.metadata.tokenId ?? ''));
+  if (!id) {
+    return { names, unsaid: false };
+  }
+  const unsaid = await namesNobody(ctx, id);
+  return { names, unsaid };
+};
+
+/** Everyone who asked for the work or for anything it comes from. Unlike
+ * `contributors`, whoever asked an agent to fix failed work counts too.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Pick<Lane,'entries'>} lane - Current queue
+ * @param {Entry[]} parts - The work and what lands with it
+ * @returns {Promise<{names:string[],known:boolean}>} Each person as
+ * `person:<id>` and passkeys nobody can place, and whether that is all of them */
+export const askedBy = async (ctx, lane, parts) => {
+  /** @type {(string|undefined)[]} */
+  const names = [];
+  for (const part of parts) {
+    let { people } = part;
+    if (!people) {
+      people = await contributors(ctx, lane, part);
+    }
+    names.push(part.requester, ...people);
+  }
+  /** @type {Set<unknown>} */
+  const jobs = new Set(parts.map(part => part.id));
+  let known = true;
+  for (const id of jobs) {
+    if (typeof id !== 'string') {
+      continue;
+    }
+    const job = await find(ctx, id);
+    if (!job) {
+      known = false;
+      continue;
+    }
+    const asked = await askedForJob(ctx, job);
+    names.push(...asked.names);
+    known &&= !asked.unsaid;
+    for (const source of comesFrom(job)) {
+      jobs.add(source);
+    }
+  }
+  const people = [...new Set(names)].flatMap(name =>
+    name && (isPerson(name) || isUnknown(name)) ? [name] : []
+  );
+  return { names: people, known };
+};
+
 /** @param {Pick<Entry,'author'|'requester'|'people'>} entry - Queued work
  * @param {string} actor - A person
  * @returns {string|undefined} What makes it their own work, for a sentence */

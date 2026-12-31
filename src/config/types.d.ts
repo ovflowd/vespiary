@@ -103,7 +103,10 @@ export interface PlainConfig extends Pick<
 /** What `applySeed` uses of the services, so the CLI's REST facade can implement exactly this. */
 export interface SeedServices {
   settings: Pick<Services['settings'], 'get' | 'isWritten' | 'updateMany'>;
-  projects: Pick<Services['projects'], 'find' | 'create' | 'update'>;
+  projects: Pick<
+    Services['projects'],
+    'find' | 'create' | 'update' | 'setOrchestratorApproval'
+  >;
   people: Pick<Services['people'], 'list' | 'create' | 'update'>;
   accounts: Pick<Services['accounts'], 'list' | 'create' | 'update'>;
 }

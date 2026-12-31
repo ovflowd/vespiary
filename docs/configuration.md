@@ -544,14 +544,17 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
 ### landing
 
-Who has to approve a landing. A project's own values are in `providerOverrides.rules`. Only an owner
-changes them; loosening one, or giving a project a value of its own, takes a passkey on the dashboard
-([merge queue](merge-queue.md#authorize-landing)).
+Who has to approve a landing. A project's own values are in `providerOverrides.rules`, and its own
+value of `orchestratorApproves` is set on the project's **Landing approvals** card. Only an owner
+loosens them; loosening one, or giving a project a value of its own, takes a passkey on the dashboard
+([merge queue](merge-queue.md#authorize-landing)). Whoever manages a project may turn
+`orchestratorApproves` off for it.
 
-| Key                         | Default | Meaning                                                           |
-| --------------------------- | ------- | ----------------------------------------------------------------- |
-| `landing.minApprovals`      | `1`     | 1–5: how many different people approve a tested commit.           |
-| `landing.countOwnApprovals` | `false` | Whether approvals of people who had a part in the work count too. |
+| Key                            | Default | Meaning                                                                                                              |
+| ------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| `landing.minApprovals`         | `1`     | 1–5: how many different people approve a tested commit.                                                              |
+| `landing.countOwnApprovals`    | `false` | Whether approvals of people who had a part in the work count too.                                                    |
+| `landing.orchestratorApproves` | `false` | Whether reviewed work [lands without a person](merge-queue.md#allow-the-orchestrator-to-approve) once checks passed. |
 
 A new installation starts with `landing.countOwnApprovals` on.
 

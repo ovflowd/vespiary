@@ -12,6 +12,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Different people who have to approve the same tested commit.',
   'landing.countOwnApprovals':
     'Off: whoever queued or wrote the work does not approve it, unless nobody else can.',
+  'landing.orchestratorApproves':
+    'Reviewed work lands without a person once GitHub’s required checks pass. No effect if 2 or more approvals are needed, or if the branch requires no checks. Another job on this machine can influence this review.',
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
   'mergeQueue.firstFixModel':

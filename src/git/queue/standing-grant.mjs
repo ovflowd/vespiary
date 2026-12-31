@@ -15,7 +15,6 @@ import {
   holdsRight,
   NEEDS_OWNER,
   rulesFor,
-  tally,
   turnedDownBy,
 } from './approvals.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
@@ -26,9 +25,11 @@ import {
   observeChecks,
   warnUnseen,
 } from './check-reports.mjs';
+import { ORCHESTRATOR } from './constants.mjs';
+import { declinedAfter, reviewKey } from './declined.mjs';
 import { stopItself } from './edit-entry.mjs';
 import { forgetApprovals, givenOn, ofThisVersion } from './entry-approvals.mjs';
-import { includesReview, restsOnGrant, reviewKey } from './grant-cover.mjs';
+import { includesReview, restsOnGrant } from './grant-cover.mjs';
 import {
   canInclude,
   grantCoverage,
@@ -39,6 +40,7 @@ import { ApprovalEnded, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
+import { restingOnGrant } from './tally.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {CheckReader} from '../required-reader.mjs' */
@@ -147,6 +149,7 @@ export const grantStanding = async (
       : { until: since + length * 3600000 }),
     ...coverage,
   };
+  lane.declined = declinedAfter(lane, coverage);
   reconsiderSelected(lane);
   await turnedOn(ctx, lane);
 };
@@ -155,7 +158,10 @@ export const grantStanding = async (
  * @param {Lane} lane - Queue with the replacement grant */
 function reconsiderSelected(lane) {
   for (const entry of lane.entries) {
-    if (entry.state === 'landing' && restsOnGrant(entry)) {
+    if (
+      entry.state === 'landing' &&
+      (restsOnGrant(entry) || entry.actor === ORCHESTRATOR)
+    ) {
       takeBack(lane, entry);
     }
   }
@@ -170,18 +176,31 @@ const ASK_AFTER_MS = 30 * MINUTE_MS;
 export const waitedLong = ({ checksWait }, now) =>
   Boolean(checksWait) && now - Number(checksWait?.since) >= ASK_AFTER_MS;
 
-export const TURNED_DOWN =
-  'The standing approval does not apply: a request to land this work was answered without approving it';
+const ANSWERED =
+  'a request to land this work was answered without approving it';
+const TURNED_DOWN = `The standing approval does not apply: ${ANSWERED}`;
+const ORCHESTRATOR_TURNED_DOWN = `The orchestrator may not approve this: ${ANSWERED}`;
+
+/** A no that was taken back no longer says why the entry waits.
+ * @param {Entry} entry - Work whose rejection was withdrawn */
+export const forgetTurnedDown = entry => {
+  const said = [TURNED_DOWN, ORCHESTRATOR_TURNED_DOWN];
+  if (said.includes(String(entry.reason))) {
+    delete entry.reason;
+    delete entry.unproven;
+  }
+};
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Protected branch
- * @param {Entry[]} granted - Work that would land on the standing approval
+ * @param {Awaited<ReturnType<typeof restingOnGrant>>} resting - Work that would
+ * land without enough people
  * @returns {Promise<boolean>} Whether the history of a review or decision
  * requires personal approval */
-const refuseHistory = async (ctx, lane, granted) => {
+const refuseHistory = async (ctx, lane, { granted, orchestrator }) => {
   let found = false;
   for (const item of granted) {
-    const required = await needsReviewDecision(ctx, lane, item);
+    const required = await needsReviewDecision(ctx, lane, item, orchestrator);
     if (required) {
       found = true;
       continue;
@@ -189,42 +208,32 @@ const refuseHistory = async (ctx, lane, granted) => {
     const { all } = await turnedDownBy(ctx, lane, item);
     if (all.length) {
       item.unproven = item.candidate;
-      item.reason = TURNED_DOWN;
+      item.reason = orchestrator ? ORCHESTRATOR_TURNED_DOWN : TURNED_DOWN;
       found = true;
     }
   }
   return found;
 };
 
-/** @param {ModuleContext} ctx - Leader
- * @param {{lane:Lane,units:Entry[]}} work - What one push would land
- * @param {Rules} policy - Queue requirements
- * @returns {Promise<Entry[]>} Those that would land on the standing approval, which completes the number of people */
-const restingOnGrant = async (ctx, { lane, units }, policy) => {
-  /** @type {Entry[]} */
-  const granted = [];
-  for (const item of lane.grant ? units : []) {
-    const { people, needed, covers } = await tally(ctx, lane, item, policy);
-    const by = item.actor ?? covers;
-    const enough = by && new Set([...people, by]).size >= needed;
-    if (people.length < needed && enough) {
-      granted.push(item);
-    }
-  }
-  return granted;
-};
-
 /** Check every review a grant relies on, including work inside a repair.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested work that would land on a grant
+ * @param {boolean} [orchestrator] - Whether the orchestrator's approval would
  * @returns {Promise<boolean>} Whether a personal decision is required */
-export async function needsReviewDecision(ctx, lane, entry) {
+export async function needsReviewDecision(
+  ctx,
+  lane,
+  entry,
+  orchestrator = entry.actor === ORCHESTRATOR
+) {
   const found = await reviewDecisionReason(ctx, lane, entry);
   if (found) {
+    const refusal = orchestrator
+      ? 'The orchestrator may not approve this'
+      : 'The standing approval does not apply';
     entry.unproven = entry.candidate;
-    entry.reason =
-      found.warning ?? `The standing approval does not apply. ${found.reason}`;
+    entry.reason = found.warning ?? `${refusal}. ${found.reason}`;
   }
   return Boolean(found);
 }
@@ -247,11 +256,12 @@ export async function holdGranted(
   policy
 ) {
   const units = landingUnits(lane, entry);
-  const granted = await restingOnGrant(ctx, { lane, units }, policy);
+  const resting = await restingOnGrant(ctx, { lane, units }, policy);
+  const { granted, orchestrator } = resting;
   const selected = policy.requiredChecks;
   const protectedWait = Boolean(entry.checksWait?.protected);
   if (granted.length || selected?.length || protectedWait) {
-    const refusedByHistory = await refuseHistory(ctx, lane, granted);
+    const refusedByHistory = await refuseHistory(ctx, lane, resting);
     if (refusedByHistory) {
       return true;
     }
@@ -265,6 +275,7 @@ export async function holdGranted(
       named: granted.length > 0 || protectedWait,
       mandatory: policy.waitForRequiredCI,
       grant: granted.length > 0,
+      orchestrator,
       selected,
     });
     if (held) {
@@ -328,7 +339,7 @@ export async function refusedRecall(ctx, project, { lane, entry }, policy) {
     return;
   }
   const units = [entry];
-  const granted = await restingOnGrant(ctx, { lane, units }, policy);
+  const { granted } = await restingOnGrant(ctx, { lane, units }, policy);
   const { waitForRequiredCI: protectedCI, requiredChecks: selected } = policy;
   const named = granted.length > 0;
   if (!named && !protectedCI && !selected?.length) {

@@ -149,13 +149,28 @@ export async function warnUnseen(ctx, project, lane, selected = []) {
 }
 
 const waits = 'The standing approval waits for the required checks of';
+const orchestratorWaits =
+  "The orchestrator's approval waits for the required checks of";
 const selectedWait = 'Waiting for successful GitHub checks';
 const reportsWait = 'Waiting for GitHub check reports on';
 
 /** @param {Entry} entry - Queue entry
- * @returns {boolean} Whether its standing approval waits for checks */
+ * @returns {boolean} Whether an approval that is already there waits for
+ * checks, a standing one or the orchestrator's */
 export const waitsForChecks = ({ reason }) =>
-  Boolean(reason?.startsWith(waits));
+  [waits, orchestratorWaits].some(start => reason?.startsWith(start));
+
+/** @param {Entry} entry - Tested candidate
+ * @returns {string} What a landing request says about an approval that waits */
+export const waitedFor = entry => {
+  if (!waitsForChecks(entry)) {
+    return '';
+  }
+  const who = entry.reason?.startsWith(orchestratorWaits)
+    ? 'The orchestrator'
+    : 'The standing approval';
+  return ` ${who} waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.`;
+};
 
 /** @param {Entry} entry - Queue entry
  * @returns {boolean} Whether the current reason is a required check wait */
@@ -163,13 +178,13 @@ export const hasCheckWaitReason = entry =>
   waitsForChecks(entry) ||
   [selectedWait, reportsWait].some(start => entry.reason?.startsWith(start));
 
-/** @typedef {{lane:Lane,entry:Entry,candidate:string,items:Entry[],named:boolean,mandatory?:boolean,grant:boolean,selected?:string[],rebuild?:boolean}} CheckTarget */
+/** @typedef {{lane:Lane,entry:Entry,candidate:string,items:Entry[],named:boolean,mandatory?:boolean,grant:boolean,orchestrator?:boolean,selected?:string[],rebuild?:boolean}} CheckTarget */
 
 /** @param {CheckTarget} target - Exact tip and checks
  * @returns {string} What the entry waits for */
-function waitingFor({ grant, mandatory, selected, candidate }) {
+function waitingFor({ grant, orchestrator, mandatory, selected, candidate }) {
   if (grant) {
-    return `${waits} ${candidate}`;
+    return `${orchestrator ? orchestratorWaits : waits} ${candidate}`;
   }
   if (selected?.length) {
     return `${selectedWait}: ${selected.join(', ')}`;
@@ -268,9 +283,10 @@ export async function holdChecks(ctx, project, target) {
     }
     refused = grant && !transient(error);
     const why = onOneLine(failureText(error));
-    reason = refused
-      ? `The standing approval does not apply, so a person has to approve this. ${why}`
-      : `${waiting}. ${why}`;
+    const refusal = target.orchestrator
+      ? 'The orchestrator may not approve this, so a person has to'
+      : 'The standing approval does not apply, so a person has to approve this';
+    reason = refused ? `${refusal}. ${why}` : `${waiting}. ${why}`;
   }
   // A definitive refusal outranks a report that is still missing.
   if (refused) {

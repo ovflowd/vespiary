@@ -83,6 +83,7 @@ describe('settings schema', () => {
     assert.deepEqual(settings.landing, {
       minApprovals: 1,
       countOwnApprovals: false,
+      orchestratorApproves: false,
     });
     assert.deepEqual(settings.updates, {
       advisories: true,

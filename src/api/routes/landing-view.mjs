@@ -3,9 +3,10 @@ import {
   mayApprove,
   namesOf,
   NEEDS_OWNER,
-  tally,
 } from '#git/queue/approvals.mjs';
+import { ORCHESTRATOR } from '#git/queue/constants.mjs';
 import { policyFor } from '#git/queue/policy.mjs';
+import { tally } from '#git/queue/tally.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from '#git/queue/merge.mjs' */
@@ -38,7 +39,12 @@ const standing = async (ctx, lane, entry) => {
   );
   /** @type {NonNullable<Viewed['counted']>} */
   const counted = kept.map(({ at }, i) => ({ name: names[i], at }));
-  if (granted && !kept.some(({ by }) => by === granted)) {
+  // The orchestrator is no standing approval, and waits for checks of its own.
+  if (
+    granted &&
+    granted !== ORCHESTRATOR &&
+    !kept.some(({ by }) => by === granted)
+  ) {
     const [name] = await namesOf(ctx, [granted]);
     counted.push({ name, standing: true });
   }

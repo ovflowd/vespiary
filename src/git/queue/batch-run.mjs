@@ -1,4 +1,3 @@
-import { approver } from './approvals.mjs';
 import { allowLanding, askFor, stepOut } from './aside.mjs';
 import {
   candidateFor,
@@ -20,6 +19,7 @@ import { ApprovalEnded } from './landing-approval.mjs';
 import { transient } from './retry.mjs';
 import { ciReady, holdGranted } from './standing-grant.mjs';
 import { failureText } from './summary.mjs';
+import { approver } from './tally.mjs';
 import { SettingsChanged } from './terms.mjs';
 import { prepare } from './train.mjs';
 

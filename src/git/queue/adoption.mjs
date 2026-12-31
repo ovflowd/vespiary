@@ -3,6 +3,7 @@ import { decisionDetail } from '#services/decisions.mjs';
 
 import { checkIncident } from './check-incidents.mjs';
 import { QUEUE_NAMESPACE } from './constants.mjs';
+import { declinedAfter } from './declined.mjs';
 import { sortEntries } from './edit-entry.mjs';
 import { leftBehind } from './legacy-lanes.mjs';
 import { laneFor } from './policy.mjs';
@@ -103,6 +104,9 @@ export async function saveControl(ctx, p, { old, lane, action }) {
   await kv.transaction(async () => {
     for (const row of rows) {
       const next = { ...row, ...overruled };
+      if (action === 'revoke') {
+        next.declined = declinedAfter(row, row.grant);
+      }
       const saved = await kv.compareAndSet(QUEUE_NAMESPACE, row.key, row, next);
       if (!saved) {
         throw conflict('Queue changed');
@@ -160,9 +164,12 @@ export async function adoptQueues(ctx, p, target) {
   const used = lanes.filter(lane => [key, formerKey].includes(lane.key));
   const flags = used.length ? used : [first];
   const paused = flags.filter(lane => lane.paused);
+  // What an owner left out stays out, from whichever queue it was.
+  const declined = lanes.flatMap(lane => declinedAfter(lane, lane.grant) ?? []);
   /** @type {Lane} */
   const next = {
     ...first,
+    declined: declined.length ? [...new Set(declined)] : undefined,
     base,
     key,
     paused: paused.length > 0,

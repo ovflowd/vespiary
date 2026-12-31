@@ -35,7 +35,11 @@ for (const driver of DRIVERS) {
     it('is the strict one unless the installation was empty', async () => {
       await using t = await createTestServices({ driver });
       const fresh = await t.services.settings.get('landing');
-      assert.deepEqual(fresh, { minApprovals: 1, countOwnApprovals: true });
+      assert.deepEqual(fresh, {
+        minApprovals: 1,
+        countOwnApprovals: true,
+        orchestratorApproves: false,
+      });
       const written = await t.services.settings.isWritten('landing');
       assert.equal(written, false);
 
@@ -246,7 +250,11 @@ for (const driver of DRIVERS) {
         '{"minApprovals":3,"countOwnApprovals":false,"later":{"on":true}}'
       );
       const read = await t.services.settings.get('landing');
-      assert.deepEqual(read, { minApprovals: 3, countOwnApprovals: false });
+      assert.deepEqual(read, {
+        minApprovals: 3,
+        countOwnApprovals: false,
+        orchestratorApproves: false,
+      });
       // PostgreSQL does not store text that is not JSON.
       const cut = driver === 'sqlite' ? ['{"minApprovals":3'] : [];
       for (const broken of [...cut, '{"minApprovals":9}', '[]']) {

@@ -152,7 +152,7 @@ export const compareAndSet = async (
  * @param {string} key - The key
  * @returns {Promise<boolean>} Whether the key existed
  */
-const deleteKey = async ({ store }, namespace, key) => {
+export const deleteKey = async ({ store }, namespace, key) => {
   const result = await store.run(
     'DELETE FROM kv WHERE namespace = ? AND key = ?',
     [namespace, key]

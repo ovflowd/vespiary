@@ -1,6 +1,7 @@
-// Whether work that Vespiary started by itself changes a protected path. The
-// queue notes it on the entry while it builds the work, and no standing or
-// automatic approval covers such an entry without the note.
+// Whether the work of an entry changes a protected path. The queue notes it
+// while it builds the work. No standing or automatic approval covers work that
+// Vespiary started by itself without the note, and the orchestrator approves no
+// work without it.
 
 import { posix } from 'node:path';
 
@@ -9,7 +10,14 @@ import { gaveNoAnswer, git } from '#executor/git.mjs';
 import { startedByItself } from '#services/queue/self-started.mjs';
 
 import { carried } from './grant-cover.mjs';
-import { isProtectedPath, scriptsOf } from './protected-path.mjs';
+import { wordsOf } from './named-files.mjs';
+import {
+  codeNamedIn,
+  isProtectedPath,
+  namesCode,
+  scriptsOf,
+  toolWordsOf,
+} from './protected-path.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Job, Project } from '#services/types.d.ts' */
@@ -20,8 +28,8 @@ import { isProtectedPath, scriptsOf } from './protected-path.mjs';
  * @param {Commands} policy - Queue requirements
  * @returns {string[]} What runs the project's code to check and land it */
 const commandsOf = ({ setupCommand }, { checks, regenerate }) => [
-  ...checks.flat(),
-  ...regenerate.flatMap(rule => rule.command),
+  ...checks.map(command => command.join(' ')),
+  ...regenerate.map(rule => rule.command.join(' ')),
   setupCommand ?? '',
 ];
 
@@ -41,6 +49,27 @@ const GITLINK = '160000';
 
 const MANIFESTS = [
   ':(glob,icase)**/package.json',
+  ':(exclude,glob)**/node_modules/**',
+];
+
+/** Workflows and actions. */
+const PIPELINES = [
+  ...[
+    '.github/workflows/**',
+    '.gitea/workflows/**',
+    '.forgejo/workflows/**',
+    '.circleci/**',
+    '.buildkite/**',
+    '.woodpecker/**',
+    '.gitlab/ci/**',
+    '.gitlab-ci.yml',
+    '.woodpecker.yml',
+    'action.yml',
+    'action.yaml',
+    'azure-pipelines.yml',
+    'bitbucket-pipelines.yml',
+    'Jenkinsfile',
+  ].map(path => `:(glob,icase)**/${path}`),
   ':(exclude,glob)**/node_modules/**',
 ];
 
@@ -98,20 +127,45 @@ async function textsOf(options, ids) {
   });
 }
 
-/** What a script of any `package.json` names counts like what a command names,
- * as `npm test` says nothing about the files it runs. Only the scripts from
- * before the change matter: a change that edits one is protected itself.
- * @param {GitOptions} options - Private repo
- * @param {string} commit - Where the change starts
- * @returns {Promise<string[]>} The scripts there */
-async function scriptsIn(options, commit) {
+/** @param {GitOptions} options - Private repo
+ * @param {string} commit - Commit
+ * @param {string[]} paths - Pathspecs
+ * @param {(path:string)=>boolean} [wanted] - Which of those
+ * @returns {Promise<{path:string,text:string}[]>} Those files there */
+async function filesAt(options, commit, paths, wanted = () => true) {
   const empty = await git(['mktree'], { ...options, input: '' });
-  const manifests = await changesIn(options, empty.trim(), commit, MANIFESTS);
+  const listed = await changesIn(options, empty.trim(), commit, paths);
+  const found = listed.filter(
+    ({ modes, path }) => !modes.includes(GITLINK) && wanted(path)
+  );
   const texts = await textsOf(
     options,
-    manifests.map(manifest => manifest.next)
+    found.map(file => file.next)
   );
-  return texts.flatMap(scriptsOf);
+  return found.map(({ path }, i) => ({ path, text: texts[i] }));
+}
+
+const INSTALLED = [':(exclude,glob)**/node_modules/**'];
+
+/** What a script of any `package.json`, a pipeline or the settings of a tool
+ * name counts like what a command names, as `npm test` says nothing about the
+ * files it runs. Only the text from before the change matters: a change that
+ * edits it is protected itself.
+ * @param {GitOptions} options - Private repo
+ * @param {string} commit - Where the change starts
+ * @returns {Promise<string[]>} The scripts and words there */
+async function namedIn(options, commit) {
+  const manifests = await filesAt(options, commit, MANIFESTS);
+  const pipelines = await filesAt(options, commit, PIPELINES);
+  const settings = await filesAt(options, commit, INSTALLED, namesCode);
+  return [
+    ...manifests.flatMap(({ text }) => [
+      ...scriptsOf(text),
+      ...toolWordsOf(text),
+    ]),
+    ...pipelines.flatMap(({ text }) => wordsOf(text)),
+    ...settings.flatMap(({ path, text }) => codeNamedIn(path, text)),
+  ];
 }
 
 /** Moved files count under both paths.
@@ -120,8 +174,8 @@ async function scriptsIn(options, commit) {
  * @returns {Promise<string>} Its first protected path, empty if it has none */
 async function firstProtected(options, { from, to, commands }) {
   const changes = await changesIn(options, from, to);
-  const scripts = await scriptsIn(options, from);
-  const run = [...commands, ...scripts];
+  const named = await namedIn(options, from);
+  const run = [...commands, ...named];
   for (const { modes, old, next, path } of changes) {
     // Another commit of a submodule is other code, under any name.
     if (modes.includes(GITLINK)) {
@@ -156,8 +210,8 @@ const read = async (options, range) => {
   }
 };
 
-/** Note what the reviewed change of an entry touches, if Vespiary started it or
- * any work that would land with it.
+/** Note what the reviewed change of an entry touches, and mark it if Vespiary
+ * started it or any work that would land with it.
  * @param {GitOptions} options - Private repo with the reviewed head
  * @param {{lane:Lane,entry:Entry,source:Job,p:Project,policy:Commands}} work - Entry, its job and project */
 export async function noteReviewedChange(
@@ -166,10 +220,9 @@ export async function noteReviewedChange(
 ) {
   delete entry.protectedChange;
   const parts = [entry, ...carried(lane, entry)];
-  if (!startedByItself(source) && !parts.some(part => part.selfStarted)) {
-    return;
+  if (startedByItself(source) || parts.some(part => part.selfStarted)) {
+    entry.selfStarted = true;
   }
-  entry.selfStarted = true;
   const { head, reviewedBase } = entry;
   const commands = commandsOf(p, policy);
   const range = { from: String(reviewedBase), to: head, commands };
@@ -188,11 +241,22 @@ export async function noteCandidateChange(options, { entry, project, policy }) {
   }
   const from = String(entry.base);
   const to = String(entry.candidate);
-  await git(['init', '--bare', '--quiet'], options);
-  await git(
-    ['fetch', '--quiet', '--no-tags', '--', project.source, from, to],
-    options
-  );
+  try {
+    await git(['init', '--bare', '--quiet'], options);
+    await git(
+      ['fetch', '--quiet', '--no-tags', '--', project.source, from, to],
+      options
+    );
+  } catch (error) {
+    // Other work does not wait for this read, which only takes away from
+    // what lands without a person.
+    if (entry.selfStarted || gaveNoAnswer(error)) {
+      throw error;
+    }
+    note.path = null;
+    return;
+  }
   const commands = commandsOf(project, policy);
   note.path = await read(options, { from, to, commands });
+  note.candidate = to;
 }

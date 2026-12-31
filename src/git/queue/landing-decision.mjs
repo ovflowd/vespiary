@@ -2,15 +2,16 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
-import { approver, landingRight, mayApprove, settle } from './approvals.mjs';
+import { landingRight, mayApprove, settle } from './approvals.mjs';
 import { batchBinding, batchNotice, landingRange } from './batch.mjs';
 import { checkedBases, checksAgain } from './carried-approvals.mjs';
-import { waitsForChecks } from './check-reports.mjs';
+import { waitedFor } from './check-reports.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
 import { before } from './grant-cover.mjs';
 import { landingWarning } from './grant-reviews.mjs';
 import { choseLanding } from './landing-approval.mjs';
+import { keptFrom } from './orchestrator-approval.mjs';
 import {
   comparison,
   digest,
@@ -20,6 +21,7 @@ import {
 } from './policy.mjs';
 import { waitedLong } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
+import { approver } from './tally.mjs';
 
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -212,9 +214,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   const checked = await checksAgain(ctx, lane, entry);
   const facts = { key, checked };
   const { landing, bound } = await landingFacts(ctx, lane, entry, facts);
-  const waited = waitsForChecks(entry)
-    ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
-    : '';
+  const why = await keptFrom(ctx, lane, entry);
 
   const scope = bound
     ? `${bound}, so the approval is for this commit only.`
@@ -223,7 +223,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `${before(warning, entry)}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waited} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `${before(warning, entry, why)}Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${batchNotice(lane, entry)}${waitedFor(entry)} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,

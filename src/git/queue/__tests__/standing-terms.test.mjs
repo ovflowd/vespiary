@@ -6,7 +6,7 @@ import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
 import { turnedDownBy } from '../approvals.mjs';
-import { reviewKey } from '../grant-cover.mjs';
+import { reviewKey } from '../declined.mjs';
 import { laneFor } from '../policy.mjs';
 import { grantReview } from '../standing-grant.mjs';
 

@@ -241,6 +241,13 @@ function replacement({ e, byId }) {
   >`;
 }
 
+/** @param {any} e - Retired entry
+ * @returns {string} That it landed without a person, where it did */
+const byOrchestrator = ({ state, actor }) =>
+  state === 'landed' && actor === 'orchestrator'
+    ? 'Approved by the orchestrator. '
+    : '';
+
 /**
  * @param {RowProps} props - Retired entry and its audit record
  * @returns {Markup} The retirement status and details for the entry
@@ -264,8 +271,8 @@ export function retiredCell(props) {
       ${at ? html`<${Time} at=${at} />` : recorded && missing}
     </div>
     <div class="merge-line merge-meta small">
-      ${(!removed || record) && html`<${Reason} text=${why} />`} ${by}
-      ${e.state === 'superseded' && e.supersededBy && replacement(props)}
+      ${(!removed || record) && html`<${Reason} text=${byOrchestrator(e) + why} />`}
+      ${by} ${e.state === 'superseded' && e.supersededBy && replacement(props)}
     </div>
   </td>`;
 }

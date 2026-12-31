@@ -131,8 +131,14 @@ export type Entry = {
   /** Work Vespiary started by itself. A person approves a protected change. */
   selfStarted?: boolean;
   /** The first protected path of that change, empty without one, null if it
-   * could not be read. It counts for this head and reviewed base only. */
-  protectedChange?: { head: string; base?: string; path: string | null };
+   * could not be read. It counts for this head and reviewed base only, and
+   * for `candidate` once that was read too. */
+  protectedChange?: {
+    head: string;
+    base?: string;
+    candidate?: string;
+    path: string | null;
+  };
   /** Failed conflict repair attempts of earlier builds of this entry. */
   repairSpent?: number;
   range?: { bases: string[]; base?: string };
@@ -194,6 +200,9 @@ export type Lane = {
     /** The unticked commits by job, whichever review of them is current. */
     excludedCommits?: string[];
   };
+  /** Commits an owner ever left out of a grant, which the orchestrator does
+   * not approve. */
+  declined?: string[];
   digest?: Digest;
 };
 

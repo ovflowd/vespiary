@@ -1025,6 +1025,12 @@ const cases = () => [
     sentence:
       'Delete the project pinned, which has a landing approval rule of its own',
   },
+  {
+    route: 'PUT /api/v1/projects/:id/orchestrator-approval',
+    path: `/projects/${ids.web}/orchestrator-approval`,
+    body: { on: true },
+    sentence: /Waiting jobs that qualify will land at once$/,
+  },
   // It runs right before the checks, so it can switch one off.
   {
     route: 'PATCH /api/v1/projects/:id',
@@ -1288,6 +1294,7 @@ const inBrowser = target => async (method, path, body) => {
 const lands = item =>
   item.route === 'POST /api/v1/merge-queue' ||
   item.route === 'DELETE /api/v1/projects/:id' ||
+  item.route === 'PUT /api/v1/projects/:id/orchestrator-approval' ||
   [LAND, ADD].includes(/** @type {any} */ (item.body)?.option);
 
 /**

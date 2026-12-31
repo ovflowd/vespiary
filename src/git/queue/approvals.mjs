@@ -11,14 +11,13 @@ import {
 } from '#services/landing-rules.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
+import { ORCHESTRATOR } from './constants.mjs';
 import { givenOn, ofThisVersion } from './entry-approvals.mjs';
-import { grantCovers } from './grant-cover.mjs';
 import { replaced } from './range-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Person, Approval as Request } from '#services/types.d.ts' */
 /** @import { Approval, Entry, Lane } from './types.d.ts' */
-/** @import { Policy } from './grant-cover.mjs' */
 /** @typedef {{denied?:string,own?:boolean,lost?:boolean}} Right */
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
 /** @typedef {Pick<Lane,'project'|'name'|'base'|'entries'|'grant'>} Judged */
@@ -364,61 +363,6 @@ export const grantState = async (ctx, lane) => {
     : 'rules';
 };
 
-/** Every approval of an entry as it stands now, and what is still missing.
- * @param {ModuleContext} ctx - Daemon
- * @param {Judged} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @param {Policy} policy - Queue requirements
- * @returns {Promise<{ kept: Approval[]; people: string[]; covers: string | undefined; granted: string | undefined; turned: string[]; vetoes: string[]; count: number; needed: number; }>} The counted approvals, who gave them and what is missing.
- */
-export const tally = async (ctx, lane, entry, policy) => {
-  const { kept } = await countedApprovals(ctx, lane, entry);
-  let covers = grantCovers(lane, entry, ctx.clock.now(), policy);
-  if (covers) {
-    const state = await grantState(ctx, lane);
-    if (state !== 'stands') {
-      covers = undefined;
-    }
-  }
-  const { all: turned, vetoes } = await turnedDownBy(ctx, lane, entry);
-  const granted = turned.length ? undefined : covers;
-  // Read last, so a rule raised in this moment already holds the landing.
-  const { minApprovals } = await rulesFor(ctx, lane);
-  const people = kept.map(({ by }) => by);
-  const count = new Set(granted ? [...people, granted] : people).size;
-
-  return {
-    kept,
-    people,
-    covers,
-    granted,
-    turned,
-    vetoes,
-    count,
-    needed: minApprovals,
-  };
-};
-
-/** Who allows an entry to land: the last of enough people, else whoever's
- * standing approval completes the number.
- * @param {ModuleContext} ctx - Daemon
- * @param {Judged} lane - Current queue
- * @param {Entry} entry - Tested candidate
- * @param {Policy} policy - Queue requirements
- * @returns {Promise<string|undefined>} Nobody if it needs a decision */
-export const approver = async (ctx, lane, entry, policy) => {
-  const { people, granted, vetoes, count, needed } = await tally(
-    ctx,
-    lane,
-    entry,
-    policy
-  );
-  if (vetoes.length || count < needed) {
-    return;
-  }
-  return people.length >= needed ? people.at(-1) : granted;
-};
-
 /** Mark an entry that enough people approved.
  * @param {ModuleContext} ctx - Daemon
  * @param {Judged} lane - Current queue
@@ -445,10 +389,13 @@ export const settle = async (ctx, lane, entry) => {
  * @returns {Promise<string[]>} Their names */
 export const namesOf = async ({ services }, actors) => {
   const people = await services.people.list();
-  return actors.map(
-    actor =>
-      people.find(({ id }) => actor === `person:${id}`)?.name ?? String(actor)
-  );
+  return actors.map(actor => {
+    if (actor === ORCHESTRATOR) {
+      return 'the orchestrator';
+    }
+    const found = people.find(({ id }) => actor === `person:${id}`);
+    return found?.name ?? String(actor);
+  });
 };
 
 /** A passkey id is nobody's business but the queue's.

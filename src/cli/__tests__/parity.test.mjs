@@ -801,6 +801,11 @@ describe('CLI parity with the dashboard', () => {
       await run(['projects', 'add', 'demo', '--path', folder.path], {
         check: true,
       });
+      // An import turns off what only the dashboard turns on.
+      await run(['config', 'import', '-', '--force'], {
+        stdin: `seed:\n  projects:\n    - { name: demo, sourceKind: path, source: ${folder.path}, orchestratorApproves: false }\n`,
+        check: true,
+      });
       await run(['projects', 'ls'], { check: true });
       await run(['projects', 'show', 'demo'], { check: true });
       await run(['projects', 'policy', 'demo'], { check: true });

@@ -65,6 +65,7 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
 const NAMES = /** @type {Record<string, string>} */ ({
   'landing.minApprovals': 'Approvals needed',
   'landing.countOwnApprovals': 'Approvals of people who had a part count',
+  'landing.orchestratorApproves': 'Allow orchestrator to approve',
   'instance.publicUrl': 'Public address',
   'instance.timezone': 'Time zone',
   'instance.issueBase': 'Issue links lead to',

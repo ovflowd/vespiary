@@ -771,6 +771,9 @@ Two settings decide how many approvals a landing takes and whose count, under
   the failed work it fixes, also through their token or the orchestrator. Someone who only selects
   **Queue fix** does not become its author.
 
+A third setting, [**Allow orchestrator to approve**](#allow-the-orchestrator-to-approve), lets
+reviewed work land without a person. It is off by default.
+
 An installation that is upgraded starts with one approval and with approvals of people who had a
 part switched off. A new installation starts with it on. A project's own values are kept in
 `providerOverrides.rules`.
@@ -1004,20 +1007,68 @@ asks you to approve it, and the row says why. When the last check found no requi
 the header shows that saved result. The entry [steps aside](#while-work-waits) and stays
 your decision, even if the branch protection changes in the meantime.
 
+### Allow the orchestrator to approve
+
+With **Allow orchestrator to approve** on, reviewed work lands without a person once GitHub's
+required checks pass. It is off by default. Turn it on for all projects under **Settings → Git →
+Landing approvals**, or for one project on its **Landing approvals** card, with **Yes**, **No** or
+the value for all projects. Turning it on takes an owner's passkey on the dashboard. Whoever manages
+the project may turn it off. Going back from a project's **No** to the value for all projects takes
+the passkey too, also while that value is off. Tokens, the CLI, agents and `vespiary config import`
+cannot turn it on.
+
+No grant is stored and no request is answered: the queue works it out each time it counts approvals,
+and once more right before the push. It only fills in where nobody has a say. One approval must be
+enough, nobody has approved or turned down the work, and no standing or automatic approval covers it.
+It leaves an entry to a person, whose request says why, when:
+
+- the change touches one of the [files listed below](#work-that-vespiary-started-by-itself), whoever
+  queued it, or Vespiary could not read which files it changes,
+- anything that needs you despite a standing approval applies: a check that also fails on the target,
+  a repair to decide on, a repair of red CI or the history of its reviews,
+- somebody who asked for it or wrote it, or did so for work it comes from, may not approve landings in
+  the project, or Vespiary cannot tell who asked, such as for a removed job, a cleared token, a
+  removed passkey or a token that belongs to nobody other than the orchestrator's,
+- an owner left the commit unticked in a standing or automatic approval, also once that approval is
+  gone.
+
+It needs a required status check on GitHub, as a [standing approval](#standing-approvals) does, also
+when the queue has no `checks` of its own. On another host, on a branch that requires no check or
+after a failed check, it does not approve. A failure that the target shows too asks a person on
+purpose. **Revoke** of a standing or automatic approval also turns the project's switch off. The
+queue and the audit log show such a landing as **Approved by the orchestrator**, with its review,
+commit and checks.
+
+`vespiary config export` lists a project whose switch is off with `orchestratorApproves: false`, and
+an import turns it off again.
+
+Know what it rests on before you turn it on:
+
+- The review is what stands in for you. The work's own code runs while it is reviewed, and another
+  job on the same machine can influence that review.
+- Where the push credential may change workflows, a job's own workflow can report a check under the
+  name of a required one.
+- Over chat, Vespiary knows who asked only when the orchestrator passed on the `request_id` of a
+  message that is still open. Without it, nobody counts as having asked.
+
+A cluster member from before this setting ignores it. While it leads, such work waits for a person.
+
 ### Work that Vespiary started by itself
 
 Nobody asked for a [clean-up of follow-ups](review-convergence.md#who-acts-on-them) that Vespiary
 starts by itself, or that the orchestrator queues without a request of a person. If such work changes
-one of these files, no standing or automatic approval lands it, so a person has to approve it. They
-count in every folder, also when the work moves or deletes them.
+one of these files, no standing or automatic approval lands it, so a person has to approve it. The
+[orchestrator](#allow-the-orchestrator-to-approve) approves no work that changes one. They count in
+every folder, also when the work moves or deletes them.
 
-| What                                | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Instructions and settings of agents | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.mcp.json`, `opencode.json`, folders such as `.agents/`, `.claude/`, `.codex/`, `.cursor/`, `.gemini/` and `.windsurf/`, and Copilot's files under `.github/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Pipelines                           | `.github/workflows/`, `.github/actions/`, `.github/scripts/`, `action.yml`, `.gitlab-ci.yml`, `.gitlab/ci/`, `.circleci/`, `.buildkite/`, `.woodpecker`, `.forgejo/workflows/`, `.gitea/workflows/`, `Jenkinsfile`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.travis.yml`, `.drone.yml`, `appveyor.yml`                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Hooks                               | `.husky/`, `.githooks/`, and the settings of Lefthook, pre-commit and lint-staged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Ownership and branch rules          | `CODEOWNERS`, `OWNERS`, `.github/settings.yml`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| What the checks run                 | What a `package.json` says to run or install (`scripts`, hook settings, `packageManager`, `workspaces`, dependencies, `overrides`, `resolutions`, `pnpm`), lockfiles, other build and dependency files such as `Cargo.toml`, `go.mod`, `requirements.txt`, `pom.xml` or `build.gradle`, any submodule and `.gitmodules`, `.gitattributes`, `Makefile` and `*.mk`, `justfile`, `Taskfile.yml`, `Rakefile`, `tox.ini`, `noxfile.py`, `.npmrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `.yarn/plugins/`, `.yarn/releases/`, `conftest.py`, `pyproject.toml`, `deno.json`, `composer.json`, `mise.toml`, `.vespiary/`, and files that the project's checks, `regenerate` commands, setup command or a `package.json` script name |
+| What                                | Files                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Instructions and settings of agents | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `.mcp.json`, `opencode.json`, folders such as `.agents/`, `.claude/`, `.codex/`, `.cursor/`, `.gemini/` and `.windsurf/`, and Copilot's files under `.github/`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Pipelines                           | `.github/workflows/`, `.github/actions/`, `.github/scripts/`, `action.yml`, `.gitlab-ci.yml`, `.gitlab/ci/`, `.circleci/`, `.buildkite/`, `.woodpecker`, `.forgejo/workflows/`, `.gitea/workflows/`, `Jenkinsfile`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.travis.yml`, `.drone.yml`, `appveyor.yml`, and files that a workflow or action names, except Markdown, also what they run by a shorter name (`node scripts/check`, `python -m tools.check`, `bash gate`, a folder that is run or used, except a folder of tests) and shell scripts they pick with a wildcard such as `ci/*.sh`                                                                                                                                                                                                                                                                                                                                                        |
+| Hooks                               | `.husky/`, `.githooks/`, and the settings of Lefthook, pre-commit and lint-staged                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Ownership and branch rules          | `CODEOWNERS`, `OWNERS`, `.github/settings.yml`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| What the checks run                 | What a `package.json` says to run or install (`scripts`, hook settings, `packageManager`, `workspaces`, dependencies, `overrides`, `resolutions`, `pnpm`, `jest`, `mocha`, `c8`, `nyc`, `ava`, `tap`, `eslintConfig`, `prettier`) and files those tool settings name, lockfiles, other build and dependency files such as `Cargo.toml`, `go.mod`, `requirements.txt`, `pom.xml` or `build.gradle`, `build.rs`, the Gradle and Maven wrapper properties, any submodule and `.gitmodules`, `.gitattributes`, `Makefile` and `*.mk`, `justfile`, `Taskfile.yml`, `Rakefile`, `tox.ini`, `noxfile.py`, `.npmrc`, `.yarnrc.yml`, `.pnpmfile.cjs`, `.yarn/plugins/`, `.yarn/releases/`, `conftest.py`, `pyproject.toml`, `deno.json`, `composer.json`, `mise.toml`, `.vespiary/`, `known-failures.json`, and files that the project's checks, `regenerate` commands, setup command, a `package.json` script, a `Makefile`, a `justfile` or another such recipe name |
+| Settings of tests, lint and builds  | `*.config.js`, `*.config.mjs`, `*.config.ts`, `*.config.json` and the like, `tsconfig.json`, rc and ignore files of ESLint, Prettier, Oxlint, Babel and Mocha, `karma.conf.js`, `.pylintrc`, `phpstan.neon`, `codecov.yml`, `.storybook/`, `.nvmrc` and other runtime pins, `Dockerfile`, compose files, `.devcontainer/` and `.vscode/tasks.json`, and code files that any of these name, such as a lint plugin or a test setup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 The entry and its landing request say "Needs you" and name the first such file. Vespiary reads the
 files while it builds the candidate, and asks too where it cannot read them, as for such work that it
@@ -1030,9 +1081,9 @@ changes land as any work does. Work that a person queued, or other work the orch
 not affected. A [repair of red CI](ci-observe.md#let-vespiary-repair-it) needs a decision for any
 change.
 
-Vespiary goes by file names. A script that a pipeline or another script calls counts only in one of
-these folders or where a command or a `package.json` script names it, and a weakened test in an
-ordinary file passes like any other change.
+Vespiary goes by file names. A file that a script imports or calls counts only in one of these
+folders or where a command, a `package.json`, a workflow, an action, a recipe or the settings of a
+tool name it, and a weakened test in an ordinary file passes like any other change.
 
 ### Change the settings
 

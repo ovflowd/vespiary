@@ -14,6 +14,7 @@ import { asRepairing, effortsOf } from './entry-work.mjs';
 import { grantReason } from './grant-cover.mjs';
 import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
+import { switchedOn } from './orchestrator-approval.mjs';
 import {
   policyFor,
   laneBases,
@@ -68,15 +69,18 @@ const changesOf = async (ctx, p, lane) => {
     })
   );
 };
-/** @param {Lane} lane - Current queue after validating its grant
+/** @param {Lane & {orchestratorApproves:boolean}} lane - Current queue after validating its grant
  * @param {Entry} entry - Reviewed work
  * @param {number} now - Server time
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Saved queue rules
  * @returns {{grantReview?: 'covered' | 'waiting', grantReason?: string}} Review coverage and reasons for a personal decision */
 function reviewFields(lane, entry, now, policy) {
+  // Without a grant, one that the orchestrator stands in for asks for nothing.
+  const wanted = lane.grant || !lane.orchestratorApproves;
   return {
     grantReview: grantReview(entry, lane.grant, now, policy.approvalMode),
     grantReason:
+      wanted &&
       policy.approvalMode !== 'per-entry' &&
       entry.state === 'needs decision' &&
       !entry.approved
@@ -87,7 +91,7 @@ function reviewFields(lane, entry, now, policy) {
 
 /**
  * @param {ModuleContext} ctx - Daemon
- * @returns {Promise<{ digest: undefined; terms: undefined; landingLock: ReturnType<typeof landingLock>; entries: { branchWarning?:string; grantReason?:string; grantReview?: 'covered' | 'waiting'; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; requireSignature: boolean; allowBaselineFailures: boolean; pauseOnRedBase: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; }[]>}
+ * @returns {Promise<{ digest: undefined; terms: undefined; landingLock: ReturnType<typeof landingLock>; entries: { branchWarning?:string; grantReason?:string; grantReview?: 'covered' | 'waiting'; work?: Work; tries?: Tries; change?: LandingChange | null; commits?: { base?: string; head?: string; }; unchanged: boolean; category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]; scope:string; waitingScope:string; approvalHours: number; approvalMode: 'per-entry' | 'standing' | 'automatic'; requiredChecks?: string[]; commitRoot: string | null; automatic: boolean | undefined; orchestratorApproves: boolean; requireSignature: boolean; allowBaselineFailures: boolean; pauseOnRedBase: boolean; checks: string[][]; project: string; name: string; base: string; key: string; paused: boolean; pauseReason?: string; grant?: Lane['grant']; }[]>}
  * The active queues discovered for the available projects.
  */
 export async function lanes(ctx) {
@@ -116,15 +120,17 @@ export async function lanes(ctx) {
       const changes = await changesOf(ctx, p, lane);
       const efforts = await effortsOf(ctx, lane, policy);
       const now = ctx.clock.now();
+      const orchestratorApproves = await switchedOn(ctx, lane);
       out.push({
         ...lane,
+        orchestratorApproves,
         digest: undefined,
         terms: undefined,
         landingLock: landingLock(lease, now),
         entries: summary(lane, now).map(e => ({
           ...e,
           branchWarning: branchWarning(bases.get(e.id), base),
-          ...reviewFields(lane, e, now, policy),
+          ...reviewFields({ ...lane, orchestratorApproves }, e, now, policy),
           unchanged: unchanged(e, policy),
           ...changes.get(e.id),
           ...efforts.get(e.id),

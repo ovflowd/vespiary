@@ -16,7 +16,11 @@ import { forUpdate } from '#store/sql.mjs';
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { forgetResults } from './check-history.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
-import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
+import {
+  assertProjectRemoval,
+  assertProjectRules,
+  assertSwitchChange,
+} from './landing-rules.mjs';
 import {
   projectOverrideFields,
   serializeOverrides,
@@ -24,6 +28,7 @@ import {
   validSettings,
   invalidSettings,
 } from './merge-policy.mjs';
+import { storeSwitch, switchesFor } from './orchestrator-switch.mjs';
 import { changedColumns, toProject } from './project-model.mjs';
 import {
   credentialProjects,
@@ -322,6 +327,24 @@ const update = (deps, idOrName, patch, options = {}) =>
   }, SERIALIZABLE);
 
 /**
+ * Sets whether the orchestrator may approve landings of a project.
+ *
+ * @param {ProjectDeps} deps - Project services
+ * @param {string} idOrName - The project id or name
+ * @param {{ on: boolean | null, confirmLoosening?: ConfirmLoosening }} change - Its own
+ * value, null to follow the default, and how to ask an owner
+ * @returns {Promise<Project>} The project
+ */
+const setOrchestratorApproval = (deps, idOrName, { on, confirmLoosening }) =>
+  deps.tx.run(async () => {
+    const project = await get(deps, idOrName, { lock: true });
+    await assertSwitchChange(deps, project, on, confirmLoosening);
+    await storeSwitch(deps, project.id, on);
+    await deps.tx.changed('project');
+    return project;
+  }, SERIALIZABLE);
+
+/**
  * Check source-specific fields against the existing project kind.
  * @param {Project} current - Stored project
  * @param {z.output<typeof updateSchema>} data - Requested changes
@@ -432,6 +455,7 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
     }
 
     await assertProjectRemoval(deps, project, confirmLoosening);
+    await storeSwitch(deps, project.id, null);
     await deps.store.run('DELETE FROM projects WHERE id = ?', [project.id]);
     // A mapping names the project by id; left behind, it would keep its git
     // account in use.
@@ -451,7 +475,9 @@ const remove = (deps, id, { confirmLoosening } = {}) =>
  * @returns {BoundOperations<{ credentialProjects: typeof credentialProjects,
  * invalidSettings: typeof invalidSettings, list: typeof list, get: typeof get,
  * find: typeof find, create: typeof create, update: typeof update, remove:
- * typeof remove }>} The project operations bound to these dependencies.
+ * typeof remove, setOrchestratorApproval: typeof setOrchestratorApproval,
+ * orchestratorApprovals: typeof switchesFor }>} The project operations bound
+ * to these dependencies.
  */
 export const createProjectsService = deps =>
   bindOperations(deps, {
@@ -463,4 +489,6 @@ export const createProjectsService = deps =>
     create,
     update,
     remove,
+    setOrchestratorApproval,
+    orchestratorApprovals: switchesFor,
   });

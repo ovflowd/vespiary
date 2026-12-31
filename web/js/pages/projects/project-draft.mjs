@@ -122,6 +122,7 @@ const projectDraft = (project, account) => ({
   ),
   ...cpuDraft(project.providerOverrides?.cpu),
   rules: project.providerOverrides?.rules,
+  orchestratorApproves: project.orchestratorApproval?.own ?? null,
   jobBranchPatterns:
     project.providerOverrides?.jobBranchPatterns?.join(', ') ?? '',
   mergeQueue: project.providerOverrides?.mergeQueue,
@@ -158,6 +159,35 @@ export function useProjectDraft(project, account, only) {
   });
 }
 
+/** The switch is a write of its own, which leaves the revision as it is. One
+ * that may let work land goes after the rest of the form, so it does not apply
+ * where that is refused or before what tightens it.
+ * @param {string} id - The project
+ * @param {Record<string,any>} patch - Changed fields
+ * @param {() => Promise<any>} update - Saves the rest
+ * @param {{orchestratorApproval?:unknown,updated?:any}} seen - Takes what each
+ * write stored, for when a later one fails
+ * @returns {Promise<any>} The project as it is then */
+async function withSwitch(id, patch, update, seen) {
+  const on = patch.orchestratorApproves;
+  /** @returns {Promise<any>} The project with the switch set */
+  const put = () =>
+    api.put(`/projects/${encodeURIComponent(id)}/orchestrator-approval`, {
+      on,
+    });
+  if (on === false) {
+    const off = await put();
+    seen.orchestratorApproval = off.orchestratorApproval;
+  }
+  const updated = await update();
+  seen.updated = updated;
+  if (on === true || on === null) {
+    const switched = await put();
+    return switched;
+  }
+  return updated;
+}
+
 /** @param {ReturnType<typeof useProjectDraft>} form - Project draft
  * @param {any} project - Stored project
  * @param {string[]} [only] - Fields owned by the action
@@ -165,25 +195,30 @@ export function useProjectDraft(project, account, only) {
  * @returns {Promise<boolean>} Whether the selected fields were saved
  */
 export async function saveProjectFields(form, project, only, onPatched) {
+  /** @type {{orchestratorApproval?:unknown,updated?:any}} */
+  const seen = { orchestratorApproval: project.orchestratorApproval };
   try {
     const result = await form.save(
       async ({ patch, revision }) => {
-        const current = await api.patch(
-          `/projects/${encodeURIComponent(project.id)}`,
-          patchBody(
-            typeof revision === 'string'
-              ? { ...project, version: revision }
-              : project,
-            patch,
-            { ...form.latest(), ...patch }
-          ),
-          {
-            headers:
-              typeof revision !== 'number'
-                ? undefined
-                : { 'if-match': String(revision) },
-          }
-        );
+        /** @returns {Promise<any>} The project with the rest saved */
+        const update = () =>
+          api.patch(
+            `/projects/${encodeURIComponent(project.id)}`,
+            patchBody(
+              typeof revision === 'string'
+                ? { ...project, version: revision }
+                : project,
+              patch,
+              { ...form.latest(), ...patch }
+            ),
+            {
+              headers:
+                typeof revision !== 'number'
+                  ? undefined
+                  : { 'if-match': String(revision) },
+            }
+          );
+        const current = await withSwitch(project.id, patch, update, seen);
         onPatched?.(current);
         return {
           value: projectDraft(current, form.serverValue.account),
@@ -195,12 +230,20 @@ export async function saveProjectFields(form, project, only, onPatched) {
 
     return result;
   } catch (error) {
-    const current = /** @type {any} */ (error)?.details?.current;
+    const current =
+      /** @type {any} */ (error)?.details?.current ?? seen.updated;
     if (current?.id) {
+      const { orchestratorApproval } = seen;
       form.receive({
-        value: projectDraft(current, form.serverValue.account),
+        value: projectDraft(
+          { orchestratorApproval, ...current },
+          form.serverValue.account
+        ),
         revision: current.revision ?? current.version,
       });
+      if (current === seen.updated) {
+        onPatched?.(current);
+      }
     }
     throw error;
   }

@@ -4,7 +4,6 @@ import { decisionDetail } from '#services/decisions.mjs';
 import { markSelfStarted, nameContributors } from '../contributors.mjs';
 import { askToTurnOn } from './alerts.mjs';
 import {
-  approver,
   countedApprovals,
   grantState,
   mayApprove,
@@ -13,6 +12,7 @@ import {
   turnedDownBy,
 } from './approvals.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
+import { dropGrant } from './declined.mjs';
 import { edit } from './edit-entry.mjs';
 import {
   approvalsOf,
@@ -23,6 +23,7 @@ import {
 import { restsOnGrant } from './grant-cover.mjs';
 import { policyFor } from './policy.mjs';
 import { group } from './summary.mjs';
+import { approver } from './tally.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
@@ -162,7 +163,7 @@ export const endGrant = async (ctx, lane) => {
   if (state === 'stands') {
     return;
   }
-  delete lane.grant;
+  dropGrant(lane);
   for (const entry of lane.entries) {
     delete entry.accepted;
     if (!entry.approved && ['Waiting', 'Landing'].includes(group(entry))) {

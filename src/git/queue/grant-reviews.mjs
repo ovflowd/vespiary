@@ -4,12 +4,8 @@ import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
 import { turnedDownBy } from './approvals.mjs';
-import {
-  candidateGrantReason,
-  carried,
-  commitKey,
-  reviewKey,
-} from './grant-cover.mjs';
+import { commitKey, reviewKey } from './declined.mjs';
+import { candidateGrantReason, carried } from './grant-cover.mjs';
 import { digest } from './policy.mjs';
 import { standsOn, unapprovedBelow } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';

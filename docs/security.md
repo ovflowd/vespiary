@@ -937,6 +937,14 @@ now, keep such a token as you would keep an owner's passkey, and set up the
 An approval or grant is tied to the passkey that last confirmed in its owner's session, so removing
 that passkey ends it.
 
+[**Allow orchestrator to approve**](merge-queue.md#allow-the-orchestrator-to-approve) is the one way
+work lands that no person approved and no grant covers. It is off by default, only an owner with a
+passkey turns it on, and it needs GitHub's required checks. It trusts the review instead of you: the
+work's own code runs during that review, another job on the same machine can influence it, and where
+the push credential may change workflows, a job's own workflow can report a required check. Over chat,
+who asked for work is known only with the `request_id` of a message that is still open. A failure that the target shows too
+asks a person, which is stricter than for your own approval.
+
 A project's own [landing approval rule](merge-queue.md#authorize-landing) cannot be left behind by
 way of the project or its repository. These need the same passkey confirmation on the dashboard as
 loosening the rule:

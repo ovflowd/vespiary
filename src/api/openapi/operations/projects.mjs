@@ -1,3 +1,4 @@
+import { orchestratorBody } from '#api/routes/orchestrator-approval.mjs';
 import { listQuery } from '#api/routes/projects.mjs';
 import { idParams } from '#api/validation.mjs';
 import {
@@ -82,6 +83,19 @@ export const PROJECTS = [
       },
     ],
     body: projectUpdate,
+  },
+  {
+    method: 'PUT',
+    path: `${V1}/projects/:id/orchestrator-approval`,
+    id: 'setOrchestratorApproval',
+    tag: 'Projects',
+    summary: 'Allow the orchestrator to approve a project’s landings',
+    description:
+      "`on: true` lets reviewed work land without a person once GitHub's required checks pass, `false` stops that, and `null` follows `landing.orchestratorApproves`. A project answer shows both in `orchestratorApproval`. Turning it on takes an owner's passkey on the dashboard. Also a dashboard person who manages the project may turn it off.",
+    roles: ADMIN,
+    person: 'may `manage` in the project; only an owner may turn it on',
+    params: idParams,
+    body: orchestratorBody,
   },
   {
     method: 'DELETE',

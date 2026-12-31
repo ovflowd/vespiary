@@ -7,6 +7,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { isInstruction } from '#executor/review-instructions.mjs';
 
+import { isNamed, wordsOf } from './named-files.mjs';
+
 /** Folders, and files in one, that count wherever in the repository they are. */
 const PLACES = [
   // Agents that `isInstruction` does not know.
@@ -15,6 +17,11 @@ const PLACES = [
   '.gemini',
   '.windsurf',
   '.windsurfrules',
+  // Where checks and agents run.
+  '.devcontainer',
+  '.vscode/tasks.json',
+  // What the stories run in.
+  '.storybook',
   // Pipelines, and what they run by convention.
   '.buildkite',
   '.circleci',
@@ -45,8 +52,37 @@ const PARENTS = new Set(
   PLACES.filter(place => place.includes('/')).map(place => place.split('/')[0])
 );
 
+/** Files that say how to check or build, and name the code that does it. */
+const RECIPES = new Set([
+  '.envrc',
+  '.justfile',
+  '.mise.toml',
+  '.pre-commit-config.yaml',
+  'build.gradle',
+  'build.gradle.kts',
+  'bunfig.toml',
+  'cargo.toml',
+  'composer.json',
+  'deno.json',
+  'deno.jsonc',
+  'gnumakefile',
+  'justfile',
+  'makefile',
+  'mise.toml',
+  'noxfile.py',
+  'pom.xml',
+  'pyproject.toml',
+  'rakefile',
+  'setup.cfg',
+  'setup.py',
+  'taskfile.yaml',
+  'taskfile.yml',
+  'tox.ini',
+]);
+
 /** Files that count wherever they are, in any spelling. */
 const NAMES = new Set([
+  ...RECIPES,
   // Pipelines.
   '.appveyor.yml',
   '.drone.yml',
@@ -61,50 +97,35 @@ const NAMES = new Set([
   'bitbucket-pipelines.yml',
   'jenkinsfile',
   // Hooks.
-  '.pre-commit-config.yaml',
   '.pre-commit-hooks.yaml',
   // Ownership.
   'codeowners',
   'owners',
   // What the checks run, and settings that change how it runs.
-  '.envrc',
   '.gitattributes',
   '.gitmodules',
-  '.justfile',
-  '.mise.toml',
   '.npmrc',
   '.pnpmfile.cjs',
   '.pnpmfile.mjs',
   '.yarnrc',
   '.yarnrc.yml',
-  'composer.json',
   'conftest.py',
-  'deno.json',
-  'deno.jsonc',
-  'gnumakefile',
-  'justfile',
-  'makefile',
-  'mise.toml',
-  'noxfile.py',
-  'pyproject.toml',
-  'rakefile',
-  'taskfile.yaml',
-  'taskfile.yml',
-  'tox.ini',
+  // Failures that a check lets pass.
+  'known-failures.json',
   // What gets installed or built, and so what code a check runs.
-  'build.gradle',
-  'build.gradle.kts',
   'bun.lock',
   'bun.lockb',
-  'bunfig.toml',
   'cargo.lock',
-  'cargo.toml',
   'composer.lock',
   'deno.lock',
   'gemfile',
   'gemfile.lock',
   'go.mod',
   'go.sum',
+  // A program every build runs, and which build tool is fetched and run.
+  'build.rs',
+  'gradle-wrapper.properties',
+  'maven-wrapper.properties',
   'gradlew',
   'gradlew.bat',
   'mvnw',
@@ -116,11 +137,8 @@ const NAMES = new Set([
   'pnpm-lock.yaml',
   'pnpm-workspace.yaml',
   'poetry.lock',
-  'pom.xml',
   'settings.gradle',
   'settings.gradle.kts',
-  'setup.cfg',
-  'setup.py',
   'uv.lock',
   'yarn.lock',
 ]);
@@ -129,13 +147,42 @@ const NAMES = new Set([
 const NAMED_LIKE =
   /^(?:\.?lefthook(?:-local)?\.(?:ya?ml|toml|jsonc?)|\.lintstagedrc(?:\..+)?|lint-staged\.config\.[cm]?[jt]s|requirements(?:[-_.].+)?\.txt|.+\.(?:mk|just))$/;
 
-/** The parts of a `package.json` that say what runs or gets installed. */
-const RUNS = [
-  'scripts',
+/** Settings of tests, linters, formatters and builds, which decide what a check
+ * that passes has proven, and the runtimes and images they run in. */
+const CONFIGURES = [
+  /\.(?:config|workspace)\.(?:[cm]?[jt]sx?|json)$/,
+  /^\.(?:eslintrc|prettierrc|babelrc|mocharc|nycrc|c8rc|swcrc|stylelintrc|oxlintrc|oxfmtrc|markdownlint(?:-cli2)?|browserslistrc|coveragerc|flake8)(?:\..+)?$/,
+  /^(?:[tj]sconfig(?:\..+)?\.json|biome\.jsonc?|turbo\.json|nx\.json|phpunit\.xml(?:\.dist)?)$/,
+  /^(?:pytest\.ini|mypy\.ini|\.?ruff\.toml|\.?rustfmt\.toml|\.?clippy\.toml|\.golangci\.ya?ml|\.rubocop\.yml)$/,
+  /^\.(?:nvmrc|node-version|python-version|ruby-version|tool-versions|devcontainer\.json)$/,
+  /^(?:.+\.)?(?:dockerfile|containerfile)$/,
+  /^(?:dockerfile|containerfile)\.(?!(?:md|mdx|markdown)$)/,
+  /^(?:docker-)?compose(?:\..+)?\.ya?ml$/,
+  /^(?:karma|wdio|protractor)\.conf\.[cm]?[jt]s$/,
+  /^\.(?:eslintignore|prettierignore|oxlintignore|stylelintignore|markdownlintignore|taprc|pylintrc)$/,
+  /^(?:\.?codecov\.ya?ml|phpstan\.neon(?:\.dist)?)$/,
+];
+
+/** The parts of a `package.json` that set up its tools. */
+const TOOLS = [
   'lint-staged',
   'simple-git-hooks',
   'husky',
   'pre-commit',
+  'jest',
+  'mocha',
+  'c8',
+  'nyc',
+  'ava',
+  'tap',
+  'eslintConfig',
+  'prettier',
+];
+
+/** The parts of a `package.json` that say what runs or gets installed. */
+const RUNS = [
+  ...TOOLS,
+  'scripts',
   'packageManager',
   'workspaces',
   'dependencies',
@@ -147,9 +194,6 @@ const RUNS = [
   'pnpm',
 ];
 
-/** Where one word of a command ends. */
-const BETWEEN = /[\s;&|()<>=,"'`]+/;
-
 /** @param {string} path - Repository path
  * @returns {boolean} Whether it is or lies in one of the places */
 const isPlaced = path => {
@@ -159,18 +203,6 @@ const isPlaced = path => {
     PARENTS.has(posix.basename(path).toLowerCase())
   );
 };
-
-/** A word that looks like a file also names one further down, as after `cd`.
- * @param {string} path - Repository path
- * @param {string[]} commands - Check and setup commands, or their arguments
- * @returns {boolean} Whether one of them names the file */
-const isNamed = (path, commands) =>
-  commands
-    .flatMap(command => command.split(BETWEEN))
-    .map(word => word.replace(/^(?:\.{1,2}\/)+/, ''))
-    .some(
-      word => path === word || (/[./]/.test(word) && path.endsWith(`/${word}`))
-    );
 
 /** npm reads past a byte order mark.
  * @param {string} text - A `package.json`
@@ -195,6 +227,48 @@ export function scriptsOf(text) {
     return [];
   }
 }
+
+/** @param {string} text - A `package.json`
+ * @returns {string[]} The words of its tool settings that could name a file,
+ * none where it cannot be read */
+export function toolWordsOf(text) {
+  try {
+    const manifest = parsed(text);
+    return TOOLS.flatMap(key =>
+      manifest?.[key] === undefined
+        ? []
+        : wordsOf(JSON.stringify(manifest[key]))
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Settings also list data and generated files, such as ones to leave alone. */
+const CODE = /\.(?:[cm]?[jt]sx?|sh|bash|zsh|ps1|py|rb|pl)$/i;
+
+/** @param {string} path - Settings or a recipe
+ * @param {string} text - Its content
+ * @returns {string[]} The words that could name code of a check: all of a
+ * recipe, which holds commands, else only names of code */
+export const codeNamedIn = (path, text) => {
+  const words = wordsOf(text);
+  return RECIPES.has(posix.basename(path).toLowerCase())
+    ? words
+    : words.filter(word => CODE.test(word));
+};
+
+/** @param {string} path - Repository path
+ * @returns {boolean} Whether it is settings or a recipe of a tool, and so may
+ * name the code that decides a check */
+export const namesCode = path => {
+  const name = posix.basename(path).toLowerCase();
+  return (
+    RECIPES.has(name) ||
+    NAMED_LIKE.test(name) ||
+    CONFIGURES.some(pattern => pattern.test(name))
+  );
+};
 
 /** @param {Versions|undefined} manifest - A `package.json` in both versions
  * @returns {boolean} Whether it changes what runs, or cannot tell */
@@ -229,5 +303,9 @@ export function isProtectedPath(path, { commands = [], manifest } = {}) {
   if (name === 'package.json') {
     return changesRuns(manifest);
   }
-  return NAMES.has(name) || NAMED_LIKE.test(name);
+  return (
+    NAMES.has(name) ||
+    NAMED_LIKE.test(name) ||
+    CONFIGURES.some(pattern => pattern.test(name))
+  );
 }

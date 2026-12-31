@@ -47,6 +47,10 @@ export const confirmLoosening = (ctx, auth) => async change => {
       sentence += `. ${counted(jobs, 'waiting job')} may then land`;
     }
   }
+  const approves = after.orchestratorApproves && !before.orchestratorApproves;
+  if (approves && after.minApprovals === 1) {
+    sentence += '. Waiting jobs that qualify will land at once';
+  }
   await assertConfirmed(ctx, auth, {
     line: 'landing',
     sessionOnly: true,

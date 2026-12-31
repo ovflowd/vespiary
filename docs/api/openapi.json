@@ -9993,6 +9993,10 @@
                       "countOwnApprovals": {
                         "default": false,
                         "type": "boolean"
+                      },
+                      "orchestratorApproves": {
+                        "default": false,
+                        "type": "boolean"
                       }
                     },
                     "additionalProperties": false
@@ -11690,6 +11694,66 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/orchestrator-approval": {
+      "put": {
+        "operationId": "setOrchestratorApproval",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "Allow the orchestrator to approve a project’s landings",
+        "description": "Roles: `admin`, or a person who may `manage` in the project; only an owner may turn it on.\n\n`on: true` lets reviewed work land without a person once GitHub's required checks pass, `false` stops that, and `null` follows `landing.orchestratorApproves`. A project answer shows both in `orchestratorApproval`. Turning it on takes an owner's passkey on the dashboard. Also a dashboard person who manages the project may turn it off.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "on": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "on"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",

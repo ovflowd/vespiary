@@ -57,11 +57,18 @@ const listProjects = async (ctx, request) => {
   const checks = await ctx.services.followups.checks(
     followupScope(auth, scope)
   );
+  const shown = scope
+    ? projects.filter(project => scope.includes(project.id))
+    : projects;
+  const switches = await ctx.services.projects.orchestratorApprovals(
+    shown.map(project => project.id)
+  );
   return {
-    projects: (scope
-      ? projects.filter(project => scope.includes(project.id))
-      : projects
-    ).map(p => ({ ...withCi(p, mains), knownChecks: checks.get(p.id) })),
+    projects: shown.map(p => ({
+      ...withCi(p, mains),
+      knownChecks: checks.get(p.id),
+      orchestratorApproval: switches.get(p.id),
+    })),
   };
 };
 
@@ -81,8 +88,12 @@ const getProject = async (ctx, request) => {
   const shown = withCi(project, mains);
   const red = await ctx.services.ci.red([project.id]);
   const repairsWait = await ctx.services.ci.repairsWait();
+  const switches = await ctx.services.projects.orchestratorApprovals([
+    project.id,
+  ]);
   return {
     ...shown,
+    orchestratorApproval: switches.get(project.id),
     ...('ci' in shown && { ci: { ...shown.ci, red, repairsWait } }),
     commitRoot:
       project.sourceKind === 'git' ? commitRoot(project.source) : null,
@@ -263,8 +274,11 @@ const updateProject = async (ctx, request) => {
       ...(rules && { rulesBefore: rules }),
     },
   });
+  const switches = await ctx.services.projects.orchestratorApprovals([
+    project.id,
+  ]);
 
-  return project;
+  return { ...project, orchestratorApproval: switches.get(project.id) };
 };
 
 /**

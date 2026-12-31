@@ -94,6 +94,13 @@ export function mergeBadge(e) {
   };
 }
 
+/** @param {any} e - Work that lands or landed
+ * @returns {string} What let it */
+const authorized = ({ actor }) =>
+  actor === 'orchestrator'
+    ? 'Approved by the orchestrator'
+    : 'Landing authorized';
+
 /** The landing decision, named so it cannot be read as the review's verdict.
  * The status already says when one is missing.
  * @param {any} e - Reviewed work
@@ -110,7 +117,7 @@ export function approval(e, lane) {
     return 'Already landed';
   }
   if (e.state === 'landed' || e.state === 'landing') {
-    return 'Landing authorized';
+    return authorized(e);
   }
   if (
     !(e.unproven && e.unproven === e.candidate) &&

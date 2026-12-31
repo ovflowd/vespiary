@@ -48,6 +48,7 @@ const FIXED = new Map([
   ['doctor', 'the doctor'],
   ['janitor', 'the janitor'],
   ['merge-queue', 'the merge queue'],
+  ['orchestrator', 'the orchestrator'],
   ['review-autopilot', 'review autopilot'],
   ['seed', 'the config file'],
   ['updates', 'the updater'],

@@ -278,6 +278,7 @@ const OPEN = [
   'instance.timezone',
   'landing.countOwnApprovals',
   'landing.minApprovals',
+  'landing.orchestratorApproves',
   'messaging.approvals.inDm',
   'messaging.approvals.reactions',
   'messaging.approvals.timeoutSec',

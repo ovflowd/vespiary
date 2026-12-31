@@ -69,14 +69,30 @@ const settingsRead = ({ kv, settings }) => {
   };
 };
 
+/** @param {Services['projects']} projects - The project operations
+ * @param {string[]} all - Every project
+ * @returns {Promise<Services['projects']['orchestratorApprovals']>} The same,
+ * with the switches of those read in one query */
+const switchesRead = async (projects, all) => {
+  const switches = await projects.orchestratorApprovals(all);
+  return async ids => {
+    if (!ids.every(id => switches.has(id))) {
+      return projects.orchestratorApprovals(ids);
+    }
+    return new Map([...switches].filter(([id]) => ids.includes(id)));
+  };
+};
+
 /** @param {Services} services - The services
  * @returns {Promise<Services['projects']>} The same, with every project read already */
 const projectsRead = async ({ projects }) => {
   const all = await projects.list();
   const known = new Map(all.map(project => [project.id, project]));
   // One with broken settings is not listed. Looking it up says what is wrong.
+  const orchestratorApprovals = await switchesRead(projects, [...known.keys()]);
   return {
     ...projects,
+    orchestratorApprovals,
     get: once(async id => known.get(id) ?? projects.get(id)),
     find: once(async id => known.get(id) ?? projects.find(id)),
   };

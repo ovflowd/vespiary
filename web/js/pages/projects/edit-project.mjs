@@ -20,7 +20,7 @@ import { html } from '../../lib/html.mjs';
 import { isFileProject, kindLabel } from '../../lib/project-sources.mjs';
 import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ProjectPolicies } from '../settings/merge-project.mjs';
+import { ProjectPolicies, ruleProps } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { saveProject, useProjectDraft } from './project-draft.mjs';
 import { EditAccountField } from './project-git.mjs';
@@ -302,8 +302,7 @@ function useProjectPolicies(project, form) {
       draftForm=${form}
       patch=${draft.mergeQueue ?? {}}
       edit=${set('mergeQueue')}
-      rules=${draft.rules}
-      editRules=${set('rules')}
+      ...${ruleProps(form)}
       onInvalid=${setQueueError}
       git=${{ value: draft.policy, onInput: set('policy'), onInvalid: setGitError }}
     />`;
