@@ -12,6 +12,7 @@ import {
 import { assertSigned } from './candidate-signature.mjs';
 import { carriedApprovals, checkedAgain } from './carried-approvals.mjs';
 import { expire, startChecks } from './check-jobs.mjs';
+import { planChecks } from './check-plan.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
@@ -130,6 +131,7 @@ async function landDirect(ctx, p, work, { options, source, policy }) {
   }
   Object.assign(e, { direct: true, branch, candidate: e.head });
   await noteCandidateChange(options, { entry: e, project: p, policy });
+  await planChecks(ctx, options, { p, lane: work.lane, entry: e, policy });
   await enqueueChecks(ctx, p, work, policy);
 }
 
@@ -409,6 +411,7 @@ async function schedule(request, job, work, { options, grant, p }) {
     await assertSigned(ctx, p, { e, job }, { grant, options });
   }
   await noteCandidateChange(options, { entry: e, project: p, policy });
+  await planChecks(ctx, options, { p, lane: work.lane, entry: e, policy });
   await enqueueChecks(ctx, p, work, policy);
 }
 /** Batches run their checks once for all members, so a member only waits.

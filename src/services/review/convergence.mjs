@@ -6,6 +6,7 @@ import {
   sweepSites,
 } from '#src/review/convergence.mjs';
 
+import { withoutPlan } from '../check-plan.mjs';
 import { fileRound } from './followup-filing.mjs';
 import { structuredVerdict } from './reports.mjs';
 
@@ -42,7 +43,7 @@ export function readRound({ work, data, policy }, job, report) {
   const valid = data.history.filter(item => item.reviewedSha);
   const previous = valid.at(-1)?.findings ?? [];
   const { findings, reason, ignoredReviewFiles } = validateFindings(
-    report,
+    withoutPlan(report, job.prompt),
     head,
     job.metadata.reviewFiles,
     job.metadata.baseCommit

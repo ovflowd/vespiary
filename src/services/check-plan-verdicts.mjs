@@ -1,0 +1,241 @@
+/** What came of the plans: each left-out check held, or was wrongly left out,
+ * or has no later result yet. */
+
+import { sqlList } from '#store/sql.mjs';
+
+import {
+  AGAIN_MS,
+  edit,
+  isOpen,
+  isUnread,
+  plansOf,
+  trustedNodes,
+  WAIT_MS,
+} from './check-plan-records.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { PlanRecord, Plans, Recorded } from './check-plan-records.mjs' */
+/** @import { ServiceDeps } from './types.d.ts' */
+
+/** A change that failed a left-out check before it landed is what a wrong plan
+ * looks like. One query for all open plans, however many there are.
+ * @param {ServiceDeps} deps - Database
+ * @param {string} project - Project id
+ * @param {PlanRecord[]} records - Not landed */
+async function judgeStopped({ store }, project, records) {
+  if (!records.length) {
+    return;
+  }
+  const shas = records.map(record => record.sha);
+  const rows = await store.all(
+    `SELECT h.item,h.sha,j.metadata ->> 'blames' AS entry
+    FROM check_history h JOIN jobs j ON j.id=h.job_id
+    WHERE h.project_id=? AND h.sha IN ${sqlList(shas)} AND h.test='' AND h.landed=0
+    AND h.result='failed'`,
+    [project, ...shas]
+  );
+  const failed = new Set(
+    rows.map(row => `${row.entry} ${row.sha} ${row.item}`)
+  );
+  for (const { entry, sha, left } of records) {
+    for (const item of left) {
+      if (item.items.some(id => failed.has(`${entry} ${sha} ${id}`))) {
+        item.end ??= 'wrong';
+      }
+    }
+  }
+}
+
+/** @param {ServiceDeps} deps - Database
+ * @param {string} project - Project id
+ * @param {string} branch - Where the queue lands
+ * @param {PlanRecord[]} records - Landed
+ * @returns {Promise<Row[]>} The results on the branch that can be about their
+ * left-out checks, oldest first */
+async function resultsOn({ store }, project, branch, records) {
+  const items = [
+    ...new Set(
+      records.flatMap(record => record.left.flatMap(item => item.items))
+    ),
+  ];
+  if (!items.length) {
+    return [];
+  }
+  return store.all(
+    `SELECT item,kind,name,sha,node,at,result FROM check_history
+    WHERE project_id=? AND branch=? AND test='' AND landed=1 AND result<>'unclear'
+    AND (item IN ${sqlList(items)} OR kind='github') ORDER BY at,sha`,
+    [project, branch, ...items]
+  );
+}
+
+/** One look through the results for each check, however many plans name it.
+ * @param {Row[]} rows - Results on the branch, oldest first
+ * @returns {(item:Recorded)=>Row[]} Those of one check, also from GitHub */
+function resultsOf(rows) {
+  const found = new Map();
+  return ({ items, ci }) => {
+    const key = JSON.stringify([items, ci]);
+    let own = found.get(key);
+    if (!own) {
+      const ids = new Set(items);
+      own = rows.filter(
+        row =>
+          ids.has(row.item) ||
+          (row.kind === 'github' &&
+            ci &&
+            (row.name === ci || row.name.endsWith(` / ${ci}`)))
+      );
+      found.set(key, own);
+    }
+    return own;
+  };
+}
+
+/** Only a result on the commit the check ran on says that it held. A later one
+ * can only be blamed on this landing, if nothing passed in between and nothing
+ * of its own speaks or is still to come. A check that was red before the
+ * landing says nothing about it.
+ * @param {Row[]} own - Results on the branch about one left-out check
+ * @param {{trusted:Set<string>,now:number}} known - Whose pass counts, and when
+ * @param {PlanRecord} record - Landed
+ * @param {Recorded} item - The check */
+function judgeLanded(own, { trusted, now }, record, item) {
+  const at = item.on ?? record.sha;
+  const since = Number(record.landedAt);
+  // A check that GitHub runs as well is only known to hold once it said so.
+  const proves = /** @type {(row:Row)=>boolean} */ (
+    row =>
+      row.result !== 'failed' &&
+      trusted.has(row.node) &&
+      (!item.ci || row.kind === 'github')
+  );
+  const mine = own.filter(row => row.sha === at);
+  let red = mine.find(row => row.result === 'failed');
+  if (!red) {
+    if (mine.some(proves)) {
+      item.end = 'held';
+      return;
+    }
+    // The run that is still to come tells who broke it.
+    if (!item.on && !record.done) {
+      return;
+    }
+    // Nor does a satellite's pass keep a later failure away from it.
+    const passed = mine.some(row => trusted.has(row.node));
+    const next = own.find(
+      row =>
+        row.sha !== at &&
+        Number(row.at) >= since &&
+        (proves(row) || (row.result === 'failed' && !passed))
+    );
+    if (next?.result !== 'failed') {
+      // A later pass says nothing about this commit, only that there is
+      // nothing left to blame on it.
+      if (next && now - since > WAIT_MS) {
+        item.end = 'unknown';
+      }
+      return;
+    }
+    red = next;
+  }
+  const before = own.findLast(row => row.sha !== at && Number(row.at) < since);
+  if (before?.result === 'failed') {
+    item.end = 'unknown';
+  } else {
+    item.end = 'wrong';
+    item.red = red.sha;
+  }
+}
+
+/** @param {Plans} plans - Of the project
+ * @param {Recorded} item - Just found to be wrongly left out
+ * @param {{folder:string,at:number}} where - Which part of the code, and when */
+function noteWrong(plans, { items: [item] }, { folder, at }) {
+  const old = plans.wrong.find(
+    one => one.item === item && one.folder === folder
+  );
+  plans.wrong = plans.wrong.filter(
+    one => one !== old && one.at >= at - AGAIN_MS
+  );
+  plans.wrong.push({ item, folder, at, times: (old?.times ?? 0) + 1 });
+}
+
+/** @typedef {{entry:string,sha:string,names:string[],unseen:{name:string,red:string}[]}} Wrong
+ * A plan that now has a wrong choice, `unseen` of which the queue had not run */
+
+/** Read what came of the open plans of a branch.
+ * @param {ServiceDeps} deps - Database
+ * @param {string} project - Project id
+ * @param {string} branch - Where the queue lands
+ * @returns {Promise<{wrong:Wrong[],run:PlanRecord[],read:PlanRecord[]}>}
+ * Plans with a new wrong choice, landed ones whose left-out checks nothing has
+ * run, and those with a later check to read */
+export async function settlePlans(deps, project, branch) {
+  const due = /** @type {(record:PlanRecord)=>boolean} */ (
+    record => record.branch === branch && (isOpen(record) || isUnread(record))
+  );
+  const stored = await plansOf(deps, project);
+  if (!stored.list.some(due)) {
+    return { wrong: [], run: [], read: [] };
+  }
+  const trusted = await trustedNodes(deps);
+  return edit(deps, project, async plans => {
+    const found = { wrong: [], run: [], read: [] };
+    const before = new Map(
+      plans.list
+        .filter(due)
+        .map(record => [record, record.left.filter(item => !item.end)])
+    );
+    const pending = [...before.keys()];
+    await judgeStopped(
+      deps,
+      project,
+      pending.filter(record => !record.landedAt)
+    );
+    const landed = pending.filter(record => record.landedAt);
+    const rows = await resultsOn(deps, project, branch, landed);
+    const known = { trusted, now: deps.clock.now(), own: resultsOf(rows) };
+    for (const [record, open] of before) {
+      settleOne(plans, { record, open }, known, found);
+    }
+    return found;
+  });
+}
+
+/** @param {Plans} plans - Of the project
+ * @param {{record:PlanRecord,open:Recorded[]}} plan - One that is due, and its
+ * checks without an end
+ * @param {{trusted:Set<string>,now:number,own:(item:Recorded)=>Row[]}} known
+ * Results on the branch
+ * @param {{wrong:Wrong[],run:PlanRecord[],read:PlanRecord[]}} found - To add to */
+function settleOne(plans, { record, open }, known, found) {
+  if (record.landedAt) {
+    for (const item of open) {
+      judgeLanded(known.own(item), known, record, item);
+    }
+  }
+  const failed = open.filter(item => item.end === 'wrong');
+  for (const item of failed) {
+    noteWrong(plans, item, { folder: record.folder, at: known.now });
+  }
+  if (failed.length) {
+    const unseen = record.landedAt ? failed.filter(item => !item.on) : [];
+    found.wrong.push({
+      entry: record.entry,
+      sha: record.sha,
+      names: record.left
+        .filter(item => item.end === 'wrong')
+        .map(item => item.name),
+      unseen: unseen.map(({ name, red }) => ({ name, red: String(red) })),
+    });
+  }
+  if (isUnread(record)) {
+    found.read.push(record);
+  } else if (record.landedAt && !record.job) {
+    const missing = record.left.filter(item => !item.end && !item.on);
+    if (missing.length) {
+      found.run.push({ ...record, left: missing });
+    }
+  }
+}

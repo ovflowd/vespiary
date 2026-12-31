@@ -23,6 +23,7 @@ import { workBases } from '../work-base.mjs';
 import { matchesReview, partialFixReview } from './children.mjs';
 import { attachReview } from './completion.mjs';
 import { knownFindings } from './followup-filing.mjs';
+import { planQuestion } from './plan-question.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
 import { reviewChoice } from './reviewer-choice.mjs';
 import { retireParked, save } from './state.mjs';
@@ -172,12 +173,18 @@ async function reviewSpec(ctx, triage, node) {
   if (policy.autoQueue) {
     passed = await passedChecksFor(checkLookup(deps), project, work);
   }
+  // Only a report with findings has a place for the answer.
+  let plan;
+  if (policy.convergence !== 'strict') {
+    plan = await planQuestion(deps, project);
+  }
   const prompt = reviewPrompt(work, policy, data.history, {
     repair: Boolean(data.contractFailures),
     refusal: refusal?.reviewFailure,
     files,
     passed,
     root,
+    plan,
   });
   if (policy.convergence === 'strict') {
     return { target, prompt, excluded };

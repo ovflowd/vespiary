@@ -3,6 +3,7 @@ import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson, num } from '#store/columns.mjs';
 
+import { withoutPlan } from './check-plan.mjs';
 import { FAILURE_KINDS } from './constants.mjs';
 import { ownBranch } from './job-branch.mjs';
 import { seriesMetrics } from './review/metrics.mjs';
@@ -411,7 +412,8 @@ function reviewEvidence(row, text, expected, actual) {
       /^```vespiary-review\r?$/m.test(text) &&
       !/\nVERDICT: [^\n]+$/.test(text.trimEnd())
     ) {
-      return findingsVerdict(text, expected, actual, row.reviewFiles);
+      const prose = withoutPlan(text, row.prompt);
+      return findingsVerdict(prose, expected, actual, row.reviewFiles);
     }
     return structuredVerdict(text, expected, actual);
   }

@@ -80,7 +80,8 @@ vespiary merge-queue settings --project demo '{"jobChecks":null}'
 
 A project can describe the checks in `checks` in its `checkSteps` setting, one
 step for each. Vespiary does not leave a check out yet: every check in `checks`
-still runs before anything lands. The list prepares for that.
+still runs before anything lands. It
+[shows what it could leave out](#see-what-a-change-could-do-without).
 
 ```json
 {
@@ -121,6 +122,53 @@ is part of the project's settings and never read from a branch. Only an owner
 can change it, and a change starts the checks and the approval of waiting work
 over. Set it as `checkSteps` in the project's `providerOverrides`; `null`
 removes it.
+
+### See what a change could do without
+
+Once a step is `when-it-matters` or `after-landing`, the queue shows for each
+candidate which checks it could leave out, such as **Would leave out 1 of 3
+checks · 97 %**. It only shows this: every check still runs.
+
+The reviewer of an autopilot review with `converge` convergence says which
+checks the change cannot make fail, and how sure it is. `after-landing` steps
+need no word of the reviewer. A step is never counted as left out when:
+
+- the change touches a manifest, a lock file, pipeline files, settings or setup
+  files of tests, linters or builds, a file a command names, or `everything`, or
+  the queue could not read it;
+- the change touches its `when`, or a pattern of its `when` matches no file;
+- it has a `ci` name and the queue waits for required GitHub checks;
+- it failed earlier in this work, or was wrongly left out for this part of the
+  code in the last 30 days, 90 after a second time;
+- the change removes one of its test files, or edits one and the reviewer wants
+  to skip it;
+- it has results for fewer than 10 landed commits, ended without a result since
+  it last passed, or has no later result for three days since it was left out;
+- it usually takes less than a minute, or picks its own tests without a `whole`
+  command.
+
+With `shorten`, the reviewer can still name some of its test files for a step
+that is met by `when`, by GitHub or by an earlier failure. Results that a
+satellite reported do not count for leaving a step out, nor do those of a node
+that was removed since. The risks of what is left out add up to at most 10 %,
+and at least one check runs.
+
+The number is the reviewer's estimate. Once 10 earlier plans have a result, it is
+never higher than the share that held. There is no number while a left-out step
+has no estimate, such as an `after-landing` step the reviewer said nothing about.
+
+A left-out check holds when it passed on the commit it ran on: the landed one, or
+the last one of its batch. A step with a `ci` name holds only once GitHub passed
+it there. If a later commit passes it and no result of its own came within three
+days, it counts neither way. A left-out check that the queue did not run before a
+landing runs on the leader afterwards. It was wrong when it failed the change, or
+failed there although it passed before the landing. A failure of a later commit
+counts against a landing only if the check has no result of its own, none is still
+to come, and nothing passed in between. A failure found after the queue did not
+run the check raises an alert.
+
+The queue keeps 200 plans of a project that landed or proved wrong, and 100 that
+have not landed yet.
 
 ### Sign candidates
 

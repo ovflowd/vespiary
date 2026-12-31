@@ -2,11 +2,17 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
 
 import { landingTip, landingUnits } from './batch.mjs';
+import { validateIntegration } from './evidence.mjs';
 import { access, fetchHistory, readBase } from './land.mjs';
 import { answered, askLater } from './landing-pause.mjs';
-import { policyFor } from './policy.mjs';
+import { digest, policyFor } from './policy.mjs';
 import { transient } from './retry.mjs';
-import { assertParts, candidateOf, includesCommit } from './reviewed-range.mjs';
+import {
+  assertParts,
+  candidateOf,
+  includesCommit,
+  landingMethod,
+} from './reviewed-range.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { QueuePosition, Entry, Lane } from './types.d.ts' */
@@ -140,4 +146,30 @@ export async function confirmLanding(ctx, project, lane, entry) {
     answered(entry);
     ctx.log.warn({ err: error, job: entry.id }, 'Cannot confirm a landing');
   }
+}
+
+/** Repeat every check of the evidence for one entry before its commit lands.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {Entry} e - Entry that is about to land
+ * @param {string} mergeMethod - History policy
+ * @returns {Promise<boolean>} False if its candidate changed */
+export async function current(ctx, p, e, mergeMethod) {
+  const { jobs } = ctx.services;
+  if (e.direct) {
+    // Entries from before the upgrade can hold a rejected commit.
+    if (e.head !== e.candidate || e.reworked) {
+      throw conflict('Reviewed candidate changed. Retry to build a new one');
+    }
+    return true;
+  }
+  const integration = await jobs.get(e.integration ?? '');
+  const fresh = { ...e };
+  validateIntegration(
+    integration,
+    fresh,
+    digest(p.source),
+    landingMethod(e, mergeMethod)
+  );
+  return fresh.candidate === e.candidate && fresh.branch === e.branch;
 }

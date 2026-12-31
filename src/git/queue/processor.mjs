@@ -13,6 +13,7 @@ import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { judgeAlone } from './check-jobs.mjs';
+import { settleChecks } from './check-plan.mjs';
 import { findCauses, markRed } from './ci-cause.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
@@ -20,11 +21,11 @@ import { stopItself } from './edit-entry.mjs';
 import { discover } from './enrollment.mjs';
 import { unapprove } from './entry-approvals.mjs';
 import { sweep } from './equivalence.mjs';
-import { compare, failedGate, validateIntegration } from './evidence.mjs';
+import { compare, failedGate } from './evidence.mjs';
 import { awaitsNode, needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
 import { retire } from './hygiene.mjs';
-import { confirmLanding } from './inspect-landing.mjs';
+import { confirmLanding, current } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
 import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
@@ -41,7 +42,6 @@ import {
   settledWith,
   transient,
 } from './retry.mjs';
-import { landingMethod } from './reviewed-range.mjs';
 import { saveStopped } from './revocation.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { retryMessages, retryHostMessages } from './subjects.mjs';
@@ -54,32 +54,6 @@ import { restack, prepareFollowers, selectWork } from './train.mjs';
 /** @typedef {QueueWork & {waiting:Set<string>}} SelectedWork */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { QueueWork } from './land.mjs' */
-
-/** Repeat every check of the evidence for one entry before its commit lands.
- * @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {Entry} e - Entry that is about to land
- * @param {string} mergeMethod - History policy
- * @returns {Promise<boolean>} False if its candidate changed */
-const current = async (ctx, p, e, mergeMethod) => {
-  const { jobs } = ctx.services;
-  if (e.direct) {
-    // Entries from before the upgrade can hold a rejected commit.
-    if (e.head !== e.candidate || e.reworked) {
-      throw conflict('Reviewed candidate changed. Retry to build a new one');
-    }
-    return true;
-  }
-  const integration = await jobs.get(e.integration ?? '');
-  const fresh = { ...e };
-  validateIntegration(
-    integration,
-    fresh,
-    digest(p.source),
-    landingMethod(e, mergeMethod)
-  );
-  return fresh.candidate === e.candidate && fresh.branch === e.branch;
-};
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -241,6 +215,7 @@ async function processLane(ctx, p, { base, id }) {
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
   await findCauses(ctx, p, lane, { policy, stopped });
+  await settleChecks(ctx, p, lane);
   const first = await takeNext(ctx, p, lane, policy);
   const { entry, waiting } = selectWork(ctx, lane, first);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {

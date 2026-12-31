@@ -1,4 +1,5 @@
 import { CheckNotes } from '../../components/check-history.mjs';
+import { CheckPlan } from '../../components/check-plan.mjs';
 import { CiChip, CommitHash } from '../../components/ci.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ChangeLink } from '../../components/landing-change.mjs';
@@ -219,6 +220,7 @@ export function statusCell({ e, active, byId, known }) {
     ${e.branchWarning && html`<strong>${e.branchWarning}</strong>`}
     ${reason && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} whole=${Boolean(e.needsPerson || e.landingDenied)} />`}
     <${CheckNotes} notes=${notesOnEntry(known, e)} />
+    <${CheckPlan} plan=${e.plan} candidate=${e.candidate} />
     ${approvals && html`<div class="small muted">${approvals}</div>`}
     ${link && html`<div class="small">${link}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}
@@ -274,6 +276,7 @@ export function retiredCell(props) {
       ${(!removed || record) && html`<${Reason} text=${byOrchestrator(e) + why} />`}
       ${by} ${e.state === 'superseded' && e.supersededBy && replacement(props)}
     </div>
+    <${CheckPlan} plan=${e.plan} candidate=${e.candidate} />
   </td>`;
 }
 
