@@ -20,6 +20,7 @@ import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
 import { reportForged, beginFinishing, waitForEnd } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
 import { recordUsage } from './job-usage.mjs';
+import { noteWrapperEnd } from './launch-breaker.mjs';
 import { resumeWork } from './launch.mjs';
 import { stopLeft } from './leftovers.mjs';
 import { checkTarget } from './moved-target.mjs';
@@ -490,6 +491,7 @@ export const finish = async (runtime, item) => {
   try {
     const status = await readStatus(runtime.paths, item);
     await reportForged(runtime, item);
+    await noteWrapperEnd(runtime, item, status);
     // Keep the wrapper status and lease if even the retry store fails.
     recorded = !status?.usage.length || item.state.usageRecorded;
     await afterExit(runtime, item, status);

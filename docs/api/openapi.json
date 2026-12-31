@@ -22738,7 +22738,20 @@
           "Nodes"
         ],
         "summary": "Read this node's executor",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nIts launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node. With `probe`, an admin also gets `probe`: what a job needs, tried now on a job folder made for this, as the agent user where jobs run as one.",
+        "parameters": [
+          {
+            "name": "probe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",

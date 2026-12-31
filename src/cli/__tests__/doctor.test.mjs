@@ -669,6 +669,29 @@ describe('doctor runtime checks', () => {
     );
   });
 
+  /**
+   * @param {string[]} problems - What the daemon's probe found
+   * @returns {any} The job start check
+   */
+  const jobStart = problems =>
+    runtimeChecks({ orchestrator: { state: 'idle' } }, healthy, {
+      channels: null,
+      accounts: [],
+      executor: {
+        running: true,
+        ready: true,
+        probe: { problems, commands: ['claude'], isolated: true },
+      },
+    }).find(check => check.id === 'job-start');
+
+  it('shows what the daemon found when it tried a job', () => {
+    const problem = 'the agent user cannot start a job: EROFS';
+    assert.equal(jobStart([problem]).status, 'fail');
+    assert.equal(jobStart([problem]).detail, problem);
+    assert.equal(jobStart([]).status, 'ok');
+    assert.match(jobStart([]).detail, /finds claude$/);
+  });
+
   it('checks each enabled orchestrator on its own', () => {
     const none = { channels: null, accounts: [], executor: null };
     const checks = runtimeChecks(

@@ -21,6 +21,7 @@ import {
   AGENT_SOCKET_UNIT,
   AGENT_UNIT_DOCS,
   AGENT_USER,
+  AGENT_WRITABLE,
   SOCKET_UNIT,
   SYSTEM_BIN_DIRS,
   SYSTEM_HARDENING,
@@ -228,6 +229,20 @@ const pathsLine = (directive, dir, names) =>
   `${directive}=${names.map(name => systemdQuote(`-${join(dir, name)}`)).join(' ')}`;
 
 /**
+ * systemd mounts the folders of the agent CLIs read-only, and a data directory
+ * in one of them with it: what jobs write there is opened again.
+ *
+ * @param {AgentUnitOptions} options - The launcher options
+ * @returns {string[]} The line, none for a data directory elsewhere
+ */
+const writableLines = ({ home, userHome }) =>
+  AGENT_READ_ONLY.some(name =>
+    `${home}/`.startsWith(`${join(userHome, name)}/`)
+  )
+    ? [pathsLine('ReadWritePaths', home, AGENT_WRITABLE)]
+    : [];
+
+/**
  * The launcher socket: only the daemon's user may connect (the agent user is
  * in its group), and each connection starts one job's wrapper.
  *
@@ -310,6 +325,7 @@ const agentServiceLines = options => [
   pathsLine('InaccessiblePaths', options.userHome, AGENT_HIDDEN_DOTFILES),
   'InaccessiblePaths=-/run/vespiary-agent -/run/dbus',
   pathsLine('ReadOnlyPaths', options.userHome, AGENT_READ_ONLY),
+  ...writableLines(options),
   '',
 ];
 

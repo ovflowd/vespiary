@@ -276,7 +276,7 @@ const readDaemon = async (client, config, state) => {
     body => body.channels
   );
   state.runtime.executor = await optional(
-    client.get('/executor'),
+    client.get('/executor', { probe: true }),
     body => body
   );
   // The daemon tells only its unix socket what it runs with; over --url

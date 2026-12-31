@@ -251,6 +251,12 @@ export const AGENT_HIDDEN_DOTFILES = Object.freeze([
 export const AGENT_READ_ONLY = Object.freeze(['.local', '.opencode']);
 
 /**
+ * What jobs write in the data directory, opened again where it is in one of
+ * the read-only folders, as ~/.local/share/vespiary is.
+ */
+export const AGENT_WRITABLE = Object.freeze(['jobs', 'worktrees', 'repos']);
+
+/**
  * The usual bin directories, after Node's own and the user's, since systemd
  * starts services with a minimal PATH.
  */

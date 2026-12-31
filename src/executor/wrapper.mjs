@@ -29,6 +29,7 @@ import { runGitHooks } from './git-hooks.mjs';
 import { giveWay } from './give-way.mjs';
 import { fixEnvironment, jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
+import { withLastWords } from './last-words.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { maskResultFile } from './result-file.mjs';
 import { tendLogin } from './review-account.mjs';
@@ -446,20 +447,13 @@ const startRun = async options => {
 };
 
 /**
- * `vespiary exec-wrapper --job <id>`: runs one job's agent detached from the
- * daemon. Runs the project's setup command first when the launch asks for it,
- * streams the agent's stdout into `output.jsonl`, parses usage, session and
- * result from it with the provider's parser, and finally writes `status.json`
- * atomically. The daemon only ever reads these files, so it can restart at any
- * time.
+ * One job from its launch file to its status.
  *
  * @param {{ jobId: string, home: string, env?: NodeJS.ProcessEnv,
- * statusKey?: string }} options - The job, Vespiary's home, the agent env, and
- * the key of the status. Only this process and the daemon have it: it goes into
- * no file and no environment of the job
- * @returns {Promise<number>} The agent's exit code (1 when it could not run)
+ * statusKey?: string }} options - As for the wrapper
+ * @returns {Promise<number>} The agent's exit code
  */
-export const runExecWrapper = async options => {
+const wrapJob = async options => {
   const startedAt = Date.now();
   giveWay();
   const run = await startRun(options);
@@ -513,3 +507,19 @@ export const runExecWrapper = async options => {
   }
   return ended.exit.code ?? 1;
 };
+
+/**
+ * `vespiary exec-wrapper --job <id>`: runs one job's agent detached from the
+ * daemon. Runs the project's setup command first when the launch asks for it,
+ * streams the agent's stdout into `output.jsonl`, parses usage, session and
+ * result from it with the provider's parser, and finally writes `status.json`
+ * atomically. The daemon only ever reads these files, so it can restart at any
+ * time.
+ *
+ * @param {{ jobId: string, home: string, env?: NodeJS.ProcessEnv,
+ * statusKey?: string }} options - The job, Vespiary's home, the agent env, and
+ * the key of the status. Only this process and the daemon have it: it goes into
+ * no file and no environment of the job
+ * @returns {Promise<number>} The agent's exit code (1 when it could not run)
+ */
+export const runExecWrapper = withLastWords(wrapJob);

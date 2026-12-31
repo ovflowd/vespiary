@@ -13,6 +13,7 @@ import { forwardBody } from '#cluster/schemas.mjs';
 import { reportQuery, runBody } from '#janitor/routes.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
+import { executorQuery } from '../../query-schemas.mjs';
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
 import { NODE_LIMITS } from './node-limits.mjs';
@@ -168,9 +169,10 @@ const NODES = [
     tag: 'Nodes',
     summary: "Read this node's executor",
     description:
-      'Its launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node.',
+      'Its launcher, capacity and running jobs, and `ready` (`notReady` says why not). `jobCapacity` says where `capacity` comes from, as `GET /cluster/status` does for every node. With `probe`, an admin also gets `probe`: what a job needs, tried now on a job folder made for this, as the agent user where jobs run as one.',
     roles: READ,
     projects: 'scoped',
+    query: executorQuery,
   },
   {
     method: 'GET',

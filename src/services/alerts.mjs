@@ -29,6 +29,8 @@ const summaries = new Map([
   ['empty_store', 'This may be the wrong database'],
   ['executor.git_sandbox', 'No jobs start: the Git sandbox does not work'],
   ['executor.git_sandbox_works', 'The Git sandbox works again'],
+  ['executor.launch', 'No jobs start: a node cannot launch them'],
+  ['executor.launch_works', 'Jobs start again'],
   ['git_version', 'Git is missing or too old'],
   ['home', "Access of jobs to the daemon's files"],
   ['hooks', 'Security hooks need repair'],
@@ -74,6 +76,7 @@ const recoveries = new Map([
   ['runner.recovered', 'runner.down'],
   ['updates.security.resolved', 'updates.security'],
   ['executor.git_sandbox_works', 'executor.git_sandbox'],
+  ['executor.launch_works', 'executor.launch'],
 ]);
 
 /** Alerts about one lasting condition, whatever their text says this time. */

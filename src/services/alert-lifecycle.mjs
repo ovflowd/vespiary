@@ -225,6 +225,7 @@ const subjectOutcome = (alert, current) => {
         'agent_unit',
         'chat_key',
         'executor.git_sandbox',
+        'executor.launch',
         'git_version',
         'home',
         'hooks',

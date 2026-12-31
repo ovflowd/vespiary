@@ -11,6 +11,7 @@ import { heartbeat, monitor } from './monitor.mjs';
 import { resumeMemoryJob } from './pool/pressure.mjs';
 import { tryReady } from './readiness.mjs';
 import { createRuntime, hold } from './runtime.mjs';
+import { probeStart } from './start-probe.mjs';
 import { stopJob } from './stop.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -21,6 +22,7 @@ import { stopJob } from './stop.mjs';
  *   ExecutorRuntime,
  *   ExecutorStatus,
  *   LauncherKind,
+ *   StartProbe,
  *   TrackedJob,
  * } from './types.d.ts'
  */
@@ -236,6 +238,15 @@ export const createExecutor = (ctx, options = {}) => {
      */
     status() {
       return statusOf(runtime);
+    },
+
+    /**
+     * Tries what a job needs on this node, for `vespiary doctor`.
+     *
+     * @returns {Promise<StartProbe>} What does not work
+     */
+    probe() {
+      return hold(runtime, probeStart(runtime));
     },
 
     /**

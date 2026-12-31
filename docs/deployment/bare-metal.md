@@ -270,6 +270,20 @@ daemon as `vespiary` with systemd's sandboxing and a raised open-file limit, and
   the session is only missing from `who`. On systemd 253 or later, `systemctl edit vespiary` with
   `LogFilterPatterns=~pututline` under `[Service]` hides it.
 
+The data directory can also be in the home of the daemon's user, such as
+`~/.local/share/vespiary`. The agent unit then makes its `jobs`, `worktrees` and `repos` writable
+again inside the read-only `~/.local`, which `install service` writes into the unit. The agent user
+has to pass through every folder above the data directory, Node.js and Vespiary. Where it cannot,
+`install service` stops and prints the command, such as `chmod g=x` on a private home. The group
+can then still not list such a folder, but it can open a file there by its name where the file's
+mode allows it, and write one that is group-writable, so look at what is there first. A review's
+sandbox shows of that home only what it runs and reads.
+
+Before it leases, a node has the agent user open a launch file in a job folder made for this. Where
+that fails, or three jobs in a row do not start, the node leases nothing, raises an alert and tries
+again at growing pauses. `vespiary doctor` shows under `job start` what does not work: that check,
+the review sandbox, the agent CLIs and the hook paths.
+
 Without the agent user, run `loginctl enable-linger vespiary`. Jobs then run as transient units of
 the `vespiary` user's service manager (`executor.launcher: auto` or `systemd`), with per-job CPU
 and memory accounting and a clean stop. Without lingering, they run as detached process groups.

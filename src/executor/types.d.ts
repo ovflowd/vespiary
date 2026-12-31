@@ -21,6 +21,7 @@ import type { GitGrants } from './git-access/grants.mjs';
 import type { jobActivity } from './job-activity.mjs';
 import type { poolGroup } from './pool/cgroup.mjs';
 import type { sampleSlice, sampleCapacityHost } from './pool/index.mjs';
+import type { LaunchState, StartProbe } from './start-probe-types.d.ts';
 import type { Declaration } from './tool-policy.mjs';
 import type {
   FinalizeResult,
@@ -294,7 +295,7 @@ export interface ExecutorTimings {
 }
 
 /** What changes while the executor runs. */
-export interface ExecutorFlags {
+export interface ExecutorFlags extends LaunchState {
   running: boolean;
   /**
    * Nothing is leased until the jobs this node held are reattached (and the
@@ -471,6 +472,8 @@ export interface ExecutorStatus {
   launcher: LauncherKind | null;
   jobs: ExecutorJobStatus[];
   deferred: string[];
+  /** Only when asked for, and only to admins. */
+  probe?: StartProbe;
 }
 
 export interface Executor {
@@ -478,7 +481,10 @@ export interface Executor {
   /** Stops scheduling. Running agents keep running and are reattached by the next start. */
   stop(): Promise<void>;
   status(): Promise<ExecutorStatus>;
+  probe(): Promise<StartProbe>;
   poke(): Promise<void>;
   check(): Promise<void>;
   beat(): Promise<void>;
 }
+
+export type { StartProbe };

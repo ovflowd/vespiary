@@ -5,13 +5,15 @@ import { join } from 'node:path';
 import { isTokenRefusal, unavailable } from '#core/errors.mjs';
 import { GIT_DIR } from '#git/constants.mjs';
 
-import { READY_BACKOFF_MAX_TICKS } from './constants.mjs';
+import { LAUNCH_FAILURE_LIMIT, READY_BACKOFF_MAX_TICKS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { requestAgent } from './isolation.mjs';
 import { checkJail, waitsForRoom } from './jail-health.mjs';
 import { reportManager } from './job-end.mjs';
+import { reportBlocked, reportStarts } from './launch-breaker.mjs';
 import { reattach } from './reattach.mjs';
 import { closeOpenClones } from './repo-guard.mjs';
+import { startBlock } from './start-probe.mjs';
 import { stateDir } from './state.mjs';
 import { userId } from './user-id.mjs';
 
@@ -168,12 +170,23 @@ const becomeReady = async runtime => {
     }
   }
 
+  const blocked = await startBlock(runtime);
+  if (blocked) {
+    await reportBlocked(runtime, blocked);
+    throw unavailable(blocked);
+  }
+
   Object.assign(runtime.flags, {
     ready: true,
     readyFailures: 0,
     notReady: null,
+    launchTripped: null,
   });
   runtime.log.info({ isolated: runtime.isolated }, 'executor ready');
+  // After failed launches only a job that starts shows that they do.
+  if (runtime.flags.launchFailures < LAUNCH_FAILURE_LIMIT) {
+    await reportStarts(runtime);
+  }
   await reportManager(runtime);
 };
 

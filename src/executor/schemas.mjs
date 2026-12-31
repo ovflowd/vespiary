@@ -209,6 +209,14 @@ export const agentRequestSchema = z.discriminatedUnion('op', [
     host: z.union([z.ipv4(), z.ipv6()]),
     port: z.number().int().min(1).max(65_535),
   }),
+  // `vespiary doctor`, and a node about to lease: what a job needs, tried on a
+  // job folder the daemon made for this.
+  z.strictObject({
+    op: z.literal('check'),
+    jobId: z.string().min(1).max(128),
+    env: z.record(z.string(), z.string()),
+    commands: z.array(z.string().max(4096)).max(32),
+  }),
   z.strictObject({
     op: z.literal('launch'),
     holdForMemory: z.literal(true).optional(),
@@ -238,4 +246,13 @@ export const agentReplySchema = z.strictObject({
     })
     .optional(),
   refused: z.boolean().nullable().optional(),
+  // Why no wrapper can start the job asked for.
+  problem: z.string().max(SANDBOX_PROBE_STDERR_MAX).optional(),
+  check: z
+    .strictObject({
+      problem: z.string().max(SANDBOX_PROBE_STDERR_MAX).nullable(),
+      sandbox: z.string().max(SANDBOX_PROBE_STDERR_MAX).nullable(),
+      missing: z.array(z.string().max(4096)).max(32),
+    })
+    .optional(),
 });

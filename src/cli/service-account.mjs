@@ -1,13 +1,21 @@
+import { constants } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 import { entriesOf, isRoot, ownerOf } from '#core/owners.mjs';
 import { runCommand } from '#core/process.mjs';
+import { CLI_ENTRY, shellQuote } from '#core/shell.mjs';
 
-import { AGENT_SOCKET_UNIT, SOCKET_UNIT, UNIT_NAME } from './constants.mjs';
+import {
+  AGENT_SOCKET_UNIT,
+  AGENT_USER,
+  SOCKET_UNIT,
+  UNIT_NAME,
+} from './constants.mjs';
 import { installedUnit, unitPath } from './systemd.mjs';
 
+/** @import { Entry } from '#core/owners.mjs' */
 /** @import { ServiceOptions, ServiceScope } from './types.d.ts' */
 
 /** Jobs go on when only the daemon stops, and one could put a file of its own
@@ -144,6 +152,29 @@ export const serviceAccount = async ({ scope, user, home, env, unit }) => {
 };
 
 /**
+ * @param {string} name - A local account
+ * @param {NodeJS.ProcessEnv} env - The environment `id` runs in
+ * @returns {Promise<number[]>} The ids of its groups, none when unknown
+ */
+const groupsOf = async (name, env) => {
+  const result = await runCommand('id', ['-G', '--', name], { env });
+
+  return result.code === 0 ? result.stdout.trim().split(' ').map(Number) : [];
+};
+
+/**
+ * @param {Entry} entry - A folder or link
+ * @param {number} uid - Who wants through
+ * @param {number[]} groups - Their groups
+ * @returns {boolean} Whether its mode lets them pass
+ */
+const passes = (entry, uid, groups) => {
+  const others = groups.includes(entry.gid) ? 0o010 : 0o001;
+
+  return (entry.mode & (entry.uid === uid ? 0o100 : others)) !== 0;
+};
+
+/**
  * Refuses an account that cannot enter a folder above the data directory, such
  * as /root: its daemon would not start. An installed unit that runs so already
  * is left alone, since an access list may let the account in.
@@ -154,21 +185,115 @@ export const serviceAccount = async ({ scope, user, home, env, unit }) => {
  * @returns {Promise<void>}
  */
 export const assertReachable = async ({ name, uid }, home, env) => {
-  const result = await runCommand('id', ['-G', '--', name], { env });
-  const groups =
-    result.code === 0 ? result.stdout.trim().split(' ').map(Number) : [];
+  const groups = await groupsOf(name, env);
   const entries = await entriesOf(dirname(home));
-  const closed = entries.find(entry => {
-    const others = groups.includes(entry.gid) ? 0o010 : 0o001;
-    const right = entry.uid === uid ? 0o100 : others;
-
-    return (entry.mode & right) === 0;
-  });
+  const closed = entries.find(entry => !passes(entry, uid, groups));
 
   if (closed && uid !== 0) {
     throw invalid(
       `${name} cannot enter ${closed.path}, so its daemon could not use ${home}. Stop it and its jobs (${STOP}), move ${home} to /var/lib/vespiary, run chown -R --from=root ${name}: /var/lib/vespiary, then this again with --home /var/lib/vespiary`
     );
+  }
+};
+
+/**
+ * The folders on the way to these paths that the agent user cannot pass
+ * through. Where the mode says so, a try confirms it, since an access list can
+ * let the user in.
+ *
+ * @param {string[]} paths - What jobs have to reach
+ * @param {{ uid: number, gid: number, env: NodeJS.ProcessEnv }} agent - The
+ * agent user, and the group its jobs run in
+ * @returns {Promise<Entry[]>} The closed folders
+ */
+const closedToAgent = async (paths, { uid, gid, env }) => {
+  const own = await groupsOf(AGENT_USER, env);
+  const walked = await Promise.all(paths.map(path => entriesOf(path)));
+  const byPath = new Map(
+    walked
+      .flat()
+      .filter(
+        entry =>
+          (entry.mode & constants.S_IFMT) === constants.S_IFDIR &&
+          !passes(entry, uid, [gid, ...own])
+      )
+      .map(entry => [entry.path, entry])
+  );
+  const closed = [];
+  for (const entry of byPath.values()) {
+    const tried = await runCommand(
+      'setpriv',
+      [
+        `--reuid=${AGENT_USER}`,
+        `--regid=${gid}`,
+        '--init-groups',
+        '--',
+        'test',
+        '-x',
+        entry.path,
+      ],
+      { env }
+    );
+    if (tried.code !== 0) {
+      closed.push(entry);
+    }
+  }
+
+  return closed;
+};
+
+/**
+ * What lets jobs through: the daemon's group may pass the folders of its user.
+ *
+ * @param {Entry[]} closed - Folders in the way
+ * @param {{ user: string, uid: number, gid: number, home: string }} daemon
+ * - The daemon's account, its group and its data directory
+ * @returns {string} What to do
+ */
+const wayThrough = (closed, { user, uid, gid, home }) => {
+  const list = closed.map(({ path }) => path);
+  if (closed.some(entry => entry.uid !== uid)) {
+    return `${AGENT_USER} cannot pass through ${list.join(', ')}, and not all of these are ${user}'s, so every job would fail. Move the data directory (${home}), Node.js and Vespiary to where every user can pass, such as /var/lib/vespiary and /usr/local, then run this again`;
+  }
+
+  const regroup = closed
+    .filter(entry => entry.gid !== gid)
+    .map(({ path }) => shellQuote(path));
+  // Not g+x: after chgrp the group would get what the former one could do.
+  const fix = [
+    ...(regroup.length ? [`chgrp ${user} ${regroup.join(' ')}`] : []),
+    `chmod g=x ${list.map(path => shellQuote(path)).join(' ')}`,
+  ].join(' && ');
+
+  return `${AGENT_USER} cannot pass through ${list.join(', ')}, so every job would fail. As root: ${fix}, then run this again. The group ${user} still cannot list these folders, but can then open a file there by its name, where the mode of the file allows it`;
+};
+
+/**
+ * Refuses an install whose jobs could not reach the data directory, Node.js or
+ * Vespiary, as with a data directory below a private home. Does nothing until
+ * the agent user exists.
+ *
+ * @param {{ home: string, user: string, nodePath: string, env: NodeJS.ProcessEnv }}
+ * options - What is installed, and the environment the commands run in
+ * @returns {Promise<void>}
+ */
+export const assertAgentReaches = async ({ home, user, nodePath, env }) => {
+  const agent = await lookupAccount(AGENT_USER, env);
+  const daemon = await lookupAccount(user, env);
+  const group = await runCommand('getent', ['group', user], { env });
+  const gid = Number(group.stdout.split(':')[2]);
+  if (!agent || !daemon || group.code !== 0) {
+    return;
+  }
+
+  const closed = await closedToAgent([dirname(home), nodePath, CLI_ENTRY], {
+    uid: agent.uid,
+    gid,
+    env,
+  });
+
+  if (closed.length > 0) {
+    throw invalid(wayThrough(closed, { user, uid: daemon.uid, gid, home }));
   }
 };
 

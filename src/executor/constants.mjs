@@ -27,6 +27,10 @@ export const STOP_DRAIN_MS = 8000;
 /** The most poll ticks a failed attempt to get ready backs off for. */
 export const READY_BACKOFF_MAX_TICKS = 30;
 
+/** Launches that fail in a row before a node stops leasing: one or two can be
+ * a job's own doing. */
+export const LAUNCH_FAILURE_LIMIT = 3;
+
 /**
  * A launched job whose wrapper never wrote a pidfile within this is treated as
  * gone.

@@ -6,6 +6,7 @@ import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
 import { sandboxProblemOf } from '#executor/jail-health.mjs';
+import { startProblemOf } from '#executor/launch-breaker.mjs';
 import { followLimits } from '#executor/node-limits.mjs';
 import { agentStats } from '#providers/agent-report.mjs';
 
@@ -187,6 +188,7 @@ const heartbeat = async (ctx, client, log) => {
   const build = await ownBuild();
   const logins = await loginStats(ctx, log);
   const gitSandbox = sandboxProblemOf(ctx.nodeId);
+  const launchProblem = startProblemOf(ctx.nodeId);
   const limits = await ctx.services.usageWindows
     ?.list({ includeUnreportedCodex: true })
     .catch(() => undefined);
@@ -203,6 +205,7 @@ const heartbeat = async (ctx, client, log) => {
     // An alert here stays here, and jobs wait on the primary. Nothing is
     // said before the first try, so the primary keeps what it knows.
     ...(gitSandbox !== undefined && { gitSandbox }),
+    ...(launchProblem !== undefined && { launchProblem }),
     build,
     agentUser: ctx.config.executor.agentUser !== null,
     rulesProblem: rulesState(ctx).problem,

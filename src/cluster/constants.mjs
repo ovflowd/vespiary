@@ -25,6 +25,8 @@ export const KV_STALE_KEY = 'stale-nodes';
 export const KV_RULES_KEY = 'primary-rules';
 /** The satellites that start no jobs, with the start of their daemon. */
 export const KV_SANDBOX_KEY = 'sandbox-nodes';
+/** The satellites that lease nothing as jobs cannot start there, likewise. */
+export const KV_LAUNCH_KEY = 'launch-nodes';
 /** The most of a satellite's reason that an alert repeats. */
 export const SANDBOX_REASON_MAX = 1000;
 

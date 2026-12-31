@@ -21,6 +21,7 @@ import {
 } from './constants.mjs';
 import { probeGpu } from './gpu.mjs';
 import { killGroup } from './job-group.mjs';
+import { checkStart, launchProblem } from './launch-probe.mjs';
 import { isPortRefused } from './port-probe.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
@@ -195,6 +196,11 @@ export const launcherEnv = (requestEnv, unitEnv) => {
  * daemon sent none, or null when it must not start
  */
 const grantLaunch = async (socket, request, reply) => {
+  if (request.op === 'launch' && reply.problem) {
+    await sendReply(socket, reply);
+
+    return null;
+  }
   if (request.op === 'launch' && request.holdForMemory) {
     socket.setTimeout(AGENT_REQUEST_TIMEOUT_MS, () => socket.destroy());
     socket.write(`${JSON.stringify(reply)}\n`);
@@ -213,13 +219,22 @@ const grantLaunch = async (socket, request, reply) => {
  * What a request wants to know about the agent unit and its user.
  *
  * @param {AgentRequest} request - Requested operation
- * @param {{ env: NodeJS.ProcessEnv, gpuProbe: typeof probeGpu }} options - The
- * launcher's own environment and the GPU probe
- * @returns {Promise<Pick<AgentReply, 'sandbox' | 'gpu' | 'refused'>>} How the
- * probe went, nothing for any other operation
+ * @param {{ home: string, env: NodeJS.ProcessEnv, gpuProbe: typeof probeGpu }}
+ * options - Vespiary's home, the launcher's own environment and the GPU probe
+ * @returns {Promise<Pick<AgentReply, 'sandbox' | 'gpu' | 'refused' | 'check' |
+ * 'problem'>>} How the probe went, or why the launch cannot start
  */
-const runProbe = async (request, { env, gpuProbe }) => {
+const runProbe = async (request, { home, env, gpuProbe }) => {
   switch (request.op) {
+    case 'check': {
+      const jobEnv = launcherEnv(request.env, env);
+      const check = await checkStart(home, { ...request, env: jobEnv });
+      return { check };
+    }
+    case 'launch': {
+      const problem = await launchProblem(home, request.jobId);
+      return problem ? { problem } : {};
+    }
     case 'sandbox': {
       const sandbox = await probeSandbox(env);
       return { sandbox };
@@ -262,7 +277,7 @@ export const serveAgentRequest = async options => {
   if (request.op === 'endJob') {
     await killGroup(request.group);
   }
-  const found = await runProbe(request, { env, gpuProbe });
+  const found = await runProbe(request, { home, env, gpuProbe });
 
   const reply = {
     pid: process.pid,

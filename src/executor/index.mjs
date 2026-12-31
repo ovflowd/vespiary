@@ -1,6 +1,8 @@
 import { authOf } from '#api/auth/caller.mjs';
 import { requireRead } from '#api/auth/guard.mjs';
 import { visibleJobItems } from '#api/auth/scope/visibility.mjs';
+import { executorQuery } from '#api/query-schemas.mjs';
+import { validate } from '#api/validation.mjs';
 
 import { createExecutor } from './executor.mjs';
 
@@ -56,12 +58,17 @@ export const createExecutorModule = (options = {}) => {
      */
     async routes(app, ctx) {
       app.get('/executor', { preHandler: requireRead() }, async request => {
+        const { probe } = validate(executorQuery, request.query, 'query');
         if (!executor) {
           return { nodeId: ctx.nodeId, running: false, jobs: [] };
         }
 
         const status = await executor.status();
         const auth = authOf(request);
+        // It starts a process and names folders of this machine.
+        if (probe && auth.role === 'admin') {
+          status.probe = await executor.probe();
+        }
         const jobs = await visibleJobItems(ctx.services, auth, status.jobs);
         const deferred = await visibleJobItems(
           ctx.services,

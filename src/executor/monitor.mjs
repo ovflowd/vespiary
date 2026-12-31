@@ -9,6 +9,7 @@ import { finish } from './finish.mjs';
 import { lazyProcesses } from './job-activity.mjs';
 import { readPid, readStatus } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
+import { noteStart } from './launch-breaker.mjs';
 import { resumeMemoryJob } from './pool/pressure.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { alert } from './save-branch.mjs';
@@ -151,6 +152,9 @@ const checkLaunched = async (runtime, item, now) => {
   if (!item.pid?.agentPid) {
     const info = await readPid(runtime.paths, item);
     item.pid = info ?? item.pid;
+    if (info?.agentPid) {
+      await noteStart(runtime);
+    }
   }
 
   if (!item.pid) {

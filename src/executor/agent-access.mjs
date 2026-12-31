@@ -6,11 +6,11 @@ import { localUrl } from '#core/net.mjs';
 import { hunkJob } from '#git/queue/repair-policy.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
-import { hookEntry } from '#security/hook-entry.mjs';
 
 import { TOKEN_TTL_SLACK_MS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { isCauseJob } from './integration-job.mjs';
+import { assertHooks } from './launcher-health.mjs';
 import { saveState } from './state.mjs';
 
 /**
@@ -112,6 +112,6 @@ export const gateCommand = async (runtime, gated, provider) => {
     await chmodNoFollow(configFile, 0o640);
   }
 
-  hookEntry(runtime.paths.home);
+  assertHooks(runtime.paths.home);
   return gateHookArgv({ scope: 'job', configFile });
 };
