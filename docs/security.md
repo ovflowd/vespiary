@@ -1010,9 +1010,8 @@ project's own **Owner** group is enough:
 Two sources are the same repository when they differ only in transport, login, port, letter case,
 a trailing slash or `.git`. This does **not** cover another host name or SSH alias for the same
 server, a mirror, a fork, or the old address of a renamed repository. Nor does it change projects
-that already share a repository: each keeps its own rule, so set the rule on all of them. Whoever
-manages one of them can loosen that one's rule, and its work then lands on the branches they share
-under it.
+that already share a repository: each keeps its own rule, so set the rule on all of them. Loosening
+one of them below another takes an owner, also from whoever manages it.
 
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 Every landing approval links to the change on the Git host, or says that Vespiary has no link. The

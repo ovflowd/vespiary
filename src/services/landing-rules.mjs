@@ -202,8 +202,8 @@ const assertTakenAway = async (defaults, project, write) => {
   }
 };
 
-/** Two projects on one repository push to the same branches, so a new one there
- * may not ask for less than another without an owner.
+/** Two projects on one repository push to the same branches, so none there may
+ * come to ask for less than another without an owner.
  *
  * @param {ServiceDeps} deps - The store, inside the write
  * @param {{ id: string | null, name: string, source: string, rules: Rules }} project - As it would be
@@ -270,10 +270,12 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
   const project = current ?? { id: null, name: String(data.name) };
   // A write of the project never changes its switch, and a new one has none.
   const own = await ownSwitch(deps, String(current?.id));
+  const applied = appliesTo(defaults, before, own);
+  const rules = appliesTo(defaults, after, own);
 
   await assertRuleChange(deps, {
-    before: appliesTo(defaults, before, own),
-    after: appliesTo(defaults, after, own),
+    before: applied,
+    after: rules,
     project,
     loosens: loosensProject(
       defaults,
@@ -285,11 +287,16 @@ export const assertProjectRules = async (deps, current, data, confirm) => {
   });
 
   const kind = current?.sourceKind ?? data.sourceKind;
-  if (kind === 'git' && data.source && data.source !== current?.source) {
-    const { name } = project;
-    const rules = appliesTo(defaults, after, own);
+  if (kind !== 'git') {
+    return;
+  }
+  const { name } = project;
+  if (data.source && data.source !== current?.source) {
     const next = { name, source: data.source, rules };
     await assertRepository(deps, current, next, { defaults, confirm });
+  } else if (current && loosensDefaults(applied, rules)) {
+    const next = { id: current.id, name, source: current.source, rules };
+    await assertBeside(deps, next, { defaults, confirm });
   }
 };
 
@@ -337,4 +344,10 @@ export const assertSwitchChange = async (deps, project, next, confirm) => {
     loosens: pinned || unpinned || loosensDefaults(before, after),
     confirm,
   });
+
+  if (project.sourceKind === 'git' && loosensDefaults(before, after)) {
+    const { id, name, source } = project;
+    const beside = { id, name, source, rules: after };
+    await assertBeside(deps, beside, { defaults, confirm });
+  }
 };
