@@ -3,11 +3,8 @@ import { it } from 'node:test';
 
 import { observeUpdate } from '#executor/publication-branch.mjs';
 import { permissions } from '#src/githosts/catalogue.mjs';
-import {
-  enableAppCiWrite,
-  replacePat,
-  verifyConnection,
-} from '#src/githosts/connection.mjs';
+import { setCiWrite } from '#src/githosts/ci-write.mjs';
+import { replacePat, verifyConnection } from '#src/githosts/connection.mjs';
 import { inspectApp } from '#src/githosts/github-app.mjs';
 import { appKey } from '#test/app-key.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -49,13 +46,15 @@ const task = {
   head_sha: sha,
   run_id: 1,
 };
-const workflowJobs = 'jobs:\n  unit:\n    runs-on: ubuntu-latest';
+const workflowJobs =
+  'permissions: read-all\njobs:\n  unit:\n    runs-on: ubuntu-latest';
 const branchTrigger = 'on: { push: { branches: ["vespiary/**"] } }';
 
 /** @param {TestServices} t - Temporary primary
  * @param {string} [appSecret] - Use a test GitHub App key
+ * @param {'token'|'oauth'} [method] - Non-App login method
  * @returns {Promise<{ctx:Parameters<typeof cancelReplaced>[0],project:Project, api: Map<string,unknown>,calls:string[],warnings:unknown[], sweep:(commit?:string)=>Promise<void>}>} Controlled GitHub */
-async function setup(t, appSecret) {
+async function setup(t, appSecret, method = 'token') {
   const { services } = t;
   await services.git.createAccount({
     label: 'ci',
@@ -63,7 +62,7 @@ async function setup(t, appSecret) {
     hostType: 'github',
     ...(appSecret
       ? { method: 'github-app', appId: '123', secret: appSecret }
-      : { method: 'token', secret: 'fake-account' }),
+      : { method, secret: 'fake-account' }),
     isDefault: true,
   });
   const project = await services.projects.create({
@@ -459,15 +458,120 @@ for (const [target, keeps] of /** @type {const} */ ([
     await sweep();
     assert.equal(
       calls.includes('GET /branches/next/protection/required_status_checks'),
-      keeps
+      keeps,
+      calls.join('\n')
     );
-    assert.equal(calls.includes('POST /actions/runs/1/cancel'), !keeps);
+    assert.equal(
+      calls.includes('POST /actions/runs/1/cancel'),
+      !keeps,
+      calls.join('\n')
+    );
   });
 }
 
 const firstJobs = '/actions/runs/1/jobs';
 const firstFile = `/contents/${run.path}`;
 const protection = '/branches/main/protection/required_status_checks';
+for (const [
+  label,
+  workflowAccess,
+  jobAccess,
+  cancels,
+] of /** @type {const} */ ([
+  [
+    'job statuses: write',
+    'permissions: read-all',
+    'permissions: { statuses: write }',
+    false,
+  ],
+  ['workflow checks: write', 'permissions: { checks: write }', '', false],
+  ['workflow write-all', 'permissions: write-all', '', false],
+  [
+    'job id-token: write',
+    'permissions: read-all',
+    'permissions: { id-token: write }',
+    false,
+  ],
+  ['repository default permissions', '', '', false],
+  [
+    'job statuses: read overrides write-all',
+    'permissions: write-all',
+    'permissions: { statuses: read }',
+    true,
+  ],
+])) {
+  it(`checks independently published quality-gate with ${label}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep } = await setup(t);
+    api.set(protection, {
+      checks: [{ context: 'quality-gate', app_id: null }],
+    });
+    api.set(firstFile, {
+      encoding: 'base64',
+      content: Buffer.from(`${branchTrigger}
+${workflowAccess}
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    ${jobAccess}
+    steps:
+      - run: gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f context=quality-gate -f state=success
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+`).toString('base64'),
+    });
+    await sweep();
+    assert.ok(calls.includes(`GET ${firstFile}?ref=${sha}`));
+    assert.equal(calls.includes('POST /actions/runs/1/cancel'), cancels);
+  });
+}
+
+for (const [source, evidence, kept] of /** @type {const} */ ([
+  ['ssh://git@ssh.github.com:443/ACME/Demo.git', 'active candidate', true],
+  ['https://github.com/acme/demo', 'configured check', true],
+  ['https://www.github.com/acme/demo.git', 'release branch check', true],
+  ['https://other.invalid/acme/demo.git', 'active candidate', false],
+  ['https://github.com/acme/other.git', 'configured check', false],
+])) {
+  it(`checks repository-wide cancellation for ${source} with ${evidence}`, async () => {
+    await using t = await createTestServices();
+    const { api, calls, sweep } = await setup(t);
+    const { kv, projects } = t.services;
+    const second = await projects.create({
+      name: 'release',
+      sourceKind: 'git',
+      source,
+      defaultBranch: 'release',
+      providerOverrides: {
+        mergeQueue: {
+          requiredChecks: evidence === 'configured check' ? ['unit'] : [],
+        },
+      },
+    });
+    api.set('/branches/release/protection/required_status_checks', {
+      checks:
+        evidence === 'release branch check'
+          ? [{ context: 'unit', app_id: null }]
+          : [],
+    });
+    api.set('/rules/branches/release', []);
+    if (evidence === 'active candidate') {
+      await kv.set(QUEUE_NAMESPACE, laneKey(second, 'release'), {
+        project: second.id,
+        base: 'release',
+        entries: [{ state: 'waiting', head: next, candidate: sha }],
+      });
+    }
+    await sweep();
+    assert.equal(
+      calls.some(call => call.startsWith('GET /rules/branches/release?')),
+      kept,
+      calls.join('\n')
+    );
+    assert.equal(calls.includes('POST /actions/runs/1/cancel'), !kept);
+  });
+}
+
 for (const [expression, scan, cancels] of /** @type {const} */ ([
   ['github.token', '', true],
   ['secrets.GITHUB_TOKEN', '', true],
@@ -490,6 +594,7 @@ for (const [expression, scan, cancels] of /** @type {const} */ ([
     await using t = await createTestServices();
     const { api, calls, sweep } = await setup(t);
     const workflow = `${branchTrigger}
+permissions: read-all
 jobs:
   unit:
     runs-on: ubuntu-latest
@@ -613,9 +718,10 @@ for (const [targetActions, otherActions] of /** @type {const} */ ([
       replacePat(ctx, account, { ci: 'write' }, privateKey),
       /replacement credential could not verify every requested permission/
     );
-    const saved = await enableAppCiWrite(ctx, account);
+    const saved = await setCiWrite(ctx, account, true);
     assert.deepEqual(saved.connection, {
       ...initial,
+      ciBeforeWrite: 'read',
       selection: { ci: 'write', code: 'read' },
     });
     assert.equal(saved.secretRef, account.secretRef);
@@ -663,7 +769,7 @@ for (const [targetActions, otherActions] of /** @type {const} */ ([
     assert.equal(warnings.length, targetActions === 'write' ? 0 : 1);
     const verified = await verifyConnection(ctx, saved);
     assert.equal(verified.connection?.needs.ci, 'write');
-    const disabled = await enableAppCiWrite(ctx, verified, false);
+    const disabled = await setCiWrite(ctx, verified, false);
     assert.equal(disabled.connection?.selection.ci, 'read');
     assert.equal(disabled.connection?.needs.ci, undefined);
     assert.equal(disabled.secretRef, account.secretRef);
@@ -689,6 +795,102 @@ for (const [targetActions, otherActions] of /** @type {const} */ ([
     assert.ok(rotatedKey === replacementKey);
   });
 }
+for (const [auth, method] of /** @type {const} */ ([
+  ['fine-grained', 'token'],
+  ['classic', 'token'],
+  ['device', 'oauth'],
+])) {
+  it(`disables cancellation for a managed GitHub ${auth} connection`, async () => {
+    await using t = await createTestServices();
+    const { ctx, calls, sweep } = await setup(t, undefined, method);
+    const account = await t.services.git.updateAccount(
+      'ci',
+      {},
+      {
+        revision: 0,
+        state: {
+          auth,
+          baseUrl: 'https://github.com',
+          selection: { code: 'write', ci: 'write' },
+          needs: { ci: 'write' },
+          requestedAt: 1,
+          inspection: {
+            login: 'example',
+            verifiedAt: 0,
+            expiresAt: null,
+            organizations: null,
+            repositories: null,
+            scopes: null,
+            grants: [],
+          },
+        },
+      }
+    );
+    const disabled = await setCiWrite(ctx, account, false);
+    assert.deepEqual(disabled.connection?.selection, {
+      code: 'write',
+      ci: 'read',
+    });
+    assert.deepEqual(disabled.connection?.needs, {});
+    assert.equal(disabled.secretRef, account.secretRef);
+    await assert.rejects(
+      setCiWrite(ctx, disabled, true),
+      /requires a managed GitHub App/
+    );
+    await sweep();
+    assert.deepEqual(calls, []);
+  });
+}
+
+for (const ci of /** @type {const} */ ([undefined, 'read'])) {
+  it(`rotates a GitHub App key after CI opt-out with prior CI ${ci ?? 'unset'}`, async () => {
+    await using t = await createTestServices();
+    const privateKey = appKey();
+    const { ctx, api } = await setup(t, privateKey);
+    const selected = /** @type {const} */ ({
+      code: 'write',
+      ...(ci ? { ci } : {}),
+    });
+    api.set('/app', { slug: 'example' });
+    api.set('/app/installations', [
+      {
+        id: 7,
+        permissions: {
+          contents: 'write',
+          ...(ci
+            ? {
+                actions: 'read',
+                checks: 'read',
+                statuses: 'read',
+                administration: 'read',
+              }
+            : {}),
+        },
+      },
+    ]);
+    const initial = await inspectApp(
+      ctx.host,
+      { kind: 'github', baseUrl: 'https://github.com' },
+      { appId: '123', privateKey, selected }
+    );
+    const account = await t.services.git.updateAccount(
+      'ci',
+      {},
+      {
+        state: initial,
+        revision: 0,
+      }
+    );
+    const replacementKey = appKey();
+    const before = await replacePat(ctx, account, {}, replacementKey);
+    const enabled = await setCiWrite(ctx, before, true);
+    const verified = await verifyConnection(ctx, enabled);
+    const disabled = await setCiWrite(ctx, verified, false);
+    const rotated = await replacePat(ctx, disabled, {}, privateKey);
+    assert.deepEqual(rotated.connection?.selection, selected);
+  });
+}
+
 for (const [
   label,
   path,

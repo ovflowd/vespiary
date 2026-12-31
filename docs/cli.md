@@ -671,7 +671,8 @@ and each project picks one of each (or takes its host's defaults). They live on 
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
 
-Use `vespiary git hosts disable-ci-write <id>` to turn off queued run cancellation.
+Use `vespiary git hosts disable-ci-write <id>` to turn off queued run cancellation
+for a managed GitHub connection.
 Use `vespiary git hosts enable-ci-write <id>` to allow queued run cancellation with an
 existing [managed GitHub App](git-hosts.md#inspect-and-renew-a-connection).
 

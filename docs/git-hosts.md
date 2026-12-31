@@ -73,9 +73,13 @@ For an existing managed App, choose **Allow CI write** on its account card,
 or run `vespiary git hosts enable-ci-write <id>`. This saves the opt-in with
 the current key even when installations have different grants. Before
 cancelling any runs, Vespiary requests a token with Actions write, Contents
-read and Administration read for the target repository. To withdraw the
-opt-in before rotating the key, choose **Disable CI write** or run
-`vespiary git hosts disable-ci-write <id>`. The existing key stays in use.
+read and Administration read for the target repository.
+
+To stop cancellation for a managed GitHub App, personal access token or
+device sign-in connection, choose **Disable CI write** or run
+`vespiary git hosts disable-ci-write <id>`. The existing credential stays
+in use. An App enabled with **Allow CI write** returns to its previous CI
+selection, which can be unset.
 Key replacement still verifies all selected and pending permissions.
 
 ## Inspect and renew a connection

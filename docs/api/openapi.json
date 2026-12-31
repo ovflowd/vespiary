@@ -21268,7 +21268,7 @@
         "tags": [
           "Git"
         ],
-        "summary": "Replace a credential or change App CI write",
+        "summary": "Replace a credential or change GitHub CI write",
         "description": "Roles: `admin`.",
         "parameters": [
           {

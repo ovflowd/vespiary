@@ -96,8 +96,8 @@ export const verifyGrants = async (account, reload) => {
 };
 
 /**
- * Confirm a change to cancellation access for the existing App.
- * @param {any} account - Managed GitHub App connection
+ * Confirm a change to cancellation access for the existing connection.
+ * @param {any} account - Managed GitHub connection
  * @param {()=>Promise<void>} reload - Account listing
  */
 const toggleCiWrite = async (account, reload) => {
@@ -107,7 +107,7 @@ const toggleCiWrite = async (account, reload) => {
     title: `${label} for “${account.label}”?`,
     body: enabled
       ? 'Vespiary can cancel queued runs for replaced commits where this App has Actions write access.'
-      : 'Vespiary will stop cancelling queued runs with this App. The existing App key stays in use.',
+      : 'Vespiary will stop cancelling queued runs with this connection. The existing credential stays in use.',
     confirmLabel: label,
   });
   if (ok) {
@@ -121,13 +121,15 @@ const toggleCiWrite = async (account, reload) => {
 };
 
 /**
- * Offer the cancellation setting for managed GitHub Apps.
+ * Offer in-place cancellation controls for managed GitHub connections.
  * @param {any} account - Git account
  * @param {()=>Promise<void>} reload - Account listing
  * @returns {(() => Promise<void>) | undefined} Available account action
  */
 const ciWriteAction = (account, reload) =>
-  account.method === 'github-app' && account.connection?.auth === 'app'
+  account.hostType === 'github' &&
+  ((account.method === 'github-app' && account.connection?.auth === 'app') ||
+    account.connection?.selection.ci === 'write')
     ? () => toggleCiWrite(account, reload)
     : undefined;
 

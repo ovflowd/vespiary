@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { githubRepository } from '../github-repository.mjs';
 import { resolveProject } from '../grant.mjs';
+import { relativeRepository } from '../hosts.mjs';
 import { canAskAgain, HostHttpError } from '../http.mjs';
 import { InstallationGrantDenied } from '../minting.mjs';
 import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
 import { laneBases, policyFor } from '../queue/policy.mjs';
 import { group } from '../queue/summary.mjs';
+import { parseRemote, repositoryHost } from '../remote.mjs';
 import {
   IncompleteResults,
   NoRequiredChecks,
@@ -99,20 +101,50 @@ function eligible(raw, { branch, sha }, repositoryPath) {
   }
 }
 
-/** Collect the union across targets. Only explicit absence means no rule.
+/** Match repository paths inside the same GitHub installation, including
+ * projects that use SSH or a different spelling of the repository name.
  * @param {Context} ctx - Leader
- * @param {Project} project - Current project
+ * @param {Client} client - Bound repository
+ * @returns {Promise<Project[]>} Projects sharing that repository */
+async function repositoryProjects(ctx, { repo, target }) {
+  const projects = await ctx.services.projects.list();
+  return projects.filter(project => {
+    const remote = project.sourceKind === 'git' && parseRemote(project.source);
+    if (!remote) {
+      return false;
+    }
+    const host =
+      remote.transport === 'ssh'
+        ? remote.host.replace(/:22$/, '')
+        : remote.host;
+    const path = relativeRepository(target.baseUrl, {
+      ...remote,
+      host: repositoryHost(host),
+    });
+    return path?.toLowerCase() === repo.path.toLowerCase();
+  });
+}
+
+/** Collect the union across projects and targets. Only explicit absence means no rule.
+ * @param {Context} ctx - Leader
+ * @param {Project[]} projects - Projects sharing the repository
  * @param {Client['get']} get - Repository API
  * @returns {Promise<Set<string>>} Protected names */
-async function protectedNames(ctx, project, get) {
-  const policy = await policyFor(ctx, project);
-  const names = new Set(policy.requiredChecks);
+async function protectedNames(ctx, projects, get) {
   const info = await get('');
   const base = z.object({ default_branch: name }).parse(info).default_branch;
-  for (const branch of new Set([
-    base,
-    ...laneBases(policy).map(qualifiedBranchName),
-  ])) {
+  const branches = new Set([base]);
+  const names = new Set(/** @type {string[]} */ ([]));
+  for (const project of projects) {
+    const policy = await policyFor(ctx, project);
+    for (const check of policy.requiredChecks ?? []) {
+      names.add(check);
+    }
+    for (const branch of laneBases(policy)) {
+      branches.add(qualifiedBranchName(branch));
+    }
+  }
+  for (const branch of branches) {
     try {
       const rule = await requiredChecks(
         path => get(`/${path}`),
@@ -174,15 +206,18 @@ async function optional(get, item, required) {
 
 /** A commit can still be waiting for checks in a different lane.
  * @param {Context} ctx - Leader
- * @param {Move} move - Displaced commit
+ * @param {Project[]} projects - Projects sharing the repository
+ * @param {string} sha - Displaced commit
  * @returns {Promise<boolean>} Whether a queue still uses it */
-async function inQueue({ services: { kv } }, { project, sha }) {
+async function inQueue({ services: { kv } }, projects, sha) {
+  const ids = new Set(projects.map(project => project.id));
   const keys = await kv.keys(QUEUE_NAMESPACE);
   for (const key of keys) {
     /** @type {Lane|undefined} */
     const lane = await kv.get(QUEUE_NAMESPACE, key);
     if (
-      lane?.project === project &&
+      lane &&
+      ids.has(lane.project) &&
       lane.entries.some(
         e =>
           (e.inFlight || group(e) !== 'Retired') &&
@@ -233,10 +268,9 @@ async function cancelQueued(ctx, { get, repo, account }, move, item) {
 }
 
 /** @param {Context} ctx - Leader
- * @param {Project} project - Current project
  * @param {Client} client - Account scoped to the repository
  * @param {Move} move - Confirmed update or deletion */
-async function cancel(ctx, project, client, move) {
+async function cancel(ctx, client, move) {
   const { get, repo } = client;
   const { branch, sha } = move;
   const path = `/actions/runs?branch=${encodeURIComponent(branch)}&head_sha=${sha}&status=queued&event=push`;
@@ -246,6 +280,8 @@ async function cancel(ctx, project, client, move) {
     page => page.workflow_runs,
     r => r.id
   );
+  /** @type {Project[]} */
+  let projects = [];
   let required;
   for (const raw of listed) {
     const item = eligible(raw, move, repo.path);
@@ -253,7 +289,11 @@ async function cancel(ctx, project, client, move) {
       continue;
     }
     if (!required) {
-      required = await protectedNames(ctx, project, get);
+      projects = await repositoryProjects(ctx, client);
+      if (!projects.some(project => project.id === move.project)) {
+        return;
+      }
+      required = await protectedNames(ctx, projects, get);
     }
     const safe = await optional(get, item, required);
     if (!safe) {
@@ -264,7 +304,7 @@ async function cancel(ctx, project, client, move) {
     if (!Array.isArray(heads) || heads.length) {
       return;
     }
-    const needed = await inQueue(ctx, move);
+    const needed = await inQueue(ctx, projects, sha);
     if (needed) {
       return;
     }
@@ -332,7 +372,7 @@ async function processMove(ctx, move) {
         client.account.updatedAt === account.updatedAt &&
         client.account.connectionRevision === account.connectionRevision
       ) {
-        await cancel(ctx, project, client, move);
+        await cancel(ctx, client, move);
       }
       return;
     } catch (error) {

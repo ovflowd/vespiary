@@ -3,6 +3,10 @@ import { z } from 'zod';
 
 const name = z.string().trim().min(1);
 const patterns = z.array(name).nonempty();
+const permissions = z.union([
+  z.enum(['read-all', 'write-all']),
+  z.record(name, z.enum(['none', 'read', 'write'])),
+]);
 const branchPush = z
   .strictObject({
     branches: patterns.optional(),
@@ -13,12 +17,13 @@ const branchPush = z
   .refine(push => Boolean(push.branches) !== Boolean(push['branches-ignore']));
 const workflow = z.object({
   on: z.object({ push: branchPush }),
+  permissions: permissions.optional(),
   jobs: z.record(
     name,
     z.object({
       name: name.optional(),
       uses: z.never().optional(),
-      needs: z.unknown().optional(),
+      permissions: permissions.optional(),
     })
   ),
 });
@@ -26,6 +31,20 @@ export const scanner =
   /secret|git[-_ ]?leaks|truffle[-_ ]?hog|git[-_ ]?guardian|ggshield|credential[-_ ]?scan|credscan|trivy|noseyparker|kingfisher|detect[-_ ]?leaks|leak[-_ ]?scan/i;
 const builtInToken =
   /\$\{\{\s*secrets(?:\.GITHUB_TOKEN|\[\s*'GITHUB_TOKEN'\s*\])\s*\}\}/gi;
+
+/** Require explicit token limits when any required context could be posted
+ * independently of a job label. OIDC can obtain an external credential.
+ * @param {z.infer<typeof permissions>|undefined} access - Effective job permissions
+ * @returns {boolean} Whether these permissions rule out posting contexts */
+function cannotPublish(access) {
+  return (
+    access === 'read-all' ||
+    (typeof access === 'object' &&
+      [access.checks, access.statuses, access['id-token']].every(
+        level => level !== 'write'
+      ))
+  );
+}
 
 /** Check the workflow at the displaced SHA for branch-only triggers and jobs
  * that need protection even when they have yet to appear in the jobs list.
@@ -67,11 +86,10 @@ export function optionalWorkflow(raw, required) {
       return (
         !scanner.test(label) &&
         !required.has(label) &&
-        !(
-          job.needs &&
-          (label.includes('${{') ||
-            [...required].some(check => check.startsWith(`${label} (`)))
-        )
+        (!required.size ||
+          (cannotPublish(job.permissions ?? parsed.data.permissions) &&
+            !label.includes('${{') &&
+            ![...required].some(check => check.startsWith(`${label} (`))))
       );
     })
   );

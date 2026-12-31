@@ -589,7 +589,7 @@ Git accounts, commit profiles and signing keys, per-project mappings, and signin
 | `POST /git/hosts/discover`             | admin | Check a git host before sign-in                |
 | `POST /git/hosts/permissions`          | admin | Prepare git host permissions                   |
 | `POST /git/accounts/:id/verify-grants` | admin | Refresh git host grants                        |
-| `PATCH /git/accounts/:id/permissions`  | admin | Replace a credential or change App CI write    |
+| `PATCH /git/accounts/:id/permissions`  | admin | Replace a credential or change GitHub CI write |
 
 ### Nodes
 

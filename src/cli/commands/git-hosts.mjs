@@ -63,7 +63,7 @@ const registerDiscovery = (io, hosts) => {
   );
 };
 
-/** Bind the current-key CI cancellation settings.
+/** Bind the CI cancellation settings.
  * @param {Command} hosts - Git host commands
  * @param {Io} io - CLI input and output
  */
@@ -77,12 +77,12 @@ function ciWriteActions(hosts, io) {
     [
       'disable-ci-write',
       false,
-      'turn off queued run cancellation with the current App key',
+      'turn off queued run cancellation for a managed GitHub connection',
     ],
   ])) {
     const ciWrite = hosts
       .command(command)
-      .argument('<id>', 'managed GitHub App connection ID')
+      .argument('<id>', 'managed GitHub connection ID')
       .description(description);
     bind(io, clientOptions(ciWrite), async (ctx, id) => {
       const client = await ctx.client();

@@ -132,7 +132,10 @@ When GitHub gives only a short ref name, Vespiary checks the workflow at the dis
 for branch-only push filters. Workflows that also run on tag pushes stay queued.
 
 Vespiary keeps the whole run if a job supplies a required check for the default branch or a
-merge queue target, including checks named in `mergeQueue.requiredChecks`. It also keeps runs
+merge queue target. It considers live queue entries and required checks, including
+`mergeQueue.requiredChecks`, across projects sharing the same GitHub repository. When any
+checks are required, cancellation needs explicit workflow or job token permissions that rule
+out publishing checks or statuses under a different name. It also keeps runs
 that mention secret scanning in the workflow file, workflow name, jobs or steps. Give a scan
 hidden inside a script a descriptive job name such as **Secret scan**, or make it a required
 check. A later push may cover a different range of commits.

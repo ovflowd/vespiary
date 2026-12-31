@@ -18,9 +18,9 @@ import {
   finishBrowserOAuth,
 } from './browser-oauth.mjs';
 import { authKind, selection } from './catalogue.mjs';
+import { setCiWrite } from './ci-write.mjs';
 import {
   connectionTarget,
-  enableAppCiWrite,
   hostInput,
   plan,
   replacePat,
@@ -181,7 +181,7 @@ export const gitHostRoutes = admin => [
     preHandler: admin,
     sensitive: waysIn(replacesCredential(updatePermissionsBody, 'token')),
     /**
-     * Verify a replacement credential or change CI write for the existing App.
+     * Verify a replacement credential or change CI write for a GitHub connection.
      * @param {GitRouteContext} ctx - Integration services
      * @param {FastifyRequest} request - Account identifier and replacement
      * @returns {Promise<ReturnType<typeof accountView>>}
@@ -194,7 +194,7 @@ export const gitHostRoutes = admin => [
       connectionTarget(account);
       let updated;
       if ('enableCiWrite' in body) {
-        updated = await enableAppCiWrite(ctx, account, body.enableCiWrite);
+        updated = await setCiWrite(ctx, account, body.enableCiWrite);
       } else {
         updated = await replacePat(ctx, account, body.selection, body);
       }
