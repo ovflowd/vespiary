@@ -208,3 +208,53 @@ details:not(.disclosure)[open] > summary::after {
 .disclosure[open] > summary > .disclosure-preview {
   display: none;
 }
+
+/* Disclosures listed as rows share their edges, and a whole row opens. */
+.disclosure-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.disclosure-list > li {
+  border-bottom: 1px solid var(--border);
+  padding: 0.35rem 0.5rem;
+}
+.filters ~ .disclosure-list {
+  margin-top: var(--gap-sm);
+}
+/* The pager under it draws its own line. */
+.disclosure-list:has(+ .pagination) > li:last-child {
+  border-bottom: 0;
+}
+.disclosure-row > summary {
+  width: auto;
+  max-width: none;
+  justify-content: space-between;
+}
+.disclosure-row > summary > .disclosure-label {
+  flex: 1;
+}
+.disclosure-row > .disclosure-body {
+  background: none;
+  padding-inline: 0;
+}
+
+/* A node's name and what its closed row says about it. */
+.node-agents-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+}
+.node-agents-line > strong {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.node-agents-line > .badge {
+  margin: 0;
+}
+.node-agents-line > .muted {
+  font-weight: 400;
+}

@@ -221,7 +221,7 @@ const CheckRow = ({ check }) => {
   const [open, setOpen] = useState(false);
   return html`<li>
     <${Disclosure}
-      class="check-history-row"
+      class="check-history-row disclosure-row"
       onToggle=${(/** @type {Event & {currentTarget: HTMLDetailsElement}} */ event) => setOpen(event.currentTarget.open)}
       label=${html`<span class="check-history-name"
           ><${TruncatedText} text=${name} toggleOnClick=${false}
@@ -242,7 +242,7 @@ export const CheckList = ({ checks }) =>
     ? html`<p class="muted">
           Results of the last 90 days. Each commit counts once on a branch.
         </p>
-        <ul class="check-history" aria-label="Checks">
+        <ul class="check-history disclosure-list" aria-label="Checks">
           ${checks.map(check => html`<${CheckRow} key=${check.id} check=${check} />`)}
         </ul>`
     : html`<${Empty}

@@ -112,7 +112,7 @@ const FileRow = ({ group, searching }) => {
   }
   return html`<li>
     <${Disclosure}
-      class="check-history-row"
+      class="check-history-row disclosure-row"
       open=${searching}
       onToggle=${(/** @type {Event & {currentTarget: HTMLDetailsElement}} */ event) => setOpen(event.currentTarget.open)}
       label=${html`<${FileName} group=${group} />
@@ -177,7 +177,10 @@ const ProblemList = ({ problems }) => {
   );
   return html`<${Toolbar} view=${view} change=${change} files=${files} /> ${
       files.length
-        ? html`<ul class="check-history known-files" aria-label="Files">
+        ? html`<ul
+            class="check-history disclosure-list known-files"
+            aria-label="Files"
+          >
             ${items.map(group => html`<${FileRow} key=${group.file} group=${group} searching=${Boolean(search.trim())} />`)}
           </ul>`
         : html`<${FilteredEmpty}

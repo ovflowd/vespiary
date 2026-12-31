@@ -79,6 +79,16 @@ const HereFirst = ({ account, lead, onClose, onDone }) => {
 };
 
 /**
+ * @param {any} list - GET /providers, once loaded
+ * @param {string} id - The provider
+ * @returns {boolean} Whether this node's jobs need the login too: unknown
+ * counts as needed, as the careful order harms nothing
+ */
+const neededHere = (list, id) =>
+  list?.providers?.find((/** @type {any} */ item) => item.id === id)?.login
+    ?.needed !== false;
+
+/**
  * Signs one account in on the node. Its terms come first, and where the lead
  * node runs the provider too and the account has no login there, that one:
  * the lead node's jobs would wait for it.
@@ -95,9 +105,7 @@ const ForAccount = ({ account, node, lead, review, onClose, onSigned }) => {
   const [here, setHere] = useState(false);
   const status = useResource(
     signal =>
-      unsigned
-        ? api.get(`/providers/${account.provider}`, { signal })
-        : Promise.resolve(null),
+      unsigned ? api.get('/providers', { signal }) : Promise.resolve(null),
     [account.id]
   );
 
@@ -113,8 +121,7 @@ const ForAccount = ({ account, node, lead, review, onClose, onSigned }) => {
       return html`<${SkeletonCard} shape="form" />`;
     }
 
-    // Unknown counts as needed: the careful order harms nothing.
-    if (status.data?.login?.needed !== false) {
+    if (neededHere(status.data, account.provider)) {
       return html`<${HereFirst}
         ...${{ account, lead, onClose }}
         onDone=${() => setHere(true)}
@@ -227,7 +234,7 @@ const MembersToo = ({ cluster, provider }) => {
  */
 const NewAccount = ({ provider, node, lead, cluster, onClose, onAdded }) => {
   const status = useResource(
-    signal => api.get(`/providers/${provider}`, { signal }),
+    signal => api.get('/providers', { signal }),
     [provider]
   );
 
@@ -235,7 +242,7 @@ const NewAccount = ({ provider, node, lead, cluster, onClose, onAdded }) => {
     return html`<${SkeletonCard} shape="form" />`;
   }
 
-  const needed = status.data?.login?.needed !== false;
+  const needed = neededHere(status.data, provider);
 
   return html`<div class="stack">
     <${ErrorNotice} error=${status.error} retry=${status.reload} />

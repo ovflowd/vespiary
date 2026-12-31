@@ -62,6 +62,15 @@ const LEAD = {
   role: 'standalone',
   platform: 'linux',
   capabilities: ['agents'],
+  leader: true,
+};
+
+const PEER = {
+  ...LEAD,
+  id: 'n_peer',
+  name: 'peer',
+  role: 'member',
+  leader: false,
 };
 
 /**
@@ -107,8 +116,12 @@ const read = async path => {
   if (path === '/accounts') {
     return { accounts: server.accounts };
   }
-  if (path.startsWith('/providers/')) {
-    return { login: { needed: server.needed } };
+  if (path === '/providers') {
+    const login = { needed: server.needed };
+
+    return {
+      providers: ['claude', 'codex'].map(id => ({ id, login })),
+    };
   }
   if (path.endsWith('/login')) {
     return { flows: [{ method: 'device', label: 'Device code' }] };
@@ -162,9 +175,28 @@ export default {
 /**
  * @param {HTMLElement} canvasElement - The story
  * @param {string} name - A node
+ * @returns {Promise<HTMLElement>} Its accordion row
+ */
+const row = async (canvasElement, name) => {
+  const title = await within(canvasElement).findByText(name, {
+    selector: 'summary strong',
+  });
+
+  return /** @type {HTMLElement} */ (title.closest('details'));
+};
+
+/**
+ * Opens a node's row.
+ *
+ * @param {HTMLElement} canvasElement - The story
+ * @param {string} name - A node
  * @returns {Promise<ReturnType<typeof within>>} Queries within its table
  */
 const table = async (canvasElement, name) => {
+  const details = await row(canvasElement, name);
+  await userEvent.click(
+    /** @type {HTMLElement} */ (details.querySelector('summary'))
+  );
   const found = await within(canvasElement).findByRole('table', {
     name: `Agent CLIs on ${name}`,
   });
@@ -228,6 +260,8 @@ export const SignedOut = {
     await node.findByRole('button', {
       name: 'Sign in again to OpenAI Codex on gpu-box',
     });
+    const summary = await row(canvasElement, 'gpu-box');
+    await expect(summary).toHaveTextContent('All signed in');
   },
 };
 
@@ -268,10 +302,7 @@ export const NoAccount = {
 export const NoAccountWithMember = {
   beforeEach: () => {
     server.accounts = [];
-    server.nodes = [
-      satellite('gpu-box'),
-      { ...LEAD, id: 'n_peer', name: 'peer', role: 'member' },
-    ];
+    server.nodes = [satellite('gpu-box'), PEER];
   },
   play: async ({ canvasElement }) => {
     const node = await table(canvasElement, 'gpu-box');
@@ -405,16 +436,21 @@ export const OfflineOlderAndMember = {
         tunnel: { connected: false, version: null, ops: null },
       }),
       satellite('mac-mini', { platform: 'darwin' }),
-      { ...LEAD, id: 'n_peer', name: 'peer', role: 'member' },
+      PEER,
     ];
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    const closed = await row(canvasElement, 'attic');
+    await expect(within(closed).getByText('Offline')).toBeVisible();
+    await expect(closed).toHaveTextContent('1 CLI needs a sign-in');
+    const silent = await row(canvasElement, 'cabin');
+    await expect(silent).toHaveTextContent('Not reported');
+
     const attic = await table(canvasElement, 'attic');
     await expect(canvas.getByText(/attic is offline/)).toHaveTextContent(
       /last reported/
     );
-    await expect(canvas.getByText('Offline')).toBeVisible();
     await expect(attic.getByText('0.180.0')).toBeVisible();
     await expect(attic.queryByRole('button', { name: /^Sign in/ })).toBeNull();
 
@@ -428,12 +464,16 @@ export const OfflineOlderAndMember = {
       })
     ).toBeVisible();
 
-    await expect(canvas.getByText(/cabin has no tunnel/)).toBeVisible();
+    await userEvent.click(canvas.getByText('cabin'));
+    const why = await canvas.findByText(/cabin has no tunnel/);
+    await expect(why).toBeVisible();
     await expect(
       canvas.queryByRole('table', { name: 'Agent CLIs on cabin' })
     ).toBeNull();
     await expect(canvas.queryByText(/mac-mini/)).toBeNull();
-    await expect(canvas.getByText(/peer is a member/)).toBeVisible();
+    await expect(
+      canvas.getByText(/peer is a member of the cluster/)
+    ).toBeVisible();
   },
 };
 
