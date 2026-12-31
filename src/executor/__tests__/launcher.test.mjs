@@ -125,8 +125,10 @@ describe('job git configuration', () => {
       assert.equal(env.GIT_CONFIG_VALUE_6, root);
 
       const writing = await agentEnv(runtime, { ...input, writes: true });
-      assert.equal(writing.GIT_CONFIG_COUNT, '10');
+      assert.equal(writing.GIT_CONFIG_COUNT, '12');
       assert.equal(writing.GIT_CONFIG_KEY_9, 'core.commitGraph');
+      assert.equal(writing.GIT_CONFIG_KEY_10, 'core.fsync');
+      assert.equal(writing.GIT_CONFIG_KEY_11, 'core.fsyncMethod');
 
       /** @type {Record<string, string>[]} */
       const malformed = [

@@ -221,6 +221,7 @@ describe('settings schema', () => {
       memoryUnusedDays: 90,
       diskPressurePct: 75,
       diskCriticalPct: 90,
+      minFreeGb: 5,
       docker: { enabled: false, buildCacheMaxGb: 10 },
     });
     assert.deepEqual(settings.runners, {

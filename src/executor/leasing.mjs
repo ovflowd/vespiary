@@ -8,6 +8,7 @@ import { runsProviderJobs } from '#services/nodes.mjs';
 import { accountReasons } from '#services/queue/availability.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
+import { heldClones } from './clone-holds.mjs';
 import { launch } from './launch.mjs';
 import { JOB_LIMIT, setPoolReason, updatePool } from './pool/index.mjs';
 import { poolSlots } from './pool/model.mjs';
@@ -233,6 +234,7 @@ export const fill = async runtime => {
       unavailable,
       ...satellite,
       noGitHooks: !runtime.isolated,
+      heldProjects: heldClones(runtime.ctx.nodeId, leaseSentAt),
       providerLimits: limits,
       cpu: pool.offered,
       memory: { free: pool.free, ceiling: pool.ceiling, auto: pool.auto },

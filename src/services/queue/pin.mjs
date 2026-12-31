@@ -12,7 +12,7 @@ import { runsAgents, runsProviderJobs } from '../nodes.mjs';
  * @param {unknown} arch - Architecture from the heartbeat
  * @param {string} provider - Candidate provider
  * @returns {boolean} Whether the platform supports this provider */
-function supportsPinnedProvider(platform, arch, provider) {
+export function supportsPinnedProvider(platform, arch, provider) {
   if (!platform) {
     return true;
   }

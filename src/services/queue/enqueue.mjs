@@ -33,7 +33,7 @@ import { keepSourceBases } from '../work-base.mjs';
 import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { holdForLanding, keepLandingBase } from './landing-wait.mjs';
-import { initialMetadata, jobLabels } from './metadata.mjs';
+import { byPerson, initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { keepTarget, prepareSpawn, recordRelations } from './relations.mjs';
@@ -436,6 +436,10 @@ function jobMetadata(data, actor, kept, internal) {
     ...internal[retryWork],
     ...(refused && { refusalTargets: refused }),
     ...(byHand && { byHand: true }),
+    // Failover leaves a provider alone that a person named.
+    ...(data.provider &&
+      !internal[rerunSource] &&
+      byPerson(actor) && { providerChosen: true }),
     cpu: data.cpu,
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),

@@ -230,6 +230,7 @@ export const createWorkspaceContext = ({
   env,
   log,
   isolated = false,
+  cloneState = async () => {},
 }) => {
   if (isolated) {
     useJail(paths);
@@ -269,6 +270,7 @@ export const createWorkspaceContext = ({
     env,
     log,
     isolated,
+    cloneState,
     gitDirs,
     sources,
     tips,

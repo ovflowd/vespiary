@@ -3,6 +3,7 @@ import { every, withTimeout } from '#core/schedule.mjs';
 import { ownJobCapacity } from './capacity.mjs';
 import { warnSigningIdentity } from './commit-signing.mjs';
 import { STOP_DRAIN_MS } from './constants.mjs';
+import { diskProblemOf } from './disk-room.mjs';
 import { watchExhaustion } from './exhaustion.mjs';
 import { reportOldUnit } from './job-end.mjs';
 import { retryUsage } from './job-usage.mjs';
@@ -134,6 +135,7 @@ const statusOf = async runtime => {
     nodeId: runtime.ctx.nodeId,
     ready: runtime.flags.ready,
     notReady: runtime.flags.notReady,
+    diskProblem: diskProblemOf(runtime.ctx.nodeId) || null,
     capacity: own.limit ?? 0,
     jobCapacity: own,
     launcher: launcherName(runtime),

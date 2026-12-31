@@ -29,6 +29,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  /** Ids of projects whose clone the node found damaged: it takes none. */
+  heldProjects?: string[];
   signedOut?: string[];
   /** A satellite's account targets, kept to explain the jobs it refuses. */
   pendingTerms?: string[];

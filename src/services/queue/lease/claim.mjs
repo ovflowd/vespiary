@@ -15,6 +15,7 @@ import { fleetReader, leftToOthers } from '../own-review.mjs';
 import { noRefusalTarget } from '../refusal-targets.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { lockJob } from '../rows.mjs';
+import { runsSomewhere } from '../runner-fit.mjs';
 import { findCandidates } from './candidates.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -138,7 +139,8 @@ export const claimFirst = async (deps, request, filter) => {
   const { now, skip, never } = filter;
   const policy = await fallbackPolicy(deps, request);
   const { review } = await deps.settings.get('swarm');
-  const routing = policy && { ...policy, skip, now };
+  const runs = runsSomewhere.bind(null, deps);
+  const routing = policy && { ...policy, skip, now, runs };
   const fleet = fleetReader(deps);
   const scheduling = { request, paused: review.paused, fleet };
 

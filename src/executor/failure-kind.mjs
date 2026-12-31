@@ -1,5 +1,6 @@
 import { statfs } from 'node:fs/promises';
 
+import { DamagedCloneError } from './errors.mjs';
 import { timedOut } from './failure.mjs';
 import { JailError } from './git-jail/index.mjs';
 import { gaveNoAnswer } from './git.mjs';
@@ -44,7 +45,9 @@ export const errorKind = error => {
   if (error instanceof JailError) {
     return 'sandbox';
   }
-  return gaveNoAnswer(error) ? 'git' : undefined;
+  return error instanceof DamagedCloneError || gaveNoAnswer(error)
+    ? 'git'
+    : undefined;
 };
 
 /**

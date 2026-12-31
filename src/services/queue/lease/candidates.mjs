@@ -100,6 +100,12 @@ export const findCandidates = (
     params.push(...request.projects);
   }
 
+  // Projects whose clone on this node is damaged.
+  if (request.heldProjects?.length) {
+    projectFilter += ` AND project_id NOT IN ${sqlList(request.heldProjects)}`;
+    params.push(...request.heldProjects);
+  }
+
   // A satellite never gets a file project's job: pulling its snapshot needs
   // the remote's credential, which only nodes with the store can read.
   let fileFilter = '';

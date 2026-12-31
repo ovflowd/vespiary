@@ -27,8 +27,12 @@ export const KV_RULES_KEY = 'primary-rules';
 export const KV_SANDBOX_KEY = 'sandbox-nodes';
 /** The satellites that lease nothing as jobs cannot start there, likewise. */
 export const KV_LAUNCH_KEY = 'launch-nodes';
+/** The satellites that said their disk is full, by their daemon's start. */
+export const KV_DISK_KEY = 'disk-full-nodes';
 /** The most of a satellite's reason that an alert repeats. */
 export const SANDBOX_REASON_MAX = 1000;
+/** The satellites with a damaged clone, likewise. */
+export const KV_CLONE_KEY = 'clone-nodes';
 
 /** How often a satellite heartbeats to its primary. */
 export const HEARTBEAT_MS = 15_000;
@@ -176,6 +180,8 @@ export const MEMORY_POOL_FEATURE = 'memory-pool';
 export const TERMS_FEATURE = 'lease-terms';
 export const LEASE_PROTOCOL = 1;
 export const ROLLOUT_FEATURE = 'cluster-update';
+/** A lease can name projects the node takes no job of. */
+export const HELD_PROJECTS_FEATURE = 'lease-held-projects';
 /** The primary serves `/cluster/node-token`. */
 export const JOIN_CODES_FEATURE = 'join-codes';
 
@@ -234,4 +240,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   SEEN_TESTS_FEATURE,
   RECORD_BATCHES_FEATURE,
   NODE_COPY_FEATURE,
+  HELD_PROJECTS_FEATURE,
 ]);

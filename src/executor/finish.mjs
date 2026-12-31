@@ -11,6 +11,7 @@ import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
 import { noteGate } from './completion-gate.mjs';
+import { noteRoom } from './disk-room.mjs';
 import { fail, keepStopped, wasSignedOut } from './finish-failure.mjs';
 import {
   generatorFailure,
@@ -468,6 +469,8 @@ export const finish = async (runtime, item) => {
     return;
   }
 
+  // Asked when it ended: room can free up while it waits to be finished.
+  await noteRoom(runtime, item);
   const started = runtime.ctx.clock.now();
   if (started < (item.nextEndAt ?? 0)) {
     item.finishing = false;

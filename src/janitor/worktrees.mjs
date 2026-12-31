@@ -3,16 +3,16 @@ import { basename, join } from 'node:path';
 
 import { HOUR_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
-import { pathExists } from '#core/file-entry.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 import { checkoutBaseFile } from '#executor/checkout-base.mjs';
 import { dropGone, dropNew, isOwnList } from '#executor/checkout-list.mjs';
 import { isUnfinished } from '#executor/checkouts.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 import { hasJail } from '#executor/git-jail/index.mjs';
-import { assertLockedDown } from '#executor/repo-guard.mjs';
+import { unlessInUse } from '#executor/worktree-use.mjs';
 
 import { keep, perform } from './actions.mjs';
+import { openCheckout, refusal } from './checkout.mjs';
 import {
   inUse,
   isDirectory,
@@ -22,6 +22,7 @@ import {
   treeSize,
 } from './files.mjs';
 import { jobActive } from './job-status.mjs';
+import { reclaim } from './reclaim.mjs';
 
 /** @import { CommandRunner, JanitorPass } from './types.d.ts' */
 
@@ -115,43 +116,6 @@ const commonDirOf = async ({ paths }, projectDir, repos) => {
 };
 
 /**
- * Why git may not run on a repository's worktrees: with a separate agent user,
- * an agent could set what it runs there.
- *
- * @param {JanitorPass} pass - The running pass
- * @param {string} commonDir - The repository's git dir
- * @param {CommandRunner} git - Runs git
- * @returns {Promise<string | null>} The reason, or null when it may
- */
-const refusal = async ({ isolated }, commonDir, git) => {
-  if (!isolated) {
-    return null;
-  }
-
-  const context = {
-    env: {},
-    /**
-     * @param {string[]} args - git's arguments
-     * @returns {Promise<string | null>}
-     * Git output, or null when the command fails.
-     */
-    probe: async args => {
-      const { code, stdout } = await git([...HARDENED_GIT, ...args]);
-
-      return code === 0 ? stdout : null;
-    },
-  };
-
-  try {
-    await assertLockedDown(context, commonDir);
-
-    return null;
-  } catch (error) {
-    return /** @type {Error} */ (error).message;
-  }
-};
-
-/**
  * Why a registered worktree must stay, asking git with its git dirs pinned: it
  * is not registered, locked, dirty, its HEAD is on no branch or tag, or git may
  * not run there.
@@ -165,26 +129,12 @@ const refusal = async ({ isolated }, commonDir, git) => {
  * go
  */
 const keepReason = async (pass, { dir, commonDir }, git) => {
-  const gitDir = join(commonDir, 'worktrees', basename(dir));
-  const registered = await isDirectory(gitDir);
-  if (!registered) {
-    return 'kept: its repository does not list it';
+  const opened = await openCheckout(pass, { dir, commonDir }, git);
+  if (opened.reason !== null) {
+    return opened.reason;
   }
 
-  const locked = await pathExists(join(gitDir, 'locked'));
-  if (locked) {
-    return 'kept: locked';
-  }
-
-  const refused = await refusal(pass, commonDir, git);
-  if (refused) {
-    return `kept: ${refused}`;
-  }
-
-  const pinned = {
-    cwd: dir,
-    env: { GIT_DIR: gitDir, GIT_COMMON_DIR: commonDir, GIT_WORK_TREE: dir },
-  };
+  const { pinned } = opened;
   const status = await git(
     [...HARDENED_GIT, 'status', '--porcelain', '--ignore-submodules=dirty'],
     pinned
@@ -222,8 +172,8 @@ const keepReason = async (pass, { dir, commonDir }, git) => {
 };
 
 /**
- * How long ago anything in a worktree changed, or null when it is not idle yet
- * or a job may still use it.
+ * How long ago anything in a worktree changed, or null when a job or a process
+ * may still use it.
  *
  * @param {JanitorPass} pass - The running pass
  * @param {string} dir - The worktree
@@ -247,9 +197,8 @@ const idleFor = async (pass, dir) => {
   }
 
   const touched = await newestMtime(dir);
-  const age = pass.now - touched;
 
-  return age < pass.idleMs ? null : age;
+  return pass.now - touched;
 };
 
 /**
@@ -284,6 +233,13 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
     return false;
   }
 
+  const stays = { dir, commonDir, age };
+  if (age < pass.idleMs) {
+    await reclaim(pass, stays, git);
+
+    return false;
+  }
+
   const hours = Math.floor(age / HOUR_MS);
   const size = await treeSize(dir);
   const entry = { what: 'worktree', path: dir, bytes: size };
@@ -315,11 +271,8 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
 
   const gitFile = await lstatOrNull(join(dir, '.git'));
   if (!gitFile?.isFile()) {
-    await perform(
-      pass,
-      { ...entry, note: `idle ${hours}h, not a git worktree` },
-      remove
-    );
+    const note = `idle ${hours}h, not a git worktree`;
+    await perform(pass, { ...entry, note }, remove);
 
     return false;
   }
@@ -333,6 +286,7 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
   const reason = await keepReason(pass, { dir, commonDir }, git);
   if (reason) {
     keep(pass, { ...entry, note: reason });
+    await reclaim(pass, stays, git);
 
     return false;
   }
@@ -383,7 +337,10 @@ export const cleanWorktrees = async (pass, git) => {
     const commonDir = await commonDirOf(pass, projectDir, repos);
     const dirs = await listDirs(projectDir);
     for (const dir of dirs) {
-      const removed = await cleanWorktree(pass, { dir, commonDir }, git);
+      const job = { home: pass.paths.home, jobId: basename(dir) };
+      const removed = await unlessInUse(job, () =>
+        cleanWorktree(pass, { dir, commonDir }, git)
+      );
       if (removed && commonDir) {
         removals.set(commonDir, [...(removals.get(commonDir) ?? []), dir]);
       }

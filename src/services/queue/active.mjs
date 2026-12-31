@@ -356,13 +356,25 @@ export const fail = async (deps, id, token, failure) => {
       exitCode: failure.exitCode,
       baseMoved: failure.baseMoved,
       modelRejected: failure.modelRejected,
-      usageLimited: failure.usageLimited,
+      ...waitOf(kind, failure.usageLimited),
       guardToken: token,
     });
 
     return reload(deps, id);
   });
 };
+
+/**
+ * A node sends a full disk as a wait that costs no attempt, which every release
+ * of the primary takes. This one counts such retries on their own.
+ *
+ * @param {string | undefined} kind - What ended the job
+ * @param {JobFailure['usageLimited']} usageLimited - The wait it asks for
+ * @returns {{ diskFull?: true, usageLimited?: JobFailure['usageLimited'] }}
+ * Which of the two it is
+ */
+const waitOf = (kind, usageLimited) =>
+  kind === 'disk' && usageLimited ? { diskFull: true } : { usageLimited };
 
 /**
  * Take the leases back in one transaction.

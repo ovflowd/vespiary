@@ -199,6 +199,16 @@ export interface WorkspaceManagerDeps {
    * point at.
    */
   isolated?: boolean;
+  /** Hears of a clone that is sound, was repaired or stays damaged. */
+  cloneState?: (report: CloneReport) => Promise<void>;
+}
+
+/** What became of a project's clone. */
+export interface CloneReport {
+  project: Project;
+  state: 'sound' | 'repaired' | 'damaged';
+  /** What the alert says, for the last two. */
+  text?: string;
 }
 
 export interface WorkspaceManager {
@@ -311,6 +321,7 @@ export interface WorkspaceContext {
   env: Record<string, string>;
   log: Logger;
   isolated: boolean;
+  cloneState: (report: CloneReport) => Promise<void>;
   /** The git dir of each repository the daemon runs git in, by its directory. */
   gitDirs: Map<string, string>;
   /** The project's URL of each shared clone. The one in its config can be a job's. */

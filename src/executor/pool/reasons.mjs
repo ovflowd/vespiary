@@ -2,6 +2,7 @@
  * reader sees, keeps no other text. */
 export const POOL_REASON = Object.freeze(
   /** @type {const} */ ({
+    disk: 'Disk almost full',
     memoryPressure: 'Memory pressure',
     memoryLimit: 'Job held by its memory limit',
     cpu: 'CPU load',

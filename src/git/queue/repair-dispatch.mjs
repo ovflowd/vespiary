@@ -1,5 +1,6 @@
 import { providerId } from '#config/fields.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
+import { setReviewer } from '#services/queue/refusal-targets.mjs';
 
 import {
   MERGE_QUEUE_ACTOR,
@@ -82,6 +83,27 @@ export async function onNodes({ ctx, source }, r) {
   return pick => pick({ ...r, models: now }) ?? pick({ ...r, models: any });
 }
 
+/** The set review provider's models come before any other's, also while they
+ * wait for a node.
+ * @param {RepairRequest} request - Current entry
+ * @param {Repair} r - Answer that waits for a review
+ * @returns {Promise<() => string|undefined>} Who reviews next */
+export async function reviewerChoice(request, r) {
+  const { ctx, source } = request;
+  const choose = await onNodes(request, r);
+  const swarm = await ctx.services.settings.get('swarm');
+  const project = await ctx.services.projects.get(source.projectId);
+  const set = setReviewer(swarm, project)?.provider;
+  /** @param {Repair} repair - Models a node can run
+   * @returns {string|undefined} The set provider's reviewer */
+  const own = repair =>
+    reviewTarget({
+      ...repair,
+      models: repair.models.filter(model => model.split(':', 1)[0] === set),
+    });
+  return () => choose(own) ?? choose(reviewTarget);
+}
+
 /** The entry waits for a node, so no fix starts and a retry stays on offer.
  * @param {string[]} models - Configured repair models
  * @param {string} reason - What the repair is for
@@ -104,8 +126,8 @@ export async function otherReviewer(request, r) {
   r.unfit = [...(r.unfit ?? []), String(r.reviewer)];
   delete r.review;
   delete r.reviewer;
-  const choose = await onNodes(request, r);
-  let target = choose(reviewTarget);
+  const next = await reviewerChoice(request, r);
+  let target = next();
   while (target) {
     try {
       await dispatch(request, r, target, true);
@@ -113,7 +135,7 @@ export async function otherReviewer(request, r) {
     } catch {
       r.unfit.push(target);
     }
-    target = choose(reviewTarget);
+    target = next();
   }
   await retryRepair(request, NO_REVIEWER, { rejected: true });
 }

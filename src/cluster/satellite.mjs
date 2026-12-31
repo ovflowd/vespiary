@@ -5,6 +5,8 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
+import { cloneProblemOf } from '#executor/clone-holds.mjs';
+import { diskProblemOf } from '#executor/disk-room.mjs';
 import { sandboxProblemOf } from '#executor/jail-health.mjs';
 import { startProblemOf } from '#executor/launch-breaker.mjs';
 import { followLimits } from '#executor/node-limits.mjs';
@@ -189,6 +191,8 @@ const heartbeat = async (ctx, client, log) => {
   const logins = await loginStats(ctx, log);
   const gitSandbox = sandboxProblemOf(ctx.nodeId);
   const launchProblem = startProblemOf(ctx.nodeId);
+  const cloneProblem = cloneProblemOf(ctx.nodeId);
+  const diskProblem = diskProblemOf(ctx.nodeId);
   const limits = await ctx.services.usageWindows
     ?.list({ includeUnreportedCodex: true })
     .catch(() => undefined);
@@ -206,6 +210,8 @@ const heartbeat = async (ctx, client, log) => {
     // said before the first try, so the primary keeps what it knows.
     ...(gitSandbox !== undefined && { gitSandbox }),
     ...(launchProblem !== undefined && { launchProblem }),
+    ...(cloneProblem !== undefined && { cloneProblem }),
+    ...(diskProblem !== undefined && { diskProblem }),
     build,
     agentUser: ctx.config.executor.agentUser !== null,
     rulesProblem: rulesState(ctx).problem,

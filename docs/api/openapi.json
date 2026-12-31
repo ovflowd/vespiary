@@ -11303,6 +11303,11 @@
                         "minimum": 1,
                         "maximum": 100
                       },
+                      "minFreeGb": {
+                        "default": 5,
+                        "type": "number",
+                        "minimum": 0
+                      },
                       "docker": {
                         "default": {},
                         "type": "object",
@@ -25055,6 +25060,15 @@
                     }
                   },
                   "projects": {
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "heldProjects": {
                     "maxItems": 500,
                     "type": "array",
                     "items": {

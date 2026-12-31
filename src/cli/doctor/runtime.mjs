@@ -42,17 +42,19 @@ const executorChecks = executor => {
     return [];
   }
 
-  const { ready, notReady, launcher, probe } = executor;
+  const { ready, launcher, probe, diskProblem } = executor;
+  const notReady = diskProblem || executor.notReady;
 
   return [
     ...startChecks(probe),
     {
       id: 'executor',
       label: 'executor',
-      status: ready ? 'ok' : 'fail',
-      detail: ready
-        ? `ready${launcher ? `, jobs start ${launcher}` : ''}`
-        : `not ready, no jobs are leased: ${notReady ?? 'still starting'}`,
+      status: ready && !diskProblem ? 'ok' : 'fail',
+      detail:
+        ready && !diskProblem
+          ? `ready${launcher ? `, jobs start ${launcher}` : ''}`
+          : `not ready, no jobs are leased: ${notReady ?? 'still starting'}`,
     },
   ];
 };

@@ -5,11 +5,11 @@ import { roleProblem } from '#providers/roles.mjs';
 
 import { jobLabels } from '../queue/metadata.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
-import { pinProblem } from '../queue/pin.mjs';
 import {
   refusedTarget,
   refusedTargets,
   reviewCandidateSpecs,
+  setReviewer,
 } from '../queue/refusal-targets.mjs';
 import { independentReviewer } from './convergence.mjs';
 
@@ -18,33 +18,24 @@ import { independentReviewer } from './convergence.mjs';
 /** @import {Round} from './prompts.mjs' */
 /** @import {Fit} from '../queue/runner-fit.mjs' */
 
-/** A policy retry leaves availability to lease routing, which replaces the
- * provider there, and only checks a pin. Every other choice needs a node that
- * can run it, as nothing else would replace it.
- * @param {Pick<Context, 'deps'|'project'|'work'|'refused'>} ctx - Child job routing
+/**
+ * @param {Pick<Context, 'deps'|'project'|'work'>} ctx - Child job routing
  * @param {string|null} node - Child job affinity
- * @param {boolean} offered - Do not wait for a usage limit either
+ * @param {{offered:boolean,set:string|undefined}} options - Whether a usage
+ * limit rules a provider out, and the review provider a person set
  * @returns {Promise<(provider: string) => Promise<Fit>>} Whether a provider fits
  * the child
  */
-async function providerFit(ctx, node, offered) {
-  const { deps, project, work, refused } = ctx;
-  if (!refused) {
-    return deps.queue.runnerFit({
-      project,
-      labels: jobLabels(work, project.labels),
-      affinity: node,
-      offered,
-    });
+async function providerFit({ deps, project, work }, node, { offered, set }) {
+  const labels = jobLabels(work, project.labels);
+  const draft = { project, labels, affinity: node, offered };
+  const fits = await deps.queue.runnerFit(draft);
+  if (!offered || !set) {
+    return fits;
   }
-  const labels = [...work.labels, ...project.labels];
-  return async provider => {
-    if (!node) {
-      return 'now';
-    }
-    const problem = await pinProblem(deps, node, provider, labels);
-    return problem ? undefined : 'now';
-  };
+  // The set provider is worth waiting for, also after a report it failed.
+  const waits = await deps.queue.runnerFit({ ...draft, offered: false });
+  return provider => (provider === set ? waits : fits)(provider);
 }
 
 /** Prefer independent configured targets without pinning an account or
@@ -69,12 +60,18 @@ export async function reviewer(
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
   const accounts = await deps.accounts.list();
-  const candidates = reviewCandidateSpecs({ swarm, providers }, accounts);
+  const set = setReviewer(swarm, project)?.provider;
+  const candidates = reviewCandidateSpecs(
+    { swarm, providers },
+    accounts,
+    project
+  );
   const specs = [
     ...new Set([...(choice ? [choice.first] : []), ...candidates]),
   ];
-  const fits = await providerFit(ctx, node, offered);
+  const fits = await providerFit(ctx, node, { offered, set });
   const rules = {
+    set,
     settings: { swarm, providers },
     overrides: project.providerOverrides,
     accounts,
@@ -85,7 +82,9 @@ export async function reviewer(
     eligible: choice?.eligible,
     declined,
   };
-  const found = await firstUsable(deps, othersFirst(specs, prior), rules);
+  // With none set, another provider comes before another model of the prior's.
+  const ordered = set ? specs : othersFirst(specs, prior);
+  const found = await firstUsable(deps, ordered, rules);
   if (found) {
     // The configured reviewer keeps its effort.
     const own = found.spec === choice?.first;
@@ -109,26 +108,40 @@ function othersFirst(specs, prior) {
   return specs.toSorted((a, b) => repeats(a) - repeats(b));
 }
 
-/** A provider that a node can run now comes before one that has to wait.
+/** The set review provider comes before any other, also while it has to wait.
+ * Within that, what a node can run now comes first.
+ * @param {NonNullable<Awaited<ReturnType<typeof usableTarget>>>} found - Candidate
+ * @param {string|undefined} set - Review provider a person set
+ * @returns {number} Its place, the lowest is best */
+function rank({ target, fit }, set) {
+  const leaves = set && target.provider !== set ? 2 : 0;
+  return leaves + (fit === 'now' ? 0 : 1);
+}
+
+/**
  * @param {Context['deps']} deps - Services
  * @param {string[]} specs - Candidates, preferred first
  * @param {Selection} rules - What a reviewer has to satisfy
- * @returns {Promise<{spec:string,target:NonNullable<Awaited<ReturnType<typeof usableTarget>>>['target']}|undefined>} The chosen candidate */
+ * @returns {Promise<{spec:string,rank:number,target:NonNullable<Awaited<ReturnType<typeof usableTarget>>>['target']}|undefined>} The chosen candidate */
 async function firstUsable(deps, specs, rules) {
-  let waiting;
+  let best;
   for (const spec of specs) {
     const found = await usableTarget(deps, spec, rules);
-    if (found?.fit === 'now') {
-      return { spec, target: found.target };
+    if (!found) {
+      continue;
     }
-    if (found) {
-      waiting ??= { spec, target: found.target };
+    const place = rank(found, rules.set);
+    if (!best || place < best.rank) {
+      best = { spec, rank: place, target: found.target };
+    }
+    if (place === 0) {
+      break;
     }
   }
-  return waiting;
+  return best;
 }
 
-/** @typedef {{settings:Parameters<typeof fallbackTarget>[0],overrides:Parameters<typeof fallbackTarget>[1],accounts:{provider:string}[],node:string|null,fits:Awaited<ReturnType<typeof providerFit>>,prior:Round|undefined,excluded:ReturnType<typeof refusedTargets>|undefined,eligible:((model:string|undefined)=>boolean)|undefined,declined:Set<string|undefined>}} Selection */
+/** @typedef {{set:string|undefined,settings:Parameters<typeof fallbackTarget>[0],overrides:Parameters<typeof fallbackTarget>[1],accounts:{provider:string}[],node:string|null,fits:Awaited<ReturnType<typeof providerFit>>,prior:Round|undefined,excluded:ReturnType<typeof refusedTargets>|undefined,eligible:((model:string|undefined)=>boolean)|undefined,declined:Set<string|undefined>}} Selection */
 
 /** @param {Context['deps']} deps - Services
  * @param {string} spec - Provider and optional model
@@ -141,7 +154,9 @@ async function usableTarget(deps, spec, rules) {
   if (rules.declined.has(provider)) {
     return;
   }
-  if (accounts.some(account => account.provider === provider)) {
+  // The nodes' reports say when the set provider is at a limit: stay with it.
+  const own = provider === rules.set;
+  if (!own && accounts.some(account => account.provider === provider)) {
     const available = await deps.accounts.candidates(provider);
     if (!available.length) {
       return;

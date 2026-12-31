@@ -13,6 +13,7 @@ import {
   stageResolution,
 } from './base-freshness.mjs';
 import { mergeBases } from './branches.mjs';
+import { withSoundClone } from './clone-repair.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { startOf } from './final-commits.mjs';
@@ -134,6 +135,14 @@ const gitWorkspace = async (context, job, project, auth) => {
     ...added,
   };
 };
+
+/** A git project's workspace, from a clone that is repaired if it has to be.
+ *
+ * @type {typeof gitWorkspace} */
+const soundGitWorkspace = (context, job, project, auth) =>
+  withSoundClone(context, { project, auth }, () =>
+    gitWorkspace(context, job, project, auth)
+  );
 
 /**
  * A file project's workspace: a worktree of its snapshot repository, which
@@ -324,7 +333,9 @@ export const createWorkspaceManager = deps => {
     refreshBase(workspace, job, project, auth) {
       return locks.run(project.id, async () => {
         if (workspace.remote) {
-          await syncClone(context, project, auth);
+          await withSoundClone(context, { project, auth }, () =>
+            syncClone(context, project, auth)
+          );
         }
         await assertStillLockedDown(context, workspace);
         if (job.mode === 'rw' && !isIntegration(job)) {
@@ -415,7 +426,8 @@ async function prepareWorkspace(context, job, project, auth) {
     await recover(context, workspace, job, project);
     return workspace;
   }
-  const prepare = project.sourceKind === 'git' ? gitWorkspace : folderWorkspace;
+  const prepare =
+    project.sourceKind === 'git' ? soundGitWorkspace : folderWorkspace;
   const workspace = await prepare(context, job, project, auth);
   await recover(context, workspace, job, project);
   if (workspace.cwd !== workspace.root) {

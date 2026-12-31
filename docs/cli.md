@@ -140,7 +140,8 @@ vespiary tokens convert t_abc123 --allow queue --ttl 30d
 each account.
 
 `doctor` also checks Node, git, the config, the store, each enabled orchestrator, chat channels,
-accounts, passkey origins, file permissions and disk space, and says how many jobs this node runs at
+accounts, passkey origins, file permissions, disk space and [empty or broken files of the project
+clones](architecture.md#clones-after-a-machine-stopped), and says how many jobs this node runs at
 once and which setting decides it ([capacity](cluster.md#capacity)). It fails when the orchestrator,
 swarm or reviewer agent CLI is missing on a node that fills that role (a satellite never runs the
 orchestrator, and a node with capacity 0 runs no jobs), or when the executor leases no jobs, and
@@ -500,8 +501,14 @@ CLIs, runtimes and accounts. The primary applies its order and skips providers u
 usage limits reset. When a provider is signed out or its
 accounts are cooling down or out of usage, the queue tries the first eligible alternative.
 A bare provider uses its defaults. The job records the switch and reason in
-`metadata.fallback`. Pinned jobs keep their account. Run `vespiary swarm fallbacks set`
-without targets to turn fallback off.
+`metadata.fallback`, and the audit log records each move. Pinned jobs keep their account. A
+provider that a person named for a job, when queuing it or changing its model, is not replaced
+while it is signed out, disabled or not installed: the job waits for them. Run
+`vespiary swarm fallbacks set` without targets to turn fallback off.
+
+A review whose provider Vespiary picked also moves without a listed target, once no node can run
+its provider. It takes another reviewer the loop would choose, so it stays independent where the
+loop requires that, and the set review provider comes first.
 
 ## Examples
 

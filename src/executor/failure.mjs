@@ -6,6 +6,7 @@ import { redactUserinfo } from '#core/url.mjs';
 import { checkName } from '#git/check-name.mjs';
 
 import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
+import { ranOutOfRoom } from './disk-room.mjs';
 
 /** @import { JobStatus, OutputCollector, TrackedJob, WrapperRun } from './types.d.ts' */
 
@@ -102,9 +103,9 @@ const describeExit = (item, status, tail) => {
  * @param {TrackedJob} item - The job
  * @returns {string} The reason
  */
-const missingStatus = ({ statusProblem }) =>
-  statusProblem ??
-  'the process of this job ended without a result (crash, out of memory or restart)';
+const missingStatus = item =>
+  item.statusProblem ??
+  `the process of this job ended without a result${ranOutOfRoom(item) ? '' : ' (crash, out of memory or restart)'}`;
 
 /**
  * Whether the job ran for too long. While the daemon is down, and for checks,

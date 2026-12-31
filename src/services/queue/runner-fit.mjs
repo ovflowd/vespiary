@@ -1,31 +1,19 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
-import { runtimeSupported } from '#providers/local/detect.mjs';
-import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
-import { toJson } from '#store/columns.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { list as listNodes, runsAgents } from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { hasSlots, matching } from './node-match.mjs';
+import { supportsPinnedProvider } from './pin.mjs';
 
-/** @import {NodeInfo,Project,QueueDeps} from '../types.d.ts' */
+/** @import {Project,QueueDeps} from '../types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 
 /** @typedef {'now'|'later'|undefined} Fit Whether a node takes it, only after a wait, or none does */
 
 /** The holds that end by themselves. Every other one waits for the owner. */
 const USAGE_LIMIT = /limits?$/;
-
-/**
- * @param {NodeInfo} node - Executor
- * @param {string} provider - Candidate provider
- * @returns {boolean} Whether a local model's runtime runs there
- */
-const runtimeRuns = (node, provider) =>
-  (provider !== 'ollama' && provider !== 'mlx') ||
-  runtimeSupported(LOCAL_RUNTIMES[provider], {
-    platform: node.platform ?? '',
-    arch: String(node.stats.arch ?? ''),
-  });
 
 /**
  * Put a read-only job that is not queued yet through the scheduler's own
@@ -70,7 +58,9 @@ export async function runnerFit(deps, { project, labels, affinity, offered }) {
     /** @type {Fit} */
     let fit;
     for (const node of matching(nodes, row)) {
-      if (!runtimeRuns(node, provider)) {
+      // As lenient about an unreported platform as the lease is.
+      const { platform, stats } = node;
+      if (!supportsPinnedProvider(platform ?? '', stats.arch, provider)) {
         continue;
       }
       const hold = await nodeHold(deps, row, [node], policy);
@@ -84,4 +74,22 @@ export async function runnerFit(deps, { project, labels, affinity, offered }) {
     }
     return fit;
   };
+}
+
+/**
+ * @param {QueueDeps} deps - Queue services
+ * @param {Project} project - Project of the job
+ * @param {Row} row - Queued job
+ * @param {string} provider - Candidate provider
+ * @returns {Promise<boolean>} Whether any node could run it there, at some time
+ */
+export async function runsSomewhere(deps, project, row, provider) {
+  const fit = await runnerFit(deps, {
+    project,
+    labels: fromJson(row.labels, []),
+    affinity: row.node_affinity,
+    offered: false,
+  });
+  const found = await fit(provider);
+  return found !== undefined;
 }

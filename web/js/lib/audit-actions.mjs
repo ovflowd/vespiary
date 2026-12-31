@@ -92,6 +92,7 @@ export const AUDIT_ACTIONS = new Map([
   ['review.resume', 'Resumed a review loop'],
   ['review.cancel', 'Cancelled a review loop'],
   ['job.model', 'Changed the model of a job'],
+  ['job.failover', 'Moved a job to another provider'],
   ['job.move', 'Moved a job'],
   ['job.node', 'Changed the node of a job'],
   ['job.park', 'Parked a job'],

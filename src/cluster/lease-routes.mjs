@@ -251,12 +251,16 @@ const rulesReader = async ({ settings }) => {
 };
 
 /**
- * What the node's own row says about the jobs it can run.
+ * What the node's own row, and what it cannot clone now, say about the jobs it
+ * can run.
  *
  * @param {NodeInfo} node - The satellite
- * @returns {{ labels: string[], noGitHooks: boolean }} Its part of the lease
+ * @param {{ heldProjects?: string[] }} body - What it sent
+ * @returns {{ labels: string[], noGitHooks: boolean, heldProjects?: string[] }}
+ * Its part of the lease
  */
-const nodeAbilities = node => ({
+const nodeAbilities = (node, { heldProjects }) => ({
+  heldProjects,
   labels: node.labels,
   // A satellite of an older version does not say, and leases as before.
   noGitHooks: node.stats.agentUser === false,
@@ -325,7 +329,7 @@ const leaseJob = async (ctx, request) => {
     cpuBlocked: () => {
       wait.cpuBlocked = true;
     },
-    ...nodeAbilities(node),
+    ...nodeAbilities(node, body),
     projects: body.projects,
     unavailable: body.unavailable,
     signedOut: body.signedOut,

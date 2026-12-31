@@ -269,14 +269,16 @@ const verifyHistory = async (context, options, gitDir) => {
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The shared clone
  * @param {Record<string, string>} auth - The job's git credential
- * @param {boolean} [convert] - Download all branch history without a filter
+ * @param {{ convert?: boolean, refetch?: boolean }} [again] - Download all
+ * branch history, without a filter to convert a partial clone, or with its
+ * filter to repair a damaged one
  * @returns {Promise<void>}
  */
 export const fetchBranches = async (
   context,
   repoDir,
   auth,
-  convert = false
+  { convert = false, refetch = false } = {}
 ) => {
   const gitDir = join(repoDir, '.git');
   const shallow = await readShallow(gitDir);
@@ -289,16 +291,21 @@ export const fetchBranches = async (
   }
   await withOwnRepository(context, repoDir, auth, async own => {
     const { dir, fetch } = own;
-    const had = await seedRefs(context, repoDir, convert ? undefined : dir);
-    if (convert || shallow === null) {
+    // Git downloads nothing again that it takes the clone to have.
+    const again = convert || refetch;
+    const had = await seedRefs(context, repoDir, again ? undefined : dir);
+    if (again || shallow === null) {
       await symlink(join(gitDir, 'shallow'), join(dir, 'shallow'));
-      if (convert) {
-        await fetch(['--refetch', '--no-filter', ...BRANCHES], {
+      if (again) {
+        const unfiltered = convert ? ['--no-filter'] : [];
+        await fetch(['--refetch', ...unfiltered, ...BRANCHES], {
           timeoutMs: GIT_TIMEOUTS.clone,
         });
-        await verifyHistory(context, own.options, gitDir);
       } else {
         await fetch(BRANCHES);
+      }
+      if (convert) {
+        await verifyHistory(context, own.options, gitDir);
       }
     } else {
       try {

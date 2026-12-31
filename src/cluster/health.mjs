@@ -10,7 +10,9 @@ import { viewedJobCapacity } from '#executor/capacity.mjs';
 import { olderMembers, resolveRules } from '#services/landing-rules.mjs';
 
 import {
+  KV_DISK_KEY,
   KV_LAUNCH_KEY,
+  KV_CLONE_KEY,
   KV_NAMESPACE,
   KV_SANDBOX_KEY,
   KV_STALE_KEY,
@@ -173,24 +175,42 @@ const alertAbout = async (ctx, node, alert) => {
  * What a satellite's own alerts would say: these stay on its machine, so it
  * reports them in its heartbeat.
  *
- * @type {readonly { stat: string, key: string, kind: string, works: string,
- * resumes: string }[]}
+ * @type {readonly { stat: string, key: string, kind: string, stops: string,
+ * works: string, resumes: string }[]}
  */
 const NODE_REPORTS = [
   {
     stat: 'gitSandbox',
     key: KV_SANDBOX_KEY,
     kind: 'executor.git_sandbox',
+    stops: 'No jobs start on',
     works: 'Git runs in its sandbox again on',
+    resumes: '',
+  },
+  {
+    stat: 'diskProblem',
+    key: KV_DISK_KEY,
+    kind: 'executor.disk_full',
+    stops: 'No jobs start on',
+    works: 'Jobs find room again on',
     resumes: '',
   },
   {
     stat: 'launchProblem',
     key: KV_LAUNCH_KEY,
     kind: 'executor.launch',
+    stops: 'No jobs start on',
     works: 'Jobs start again on',
     resumes:
       '. Fix that there; it leases jobs again by itself once its check passes.',
+  },
+  {
+    stat: 'cloneProblem',
+    key: KV_CLONE_KEY,
+    kind: 'clone.damaged',
+    stops: 'Jobs of a project do not start on',
+    works: 'Its clones are sound again on',
+    resumes: '',
   },
 ];
 
@@ -220,7 +240,8 @@ const reportOf = (node, stat) => {
  * @param {typeof NODE_REPORTS[number]} report - What they report
  * @returns {Promise<void>}
  */
-const checkReport = async (ctx, nodes, { stat, key, kind, works, resumes }) => {
+const checkReport = async (ctx, nodes, report) => {
+  const { stat, key, kind, stops, works, resumes } = report;
   const stored = await ctx.services.kv.get(KV_NAMESPACE, key);
   /** @type {Record<string, number>} */
   const known = stored ?? {};
@@ -247,7 +268,7 @@ const checkReport = async (ctx, nodes, { stat, key, kind, works, resumes }) => {
         level: 'error',
         kind,
         // Whoever has that node chooses these words.
-        text: `No jobs start on ${node.name}. It says: “${reason}”${resumes}`,
+        text: `${stops} ${node.name}. It says: “${reason}”${resumes}`,
       });
     } else if (!broken && node.id in known) {
       await alertAbout(ctx, node, {

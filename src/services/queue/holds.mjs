@@ -1,4 +1,6 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
+import { recentPool } from '#cluster/pool-reading.mjs';
+import { POOL_REASON } from '#executor/pool/reasons.mjs';
 import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { limitedNow } from '../account-limits.mjs';
@@ -26,6 +28,7 @@ import { possibleTarget } from './node-target.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 
 const USAGE_LIMIT = 'usage limit';
+const NO_ROOM = 'every node disk is almost full';
 
 /**
  * @param {QueueDeps} deps - Queue store
@@ -84,7 +87,17 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
       node,
     };
   }
-  const reason = await nodeHold(deps, row, ready, {
+  const roomy = ready.filter(
+    item =>
+      recentPool(item.stats?.pool, policy.now)?.reason !== POOL_REASON.disk
+  );
+  if (!roomy.length) {
+    return {
+      reason: node ? `${node.name}'s disk is almost full` : NO_ROOM,
+      node,
+    };
+  }
+  const reason = await nodeHold(deps, row, roomy, {
     ...policy,
     only: node?.name,
   });

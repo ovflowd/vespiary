@@ -13,6 +13,7 @@ import { fitsInteger } from '#store/sql.mjs';
 
 import { triedLogins } from './account-lending.mjs';
 import { LOGIN_RENEWED, RATE_LIMIT_NOTE_CHARS } from './constants.mjs';
+import { ranOutOfRoom } from './disk-room.mjs';
 import { exitKind } from './failure-kind.mjs';
 import { describeFailure, failureLog, timedOut } from './failure.mjs';
 import { causedExit, wrapperOom } from './resource-events.mjs';
@@ -21,9 +22,13 @@ import { alert } from './save-branch.mjs';
 import { settle } from './settle.mjs';
 
 /** @import { UsageLimit } from '#providers/types.d.ts' */
+/** @import { JobFailure } from '#services/types.d.ts' */
 /** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
 
 const SIGNED_OUT = 'the account is signed out: ';
+
+/** Reasons that another attempt cannot change. */
+const SET_UP_WRONG = new Set(['provider-config', 'spawn-error']);
 
 /** Claude Code's stderr line about a model it cannot check while signed out. */
 const MODEL_NOTE = '[claude-code:unrecognized_model]';
@@ -250,8 +255,78 @@ const diagnose = async (runtime, item, status) => {
 export const wasSignedOut = async (runtime, item, status) => {
   const { refusal } = await diagnose(runtime, item, status);
 
-  return refusal.signedOut;
+  // A CLI that cannot write its login says the same.
+  return refusal.signedOut && !ranOutOfRoom(item);
 };
+
+/**
+ * Whether a full disk ended a job, rather than a limit of its own, of its
+ * provider or somebody who stopped it. A CLI without room can also look signed
+ * out or refuse its model, so neither is held against them then.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {Awaited<ReturnType<typeof diagnose>>} ended - How it ended
+ * @returns {Awaited<ReturnType<typeof diagnose>> & { full: boolean }} How it
+ * ended, with the disk taken into account
+ */
+const blameDisk = (item, ended) => {
+  const full =
+    ranOutOfRoom(item) &&
+    !item.stopping &&
+    !ended.resource &&
+    ended.refusal.limit === null;
+  if (!full) {
+    return { ...ended, full };
+  }
+
+  return {
+    ...ended,
+    full,
+    agentFailed: false,
+    refusal: { ...ended.refusal, signedOut: false, modelRejected: false },
+  };
+};
+
+/**
+ * What the queue is told of a job that a full disk ended: it goes back without
+ * using up an attempt, on any release of the primary.
+ *
+ * @param {number} now - The time
+ * @returns {{ kind: 'disk', retryable: true, usageLimited: { availableAt: number } }}
+ * The part of the failure that says so
+ */
+const forFullDisk = now => ({
+  kind: 'disk',
+  retryable: true,
+  usageLimited: { availableAt: now },
+});
+
+/**
+ * What the queue is told of how a job ended.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status
+ * @param {{ ended: ReturnType<typeof blameDisk>, error: string, said: string }} failed
+ * - How it ended, the failure to show and what the provider or the job said
+ * @returns {JobFailure} The failure
+ */
+const failureReport = (item, status, { ended, error, said }) => ({
+  error,
+  checkRuns: status?.checkRuns,
+  gateFailureSummary: status?.gateFailureSummary,
+  kind: exitKind(item, status, { resource: ended.resource, message: said }),
+  modelRejected: ended.refusal.modelRejected,
+  retryable:
+    ended.canRetry &&
+    item.stopping !== 'timeout' &&
+    !SET_UP_WRONG.has(status?.reason ?? ''),
+  exitCode: fitsInteger(status?.exitCode ?? null),
+  memory: {
+    peak: Math.max(item.memoryPeak ?? 0, status?.memoryPeak ?? 0),
+    oom: ended.resource?.startsWith('ran out of memory') ?? false,
+  },
+  ...(ended.full && forFullDisk(ended.now)),
+});
 
 /**
  * Fails the job, skipping retries for permanent failures and timeouts,
@@ -267,18 +342,18 @@ export const wasSignedOut = async (runtime, item, status) => {
  * start does it)
  */
 export const fail = async (runtime, item, status) => {
-  const ended = await diagnose(runtime, item, status);
-  const { resource, output, now, canRetry, unreadable } = ended;
+  const diagnosed = await diagnose(runtime, item, status);
+  const ended = blameDisk(item, diagnosed);
+  const { resource, output, now, unreadable, full } = ended;
   await warnUnreadable(runtime, item, unreadable);
-  const { limit, signedOut, modelRejected, reason } = ended.refusal;
-  const oom = resource?.startsWith('ran out of memory') ?? false;
+  const { limit, signedOut, reason } = ended.refusal;
   let renewed = false;
   if (signedOut) {
     renewed = await blameSignIn(runtime, item);
   }
   const said = renewed ? reason.replace(SIGNED_OUT, LOGIN_RENEWED) : reason;
   const failure = scrubText(
-    resource ?? said + ended.context,
+    fullDisk(runtime, full) + (resource ?? said + ended.context),
     Infinity,
     item.token
   );
@@ -293,25 +368,12 @@ export const fail = async (runtime, item, status) => {
       now,
     });
   }
+  const report = failureReport(item, status, { ended, error: failure, said });
   const done = await settle(runtime, item, usage =>
     runtime.queue.fail(item.id, item.token, {
       ...usage,
-      error: failure,
-      checkRuns: status?.checkRuns,
-      gateFailureSummary: status?.gateFailureSummary,
-      kind: exitKind(item, status, { resource, message: said }),
-      modelRejected,
-      retryable:
-        canRetry &&
-        item.stopping !== 'timeout' &&
-        status?.reason !== 'provider-config' &&
-        status?.reason !== 'spawn-error',
-      exitCode: fitsInteger(status?.exitCode ?? null),
-      memory: {
-        peak: Math.max(item.memoryPeak ?? 0, status?.memoryPeak ?? 0),
-        oom,
-      },
       ...(usageLimited && { usageLimited }),
+      ...report,
     })
   );
   runtime.log.warn(
@@ -325,6 +387,16 @@ export const fail = async (runtime, item, status) => {
 
   return done;
 };
+
+/**
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {boolean} full - Whether a full disk ended the job
+ * @returns {string} What the failure starts with
+ */
+const fullDisk = (runtime, full) =>
+  full
+    ? `the disk of ${runtime.ctx.config.cluster.nodeName} is full, so the job could not finish: `
+    : '';
 
 /** Report a job file that could not be trusted.
  * @param {ExecutorRuntime} runtime - Executor

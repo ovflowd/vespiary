@@ -1,19 +1,35 @@
 import { toJob } from '../job-model.mjs';
 
-/** @import {Account, Job, QueueDeps} from '../types.d.ts' */
+/** @import {Account, Job, Project, QueueDeps} from '../types.d.ts' */
 /** @import {Settings} from '#config/types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 
 export const reviewRefusalTargets = Symbol('reviewRefusalTargets');
 
 /**
- * Keep dispatch and lease-time replacement in the same preference order.
+ * @param {Settings['swarm']} swarm - Instance settings
+ * @param {Project} project - Reviewed project
+ * @returns {{provider:string,model:string|undefined}|undefined} The review
+ * provider a person set, the project's own before the instance's
+ */
+export function setReviewer(swarm, project) {
+  const own = /** @type {{reviewer?:{provider?:string,model?:string}}} */ (
+    project.providerOverrides.review ?? {}
+  ).reviewer;
+  const provider = own?.provider ?? swarm.review.provider;
+  return provider ? { provider, model: own?.model } : undefined;
+}
+
+/**
+ * Keep dispatch and lease-time replacement in the same preference order. A set
+ * review provider comes before every other one.
  * @param {Pick<Settings,'providers'|'swarm'>} config - Routing defaults
  * @param {Account[]} accounts - Configured provider accounts
+ * @param {Project} project - Reviewed project
  * @returns {Set<string>} Reviewer candidate specs, in order
  */
-export function reviewCandidateSpecs({ swarm, providers }, accounts) {
-  return new Set([
+export function reviewCandidateSpecs({ swarm, providers }, accounts, project) {
+  const configured = [
     ...swarm.fallbacks,
     ...accounts
       .filter(account => account.enabled)
@@ -22,7 +38,22 @@ export function reviewCandidateSpecs({ swarm, providers }, accounts) {
     ...Object.entries(providers).flatMap(([name, p]) =>
       p.preferredModels.map(model => `${name}:${model}`)
     ),
-  ]);
+  ];
+  const set = setReviewer(swarm, project);
+  if (!set) {
+    return new Set(configured);
+  }
+  const models = [set.model, set.provider === swarm.provider && swarm.model];
+  const own = [
+    set.provider,
+    ...models.filter(Boolean).map(model => `${set.provider}:${model}`),
+  ];
+  /** @param {string} spec - Candidate
+   * @returns {number} Whether it leaves the set provider */
+  const leaves = spec => Number(spec.split(':', 1)[0] !== set.provider);
+  return new Set(
+    [...own, ...configured].toSorted((a, b) => leaves(a) - leaves(b))
+  );
 }
 
 /**

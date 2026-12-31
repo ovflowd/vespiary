@@ -98,3 +98,18 @@ export async function missingFixBase({ root, work, project, deps }) {
     return 'Missing original base. Submit the complete change on the current target for a new review.';
   }
 }
+
+/** @param {{workId?:string,history:Record<string,any>[]}} data - Attempts of this work
+ * @returns {Set<string|undefined>} Providers that declined this checkout */
+export function declinedProviders(data) {
+  return new Set(
+    data.history
+      .filter(item => item.workId === data.workId)
+      .flatMap(item =>
+        // Earlier versions recorded any report they refused, without a decline.
+        item.refused && item.declined
+          ? [item.provider]
+          : (item.declinedTriage ?? [])
+      )
+  );
+}

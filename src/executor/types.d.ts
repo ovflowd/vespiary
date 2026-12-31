@@ -16,7 +16,9 @@ import type { LeasedJob, Project } from '#services/types.d.ts';
 import type { SourceTools } from '#sources/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+import type { JobCapacity } from './capacity-types.d.ts';
 import type { protectsWrappers, launchLimits } from './controls.mjs';
+import type { diskSpace } from './disk-room.mjs';
 import type { GitGrants } from './git-access/grants.mjs';
 import type { jobActivity } from './job-activity.mjs';
 import type { poolGroup } from './pool/cgroup.mjs';
@@ -34,6 +36,7 @@ import type { LaunchSpec, PidInfo } from './wrapper-types.d.ts';
 
 export type * from './workspace-types.d.ts';
 export type * from './wrapper-types.d.ts';
+export type * from './capacity-types.d.ts';
 
 export type LauncherKind = 'systemd' | 'detached' | 'isolated';
 export type StopReason =
@@ -257,6 +260,7 @@ export interface ExecutorOptions {
   protectsWrappers?: typeof protectsWrappers;
   getSlice?: typeof poolGroup;
   sampleCapacityHost?: typeof sampleCapacityHost;
+  diskSpace?: typeof diskSpace;
   sampleSlice?: typeof sampleSlice;
   sampleJobActivity?: typeof jobActivity;
   /** How often to look for work (also on queue events). */
@@ -332,6 +336,7 @@ export interface ExecutorRuntime {
   baseEnv: NodeJS.ProcessEnv;
   getSlice: typeof poolGroup;
   sampleCapacityHost: typeof sampleCapacityHost;
+  diskSpace: typeof diskSpace;
   sampleSlice: typeof sampleSlice;
   sampleJobActivity: typeof jobActivity;
   jobGroups: JobGroups;
@@ -446,30 +451,12 @@ export interface ExecutorJobStatus {
   launcher: LauncherKind | null;
 }
 
-/** How many jobs a node runs at once, and where the number comes from. */
-export interface JobCapacity {
-  /** The jobs it runs at once now; null when not known on this node. */
-  limit: number | null;
-  /**
-   * `capabilities` without the `agents` capability (0), `dashboard` as set for
-   * the node in the dashboard, `node` from its own `cluster.capacity`,
-   * `settings` from `swarm.maxConcurrentJobs`.
-   */
-  source: 'capabilities' | 'dashboard' | 'node' | 'settings';
-  /** `cluster.capacity` in the node's config, or null when unset. */
-  node: number | null;
-  /** `swarm.maxConcurrentJobs` of the settings it reads, or null when unknown here. */
-  settings: number | null;
-  /** What the dashboard set for the node, when it set a number. */
-  dashboard?: number;
-  /** Runner slots running on it, which take their share of its capacity. */
-  runnerSlots: number;
-}
-
 export interface ExecutorStatus {
   nodeId: string;
   ready: boolean;
   notReady: string | null;
+  /** Why it leases nothing for lack of disk space. */
+  diskProblem: string | null;
   capacity: number;
   /** Where `capacity` comes from. */
   jobCapacity: JobCapacity;

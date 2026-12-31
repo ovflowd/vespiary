@@ -13,6 +13,7 @@ import { accountFields, changeAccount } from './account.mjs';
 import {
   resetProviderWait,
   accountEdit,
+  byPerson,
   schedulingMetadata,
 } from './metadata.mjs';
 import { validatePin } from './pin.mjs';
@@ -446,6 +447,9 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
     });
     const { model, effort: level, targets } = edit;
     const available = resetProviderWait(row, metadata, provider);
+    if (byPerson({ by, principal: actor.principal })) {
+      metadata.providerChosen = true;
+    }
     noteRetarget(row, metadata, {
       provider,
       model,

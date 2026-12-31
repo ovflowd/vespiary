@@ -126,7 +126,9 @@ registers itself again the next time it starts.
 ### Housekeeping
 
 Each node runs its own janitor, which cleans up idle worktrees, old logs and job files (and, on the
-leader, old events, samples and audit rows) as its disk fills. A node's **Housekeeping** on the
+leader, old events, samples and audit rows) as its disk fills. Under pressure it also removes
+dependency and build folders from worktrees that stay, and a node with almost no room starts no jobs
+([disk space](configuration.md#disk-space)). A node's **Housekeeping** on the
 Nodes page, or `vespiary janitor report|run --node <id or name>`, shows its last pass (when, the
 disk level and use, what it freed or could free, and each action) and runs a dry run or a real one,
 a full pass if you ask:

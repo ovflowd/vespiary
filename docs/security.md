@@ -1924,7 +1924,8 @@ once, but their checkout stays open to other jobs of the agent user until then. 
 node whose disk is so full that the sandbox cannot start, or that has less than 256 MiB free after a
 job found no room to start or to save its branch: the alert says so, and the jobs go on once there
 is room. If a branch could not be saved for a moment only, the end of the job is tried three more
-times before it fails. A finished job can wait only as long as its lease can be renewed. If
+times before it fails. Before the disk gets that full, the node starts no new jobs
+([disk space](configuration.md#disk-space)). A finished job can wait only as long as its lease can be renewed. If
 Vespiary's database is on the full disk too, that is about a minute. Then the job is tried again, in
 the same checkout. Git never runs without the sandbox instead.
 

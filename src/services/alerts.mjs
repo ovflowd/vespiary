@@ -26,7 +26,12 @@ const summaries = new Map([
   ['branch.conflict', 'Branch conflicts with its target'],
   ['branch.unsaved', 'Branch not pushed'],
   ['chat_key', 'Private chats are not encrypted: wrong master key'],
+  ['clone.damaged', 'A git clone is damaged'],
+  ['clone.damaged_works', 'The damaged git clones are sound again'],
+  ['clone.repaired', 'A damaged git clone was repaired'],
   ['empty_store', 'This may be the wrong database'],
+  ['executor.disk_full', 'No jobs start: the disk is almost full'],
+  ['executor.disk_full_works', 'The disk has room again'],
   ['executor.git_sandbox', 'No jobs start: the Git sandbox does not work'],
   ['executor.git_sandbox_works', 'The Git sandbox works again'],
   ['executor.launch', 'No jobs start: a node cannot launch them'],
@@ -76,7 +81,9 @@ const recoveries = new Map([
   ['runner.recovered', 'runner.down'],
   ['updates.security.resolved', 'updates.security'],
   ['executor.git_sandbox_works', 'executor.git_sandbox'],
+  ['executor.disk_full_works', 'executor.disk_full'],
   ['executor.launch_works', 'executor.launch'],
+  ['clone.damaged_works', 'clone.damaged'],
 ]);
 
 /** Alerts about one lasting condition, whatever their text says this time. */

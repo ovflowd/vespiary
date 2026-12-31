@@ -14,9 +14,9 @@ import {
   NO_REVIEWER,
   dispatch,
   noRepairNode,
-  onNodes,
   otherReviewer,
   retryRepair,
+  reviewerChoice,
 } from './repair-dispatch.mjs';
 import { generate } from './repair-generate.mjs';
 import {
@@ -403,8 +403,8 @@ async function reviewPatch(request, r, job) {
     if (!report.comparison || !m.commit) {
       throw conflict('Missing comparison for review');
     }
-    const choose = await onNodes(request, r);
-    const reviewer = choose(reviewTarget);
+    const choose = await reviewerChoice(request, r);
+    const reviewer = choose();
     if (reviewer) {
       await dispatch(request, r, reviewer, true);
     } else if (!r.cheap && reviewTarget(r)) {

@@ -154,6 +154,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'janitor.memoryUnusedDays': 'Archive unused memories after (days)',
   'janitor.diskPressurePct': 'Disk is filling up at (%)',
   'janitor.diskCriticalPct': 'Disk is critical at (%)',
+  'janitor.minFreeGb': 'No jobs start below (GiB free)',
   'janitor.docker.enabled': 'Clean up Docker too',
   'janitor.docker.buildCacheMaxGb': 'Build cache to keep (GB)',
   'runners.manifest': 'Setup file',

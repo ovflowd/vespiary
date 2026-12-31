@@ -17,7 +17,7 @@ export const WORK_TRIES = 2;
  * `connection` the node went away or restarted, `process` the job's process
  * ended without a result, `pressure` the node stayed short of memory, `disk`
  * its disk was full, `sandbox` Git cannot run in its sandbox there, `git` a Git
- * command got no answer, `git-credentials` its grant needs a login,
+ * command got no answer or the node's clone is damaged, `git-credentials` its grant needs a login,
  * `start` the job could not be prepared and `refused` it
  * never can.
  * `memory`, `tasks` and `timeout` are limits of the job, and `setup` is the
@@ -389,6 +389,8 @@ export const MAX_BASE_REQUEUES = 3;
  * went away. One that brings its nodes down ends all the same.
  */
 export const MAX_CONNECTION_REQUEUES = 3;
+/** Free retries of a job whose node's disk was full; then they count. */
+export const MAX_DISK_REQUEUES = 3;
 /** After this many losses on one node, a job prefers another one. */
 export const NODE_LOSSES = 2;
 /** How long it waits for the other node before it goes back. */

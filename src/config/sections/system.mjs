@@ -165,6 +165,7 @@ export const janitorSchema = z
     memoryUnusedDays: positiveInt.default(90),
     diskPressurePct: positiveInt.max(99).default(75),
     diskCriticalPct: positiveInt.max(100).default(90),
+    minFreeGb: z.number().min(0).default(5),
     docker: z
       .strictObject({
         enabled: z.boolean().default(false),

@@ -39,10 +39,16 @@ const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
 /** @param {TestServices} t - Test store
  * @param {string[]} repairModels - Ladder, preferred first
  * @param {boolean} [requireLightweightReview] - Whether another model reviews
+ * @param {string} [lacks] - The login the node lacks
  * @returns {Promise<Awaited<ReturnType<typeof setup>> & {entry:Entry}>}
  * The fixture, after its replay stopped at a conflict */
-async function conflicted(t, repairModels, requireLightweightReview = false) {
-  await signedOutNode(t);
+async function conflicted(
+  t,
+  repairModels,
+  requireLightweightReview = false,
+  lacks = 'claude'
+) {
+  await signedOutNode(t, lacks);
   const repo = await setup(t, {
     checks: [['npm', 'test']],
     repairModels,
@@ -86,10 +92,9 @@ for (const [name, models, review] of /** @type {const} */ ([
   });
 }
 
-it('has a repair reviewed by a model that a node can run', async () => {
-  await using t = await createTestServices();
-  const models = ['codex:gpt-5.4', 'claude:opus', 'codex:gpt-5.4-mini'];
-  const { finish, step, moved, head } = await conflicted(t, models, true);
+/** @param {Awaited<ReturnType<typeof conflicted>>} repo - Conflict being repaired
+ * @returns {Promise<Entry>} The entry once the answer waits for its review */
+async function answered({ finish, step, moved, head }) {
   await finish('["one two"]', { model: 'gpt-5.4', repairModel: 'gpt-5.4' });
   await step();
   await finish('INTEGRATED', {
@@ -106,10 +111,32 @@ it('has a repair reviewed by a model that a node can run', async () => {
       equivalent: false,
     },
   });
-  const entry = await step();
+  return step();
+}
+
+const ladder = ['codex:gpt-5.4', 'claude:opus', 'codex:gpt-5.4-mini'];
+
+it('has a repair reviewed by a model that a node can run', async () => {
+  await using t = await createTestServices();
+  const repo = await conflicted(t, ladder, true);
+  const entry = await answered(repo);
   const target = await queuedTarget(t);
   assert.equal(target, 'codex:gpt-5.4-mini', entry.reason);
 });
+
+for (const [set, expected] of /** @type {const} */ ([
+  ['codex', 'codex:gpt-5.4-mini'],
+  [null, 'claude:opus'],
+])) {
+  it(`has a repair reviewed on ${expected} with ${set} set for reviews`, async () => {
+    await using t = await createTestServices();
+    const repo = await conflicted(t, ladder, true, 'grok');
+    await t.services.settings.update('swarm', { review: { provider: set } });
+    const entry = await answered(repo);
+    const target = await queuedTarget(t);
+    assert.equal(target, expected, entry.reason);
+  });
+}
 
 it('looks for a CI cause with a model that a node can run', async () => {
   await using t = await createTestServices();

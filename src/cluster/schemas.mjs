@@ -60,6 +60,7 @@ export const leaseBody = z.strictObject({
   gpuCapacity: z.number().int().min(0).max(1000).nullable().optional(),
   labels: z.array(z.string().min(1).max(64)).max(32).optional(),
   projects: z.array(z.string().min(1).max(100)).max(500).optional(),
+  heldProjects: z.array(z.string().min(1).max(100)).max(500).optional(),
   unavailable: z
     .partialRecord(
       z.enum(PROVIDER_IDS),

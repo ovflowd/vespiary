@@ -2,14 +2,14 @@ import { testPath } from '#src/review/convergence.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { inheritContext } from '../queue/continuation.mjs';
-import { partialFixReview } from './children.mjs';
+import { declinedProviders, partialFixReview } from './children.mjs';
 import { mentionedFiles, recurring } from './consolidation.mjs';
 import {
   independentReviewer,
   readRound,
   recordConvergence,
 } from './convergence.mjs';
-import { declinedProviders, queueFix } from './dispatch.mjs';
+import { queueFix } from './dispatch.mjs';
 import {
   approve,
   escalate,

@@ -1,5 +1,6 @@
 import { GPU_LABEL } from '#config/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { fromJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -138,6 +139,14 @@ export const jobLabels = ({ labels, gpu }, projectLabels) => {
  */
 export const providerPinned = (row, metadata) =>
   Boolean(row.account_id) || metadata.providerLocked === true;
+
+/** A person signs in as one, through the dashboard, a token, a chat or the
+ * CLI. Vespiary, agents and orchestrators do not.
+ * @param {{by:string,principal?:string}} actor - Who asks
+ * @returns {boolean} Whether a person is behind it */
+export const byPerson = ({ by, principal }) =>
+  /^(?:person|passkey|token|chat):|^cli$/.test(by) &&
+  !orchestratorOfScope(principal);
 
 /**
  * Checks an account or provider edit and drops the pin that a switch leaves behind.

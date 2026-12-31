@@ -8,7 +8,9 @@
  * from nodes are copies, kept `janitor.nodeFilesRetentionDays`), nor anything
  * in use: a worktree is removed only when `git status`
  * finds it clean, so dirty trees stay, and a HEAD on no branch or tag (commits
- * nothing else references) is kept too; branches stay in the repository.
+ * nothing else references) is kept too; branches stay in the repository. Under
+ * pressure a worktree that stays gives up ignored dependency and build folders
+ * (`reclaim.mjs`).
  * Memories nobody uses are archived, which a person can undo.
  */
 

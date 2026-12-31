@@ -88,7 +88,7 @@ it('asks the owner what to set up when no node can run an independent triage', a
 
 it('triages on Claude once a node with slots has it', async () => {
   await using t = await createTestServices();
-  await cluster(t, { models: ['gpt-a', 'gpt-b'], other: {} });
+  await cluster(t, { other: {} });
   await reachTriage(t);
   const target = await triageTarget(t);
   assert.match(target, /^claude:/);

@@ -4,6 +4,7 @@ import { mem } from 'systeminformation';
 
 import { DEFAULT_JOB_MEMORY } from '#services/queue/memory.mjs';
 
+import { lacksRoom } from '../disk-room.mjs';
 import { fileCache } from '../job-memory.mjs';
 import { cpuOffer, hostMemory, waitingForMemory } from '../limits.mjs';
 import { assessMemory, explainsPsi, growthRoom } from '../memory-policy.mjs';
@@ -51,10 +52,13 @@ export const JOB_LIMIT = POOL_REASON.jobLimit;
 
 /**
  * Explain the first constraint that currently holds admission.
- * @param {{memory:ReturnType<typeof assessMemory>,slots:{cpu:number,limit:number},ramping:boolean}} snapshot - Current guards
+ * @param {{full:boolean,memory:ReturnType<typeof assessMemory>,slots:{cpu:number,limit:number},ramping:boolean}} snapshot - Current guards
  * @returns {PoolReason|null} The constraint
  */
-const admissionConstraint = ({ memory, slots, ramping }) => {
+const admissionConstraint = ({ full, memory, slots, ramping }) => {
+  if (full) {
+    return POOL_REASON.disk;
+  }
   if (memory === 'pressure') {
     return POOL_REASON.memoryPressure;
   }
@@ -180,6 +184,7 @@ const poolSnapshot = async (runtime, limit) => {
     observations
   );
   const jobs = observations.map(publicJob);
+  const full = await lacksRoom(runtime);
   const pressure = state === 'pressure';
   const cpu = Math.max(0, Math.ceil(cpus * memory.loadPerCpu - load));
   const ramping = jobs.some(job => job.ramping);
@@ -211,7 +216,7 @@ const poolSnapshot = async (runtime, limit) => {
     auto: memory.auto,
     at: now,
     nextEstimate: /** @type {number|null} */ (null),
-    reason: admissionConstraint({ memory: state, slots, ramping }),
+    reason: admissionConstraint({ full, memory: state, slots, ramping }),
   };
 };
 

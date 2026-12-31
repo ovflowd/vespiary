@@ -4,6 +4,7 @@ import { createDetector, detectorOf } from '#providers/detector.mjs';
 import { LEASE_TTL_MS } from '#services/constants.mjs';
 import { createSourceTools } from '#sources/tools.mjs';
 
+import { cloneReports } from './clone-holds.mjs';
 import {
   END_GRACE_MS,
   EXECUTOR_DEFAULTS,
@@ -11,6 +12,7 @@ import {
 } from './constants.mjs';
 import { protectsWrappers } from './controls.mjs';
 import { NO_DEBUG_SIGNAL } from './debug-signal.mjs';
+import { diskSpace } from './disk-room.mjs';
 import { createGitGrants } from './git-access/grants.mjs';
 import { gitEnvironmentFrom } from './git.mjs';
 import { jobActivity } from './job-activity.mjs';
@@ -18,6 +20,7 @@ import { jobGroups } from './job-group.mjs';
 import { poolGroup } from './pool/cgroup.mjs';
 import { sampleCapacityHost, sampleSlice } from './pool/index.mjs';
 import { createWorkspaceManager } from './workspace.mjs';
+import { registerWorktreeUser } from './worktree-use.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
@@ -122,6 +125,7 @@ export const createRuntime = (ctx, options, { release }) => {
   const baseEnv = options.env ?? process.env;
   const isolation = resolveIsolation(ctx.config, options);
   const gitEnvironment = gitEnvironmentFrom(baseEnv);
+  const jobs = heldJobs(ctx.paths.home);
 
   return {
     ctx,
@@ -133,6 +137,7 @@ export const createRuntime = (ctx, options, { release }) => {
     baseEnv,
     getSlice: options.getSlice ?? poolGroup,
     sampleCapacityHost: options.sampleCapacityHost ?? sampleCapacityHost,
+    diskSpace: options.diskSpace ?? diskSpace,
     sampleSlice: options.sampleSlice ?? sampleSlice,
     sampleJobActivity: options.sampleJobActivity ?? jobActivity,
     jobGroups: options.jobGroups ?? jobGroups,
@@ -144,6 +149,7 @@ export const createRuntime = (ctx, options, { release }) => {
       env: gitEnvironment,
       log,
       isolated: isolation !== null,
+      cloneState: cloneReports(ctx, log),
     }),
     detector: detectorOf(ctx) ?? createDetector({ env: baseEnv }),
     timings: resolveTimings(options),
@@ -151,8 +157,7 @@ export const createRuntime = (ctx, options, { release }) => {
     wrapperArgv: options.wrapperArgv ?? defaultWrapperArgv,
     isolation,
     isolated: isolation !== null,
-    tracked: new Map(),
-    deferred: new Map(),
+    ...jobs,
     inflight: new Set(),
     flags: {
       running: false,
@@ -172,6 +177,22 @@ export const createRuntime = (ctx, options, { release }) => {
     },
     release,
   };
+};
+
+/**
+ * The jobs the executor has in hand, whose worktrees the janitor leaves alone.
+ *
+ * @param {string} home - The daemon's home
+ * @returns {Pick<ExecutorRuntime, 'tracked' | 'deferred'>} None yet
+ */
+const heldJobs = home => {
+  /** @type {ExecutorRuntime['tracked']} */
+  const tracked = new Map();
+  /** @type {ExecutorRuntime['deferred']} */
+  const deferred = new Map();
+  registerWorktreeUser(home, id => tracked.has(id) || deferred.has(id));
+
+  return { tracked, deferred };
 };
 
 /**

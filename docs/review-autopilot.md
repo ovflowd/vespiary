@@ -54,9 +54,16 @@ original reviewer. If no eligible alternative is available, the loop asks the ow
 
 A triage, a tie-break and a non-writer for a queue fix go only to a provider that a node with job
 slots can run, judged as the queue judges it: installed, signed in, and matching the job's labels
-and node. Another provider comes before another preferred model of the reviewer's provider. A node
-that can take the review now comes before one that is offline, draining or at a usage limit.
+and node. A node that can take the review now comes before one that is offline, draining or at a usage
+limit.
 While no node is registered, none of them is ruled out.
+
+With a review provider set, by the project's `reviewer` or by `swarm.review.provider`, these
+reviews stay on it: another of its models that is independent where required comes before any
+other provider, also while it has to wait for a node. Another provider is picked only when the set
+one has no independent model that a node can run. Without a set provider, another provider comes
+before another model of the one that reviewed. A queued review whose provider no node can run
+moves to such a reviewer when a node asks for work.
 
 Codex reviews keep the CLI home and temporary files in separate directories inside
 the same private scratch space. A PATH alias warning alone does not stop a review.

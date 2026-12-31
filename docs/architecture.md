@@ -544,6 +544,24 @@ written again.
 The [merge queue](merge-queue.md) runs on the leader. Database leases serialize processing
 and landing. The executor fleet builds and checks candidates. Only the leader updates a base.
 
+### Clones after a machine stopped
+
+Git does not flush loose objects or refs to the disk by default, so a machine that restarts without
+shutting down can leave them empty, and every later fetch fails. Vespiary's own Git, and the Git
+of a job that writes, has `core.fsync=all` and `core.fsyncMethod=fsync`, also in a `path` project.
+Checks and setup commands don't: they would only slow a project's tests. These are settings of those
+commands only: no repository's config changes.
+
+When Git says that the clone of a `git` project is damaged, the node repairs it and goes on. It
+moves empty or broken loose objects, packs and refs to `repos/<project>/removed-damaged-<id>`,
+downloads the host's objects again, and gives a job branch its commit back from the branch's log. It
+never clones anew: the clone holds job branches, saved commits and checkouts that no host has. An
+alert says what was moved, and names branches whose commits only the node had.
+
+Where that does not help, the job goes back into the queue without using an attempt, the node takes
+no job of the project for 30 minutes, then tries again, and an alert says what to do. `vespiary
+doctor` names empty and broken files of the clones on its machine.
+
 ## The orchestrator
 
 The orchestrator agent runs in the tmux session `vespiary-orchestrator` on its own socket

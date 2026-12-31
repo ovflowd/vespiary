@@ -22,6 +22,7 @@ import {
   ROLLOUT_FEATURE,
   MEMORY_POOL_FEATURE,
   CPU_FEATURE,
+  HELD_PROJECTS_FEATURE,
   PRIMARY_RULES_FEATURE,
   TERMS_FEATURE,
   USAGE_SETTLEMENT_FEATURE,
@@ -295,6 +296,20 @@ const noteFeatures = (primary, seen) => async (method, path, body, pick) => {
 };
 
 /**
+ * @param {LeaseRequest} request - Which projects the node asks for
+ * @param {string[] | null} features - What the primary serves; an older one
+ * refuses a lease that names held projects
+ * @returns {Pick<LeaseRequest, 'projects' | 'heldProjects'>} What it is told
+ */
+const projectsOffer = ({ projects, heldProjects }, features) => ({
+  projects,
+  heldProjects:
+    features?.includes(HELD_PROJECTS_FEATURE) && heldProjects?.length
+      ? heldProjects
+      : undefined,
+});
+
+/**
  * A leased job's agent access, at the address this node joined through. Only
  * that one is known to work from here: the public URL the primary names may
  * not, for example behind NAT.
@@ -456,7 +471,7 @@ const leaseRequests = (baseUrl, call, seen, { memorySupported, fail }) => {
         capacity: request.capacity ?? null,
         gpuCapacity: request.gpuCapacity ?? null,
         labels: request.labels,
-        projects: request.projects,
+        ...projectsOffer(request, seen.features),
         unavailable: request.unavailable,
         signedOut: request.signedOut,
       };

@@ -34,3 +34,20 @@ export class AccountHoldError extends VespiaryError {
     this.name = 'AccountHoldError';
   }
 }
+
+/**
+ * The node's clone of a project is damaged beyond repair. The queue holds the
+ * job without counting an attempt.
+ */
+export class DamagedCloneError extends VespiaryError {
+  /**
+   * Creates the error with the E_UNAVAILABLE code.
+   *
+   * @param {string} message - What is damaged, and what the owner can do
+   * @param {{ cause?: unknown }} [options] - The underlying error
+   */
+  constructor(message, options = {}) {
+    super('E_UNAVAILABLE', message, { cause: options.cause });
+    this.name = 'DamagedCloneError';
+  }
+}

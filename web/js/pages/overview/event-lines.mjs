@@ -116,6 +116,10 @@ const requeueNote = (data, titles) => {
     return 'Usage limit reached: goes on with another account or after the reset';
   }
 
+  if (data.reason === 'disk') {
+    return 'Its node ran out of disk space: starts again without using up an attempt';
+  }
+
   if (data.reason === 'connection') {
     return 'Its node went away: starts again without using up an attempt';
   }

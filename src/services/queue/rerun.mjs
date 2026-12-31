@@ -164,6 +164,7 @@ export const rerunInput = async (deps, id, options = {}) => {
     metadata: {
       rerunOf: id,
       ...(job.metadata.providerLocked === true && { providerLocked: true }),
+      ...(job.metadata.providerChosen === true && { providerChosen: true }),
       ...(job.metadata.byHand === true && { byHand: true }),
     },
   };

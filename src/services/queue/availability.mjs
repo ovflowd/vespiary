@@ -2,8 +2,9 @@ import { inRotation } from '../account-selection.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps, LeaseRequest } from '../types.d.ts' */
+/** @import { Runs } from './review-failover.mjs' */
 
-/** @typedef {{reported?:boolean,nodeId?:string,localAccounts?:boolean,fallbacks:string[],reasons:Map<string,string>}} FallbackPolicy */
+/** @typedef {{reported?:boolean,nodeId?:string,localAccounts?:boolean,fallbacks:string[],reasons:Map<string,string>,runs?:Runs}} FallbackPolicy */
 
 /**
  * Reuse the account picker’s eligibility checks without marking an account used.

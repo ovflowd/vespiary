@@ -161,6 +161,8 @@ export interface LeaseRequest {
   gpuCapacity?: number | null;
   labels?: string[];
   projects?: string[];
+  /** Ids of projects whose clone the node found damaged: it takes none. */
+  heldProjects?: string[];
   signedOut?: string[];
   unavailable?: Record<string, string>;
   /** Most jobs of a provider the node runs at once (local models) */

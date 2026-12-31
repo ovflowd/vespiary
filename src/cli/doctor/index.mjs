@@ -5,6 +5,7 @@ import { jobTotal } from '#executor/capacity.mjs';
 import { advisoriesCheck } from './advisories.mjs';
 import { agentPortCheck } from './agent-port.mjs';
 import { agentChecks, reportedAgentChecks } from './agents.mjs';
+import { clonesCheck } from './clones.mjs';
 import { cloudMetadataCheck } from './cloud-metadata.mjs';
 import { resolveEnvironment } from './daemon-environment.mjs';
 import { daemonChecks } from './daemon.mjs';
@@ -171,7 +172,7 @@ export const homeCheck = (selection, home = selection.home, flag) => {
 
 /**
  * The checks of the data directory: who may read it, how full its disk is,
- * and what it keeps of old databases.
+ * whether its clones are sound, and what it keeps of old databases.
  *
  * @param {BootstrapConfig} config - The bootstrap config
  * @returns {Promise<Check[]>} The checks
@@ -179,9 +180,10 @@ export const homeCheck = (selection, home = selection.home, flag) => {
 const dataChecks = async config => {
   const permissions = await permissionsCheck(config);
   const disk = await diskCheck(config.home);
+  const clones = await clonesCheck(config);
   const copies = await oldDatabasesCheck(config);
 
-  return [permissions, disk, ...(copies ? [copies] : [])];
+  return [permissions, disk, clones, ...(copies ? [copies] : [])];
 };
 
 /**

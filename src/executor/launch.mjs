@@ -37,6 +37,7 @@ import { assertServer } from './provider-server.mjs';
 import { watchResources } from './resource-events.mjs';
 import { freshState, saveState } from './state.mjs';
 import { signalStop, stopJob } from './stop.mjs';
+import { reclaiming } from './worktree-use.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /**
@@ -383,6 +384,8 @@ export const launch = async (runtime, job) => {
   runtime.tracked.set(job.id, item);
   let prepared;
   try {
+    // The janitor may still be deleting folders in this job's worktree.
+    await reclaiming(job.id);
     await assertServer(runtime, job.provider);
     const inputs = await prepare(runtime, item);
     prepared = await startPrepared(runtime, item, inputs);

@@ -250,6 +250,23 @@ export const REAL_OBJECTS_ARGS = Object.freeze(
 );
 
 /**
+ * Git does not flush loose objects or refs to the disk by default, so a machine
+ * that stops can leave them empty, and every later fetch fails on them. `all`
+ * names every component, so this lowers no stricter setting of a person's own.
+ */
+export const DURABLE_WRITES = Object.freeze(
+  /** @type {[string, string][]} */ ([
+    ['core.fsync', 'all'],
+    ['core.fsyncMethod', 'fsync'],
+  ])
+);
+
+/** The same as options of a git command. */
+export const DURABLE_WRITES_ARGS = Object.freeze(
+  DURABLE_WRITES.flatMap(([key, value]) => ['-c', `${key}=${value}`])
+);
+
+/**
  * Set for every command in Git's sandbox, before its own settings. Work in the
  * background would end with it.
  */
@@ -264,6 +281,7 @@ export const JAIL_GIT_DEFAULTS = Object.freeze([
     'branch.autoSetupMerge=false',
   ].flatMap(pair => ['-c', pair]),
   ...REAL_OBJECTS_ARGS,
+  ...DURABLE_WRITES_ARGS,
 ]);
 
 /**

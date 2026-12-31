@@ -627,6 +627,7 @@ the satellite's own.
 | `janitor.memoryUnusedDays`       | `90`         | Days a shared or project [memory](memories.md#cleanup) may go unused before archiving  |
 | `janitor.diskPressurePct`        | `75`         | Disk use, in percent, where the pressure level starts                                  |
 | `janitor.diskCriticalPct`        | `90`         | Disk use, in percent, where the critical level starts; must be above `diskPressurePct` |
+| `janitor.minFreeGb`              | `5`          | Free space below which a node starts no jobs ([disk space](#disk-space)); `0` for none |
 | `janitor.docker.enabled`         | `false`      | Also prune Docker: stopped containers, unused images, build cache                      |
 | `janitor.docker.buildCacheMaxGb` | `10`         | Build cache kept, in GB; at most 3 under pressure and none at critical                 |
 
@@ -644,6 +645,41 @@ compression times and the caps under pressure and at critical are fixed.
 Results of checks are kept for 90 days, and of those that count towards a step's history the last 24
 commits of each branch.
 Both numbers are fixed.
+
+#### Disk space
+
+Under pressure, a worktree that has to stay, for example one with uncommitted changes, still gives
+up what an install or a build brings back. That needs the worktree to be idle for 2 hours, at
+critical for 15 minutes, or for its `worktreeIdleHours` if that is shorter. A folder goes only when
+all of this is true:
+
+- Git ignores the folder itself, and neither the index nor `HEAD` has a file in it.
+- Its name and what is beside or in it say what made it:
+
+  | Folder                                                                                 | Only with                                                                 |
+  | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+  | `node_modules`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.parcel-cache`, `.angular` | `package.json` beside it                                                  |
+  | `.cache`, `coverage`                                                                   | `package.json` beside it (`coverage`: also a Python project file)         |
+  | `dist`, `build`                                                                        | A project file beside it, such as `package.json`                          |
+  | `target`                                                                               | `Cargo.toml`, `pom.xml` or `build.sbt` beside it, or `CACHEDIR.TAG` in it |
+  | `.gradle`                                                                              | A Gradle file beside it                                                   |
+  | `.venv`, `venv`                                                                        | `pyvenv.cfg` in it                                                        |
+  | `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`                   | Nothing else                                                              |
+
+- Nothing in it is a `.git`, and nothing is mounted in it. `dist`, `build`, `target`, `coverage`
+  and `.cache` also hold no `.env*`, `*.db` or `*.sqlite` file.
+
+Every other file stays, ignored or not, and links are never followed. The setup command of the job
+runs again on its next attempt. Worktrees stay whole while their job runs or is queued and, on a
+node that has the database, while the merge queue holds the job, an approval about it is open or it
+waits for one. A satellite cannot tell the last three. A locked worktree stays whole too.
+
+A node starts no jobs while its disk has less free than `janitor.minFreeGb`, or than what is left at
+`diskCriticalPct` if that is less (10 % with the defaults). It raises one alert, asks the janitor
+for a pass at once, shows **Disk almost full** as what holds it, and goes on by itself once a
+quarter more than that is free. A job that ends or fails to start with less than 1 GiB free is
+reported as stopped by the full disk. It goes back to the queue without using up an attempt, three
+times at most.
 
 It removes worktrees with `git worktree remove`, never with `--force`, so a worktree with
 uncommitted changes, or whose commit is on no branch, tag or remote, stays. With an agent user, so
