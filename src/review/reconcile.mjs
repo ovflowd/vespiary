@@ -15,12 +15,12 @@ export const previousComparisonHead = (history, head) =>
   )?.head;
 
 /** Compare observations only at the revisions selected by the series.
- * @param {Finding} item - Current report
+ * @param {Finding['comparison']} comparison - Current observations
  * @param {string} head - Reviewed commit
  * @param {string|undefined} previous - Previous distinct reviewed commit
  * @param {string|undefined} base - Original target
  * @returns {string|undefined} Outcome of the comparison, if attempted */
-function compare({ comparison }, head, previous, base) {
+function compare(comparison, head, previous, base) {
   if (!comparison) {
     return;
   }
@@ -75,12 +75,31 @@ function matchingBlocker(item, prior) {
     : exact;
 }
 
-/** Collect the reported classes of the blocker across same-head retries.
+/** Trace matched blockers in order, even when a fix changed the head.
+ * @param {FindingDecision} item - Finding with its link to an earlier review
+ * @param {Round[]} history - Structured reviews preceding the finding
+ * @returns {IterableIterator<{round:Round,item:FindingDecision}>} Earlier blockers */
+function* linkedBlockers(item, history) {
+  let current = item;
+  for (let i = history.length - 1; i >= 0 && current.linkedReview; i--) {
+    const round = history[i];
+    if (round.reviewId === current.linkedReview) {
+      const blockers = (round.findings ?? []).filter(entry => entry.blocks);
+      const match = matchingBlocker(current, blockers);
+      if (match === -1) {
+        return;
+      }
+      current = blockers[match];
+      yield { round, item: current };
+    }
+  }
+}
+
+/** Collect carried classes and keep the round-two bar on retries of that pin.
  * @param {FindingDecision} item - Finding being assessed
  * @param {Round} round - Review being assessed
  * @param {Round[]} history - Series history including this review
- * @returns {{classes:Set<Finding['class']>,second:boolean}} Classes and whether review two's threshold applies
- */
+ * @returns {{classes:Set<Finding['class']>,second:boolean}} Classes and whether review two's threshold applies */
 export function triageReleaseContext(item, round, history) {
   const structured = history.filter(
     entry => entry.reviewedSha && entry.findings
@@ -88,22 +107,91 @@ export function triageReleaseContext(item, round, history) {
   const index = structured.findIndex(
     entry => entry.reviewId === round.reviewId
   );
-  let current = item;
   const classes = new Set([item.class]);
-  for (let i = index - 1; i >= 1; i--) {
-    const prior = structured[i];
-    if (prior.head !== round.head || prior.reviewId !== current.linkedReview) {
-      return { classes, second: false };
-    }
-    const blockers = (prior.findings ?? []).filter(entry => entry.blocks);
-    const match = matchingBlocker(current, blockers);
-    if (match === -1) {
-      return { classes, second: false };
-    }
-    current = blockers[match];
-    classes.add(current.class);
+  let second = index === 1;
+  let sameHead = true;
+  const earlier = structured.slice(0, Math.max(0, index));
+  // Older inconclusive reviews could omit the link to the previous blocker.
+  const linked = item.linkedReview
+    ? item
+    : { ...item, linkedReview: earlier.at(-1)?.reviewId };
+  for (const prior of linkedBlockers(linked, earlier)) {
+    classes.add(prior.item.class);
+    sameHead &&= prior.round.head === round.head;
+    second ||= sameHead && prior.round === structured[1];
   }
-  return { classes, second: index >= 1 };
+  return { classes, second };
+}
+
+/** Compare completed results only at trusted revisions.
+ * @param {Finding['comparison']} fresh - Current attempt
+ * @param {Finding['comparison']} prior - Retained attempt
+ * @param {{head:string,previous?:string,base?:string}} pins - Trusted revisions
+ * @returns {boolean} Whether the attempts disagree at any pinned revision */
+function comparisonsConflict(fresh, prior, pins) {
+  return /** @type {const} */ (['head', 'base', 'previous']).some(role => {
+    const current = fresh?.[role];
+    const earlier = prior?.[role];
+    return Boolean(
+      current &&
+      earlier &&
+      current.sha === pins[role] &&
+      earlier.sha === current.sha &&
+      current.exit !== null &&
+      earlier.exit !== null &&
+      current.exit !== earlier.exit
+    );
+  });
+}
+
+/** @param {FindingDecision} item - Current and retained evidence
+ * @returns {Finding['comparison'][]} Reported observations */
+const comparisons = item => [
+  item.comparison,
+  item.priorComparison,
+  item.priorPassingComparison,
+];
+
+/** Retain unresolved observations through successive retries of a pin.
+ * @param {FindingDecision} item - Current or pending finding
+ * @param {Round[]} history - Structured reviews
+ * @param {string} head - Trusted reviewed commit
+ * @returns {Finding['comparison'][]} Observations at the same head */
+function sameHeadAttempts(item, history, head) {
+  const attempts = comparisons(item);
+  for (const linked of linkedBlockers(item, history)) {
+    if (linked.round.head !== head || linked.item.rule !== 'inconclusive') {
+      break;
+    }
+    attempts.push(...comparisons(linked.item));
+  }
+  return attempts.filter(attempt => attempt?.head.sha === head);
+}
+
+/** Compare a new attempt with unresolved evidence at the same pin.
+ * @param {Finding} item - Current finding
+ * @param {FindingDecision|undefined} prior - Matched blocker at the same head
+ * @param {Round[]} history - Completed structured reviews
+ * @param {{head:string,base?:string}} pins - Trusted revisions
+ * @returns {{result:string|undefined,conflict:Finding['comparison']}} Comparison result and contradictory evidence */
+function compareRetry(item, prior, history, { head, base }) {
+  const previous = previousComparisonHead(history, head);
+  const pending = prior?.rule === 'inconclusive';
+  const conflict =
+    pending && item.comparison?.head.sha === head
+      ? sameHeadAttempts(prior, history.slice(0, -1), head).find(attempt =>
+          comparisonsConflict(item.comparison, attempt, {
+            head,
+            previous,
+            base,
+          })
+        )
+      : undefined;
+  const result = conflict
+    ? 'inconclusive'
+    : (compare(item.comparison, head, previous, base) ??
+      (pending ? 'inconclusive' : undefined));
+  return { result, conflict };
 }
 
 /** Reconcile a report against completed structured reviews only. A passing
@@ -124,17 +212,20 @@ export function reconcile(item, history, { head, base, followupId }) {
   );
   const index = prior.findIndex(entry => entry.id === item.id);
   const matched = matchingBlocker(item, prior);
-  const pending =
-    previous.head === head && prior[matched]?.rule === 'inconclusive';
-  const result =
-    compare(item, head, previousComparisonHead(history, head), base) ??
-    (pending ? 'inconclusive' : undefined);
+  const sameHead = previous.head === head ? prior[matched] : undefined;
+  const { result, conflict } = compareRetry(item, sameHead, history, {
+    head,
+    base,
+  });
   const links = linkedEvidence(
-    previous.head === head ? prior[matched] : undefined,
-    pending ? previous : known,
+    sameHead,
+    matched !== -1 ? previous : known,
     registry,
     head
   );
+  if (conflict && conflict.head.exit === 1) {
+    links.priorComparison = conflict;
+  }
   const decision = verification(item, result);
   if (decision) {
     return { ...item, ...links, ...decision };
@@ -144,7 +235,6 @@ export function reconcile(item, history, { head, base, followupId }) {
     return {
       ...item,
       ...links,
-      linkedReview: previous.reviewId,
       ...carriedDecision(result, fixed),
     };
   }
@@ -157,8 +247,8 @@ export function reconcile(item, history, { head, base, followupId }) {
  * @param {string} head - Trusted reviewed commit
  * @returns {{primary:Finding['comparison'],passing:Finding['comparison']}} Retained evidence */
 export function comparisonEvidence(item, head) {
-  const { comparison, priorComparison, priorPassingComparison } = item;
-  const pinned = [comparison, priorComparison, priorPassingComparison].filter(
+  const { comparison, priorComparison } = item;
+  const pinned = comparisons(item).filter(
     attempt => attempt?.head.sha === head
   );
   const failure = pinned.find(attempt => attempt?.head.exit === 1);
@@ -167,6 +257,20 @@ export function comparisonEvidence(item, head) {
     primary: failure ?? pass ?? comparison ?? priorComparison,
     passing: failure ? pass : undefined,
   };
+}
+
+/** Detect a pinned regression even when the scope label sent it to triage.
+ * @param {FindingDecision} item - Finding under review
+ * @param {Round} round - Review being assessed
+ * @param {Round[]} history - Reviewed pins
+ * @param {string|undefined} base - Original target
+ * @returns {boolean} Whether the head alone failed a focused check */
+export function verifiedRegression(item, round, history, base) {
+  const previous = previousComparisonHead(history, round.head);
+  return sameHeadAttempts(item, history, round.head).some(
+    comparison =>
+      compare(comparison, round.head, previous, base) === 'fix-regression'
+  );
 }
 
 /** Keep both completed outcomes from this pin available for independent review.

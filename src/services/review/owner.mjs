@@ -90,7 +90,13 @@ export async function assertOwnerChoice(deps, approval, decision, source) {
   const project = await deps.projects.get(work.projectId, { idOnly: true });
   const policy = await policyFor(deps.settings, project);
   policy.convergence = data.policy ?? policy.convergence;
-  const actions = await available({ deps, work, data, policy });
+  const actions = await available({
+    deps,
+    root: toJob(root),
+    work,
+    data,
+    policy,
+  });
   const origin = fromJson(root.metadata, {}).mergeSource;
   const offered = {
     another: actions.another,

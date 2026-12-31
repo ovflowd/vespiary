@@ -101,14 +101,15 @@ async function recordOutcome(
  * @param {Context} ctx - Locked work item
  * @param {string} source - Repository digest
  * @param {string} ref - Canonical or alias reference
+ * @param {boolean} [lock] - Lock cards before updating them
  * @returns {Promise<Row[]>} Cards the reference could name */
-function outcomeCards({ deps: { store }, root }, source, ref) {
+function outcomeCards({ deps: { store }, root }, source, ref, lock = true) {
   return store.all(
     `SELECT f.* FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0
      AND (f.fingerprint LIKE ? OR EXISTS (SELECT 1 FROM review_followup_aliases a
        WHERE a.followup_id=f.id AND a.project_id=f.project_id AND a.source_digest=f.source_digest AND a.fingerprint LIKE ?))
      AND ((f.landed=1 AND f.private_context=0) OR f.job_id=? OR
-       ',' || f.works || ',' LIKE ?) ${forUpdate(store)}`,
+       ',' || f.works || ',' LIKE ?) ${lock ? forUpdate(store) : ''}`,
     [root.projectId, source, `${ref}%`, `${ref}%`, root.id, `%,${root.id},%`]
   );
 }
@@ -116,19 +117,41 @@ function outcomeCards({ deps: { store }, root }, source, ref) {
 /** Resolve explicit open outcomes before refreshing a linked report.
  * @param {Context} ctx - Locked work item
  * @param {Round} round - Valid review
- * @returns {Promise<Set<string>>} Cards unambiguously named by open outcomes */
-export async function openOutcomeCards(ctx, round) {
+ * @param {boolean} [lock] - Lock cards before updating them
+ * @returns {Promise<Map<string,string>>} Open evidence keyed by canonical card ID */
+export async function openOutcomeCards(ctx, round, lock = true) {
   const source = digest(ctx.project.source);
-  const open = new Set();
+  const open = new Map();
   for (const [ref, outcome] of followupOutcomes(round.report ?? '')) {
     if (outcome.status === 'open') {
-      const rows = await outcomeCards(ctx, source, ref);
+      const rows = await outcomeCards(ctx, source, ref, lock);
       if (rows.length === 1) {
-        open.add(String(rows[0].id));
+        open.set(String(rows[0].id), outcome.detail);
       }
     }
   }
   return open;
+}
+
+/** Send a passing comparison that contradicts an explicit open outcome to triage.
+ * @param {Context} ctx - Locked work item
+ * @param {Round} round - Valid review */
+export async function reconcileOpenOutcomes(ctx, round) {
+  const candidates = (round.findings ?? []).filter(
+    item => item.followupId && item.rule === 'already-fixed'
+  );
+  if (!candidates.length) {
+    return;
+  }
+  const open = await openOutcomeCards(ctx, round, false);
+  for (const item of candidates) {
+    const detail = open.get(String(item.followupId));
+    if (detail !== undefined) {
+      item.followupOpen = detail;
+      item.rule = 'inconclusive';
+      item.blocks = true;
+    }
+  }
 }
 
 /** @param {Context} ctx - Locked work item

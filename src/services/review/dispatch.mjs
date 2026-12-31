@@ -139,7 +139,7 @@ async function reviewSpec(ctx, triage, node) {
     declined,
   });
   if (target === null) {
-    if (!declined.size) {
+    if (triage || !declined.size) {
       return null;
     }
     await save(

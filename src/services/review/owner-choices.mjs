@@ -30,7 +30,7 @@ import { sha } from './verdict.mjs';
 
 /**
  * Match owner actions to the evidence for the current work.
- * @param {Pick<Context,'work'|'data'|'policy'> & {deps:ServiceDeps}} ctx - Locked work
+ * @param {Pick<Context,'root'|'work'|'data'|'policy'> & {deps:ServiceDeps}} ctx - Locked work
  * @returns {Promise<{ land?: Job, another?: 'review' | 'fix', sweep?: boolean
  * }>} The choices open to the owner
  */
@@ -43,7 +43,7 @@ export async function available(ctx) {
   const previous = data.history.at(-1);
   const eligible =
     previous?.policy !== 'converge' ||
-    canShipAfterTriage(previous, data.history);
+    canShipAfterTriage(previous, data.history, ctx.root.metadata.baseCommit);
   const pinned = await reviewForDecision(ctx, previous);
   const land = eligible ? pinned : undefined;
   const another = nextRound(policy, previous, pinned);
@@ -264,10 +264,10 @@ export async function reviewOffer(deps, approval) {
  * @param {Approval} approval - Pending request
  * @returns {Promise<Approval>} Current offer */
 async function refreshOffer(ctx, approval) {
-  const { deps, work, project, data } = ctx;
+  const { deps, root, work, project, data } = ctx;
   const policy = await policyFor(deps.settings, project);
   policy.convergence = data.policy ?? policy.convergence;
-  const actions = await available({ deps, work, policy, data });
+  const actions = await available({ deps, root, work, policy, data });
   if (work.metadata.commit !== approval.detail.head) {
     delete actions.land;
   }

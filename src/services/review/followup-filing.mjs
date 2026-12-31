@@ -271,7 +271,7 @@ export async function fileSettled(ctx, round, items) {
       await recordVerifiedFix(ctx, round, item, { detail, hidden });
     }
   }
-  /** @type {Set<string>|undefined} */
+  /** @type {Map<string,string>|undefined} */
   let open;
   if (items.some(item => item.blocks && item.followupId)) {
     open = await openOutcomeCards(ctx, round);

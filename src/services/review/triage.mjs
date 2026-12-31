@@ -55,7 +55,7 @@ export async function finishTriage(ctx, job) {
   }
   delete data.triageId;
   delete data.triageFailures;
-  if (canShipAfterTriage(round, data.history)) {
+  if (canShipAfterTriage(round, data.history, ctx.root.metadata.baseCommit)) {
     return shipAfterTriage(ctx, job, round);
   }
   if (!answers) {
@@ -181,7 +181,10 @@ async function resolveOpinion(ctx, job, round) {
       item.reachable = answer.reachable;
       if (
         item.rule === 'independent-follow-up' &&
-        blocksTriageAcceptance(item, answer, round, data.history)
+        blocksTriageAcceptance(item, answer, round, {
+          history: data.history,
+          base: ctx.root.metadata.baseCommit,
+        })
       ) {
         item.rule = 'independent-blocker';
       }
@@ -189,7 +192,7 @@ async function resolveOpinion(ctx, job, round) {
   }
   await persistReview(ctx, review, round);
   await fileSettled(ctx, round, resolved);
-  if (canShipAfterTriage(round, data.history)) {
+  if (canShipAfterTriage(round, data.history, ctx.root.metadata.baseCommit)) {
     return shipAfterTriage(ctx, job, round);
   }
   return afterReview(ctx, review, round);

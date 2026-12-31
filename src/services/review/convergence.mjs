@@ -7,10 +7,12 @@ import {
   reconcile,
   reproducedReleaseRule,
   triageReleaseContext,
+  verifiedRegression,
 } from '#src/review/reconcile.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { linkVerificationAliases, tracked } from './followup-match.mjs';
+import { reconcileOpenOutcomes } from './followup-outcomes.mjs';
 import { structuredVerdict } from './reports.mjs';
 
 /** @import {Context} from './autopilot.mjs' */
@@ -71,6 +73,7 @@ export async function readRound(ctx, job, report) {
         followupId: links.get(item.id),
       })
     );
+    await reconcileOpenOutcomes(ctx, round);
     round.reviewedSha = String(head);
     summarize(round);
   }
@@ -173,13 +176,21 @@ export function independentReviewer(original, candidate) {
  * @param {FindingDecision} item - Report and pinned comparison evidence
  * @param {Pick<Finding,'severity'|'reachable'>} answer - Independent assessment
  * @param {Round} round - Review being triaged
- * @param {Round[]} history - Series history including this review
+ * @param {{history:Round[],base?:string}} pins - Series history and original target pin
  * @returns {boolean} Whether the defect bars acceptance */
-export function blocksTriageAcceptance(item, answer, round, history) {
+export function blocksTriageAcceptance(item, answer, round, { history, base }) {
+  if (
+    answer.reachable !== 'theoretical' &&
+    answer.reachable !== 'multi-actor race' &&
+    verifiedRegression(item, round, history, base)
+  ) {
+    return true;
+  }
   const observation = comparisonEvidence(item, round.head).primary?.head;
-  const reproduced = observation
-    ? observation.sha === round.head && observation.exit === 1
-    : Boolean(item.reproduction);
+  const reproduced =
+    observation?.sha === round.head && observation.exit !== null
+      ? observation.exit === 1
+      : Boolean(item.reproduction);
   const { classes, second } = triageReleaseContext(item, round, history);
   return [...classes].some(kind => {
     const confirmed = { ...answer, class: kind };
@@ -195,10 +206,11 @@ export function blocksTriageAcceptance(item, answer, round, history) {
  *
  * @param {Round|undefined} round - Recorded review and triage
  * @param {Round[]} history - Series history including this review
+ * @param {string} [base] - Original target pin
  * @returns {boolean | undefined} Whether the change may ship, undefined without
  * triage
  */
-export function canShipAfterTriage(round, history) {
+export function canShipAfterTriage(round, history, base) {
   const evidence = round?.triage;
   const answers = evidence?.answers;
   const blockers = round?.findings?.filter(item => item.blocks) ?? [];
@@ -215,7 +227,7 @@ export function canShipAfterTriage(round, history) {
     answers.some(
       answer =>
         answer.id === item.id &&
-        !blocksTriageAcceptance(item, answer, round, history) &&
+        !blocksTriageAcceptance(item, answer, round, { history, base }) &&
         ('ship' in answer
           ? answer.ship &&
             answers.length === blockers.length &&
