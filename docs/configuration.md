@@ -24,6 +24,7 @@ logLevel: info # fatal, error, warn, info, debug, trace, silent
 store:
   driver: sqlite # sqlite or postgres; inferred from url
   url: null # sqlite: file path (default vespiary.db); postgres: postgres://...
+  synchronous: FULL # sqlite only: FULL or NORMAL (see below)
 cluster:
   mode: standalone # standalone, member or satellite
   nodeName: node-a # default: the host name
@@ -52,6 +53,11 @@ masterKey:
 seed: {} # see Seed below
 ```
 
+- `store.synchronous` sets SQLite's `PRAGMA synchronous`. `FULL` fsyncs the write-ahead log
+  on every commit. `NORMAL` fsyncs only at checkpoints: a crash of the daemon loses nothing, a
+  power cut or OS crash can lose the last commits, and the database is never corrupted. The
+  daemon runs SQLite on its main thread, so on a slow disk each fsync stalls it; a satellite
+  then misses its tunnel pings and drops. Use `NORMAL` there. Restart the daemon after a change.
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
   password.
 - For a PostgreSQL on another machine, end `store.url` with `?sslmode=verify-full`, and add

@@ -134,6 +134,7 @@ export const seedThroughStore = async context => {
   const store = openStore({
     driver: config.store.driver,
     url: config.store.url,
+    synchronous: config.store.synchronous,
     log,
   });
 

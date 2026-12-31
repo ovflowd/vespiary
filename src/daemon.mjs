@@ -38,6 +38,7 @@ export const startDaemon = async (options = {}) => {
   const store = openStore({
     driver: config.store.driver,
     url: config.store.url,
+    synchronous: config.store.synchronous,
     log,
   });
   const exposure = storeExposure(config.store);

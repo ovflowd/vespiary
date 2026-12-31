@@ -186,6 +186,7 @@ const directStoreCheck = async config => {
   const store = openStore({
     driver: config.store.driver,
     url: config.store.url,
+    synchronous: config.store.synchronous,
     log: createLogger({ level: 'silent' }),
   });
 

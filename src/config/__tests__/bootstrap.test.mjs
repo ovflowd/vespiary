@@ -28,6 +28,7 @@ describe('bootstrap config', () => {
     assert.deepEqual(config.store, {
       driver: 'sqlite',
       url: join(home, 'vespiary.db'),
+      synchronous: 'FULL',
     });
     assert.equal(config.cluster.mode, 'standalone');
     assert.equal(config.cluster.nodeName, 'Studio');
@@ -159,6 +160,23 @@ describe('bootstrap config', () => {
       });
       assert.equal(store.driver, driver, url);
     }
+  });
+
+  it("takes SQLite's synchronous level from the file and refuses unknown ones", async () => {
+    const home = join(dir, 'synchronous');
+    const configPath = join(home, 'config.yaml');
+
+    await writeBootstrapConfig(configPath, {
+      store: { synchronous: 'NORMAL' },
+    });
+    const config = await loadBootstrapConfig({ env: { VESPIARY_HOME: home } });
+    assert.equal(config.store.synchronous, 'NORMAL');
+
+    await writeFile(configPath, 'store:\n  synchronous: OFF\n');
+    await assert.rejects(
+      loadBootstrapConfig({ env: { VESPIARY_HOME: home } }),
+      /synchronous/
+    );
   });
 
   it('parses VESPIARY_LISTEN host:port including IPv6', async () => {
