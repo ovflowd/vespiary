@@ -160,7 +160,9 @@ messages or suggest memories. An agent's own words never go into a message.
 A reviewer can see a check fail that the reviewed change did not cause, for example a test that
 is red on the target too. Vespiary records it once per project and check, with a count and the
 newest report, instead of filing a follow-up each time. **Projects** shows the number of known
-problems under the branch, for any project. Select it for the list, and open one to queue a fix
+problems under the branch, for any project. Select it for the list. It has one row for each file,
+which opens if the file has several problems, and you can search it, show only what was seen in the
+past day or week, and order it by newest, most reported or file name. Open a problem to queue a fix
 with an agent or to dismiss it. One closes by itself once all of CI passes on the default branch in
 runs that started after its last report, or when nobody reports it for 30 days. A pass does not
 count when you chose **Workflows to watch**, since the failing check can be in another workflow, or

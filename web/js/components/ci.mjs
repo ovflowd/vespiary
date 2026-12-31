@@ -4,7 +4,6 @@ import { html } from '../lib/html.mjs';
 import { deniedReason, may } from '../lib/rights.mjs';
 import { href, jobPath, navigate } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
-import { useResource } from '../lib/use-resource.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
 import { ChipsField } from './chips-field.mjs';
@@ -14,7 +13,6 @@ import { Entry } from './key-values.mjs';
 import { Notice } from './notice.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
-import { ErrorNotice } from './ui/error-notice.mjs';
 import { Time } from './ui/time.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -278,50 +276,6 @@ export function ProjectCi({ project }) {
           )
         : html`<p class="muted">No runs observed yet.</p>`
     }
-  </section>`;
-}
-
-/** Failed checks reviewers saw that no reviewed change caused.
- * @param {{project:{name:string}}} props - Visible project
- * @returns {Markup} Markup for “Known problems”.
- */
-export function KnownChecks({ project }) {
-  const params = new URLSearchParams({
-    grouped: 'page',
-    for: 'checks',
-    project: project.name,
-    limit: '50',
-  });
-  const { data, error } = useResource(
-    signal => api.get(`/followups?${params}`, { signal }),
-    [String(params)],
-    { events: ['job.updated'] }
-  );
-  const items = /** @type {any[]} */ (data?.items ?? []);
-  return html`<section class="stack" aria-label="Known problems">
-    <p class="muted">Checks that already failed on the target.</p>
-    <${ErrorNotice} error=${error} />
-    ${data && !items.length && html`<p class="muted">None right now.</p>`}
-    <ul class="known-checks">
-      ${items.map(
-        item =>
-          html`<li key=${item.id}>
-            <a
-              class="break-anywhere"
-              href=${href(`/followups/${encodeURIComponent(item.id)}`)}
-              ><code
-                >${item.finding.location.file}#${item.finding.location.symbol}</code
-              ></a
-            >
-            <span class="small muted"
-              >Reported
-              ${item.reports === 1 ? 'once' : `${item.reports} times`}, last
-              <${Time} at=${item.seenAt} />
-              ${item.createdAt && html` · first <${Time} at=${item.createdAt} />`}</span
-            >
-          </li>`
-      )}
-    </ul>
   </section>`;
 }
 

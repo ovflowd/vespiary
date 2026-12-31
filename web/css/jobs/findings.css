@@ -102,6 +102,50 @@
   background: none;
   padding-inline: 0;
 }
+/* A file says its name once, its folder beside it or below. Files that open
+   and files with one problem read the same. */
+.known-files .known-file {
+  flex-wrap: wrap;
+  row-gap: 0;
+  font-size: 1rem;
+}
+.known-file > strong {
+  min-width: 0;
+  font-weight: 700;
+}
+.known-files .known-file > .truncate {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.known-problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.known-problem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(4.5rem, auto);
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-block: 0.15rem;
+}
+.known-problem > :last-child {
+  justify-self: end;
+}
+.known-files .paging-footer {
+  min-height: 0;
+  padding: 0.25rem 0;
+}
+/* On a phone the search has a line, and the two choices share one. */
+.known-list .filters > .field {
+  flex-basis: 8rem;
+}
+.known-list .filters > .field:has(input[type='search']) {
+  flex-basis: 12rem;
+}
 /* A long name may break anywhere, but not where a shorter column does it. */
 .check-history-branch {
   min-width: 7.5rem;

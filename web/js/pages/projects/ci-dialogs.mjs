@@ -1,6 +1,7 @@
 import { CheckHistory } from '../../components/check-history.mjs';
-import { KnownChecks, ProjectCi } from '../../components/ci.mjs';
+import { ProjectCi } from '../../components/ci.mjs';
 import { Modal } from '../../components/dialog.mjs';
+import { KnownChecks } from '../../components/known-problems.mjs';
 import { TabPanel, Tabs } from '../../components/tabs.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
@@ -53,6 +54,7 @@ export function CiDialogs({ list }) {
     <${Modal}
       open=${Boolean(failing)}
       title=${`Known problems · ${failing?.name ?? ''}`}
+      wide=${true}
       onClose=${() => setQuery({ problems: null })}
     >
       ${failing && html`<${KnownChecks} project=${failing} />`}

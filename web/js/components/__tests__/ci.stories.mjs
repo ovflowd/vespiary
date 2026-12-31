@@ -11,7 +11,6 @@ import {
   CiActions,
   LeaveSteps,
   RedBranchNotice,
-  KnownChecks,
   KnownProblems as ProblemsBadge,
   RefreshCi,
   CommitHash,
@@ -55,7 +54,6 @@ export default {
     RedBranchNotice,
     BranchCi,
     CheckRuns,
-    KnownChecks,
     KnownProblems: ProblemsBadge,
     CommitHash,
     RefreshCi,
@@ -125,30 +123,6 @@ export const Unreadable = {
     await expect(canvas.getByText(current.sha.slice(0, 12))).toBeVisible();
     await expect(canvas.getByRole('status')).toHaveTextContent('Retrying');
     await expect(canvas.queryByText('Create fix job')).toBeNull();
-  },
-};
-
-/** @type {StoryObj} */
-export const KnownProblems = {
-  beforeEach: () => {
-    const get = spyOn(api, 'get').mockResolvedValue({
-      items: [
-        ['src/services/__tests__/review-convergence.test.mjs', 'retries', 41],
-        ['web/js/components/__tests__/logs.stories.mjs', 'Follow', 1],
-      ].map(([file, symbol, reports]) => ({
-        id: String(file),
-        reports,
-        createdAt: 1690000000000,
-        seenAt: 1700000000000,
-        finding: { location: { file, symbol, line: 1 } },
-      })),
-    });
-    return () => get.mockRestore();
-  },
-  render: () => html`<${KnownChecks} project=${project} />`,
-  play: async ({ canvas }) => {
-    await canvas.findByText(/Reported 41 times/);
-    await expect(canvas.getByText(/Reported once/)).toBeVisible();
   },
 };
 

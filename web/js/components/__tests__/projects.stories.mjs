@@ -189,8 +189,9 @@ export const BranchState = {
       name: '1 known problem, show the list of Demo',
     });
     await userEvent.click(problems);
-    const found = await canvas.findByText('src/save.test.mjs#saves');
+    const found = await canvas.findByRole('link', { name: 'saves' });
     await expect(found).toBeVisible();
+    await expect(canvas.getByText('save.test.mjs')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
     await userEvent.click(canvas.getByRole('button', { name: /^CI unknown/ }));
     const runs = await canvas.findByRole('heading', { name: 'CI · Demo' });
