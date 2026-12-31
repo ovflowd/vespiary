@@ -42,8 +42,11 @@ export const openPgProxy = async url => {
   /** @type {Buffer[]} */
   const startups = [];
 
+  const { promise: turnedAway, resolve: turnAway } = Promise.withResolvers();
+
   const proxy = createServer(client => {
     if (state === 'refusing') {
+      turnAway(undefined);
       client.destroy();
       return;
     }
@@ -51,7 +54,10 @@ export const openPgProxy = async url => {
     if (answer) {
       const said = answer;
       client.on('error', () => {});
-      client.once('data', () => client.end(said));
+      client.once('data', () => {
+        turnAway(undefined);
+        client.end(said);
+      });
       return;
     }
 
@@ -116,6 +122,8 @@ export const openPgProxy = async url => {
   return {
     url: through.href,
     cut,
+    /** Once a new connection was refused or answered with an error. */
+    turnedAway,
 
     /** Ends every connection and takes no new one. */
     refuse() {

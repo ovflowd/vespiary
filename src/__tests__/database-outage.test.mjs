@@ -61,6 +61,19 @@ const collectLog = () => {
 };
 
 /**
+ * Restores the way a moment after the daemon was turned away: only then has it
+ * tried, which a slow machine takes its time to do.
+ *
+ * @param {PgProxy} proxy - The way to the database
+ * @returns {Promise<void>} Once restored
+ */
+const restoreAfterATry = async proxy => {
+  await proxy.turnedAway;
+  await sleep(300);
+  proxy.restore();
+};
+
+/**
  * A daemon whose database is behind a proxy.
  *
  * @param {(proxy: PgProxy) => void} [before] - Breaks the way before it starts
@@ -247,7 +260,8 @@ describe('a daemon whose database goes away', { skip: !PG_URL }, () => {
   it('waits for a database that starts later, and says so', async () => {
     await using t = await startBehindProxy(proxy => {
       proxy.refuse();
-      setTimeout(() => proxy.restore(), 300);
+      // Only once the daemon has tried: a slow machine takes its time to.
+      void restoreAfterATry(proxy);
     });
 
     await untilLeads(t.d, true);
@@ -257,7 +271,7 @@ describe('a daemon whose database goes away', { skip: !PG_URL }, () => {
   it('waits for a database that answers that it is starting up', async () => {
     await using t = await startBehindProxy(proxy => {
       proxy.fail({ code: '57P03', message: 'the server is starting up' });
-      setTimeout(() => proxy.restore(), 300);
+      void restoreAfterATry(proxy);
     });
 
     await untilLeads(t.d, true);

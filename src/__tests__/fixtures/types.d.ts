@@ -207,6 +207,8 @@ export interface PgProxy extends AsyncDisposable {
   url: string;
   /** Ends every open connection. */
   cut(): void;
+  /** Once a new connection was refused or answered with an error. */
+  turnedAway: Promise<void>;
   /** Ends every connection and takes no new one. */
   refuse(): void;
   /** Loses what is sent from now on, without telling either end. */
