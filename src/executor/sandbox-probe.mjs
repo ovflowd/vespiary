@@ -21,6 +21,9 @@ export const PROC_SCRIPT =
   'read -r pid rest < /proc/self/stat && test "$pid" = "$$" || { echo "/proc/self does not match the PID namespace" >&2; exit 1; }';
 const PROC_CHECK = ['/bin/sh', '-c', PROC_SCRIPT];
 
+export const EMPTY_REVIEW_PROC =
+  'parent reviews have an empty /proc; Codex needs /proc/self/exe to start';
+
 const EMPTY_PROC_CHECK = [
   '/bin/sh',
   '-c',
@@ -265,8 +268,14 @@ export const probeSandbox = async env => {
  * @returns {Promise<SandboxProbe>} The review sandbox result
  */
 export const probeReviewSandbox = async env => {
-  const { result } = await probeIsolation([], env);
-  return describeProbe(result);
+  const { proc, result } = await probeIsolation([], env);
+  const probe = describeProbe(result);
+  if (proc === 'empty' && probe.code === 0) {
+    // Keep reporting successful isolation to callers that only test the code.
+    // Older launchers and clients share this same reply shape.
+    probe.stderr = EMPTY_REVIEW_PROC;
+  }
+  return probe;
 };
 
 /**

@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { probeReviewSandbox } from '#executor/sandbox-probe.mjs';
 import { ROOT, readText } from '#test/repo.mjs';
 import { socketPath } from '#test/socket.mjs';
 
@@ -77,6 +78,41 @@ describe('doctor: Codex sandbox', () => {
     assert.equal(check.status, 'ok');
     assert.match(check.detail, /this user/);
   });
+
+  for (const where of ['this user', 'the agent launcher']) {
+    it(`warns about the empty proc fallback through ${where}`, async t => {
+      const bin = await fakeBin(join(temp.dir, 'no-proc'), {
+        bwrap: `case "$*" in
+  *"--proc /proc"*) echo 'Cannot mount proc on /proc' >&2; exit 1 ;;
+  *"--tmpfs /proc --remount-ro /proc"*|*"/bin/true") exit 0 ;;
+  *) exit 2 ;;
+esac`,
+      });
+      const env = { PATH: bin };
+      let bootstrap = config(null);
+      if (where === 'the agent launcher') {
+        const sandbox = await probeReviewSandbox(env);
+        const socket = socketPath(temp.dir, 'empty-proc.sock');
+        const server = await fakeLauncher(socket, {
+          pid: 4242,
+          startTime: null,
+          uid: 1002,
+          sandbox,
+        });
+        t.after(() => server.close());
+        bootstrap = config('vespiary-agent', socket);
+      }
+
+      const check = await sandboxCheck({
+        config: bootstrap,
+        settings: codex,
+        env,
+        platform: 'linux',
+      });
+      assert.equal(check.status, 'warn');
+      assert.match(check.detail, /empty \/proc; Codex needs \/proc\/self\/exe/);
+    });
+  }
 
   it('fails a refused user namespace when Codex fills a role, with the AppArmor fix', async () => {
     const check = await sandboxCheck({

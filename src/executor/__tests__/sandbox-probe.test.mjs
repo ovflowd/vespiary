@@ -26,6 +26,7 @@ import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
 import { sandboxHint } from '../sandbox-hint.mjs';
 import {
+  EMPTY_REVIEW_PROC,
   probeReviewSandbox,
   probeSandbox,
   sandboxedCommand,
@@ -146,7 +147,7 @@ esac`
       assert.equal(sandbox.code, userCode);
       const probe = await probeReviewSandbox(env);
       assert.equal(probe.code, requirement ? 1 : 0);
-      assert.equal(probe.stderr, requirement ? message : '');
+      assert.equal(probe.stderr, requirement ? message : EMPTY_REVIEW_PROC);
       if (hint) {
         assert.match(sandboxHint(probe.stderr, false) ?? '', hint);
       }
@@ -228,6 +229,8 @@ esac`
       '-c',
       'model_providers.fixture.stream_max_retries=0',
       'exec',
+      '--sandbox',
+      'danger-full-access',
       '--json',
       '--skip-git-repo-check',
       'startup smoke test',

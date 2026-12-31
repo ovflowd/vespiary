@@ -1,7 +1,11 @@
 import { pathExists } from '#core/file-entry.mjs';
 import { requestAgent } from '#executor/isolation.mjs';
 import { sandboxHint } from '#executor/sandbox-hint.mjs';
-import { probeReviewSandbox, probeSandbox } from '#executor/sandbox-probe.mjs';
+import {
+  EMPTY_REVIEW_PROC,
+  probeReviewSandbox,
+  probeSandbox,
+} from '#executor/sandbox-probe.mjs';
 import { inContainer } from '#updates/system.mjs';
 
 import { nodeRoles } from './agents.mjs';
@@ -83,6 +87,13 @@ const checkReview = async ({ config, env, exists = pathExists }, who) => {
     };
   }
   if (probe.code === 0) {
+    if (probe.stderr === EMPTY_REVIEW_PROC) {
+      return {
+        status: 'warn',
+        detail: `${userNamespace}; ${probe.stderr}. Run Codex reviews on a worker that permits a fresh /proc.`,
+        data: { ...probe },
+      };
+    }
     return {
       status: 'ok',
       detail: `${userNamespace} and isolates parent reviews`,

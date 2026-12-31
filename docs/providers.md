@@ -22,10 +22,11 @@ and a destructive command.
 Read-only reviews of a parent Git job require Linux bubblewrap. Run `vespiary doctor`
 to check namespace support. Reviews use a new PID namespace and a matching
 `/proc`. On workers whose service denies the procfs mount, Vespiary covers
-`/proc` with an empty read-only mount. Tools that need process information
-from procfs require a worker that supports the fresh mount. If neither layout
+`/proc` with an empty read-only mount. Doctor warns when it detects this layout
+because Codex needs `/proc/self/exe` to start. Run Codex reviews and other tools
+that need procfs on workers that support a fresh mount. If neither layout
 works or `/proc/self` reports a mismatched PID, the review stops before exporting
-the commit. Doctor reports a parent-review warning when Codex's user namespace probe passes.
+the commit. Doctor reports a parent-review warning if this isolation check fails.
 Failure to create a user namespace still fails doctor on nodes with a Codex role.
 Providers run in a writable export of the parent commit.
 After setup, checks in the export can read Git history at the reviewed commit. The
