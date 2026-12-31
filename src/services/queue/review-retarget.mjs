@@ -2,7 +2,6 @@
 // its own: whoever may queue could pick who reviews their own work.
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { EnqueueInput } from './enqueue.mjs' */
 
 /** @typedef {Partial<Pick<Row,'provider'|'model'|'effort'|'node_targets'|'node_affinity'>>} Target */
 
@@ -23,21 +22,6 @@ export const noteRetarget = (row, metadata, next) => {
     column => column in next && (next[column] ?? null) !== (row[column] ?? null)
   );
   if (row.kind === 'review' && changed) {
-    metadata.retargeted = true;
+    metadata.byHand = true;
   }
 };
-
-/** What somebody who queues a job can name to steer who runs it. */
-const CHOICES = /** @type {const} */ ([
-  'provider',
-  'model',
-  'effort',
-  'nodeAffinity',
-  'accountId',
-  'gpu',
-]);
-
-/** @param {EnqueueInput} input - As asked for, before any default
- * @returns {boolean} Whether it picks the model or the node */
-export const picksTarget = input =>
-  CHOICES.some(key => Boolean(input[key])) || Boolean(input.labels?.length);

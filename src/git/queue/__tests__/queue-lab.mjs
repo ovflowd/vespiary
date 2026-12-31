@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import { addOwner, addPasskey } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -386,7 +387,7 @@ export async function lab(t, policy) {
    * @param {string} [verdict] - Review outcome
    * @param {string} [reportedModel] - Model that usage names */
   async function review({ id, head }, verdict = 'APPROVED', reportedModel) {
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       {
         project: p.id,
         title: 'review',
@@ -397,6 +398,7 @@ export async function lab(t, policy) {
       },
       { by: 'person:operator' }
     );
+    await asDaemonReview(t.store, queued.id);
     await finish(verdict, { baseCommit: head, reportedModel });
     if (verdict === 'APPROVED') {
       await control(ctx, { action: 'add', id }, 'owner', true);

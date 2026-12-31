@@ -122,9 +122,9 @@ export async function reviewDecisionReason(ctx, lane, entry) {
       if (latest?.metadata.ownWork) {
         return { reason: 'The node that wrote the work also reviewed it.' };
       }
-      if (latest?.metadata.retargeted) {
+      if (latest?.metadata.byHand) {
         return {
-          reason: 'The model or node of its review was chosen by hand.',
+          reason: 'Somebody queued or changed its review by hand.',
         };
       }
       return { reason: 'Review history requires individual approval.' };

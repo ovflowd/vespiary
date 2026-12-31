@@ -5,6 +5,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import { addOwner } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -61,10 +62,11 @@ const setup = async (t, policy = {}) => {
       pushed: true,
       mergeBranch: branch,
     });
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       { ...input, kind: 'review', parentId: work.id, mode: 'ro' },
       { by: 'person:operator' }
     );
+    await asDaemonReview(t.store, queued.id);
     await finish('APPROVED', { baseCommit: commit });
     await control(ctx, { action: 'add', id: work.id, depends }, 'owner', true);
     return work.id;

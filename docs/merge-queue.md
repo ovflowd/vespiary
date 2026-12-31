@@ -959,8 +959,10 @@ individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
 
-The daemon or a signed-in person must have queued each review. If a review requested
-changes on the same commit or in the same series, approve the tested candidate individually.
+Vespiary must have queued each review itself. One that somebody queued by hand, or moved to
+another model or node, does not count: the work it approves needs a person, because whoever queues
+a review writes its instructions. Running one of Vespiary's own reviews again keeps them, so it
+counts. If a review requested changes on the same commit or in the same series, approve the tested candidate individually.
 This includes legacy reports and deleted jobs. The queue checks again before pushing.
 With no local checks, a grant raises a warning in Alerts.
 

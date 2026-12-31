@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -166,6 +167,7 @@ for (const driver of DRIVERS) {
     const leased = await ask(t, 'other');
     assert.equal(leased?.id, queued.id);
     assert.equal(leased?.metadata.ownWork, undefined);
+    await asDaemonReview(t.store, queued.id);
     await finish(t, leased, { baseCommit: commit }, 'APPROVED');
 
     const counts = await t.services.jobs.independentReview({
@@ -414,6 +416,7 @@ for (const driver of DRIVERS) {
       JSON.stringify({
         ...stored.metadata,
         ownWork: undefined,
+        byHand: undefined,
         verdict: 'APPROVED',
       }),
       unproven.id,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { control } from '../control.mjs';
@@ -86,10 +87,11 @@ async function stack(t, deep) {
    * @returns {Promise<Job>} The review
    */
   async function approve(id, at, by = reviewer) {
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       { ...input, kind: 'review', parentId: id, mode: 'ro' },
       by
     );
+    await asDaemonReview(t.store, queued.id);
     return finish('APPROVED', {
       baseCommit: at,
       mergeSource: digest(source),

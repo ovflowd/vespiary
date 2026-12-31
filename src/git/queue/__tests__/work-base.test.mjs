@@ -7,6 +7,7 @@ import { createLogger } from '#core/logger.mjs';
 import { gitEnv } from '#executor/git.mjs';
 import { createWorkspaceManager } from '#executor/workspace.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -255,10 +256,11 @@ for (const [kind, ref, expected] of /** @type {const} */ ([
       pushed: true,
       mergeBranch: `vespiary/${child.id}`,
     });
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       { ...input, parentId: child.id, kind: 'review' },
       { by: 'person:reviewer' }
     );
+    await asDaemonReview(t.store, queued.id);
     const review = await finish('APPROVED', { baseCommit: commit });
     await discover(ctx);
     const queues = await lanes(ctx);
@@ -360,10 +362,11 @@ for (const [
     const before = await jobs.workBases(initial, [work.id]);
     assert.equal(before.get(work.id), expected);
     const project = await projects.update(p.id, { defaultBranch: current });
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       { ...input, parentId: work.id, kind: 'review' },
       { by: 'person:reviewer' }
     );
+    await asDaemonReview(t.store, queued.id);
     const review = await finish('APPROVED', { baseCommit: commit });
     await discover(ctx);
     const bases = await jobs.workBases(project, [work.id]);
@@ -443,10 +446,11 @@ for (const [prefix, qualifier] of [
         fresh.id,
       ]);
     }
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       { ...input, parentId: fresh.id, kind: 'review' },
       { by: 'person:reviewer' }
     );
+    await asDaemonReview(t.store, queued.id);
     const review = await finish('APPROVED', { baseCommit: commit });
     await discover(ctx);
     const bases = await jobs.workBases(project, [fresh.id]);
@@ -565,10 +569,11 @@ for (const [
         work.id,
       ]);
     }
-    await queue.enqueue(
+    const queued = await queue.enqueue(
       { ...input, parentId: work.id, kind: 'review' },
       { by: 'person:reviewer' }
     );
+    await asDaemonReview(t.store, queued.id);
     await finish('APPROVED', { baseCommit: commit });
     await discover(ctx);
     const bases = await jobs.workBases(project, [work.id]);
@@ -648,10 +653,11 @@ for (const base of ['refs/heads/next', 'refs/remotes/origin/next']) {
         pushed: true,
         mergeBranch: `vespiary/${fresh.id}`,
       });
-      await queue.enqueue(
+      const queued = await queue.enqueue(
         { ...input, parentId: fresh.id, kind: 'review' },
         { by: 'person:reviewer' }
       );
+      await asDaemonReview(t.store, queued.id);
       await finish('APPROVED', { baseCommit: commit });
       await discover(ctx);
 

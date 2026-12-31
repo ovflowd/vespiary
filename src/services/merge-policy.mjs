@@ -104,11 +104,11 @@ export async function independentReview(deps, { id, head, review }) {
     latest.metadata.verdict !== 'APPROVED' ||
     latest.metadata.reviewedSha !== head ||
     latest.metadata.ownWork ||
-    latest.metadata.retargeted ||
+    latest.metadata.byHand ||
     !(
       latest.createdBy === 'review-autopilot' ||
       latest.createdBy === 'merge-queue' ||
-      // A program of theirs could ask for the review of its own work.
+      // A copy a person asked for keeps the instructions of its source.
       (/^person:[^:]+$/.test(latest.createdBy) && !latest.metadata.tokenId)
     )
   ) {
