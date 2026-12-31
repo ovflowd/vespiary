@@ -89,7 +89,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
   const { store, tx, clock, leaseTtlMs } = deps;
   const { pid = null, branch = null } = info;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
@@ -142,9 +142,9 @@ export const markRunning = async (deps, id, token, info = {}) => {
         limits: info.limits,
       });
     }
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -249,7 +249,7 @@ const pushNote = (push, node) => {
 export const complete = async (deps, id, token, result = {}) => {
   const reviewFiles = await recoverReviewFiles(deps, id, token, result);
 
-  await deps.tx.run(async () => {
+  const job = await deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
@@ -304,9 +304,9 @@ export const complete = async (deps, id, token, result = {}) => {
       title: row.title,
       ...pushNote(push, node?.name),
     });
-  });
 
-  const job = await reload(deps, id);
+    return reload(deps, id);
+  });
   const summary = result.resultText || result.resultSummary || '';
   void suggestMemories(deps, job, summary);
   void drainIssues(deps, id);
@@ -324,7 +324,7 @@ export const complete = async (deps, id, token, result = {}) => {
  * @returns {Promise<Job>} The job
  */
 export const fail = async (deps, id, token, failure) => {
-  await deps.tx.run(async () => {
+  return deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     assertHolder(row, token);
@@ -358,9 +358,9 @@ export const fail = async (deps, id, token, failure) => {
       usageLimited: failure.usageLimited,
       guardToken: token,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**

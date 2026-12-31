@@ -54,6 +54,13 @@ seed: {} # see Seed below
 
 - `store.url` and `cluster.nodeToken` take `env:NAME` or `file:/path`, so the file holds no
   password.
+- For a PostgreSQL on another machine, end `store.url` with `?sslmode=verify-full`, and add
+  `&sslrootcert=/path/ca.pem` when its certificate comes from an authority of your own. Without
+  `sslmode` the connection is not encrypted. Where you trust the network between them, say so with
+  `sslmode=disable`, or with `sslmode=no-verify` for encryption without a check. If you cannot
+  change the URL, set `PGSSLMODE` to the same word. `vespiary init` refuses a new installation that
+  says neither. An existing one gets a warning in the daemon's log and in `vespiary doctor`, and a
+  later version will refuse to start.
 - Without `cluster.nodeName`, a new node uses the hostname before the first dot. The default
   allows ASCII letters, digits, dashes, underscores, dots and spaces. Other characters become
   dashes. Vespiary trims separators and keeps whole segments up to 64 characters, cutting a

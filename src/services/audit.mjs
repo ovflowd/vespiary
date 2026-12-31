@@ -2,7 +2,12 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
-import { sqlList, textSearch, whereClause } from '#store/sql.mjs';
+import {
+  deleteInSteps,
+  sqlList,
+  textSearch,
+  whereClause,
+} from '#store/sql.mjs';
 import { actionsNamed, actionsReading } from '#web/lib/audit-actions.mjs';
 
 import { CHANGE_AREAS } from './changes.mjs';
@@ -322,11 +327,8 @@ const published = async (deps, query, range, limit) => {
  * @param {number} olderThan - The cut-off, in ms since the epoch
  * @returns {Promise<number>} How many entries were deleted
  */
-const prune = async ({ store }, olderThan) => {
-  const result = await store.run('DELETE FROM audit WHERE at < ?', [olderThan]);
-
-  return result.changes;
-};
+const prune = async ({ store }, olderThan) =>
+  deleteInSteps(store, 'audit', ['at < ?', olderThan]);
 
 /**
  * The audit log of administrative actions.

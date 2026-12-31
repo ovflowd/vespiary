@@ -1,4 +1,4 @@
-import { PG_MIGRATION_LOCK } from './constants.mjs';
+import { PG_MIGRATION_LOCK, UNLIMITED } from './constants.mjs';
 import { MIGRATIONS } from './migrations/index.mjs';
 
 /**
@@ -12,9 +12,7 @@ import { MIGRATIONS } from './migrations/index.mjs';
 
 /**
  * Serializes migrating cluster members on an advisory lock held until the
- * transaction ends (SQLite already runs one transaction at a time). A time
- * limit for statements that the role or the database has does not apply: an
- * upgrade that runs into it would do so at every start.
+ * transaction ends (SQLite already runs one transaction at a time).
  *
  * @param {Store} store - The store being migrated
  * @param {Queryable} db - The open transaction
@@ -22,7 +20,6 @@ import { MIGRATIONS } from './migrations/index.mjs';
  */
 const lockMigrations = async (store, db) => {
   if (store.driver === 'postgres') {
-    await db.exec('SET LOCAL statement_timeout = 0');
     await db.get('SELECT pg_advisory_xact_lock(?)', [PG_MIGRATION_LOCK]);
   }
 };
@@ -83,7 +80,7 @@ const applyMigration = (store, migration) => {
     return true;
   };
 
-  return store.tx(applyPending);
+  return store.tx(applyPending, UNLIMITED);
 };
 
 /**
@@ -98,7 +95,7 @@ const repeatBackfill = (store, migration) =>
   store.tx(async db => {
     await lockMigrations(store, db);
     await migration.backfill?.(db, { driver: store.driver, now: Date.now() });
-  });
+  }, UNLIMITED);
 
 /**
  * Applies pending migrations in order, each in its own transaction, and
@@ -117,7 +114,7 @@ export const migrate = async (store, options = {}) => {
     await db.exec(
       'CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at BIGINT NOT NULL)'
     );
-  });
+  }, UNLIMITED);
 
   /** @type {string[]} */
   const applied = [];

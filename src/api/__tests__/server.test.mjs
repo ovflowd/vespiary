@@ -10,6 +10,7 @@ import { BODY_LIMIT } from '#api/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
+import { CommitUnknown, StoreAway } from '#store/errors.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { acknowledge } from '#test/terms.mjs';
@@ -41,6 +42,26 @@ describe('API server', () => {
       method: 'POST',
     });
     assert.equal(response.status, 404);
+  });
+
+  it('tells programs to repeat only what was not saved while the database is away', async t => {
+    const away = new StoreAway(new Error('connect ECONNREFUSED 10.0.0.1'));
+    for (const [error, retryAfter] of /** @type {const} */ ([
+      [away, '2'],
+      [new CommitUnknown(away), null],
+    ])) {
+      const failing = t.mock.method(d.services.followups, 'list', async () => {
+        throw error;
+      });
+      const response = await d.adminFetch('/api/v1/followups');
+      failing.mock.restore();
+      const body = await response.json();
+
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get('retry-after'), retryAfter);
+      assert.equal(body.error.message, error.message);
+      assert.doesNotMatch(JSON.stringify(body), /ECONNREFUSED/);
+    }
   });
 
   it('pages matching audit entries and bounds them by UTC day', async () => {

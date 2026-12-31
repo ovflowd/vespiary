@@ -33,7 +33,7 @@ x-node-env: &node-env
   VESPIARY_CLUSTER_MODE: member
   VESPIARY_COMPOSE_FILE: compose.cluster.yaml
   VESPIARY_CONFIG: /etc/vespiary/config.yaml
-  VESPIARY_STORE_URL: postgres://vespiary:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/vespiary
+  VESPIARY_STORE_URL: postgres://vespiary:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/vespiary?sslmode=disable
   # Every member decrypts the same secrets table, so they share one master key: `openssl rand -base64 32`.
   VESPIARY_MASTER_KEY: ${VESPIARY_MASTER_KEY:?set VESPIARY_MASTER_KEY in .env (openssl rand -base64 32)}
 

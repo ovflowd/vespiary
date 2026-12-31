@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { bindOperations } from '#core/operations.mjs';
 import { deliveryData } from '#services/logs/redaction.mjs';
 import { toJson } from '#store/columns.mjs';
+import { CommitUnknown } from '#store/errors.mjs';
 
 import { isNotice, structuredAlert } from './alerts.mjs';
 import { CHANGE_AREAS, emitChange, markChange } from './changes.mjs';
-import { PG_EVENTS_LOCK } from './constants.mjs';
+import { COMMIT_RETRY_MS, PG_EVENTS_LOCK } from './constants.mjs';
 import { levelOf } from './log-levels.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
@@ -71,6 +73,73 @@ const insertEvent = async ({ store, nodeId }, event) => {
 };
 
 /**
+ * Tells this process what a transaction did, now that it is saved.
+ *
+ * @param {TransactorState} state - The bus and this node's id
+ * @param {PendingCommit} pending - What the transaction left to do
+ * @returns {void}
+ */
+const announce = (state, { commits, events, areas }) => {
+  for (const commit of commits) {
+    commit();
+  }
+
+  for (const event of events) {
+    state.events.emit(event.type, event);
+  }
+
+  for (const area of areas) {
+    emitChange(state, { area, nodeId: state.nodeId });
+  }
+};
+
+/**
+ * Tells this process what a transaction did whose COMMIT got no answer, if it
+ * was saved: its event is there once the database answers, or never will be.
+ * Of one without an event nobody can know.
+ *
+ * @param {TransactorState} state - The store, the bus and this node's id
+ * @param {PendingCommit} pending - What the transaction left to do
+ * @returns {Promise<void>}
+ */
+const announceIfSaved = async (state, pending) => {
+  const [first] = pending.events;
+
+  if (!first) {
+    return;
+  }
+
+  for (;;) {
+    try {
+      const saved = await state.store.tx(async db => {
+        // The transaction has this lock until it ended one way or the other.
+        await db.get('SELECT pg_advisory_xact_lock(?)', [PG_EVENTS_LOCK]);
+        // A server that took over can give the same id to another event.
+        const event = await db.get(
+          'SELECT id FROM events WHERE id = ? AND node_id = ? AND type = ? AND at = ?',
+          [first.id, state.nodeId, first.type, first.at]
+        );
+
+        return event;
+      });
+
+      if (saved) {
+        announce(state, pending);
+      }
+
+      return;
+    } catch (error) {
+      // Only a store that was closed fails without a code.
+      if (!(/** @type {{ code?: string }} */ (error).code)) {
+        return;
+      }
+    }
+
+    await sleep(COMMIT_RETRY_MS, undefined, { ref: false });
+  }
+};
+
+/**
  * Runs `fn` in one store transaction; the events it appends are written
  * last, then emitted once the transaction committed. Inside an open
  * transaction `fn` just joins it.
@@ -88,9 +157,13 @@ const run = async (state, fn, options) => {
 
   /** @type {PendingCommit} */
   let pending = { events: [], commits: [], areas: new Set() };
-  const result = await state.store.tx(async () => {
+  /**
+   * The whole transaction, from its start again on a retry.
+   *
+   * @returns {Promise<T>} What `fn` returned
+   */
+  const body = async () => {
     pending = { events: [], commits: [], areas: new Set() };
-
     const value = await state.pending.run(pending, fn);
 
     if (state.store.driver === 'postgres') {
@@ -107,21 +180,20 @@ const run = async (state, fn, options) => {
     }
 
     return value;
-  }, options);
+  };
 
-  for (const commit of pending.commits) {
-    commit();
+  try {
+    const result = await state.store.tx(body, options);
+    announce(state, pending);
+
+    return result;
+  } catch (error) {
+    if (error instanceof CommitUnknown) {
+      void announceIfSaved(state, pending);
+    }
+
+    throw error;
   }
-
-  for (const event of pending.events) {
-    state.events.emit(event.type, event);
-  }
-
-  for (const area of pending.areas) {
-    emitChange(state, { area, nodeId: state.nodeId });
-  }
-
-  return result;
 };
 
 /**

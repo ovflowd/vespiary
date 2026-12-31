@@ -1,4 +1,4 @@
-/** @import { SqlValue, Store } from './types.d.ts' */
+/** @import { Queryable, SqlValue, Store } from './types.d.ts' */
 /** @import { SqlCondition } from '#services/types.d.ts' */
 
 /** The most an INTEGER column of postgres holds. */
@@ -130,4 +130,40 @@ export const whereClause = conditions => {
     where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '',
     params,
   };
+};
+
+/** Rows one statement of a cleanup deletes. */
+const DELETE_STEP = 10_000;
+
+/**
+ * Deletes rows by their `id`, a step at a time: a large backlog in one
+ * statement runs into the time limit, is undone and only grows.
+ *
+ * @param {Queryable} store - The store
+ * @param {string} table - The table
+ * @param {[string, ...SqlValue[]]} condition - Which rows, then the
+ * condition's parameters
+ * @param {number} [step] - Rows a statement deletes
+ * @returns {Promise<number>} How many rows were deleted
+ */
+export const deleteInSteps = async (
+  store,
+  table,
+  [where, ...params],
+  step = DELETE_STEP
+) => {
+  let total = 0;
+
+  for (;;) {
+    const { changes } = await store.run(
+      `DELETE FROM ${table} WHERE id IN
+       (SELECT id FROM ${table} WHERE ${where} LIMIT ${step})`,
+      params
+    );
+    total += changes;
+
+    if (changes < step) {
+      return total;
+    }
+  }
 };

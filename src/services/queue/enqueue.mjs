@@ -159,7 +159,7 @@ export const enqueue = async (deps, input, actor, within) => {
   const rerunId = input[rerunSource];
   const { defaultBranch } = project;
   const origin = { managed, rerunId, defaultBranch, by: actor.by };
-  await tx.run(async () => {
+  return tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
     await inherit(deps, project.id, data, actor);
     const at = { project, provider, mode, id: linked.loopRoot ?? id };
@@ -204,9 +204,9 @@ export const enqueue = async (deps, input, actor, within) => {
     await lockProject(deps, project.id);
     await announce(tx, { id, project, data, by: actor.by });
     await within?.(id);
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**

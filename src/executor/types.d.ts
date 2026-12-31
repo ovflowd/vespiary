@@ -188,7 +188,7 @@ export interface TrackedJob {
   usageFile?: string;
   /** When a status that did not count is read again. */
   nextStatusAt?: number;
-  /** It ended, and is finished once Git runs in its sandbox again. */
+  /** It ended, and is finished once Git runs in its sandbox and the database answers again. */
   waitsForGit?: boolean;
   /** When its end is tried again. */
   nextEndAt?: number;

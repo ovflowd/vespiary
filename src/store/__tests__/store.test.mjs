@@ -9,10 +9,11 @@ import {
   PG_URL,
 } from '#test/stores.mjs';
 
-import { openStore, readStoreTime } from '../index.mjs';
+import { readStoreTime } from '../index.mjs';
 import { migrate } from '../migrate.mjs';
 import * as grokPermissions from '../migrations/073_grok_permissions.mjs';
 import { MIGRATIONS } from '../migrations/index.mjs';
+import { openPostgresStore } from '../postgres.mjs';
 import * as legacyHistory from './legacy-installation-history.mjs';
 
 /** @import { Queryable } from '../types.d.ts' */
@@ -711,15 +712,14 @@ for (const driver of DRIVERS) {
       assert.deepEqual(repeated, []);
     });
 
-    it('gives a migration more time than the database gives a statement', async test => {
+    it('gives a migration more time than a statement', async test => {
       if (driver !== 'postgres') {
         test.skip('only PostgreSQL has such a limit');
         return;
       }
       await using schema = await createTestSchema(String(PG_URL));
-      const url = new URL(schema.url);
-      url.searchParams.set('statement_timeout', '500');
-      const limited = openStore({ driver, url: url.href });
+      const limits = { statementMs: 500 };
+      const limited = openPostgresStore({ url: schema.url, limits });
       const migrations = [
         {
           id: 'slow',

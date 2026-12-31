@@ -164,8 +164,9 @@ export const renderSocketUnit = listenStream =>
  * Renders the daemon unit. `KillMode=process` is deliberate: jobs and the tmux
  * orchestrator are separate processes that must survive a daemon stop or
  * restart (they are reattached on start), so only the daemon's main process
- * is signalled. network-online.target exists only in the system manager; a
- * user unit relies on the daemon's own retries.
+ * is signalled. network-online.target and postgresql.service, whose order
+ * counts only where it is installed, exist only in the system manager; a user
+ * unit relies on the daemon's own retries.
  *
  * @param {UnitOptions} options - The unit options
  * @returns {string} The unit file
@@ -183,7 +184,10 @@ export const renderUnit = options => {
     'Description=Vespiary agent orchestrator',
     `Documentation=${UNIT_DOCS}`,
     ...(system
-      ? ['After=network-online.target', 'Wants=network-online.target']
+      ? [
+          'After=network-online.target postgresql.service',
+          'Wants=network-online.target',
+        ]
       : []),
     ...(options.socket
       ? [`Requires=${SOCKET_UNIT}`, `After=${SOCKET_UNIT}`]

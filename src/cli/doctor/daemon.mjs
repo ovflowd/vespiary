@@ -3,8 +3,10 @@ import { stat } from 'node:fs/promises';
 import { hasErrorCode } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
+import { storeReason } from '#store/errors.mjs';
 import { storeFilesProblem } from '#store/files-watch.mjs';
 import { openStore, pingStore } from '#store/index.mjs';
+import { storeExposure } from '#store/postgres-exposure.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { Check, Client, DaemonRuntime } from '../types.d.ts' */
@@ -199,7 +201,7 @@ const directStoreCheck = async config => {
     return {
       ...check,
       status: 'fail',
-      detail: /** @type {Error} */ (error).message,
+      detail: storeReason(error),
     };
   } finally {
     try {
@@ -387,6 +389,17 @@ export const daemonChecks = async (connect, config) => {
 
       state.checks.push(store);
     }
+  }
+
+  const exposure = config && storeExposure(config.store);
+
+  if (exposure) {
+    state.checks.push({
+      id: 'store-connection',
+      label: 'store connection',
+      status: 'warn',
+      detail: `${exposure}. A later version will not start without either.`,
+    });
   }
 
   return state;

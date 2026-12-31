@@ -81,6 +81,46 @@ later, or `VACUUM` removes it. On PostgreSQL the log has such an index too, with
 requests, whose title can come from a private chat. PostgreSQL needs its extension `pg_trgm` for
 this ([Members](cluster.md#members)).
 
+On PostgreSQL each daemon keeps up to ten connections. A lost one fails only the statement or
+transaction on it, and the next one opens a new connection. While the database is away the leader
+[steps down](cluster.md#how-leadership-works), and it leads again by itself afterwards. A starting
+daemon waits up to 60 seconds for the first answer of the database (the system unit also starts
+after a local `postgresql.service`). If the database goes away again before the modules start, the
+daemon ends, and its service manager starts it again. A module that loses the database while it
+starts is started again until it runs. One that stops gives the database up after 15 seconds. A job
+that is just saving its commits can add 8 to that, and is finished by the next start. Once it has
+answered, a certificate that expires or a password that changes counts as away too. A job that ended
+meanwhile keeps its result on its node until the database is back, as long as its lease lasts. On a
+satellite that holds while the primary answers. No other wait lasts forever either:
+
+| Wait                                | Limit | Why                                                                                                                       |
+| ----------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------- |
+| To connect                          | 10 s  | Lost packets are sent again three times within 7 seconds                                                                  |
+| Of a transaction between statements | 15 s  | Only the daemon's own work lies there; a member that vanished holds its locks this long                                   |
+| For a lock                          | 35 s  | Every commit with an event queues at one lock, behind a slow disk or a member that vanished, and others wait for its rows |
+| For a free connection               | 40 s  | All ten may wait for the same lock                                                                                        |
+| For a statement, its locks included | 60 s  | The slowest searches of 24,000 jobs take under a second, also without the text index                                      |
+| For an answer                       | 65 s  | The server gives up first and says why; after this, the network lost the connection without telling anybody               |
+
+When a wait for a lock or an idle transaction reaches its limit, nothing was saved, and the caller
+gets `E_UNAVAILABLE` to try again, as while the database is away.
+
+Migrations have no limits, but the server gives up a member that vanished in one after 40 seconds.
+Vespiary sets the limits by statement on every new connection, over what the role or the URL says.
+Through a pooler such as PgBouncer they hold in session mode. In transaction mode the
+limits of the server (lock, idle transaction and statement) may be missing on some of its
+connections, and reach other programs that use the same login. The connection and answer limits hold
+in both, and migrations stay without any. A pooler that is up while its database is away answers by
+itself: Vespiary may then end at start instead of waiting.
+
+When the connection is lost during a commit, nobody knows whether it went through. The caller gets
+`E_UNAVAILABLE` with the advice to look before trying again, and over HTTP no `Retry-After`. Once
+the database answers, Vespiary looks for the event of that change, and if it is there, tells the
+rest of the daemon as after any other commit.
+
+What PostgreSQL adds to an error about the row it refused (`DETAIL` and `CONTEXT`) is dropped, since
+it quotes stored values. The database's own log still has it.
+
 Secrets are encrypted with AES-256-GCM under the master key (`$VESPIARY_HOME/master.key` or
 `VESPIARY_MASTER_KEY`). Account APIs use `secret:<id>` references and keep the values private.
 A trusted satellite daemon holding a job lease can receive the Git transport credential for that

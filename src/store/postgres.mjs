@@ -1,12 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { Pool, types as pgTypes } from 'pg';
+import { DatabaseError, types as pgTypes } from 'pg';
 
 import { conflict } from '#core/errors.mjs';
 
 import {
   PG_INT8_OID,
+  PG_LIFT_LIMITS,
   PG_NUMERIC_OID,
   PG_POOL_SIZE,
   PG_RETRY_BASE_MS,
@@ -15,14 +16,16 @@ import {
   PG_TX_RETRIES,
   PG_UNIQUE_VIOLATION,
 } from './constants.mjs';
-import { duplicateKey } from './errors.mjs';
+import { CommitUnknown, duplicateKey, StoreAway } from './errors.mjs';
 import { markTransaction } from './open-transactions.mjs';
 import { toPostgresPlaceholders } from './placeholders.mjs';
+import { openPool } from './postgres-pool.mjs';
 import { routeQueries } from './query-router.mjs';
 
-/** @import { PoolClient, QueryResult } from 'pg' */
+/** @import { PoolClient, QueryConfig, QueryResult } from 'pg' */
 /**
  * @import {
+ *   PostgresPool,
  *   PostgresStoreOptions,
  *   Queryable,
  *   Row,
@@ -91,10 +94,11 @@ const retryDelay = attempt => {
  * Query methods over a pool or a checked-out client, translating `?`
  * placeholders and reporting unique violations as `E_CONFLICT`.
  *
- * @param {Pool | PoolClient} client - Where the statements run
+ * @param {(request: QueryConfig) => Promise<QueryResult>} send - Runs one
+ * request there
  * @returns {Queryable} The query methods
  */
-const createQueries = client => {
+const createQueries = send => {
   /**
    * Runs one statement with `?` placeholders rewritten for postgres and values
    * made storable.
@@ -105,7 +109,7 @@ const createQueries = client => {
    */
   const query = async (sql, params) => {
     try {
-      const result = await client.query({
+      const result = await send({
         text: toPostgresPlaceholders(sql),
         values: params.map(storable),
         types,
@@ -171,24 +175,91 @@ const createQueries = client => {
      * @returns {Promise<void>}
      */
     async exec(sql) {
-      await client.query(sql);
+      await send({ text: sql });
     },
   };
+};
+
+/** What a statement has in it that changes something. */
+const WRITES = /\b(?:INSERT INTO|UPDATE|DELETE FROM)\b/i;
+
+/**
+ * Runs one statement outside of a transaction, which is saved with it.
+ *
+ * @param {Pick<PostgresPool, 'connect' | 'send'>} pool - The connections
+ * @param {QueryConfig} request - The statement
+ * @returns {Promise<QueryResult>} The driver's result
+ */
+const sendAlone = async ({ connect, send }, request) => {
+  const client = await connect();
+
+  try {
+    const result = await send(client, request);
+    client.release();
+
+    return result;
+  } catch (error) {
+    client.release(/** @type {Error} */ (error));
+
+    // The server's own answer says that nothing was saved.
+    throw error instanceof StoreAway &&
+      !(error.cause instanceof DatabaseError) &&
+      WRITES.test(request.text)
+      ? new CommitUnknown(error)
+      : error;
+  }
 };
 
 /**
  * Rolls back and returns the client to the pool, destroying it when even the
  * rollback fails.
  *
+ * @param {PostgresPool['send']} send - Runs a request on a client
  * @param {PoolClient} client - The client of the failed transaction
  * @returns {Promise<void>}
  */
-const rollback = async client => {
+const rollback = async (send, client) => {
   try {
-    await client.query('ROLLBACK');
+    await send(client, { text: 'ROLLBACK' });
     client.release();
   } catch (error) {
     client.release(/** @type {Error} */ (error));
+  }
+};
+
+/**
+ * The statements that open a transaction, sent as one.
+ *
+ * @param {TxOptions} options - Isolation, and whether the limits hold
+ * @returns {string} The statements
+ */
+const beginSql = ({ serializable, unlimited }) => {
+  const begin = serializable ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN';
+
+  return unlimited ? `${begin}; ${PG_LIFT_LIMITS}` : begin;
+};
+
+/**
+ * Commits, and makes sure of it.
+ *
+ * @param {PostgresPool['send']} send - Runs a request on a client
+ * @param {PoolClient} client - The client of the transaction
+ * @param {TxOptions} options - Whether the limits hold
+ * @returns {Promise<void>}
+ */
+const commit = async (send, client, options) => {
+  let result;
+  try {
+    result = await send(client, { text: 'COMMIT' }, options);
+  } catch (error) {
+    throw error instanceof StoreAway ? new CommitUnknown(error) : error;
+  }
+
+  // The answer to a COMMIT after a statement failed, without an error.
+  if (result.command !== 'COMMIT') {
+    throw new Error(
+      'the transaction was rolled back, because a statement in it had failed'
+    );
   }
 };
 
@@ -197,32 +268,30 @@ const rollback = async client => {
  * failures of SERIALIZABLE transactions with jittered backoff.
  *
  * @template T
- * @param {{ pool: Pool, context: AsyncLocalStorage<Queryable> }} connection
+ * @param {Pick<PostgresPool, 'connect' | 'send'> & { context: AsyncLocalStorage<Queryable> }} connection
  * - The pool, and where statements inside `fn` find their transaction
  * @param {(db: Queryable) => Promise<T>} fn - The transaction body
- * @param {TxOptions} options - Isolation and retry budget
+ * @param {TxOptions} options - Isolation, retry budget and limits
  * @returns {Promise<T>} What `fn` returned, once committed
  */
-const runTransaction = async ({ pool, context }, fn, options) => {
+const runTransaction = async ({ connect, send, context }, fn, options) => {
   const retries = options.serializable ? (options.retries ?? PG_TX_RETRIES) : 0;
 
   for (let attempt = 0; ; attempt++) {
-    const client = await pool.connect();
-    const db = createQueries(client);
+    const client = await connect();
+    const db = createQueries(request => send(client, request, options));
 
     try {
-      await client.query(
-        options.serializable ? 'BEGIN ISOLATION LEVEL SERIALIZABLE' : 'BEGIN'
-      );
+      await send(client, { text: beginSql(options) }, options);
 
       const result = await markTransaction(() => context.run(db, () => fn(db)));
 
-      await client.query('COMMIT');
+      await commit(send, client, options);
       client.release();
 
       return result;
     } catch (error) {
-      await rollback(client);
+      await rollback(send, client);
 
       if (attempt >= retries || !isSerializationFailure(error)) {
         throw error;
@@ -236,24 +305,29 @@ const runTransaction = async ({ pool, context }, fn, options) => {
 /**
  * Opens a postgres store over a connection pool.
  *
- * @param {PostgresStoreOptions} options - Connection URL, schema, pool size
- * and logger
+ * @param {PostgresStoreOptions} options - Connection URL, schema, pool size,
+ * logger and limits
  * @returns {Store} The store
  */
-export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
-  const pool = new Pool({
+export const openPostgresStore = ({
+  url,
+  schema,
+  max = PG_POOL_SIZE,
+  log,
+  limits,
+}) => {
+  const { connect, send, hurry, close } = openPool({
+    log,
+    limits,
     connectionString: url,
     max,
     types,
     application_name: 'vespiary',
     ...(schema ? { options: `-c search_path=${schema}` } : {}),
   });
-
-  pool.on('error', error => {
-    log?.warn({ err: error }, 'postgres idle client error');
-  });
-
-  const direct = createQueries(pool);
+  const direct = createQueries(request =>
+    sendAlone({ connect, send }, request)
+  );
   /** @type {AsyncLocalStorage<Queryable>} */
   const context = new AsyncLocalStorage();
 
@@ -274,7 +348,7 @@ export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
      *
      * @template T
      * @param {(db: Queryable) => Promise<T>} fn - The transaction body
-     * @param {TxOptions} [options] - Isolation and retry budget
+     * @param {TxOptions} [options] - Isolation, retry budget and limits
      * @returns {Promise<T>} What `fn` returned, once committed
      */
     tx(fn, options = {}) {
@@ -284,7 +358,7 @@ export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
         return fn(active);
       }
 
-      return runTransaction({ pool, context }, fn, options);
+      return runTransaction({ connect, send, context }, fn, options);
     },
 
     /**
@@ -305,17 +379,7 @@ export const openPostgresStore = ({ url, schema, max = PG_POOL_SIZE, log }) => {
      */
     inspectFiles: async () => null,
 
-    /**
-     * Ends the pool; later calls are no-ops.
-     *
-     * @returns {Promise<void>}
-     */
-    async close() {
-      if (pool.ended) {
-        return;
-      }
-
-      await pool.end();
-    },
+    hurry,
+    close,
   };
 };

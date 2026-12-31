@@ -4,7 +4,7 @@ import { every, stopTimers } from '#core/schedule.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { deliveryData, keepActors } from '#services/logs/redaction.mjs';
 import { fromJson, num } from '#store/columns.mjs';
-import { sqlList, whereClause } from '#store/sql.mjs';
+import { deleteInSteps, sqlList, whereClause } from '#store/sql.mjs';
 
 import {
   ALERT_VIEWS,
@@ -323,13 +323,8 @@ const maxId = async ({ store }) => {
  * @param {number} olderThan - The cut-off, in ms since the epoch
  * @returns {Promise<number>} How many events were deleted
  */
-const prune = async ({ store }, olderThan) => {
-  const result = await store.run('DELETE FROM events WHERE at < ?', [
-    olderThan,
-  ]);
-
-  return result.changes;
-};
+const prune = async ({ store }, olderThan) =>
+  deleteInSteps(store, 'events', ['at < ?', olderThan]);
 
 /**
  * Event types whose latest row is read as current state (a chat channel's
@@ -353,12 +348,13 @@ const STATE_EVENT_TYPES = Object.freeze([
  */
 const trim = async ({ store }, maxRows) => {
   const kept = `type NOT IN ${sqlList(STATE_EVENT_TYPES)}`;
-  const result = await store.run(
-    `DELETE FROM events WHERE ${kept} AND id < (SELECT id FROM events WHERE ${kept} ORDER BY id DESC LIMIT 1 OFFSET ?)`,
-    [...STATE_EVENT_TYPES, ...STATE_EVENT_TYPES, Math.max(0, maxRows - 1)]
-  );
 
-  return result.changes;
+  return deleteInSteps(store, 'events', [
+    `${kept} AND id < (SELECT id FROM events WHERE ${kept} ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+    ...STATE_EVENT_TYPES,
+    ...STATE_EVENT_TYPES,
+    Math.max(0, maxRows - 1),
+  ]);
 };
 
 /**

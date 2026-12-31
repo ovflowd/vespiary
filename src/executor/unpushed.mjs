@@ -3,6 +3,7 @@ import { scrubError } from '#core/scrub.mjs';
 import { needsCredential } from '#git/credential-wait.mjs';
 import { canAskAgain } from '#git/http.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 import { savedText } from '#web/lib/push-outcome.mjs';
 
 import { retainWork } from './base-freshness.mjs';
@@ -36,7 +37,7 @@ export const pushAccess = async (home, ask) => {
     const transport = await prepareTransport(home, grant.transport);
     return { grant, transport };
   } catch (error) {
-    if (needsCredential(error)) {
+    if (needsCredential(error) || isStoreAway(error)) {
       throw error;
     }
     const reason = scrubError(error, 1000);

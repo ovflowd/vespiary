@@ -244,7 +244,7 @@ export const freeNodes = async deps => {
  */
 export const setNode = async (deps, id, nodeId, { by }) => {
   const { store, tx, clock } = deps;
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
     if (row.state !== 'queued' && row.state !== 'parked') {
       throw conflict(
@@ -254,7 +254,7 @@ export const setNode = async (deps, id, nodeId, { by }) => {
     const metadata = schedulingMetadata(row);
     const leaves = row.node_affinity !== nodeId;
     if (!leaves && isChosen(metadata)) {
-      return;
+      return reload(deps, id);
     }
     const names = await nodeNames(deps, [row.node_affinity, nodeId]);
     const bound = await boundToNode(deps, row);
@@ -276,8 +276,9 @@ export const setNode = async (deps, id, nodeId, { by }) => {
       [nodeId, model, effort, targets, toJson(metadata), clock.now(), id]
     );
     await tx.append('job.updated', jobSubject(row), { ...changed(row), by });
+
+    return reload(deps, id);
   });
-  return reload(deps, id);
 };
 
 /**

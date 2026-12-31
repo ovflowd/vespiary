@@ -429,7 +429,7 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
     input,
     'model'
   );
-  await deps.tx.run(async () => {
+  return deps.tx.run(async () => {
     const row = await lockJob(deps, id);
     assertRevision(row, actor.revision);
     const provider = patch.provider ?? row.provider;
@@ -466,8 +466,9 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
       model,
       by,
     });
+
+    return reload(deps, id);
   });
-  return reload(deps, id);
 };
 
 /**

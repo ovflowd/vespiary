@@ -100,8 +100,43 @@ const read = async (deps, section, replace = false) => {
 };
 
 /**
+ * Counts a save, here or on another server, before the cache follows it.
+ *
+ * @param {SettingsDeps} deps - The count
+ * @returns {void}
+ */
+const saved = ({ saves }) => {
+  saves.count += 1;
+};
+
+/**
+ * Keeps what was saved, so that whoever hears of it needs no database. Not if
+ * anything else was saved meanwhile, by the count from before: a COMMIT whose
+ * answer got lost is heard of after newer ones, and the next read asks.
+ *
+ * @param {SettingsDeps} deps - The cache and the count
+ * @param {number} count - The count when these were written
+ * @param {SettingsEntry[]} entries - The new entries of one save
+ * @returns {void}
+ */
+const remember = (deps, count, entries) => {
+  const newest = count === deps.saves.count;
+  saved(deps);
+
+  for (const entry of entries) {
+    if (newest) {
+      deps.cache.set(entry.section, entry);
+    } else {
+      deps.cache.delete(entry.section);
+    }
+  }
+};
+
+/**
  * Reads a section, through the cache outside transactions; inside one the
- * store is always read, so the transaction sees its own writes.
+ * store is always read, so the transaction sees its own writes. What was read
+ * is kept only if nothing was saved meanwhile, by the count of saves: it could
+ * be the old value, and would stay there after the new one.
  *
  * @param {SettingsDeps} deps - The store and cache
  * @param {SettingsSection} section - The section
@@ -115,9 +150,10 @@ const load = async (deps, section) => {
     return cached;
   }
 
+  const { count } = deps.saves;
   const { entry } = await read(deps, section);
 
-  if (!inTx) {
+  if (!inTx && count === deps.saves.count) {
     deps.cache.set(section, entry);
   }
 
@@ -203,13 +239,14 @@ const runValidators = async (deps, { current, value }, all, previous) => {
 /**
  * Stores a section's new value, guarded by its current version.
  *
- * @param {SettingsDeps} deps - The store, transactor, clock and cache
+ * @param {SettingsDeps} deps - The store, transactor and clock
  * @param {SettingsEntry} current - The entry being replaced
  * @param {{ value: any, by: string | null }} next - The new value, and who
  * wrote it
  * @returns {Promise<SettingsEntry>} The new entry
  */
-const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
+const persist = async (deps, current, { value, by }) => {
+  const { store, tx, clock } = deps;
   const { section } = current;
   const now = clock.now();
   const version = current.version + 1;
@@ -236,7 +273,6 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
   /** @type {SettingsEntry} */
   const entry = { section, value, version, updatedAt: now, updatedBy: by };
 
-  tx.onCommit(() => cache.set(section, entry));
   await tx.append(
     'settings.changed',
     { kind: 'settings', id: section },
@@ -332,7 +368,10 @@ const write = async (deps, names, patches, options) => {
     }
   }
 
+  const { count } = deps.saves;
+  /** @type {SettingsEntry[]} */
   const entries = [];
+  deps.tx.onCommit(() => remember(deps, count, entries));
   for (const { current, value } of changes) {
     const entry = await persist(deps, current, {
       value,
@@ -510,8 +549,9 @@ const registerValidator = ({ validators }, validator) => {
  * @param {SettingsDeps} deps - The cache
  * @returns {void}
  */
-const invalidate = ({ cache }) => {
-  cache.clear();
+const invalidate = deps => {
+  saved(deps);
+  deps.cache.clear();
 };
 
 /**
@@ -528,6 +568,7 @@ export const createSettingsService = (deps, { secrets }) => {
     ...deps,
     secretsService: secrets,
     cache: new Map(),
+    saves: { count: 0 },
     validators: new Set(),
     warned: new Set(),
   };
@@ -540,6 +581,7 @@ export const createSettingsService = (deps, { secrets }) => {
       typeof section === 'string' &&
       isSettingsSection(section)
     ) {
+      saved(settingsDeps);
       settingsDeps.cache.delete(section);
     }
   });

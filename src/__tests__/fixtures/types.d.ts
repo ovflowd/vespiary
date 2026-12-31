@@ -194,3 +194,29 @@ export interface RootScriptOptions {
   growFile?: { name: string; bytes: number };
   env?: Record<string, string>;
 }
+
+/**
+ * What becomes of a request. The server gets it and the answer is lost, with the connection ('cut') or without a word
+ * ('silence'); it gets it only half a second after the connection was lost ('late'); or it never does ('drop').
+ */
+export type PgFate = 'cut' | 'silence' | 'late' | 'drop';
+
+/** A way to PostgreSQL that a test can break. */
+export interface PgProxy extends AsyncDisposable {
+  /** The database's URL through this proxy. */
+  url: string;
+  /** Ends every open connection. */
+  cut(): void;
+  /** Ends every connection and takes no new one. */
+  refuse(): void;
+  /** Loses what is sent from now on, without telling either end. */
+  silence(): void;
+  /** Serves new connections again. Those that went silent stay so. */
+  restore(): void;
+  /** Ends every connection, and each new one, with an error of the server. */
+  fail(error: { code: string; message: string; detail?: string }): void;
+  /** Breaks the connection of the next request with this text. */
+  breakAt(text: string, fate: PgFate): void;
+  /** The first bytes of each connection, as text. */
+  startups(): string[];
+}

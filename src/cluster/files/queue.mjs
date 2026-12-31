@@ -217,6 +217,29 @@ const auditDelivery = async (ctx, entry, data) => {
 };
 
 /**
+ * What became of the drops that were sent but not yet forgotten and audited,
+ * because the database went away right after. A restart forgets it.
+ *
+ * @type {Map<string, { entry: QueuedDrop, outcome: Record<string, unknown> }>}
+ */
+const outcomes = new Map();
+
+/**
+ * Forgets a drop that was sent, audited.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {QueuedDrop} entry - The drop, as last read
+ * @param {Record<string, unknown>} outcome - What became of it
+ * @returns {Promise<void>}
+ */
+const settleSent = async (ctx, entry, outcome) => {
+  outcomes.set(entry.id, { entry, outcome });
+  await removeQueued(ctx, entry);
+  await auditDelivery(ctx, entry, outcome);
+  outcomes.delete(entry.id);
+};
+
+/**
  * Sends a drop this member claimed. A node that went away again keeps it
  * queued; any other failure ends it, audited with its error.
  *
@@ -226,10 +249,11 @@ const auditDelivery = async (ctx, entry, data) => {
  * @returns {Promise<void>}
  */
 const send = async (ctx, sending, deliver) => {
-  try {
-    const landed = await deliver(sending);
+  /** @type {Record<string, unknown>} */
+  let outcome;
 
-    await auditDelivery(ctx, sending, landed);
+  try {
+    outcome = await deliver(sending);
   } catch (error) {
     if (hasErrorCode(error, 'E_UNAVAILABLE')) {
       await ctx.services.kv.compareAndSet(FILES_QUEUE_NS, sending.id, sending, {
@@ -240,13 +264,13 @@ const send = async (ctx, sending, deliver) => {
       return;
     }
 
-    await auditDelivery(ctx, sending, {
+    outcome = {
       name: sending.name,
       error: /** @type {Error} */ (error).message,
-    });
+    };
   }
 
-  await removeQueued(ctx, sending);
+  await settleSent(ctx, sending, outcome);
 };
 
 /**
@@ -391,6 +415,16 @@ export const deliverQueued = async (
 ) => {
   const drops = await listQueued(ctx);
 
+  // Those whose removal was saved, although it did not look like it.
+  for (const { entry, outcome } of outcomes.values()) {
+    if (
+      entry.member === ctx.nodeId &&
+      !drops.some(({ id }) => id === entry.id)
+    ) {
+      await settleSent(ctx, entry, outcome);
+    }
+  }
+
   await removeOrphans(ctx, drops);
 
   for (const entry of drops) {
@@ -404,6 +438,14 @@ export const deliverQueued = async (
           await expireQueued(ctx, entry);
         }
       }
+
+      continue;
+    }
+
+    const sent = outcomes.get(entry.id);
+
+    if (sent) {
+      await settleSent(ctx, entry, sent.outcome);
 
       continue;
     }

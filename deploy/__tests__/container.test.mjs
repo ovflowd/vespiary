@@ -771,7 +771,7 @@ describe('compose', async () => {
           '',
           undefined,
           'node-a',
-          'postgres://vespiary:test@postgres:5432/vespiary',
+          'postgres://vespiary:test@postgres:5432/vespiary?sslmode=disable',
         ],
         [
           'cluster overrides from .env',

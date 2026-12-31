@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { SECTION_SCHEMAS } from '#config/settings.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { fromJson } from '#store/columns.mjs';
+import { StoreAway } from '#store/errors.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { sectionPatch } from '#web/pages/settings/section-draft.mjs';
@@ -790,6 +791,90 @@ for (const driver of DRIVERS) {
       const reloaded = await t.services.settings.get('swarm');
       assert.equal(reloaded.maxAttempts, 5);
       assert.equal(reloaded.maxConcurrentJobs, 3);
+    });
+
+    for (const where of ['here', 'on another member']) {
+      it(`keeps no value that was read between two saves ${where}`, async context => {
+        const { settings } = t.services;
+        /**
+         * @param {number} maxAttempts - The new value
+         * @param {number} version - Its version
+         * @returns {Promise<void>}
+         */
+        const save = async (maxAttempts, version) => {
+          if (where === 'here') {
+            await settings.update('swarm', { maxAttempts });
+
+            return;
+          }
+          await t.store.run(
+            `INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, version = excluded.version`,
+            ['swarm', JSON.stringify({ maxAttempts }), version, 1]
+          );
+          t.events.emit('settings.changed', {
+            id: 999 + version,
+            at: 0,
+            type: 'settings.changed',
+            nodeId: 'other',
+            subjectKind: 'settings',
+            subjectId: 'swarm',
+            data: { section: 'swarm', version },
+            remote: true,
+          });
+        };
+        await save(5, 1);
+        settings.invalidate();
+        const { get } = t.store;
+        const read = Promise.withResolvers();
+        const saved = Promise.withResolvers();
+        context.mock.method(
+          t.store,
+          'get',
+          async (/** @type {Parameters<typeof get>} */ ...args) => {
+            const row = await get(...args);
+            read.resolve(undefined);
+            await saved.promise;
+
+            return row;
+          },
+          { times: 1 }
+        );
+
+        const slow = settings.get('swarm');
+        await read.promise;
+        await save(7, 2);
+        saved.resolve(undefined);
+        await slow;
+
+        const { maxAttempts } = await settings.get('swarm');
+        assert.equal(maxAttempts, 7);
+      });
+    }
+
+    it('can be read without the database by whoever hears of a save', async context => {
+      const { settings } = t.services;
+      const heard = Promise.withResolvers();
+      const off = t.events.on('settings.changed', async () => {
+        off();
+        context.mock.method(t.store, 'get', async () => {
+          throw new StoreAway(new Error('connect ECONNREFUSED'));
+        });
+        const values = await Promise.allSettled([
+          settings.get('security'),
+          settings.get('messaging'),
+        ]);
+        heard.resolve(values);
+      });
+
+      await settings.updateMany({
+        security: { gate: { extraDeny: ['terraform'] } },
+        messaging: { approvals: { timeoutSec: 77 } },
+      });
+
+      const [security, messaging] = await heard.promise;
+      assert.deepEqual(security.value?.gate.extraDeny, ['terraform']);
+      assert.equal(messaging.value?.approvals.timeoutSec, 77);
     });
 
     it('never overwrites messaging settings of a newer version', async () => {

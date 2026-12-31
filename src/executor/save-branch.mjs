@@ -10,6 +10,7 @@ import { hostDeps } from '#git/host-deps.mjs';
 import { watchLandings } from '#git/queue/publications.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { leavesDrafts } from '#services/job-model.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { errorKind } from './failure-kind.mjs';
@@ -31,7 +32,7 @@ import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
 
 const PUSH_CREDENTIAL_RETRIES = 4;
 
-/** Only a pinned commit can delay completion for a credential. */
+/** Only a pinned commit can delay completion for a credential or the store. */
 export class PendingPush extends Error {}
 
 /** @typedef {{reason:string,credential:boolean}} Offline */
@@ -81,6 +82,9 @@ const finalAccess = async (runtime, item, unasked) => {
       );
       return access;
     } catch (error) {
+      if (isStoreAway(error)) {
+        throw error;
+      }
       offline = {
         reason: scrubError(error, 1000),
         credential: needsCredential(error),
@@ -98,7 +102,7 @@ const finalAccess = async (runtime, item, unasked) => {
   return { grant, transport, offline };
 };
 
-/** Wait for a credential only after Git has pinned work to publish.
+/** Wait for a credential or the store only after Git has pinned work to publish.
  * @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - Finished job
  * @param {FinalizeResult} result - What Git saved
@@ -115,6 +119,10 @@ const publicationResult = (runtime, item, result, offline) => {
     result.securityAlert
   ) {
     return result;
+  }
+  if (result.storeAway) {
+    item.state.pendingPush = { ...result, storeAway: undefined };
+    throw new PendingPush('the database is away');
   }
   const retries = item.state.pushCredentialRetries ?? 0;
   if (
@@ -320,7 +328,7 @@ const finalize = async (runtime, item, workspace, unasked) => {
     });
     return checked;
   } catch (error) {
-    if (error instanceof PendingPush) {
+    if (error instanceof PendingPush || isStoreAway(error)) {
       throw error;
     }
     return {

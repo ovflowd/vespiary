@@ -15,6 +15,7 @@ import { pathExists } from '#core/file-entry.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { nodeFileTools } from '#mcp/tools/node-files.mjs';
 import { uploadName } from '#services/web-chat-uploads.mjs';
+import { StoreAway } from '#store/errors.mjs';
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createTestSchema, DRIVERS, PG_URL } from '#test/stores.mjs';
@@ -322,6 +323,15 @@ const neverSent = async () => {
 };
 
 /**
+ * A write while the database is away.
+ *
+ * @returns {Promise<never>} Never
+ */
+const away = async () => {
+  throw new StoreAway(new Error('connect ECONNREFUSED'));
+};
+
+/**
  * A context on a member, at a time.
  *
  * @param {number} at - The time
@@ -393,6 +403,54 @@ describe('drops queued for a node that is asleep', () => {
     await deliverQueued(d.daemon.ctx, deliver, () => true);
     assert.deepEqual(sent, [queued.id]);
   });
+
+  for (const what of ['audit entry', 'removal', 'answer to the removal']) {
+    it(`delivers and audits a drop once although the ${what} gets lost`, async t => {
+      await using d = await withSleepy();
+      if (!supportsAnchoredWalk()) {
+        await assert.rejects(queue(d, 'once'), { code: 'E_FORBIDDEN' });
+        return;
+      }
+      await queue(d, 'once');
+      const { audit, kv } = d.services;
+      let sent = 0;
+      const deliver = async (/** @type {any} */ { name }) => {
+        sent += 1;
+        if (what === 'removal') {
+          t.mock.method(kv, 'compareAndSet', away, { times: 1 });
+        } else if (what === 'answer to the removal') {
+          const { compareAndSet } = kv;
+          const saved = async (
+            /** @type {Parameters<typeof compareAndSet>} */ ...args
+          ) => {
+            await compareAndSet(...args);
+            return away();
+          };
+          t.mock.method(kv, 'compareAndSet', saved, { times: 1 });
+        } else {
+          t.mock.method(audit, 'record', away, { times: 1 });
+        }
+
+        return { name };
+      };
+
+      await assert.rejects(deliverQueued(d.daemon.ctx, deliver, () => true));
+      // Its node may be away again by now.
+      await deliverQueued(d.daemon.ctx, deliver, () => false);
+      await deliverQueued(d.daemon.ctx, deliver, () => true);
+
+      assert.equal(sent, 1);
+      const left = await listQueued(d.daemon.ctx);
+      assert.deepEqual(left, []);
+      const entries = await audit.list({ limit: 50 });
+      const puts = entries.filter(
+        (/** @type {any} */ { action }) => action === 'node.files.put'
+      );
+      assert.equal(puts.length, 1);
+      assert.equal(puts[0].data.name, 'once.txt');
+      assert.equal(puts[0].data.error, undefined);
+    });
+  }
 
   it('expires a drop of a member that left the cluster, and a queued file no drop names', async () => {
     await using d = await withSleepy();

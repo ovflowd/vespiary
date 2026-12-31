@@ -100,6 +100,39 @@ const resolveNullableRef = async (value, env) =>
   value === null ? null : resolveValueRef(value, env);
 
 /**
+ * The start of a postgres URL without its `://`, or a login where a path has
+ * none: `user:password@` before any single slash, unless it begins with a
+ * drive (`C:\`). Such a path can still be written with `./` before it. Also
+ * the options of psql (`host=... password=...`), but not those of a socket.
+ */
+const POSTGRES_SLIP =
+  /^["'\s]*postgres(?:ql)?(?::|\/\/|\/[^/]*:.*@)|^(?!socket:).*\bpassword\s*=|^(?![a-z]:[\\/])(?:[^/]*\/\/.*|[^/]*):.*@/i;
+
+/** A socket address with a password, which only the postgres driver reads. */
+const SOCKET_WITH_PASSWORD = /^\s*socket:.*\bpassword\s*=/i;
+
+/** What the driver takes for a URL. From any other it makes a database name. */
+const DRIVER_URL = /^\s*(?:postgres(?:ql)?|socket):\/\//i;
+
+/** A login after `postgres:///`, which the driver takes for the database. */
+const LOGIN_IN_PATH = /^[^?]*:\/\/\/[^?]*:.*@/;
+
+/**
+ * Whether a store URL is a mistyped postgres one. As a path it would become
+ * folders, one of them named after a password, and as a postgres URL it would
+ * put the password into the error.
+ *
+ * @param {string} url - The resolved store URL
+ * @param {string} driver - The store driver
+ * @returns {boolean} True when it must not be used
+ */
+const isMistyped = (url, driver) =>
+  url.includes('://')
+    ? driver === 'sqlite' || !DRIVER_URL.test(url) || LOGIN_IN_PATH.test(url)
+    : POSTGRES_SLIP.test(url) ||
+      (driver !== 'postgres' && SOCKET_WITH_PASSWORD.test(url));
+
+/**
  * Picks the store driver (postgres for a postgres URL, else SQLite); a SQLite
  * path is relative to the home.
  *
@@ -113,6 +146,12 @@ const resolveStore = (configured, url, inHome) => {
   const driver =
     configured ??
     (url && /^postgres(ql)?:\/\//.test(url) ? 'postgres' : 'sqlite');
+
+  if (url && isMistyped(url, driver)) {
+    throw invalid(
+      'store.url is neither a path nor a URL that begins with postgres://user:password@host'
+    );
+  }
 
   if (driver === 'sqlite') {
     return { driver, url: inHome(url ?? SQLITE_FILE_NAME) };

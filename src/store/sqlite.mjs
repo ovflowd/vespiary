@@ -311,6 +311,13 @@ export const openSqliteStore = ({ path }) => {
       path === IN_MEMORY ? null : inspectSqliteFiles(path),
 
     /**
+     * Nothing to shorten: no statement waits for another machine.
+     *
+     * @returns {void}
+     */
+    hurry() {},
+
+    /**
      * Closes the database once running statements finish; later calls are
      * no-ops.
      *

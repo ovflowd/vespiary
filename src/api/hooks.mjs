@@ -5,6 +5,7 @@ import fastifyRateLimit from '@fastify/rate-limit';
 import { ERROR_STATUS } from '#core/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { asCaller } from '#services/people-basics.mjs';
+import { CommitUnknown } from '#store/errors.mjs';
 
 import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
 import { accessUnchanged } from './auth/scope/stream-access.mjs';
@@ -228,7 +229,11 @@ const handleError = async (error, request, reply) => {
 
   if (status === ERROR_STATUS.E_UNAVAILABLE) {
     request.log.info({ err: error }, 'not available now');
-    reply.header('retry-after', RETRY_AFTER_SEC);
+
+    // Programs repeat what has the header, but this change may be saved.
+    if (!(error instanceof CommitUnknown)) {
+      reply.header('retry-after', RETRY_AFTER_SEC);
+    }
   } else if (status >= 500) {
     request.log.error({ err: error }, 'unhandled error');
   }

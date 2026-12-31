@@ -105,7 +105,8 @@ export const revokeJobTokens = async ({ store, tx, events }, id) => {
 };
 
 /**
- * Reads a job after a change.
+ * Reads a job after a change, inside its transaction: once that is saved,
+ * nothing may fail any more and have the caller do it again.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} id - The job id

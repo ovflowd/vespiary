@@ -17,6 +17,23 @@ export const DEFAULT_INTERVALS = {
  */
 export const CLOCK_WARN_MS = 2_000;
 
+/**
+ * How long a starting daemon waits for its database: one that starts with the
+ * machine is up in seconds. A supervisor starts the daemon again after it.
+ */
+export const STORE_WAIT_MS = 60_000;
+
+/** The pause between two tries. */
+export const STORE_RETRY_MS = 5_000;
+
+/**
+ * How long a stopping daemon may ask its database. The shipped units and
+ * containers allow 30 s for the whole stop, launchd 20. A job that is just
+ * saving its commits can add STOP_DRAIN_MS: launchd may then end the daemon as a
+ * crash would, and the next start finishes the job.
+ */
+export const STORE_STOP_MS = 15_000;
+
 export const PIDFILE_MODE = 0o600;
 
 /** How long after its lease ended a job's last usage report still counts. */

@@ -5,7 +5,7 @@ import { newId } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromJson, num, toJson } from '#store/columns.mjs';
-import { inProjects, whereClause } from '#store/sql.mjs';
+import { deleteInSteps, inProjects, whereClause } from '#store/sql.mjs';
 
 import { MAX_SAMPLE_LIMIT, SAMPLE_LIMIT } from './constants.mjs';
 import { clampLimit } from './pagination.mjs';
@@ -167,13 +167,8 @@ async function runningMemory({ store, clock }, projects, since) {
  * @param {number} olderThan - The cut-off, in ms since the epoch
  * @returns {Promise<number>} How many samples were deleted
  */
-const prune = async ({ store }, olderThan) => {
-  const result = await store.run('DELETE FROM samples WHERE at < ?', [
-    olderThan,
-  ]);
-
-  return result.changes;
-};
+const prune = async ({ store }, olderThan) =>
+  deleteInSteps(store, 'samples', ['at < ?', olderThan]);
 
 /**
  * CPU, memory and disk samples for the dashboard's charts.

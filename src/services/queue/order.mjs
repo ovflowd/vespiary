@@ -135,7 +135,7 @@ export const move = async (deps, id, to, actor) => {
     throw invalid(`move must be one of ${QUEUE_MOVES.join(', ')}`);
   }
 
-  await deps.tx.run(async () => {
+  return deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     if (row.state !== 'queued') {
@@ -145,9 +145,9 @@ export const move = async (deps, id, to, actor) => {
     }
 
     await moveRow(deps, row, to, actor);
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -163,7 +163,7 @@ export const move = async (deps, id, to, actor) => {
 export const setPriority = async (deps, id, priority, { by, revision }) => {
   const value = parseInput(prioritySchema, priority, 'priority');
 
-  await deps.tx.run(async () => {
+  return deps.tx.run(async () => {
     const row = await lockJob(deps, id);
 
     if (revision !== undefined && revision !== Number(row.updated_at)) {
@@ -182,7 +182,7 @@ export const setPriority = async (deps, id, priority, { by, revision }) => {
     }
 
     if (Number(row.priority) === value) {
-      return;
+      return reload(deps, id);
     }
 
     const rank = await endRank(deps, value);
@@ -199,7 +199,7 @@ export const setPriority = async (deps, id, priority, { by, revision }) => {
       previousPriority: Number(row.priority),
       by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };

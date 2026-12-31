@@ -2,7 +2,9 @@ import { clearListenEnv, takeListenFds } from '#core/activation.mjs';
 import { endCommands, leadGroups } from '#core/process-group.mjs';
 import { useJailFor } from '#executor/git-jail/index.mjs';
 import { openStore } from '#store/index.mjs';
+import { storeExposure } from '#store/postgres-exposure.mjs';
 
+import { STORE_STOP_MS } from './constants.mjs';
 import { Shutdown } from './shutdown.mjs';
 import { bootNode, loadNode } from './start-node.mjs';
 
@@ -38,7 +40,13 @@ export const startDaemon = async (options = {}) => {
     url: config.store.url,
     log,
   });
-  const shutdown = new Shutdown(log);
+  const exposure = storeExposure(config.store);
+
+  if (exposure) {
+    log.warn(`${exposure}. A later version will not start without either`);
+  }
+
+  const shutdown = new Shutdown(log, () => store.hurry(STORE_STOP_MS));
 
   shutdown.defer(() => store.close());
   // launchd kills the daemon's own group only, 20 s after it asked.

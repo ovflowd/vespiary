@@ -217,6 +217,9 @@ export const ACCOUNT_LABEL_MAX = 100;
  */
 export const PG_EVENTS_LOCK = 770_002;
 
+/** The pause between two looks for a change whose COMMIT got no answer. */
+export const COMMIT_RETRY_MS = 500;
+
 /**
  * kv namespace mapping a node token id to the node id it joined as; pruned
  * along with its token.

@@ -145,7 +145,9 @@ key the host does not list (a profile whose key nothing can check is `info`, not
 warns while an installed component has a [security advisory](updates.md#security-advisories) a
 newer version fixes. On Linux it warns when the daemon holds no SQLite lock on its database, and
 fails when a file of it was deleted under the daemon. When the daemon does not answer, doctor checks
-a PostgreSQL store directly but never opens a SQLite one, since the daemon may still be running.
+a PostgreSQL store directly but never opens a SQLite one, since the daemon may still be running. It
+warns when the way to a PostgreSQL on another machine is [open to
+others](configuration.md#bootstrap-config).
 With an agent user it warns, as the log does at each start, about [programs and settings of the
 daemon's user that belong to another user](security.md#agent-user), who can change them, and names
 their paths and what to do. It does not walk the home again: it shows what the start found and that

@@ -174,10 +174,14 @@ describe('chat copy', () => {
       details: { reason: 'off' },
     });
     const follower = new ApiError(503, 'E_UNAVAILABLE', 'leader');
+    const away = new ApiError(503, 'E_UNAVAILABLE', 'database', {
+      details: { reason: 'store' },
+    });
     const other = new Error('boom');
 
     assert.match(String(chatLoadError(off)?.message), /turned off/);
     assert.match(String(chatLoadError(follower)?.message), /cluster leader/);
+    assert.equal(chatLoadError(away), away);
     assert.equal(chatLoadError(other), other);
     assert.equal(chatLoadError(null), null);
   });

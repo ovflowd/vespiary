@@ -101,7 +101,11 @@ const writeConfig = async ({ input, home, configFile, env }) => {
     return 'unchanged';
   }
 
-  await writeCheckedConfig(configFile, merged, { env, home });
+  await writeCheckedConfig(configFile, merged, {
+    env,
+    home,
+    created: existing === null,
+  });
 
   return existing === null ? 'created' : 'updated';
 };

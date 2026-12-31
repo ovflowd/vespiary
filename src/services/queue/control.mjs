@@ -56,7 +56,7 @@ const cancelledEnd = (row, reason, now) => {
 export const cancel = async (deps, id, actor) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
 
     if (!QUEUE_STATES.includes(row.state)) {
@@ -100,9 +100,9 @@ export const cancel = async (deps, id, actor) => {
       pid: num(row.pid),
       by: actor.by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -117,7 +117,7 @@ export const cancel = async (deps, id, actor) => {
 export const park = async (deps, id, actor) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockJob(deps, id);
 
     if (row.state !== 'queued') {
@@ -140,9 +140,9 @@ export const park = async (deps, id, actor) => {
       reason: 'held',
       by: actor.by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -159,7 +159,7 @@ export const park = async (deps, id, actor) => {
 export const resume = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockForResume(deps, id);
 
     if (row.state !== 'parked' && row.state !== 'cancelled') {
@@ -189,9 +189,9 @@ export const resume = async (deps, id, actor, options = {}) => {
       reason: 'resume',
       by: actor.by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**
@@ -207,7 +207,7 @@ export const resume = async (deps, id, actor, options = {}) => {
 export const retry = async (deps, id, actor, options = {}) => {
   const { store, tx, clock } = deps;
 
-  await tx.run(async () => {
+  return tx.run(async () => {
     const row = await lockForResume(deps, id);
 
     if (!['failed', 'parked', 'cancelled'].includes(row.state)) {
@@ -246,9 +246,9 @@ export const retry = async (deps, id, actor, options = {}) => {
       reason: 'retry',
       by: actor.by,
     });
-  });
 
-  return reload(deps, id);
+    return reload(deps, id);
+  });
 };
 
 /**

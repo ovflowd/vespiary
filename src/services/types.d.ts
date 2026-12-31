@@ -319,6 +319,8 @@ export interface StoreBackup {
 export interface SettingsDeps extends ServiceDeps {
   secretsService: SecretsService;
   cache: Map<SettingsSection, SettingsEntry>;
+  /** How often settings were saved, as far as this process has heard. */
+  saves: { count: number };
   validators: Set<SettingsValidator>;
   /** Unreadable sections already in the log. */
   warned: Set<SettingsSection>;

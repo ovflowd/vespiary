@@ -5,6 +5,7 @@ import { scrubError } from '#core/scrub.mjs';
 import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { hunkJob } from '#git/queue/repair-policy.mjs';
 import { mainModel } from '#providers/usage.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
@@ -315,6 +316,16 @@ const finishFailed = async (runtime, item, { error, metadata }) => {
     return;
   }
 
+  // An earlier try can have recorded the result, and the network lost the
+  // answer. A satellite cannot tell.
+  const { jobs } = runtime.ctx.services;
+  const job = await jobs.get(item.id).catch(() => null);
+  if (job?.state === 'succeeded') {
+    runtime.log.info({ jobId: item.id }, 'the result was recorded before');
+
+    return;
+  }
+
   runtime.log.warn(
     { jobId: item.id },
     'lease lost while finishing; leaving the job to its new holder'
@@ -372,7 +383,8 @@ const conclude = async (runtime, item, { status, metadata }) => {
 
 /**
  * Leaves a job that ended as it is, with its lease, until Git runs in its
- * sandbox again. The monitor asks again, and takes it for no job that hangs.
+ * sandbox or the database answers again. The monitor asks again, and takes it
+ * for no job that hangs.
  * That can take long and nothing of the job runs any more, so its token and its
  * copy of a login end here. A login that cannot be returned now, as on a full
  * disk, stays until the job is finished.
@@ -385,7 +397,7 @@ const putOff = async (runtime, item) => {
   if (!item.waitsForGit) {
     await bestEffort(
       runtime,
-      { what: 'end the access of a job that waits for Git', jobId: item.id },
+      { what: 'end the access of a job that waits', jobId: item.id },
       async () => {
         const { tokenId } = item.state;
         if (tokenId) {
@@ -411,8 +423,8 @@ const putOff = async (runtime, item) => {
 };
 
 /**
- * A push that waits for a credential is tried again later. Anything else waits
- * only while the sandbox cannot take it.
+ * A push that waits is tried again later, and so is all that the database was
+ * away for. Anything else waits only while the sandbox cannot take it.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -421,7 +433,7 @@ const putOff = async (runtime, item) => {
  * @returns {Promise<boolean>} Whether finishing is put off
  */
 const waitsAfter = async (runtime, item, { error, started }) => {
-  if (error instanceof PendingPush) {
+  if (error instanceof PendingPush || isStoreAway(error)) {
     item.nextEndAt = started + CREDENTIAL_RETRY_MS;
 
     return true;
@@ -436,7 +448,8 @@ const waitsAfter = async (runtime, item, { error, started }) => {
  * isolated job was stopped: once nothing of it runs any more, record, repair,
  * commit, push, settle. A job whose result could not be recorded before the
  * daemon stopped stays on disk for the next start, and one that ended while Git
- * cannot run in its sandbox, as on a full disk, waits until it can.
+ * cannot run in its sandbox, as on a full disk, or while the database is away
+ * waits until it can be finished.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job

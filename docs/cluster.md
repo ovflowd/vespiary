@@ -184,7 +184,7 @@ own `cluster.nodeName`:
 
 ```sh
 openssl rand -base64 32 > /etc/vespiary/master.key   # once; copy the same file to every member
-export VESPIARY_STORE_URL=postgres://vespiary:...@db.example.com/vespiary
+export VESPIARY_STORE_URL='postgres://vespiary:...@db.example.com/vespiary?sslmode=verify-full'
 export VESPIARY_MASTER_KEY_FILE=/etc/vespiary/master.key   # or VESPIARY_MASTER_KEY
 export VESPIARY_CLUSTER_MODE=member
 vespiary init --non-interactive --node-name node-a
@@ -197,6 +197,9 @@ extension, searches read all text and `vespiary doctor` says so. An administrato
 `CREATE EXTENSION pg_trgm;` in that database. The role also needs `USAGE` on the schema of the
 extension. The next start builds the indexes. Stop every member before it, as for an upgrade: until
 the indexes are there, no member can write jobs or events, so the leader would lose its lease.
+
+`sslmode=verify-full` encrypts the connection and checks the database's certificate
+([other cases](configuration.md#bootstrap-config)).
 
 Generate the master key before the first `init`, which otherwise creates a new one. A member with a
 different key cannot read the secrets the others stored.

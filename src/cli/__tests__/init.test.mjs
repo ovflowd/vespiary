@@ -401,6 +401,32 @@ describe('vespiary init (non-interactive)', () => {
     );
   });
 
+  it('starts no new installation with a database others can read', async () => {
+    const open = 'postgres://vespiary:hush@db.invalid/vespiary';
+    const fresh = join(temp.dir, 'exposed');
+    /**
+     * @param {string} url - The store
+     * @returns {Promise<CliResult>} What init said
+     */
+    const start = url =>
+      cli(['init', '--non-interactive', '--home', fresh, '--store', url], {
+        env,
+        cwd: temp.dir,
+      });
+
+    const refused = await start(open);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /not encrypted.*sslmode=disable/);
+    assert.doesNotMatch(refused.stderr, /hush/);
+    await assert.rejects(stat(join(fresh, 'config.yaml')));
+
+    const accepted = await start(`${open}?sslmode=disable`);
+    assert.match(accepted.stderr, /ENOTFOUND|EAI_AGAIN/);
+    // Now it exists, and only the daemon and doctor speak of it.
+    const existing = await start(open);
+    assert.match(existing.stderr, /ENOTFOUND|EAI_AGAIN/);
+  });
+
   it('never persists a config that does not load', async () => {
     const original = await readFile(join(home, 'config.yaml'), 'utf8');
     const member = await cli([...args, '--cluster', 'member'], {

@@ -9,9 +9,11 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { after, before, describe, it } from 'node:test';
 
 import { createProvidersModule } from '#providers/index.mjs';
+import { StoreAway } from '#store/errors.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import {
@@ -29,6 +31,7 @@ import {
 import { gateCheck } from '../doctor/environment.mjs';
 import { runtimeChecks } from '../doctor/runtime.mjs';
 import { webauthnCheck } from '../doctor/webauthn.mjs';
+import { reportFailure } from '../index.mjs';
 import { parseSse } from '../sse.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
@@ -267,6 +270,41 @@ describe("the store's files in doctor", () => {
     assert.match(String(store?.detail), /only through the daemon/);
     assert.deepEqual(content, bytes);
     assert.deepEqual(files, ['vespiary.db']);
+  });
+
+  it('says why a PostgreSQL store cannot be reached, as other commands do', async () => {
+    // Two addresses, for which the driver gives an error without a message.
+    const url = 'postgres://localhost:1/vespiary';
+    const state = await daemonChecks(
+      async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      /** @type {any} */ ({ store: { driver: 'postgres', url } })
+    );
+    const store = state.checks.find(check => check.id === 'store');
+    assert.equal(store?.status, 'fail');
+    assert.match(String(store?.detail), /ECONNREFUSED/);
+    assert.equal(state.checks.length, 2);
+
+    const stderr = new PassThrough({ encoding: 'utf8' });
+    const away = new StoreAway(new Error('connect ECONNREFUSED'));
+    reportFailure(/** @type {any} */ ({ stdout: stderr, stderr }), away);
+    assert.match(String(stderr.read()), /ECONNREFUSED/);
+  });
+
+  it('warns of a database that others on the way can read', async () => {
+    const url = 'postgres://u:hush@db.invalid/vespiary';
+    const { checks } = await daemonChecks(
+      async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+      /** @type {any} */ ({ store: { driver: 'postgres', url } })
+    );
+    const check = checks.find(({ id }) => id === 'store-connection');
+
+    assert.equal(check?.status, 'warn');
+    assert.match(String(check?.detail), /not encrypted/);
+    assert.doesNotMatch(JSON.stringify(checks), /hush/);
   });
 });
 

@@ -1,3 +1,10 @@
+import type {
+  ClientBase,
+  PoolClient,
+  PoolConfig,
+  QueryConfig,
+  QueryResult,
+} from 'pg';
 import type { Logger } from 'pino';
 
 import type { STORE_DRIVERS } from './constants.mjs';
@@ -25,6 +32,8 @@ export interface TxOptions {
   serializable?: boolean;
   /** Postgres: the retry budget for serialization failures (default 10). */
   retries?: number;
+  /** Postgres: no time limits, for a migration. */
+  unlimited?: boolean;
 }
 
 /** What is wrong with this process's hold on a SQLite store's files, by file name. */
@@ -43,6 +52,8 @@ export interface Store extends Queryable {
   backup(file: string): Promise<void>;
   /** SQLite on Linux: the files this process holds unlocked or deleted. Null elsewhere. */
   inspectFiles(): Promise<StoreFileHealth | null>;
+  /** Postgres: for a daemon that stops. Whatever still waits after `ms`, or is asked later, fails. SQLite: nothing. */
+  hurry(ms: number): void;
   close(): Promise<void>;
 }
 
@@ -66,6 +77,35 @@ export interface PostgresStoreOptions {
   /** The pool size. */
   max?: number;
   log?: Logger;
+  limits?: PostgresLimits;
+}
+
+/** Time limits in ms, each by default the constant of the same name in constants.mjs. */
+export interface PostgresLimits {
+  connectMs?: number;
+  poolWaitMs?: number;
+  lockMs?: number;
+  idleTxMs?: number;
+  statementMs?: number;
+  answerMs?: number;
+}
+
+export interface PostgresPoolOptions extends Omit<PoolConfig, 'log'> {
+  log?: Logger;
+  limits?: PostgresLimits;
+}
+
+export interface PostgresPool {
+  /** Takes a connection, to be released. */
+  connect(): Promise<PoolClient>;
+  /** Sends one request, without a limit for its answer in an unlimited transaction. */
+  send(
+    client: ClientBase,
+    request: QueryConfig,
+    options?: Pick<TxOptions, 'unlimited'>
+  ): Promise<QueryResult>;
+  hurry: Store['hurry'];
+  close: Store['close'];
 }
 
 export interface Migration {

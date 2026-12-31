@@ -88,6 +88,79 @@ describe('bootstrap config', () => {
     assert.deepEqual(config.masterKey, { env: 'VESPIARY_MASTER_KEY' });
   });
 
+  it('refuses a slip in the start of a store url, without quoting it', async () => {
+    const slips = [
+      'postgres:/u:hush@db/vsp',
+      'postgres:u:hush@db/vsp',
+      'postgres//u:hush@db/vsp',
+      'postgres;//u:hush@db/vsp',
+      'postgres:///u:hush@db/vsp',
+      '//u:hush@db/vsp',
+      'u:hush@db/vsp',
+      'u:hu/sh@db/vsp',
+      'postgres/u:hush@db/vsp',
+      'host=db user=u password=hush dbname=vsp',
+      'db/vsp?user=u&password=hush',
+      'jdbc:postgresql://u:hush@db/vsp',
+      'postgresql:://u:hush@db/vsp',
+      '"postgres://u:hush@db/vsp"',
+    ];
+    /** Refused only where no driver says that it is postgres. */
+    const socket = 'socket:/run/postgresql?db=vsp&password=hush';
+    /** @type {Record<string, string>[]} */
+    const envs = [
+      'Postgres://u:hush@db/vsp',
+      'postgress://u:hush@db/vsp',
+      ' postgres://u:hush@db/vsp',
+      ...slips,
+      socket,
+    ].map(url => ({ VESPIARY_STORE_URL: url }));
+    // `init --store env:NAME` writes the driver too.
+    for (const url of slips) {
+      envs.push({ VESPIARY_STORE_URL: url, VESPIARY_STORE_DRIVER: 'postgres' });
+    }
+
+    for (const env of envs) {
+      await assert.rejects(
+        loadBootstrapConfig({ env: { VESPIARY_HOME: dir, ...env } }),
+        error => {
+          const { message } = /** @type {Error} */ (error);
+          assert.match(message, /begins with postgres:/);
+          assert.doesNotMatch(message, /hu/);
+          return true;
+        }
+      );
+    }
+  });
+
+  it('still takes every path and address that is meant', async () => {
+    for (const [url, driver] of [
+      ['/srv/a:b@c/vsp.db', 'sqlite'],
+      ['/srv//a:b@c/vsp.db', 'sqlite'],
+      ['./a:b@c.db', 'sqlite'],
+      ['data/2026-12-31T10:00@home.db', 'sqlite'],
+      ['me@home/postgres.db', 'sqlite'],
+      ['postgres/vsp.db', 'sqlite'],
+      ['postgres.db', 'sqlite'],
+      ['C:\\Users\\a@b\\vsp.db', 'sqlite'],
+      ['postgres://db/vsp?user=a:b@c', 'postgres'],
+      ['postgres:///vsp?host=/run/postgresql&password=a:b@c', 'postgres'],
+      ['/run/postgresql vsp', 'postgres'],
+      ['Postgres://u:p@db/vsp', 'postgres'],
+      [' postgres://u:p@db/vsp?password=x', 'postgres'],
+      ['socket:/run/postgresql?db=vsp&password=x', 'postgres'],
+    ]) {
+      const { store } = await loadBootstrapConfig({
+        env: {
+          VESPIARY_HOME: dir,
+          VESPIARY_STORE_URL: url,
+          VESPIARY_STORE_DRIVER: driver,
+        },
+      });
+      assert.equal(store.driver, driver, url);
+    }
+  });
+
   it('parses VESPIARY_LISTEN host:port including IPv6', async () => {
     const config = await loadBootstrapConfig({
       env: { VESPIARY_HOME: dir, VESPIARY_LISTEN: '[::1]:7000' },

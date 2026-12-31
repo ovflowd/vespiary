@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { StoreAway } from '#store/errors.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -83,6 +84,35 @@ describe('security module', () => {
     );
     const read = await loadGateConfig({ file });
     assert.deepEqual(read.extraAsk, ['terraform\\s+apply']);
+  });
+
+  it('takes a rule over although the database is away when it hears of it', async t => {
+    const { settings } = daemon.services;
+    const real = settings.getAll;
+    let tries = 0;
+    t.mock.method(settings, 'getAll', async () => {
+      tries += 1;
+      if (tries < 3) {
+        throw new StoreAway(new Error('read ECONNRESET'));
+      }
+      const all = await real();
+
+      return all;
+    });
+
+    await settings.update(
+      'security',
+      { gate: { extraDeny: ['late-rule'] } },
+      { by: 'test' }
+    );
+
+    await waitUntil(
+      async () => {
+        const { extraDeny } = await readGateConfig();
+        return extraDeny.includes('late-rule');
+      },
+      { what: 'gate.json to have the rule' }
+    );
   });
 
   it('refuses extra patterns that are not valid regular expressions', async () => {

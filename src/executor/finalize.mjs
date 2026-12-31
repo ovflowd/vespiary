@@ -4,6 +4,7 @@ import { conflict } from '#core/errors.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
 import { testPath } from '#src/review/convergence.mjs';
+import { isStoreAway } from '#store/errors.mjs';
 
 import { hasChanges, stageLeftovers } from './base-freshness.mjs';
 import { leftoverMessage } from './commit-message.mjs';
@@ -133,6 +134,30 @@ const detachedError = async (context, options) => {
 };
 
 /**
+ * Puts what failed into the result.
+ *
+ * @param {FinalizeResult} result - Completed in place
+ * @param {unknown} error - A failure of Git, the host or the store
+ * @returns {void}
+ */
+const noteFailure = (result, error) => {
+  if (isStoreAway(error) && result.commit) {
+    // It only has to be pushed, or was already.
+    result.storeAway = true;
+
+    return;
+  }
+
+  if (error instanceof PushSecurityError) {
+    result.securityAlert = true;
+  }
+  result.error = scrubText(/** @type {Error} */ (error).message, 1000);
+  result.failureKind = errorKind(error);
+  result.unanswered = unanswered(error);
+  result.retryable = error instanceof UnresolvedMerge;
+};
+
+/**
  * Commits what the agent left uncommitted and pushes the branch when asked. A
  * git failure is reported in the result, not thrown: the job's own result still
  * gets recorded.
@@ -190,13 +215,7 @@ export const finalizeWorkspace = async (context, input) => {
       Object.assign(result, published, { pushed: true });
     }
   } catch (error) {
-    if (error instanceof PushSecurityError) {
-      result.securityAlert = true;
-    }
-    result.error = scrubText(/** @type {Error} */ (error).message, 1000);
-    result.failureKind = errorKind(error);
-    result.unanswered = unanswered(error);
-    result.retryable = error instanceof UnresolvedMerge;
+    noteFailure(result, error);
   }
   await retain(context, input, options, result);
 

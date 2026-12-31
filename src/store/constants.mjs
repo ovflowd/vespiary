@@ -50,8 +50,109 @@ export const PG_NUMERIC_OID = 1700;
 export const PG_UNIQUE_VIOLATION = '23505';
 export const PG_SERIALIZATION_FAILURES = new Set(['40001', '40P01']);
 
+/**
+ * What a server answers while it starts, stops, has no connection left or is
+ * not yet the one that writes after a failover, or when a wait for a lock or a
+ * transaction that did nothing took too long: all pass by themselves, unlike a
+ * wrong password or database, and nothing was saved.
+ */
+export const PG_NOT_READY = new Set([
+  '57P01',
+  '57P02',
+  '57P03',
+  '53300',
+  '25006',
+  '55P03',
+  '25P03',
+]);
+
+/**
+ * What the system says of a server that is away. Anything else, such as a
+ * certificate that is not trusted or a port that cannot exist, stays the same.
+ */
+export const PG_NETWORK_ERRORS = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EPIPE',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+]);
+
+/** The pause between two tries of what waits for the database to be back. */
+export const AWAY_RETRY_MS = 1000;
+
 /** Connections a postgres store pools by default. */
 export const PG_POOL_SIZE = 10;
+
+/**
+ * How long opening a connection may take, sign-in included: three lost
+ * packets are sent again within 7 s.
+ */
+export const PG_CONNECT_MS = 10_000;
+
+/**
+ * How long a transaction may do nothing: only the daemon's own work lies
+ * between its statements. A member that vanished holds its locks this long, so
+ * whoever waits for something, from here down, waits longer than what it may
+ * wait for.
+ */
+export const PG_IDLE_TX_MS = 15_000;
+
+/**
+ * How long a statement waits for a lock. Transactions take milliseconds, but
+ * every commit with an event queues at one lock, each for a write to disk or
+ * for a member that vanished, and others wait for the rows it changed. One
+ * limit for all locks, so who waits behind another never gives up first.
+ */
+export const PG_LOCK_MS = 35_000;
+
+/**
+ * How long a caller waits for one of the pool's connections: all of them may
+ * wait for the same lock.
+ */
+export const PG_POOL_WAIT_MS = 40_000;
+
+/**
+ * How long a statement may run, its waits for locks included. The slowest
+ * searches of a store with 24,000 jobs take under a second, also without a
+ * text index.
+ */
+export const PG_STATEMENT_MS = 60_000;
+
+/**
+ * How long to wait for an answer before the network counts as gone. The
+ * server gives up first where it still can, and says why.
+ */
+export const PG_ANSWER_MS = PG_STATEMENT_MS + 5_000;
+
+/**
+ * Silence after which the system asks whether the other end is still there:
+ * while a long statement runs, nothing else would tell.
+ */
+export const PG_KEEPALIVE_MS = 10_000;
+
+/**
+ * The same from the server, which gives a member up after 40 s: the locks of a
+ * migration, which has no other limit, would stay for two hours.
+ */
+export const PG_SERVER_KEEPALIVE =
+  'SET tcp_keepalives_idle = 10; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3';
+
+/** The longest timer there is, for no limit: the driver takes 0 for unset. */
+export const PG_NO_LIMIT_MS = 2 ** 31 - 1;
+
+/**
+ * For a migration, which takes as long as it takes and may also wait for
+ * another member's: an upgrade that runs into a limit would do so at every
+ * start.
+ */
+export const UNLIMITED = Object.freeze({ unlimited: true });
+
+export const PG_LIFT_LIMITS =
+  'SET LOCAL statement_timeout = 0; SET LOCAL lock_timeout = 0; SET LOCAL idle_in_transaction_session_timeout = 0';
 
 /** Serialization failures a SERIALIZABLE transaction retries by default. */
 export const PG_TX_RETRIES = 10;

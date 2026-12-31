@@ -153,7 +153,9 @@ Add `--force` to apply the seed over what already exists.
 ## Several members
 
 Members share a PostgreSQL. [CloudNativePG](https://cloudnative-pg.io) is a good fit: its app
-Secret has the connection URL under `uri`.
+Secret has the connection URL under `uri`. That URL does not ask for encryption. If you trust the
+cluster's network, say so in `extraEnv` with `PGSSLMODE: disable`. Otherwise make a Secret whose URL
+checks the [certificate](../configuration.md#bootstrap-config).
 
 ```yaml
 replicaCount: 2
@@ -162,6 +164,9 @@ cluster:
 store:
   existingSecret: vespiary-pg-app # CloudNativePG's <cluster>-app Secret
   existingSecretKey: uri
+extraEnv:
+  - name: PGSSLMODE
+    value: disable
 masterKey:
   existingSecret: vespiary-master-key # one key for every member
 ```

@@ -172,6 +172,8 @@ export interface FinalizeResult {
   kept?: string;
   /** Without a commit: the agent has to finish something first. */
   retryable?: boolean;
+  /** With a commit: the database went away before the push was done. */
+  storeAway?: boolean;
   commit: string | null;
   commits: number;
   diffStat?: string;
