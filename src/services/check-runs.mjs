@@ -22,7 +22,7 @@ const PRUNE_STEPS = 200;
 /** SQLite would go through every test of the project instead of the few rows of
  * an index that has steps only. PostgreSQL finds it by itself.
  * @param {ServiceDeps['store']} store - Database
- * @param {'check_history_counted'} index - Whose condition the query has word for word
+ * @param {'check_history_counted'|'check_history_stopped'} index - Whose condition the query has word for word
  * @returns {string} What to put after the name of the table */
 export const indexedBy = ({ driver }, index) =>
   driver === 'sqlite' ? ` INDEXED BY ${index}` : '';
