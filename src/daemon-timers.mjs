@@ -17,7 +17,8 @@ import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
 /**
  * Starts the core periodic tasks: lease reclaim, approval expiry, the node
  * heartbeat, housekeeping, the check of the store's files, the cleanup of
- * dashboard chat files, clock sync and the remote event tail.
+ * dashboard chat files, the sealing of old private chats, clock sync and the
+ * remote event tail.
  *
  * @param {ModuleContext} ctx - The module context
  * @param
@@ -85,6 +86,11 @@ export const startTimers = (ctx, core) => {
   if (ctx.config.cluster.mode !== 'satellite') {
     periodic('unknown-uploads', intervals.housekeepingMs, () =>
       dropUnknownUploads(ctx)
+    );
+    // Not at start: an update can still be rolled back then, to a version that
+    // cannot read what this seals.
+    periodic('seal-chats', intervals.sealChatsMs, () =>
+      services.privateText.sealHistory()
     );
   }
 

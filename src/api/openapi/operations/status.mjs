@@ -247,7 +247,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: "Download a backup of this node's SQLite store",
     description:
-      "A consistent copy made through the daemon's own connection (`VACUUM INTO`) and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made), and `409` for a PostgreSQL store, which `pg_dump` backs up. No other program may open a live `vespiary.db`. The copy holds every private chat in plain text.",
+      "A consistent copy made through the daemon's own connection (`VACUUM INTO`) and checked with `PRAGMA quick_check`, with its SHA-256 in `x-vespiary-sha256`. Audited as `store.backup`. One at a time (`409` while another is made), and `409` for a PostgreSQL store, which `pg_dump` backs up. No other program may open a live `vespiary.db`. The text of private chats is in the copy encrypted with the master key; docs/security.md lists under Private chats what stays plain, which includes old chats in a copy made before they were encrypted.",
     roles: ADMIN,
     produces: 'binary',
   },

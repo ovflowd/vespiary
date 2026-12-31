@@ -120,8 +120,9 @@ export const seedThroughDaemon = async ({
  * accounts alone.
  *
  * @param
- * {DataContext & { masterKey: Parameters<typeof createSecrets>[0], paths: Paths, nodeId: string }}
- * context - The init context, the master key, the home's paths and the node id
+ * {DataContext & { masterKey: Parameters<typeof createSecrets>[0], keyCreated?: boolean, paths: Paths, nodeId: string }}
+ * context - The init context, the master key and whether init made it, the
+ * home's paths and the node id
  * @returns {Promise<DataOutcome>} What seeding did
  */
 export const seedThroughStore = async context => {
@@ -156,6 +157,11 @@ export const seedThroughStore = async context => {
       paths: context.paths,
       nodeId: context.nodeId,
     });
+
+    // The daemon finds the key file in place, and could not tell.
+    if (context.keyCreated) {
+      await services.privateText.recordNewKey();
+    }
 
     if (satellite) {
       onStep('seeding accounts');

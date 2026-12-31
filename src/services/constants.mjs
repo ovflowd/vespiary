@@ -471,6 +471,8 @@ export const UNREADABLE =
   '[Cannot be read: encrypted with another master key.]';
 /** A private chat's request title: never the first line of its text. */
 export const PRIVATE_TITLE = 'Private chat';
+/** The old rows of private chats sealed in one transaction. */
+export const SEAL_BATCH = 200;
 /** The kv namespace and key that hold the id of the key chats are sealed with. */
 export const CHAT_KEY = /** @type {const} */ ({
   namespace: 'private-text',

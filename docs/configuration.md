@@ -148,9 +148,9 @@ it to each node with `VESPIARY_MASTER_KEY` or `VESPIARY_MASTER_KEY_FILE`.
 The text of [private chats](security.md#private-chats) is encrypted with the key too. The first node
 records the id of the key, and each node compares its own at every start. A node with another key
 starts and raises an alert. It writes new chats in plain text, shows the older ones as unreadable and
-holds back their unsent answers. Put the original key back and restart it. A key that Vespiary made
-at a start on a database that already had private chats is not recorded as theirs, also not at later
-starts.
+holds back their unsent answers. Put the original key back and restart it: what it wrote in plain
+text is encrypted after that start. A key that Vespiary made, at a start or with `vespiary init`, on
+a database that already had private chats is not recorded as theirs, also not at later starts.
 
 If the key is lost, the encrypted chats are lost with it, like the stored secrets. To accept a new
 key, stop every node and run this on the database, with the id of the new key, which the alert names

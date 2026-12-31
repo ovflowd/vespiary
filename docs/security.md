@@ -107,12 +107,39 @@ the server. The orchestrator does, as it answers.
 - No [shared folder](#node-file-sharing) reaches `~/.claude/projects` or `~/.codex/sessions`,
   where Claude Code and Codex keep their sessions.
 
+In the database, and so in its backups, the text of a private chat is encrypted with the
+[master key](configuration.md#the-master-key): what the person writes, the answers on their
+requests, the names of their conversations and of the files they upload, and the last private
+message sent to them on a chat platform. Chats written before an upgrade are encrypted about 10
+minutes after the new version starts, once every running member of a cluster can read them.
+
+This stays unencrypted:
+
+- **What Vespiary or the orchestrator puts in a dashboard chat outside a request,** such as the
+  answers to commands, notices and notifications.
+- **Who wrote and when:** names, ids, times, lengths and the titles of requests. A request made
+  from a chat is titled by its platform and sender.
+- **Files:** uploads, chat attachments, job folders and the sessions of the agent CLIs.
+- **What agents and owners write from a chat:** approvals with their notes, job prompts and results,
+  the board and notifications. These may quote or retell it.
+
 The limits, which no setting removes:
 
+- **Whoever has the database and the master key reads everything.** By default the key is a file in
+  Vespiary's data directory, where a SQLite database is too. Keep backups apart from it.
 - **Shell access to the server reads everything:** the database, the CLIs' session files and, with
   `vespiary orchestrator attach`, the session itself. So does a job that runs as the daemon's user
   without isolation, and whoever runs such a job.
-- **A [backup](cli.md) holds every chat in plain text.** Keep it like the database.
+- **Copies made before old chats were encrypted hold them in plain text,** also backups taken after
+  the upgrade but before then, so delete those. File system snapshots do too, as do PostgreSQL's
+  files, its write-ahead log, replicas and base backups until the database has written over the old
+  rows.
+- **Encryption does not stop whoever can write the database** from deleting rows or putting plain
+  text in them.
+- **A node with another master key writes chats in plain text.** It raises an alert. Put the
+  original key back: the next start of a node that has it encrypts what was written meanwhile. What
+  such a node, or an older version, wrote and deleted again before that can stay in the SQLite
+  file.
 - **Acting as somebody reads as them.** An owner can give a person a passkey link or link a chat
   account to them, and the CLI on the server can make a token for anybody
   ([tokens](#tokens)). The person is told about a passkey.

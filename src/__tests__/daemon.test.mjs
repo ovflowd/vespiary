@@ -404,6 +404,30 @@ describe('daemon', () => {
     );
   });
 
+  it('seals the private chats of before, on a timer', async t => {
+    await using test = await startTestDaemon({
+      intervals: { sealChatsMs: 20 },
+    });
+    const { url } = test.daemon.config.store;
+    const store = openStore({ driver: 'sqlite', url });
+    t.after(() => store.close());
+    await store.run(
+      `INSERT INTO requests (id, title, text, source, chat_kind, from_label, status, created_at, updated_at)
+       VALUES ('r_old', 'Private chat', 'of before', 'chat', 'dm', 'Ana', 'closed', 1, 1)`
+    );
+    await waitUntil(
+      async () => {
+        const row = await store.get(
+          "SELECT text_sealed FROM requests WHERE id = 'r_old'"
+        );
+        return row?.text_sealed !== null;
+      },
+      { what: 'the sealing pass' }
+    );
+    const request = await test.services.requests.get('r_old');
+    assert.equal(request.text, 'of before');
+  });
+
   it('applies the seed and mounts module routes under /api/v1 and at the root', async () => {
     await using test = await startTestDaemon({
       seed: {

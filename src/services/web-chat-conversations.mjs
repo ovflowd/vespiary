@@ -14,7 +14,7 @@ import { conversation } from './web-chat-history.mjs';
 const UNNAMED = 'New chat';
 
 /** Vespiary's own names, which SQL compares, so they stay readable. */
-const OWN_NAMES = new Set(['Chat', UNNAMED]);
+export const OWN_NAMES = new Set(['Chat', UNNAMED]);
 
 /**
  * @param {ServiceDeps} deps - Master key and store

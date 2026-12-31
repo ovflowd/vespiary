@@ -60,6 +60,12 @@ export const aadOf = {
 };
 
 /**
+ * @param {string} nodeId - A node
+ * @returns {string} The kv key under which it says which key it seals with
+ */
+export const nodeKey = nodeId => `node:${nodeId}`;
+
+/**
  * @param {Pick<ServiceDeps, 'secrets' | 'store'>} deps - Master key and store
  * @param {string} value - The text
  * @param {string} aad - What it is bound to
@@ -228,6 +234,27 @@ const mayClaim = async (deps, keyCreated) => {
 };
 
 /**
+ * Tells the other nodes that this start of this node seals with the key for
+ * chats. Old chats are sealed only once every live node has said so.
+ *
+ * @param {PrivateTextDeps} deps - The store, master key, clock and node id
+ * @returns {Promise<void>}
+ */
+const publishKey = async deps => {
+  const node = await deps.store.get(
+    'SELECT started_at FROM nodes WHERE id = ?',
+    [deps.nodeId]
+  );
+  if (node) {
+    await setValue(deps, {
+      namespace: CHAT_KEY.namespace,
+      key: nodeKey(deps.nodeId),
+      value: { keyId: deps.secrets.keyId, startedAt: Number(node.started_at) },
+    });
+  }
+};
+
+/**
  * The check at start: compares this node's key with the one chats are sealed
  * with, or records it as that one. A node with another key never seals.
  *
@@ -256,6 +283,7 @@ const claim = async (deps, { keyCreated }) => {
   const ok = stored === secrets.keyId;
   if (ok) {
     lockedNodes.delete(secrets);
+    await publishKey(deps);
   } else {
     lockedNodes.add(secrets);
   }
@@ -267,7 +295,17 @@ const claim = async (deps, { keyCreated }) => {
  * @param {ServiceDeps} deps - The master key
  * @returns {boolean} Whether this node has another key than the one for chats
  */
-const locked = ({ secrets }) => lockedNodes.has(secrets);
+export const locked = ({ secrets }) => lockedNodes.has(secrets);
+
+/**
+ * Records a master key just made, so no start takes it for chats written before.
+ *
+ * @param {PrivateTextDeps} deps - The store, master key and clock
+ * @returns {Promise<void>}
+ */
+const recordNewKey = async deps => {
+  await madeBesideChats(deps, true);
+};
 
 /**
  * Records the last private message sent to a person on a chat channel.
@@ -305,8 +343,8 @@ const lastDm = async (deps, key) => {
  *
  * @param {PrivateTextDeps} deps - The store, master key, clock and secrets
  * @returns {BoundOperations<{ claim: typeof claim,
- * locked: typeof locked, rememberDm: typeof rememberDm, lastDm: typeof
- * lastDm }>} The operations
+ * recordNewKey: typeof recordNewKey, locked: typeof locked,
+ * rememberDm: typeof rememberDm, lastDm: typeof lastDm }>} The operations
  */
 export const createPrivateTextService = deps =>
-  bindOperations(deps, { claim, locked, rememberDm, lastDm });
+  bindOperations(deps, { claim, recordNewKey, locked, rememberDm, lastDm });

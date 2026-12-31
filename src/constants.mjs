@@ -10,6 +10,7 @@ export const DEFAULT_INTERVALS = {
   deletedUploadsMs: MINUTE_MS,
   eventTailMs: 1_000,
   clockSyncMs: 15_000,
+  sealChatsMs: 10 * MINUTE_MS,
 };
 
 /**

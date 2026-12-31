@@ -157,7 +157,9 @@ is older than the CLI and does not say.
 `vespiary backup <file>` writes a checked copy of the SQLite store, made through the daemon's own
 connection, atomically and with mode 0600; `--force` replaces a file that exists. No other program
 may open a live `vespiary.db` ([bare-metal.md](deployment/bare-metal.md#backups)). With PostgreSQL,
-use `pg_dump`. Either copy holds every [private chat](security.md#private-chats) in plain text.
+use `pg_dump`. Either copy holds the text of [private chats](security.md#private-chats) encrypted
+with the master key, so keep the key apart from it. That section lists what stays plain, which
+includes old chats in a copy made before they were encrypted.
 
 `doctor` checks with what the daemon runs with, not with its own shell's environment, which a
 service's (its `PATH`, `VESPIARY_AGENT_USER` in a systemd unit) never reaches. Over the daemon's

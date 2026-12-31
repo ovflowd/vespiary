@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
@@ -8,9 +15,11 @@ import { parse as parseYaml } from 'yaml';
 import { createAuthModule } from '#api/auth/index.mjs';
 import { createClusterModule } from '#cluster/index.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { createSecrets, parseMasterKey } from '#core/secrets.mjs';
 import { createIntegrationsModule } from '#integrations/index.mjs';
 import { validateProviderRoles } from '#providers/roles.mjs';
 import { startDaemon } from '#src/daemon.mjs';
+import { openStore } from '#store/index.mjs';
 import { testDaemonSocket } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { readText } from '#test/repo.mjs';
@@ -498,6 +507,63 @@ describe('vespiary init (non-interactive)', () => {
       bad.stderr,
       /capability must be one of agents, runners, files/
     );
+  });
+
+  it('records a master key that it made beside old private chats', async () => {
+    const lost = join(temp.dir, 'lost-key');
+    const run = () =>
+      cli(
+        [
+          'init',
+          '--non-interactive',
+          '--home',
+          lost,
+          '--listen',
+          '127.0.0.1:0',
+          '--capabilities',
+          'none',
+          '--json',
+        ],
+        { env, cwd: temp.dir }
+      );
+    const marks = async () => {
+      const store = openStore({
+        driver: 'sqlite',
+        url: join(lost, 'vespiary.db'),
+      });
+      try {
+        const rows = await store.all(
+          "SELECT key FROM kv WHERE namespace = 'private-text'"
+        );
+        return rows.map(row => row.key);
+      } finally {
+        await store.close();
+      }
+    };
+    const first = await run();
+    assert.equal(first.code, 0, first.stderr);
+    const none = await marks();
+    assert.deepEqual(none, []);
+    const { masterKey } = first.json();
+    const store = openStore({
+      driver: 'sqlite',
+      url: join(lost, 'vespiary.db'),
+    });
+    await store.run(
+      `INSERT INTO requests (id, title, text, source, chat_kind, from_label, status, created_at, updated_at)
+       VALUES ('r_old', 'Private chat', 'of before', 'chat', 'dm', 'Ana', 'closed', 1, 1)`
+    );
+    await store.close();
+    await rm(masterKey.file);
+
+    const second = await run();
+
+    assert.equal(second.code, 0, second.stderr);
+    assert.equal(second.json().masterKey.created, true);
+    const key = await readFile(masterKey.file);
+    const made = createSecrets(parseMasterKey(key));
+    const recorded = await marks();
+    assert.deepEqual(recorded, [`made:${made.keyId}`]);
   });
 
   it('leaves a home the daemon starts from, with the seeded data', async () => {

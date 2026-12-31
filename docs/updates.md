@@ -519,6 +519,23 @@ is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pa
    verified result the primary stops waiting. Inspect the card, node logs and doctor before
    repairing the node and starting a fresh preview. Package rollback does not revert store data.
 
+Version 0.3 [encrypts private chats](security.md#private-chats). New text is encrypted at once. What
+was written before is encrypted about 10 minutes after the start, when an automatic rollback can no
+longer happen, and in a cluster only once every running member has the new version and the same
+[master key](configuration.md#the-master-key). Backups made until then hold it in plain text.
+
+On SQLite, Vespiary then rewrites the database file once (`VACUUM`), so that no plain copy of the
+old text stays in it, also not of what was cleared or pruned before. It answers nothing while that runs, longer for a larger database, and
+needs free disk space of about twice the database's size. If that fails, as on a full disk, a log
+line says so and the next start tries again.
+
+Going back to a version without that encryption loses nothing, but it cannot read what is
+encrypted. It shows `[Encrypted. Update Vespiary to read this.]` instead, to the person and the
+orchestrator, and sends that notice in place of an answer not yet sent, which then counts as sent.
+Let answers go out before you go back. The text is readable again once you update, and what the
+older version wrote in plain text is encrypted then. An automatic rollback can also happen after
+new text was encrypted.
+
 Going back from 0.2 to 0.1 keeps people working. 0.1 knows no [groups](messaging.md#groups), so it
 gives somebody in groups of your own, or in different groups per project, only the actions they
 have in all their projects, and shows them as `observer`. It gives nobody more, except whoever is

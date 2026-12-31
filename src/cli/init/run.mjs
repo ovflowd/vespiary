@@ -342,6 +342,7 @@ const setUpNode = async (initial, { env, onStep }) => {
   const data = await seedData(node, {
     ...context,
     masterKey: node.masterKey.key,
+    keyCreated: node.masterKey.created,
     paths,
     nodeId: node.nodeId,
   });

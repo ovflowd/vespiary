@@ -278,7 +278,7 @@ export interface Services extends ReviewServices, MachineServices {
   integrationCache: ReturnType<typeof createIntegrationCacheService>;
   webChat: WebChatService;
   privateText: ReturnType<
-    typeof import('./private-text.mjs').createPrivateTextService
+    typeof import('./private-history.mjs').createPrivateChatService
   >;
   usage: UsageService;
   usageWindows: ReturnType<typeof createUsageWindowsService>;
