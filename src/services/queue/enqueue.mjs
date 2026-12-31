@@ -86,10 +86,10 @@ export const enqueueSchema = z.strictObject({
   metadata: z.record(z.string(), z.unknown()).default({}),
 });
 
-const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref, enqueue_default,
+const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, parent_id, provider, model, effort, node_targets, account_id, mode, base_ref, enqueue_default, followup_target,
          branch, labels, node_affinity, priority, rank, state, attempts, max_attempts, created_by, created_at,
          updated_at, metadata, requester_id, review_series_id, issue_links)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?)`;
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** Resolve the provider after the continuation has selected its node.
  * @param {QueueDeps} deps - Services
@@ -136,7 +136,6 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
  * @returns {Promise<Job>} The queued job
  */
 export const enqueue = async (deps, input, actor) => {
-  const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
   const { project, swarm, provider, mode } = await prepare(deps, data);
   applyCpu(data, project, actor.by, mode);
@@ -146,7 +145,7 @@ export const enqueue = async (deps, input, actor) => {
   const { [rerunSource]: rerunId, [followupTarget]: target } = input;
   const { defaultBranch } = project;
   const origin = { managed, rerunId, defaultBranch, by: actor.by, target };
-  await tx.run(async () => {
+  await deps.tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
     await keepLineage(deps, data);
     const at = { project, provider, mode, id: linked.loopRoot ?? id };
@@ -155,7 +154,7 @@ export const enqueue = async (deps, input, actor) => {
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
 
-    await store.run(INSERT_JOB, [
+    await deps.store.run(INSERT_JOB, [
       id,
       project.id,
       data.title,
@@ -170,6 +169,7 @@ export const enqueue = async (deps, input, actor) => {
       mode,
       data.baseRef ?? project.defaultBranch,
       project.defaultBranch ?? '',
+      target ?? null,
       data.branch ?? null,
       toJson(data.labels),
       data.nodeAffinity ?? null,
@@ -186,7 +186,7 @@ export const enqueue = async (deps, input, actor) => {
     ]);
     await recordIssueRequest(deps, id, actor);
     await lineage(deps, data, { id, project, actor, managed }, linked.sources);
-    await tx.append('job.queued', jobSubject({ id }), {
+    await deps.tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
       projectId: project.id,
       title: data.title,

@@ -325,9 +325,12 @@ async function preserveFindings(deps, row, data, outcome) {
     data.history.some(round => round.findings?.length)
   ) {
     const project = await deps.projects.get(row.project_id, { idOnly: true });
-    await fileRemaining({ deps, root: toJob(row), project, data });
+    await fileRemaining(
+      { deps, root: toJob(row), project, data },
+      data.landedHead
+    );
   }
-  if (hasUnfiledFindings(data.history)) {
+  if (hasUnfiledFindings(data)) {
     await deps.tx.append(
       'alert',
       { kind: 'job', id: row.id },

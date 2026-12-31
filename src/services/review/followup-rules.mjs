@@ -1,5 +1,7 @@
 import { cutText } from '#core/text.mjs';
 
+import MarkdownIt from '../../../web/vendor/markdown-it/markdown-it.esm.min.mjs';
+
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Store} from '#store/types.d.ts' */
 
@@ -107,6 +109,35 @@ export const quotable = `(f.private_context=0 OR EXISTS (
 
 const outcomeLine =
   /^(?:[-*]\s+)?Follow-up ([a-f0-9]{12}) (fixed|already fixed|needs a person|open): (\S.*)$/;
+const markdown = new MarkdownIt({ html: true }).disable('inline');
+
+/** Use block positions to keep quotes and code out of the report protocol.
+ * @param {string} text - Report
+ * @yields {string} Top-level prose and the first line of top-level bullets */
+function* outcomeLines(text) {
+  const lines = text.split(/\r\n?|\n/);
+  /** @type {{type:string,level:number,markup:string,map:[number,number]|null}[]} */
+  const tokens = markdown.parse(text, {});
+  for (const [index, token] of tokens.entries()) {
+    if (token.type !== 'paragraph_open' || !token.map) {
+      continue;
+    }
+    const [start, end] = token.map;
+    if (token.level === 0) {
+      yield* lines.slice(start, end);
+    } else {
+      const item = tokens[index - 1];
+      if (
+        item?.type === 'list_item_open' &&
+        item.level === 1 &&
+        (item.markup === '-' || item.markup === '*') &&
+        item.map?.[0] === start
+      ) {
+        yield lines[start];
+      }
+    }
+  }
+}
 
 /** How reports name a finding. It outlives rounds and work items.
  * @param {string} fingerprint - Finding id
@@ -120,7 +151,7 @@ export const refOf = fingerprint => fingerprint.slice(0, 12);
 export function followupOutcomes(text) {
   const outcomes = new Map();
   const unclear = new Set();
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of outcomeLines(text)) {
     const [, ref, status, detail] =
       outcomeLine.exec(line.replaceAll(/[`*_]{1,2}(?=Follow-up)|\*\*/g, '')) ??
       [];

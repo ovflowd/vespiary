@@ -125,9 +125,10 @@ const earlierRefs = (ctx, row) =>
 /** @param {Context} ctx - Locked work item
  * @param {Round} round - Valid review
  * @param {string} source - Repository digest
- * @returns {Promise<Set<string>>} Canonical cards repeated as findings */
+ * @returns {Promise<{reported:Set<string>,opened:Set<string>}>} Repeated cards and all earlier references to them */
 async function recordRepeats(ctx, round, source) {
   const reported = new Set();
+  const opened = new Set(round.findings?.map(item => refOf(item.id)));
   for (const item of round.findings ?? []) {
     const row = await matchingReport(
       ctx.deps,
@@ -137,27 +138,30 @@ async function recordRepeats(ctx, round, source) {
     );
     if (row && !reported.has(row.id)) {
       reported.add(row.id);
+      for (const ref of [refOf(row.fingerprint), ...earlierRefs(ctx, row)]) {
+        opened.add(ref);
+      }
       await recordOutcome(ctx, round, row, { status: 'open', detail: '' });
     }
   }
-  return reported;
+  return { reported, opened };
 }
 
 /** A structured repeat takes precedence over a prose outcome for its card.
  * @param {Context} ctx - Locked work item
  * @param {Round} round - Valid review
- * @param {boolean} hidden - Whether the review can quote personal notes */
+ * @param {boolean} hidden - Whether the review can quote personal notes
+ * @returns {Promise<Set<string>>} References explicitly reported open */
 export async function recordOutcomes(ctx, round, hidden) {
   const source = digest(ctx.project.source);
-  const reported = await recordRepeats(ctx, round, source);
-  const fixed = [];
+  const { reported, opened } = await recordRepeats(ctx, round, source);
+  const refs = { open: opened, fixed: new Set() };
   /** @type {Map<string,{row:Row,ref:string,verdict:Verdict}>} */
   const byCard = new Map();
-  const reportedRefs = new Set(round.findings?.map(item => refOf(item.id)));
   for (const [ref, { status, detail }] of followupOutcomes(
     round.report ?? ''
   )) {
-    if (reportedRefs.has(ref) || (status !== 'fixed' && status !== 'open')) {
+    if (opened.has(ref) || (status !== 'fixed' && status !== 'open')) {
       continue;
     }
     const rows = await outcomeCards(ctx, source, ref);
@@ -166,16 +170,21 @@ export async function recordOutcomes(ctx, round, hidden) {
       if (byCard.get(row.id)?.verdict.status !== 'open') {
         byCard.set(row.id, { row, ref, verdict: { status, detail } });
       }
-    } else if (!rows.length && status === 'fixed') {
+    } else if (!rows.length) {
       // A prior round may have asked about a finding that was never filed.
-      fixed.push(ref);
+      refs[status].add(ref);
     }
   }
   for (const { row, ref, verdict } of byCard.values()) {
     await recordOutcome(ctx, round, row, { ...verdict, hidden });
-    if (verdict.status === 'fixed') {
-      fixed.push(ref, refOf(row.fingerprint), ...earlierRefs(ctx, row));
+    for (const reference of [
+      ref,
+      refOf(row.fingerprint),
+      ...earlierRefs(ctx, row),
+    ]) {
+      refs[verdict.status].add(reference);
     }
   }
-  round.fixed = [...new Set(fixed)];
+  round.fixed = [...refs.fixed];
+  return opened;
 }

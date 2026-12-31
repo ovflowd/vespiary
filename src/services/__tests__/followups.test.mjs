@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
+import { discover } from '#git/queue/enrollment.mjs';
+import { lanes } from '#git/queue/merge.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fingerprint } from '#services/ci.mjs';
 import { knownFindings } from '#services/review/followup-filing.mjs';
@@ -25,6 +27,7 @@ import { DRIVERS } from '#test/stores.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Finding} from '#src/review/contract.mjs' */
+/** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import { RunResult } from '../../store/types.js' */
 
 const all = { projects: null, private: true };
@@ -270,24 +273,70 @@ for (const driver of DRIVERS) {
     ]);
   });
 
-  it(`files what an ended loop left once a manual review approves it (${driver})`, async () => {
-    await using t = await services();
-    const fixed = minor('fixed');
-    const root = await reviewed(t, [finding(), minor('left'), fixed]);
-    await t.services.reviews.control(root, 'cancel');
-    await assertClosed(t, []);
-    await approveByHand(
-      t,
-      root,
-      head,
-      `Follow-up ${refOf(fixed.id)} fixed: covered by a regression test`
-    );
-    await pass(t);
-    await assertClosed(t, [['left', null]]);
-    await land(t, root);
-    await pass(t);
-    await assertClosed(t, [['left', null]]);
-  });
+  for (const later of ['omitted', 'open']) {
+    it(`keeps manual fixes until a later approval explicitly supersedes them (${driver}, ${later})`, async () => {
+      await using t = await services();
+      const fixed = minor('fixed');
+      const root = await reviewed(t, [finding(), minor('left'), fixed]);
+      await t.services.reviews.control(root, 'cancel');
+      await assertClosed(t, []);
+      await approveByHand(
+        t,
+        root,
+        head,
+        `Follow-up ${refOf(fixed.id)} fixed: covered by a regression test`
+      );
+      await pass(t);
+      await assertClosed(t, [['left', null]]);
+      await approveByHand(
+        t,
+        root,
+        head,
+        later === 'open'
+          ? `Follow-up ${refOf(fixed.id)} open: still reproducible`
+          : ''
+      );
+      await land(t, root);
+      await pass(t);
+      await assertClosed(
+        t,
+        later === 'open'
+          ? [
+              ['fixed', null],
+              ['left', null],
+            ]
+          : [['left', null]]
+      );
+    });
+  }
+
+  for (const fence of /** @type {const} */ ([
+    'backticks',
+    'tildes',
+    'lazy block quote',
+  ])) {
+    it(`ignores quoted fixes in a pinned manual approval (${driver}, ${fence})`, async () => {
+      await using t = await services();
+      const open = minor('open');
+      const fixed = minor('fixedOutsideQuote');
+      const root = await reviewed(t, [finding(), open, fixed]);
+      await t.services.reviews.control(root, 'cancel');
+      const quote = `Follow-up ${refOf(open.id)} fixed: the fix job's claim`;
+      const quoted = {
+        backticks: ['  ````markdown', '```', quote, '  ````'].join('\n'),
+        tildes: ['~~~markdown', quote, '~~~'].join('\n'),
+        'lazy block quote': `> The fix job reported:\n${quote}`,
+      }[fence];
+      await approveByHand(
+        t,
+        root,
+        head,
+        `The first minor is still open. The fix job said:\n\n${quoted}\n\nFollow-up ${refOf(fixed.id)} fixed: verified with a regression test`
+      );
+      await pass(t);
+      await assertClosed(t, [['open', null]]);
+    });
+  }
 
   it(`keeps a claimed card open when a manual review overrides the fix (${driver})`, async () => {
     await using t = await services();
@@ -1853,35 +1902,106 @@ it('starts a review follow-up on the branch that received the review', async () 
   assert.equal(job.baseRef, 'integration');
 });
 
-it('queues an independent follow-up on a promoted hosted job branch', async () => {
-  await using t = await createTestServices();
-  const { projects, followups, jobs, queue } = t.services;
-  const project = await projects.create({
-    name: 'demo',
-    sourceKind: 'git',
-    source: 'https://example.test/owner/demo.git',
-    defaultBranch: 'main',
-    providerOverrides: { review: converge },
+for (const checkout of /** @type {const} */ ([
+  'matching',
+  'different',
+  'missing',
+])) {
+  it(`enrolls a follow-up on the formerly promoted lane only with matching checkout evidence (${checkout})`, async () => {
+    await using t = await createTestServices();
+    const { projects, followups, jobs, queue, kv } = t.services;
+    const project = await projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${t.paths.home}/missing.git`,
+      defaultBranch: 'main',
+      providerOverrides: { review: converge },
+    });
+    const old = await queue.enqueue(
+      { project: project.id, title: 'old', prompt: 'edit' },
+      by
+    );
+    const branch = `vespiary/${old.id}`;
+    await finish(t, 'done', {
+      commit: head,
+      pushed: true,
+      mergeBranch: branch,
+    });
+    await t.services.reviews.stop(old.id);
+    await projects.update(project.id, {
+      defaultBranch: branch,
+      providerOverrides: {
+        review: converge,
+        land: { enabled: true, baseBranches: ['main', branch] },
+      },
+    });
+    await reviewed(t, [outside('onPromotedBranch')], {
+      branch: 'fresh',
+      commit: next,
+    });
+    const [card] = await listed(t);
+    const restored = await projects.update(project.id, {
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: {
+        review: { enabled: false },
+        land: { enabled: true, baseBranches: ['main', branch] },
+      },
+    });
+    const { jobId } = await followups.queueJob(all, [card.id], by);
+    const job = await jobs.get(jobId);
+    assert.equal(job.baseRef, branch);
+    assert.equal(job.parentId, null);
+    assert.equal(job.metadata.fixOf, undefined);
+    const commit = 'c'.repeat(40);
+    const completed = await finish(t, 'Done', {
+      commit,
+      baseCommit: head,
+      checkedOutBase: {
+        matching: branch,
+        different: 'main',
+        missing: undefined,
+      }[checkout],
+      pushed: true,
+      mergeBranch: `vespiary/${jobId}`,
+      mergeSource: digest(project.source),
+    });
+    assert.equal(completed.id, jobId);
+    await queue.enqueue(
+      {
+        project: project.id,
+        title: 'manual',
+        prompt: 'r',
+        kind: 'review',
+        parentId: jobId,
+      },
+      by
+    );
+    await finish(t, 'APPROVED', {
+      baseCommit: commit,
+      mergeSource: digest(project.source),
+    });
+    const ctx = /** @type {ModuleContext} */ (
+      /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
+    );
+    await discover(ctx);
+    const bases = await jobs.workBases(restored, [jobId]);
+    assert.equal(
+      bases.get(jobId),
+      checkout === 'matching' ? branch : undefined
+    );
+    const queues = await lanes(ctx);
+    const review = await jobs.latestReview(jobId);
+    const refusal = await kv.get('merge.refused', String(review?.id));
+    assert.deepEqual(
+      queues
+        .filter(lane => lane.entries.some(entry => entry.id === jobId))
+        .map(lane => lane.base),
+      checkout === 'matching' ? [branch] : [],
+      refusal
+    );
   });
-  const old = await queue.enqueue(
-    { project: project.id, title: 'old', prompt: 'edit' },
-    by
-  );
-  const branch = `vespiary/${old.id}`;
-  await finish(t, 'done', { commit: head, pushed: true, mergeBranch: branch });
-  await t.services.reviews.stop(old.id);
-  await projects.update(project.id, { defaultBranch: `refs/heads/${branch}` });
-  await reviewed(t, [outside('onPromotedBranch')], {
-    branch: 'fresh',
-    commit: next,
-  });
-  const [card] = await listed(t);
-  const { jobId } = await followups.queueJob(all, [card.id], by);
-  const job = await jobs.get(jobId);
-  assert.equal(job.baseRef, branch);
-  assert.equal(job.parentId, null);
-  assert.equal(job.metadata.fixOf, undefined);
-});
+}
 
 for (const [entry, base] of /** @type {const} */ ([
   ['selection', 'next'],

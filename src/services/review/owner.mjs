@@ -207,7 +207,7 @@ export async function approve(ctx, job, owner) {
     data.reason = missing;
     return save(ctx, 'blocked', missing);
   }
-  await fileRemaining(ctx);
+  await fileRemaining(ctx, head);
   data.approvedSha = head;
   delete data.pendingTargetReview;
   delete data.reason;

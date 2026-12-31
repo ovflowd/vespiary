@@ -2,8 +2,8 @@ import { hash } from 'node:crypto';
 
 import { cutText } from '#core/text.mjs';
 import { digest } from '#git/queue/policy.mjs';
-import { fromJson } from '#store/columns.mjs';
-import { assignments, sqlList } from '#store/sql.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { assignments, forUpdate, sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { matchingReport } from './followup-match.mjs';
@@ -223,19 +223,21 @@ const fileOutside = item =>
  * checks its change did not cause. The rest waits, since a later round can
  * still fix it.
  * @param {Context} ctx - Locked work item
- * @param {Round} round - Effective review */
+ * @param {Round} round - Effective review
+ * @returns {Promise<Set<string>>} References explicitly reported open */
 export async function fileRound(ctx, round) {
   await file(ctx, round, (round.findings ?? []).filter(fileOutside));
   const hidden = await readsPersonal(ctx, round.reviewId);
-  await recordOutcomes(ctx, round, hidden);
+  return recordOutcomes(ctx, round, hidden);
 }
 
 /** Findings that did not block and that no later round fixed, newest report
  * first. Only blockers of the last round can be left: a passing review
  * verified the earlier ones.
  * @param {Round[]} history - Rounds of one work item
+ * @param {string[]} [fixed] - Manual fixes verified on the same head
  * @returns {{item:FindingDecision,round:Round}[]} What the loop leaves behind */
-function leftovers(history) {
+function leftovers(history, fixed = []) {
   /** @type {Map<string,{item:FindingDecision,round:Round}>} */
   const left = new Map();
   for (const round of history.filter(item => item.reviewedSha)) {
@@ -248,16 +250,28 @@ function leftovers(history) {
       left.set(item.id, { item, round });
     }
   }
-  return [...left.values()].filter(({ item }) => !outsideLoop(item));
+  return [...left.values()].filter(
+    ({ item }) => !outsideLoop(item) && !fixed.includes(refOf(item.id))
+  );
 }
+
+/** @param {Series} data - Review series with its saved manual fixes
+ * @param {unknown} head - Exact commit being considered
+ * @param {string} [workId] - Work that was reviewed
+ * @returns {string[]} Fixes explicitly verified for that work and commit */
+const manualFixesFor = (data, head, workId = data.workId) =>
+  typeof head === 'string'
+    ? (data.manualFixes?.[`${workId}:${head}`] ?? [])
+    : [];
 
 /**
  * A loop ending without a passing review may leave text-only findings,
  * or findings that do not qualify for the follow-up registry.
- * @param {Round[]} history - Reviews after filing
+ * @param {Series} data - Reviews after filing
  * @returns {boolean} Whether anything is left unfiled
  */
-export function hasUnfiledFindings(history) {
+export function hasUnfiledFindings(data) {
+  const { history, landedHead } = data;
   const last = history.findLast(round => round.reviewedSha);
   if (last?.blockers.length && !last.findings?.some(item => item.blocks)) {
     return true;
@@ -265,13 +279,20 @@ export function hasUnfiledFindings(history) {
   if (history.some(round => round.minors?.length && !round.findings?.length)) {
     return true;
   }
-  return leftovers(history).some(({ item, round }) => !round.filed?.[item.id]);
+  return leftovers(history, manualFixesFor(data, landedHead)).some(
+    ({ item, round }) => !round.filed?.[item.id]
+  );
 }
 
 /** File what an approved work item leaves behind.
- * @param {Context} ctx - Locked work item */
-export async function fileRemaining(ctx) {
-  for (const { item, round } of leftovers(ctx.data.history)) {
+ * @param {Context} ctx - Locked work item
+ * @param {unknown} head - Exact commit approved or observed on the target */
+export async function fileRemaining(ctx, head) {
+  const { data } = ctx;
+  for (const { item, round } of leftovers(
+    data.history,
+    manualFixesFor(data, head)
+  )) {
     if (item.blocks) {
       const answer = round.triage?.answers?.find(({ id }) => id === item.id);
       const { severity, reachable } = answer ?? item;
@@ -282,19 +303,50 @@ export async function fileRemaining(ctx) {
   }
 }
 
+/** Carry explicit fixes forward only across approvals of this exact work and head.
+ * @param {Context} ctx - Locked work item
+ * @param {Round} fresh - Validated approving review
+ * @param {Set<string>} opened - References explicitly reported open */
+async function rememberManualFixes({ deps, root, data }, fresh, opened) {
+  const key = `${fresh.workId}:${fresh.head}`;
+  const saved = new Set(manualFixesFor(data, fresh.head, fresh.workId));
+  const fixed = new Set(fresh.fixed).union(saved).difference(opened);
+  fresh.fixed = [...fixed];
+  const known = new Set(
+    data.history.flatMap(round =>
+      (round.findings ?? [])
+        .filter(item => !item.blocks)
+        .map(item => refOf(item.id))
+    )
+  );
+  const retained = fixed.intersection(known);
+  if (!retained.difference(saved).size && !saved.difference(retained).size) {
+    return;
+  }
+  data.manualFixes ??= {};
+  if (retained.size) {
+    data.manualFixes[key] = [...retained];
+  } else {
+    delete data.manualFixes[key];
+  }
+  await deps.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+    toJson(data),
+    root.id,
+  ]);
+}
+
 /** File what an ended loop leaves behind once a manual review approved its
  * work, including eligible findings from the approving review itself.
  * @param {ServiceDeps & {projects:ProjectsService}} deps - Completion
  * @param {Row} work - Approved job
  * @param {Round} [fresh] - Validated findings from the approving review */
 export async function fileAfterLoop(deps, work, fresh) {
-  let root = work;
-  if (work.review_root) {
-    const row = await deps.store.get('SELECT * FROM jobs WHERE id=?', [
-      work.review_root,
-    ]);
-    root = row ?? work;
-  }
+  const { store } = deps;
+  const locked = await store.get(
+    `SELECT * FROM jobs WHERE id=?${forUpdate(store)}`,
+    [work.review_root ?? work.id]
+  );
+  const root = locked ?? work;
   /** @type {Series} */
   const data = fromJson(root.review_data, {});
   if (!data.history?.length && !fresh) {
@@ -304,7 +356,8 @@ export async function fileAfterLoop(deps, work, fresh) {
   const history = data.history ?? [];
   const ctx = { deps, root: toJob(root), project, data: { ...data, history } };
   if (fresh) {
-    await fileRound(ctx, fresh);
+    const opened = await fileRound(ctx, fresh);
+    await rememberManualFixes(ctx, fresh, opened);
   }
   for (const { item, round } of leftovers(
     fresh ? [...history, fresh] : history

@@ -48,6 +48,16 @@ function checkoutBranch(row) {
   return requestedBranch(row.base_ref ?? '');
 }
 
+/** Use the registry's lane only when the checkout agrees with it.
+ * @param {Row} row - Job with a recorded follow-up target
+ * @returns {{base?:string}} Validated branch */
+function followupBase(row) {
+  const target = requestedBranch(row.followup_target);
+  const checked =
+    row.state === 'succeeded' ? row.checked_out_base : checkoutBranch(row);
+  return target && checked === target ? { base: target } : {};
+}
+
 /** Reviews and queue repairs pin a temporary candidate. Other jobs must
  * account for their recorded checkout even when they continue earlier work.
  * @param {ServiceDeps['store']} store - Job history
@@ -62,6 +72,11 @@ async function step(store, project, row) {
       revision.test(row.base_ref))
   ) {
     return { from: row.parent_id ?? row.review_root };
+  }
+  if (row.followup_target) {
+    // The registry resolved where this work belongs before enqueue. A tip
+    // shared with older work cannot turn that target into a stack.
+    return followupBase(row);
   }
   const ref = checkoutBranch(row);
   if (!ref && !revision.test(row.base_ref)) {
@@ -181,7 +196,7 @@ export async function workBases({ store }, project, ids) {
     for (let i = 0; i < keys.length; i += DELETE_CHUNK) {
       const chunk = keys.slice(i, i + DELETE_CHUNK);
       const jobs = await store.all(
-        `SELECT id,kind,state,base_ref,enqueue_default,checked_out_base,metadata ->> 'baseCommit' AS base_commit,
+        `SELECT id,kind,state,base_ref,enqueue_default,followup_target,checked_out_base,metadata ->> 'baseCommit' AS base_commit,
         parent_id,review_root,created_by,metadata ->> 'mergeHead' AS merge_head,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='followUpOf' LIMIT 1) AS follow_up,
         (SELECT related_id FROM job_relations WHERE job_id=jobs.id AND relation='fixOf' LIMIT 1) AS fix,

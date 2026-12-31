@@ -9,7 +9,7 @@ import {
 import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { manualReviewStatuses } from '../review/state.mjs';
-import { rerunSource } from './continuation.mjs';
+import { followupTarget, rerunSource } from './continuation.mjs';
 import { releaseHold } from './control.mjs';
 import { retryWork, rerunLinks, enqueue } from './enqueue.mjs';
 import { rerunNode } from './job-node.mjs';
@@ -132,6 +132,7 @@ export const rerunInput = async (deps, id, options = {}) => {
   // a new job.
   return {
     [rerunSource]: id,
+    ...(row.followup_target && { [followupTarget]: row.followup_target }),
     [retryWork]: unfinishedWork(row, deps.clock.now(), options.startFresh),
     project: job.projectId,
     title: job.title,
