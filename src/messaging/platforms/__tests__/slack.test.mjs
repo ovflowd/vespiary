@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { createProven } from '#test/proven.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -620,7 +621,7 @@ describe('slack channel', () => {
     const fake = fakeBolt();
     const { services, events, paths, nodeId, clock, cleanup } =
       await createTestServices();
-    await services.people.create({
+    await createProven(services, {
       name: 'Bob',
       roles: ['approver'],
       identities: { slack: ['U1'] },

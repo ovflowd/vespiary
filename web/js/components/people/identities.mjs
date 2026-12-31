@@ -4,9 +4,11 @@ import { html } from '../../lib/html.mjs';
 import { identityName } from '../../lib/identities.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
 import { IconActionButton } from '../buttons/icon-action-button.mjs';
 import { Icon } from '../icons.mjs';
 import { Identity, PlatformIcon } from '../identity.mjs';
+import { Badge } from '../ui/badge.mjs';
 import { LookUpNamesButton } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -25,31 +27,45 @@ export const identitiesOf = person =>
   );
 
 /**
- * Opens the person editor for an unlinked chat account.
+ * A link code for whichever account sends it.
  *
- * @param {{ platform: string, onEdit: () => void }} props - Channel and edit action
+ * @param {{ onLink?: () => Promise<void> }} props - What makes the code
+ * @returns {Markup | undefined} The button, when there is something to make one
+ */
+const AnotherAccount = ({ onLink }) =>
+  onLink &&
+  html`<div class="row control-row end">
+    <${ActionButton} class="small" onClick=${onLink}
+      ><${Icon} name="link" />Link code<//
+    >
+  </div>`;
+
+/**
+ * A platform with no account yet, and the link code that adds one.
+ *
+ * @param {{ platform: string, onLink: () => Promise<void> }} props - Channel and
+ * what makes the code
  * @returns {Markup} Platform and action
  */
-const MissingIdentity = ({ platform, onEdit }) =>
+const MissingIdentity = ({ platform, onLink }) =>
   html`<li class="chip">
     <${PlatformIcon} platform=${platform} />${platformLabel(platform)}
-    <button
-      type="button"
+    <${ActionButton}
       class="small"
-      aria-label=${`Link ${platformLabel(platform)}`}
-      onClick=${onEdit}
+      label=${`Link ${platformLabel(platform)}`}
+      onClick=${onLink}
+      ><${Icon} name="link" />Link<//
     >
-      Link
-    </button>
   </li>`;
 
 /**
- * @param {{platform:string,id:string,names:any,unlink?:(platform:string,id:string)=>Promise<void>}} props - A linked account and what unlinks it
+ * @param {{platform:string,id:string,names:any,unproven?:boolean,unlink?:(platform:string,id:string)=>Promise<void>}} props - A linked account, whether no code came from it, and what unlinks it
  * @returns {Markup} Markup for the identity.
  */
-const LinkedIdentity = ({ platform, id, names, unlink }) =>
+const LinkedIdentity = ({ platform, id, names, unproven, unlink }) =>
   html`<li class="chip">
     <${Identity} platform=${platform} id=${id} names=${names} />
+    ${unproven && html`<${Badge} tone="warn">Unproven<//>`}
     ${
       unlink &&
       html`<${IconActionButton}
@@ -61,21 +77,60 @@ const LinkedIdentity = ({ platform, id, names, unlink }) =>
   </li>`;
 
 /**
+ * @param {any} person - A person
+ * @param {[string, string]} account - A platform and an id on it
+ * @returns {boolean} Whether no link code came from it, so it cannot approve
+ */
+const unprovenOf = (person, [platform, id]) =>
+  person.provenIdentities?.includes(`${platform}:${id}`) === false;
+
+/**
+ * What an unproven account cannot do, and the one step that proves it.
+ *
+ * @param {{ person: any, onProve?: () => Promise<void> }} props - Whose they
+ * are, and what makes a link code where the viewer may
+ * @returns {Markup | false} The note, when an account is unproven
+ */
+const Unproven = ({ person, onProve }) =>
+  identitiesOf(person).some(account => unprovenOf(person, account)) &&
+  html`<div class="row between">
+    <p class="muted small">
+      Unproven accounts cannot approve from chat.
+      ${
+        onProve
+          ? html`To prove one, make a link code and send it from that account.`
+          : html`Only ${person.name} can prove one, from their profile.`
+      }
+    </p>
+    ${
+      onProve &&
+      html`<${ActionButton} class="small" onClick=${onProve}
+        ><${Icon} name="link" />Prove an account<//
+      >`
+    }
+  </div>`;
+
+/**
  * Saved identities stay removable even after their channel is disconnected.
  * The dashboard chat uses the person's own account and has no separate link to
  * remove.
  *
  * @param
- * {{ person: any, platforms?: string[] | null, editable?: boolean, onEdit?: () => void, reload?: () => Promise<void> }}
- * props - The person, the chat channels and identity actions, none on a
- * read-only profile. The directory only lists what is linked
+ * {{ person: any, platforms?: string[] | null, editable?: boolean, onLink?: () => Promise<void>, theirs?: boolean, onAnother?: () => Promise<void>, onProve?: () => Promise<void>, reload?: () => Promise<void> }}
+ * props - The person, the chat channels, whether the viewer may unlink, what
+ * makes a link code, whether only the person can make one, what makes one
+ * beside the platforms, what proves an account, and the reload after a change.
+ * The directory only lists what is linked
  * @returns {Markup} The chips, or a note when none is linked
  */
 export const ProfileIdentities = ({
   person,
   platforms,
   editable,
-  onEdit,
+  onLink,
+  theirs,
+  onAnother,
+  onProve,
   reload,
 }) => {
   /**
@@ -100,14 +155,15 @@ export const ProfileIdentities = ({
           platform=${platform}
           id=${id}
           names=${person.identityNames?.[`${platform}:${id}`]}
+          unproven=${unprovenOf(person, [platform, id])}
           unlink=${editable && reload ? unlink : undefined}
         />`
     ),
     platforms?.includes('web') &&
       html`<li class="chip"><${Icon} name="chat" />Dashboard chat</li>`,
-    ...(editable && onEdit ? unlinked(person, platforms) : []).map(
+    ...(onLink ? unlinked(person, platforms) : []).map(
       platform =>
-        html`<${MissingIdentity} platform=${platform} onEdit=${onEdit} />`
+        html`<${MissingIdentity} platform=${platform} onLink=${onLink} />`
     ),
   ].filter(Boolean);
   const channels = platforms?.length !== 0;
@@ -125,6 +181,9 @@ export const ProfileIdentities = ({
         ${chips}
       </ul>`
     }
+    ${channels && theirs && html`<p class="muted small">Only ${person.name} can link their chat accounts, from their profile.</p>`}
+    <${Unproven} person=${person} onProve=${onProve} />
+    <${AnotherAccount} onLink=${onAnother} />
   </div>`;
 };
 

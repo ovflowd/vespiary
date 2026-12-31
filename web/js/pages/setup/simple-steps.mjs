@@ -341,8 +341,9 @@ export const LinkAdvice = ({ platforms }) =>
     ? html`There is no chat channel yet, so there is no chat account to link.
         <a href=${href('/setup/messaging')}>Add a chat channel</a> first, or
         link accounts later.`
-    : html`Then press <em>Link code</em> and send <code>/link CODE</code> in a
-        private message to the bot, to prove the chat account is yours.`;
+    : html`Then press <em>Link code</em> on your own card and send
+        <code>/link CODE</code> in a private message to the bot, to link your
+        chat account. Who can sign in links theirs from their profile.`;
 
 /**
  * Adds the people who talk to Vespiary.
@@ -359,11 +360,7 @@ export const PeopleStep = () => {
       <${LinkAdvice} platforms=${platforms} />
     </p>
     <${StepSection} title="Everyone so far">
-      <${PeoplePanel}
-        compact=${true}
-        platforms=${platforms}
-        chatSetup="/setup/messaging"
-      />
+      <${PeoplePanel} compact=${true} platforms=${platforms} />
     <//>
     <${StepFooter} step="people" nextLabel="Finish" />
   </div>`;

@@ -53,6 +53,7 @@ import type {
 } from './settings-types.d.ts';
 import type { createSourceWritesService } from './source-writes.mjs';
 import type { createTasksService } from './tasks/index.mjs';
+import type { createTokenConversionService } from './token-conversion.mjs';
 import type { createTokensService } from './tokens.mjs';
 import type { createTunnelSessions } from './tunnel-sessions.mjs';
 import type { createUsageWindowsService } from './usage-windows.mjs';
@@ -178,6 +179,9 @@ export interface FileRemotesDeps extends ServiceDeps {
   secretsService: SecretsService;
 }
 export type TokensService = ReturnType<typeof createTokensService>;
+export type TokenConversionService = ReturnType<
+  typeof createTokenConversionService
+>;
 export type UsageService = ReturnType<typeof createUsageService>;
 export type WebSessionsService = ReturnType<typeof createWebSessionsService>;
 
@@ -195,6 +199,8 @@ export interface WebSession {
   personPermissions: PersonPermissions | null;
   personGroups: Person['groups'];
   createdAt: number;
+  /** As the window was when last confirmed; null for an older session. */
+  confirmedUntil: number | null;
   expiresAt: number;
   lastSeenAt: number;
   ip: string | null;
@@ -299,6 +305,7 @@ export interface Services extends ReviewServices, MachineServices {
   nodeCopies: NodeCopiesService;
   tunnelSessions: ReturnType<typeof createTunnelSessions>;
   tokens: TokensService;
+  tokenConversion: TokenConversionService;
   audit: AuditService;
   eventsLog: EventsLogService;
   logs: LogsService;

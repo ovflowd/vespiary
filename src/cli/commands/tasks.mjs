@@ -4,6 +4,8 @@ import { choice, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { fetchProjectNames } from '../jobs.mjs';
 import { registerPlannedTaskCommands } from './planned-tasks.mjs';
+import { registerTaskLinkCommands } from './task-links.mjs';
+import { registerTaskStartCommand } from './task-start.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -142,4 +144,6 @@ export const registerTaskCommands = (io, program) => {
   examples(ls, ['vespiary tasks ls --state needs-attention --project web']);
   bind(io, clientOptions(ls), listTasks);
   registerPlannedTaskCommands(io, tasks);
+  registerTaskStartCommand(io, tasks);
+  registerTaskLinkCommands(io, tasks);
 };

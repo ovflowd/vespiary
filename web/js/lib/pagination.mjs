@@ -25,7 +25,7 @@ export const onePage = (total, size, resized) =>
 export const storageKey = prefix => {
   const { path, query } = location.value;
   const table = path.startsWith('/requests/') ? '/requests' : path;
-  const tab = table === '/security' ? (query.get('tab') ?? 'sessions') : '';
+  const tab = table === '/system' ? (query.get('tab') ?? 'sessions') : '';
   return `vespiary.rows.${table}.${tab}.${prefix}`;
 };
 

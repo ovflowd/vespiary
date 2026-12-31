@@ -9,6 +9,11 @@ import {
 } from './terms.mjs';
 
 /** @import { LiveStream, RequestOptions } from '../types.d.ts' */
+/**
+ * `file` answers `{ blob, name }`: a file to save, not text.
+ *
+ * @typedef {RequestOptions & { file?: boolean }} Options
+ */
 
 /** An error answer of the API, or the daemon being unreachable (`status` 0). */
 export class ApiError extends Error {
@@ -177,6 +182,19 @@ const errorOf = async response => {
   );
 };
 
+/**
+ * A file to save, with the name the server gives it.
+ *
+ * @param {Response} response - A successful answer
+ * @returns {Promise<{ blob: Blob, name: string | null }>} The file
+ */
+const readFile = async response => {
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const blob = await response.blob();
+
+  return { blob, name: /filename="([^"]+)"/.exec(disposition)?.[1] ?? null };
+};
+
 /** How many answers are kept to compare with the server's. */
 const KEPT_ANSWERS = 30;
 
@@ -243,8 +261,8 @@ const NEEDS_PASSKEY = 'E_CONFIRM';
  * @param {string} method - HTTP method
  * @param {string} path - Path below /api/v1
  * @param {unknown} body - JSON body, or undefined for none
- * @param {RequestOptions} [options] - Extra headers and an abort signal
- * @returns {Promise<any>} Parsed JSON, text, or null for 204 and 304
+ * @param {Options} [options] - Extra headers, an abort signal and `file`
+ * @returns {Promise<any>} Parsed JSON, text, a file, or null for 204 and 304
  */
 const request = async (method, path, body, options) => {
   try {
@@ -256,7 +274,10 @@ const request = async (method, path, body, options) => {
       throw error;
     }
 
-    const confirmed = await askConfirmation(error.message);
+    const { minutes } = /** @type {{ minutes?: number }} */ (
+      error.details ?? {}
+    );
+    const confirmed = await askConfirmation(error.message, minutes);
 
     if (!confirmed) {
       throw new ApiError(
@@ -277,8 +298,8 @@ const request = async (method, path, body, options) => {
  * @param {string} method - HTTP method
  * @param {string} path - Path below /api/v1
  * @param {unknown} body - JSON body, or undefined for none
- * @param {RequestOptions} [options] - Extra headers and an abort signal
- * @returns {Promise<any>} Parsed JSON, text, or null for 204 and 304
+ * @param {Options} [options] - Extra headers, an abort signal and `file`
+ * @returns {Promise<any>} Parsed JSON, text, a file, or null for 204 and 304
  */
 const requestOnce = async (method, path, body, options = {}) => {
   const kept = method === 'GET' ? answers.get(path) : undefined;
@@ -303,6 +324,11 @@ const requestOnce = async (method, path, body, options = {}) => {
     throw error;
   }
 
+  if (options.file) {
+    const file = await readFile(response);
+    return file;
+  }
+
   return isJson(response) ? readJson(path, response) : response.text();
 };
 
@@ -316,7 +342,7 @@ export const api = {
    * Reads a resource with GET.
    *
    * @param {string} path - Path below /api/v1
-   * @param {RequestOptions} [options] - Extra headers and an abort signal
+   * @param {Options} [options] - Extra headers, an abort signal and `file`
    * @returns {Promise<any>} The decoded answer
    */
   get: (path, options) => request('GET', path, undefined, options),

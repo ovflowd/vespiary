@@ -3,7 +3,7 @@ import { platformLabel } from '../../lib/format.mjs';
 import { kindInfo } from '../../lib/integration-kinds.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { settingName } from '../../lib/setting-names.mjs';
-import { dataId, targetId } from '../security/names.mjs';
+import { dataId, targetId } from '../system/names.mjs';
 import { job, label, projectPart, textDetail } from './references.mjs';
 
 /** @import {LogEntry} from './rows.mjs' */

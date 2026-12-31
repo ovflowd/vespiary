@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { TASKS_SHOWN, TASK_SORTS } from '#services/constants.mjs';
 
 import { choice, enc, examples, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -24,6 +25,14 @@ const COLUMNS = [
   },
   { key: 'title', max: 60 },
   {
+    key: 'from',
+    /**
+     * @param {any} row - The task
+     * @returns {string} The cell
+     */
+    get: row => (row.fromIssue ? `issue #${row.issue?.key}` : ''),
+  },
+  {
     key: 'why',
     /**
      * @param {any} row - The task
@@ -42,7 +51,7 @@ const COLUMNS = [
  * @param {any[]} tasks - The rows
  * @returns {Promise<void>}
  */
-const print = async (ctx, body, tasks) => {
+export const printTasks = async (ctx, body, tasks) => {
   const client = await ctx.client();
   const names = await fetchProjectNames(client);
 
@@ -67,11 +76,14 @@ const listPlanned = async ctx => {
   const body = await client.get(PATH, {
     project: ctx.opts.project,
     q: ctx.opts.search,
+    state: ctx.opts.state,
+    sort: ctx.opts.sort,
+    job: ctx.opts.job,
     offset: ctx.opts.offset,
     limit: ctx.opts.limit,
   });
 
-  await print(ctx, body, body.tasks);
+  await printTasks(ctx, body, body.tasks);
 };
 
 /**
@@ -90,7 +102,7 @@ const addTask = async (ctx, title) => {
     person,
   });
 
-  await print(ctx, body, [body.task]);
+  await printTasks(ctx, body, [body.task]);
 };
 
 /**
@@ -135,7 +147,7 @@ const setTask = async (ctx, id) => {
   const { task } = await client.get(path);
   const body = await client.patch(path, { revision: task.revision, ...patch });
 
-  await print(ctx, body, [body.task]);
+  await printTasks(ctx, body, [body.task]);
 };
 
 /**
@@ -150,21 +162,7 @@ const moveTask = async (ctx, id, to) => {
     to: choice(MOVES, 'place')(to),
   });
 
-  await print(ctx, body, [body.task]);
-};
-
-/**
- * @param {CommandContext} ctx - The command context
- * @param {string} id - The task
- * @returns {Promise<void>}
- */
-const startTask = async (ctx, id) => {
-  const client = await ctx.client();
-  const path = `${PATH}/${enc(id)}`;
-  const { task } = await client.get(path);
-  const body = await client.post(`${path}/start`, { revision: task.revision });
-
-  await print(ctx, body, [body.task]);
+  await printTasks(ctx, body, [body.task]);
 };
 
 /**
@@ -179,6 +177,13 @@ export const registerPlannedTaskCommands = (io, tasks) => {
     .command('planned')
     .option('--project <name>', 'only tasks of this project')
     .option('--search <text>', 'search titles and texts')
+    .option(
+      '--state <state>',
+      TASKS_SHOWN.join(', '),
+      choice(TASKS_SHOWN, 'state')
+    )
+    .option('--sort <by>', TASK_SORTS.join(', '), choice(TASK_SORTS, 'sort'))
+    .option('--job <id>', 'the task of this job')
     .option(
       '--limit <n>',
       'how many (default 25)',
@@ -218,10 +223,4 @@ export const registerPlannedTaskCommands = (io, tasks) => {
     .argument('<place>', MOVES.join(', '))
     .description("move a task in its project's list");
   bind(io, clientOptions(move), moveTask);
-
-  const start = tasks
-    .command('start')
-    .argument('<id>', 'the task')
-    .description('queue the job of a task');
-  bind(io, clientOptions(start), startTask);
 };

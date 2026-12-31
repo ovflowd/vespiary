@@ -6,22 +6,23 @@ import { toast } from '../../lib/toast.mjs';
 import { ActionButton } from '../buttons/action-button.mjs';
 import { confirmAction } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
+import { makeLinkCode, mayLink } from './link-code.mjs';
 import { removalText } from './removal-text.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { CardActions } from '../people.mjs' */
 
 /**
- * What the viewer may do with a person. A link code is an owner's. Anyone else
+ * What the viewer may do with a person. An owner may all of it. Anyone else
  * who manages every project changes roles, never of an owner or of a list from
  * before roles, and removes somebody whose every role they could take.
  *
  * @param {any} person - A person from GET /people
- * @returns {{ link: boolean, edit: boolean, remove: boolean }} What
+ * @returns {{ edit: boolean, remove: boolean }} What
  */
 const mayWith = person => {
   if (isAdmin()) {
-    return { link: true, edit: true, remove: true };
+    return { edit: true, remove: true };
   }
 
   const groups = person.groups ?? [];
@@ -37,7 +38,7 @@ const mayWith = person => {
       )
     );
 
-  return { link: false, edit, remove };
+  return { edit, remove };
 };
 
 /**
@@ -55,12 +56,8 @@ export const PersonActions = ({ person, passkeys, me, kept, actions }) => {
   const id = encodeURIComponent(person.id);
   /** Creates a one-time link code for this person. */
   const createCode = async () => {
-    const created = await api.post(`/people/${id}/link-code`, {});
-    actions.onLinkCode({
-      person,
-      code: created.code,
-      expiresAt: created.expiresAt,
-    });
+    const created = await makeLinkCode(person);
+    actions.onLinkCode(created);
   };
   /** Removes the person after a confirmation. */
   const remove = async () => {
@@ -84,7 +81,8 @@ export const PersonActions = ({ person, passkeys, me, kept, actions }) => {
     }
   };
 
-  const { link, edit, remove: removes } = mayWith(person);
+  const { edit, remove: removes } = mayWith(person);
+  const link = mayLink({ me, passkeys });
 
   return html`<div class="row control-row end">
     ${

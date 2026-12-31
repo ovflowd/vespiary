@@ -33,36 +33,35 @@ const HELD = /** @type {Record<string, string>} */ ({
 });
 
 /**
- * The jobs of each task, since its last Start, oldest first.
+ * The jobs of each task, oldest first: those since its last Start, and those
+ * somebody linked.
  *
  * @param {TaskDeps} deps - The store
  * @param {PlannedTask[]} tasks - The tasks
  * @returns {Promise<Map<string, Row[]>>} The jobs by task
  */
 export const runsOf = async ({ store }, tasks) => {
-  const started = new Map(
-    tasks.flatMap(task => (task.jobId ? [[task.id, task]] : []))
-  );
-
-  if (started.size === 0) {
+  if (tasks.length === 0) {
     return new Map();
   }
 
-  const ids = [...started.keys()];
+  const byId = new Map(tasks.map(task => [task.id, task]));
   const rows = await store.all(
-    `SELECT id, project_id, task_id, kind, mode, state, parent_id, created_by,
-       review_root, review_status, metadata, EXISTS (SELECT 1 FROM job_relations r
+    `SELECT id, project_id, task_id, task_linked, title, kind, mode, state,
+       parent_id, created_by, review_root, review_status, metadata,
+       EXISTS (SELECT 1 FROM job_relations r
          WHERE r.job_id = jobs.id AND r.relation = 'parent') AS child
-     FROM jobs WHERE task_id IN ${sqlList(ids)} ORDER BY id`,
-    ids
+     FROM jobs WHERE task_id IN ${sqlList([...byId.keys()])} ORDER BY id`,
+    [...byId.keys()]
   );
   const own = rows.filter(row => {
-    const task = started.get(String(row.task_id));
+    const task = byId.get(String(row.task_id));
 
     return (
       task &&
       row.project_id === task.projectId &&
-      String(row.id) >= String(task.jobId)
+      (Boolean(row.task_linked) ||
+        (task.jobId !== null && String(row.id) >= task.jobId))
     );
   });
 
@@ -76,17 +75,22 @@ export const runsOf = async ({ store }, tasks) => {
  * @param {Row} job - A job of a task
  * @returns {boolean} True when its outcome is the task's
  */
-const standsForItself = job =>
+export const standsForItself = job =>
   job.kind === 'agent' &&
   !job.child &&
   (job.review_root === null || job.review_root === job.id) &&
   job.created_by !== 'merge-queue';
 
 /**
+ * The newest job that changes files says it, since only those can land. A
+ * read-only job says it where there is no other.
+ *
  * @param {Row[]} runs - The jobs of a task
  * @returns {Row | undefined} The one whose outcome is the task's
  */
-const mainOf = runs => runs.findLast(standsForItself);
+const mainOf = runs =>
+  runs.findLast(job => standsForItself(job) && job.mode === 'rw') ??
+  runs.findLast(standsForItself);
 
 /**
  * The merge queue's own jobs replay, check and repair work that it lands under
@@ -230,7 +234,9 @@ const settled = (task, runs) => {
     return { state: 'left-out', reason: null, workId: id };
   }
 
-  return task.jobId ? null : { state: 'todo', reason: null, workId: null };
+  return task.jobId || runs.length > 0
+    ? null
+    : { state: 'todo', reason: null, workId: null };
 };
 
 /**
@@ -242,7 +248,7 @@ const settled = (task, runs) => {
  */
 export const standings = async (deps, tasks) => {
   const runs = await runsOf(deps, tasks);
-  const open = tasks.filter(task => task.stage === 'open' && task.jobId);
+  const open = tasks.filter(task => task.stage === 'open');
   const jobs = open
     .flatMap(task => runs.get(task.id) ?? [])
     .filter(job => standsForItself(job) || wroteCommits(job));

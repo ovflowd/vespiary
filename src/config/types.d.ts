@@ -126,6 +126,8 @@ export interface SeedReport {
   people: string[];
   /** `provider/label` of each account. */
   accounts: string[];
+  /** People who can sign in, whose seeded chat ids were not written. */
+  chatAccountsLeftOut?: string[];
 }
 
 export interface ApplySeedOptions {

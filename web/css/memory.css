@@ -105,15 +105,43 @@
   display: grid;
   gap: 0.65rem;
 }
-.memory-list .memory-card > header {
+/* Where the title has too little room, its actions move under it together. */
+.memory-card > header {
   flex-wrap: wrap;
   margin-bottom: 0.35rem;
 }
 .memory-card > header h2 {
-  flex: 1 1 9rem;
+  flex: 1 1 16rem;
+  min-width: 0;
 }
-.memory-card > .row {
+.memory-card > .memory-meta {
   margin-top: 0.75rem;
+}
+dialog .memory-card {
+  box-shadow: none;
+}
+dialog .memory-card + p {
+  margin-block-start: 0.75rem;
+}
+/* A card in a dialog keeps the width for its text. */
+@media (max-width: 600px) {
+  dialog .memory-card {
+    padding: 0.75rem;
+  }
+}
+/* Actions come first, as on a card: at the end of the line, or above it. */
+.memory-bar {
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.memory-bar > .memory-meta {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.memory-bar > .row-actions {
+  margin-left: auto;
 }
 .memory-card .chip {
   padding-inline: 0.55rem;
@@ -121,27 +149,29 @@
 .memory-usage {
   margin-left: auto;
 }
+/* The words stay whole; only the name after them is cut short. */
 .memory-source {
   display: inline-flex;
   gap: 0.3em;
   min-width: 0;
   max-width: 100%;
 }
+.memory-source > span:first-child {
+  flex: none;
+  white-space: nowrap;
+}
+.memory-source > a {
+  min-width: 0;
+}
 .memory-repeats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.75rem;
-  margin-top: 0.65rem;
+  margin: 0.65rem 0 0;
   padding: 0.45rem 0.65rem;
   border-inline-start: 3px solid var(--warn);
   background: var(--surface-2);
   border-radius: var(--radius-sm);
 }
-.memory-repeats p {
-  flex: 1 1 18rem;
-  min-width: 0;
-  margin: 0;
+.memory-bar ~ .memory-repeats {
+  margin-top: 0;
 }
 .memory-empty .empty strong {
   font-size: 1.15rem;

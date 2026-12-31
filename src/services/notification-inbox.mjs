@@ -13,6 +13,11 @@ import {
   STALE_DECISION_MS,
 } from './decision-input.mjs';
 import { changeNotice } from './landing-notice.mjs';
+import {
+  chatAccountNotices,
+  removedAccountNotices,
+  upgradeRemovalNotice,
+} from './notification-chat-notices.mjs';
 import { retained } from './notification-groups.mjs';
 import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
 import {
@@ -303,6 +308,7 @@ const otherSources = async (s, scope, now, rows) => {
     await storeNotices(s, scope, now, rows);
     if (scope.person && can(scope.person, 'instance.owner')) {
       await approvalsInDmNotice(s, now, rows);
+      await upgradeRemovalNotice(s, now, rows);
     }
   }
   await alertNotices(s, now, rows, { recovered, scope });
@@ -312,6 +318,8 @@ const otherSources = async (s, scope, now, rows) => {
   if (scope.recipientId) {
     await webNotices(s, scope.recipientId, rows, recovered);
     await tokenNotices(s, scope.recipientId, now, rows);
+    await chatAccountNotices(s, scope.recipientId, now, rows);
+    await removedAccountNotices(s, scope.recipientId, now, rows);
     await tokenLandingNotices(s, scope.recipientId, now, rows);
   }
 };

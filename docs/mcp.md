@@ -295,7 +295,7 @@ A client finds them from the 401 that `/mcp` answers without a token, whose `WWW
 header names the resource metadata. It registers itself, then sends your browser to the consent
 page. Sign in to the dashboard with your passkey if the page asks (in another tab, then press
 Continue: a link from another site does not carry the dashboard's cookie). It also sends you there
-when you last used your passkey [more than ten minutes ago](security.md#sensitive-actions). Tick the permissions
+when your [passkey confirmation](security.md#sensitive-actions) no longer counts. Tick the permissions
 the client needs. All boxes start empty. The page shows the client ID and return address because
 a client chooses its own name. Only a passkey assigned to a person can connect a client.
 

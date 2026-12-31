@@ -127,6 +127,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'dashboard.paneStreamsPerPrincipal': 'Live consoles per person',
   'dashboard.paneStreamsTotal': 'Live consoles in total',
   'dashboard.sessionTtlHours': 'Sign out when unused for (hours)',
+  'dashboard.confirmationMinutes': 'Ask for the passkey again after (min)',
   // Git policy's own group, not the section of the same key.
   'gitPolicy.landing': 'Landing',
   'gitPolicy.landing.baseBranches': 'Protected branches',

@@ -67,14 +67,18 @@ function entryReason(lane, entry, policy) {
 }
 
 /** A person who may not land must not get their work landed by asking for it.
- * Work that nobody asked for has no such person.
+ * Work that nobody asked for has no such person, and neither has the text of an
+ * issue that somebody only added as a task.
  * @param {ModuleContext} ctx - Daemon
  * @param {Judged} lane - Current queue
  * @param {Entry} entry - Work to land
  * @returns {Promise<string|undefined>} Why who asked for it asks a person */
 const askerReason = async (ctx, lane, entry) => {
   const parts = [entry, ...carried(lane, entry)];
-  const { names, known } = await askedBy(ctx, lane, parts);
+  const { names, known, outside } = await askedBy(ctx, lane, parts);
+  if (outside) {
+    return 'Needs you: it works on an issue, whose words anybody may have written.';
+  }
   if (!known || names.some(name => !name.startsWith('person:'))) {
     return 'Needs you: nobody can tell who asked for it.';
   }

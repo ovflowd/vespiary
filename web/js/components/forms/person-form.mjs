@@ -17,7 +17,6 @@ import { Fieldset } from '../fields/fieldset.mjs';
 import { TextField } from '../fields/text-field.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { FormFooter } from './form-footer.mjs';
-import { IdentitiesField } from './identities-field.mjs';
 import { beyondRoles, initialDraft, save } from './person-access.mjs';
 import { projectNamer, Roles } from './person-roles.mjs';
 
@@ -273,22 +272,16 @@ const AccessFields = ({ person, draft, set, edits }) => {
 /**
  * Creates a person or edits one. POST /people, PATCH /people/:id and
  * PUT /people/:id/groups. Who is no owner names a newcomer and picks roles,
- * and changes only the roles of somebody already there.
+ * and changes only the roles of somebody already there. Chat accounts are not
+ * typed here: their person links them.
  *
  * @param
- * {{ person?: any, platforms?: string[] | null, chatSetup?: string, onDone: (person: any) => void, onCancel?: () => void }}
- * props - The person to edit (none adds one), the platforms with a chat channel
- * (null or none when unknown), where to set one up, called with the saved
- * person, and the cancel handler
+ * {{ person?: any, onDone: (person: any) => void, onCancel?: () => void }}
+ * props - The person to edit (none adds one), called with the saved person, and
+ * the cancel handler
  * @returns {Markup} The form
  */
-export const PersonForm = ({
-  person,
-  platforms,
-  chatSetup,
-  onDone,
-  onCancel,
-}) => {
+export const PersonForm = ({ person, onDone, onCancel }) => {
   const edits = usePersonDraft(person);
   const draft = /** @type {Draft} */ (edits.values);
   const { set } = edits;
@@ -318,17 +311,6 @@ export const PersonForm = ({
       set=${set}
       edits=${edits}
     />
-    ${
-      owner &&
-      html`<${IdentitiesField}
-        draftForm=${edits}
-        identities=${draft.identities}
-        saved=${person?.identities ?? {}}
-        configured=${platforms ?? null}
-        chatSetup=${chatSetup}
-        onChange=${set('identities')}
-      />`
-    }
     <${DraftStatus} form=${edits} />
     <${FormFooter}
       busy=${form.busy}

@@ -1,4 +1,4 @@
-import { actorId, dataId } from '../security/names.mjs';
+import { actorId, dataId } from '../system/names.mjs';
 import { job, label, projectPart, who } from './references.mjs';
 
 /** @import {LogEntry} from './rows.mjs' */

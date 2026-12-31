@@ -102,13 +102,14 @@ const holding = (permissions, projects) => ({
 
 describe('dashboard rights', () => {
   it('opens every page to an owner, and none of theirs to anyone else', () => {
-    for (const path of ['/settings', '/security/tokens', '/people', '/']) {
+    for (const path of ['/settings', '/system', '/people', '/']) {
       assert.equal(pageAllowed(path, OWNER), true, path);
     }
 
     for (const path of [
       '/settings',
       '/settings/dashboard',
+      '/system',
       '/security',
       '/people',
       '/integrations/git',
@@ -238,7 +239,7 @@ describe('dashboard rights', () => {
     const sre = holding(['ask', 'operate'], null);
     const lead = holding(['ask', 'manage'], ['p1']);
 
-    for (const path of ['/settings', '/people', '/security']) {
+    for (const path of ['/settings', '/people', '/system', '/security']) {
       assert.equal(pageRefusal(path, admin), null, path);
       assert.equal(pageRefusal(path, sre), 'manage', path);
       assert.equal(pageRefusal(path, lead), 'manage', path);

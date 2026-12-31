@@ -222,9 +222,7 @@ export const Approve = tab('landing', landing, async ({ canvas }) => {
     landingChange.url
   );
   await expect(dialog.getByText(/^Look at it there before/)).toBeVisible();
-  await expect(
-    dialog.getByRole('button', { name: 'Confirm with passkey' })
-  ).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Land' })).toBeVisible();
   await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
   await expect(post).not.toHaveBeenCalled();
   post.mockRestore();
@@ -1092,7 +1090,7 @@ export const ExpiredGrant = {
       )
     ).toBeVisible();
     const confirm = await within(dialog).findByRole('button', {
-      name: 'Confirm with passkey',
+      name: 'Start approval',
     });
     await expect(confirm).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));

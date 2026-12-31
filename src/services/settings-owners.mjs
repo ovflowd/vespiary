@@ -282,6 +282,32 @@ export const keptByRestore = (section, before, after) =>
   protectedSettings(section, before, after, RESTORABLE);
 
 /**
+ * The settings for owners that decide who can sign in, or who somebody is: the
+ * dashboard's address and passkeys, how long a sign-in lasts, and what a chat
+ * bot asks who wrote.
+ */
+const SIGN_IN_SETTINGS = [
+  'instance.publicUrl',
+  'dashboard.origins',
+  'dashboard.rpId',
+  'dashboard.sessionTtlHours',
+  'messaging.channels',
+].map(path => path.split('.'));
+
+/**
+ * The part of a change of a section that decides it.
+ *
+ * @param {SettingsSection} section - The section
+ * @param {unknown} before - Its value
+ * @param {unknown} after - Its new value
+ * @returns {string[][]} Their paths, the section first
+ */
+export const signInSettings = (section, before, after) =>
+  protectedSettings(section, before, after).filter(path =>
+    isUnder(path, SIGN_IN_SETTINGS)
+  );
+
+/**
  * What needs no passkey of an owner and is for owners of the server all the
  * same: joining machines, chat channels, and which orchestrators there are.
  */

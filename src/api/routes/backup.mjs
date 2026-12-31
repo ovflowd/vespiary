@@ -426,6 +426,8 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/backups/:id/restore/credentials',
+    // Part of a restore, which replaces people and their rights.
+    noToken: true,
     preHandler: inPerson(),
     sensitive: asks(
       'restores',
@@ -436,6 +438,8 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/backups/:id/restore',
+    // A restore replaces people and their rights.
+    noToken: true,
     preHandler: inPerson(),
     sensitive: asks(
       'restores',
@@ -449,6 +453,7 @@ const ROUTES = [
 const UPLOAD = {
   method: 'POST',
   url: '/backups/upload',
+  noToken: true,
   preHandler: inPerson(),
   sensitive: asks('restores', 'Upload a backup to restore'),
   handler: upload,

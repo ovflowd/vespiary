@@ -40,6 +40,48 @@ export const normalizeId = (platform, id) =>
     : id;
 
 /**
+ * @param {Identities} before - The ids a person has
+ * @param {Identities} after - Those they would have
+ * @returns {boolean} True when one of these is new to them, in any spelling
+ */
+export const newIds = (before, after) =>
+  Object.entries(after).some(([platform, ids]) => {
+    const held = new Set(
+      before[/** @type {Platform} */ (platform)]?.map(id =>
+        normalizeId(platform, id)
+      )
+    );
+
+    return (ids ?? []).some(id => !held.has(normalizeId(platform, id)));
+  });
+
+/**
+ * A new list of ids with those the person has already first, so that what goes
+ * to their first account does not move to one just added.
+ *
+ * @param {Identities} before - The ids a person has
+ * @param {Identities} after - Those they would have, normalized
+ * @returns {Identities} The same ids, the held ones first
+ */
+export const heldFirst = (before, after) =>
+  Object.fromEntries(
+    Object.entries(after).map(([platform, ids]) => {
+      const held = new Set(
+        before[/** @type {Platform} */ (platform)]?.map(id =>
+          normalizeId(platform, id)
+        )
+      );
+
+      return [
+        platform,
+        (ids ?? []).toSorted(
+          (a, b) => Number(held.has(b)) - Number(held.has(a))
+        ),
+      ];
+    })
+  );
+
+/**
  * The names of a person's row, of the identities it still holds: an unlinked
  * identity's name goes with it.
  *

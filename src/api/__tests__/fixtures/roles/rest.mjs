@@ -181,6 +181,15 @@ export const REST_ROUTES = {
     needs: 'request@P',
     body: place => ({ project: place, title: 'Planned' }),
   },
+  // Without a Git account no issue is listed or found, which is no refusal.
+  'GET /api/v1/tasks/planned/issues': {
+    needs: 'request@P',
+    path: place => `/api/v1/tasks/planned/issues?project=${place}`,
+  },
+  'POST /api/v1/tasks/planned/issues': {
+    needs: 'request@P',
+    body: place => ({ project: place, issue: '1' }),
+  },
   'GET /api/v1/tasks/planned/:id': 'read@P',
   // Somebody else wrote the task of the test. Who may only post requests
   // changes their own, which planned-tasks.test.mjs shows.
@@ -192,13 +201,26 @@ export const REST_ROUTES = {
     needs: 'steer@P',
     body: () => ({ to: 'top' }),
   },
+  'GET /api/v1/tasks/planned/:id/start': 'steer@P',
   'POST /api/v1/tasks/planned/:id/start': {
     needs: 'steer@P',
     body: () => ({ revision: 1 }),
   },
+  // These take `queue` too, which every group that holds `steer` has.
+  'GET /api/v1/tasks/planned/:id/jobs': 'steer@P',
+  'POST /api/v1/tasks/planned/:id/jobs': {
+    needs: 'steer@P',
+    body: (_, ids) => ({ job: ids.job }),
+  },
+  // The job is not linked, which is answered only to who may unlink.
+  'DELETE /api/v1/tasks/planned/:id/jobs/:jobId': {
+    needs: 'steer@P',
+    path: (_, ids) => `/api/v1/tasks/planned/${ids.task}/jobs/${ids.job}`,
+  },
   'GET /api/v1/tokens': 'read',
   'POST /api/v1/tokens': 'read',
   'DELETE /api/v1/tokens/:id': 'read',
+  'POST /api/v1/tokens/:id/convert': 'owner',
   'GET /api/v1/updates': 'read',
   'POST /api/v1/updates/apply': 'owner',
   'POST /api/v1/updates/check': {

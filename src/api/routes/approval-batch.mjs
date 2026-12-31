@@ -210,11 +210,8 @@ export const landsMany = async (ctx, request) => {
   const auth = authOf(request);
 
   if (input.action === 'review' && input.reviewChoice === 'land') {
-    const selected = await selectedApprovals(ctx, auth, input.ids);
-
     return {
       line: 'landing',
-      since: Math.max(...selected.map(({ createdAt }) => createdAt)),
       sentence: `Accept the open findings of ${counted(new Set(input.ids).size, 'review')}`,
     };
   }
@@ -412,18 +409,17 @@ async function dismissSelected(ctx, request, pending, batch) {
   return pending.ref;
 }
 
-/** Accepting open findings takes a confirmation newer than the request.
+/** Accepting open findings takes a passkey confirmation.
  * @param {Auth} auth - Caller
- * @param {Approval} pending - Selected review
  * @param {string|undefined} choice - Review action
  * @param {number} now - When the batch was sent
  * @returns {boolean} Whether a passkey confirmed that the review lands */
-function confirmsReview(auth, pending, choice, now) {
+function confirmsReview(auth, choice, now) {
   if (choice !== 'land') {
     return false;
   }
-  if (!isConfirmed(auth, now, pending.createdAt)) {
-    throw forbidden('Confirm with your passkey after the review request.');
+  if (!isConfirmed(auth, now)) {
+    throw forbidden('Accepting open findings takes your passkey.');
   }
   return true;
 }
@@ -470,7 +466,7 @@ export const bulkDecide = async (ctx, request) => {
     if (isDecision(pending)) {
       throw conflict('Choose one of the decision options');
     }
-    const confirmed = confirmsReview(auth, pending, reviewChoice, now);
+    const confirmed = confirmsReview(auth, reviewChoice, now);
     if (input.action === 'cancel') {
       if (pending.kind === 'approval' || pending.kind === 'land') {
         throw conflict('This request cannot be withdrawn in bulk');

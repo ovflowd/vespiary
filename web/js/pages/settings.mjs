@@ -31,6 +31,7 @@ import { CapacitySettings } from './settings/capacity.mjs';
 import { DashboardSettings } from './settings/dashboard.mjs';
 import { MergeProjects } from './settings/merge-project.mjs';
 import { SectionEditor, useSectionTabs } from './settings/section-editor.mjs';
+import { SignInSettings } from './settings/sign-in.mjs';
 import { StandingAnswers } from './settings/standing-answers.mjs';
 import { StandingApprovals } from './settings/standing-approvals.mjs';
 import { SetupAdvanced } from './setup/action.mjs';
@@ -138,7 +139,8 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
  */
 const SelectedSettings = props => {
   if (props.current === 'dashboard') {
-    return html`<${DashboardSettings} />`;
+    return html`<${DashboardSettings} />
+      ${isAdmin() && html`<${SignInSettings} />`}`;
   }
   if (props.current === 'standingApprovals' && isAdmin()) {
     return html`<${StandingApprovals} />`;
@@ -162,7 +164,13 @@ const visibleSections = (schemaSections, owner) => {
 
   visible.dashboard = {
     type: 'object',
-    properties: { liveActivityEvents: { type: 'integer' } },
+    properties: {
+      liveActivityEvents: { type: 'integer' },
+      ...(owner && {
+        confirmationMinutes: { type: 'integer' },
+        sessionTtlHours: { type: 'integer' },
+      }),
+    },
   };
   if (owner) {
     visible.standingApprovals = { type: 'object', properties: {} };

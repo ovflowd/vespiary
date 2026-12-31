@@ -5,6 +5,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { openStore } from '#store/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
+import { createProven } from '#test/proven.mjs';
 import { ageSessions } from '#test/sessions.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -181,7 +182,7 @@ describe('messaging routes', () => {
   });
 
   it('lets an owner approve their agent token’s requests in chat', async () => {
-    const owner = await d.services.people.create({
+    const owner = await createProven(d.services, {
       name: 'Owner',
       roles: ['owner'],
       identities: { telegram: ['42'] },

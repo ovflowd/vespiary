@@ -19,6 +19,7 @@ export const toTask = row => ({
   personId: row.person_id === null ? null : String(row.person_id),
   issue: fromJson(row.issue, null),
   jobId: row.job_id === null ? null : String(row.job_id),
+  fromIssue: Boolean(row.from_issue),
   createdBy: String(row.created_by),
   doneBy: row.done_by === null ? null : String(row.done_by),
   createdAt: Number(row.created_at),
@@ -49,36 +50,61 @@ export const findTask = async ({ store }, id, { lock } = {}) => {
   return toTask(row);
 };
 
+const ORDERS = {
+  order: `CASE WHEN stage = 'open' THEN 0 ELSE 1 END,
+    CASE WHEN stage = 'open' THEN project_id END,
+    CASE WHEN stage = 'open' THEN rank END, updated_at DESC, id`,
+  updated: 'updated_at DESC, id',
+  title: 'LOWER(title), id',
+};
+
 /**
- * One page of tasks: the open ones by project and place, then the others, the
- * latest first.
+ * One page of tasks. By `order`, the open ones by project and place, then the
+ * others, the latest first.
  *
  * @param {TaskDeps} deps - The store
- * @param {TaskQuery} query - Readable projects, filters and the page
- * @returns {Promise<{ rows: Row[], total: number, open: number }>} The page
+ * @param {TaskQuery & { stage?: PlannedTask['stage'] }} query - Readable
+ * projects, filters and the page, without a `limit` for all
+ * @returns {Promise<{ rows: Row[], total: number, open: number, done: number, leftOut: number }>}
+ * The page, how many match, and how many there are by stage
  */
 export const pageRows = async ({ store }, query) => {
-  const { scope, project, q, offset = 0, limit = 50 } = query;
-  const { where, params } = whereClause([
+  const { scope, project, q, stage, sort = 'order', offset = 0, limit } = query;
+  const filters = [
     inProjects('project_id', scope),
-    project ? ['project_id = ?', project] : null,
+    project
+      ? /** @type {[string, string]} */ (['project_id = ?', project])
+      : null,
     textSearch(['title', 'body'], q),
-  ]);
+  ];
+  const all = whereClause(filters);
   const counts = await store.get(
-    `SELECT COUNT(*) AS total, SUM(CASE WHEN stage = 'open' THEN 1 ELSE 0 END) AS open
-     FROM tasks ${where}`,
-    params
+    `SELECT COUNT(*) AS total, SUM(CASE WHEN stage = 'open' THEN 1 ELSE 0 END) AS open,
+       SUM(CASE WHEN stage = 'done' THEN 1 ELSE 0 END) AS done
+     FROM tasks ${all.where}`,
+    all.params
   );
+  const { where, params } = whereClause([
+    ...filters,
+    stage ? ['stage = ?', stage] : null,
+  ]);
+  const page = limit === undefined ? '' : 'LIMIT ? OFFSET ?';
   const rows = await store.all(
-    `SELECT * FROM tasks ${where}
-     ORDER BY CASE WHEN stage = 'open' THEN 0 ELSE 1 END,
-       CASE WHEN stage = 'open' THEN project_id END,
-       CASE WHEN stage = 'open' THEN rank END, updated_at DESC, id
-     LIMIT ? OFFSET ?`,
-    [...params, limit, offset]
+    `SELECT * FROM tasks ${where} ORDER BY ${ORDERS[sort]} ${page}`,
+    limit === undefined ? params : [...params, limit, offset]
   );
+  const open = num(counts?.open) ?? 0;
+  const done = num(counts?.done) ?? 0;
+  const every = Number(counts?.total);
+  const byStage = { open, done, dropped: every - open - done };
 
-  return { rows, total: Number(counts?.total), open: num(counts?.open) ?? 0 };
+  return {
+    rows,
+    total: stage ? byStage[stage] : every,
+    open,
+    done,
+    leftOut: byStage.dropped,
+  };
 };
 
 /**

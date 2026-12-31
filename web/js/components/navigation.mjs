@@ -143,8 +143,8 @@ const NAV = [
     group: 'Configure',
   },
   {
-    path: '/security',
-    label: 'Security',
+    path: '/system',
+    label: 'System',
     icon: 'security',
     group: 'Configure',
   },

@@ -67,7 +67,13 @@ const ADMIN_PAGES = [
 ];
 
 /** The pages of who manages every project. */
-const MANAGER_PAGES = ['/people', '/messaging', '/settings', '/security'];
+const MANAGER_PAGES = [
+  '/people',
+  '/messaging',
+  '/settings',
+  '/system',
+  '/security',
+];
 
 /**
  * The runner pools and each pool's own page, for who operates every project,

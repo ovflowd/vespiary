@@ -435,32 +435,6 @@ describe('what is done with a token', () => {
     }
   });
 
-  it('leaves the last owner who can sign in their passkey', async () => {
-    const { api } = await tokenOf(olga, ['owner']);
-    const all = await d.services.webSessions.listCredentials();
-    const others = await d.services.people.withRoles(['owner']);
-    const own = all.find(({ personId }) => personId === olga.id);
-
-    for (const { id } of all.filter(({ personId }) =>
-      others.some(person => person.id === personId && person.id !== olga.id)
-    )) {
-      const { status } = await api('DELETE', `/auth/passkeys/${id}`);
-      assert.equal(status, 204);
-    }
-
-    for (const [method, path, body] of /** @type {const} */ ([
-      ['DELETE', `/auth/passkeys/${own?.id}`],
-      ['PATCH', `/people/${olga.id}`, { roles: ['member'] }],
-      ['DELETE', `/people/${olga.id}`],
-    ])) {
-      const { status, body: answer } = await api(method, path, body);
-      assert.ok(status >= 400, `${method} ${path}: ${status}`);
-      assert.match(answer.error.message, /passkey/);
-    }
-
-    await signIn(d, others.find(({ id }) => id !== olga.id)?.id ?? '');
-  });
-
   it('silences no notice of its person', async () => {
     const { api } = await tokenOf(olga, ['owner']);
     const read = await api('GET', '/notifications');

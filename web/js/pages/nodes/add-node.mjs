@@ -179,7 +179,7 @@ export const JoinCommand = ({ created, onDone }) =>
   html`<div class="stack">
     <${Notice} tone="warn" title="Shown once">
       Copy the command now. It adds one machine and stops working after 24
-      hours. If you lose it, revoke the token under Security and add the node
+      hours. If you lose it, revoke the token under System and add the node
       again.
     <//>
     <p>Choose one command for ${created.name || 'the new machine'}.</p>

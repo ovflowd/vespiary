@@ -19,6 +19,7 @@ import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { dropGoneLeaves } from './check-steps.mjs';
+import { capConfirmations } from './confirmation-cap.mjs';
 import { assertGitUser } from './git-addresses.mjs';
 import { recordRuleChanges, ruleRevisions } from './landing-revisions.mjs';
 import { assertRuleChange, loosensDefaults } from './landing-rules.mjs';
@@ -401,6 +402,7 @@ const write = async (deps, names, patches, options) => {
       by: options.by ?? null,
     });
     await changeWith(deps, current, { value, version: entry.version });
+    await capConfirmations(deps, current, entry);
     entries.push(entry);
   }
   return entries;

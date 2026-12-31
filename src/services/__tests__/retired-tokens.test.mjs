@@ -14,7 +14,7 @@ const BEFORE = MIGRATIONS.filter(({ id }) => id < '107');
 const REFUSED = {
   code: 'E_UNAUTHENTICATED',
   message:
-    /no longer works since Vespiary 0\.3\.0: make a new one, with `vespiary tokens create/,
+    /no longer works since Vespiary 0\.3\.0: .*make a new one, with `vespiary tokens create/,
 };
 
 /** @type {[TokenRole, string | null][]} Made by hand with a role */

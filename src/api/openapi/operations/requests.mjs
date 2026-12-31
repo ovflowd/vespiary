@@ -25,7 +25,7 @@ import { ADMIN, ORCHESTRATOR, ORCHESTRATOR_OR_AGENT, READ } from '../roles.mjs';
 /** @import { Operation } from '../types.d.ts' */
 
 const ACCEPTS =
-  ' Accepting review findings with `reviewChoice: land` takes `manage` in the project like any other answer, and a dashboard session with a passkey confirmation newer than the request and its reference in `confirm`. API tokens and the CLI on the server may not. This queues the reviewed commit for checks.';
+  ' Accepting review findings with `reviewChoice: land` takes `manage` in the project like any other answer, and a dashboard session with a passkey confirmation that still counts and its reference in `confirm`. API tokens and the CLI on the server may not. This queues the reviewed commit for checks.';
 
 /**
  * Approving, denying and cancelling share their shape.
@@ -196,7 +196,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Reject, withdraw, dismiss or decide selected approvals',
     description:
-      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation of the last ten minutes covers the batch, or a person’s own token as for one. The review action is for stuck reviews only. With `reviewChoice: land` it takes `manage` in each project and a dashboard session with a passkey confirmation newer than the selected requests, and queues the accepted commits for checks.',
+      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. The land action selects only verified landing options, takes `steer` and `land` in their project, and one passkey confirmation that still counts covers the batch, or a person’s own token as for one. The review action is for stuck reviews only. With `reviewChoice: land` it takes `manage` in each project and a dashboard session with a passkey confirmation that still counts, and queues the accepted commits for checks.',
     roles: ADMIN,
     action: 'approve',
     person: 'may `steer` in the project',

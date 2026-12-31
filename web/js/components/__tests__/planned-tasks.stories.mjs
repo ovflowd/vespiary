@@ -5,6 +5,7 @@ import { html, render } from '../../lib/html.mjs';
 import { location as route, navigate } from '../../lib/router.mjs';
 import { toasts } from '../../lib/toast.mjs';
 import { TasksPage } from '../../pages/tasks.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -78,12 +79,108 @@ const TASKS = [
   }),
 ];
 
+const ISSUES = [
+  {
+    key: '12',
+    url: 'https://github.com/acme/web/issues/12',
+    title: 'Settings page is unreadable at night',
+    taskId: 'tk_known',
+  },
+  {
+    key: '31',
+    url: 'https://github.com/acme/web/issues/31',
+    title: 'The export button does nothing on Safari',
+    taskId: null,
+  },
+];
+
+/** The jobs of the first task, and those it could take. */
+const DETAIL = {
+  jobs: [
+    { id: 'j_9', title: 'Try a theme switch', state: 'failed', linked: true },
+  ],
+  jobCount: 1,
+};
+const CANDIDATES = [
+  { id: 'j_7', title: 'Colours for the night', state: 'running' },
+];
+
+/**
+ * @param {URL} url - A list request
+ * @returns {Record<string, unknown>} The page, as the daemon narrows it
+ */
+const listed = url => {
+  const { tasks } = daemon;
+  const open = tasks.filter(item => item.stage === 'open');
+  const counted = { open: open.length, done: tasks.length - open.length };
+  const show = url.searchParams.get('state');
+  const shown =
+    show === 'done' ? tasks.filter(item => !open.includes(item)) : open;
+  const columns = {
+    todo: open.filter(item => item.state === 'todo').length,
+    active: open.filter(item => ['running', 'done'].includes(item.state))
+      .length,
+    'needs-you': open.filter(item => item.state === 'needs-you').length,
+  };
+
+  // A card of the board comes without its text.
+  const cards = open.map(({ body: _body, ...card }) => card);
+
+  return {
+    tasks: url.searchParams.get('view') === 'board' ? cards : shown,
+    total: shown.length,
+    offset: 0,
+    leftOut: 0,
+    columns,
+    ...counted,
+  };
+};
+
+/** Where the signed-in story person's choice of view is kept. */
+const VIEW_KEY = 'vespiary.tasks.view.person_story';
+
 /** What the daemon has, and what it was told. */
 const daemon = {
   tasks: TASKS,
   sent: /** @type {{ method: string, path: string, body: any }[]} */ ([]),
   /** The answer to a Start, or nothing for a success. */
   refusal: '',
+  /** What somebody rewrites just before the first Start arrives. */
+  rewrite: /** @type {Record<string, unknown> | null} */ (null),
+  /** The words of a task's issue, as the Git host gives them. */
+  written: /** @type {{ title: string, body: string } | null} */ (null),
+};
+
+/**
+ * @param {any} item - A task
+ * @returns {Response} What Start would queue of it
+ */
+const preview = ({ revision, startable, title, body, fromIssue, issue }) =>
+  Response.json({
+    preview: {
+      revision,
+      startable,
+      title,
+      body,
+      issue: fromIssue ? issue : null,
+      written: fromIssue ? daemon.written : null,
+    },
+  });
+
+/** @returns {Response | null} The refusal of a Start, if it is refused */
+const refusedStart = () => {
+  const { refusal, rewrite } = daemon;
+
+  if (rewrite) {
+    daemon.tasks = [{ ...daemon.tasks[0], ...rewrite }];
+    daemon.rewrite = null;
+  }
+
+  const message = rewrite ? 'This task changed meanwhile.' : refusal;
+
+  return message
+    ? Response.json({ error: { code: 'E_CONFLICT', message } }, { status: 409 })
+    : null;
 };
 
 /**
@@ -92,25 +189,40 @@ const daemon = {
  * @returns {Response} The answer about tasks
  */
 const answer = (url, method) => {
+  if (method === 'GET' && url.pathname.endsWith('/jobs')) {
+    return Response.json({ jobs: CANDIDATES, page: 1, more: false });
+  }
+
+  if (method === 'GET' && url.pathname.endsWith('/issues')) {
+    return Response.json({ issues: ISSUES, page: 1, more: true });
+  }
+
+  if (method === 'GET' && url.pathname.endsWith('/start')) {
+    const id = url.pathname.split('/').at(-2);
+
+    return preview(daemon.tasks.find(item => item.id === id));
+  }
+
+  if (method === 'GET' && /\/planned\/tk_[\w-]+$/.test(url.pathname)) {
+    const id = url.pathname.split('/').at(-1);
+    const one = daemon.tasks.find(item => item.id === id);
+
+    return Response.json({ task: { ...one, ...DETAIL } });
+  }
+
   if (method === 'GET') {
-    const open = daemon.tasks.filter(item => item.stage === 'open').length;
-
-    return Response.json({
-      tasks: daemon.tasks,
-      total: daemon.tasks.length,
-      offset: 0,
-      open,
-    });
+    return Response.json(listed(url));
   }
 
-  if (url.pathname.endsWith('/start') && daemon.refusal) {
-    return Response.json(
-      { error: { code: 'E_CONFLICT', message: daemon.refusal } },
-      { status: 409 }
-    );
+  const refused = url.pathname.endsWith('/start') && refusedStart();
+
+  if (refused) {
+    return refused;
   }
 
-  return Response.json({ task: daemon.tasks[0] });
+  const jobs = url.pathname.includes('/jobs') ? DETAIL : {};
+
+  return Response.json({ task: { ...daemon.tasks[0], ...jobs } });
 };
 
 /**
@@ -125,6 +237,8 @@ const open =
   (query = '', state = {}) =>
   (/** @type {{ canvasElement: HTMLElement }} */ { canvasElement }) => {
     const before = route.peek();
+    const view = localStorage.getItem(VIEW_KEY);
+    localStorage.removeItem(VIEW_KEY);
     const real = globalThis.fetch;
     const stream = spyOn(api, 'stream').mockReturnValue(
       /** @type {EventSource} */ (
@@ -134,7 +248,11 @@ const open =
         })
       )
     );
-    Object.assign(daemon, { tasks: TASKS, sent: [], refusal: '' }, state);
+    Object.assign(
+      daemon,
+      { tasks: TASKS, sent: [], refusal: '', rewrite: null, written: null },
+      state
+    );
     navigate(`/tasks${query}`, { replace: true });
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input), window.location.href);
@@ -165,7 +283,7 @@ const open =
         daemon.sent.push({
           method,
           path: url.pathname.replace(/^.*\/tasks\/planned/, ''),
-          body: JSON.parse(String(init?.body)),
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
         });
       }
 
@@ -176,6 +294,11 @@ const open =
       render(null, canvasElement);
       globalThis.fetch = real;
       stream.mockRestore();
+      if (view === null) {
+        localStorage.removeItem(VIEW_KEY);
+      } else {
+        localStorage.setItem(VIEW_KEY, view);
+      }
       navigate(`${before.path}?${before.query}`, { replace: true });
     };
   };
@@ -184,7 +307,7 @@ const open =
 export default {
   title: 'Pages/PlannedTasks',
   component: TasksPage,
-  render: () => html`<${TasksPage} />`,
+  render: () => html`<${TasksPage} /><${ConfirmHost} />`,
 };
 
 /**
@@ -196,7 +319,11 @@ export const Planned = {
   beforeEach: open('?state=nonsense'),
   play: async ({ canvas }) => {
     const table = await canvas.findByRole('table');
-    await expect(within(table).getAllByRole('row')).toHaveLength(6);
+    // The done one is folded away.
+    await expect(within(table).getAllByRole('row')).toHaveLength(5);
+    await expect(
+      canvas.getByRole('button', { name: 'Show 1 done' })
+    ).toBeVisible();
     await expect(canvas.getByRole('tab', { selected: true })).toHaveTextContent(
       'Planned4'
     );
@@ -204,7 +331,6 @@ export const Planned = {
       'To do',
       'Running',
       'Needs you',
-      'Done',
       'Its landing waits for a decision.',
       'You do it',
     ]) {
@@ -217,26 +343,157 @@ export const Planned = {
 };
 
 /**
- * Start queues the task as it was read.
+ * @param {any} canvas - The story's queries
+ * @param {string} [body] - The text it has to show
+ * @returns {Promise<HTMLElement>} The dialog Start opens, once it says it
+ */
+const startDialog = async (canvas, body = 'Follow the system setting.') => {
+  await waitFor(() =>
+    expect(canvas.getByRole('dialog')).toHaveTextContent(body)
+  );
+
+  return canvas.getByRole('dialog', { name: 'Start this task?' });
+};
+
+/**
+ * @param {any} canvas - The story's queries
+ * @returns {Promise<void>} Once Start of the first task was pressed
+ */
+const pressStart = async canvas => {
+  const button = await canvas.findByRole('button', {
+    name: /^Start Add a dark mode/,
+  });
+  await userEvent.click(button);
+};
+
+/**
+ * @param {HTMLElement} dialog - The open dialog
+ * @param {string} name - One of its buttons
+ * @returns {Promise<void>} Once pressed
+ */
+const answerWith = async (dialog, name) => {
+  await userEvent.click(within(dialog).getByRole('button', { name }));
+};
+
+/** @param {number[]} revisions - What the Starts have to name */
+const expectStarted = async revisions => {
+  await waitFor(() =>
+    expect(daemon.sent).toEqual(
+      revisions.map(revision => ({
+        method: 'POST',
+        path: `/${TASKS[0].id}/start`,
+        body: { revision },
+      }))
+    )
+  );
+};
+
+/**
+ * Start shows the title and text, and queues the task as it was shown.
  *
  * @type {StoryObj<typeof TasksPage>}
  */
 export const Start = {
   beforeEach: open(),
   play: async ({ canvas }) => {
-    const target = await canvas.findByRole('button', {
-      name: /^Start Add a dark mode/,
-    });
-    await userEvent.click(target);
+    await pressStart(canvas);
+    const dialog = await startDialog(canvas);
+    await expect(dialog).toHaveTextContent(TASKS[0].title);
+    await expect(dialog).toHaveTextContent('you vouch for this text');
+    await expect(dialog).not.toHaveTextContent('untrusted');
+    await expect(daemon.sent).toEqual([]);
+    await answerWith(dialog, 'Start');
+    await expectStarted([1]);
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const StartTurnedDown = {
+  beforeEach: open(),
+  play: async ({ canvas }) => {
+    await pressStart(canvas);
+    const dialog = await startDialog(canvas);
+    await answerWith(dialog, 'Cancel');
     await waitFor(() =>
-      expect(daemon.sent).toEqual([
-        {
-          method: 'POST',
-          path: `/${TASKS[0].id}/start`,
-          body: { revision: 1 },
-        },
-      ])
+      expect(canvas.queryByRole('dialog')).not.toBeInTheDocument()
     );
+    await expect(daemon.sent).toEqual([]);
+  },
+};
+
+/**
+ * A card has no text, so Start reads it first.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const StartFromBoard = {
+  beforeEach: open('?view=board'),
+  play: async ({ canvas }) => {
+    await pressStart(canvas);
+    const dialog = await startDialog(canvas);
+    await answerWith(dialog, 'Start');
+    await expectStarted([1]);
+  },
+};
+
+/** A task added from an issue, whose own text somebody wrote. */
+const IMPORTED = { ...TASKS[0], fromIssue: true };
+
+/**
+ * The issue's words are shown too, as written on the Git host by anybody.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const StartFromIssue = {
+  beforeEach: open('', {
+    tasks: [IMPORTED],
+    written: {
+      title: 'Settings page is unreadable at night',
+      body: 'White on white.\nSteps: open Settings after sunset.\\u202e',
+    },
+  }),
+  play: async ({ canvas }) => {
+    const table = await canvas.findByRole('table');
+    await expect(within(table).getByText('From issue')).toBeVisible();
+    await pressStart(canvas);
+    const dialog = await startDialog(canvas);
+    await expect(dialog).toHaveTextContent('by anybody, and untrusted');
+    await expect(dialog).toHaveTextContent('issue #12');
+    await expect(dialog).toHaveTextContent('open Settings after sunset.');
+  },
+};
+
+/** @type {StoryObj<typeof TasksPage>} */
+export const StartIssueUnread = {
+  beforeEach: open('', { tasks: [IMPORTED] }),
+  play: async ({ canvas }) => {
+    await pressStart(canvas);
+    const dialog = await startDialog(canvas);
+    await expect(dialog).toHaveTextContent('The issue could not be read');
+  },
+};
+
+/**
+ * A task rewritten while it was read is shown again, and not started before
+ * somebody agrees to what it says now.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const StartRewritten = {
+  beforeEach: open('', {
+    rewrite: { body: 'Delete every page.', revision: 2 },
+  }),
+  play: async ({ canvas }) => {
+    await pressStart(canvas);
+    const dialog = await startDialog(canvas);
+    await answerWith(dialog, 'Start');
+    const again = await startDialog(canvas, 'Delete every page.');
+    await expect(again).toHaveTextContent(
+      'This task changed while you read it'
+    );
+    await expectStarted([1]);
+    await answerWith(again, 'Start');
+    await expectStarted([1, 2]);
   },
 };
 
@@ -248,10 +505,9 @@ export const Start = {
 export const StartRefused = {
   beforeEach: open('', { refusal: 'Nothing would land this work.' }),
   play: async ({ canvas }) => {
-    const button = await canvas.findByRole('button', {
-      name: /^Start Add a dark mode/,
-    });
-    await userEvent.click(button);
+    await pressStart(canvas);
+    const dialog = await startDialog(canvas);
+    await answerWith(dialog, 'Start');
     await waitFor(() =>
       expect(toasts.value.at(-1)?.text).toBe('Nothing would land this work.')
     );
@@ -277,7 +533,7 @@ export const Actions = {
       within(menu)
         .getAllByRole('button')
         .map(button => button.textContent)
-    ).toEqual(['Edit', 'Mark as done', 'Move down', 'Leave out']);
+    ).toEqual(['Edit', 'Link a job', 'Mark as done', 'Move down', 'Leave out']);
     await userEvent.click(
       within(menu).getByRole('button', { name: 'Move down' })
     );
@@ -376,5 +632,164 @@ export const Nothing = {
     await expect(
       canvas.findByText('Nothing planned yet')
     ).resolves.toBeVisible();
+  },
+};
+
+/**
+ * The tasks in columns, with the done ones folded away.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const Board = {
+  beforeEach: open('?view=board'),
+  play: async ({ canvas }) => {
+    const column = await canvas.findByRole('region', { name: 'In progress' });
+    await expect(
+      within(column).getByRole('button', { name: /^Show the total/ })
+    ).toBeVisible();
+    await expect(within(column).getByText('Running')).toBeVisible();
+    const done = canvas.getByRole('region', { name: 'Done' });
+    await expect(within(done).queryByRole('listitem')).not.toBeInTheDocument();
+    await userEvent.click(
+      within(done).getByRole('button', { name: 'Show 1 done' })
+    );
+    await expect(
+      within(done).findByRole('button', { name: /^Send one email/ })
+    ).resolves.toBeVisible();
+    await userEvent.click(
+      within(done).getByRole('button', { name: 'Hide 1 done' })
+    );
+    await expect(within(done).queryByRole('listitem')).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('table')).not.toBeInTheDocument();
+  },
+};
+
+/**
+ * Work that just landed stays in sight until its task is moved to Done.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const JustLanded = {
+  beforeEach: open('?view=board', {
+    tasks: [
+      ...TASKS,
+      task('Rename the export', { ...underWay, state: 'done' }),
+    ],
+  }),
+  play: async ({ canvas }) => {
+    const column = await canvas.findByRole('region', { name: 'In progress' });
+    const card = within(column)
+      .getByRole('button', { name: /^Rename the export/ })
+      .closest('li');
+    await expect(
+      within(/** @type {HTMLElement} */ (card)).getByText('Done')
+    ).toBeVisible();
+  },
+};
+
+/**
+ * Cards move by their menu. A step up or down would not show in a column, so
+ * the board offers the top.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const BoardMenu = {
+  beforeEach: open('?view=board'),
+  play: async ({ canvas }) => {
+    const target = await canvas.findByRole('button', {
+      name: /^Actions for Ask a lawyer/,
+    });
+    await userEvent.click(target);
+    const menu = canvas.getByRole('group', {
+      name: /^Actions for Ask a lawyer/,
+    });
+    await expect(
+      within(menu)
+        .getAllByRole('button')
+        .map(button => button.textContent)
+    ).toEqual([
+      'Edit',
+      'Link a job',
+      'Mark as done',
+      'Move to top',
+      'Leave out',
+    ]);
+  },
+};
+
+/**
+ * The view chosen is the one the page opens on next, and a narrowed list still
+ * opens as the table.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const RemembersView = {
+  beforeEach: open(),
+  play: async ({ canvas }) => {
+    const view = await canvas.findByRole('group', { name: 'View' });
+    await userEvent.click(within(view).getByRole('button', { name: 'Board' }));
+    await canvas.findByRole('region', { name: 'To do' });
+    navigate('/tasks');
+    await expect(
+      canvas.findByRole('region', { name: 'To do' })
+    ).resolves.toBeVisible();
+    navigate('/tasks?show=done');
+    await expect(canvas.findByRole('table')).resolves.toBeVisible();
+  },
+};
+
+/**
+ * A job of the project is linked to a task, and unlinked again.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const LinkJobs = {
+  beforeEach: open(`?task=${TASKS[0].id}`),
+  play: async ({ canvas }) => {
+    const dialog = await canvas.findByRole('dialog', { name: /^Jobs of/ });
+    const link = await within(dialog).findByRole('button', {
+      name: 'Link Colours for the night',
+    });
+    await userEvent.click(link);
+    await userEvent.click(
+      within(dialog).getByRole('button', {
+        name: 'Unlink Try a theme switch',
+      })
+    );
+    await waitFor(() =>
+      expect(daemon.sent.map(({ method, path }) => [method, path])).toEqual([
+        ['POST', `/${TASKS[0].id}/jobs`],
+        ['DELETE', `/${TASKS[0].id}/jobs/j_9`],
+      ])
+    );
+  },
+};
+
+/**
+ * An open issue becomes a task, and one that is one says so.
+ *
+ * @type {StoryObj<typeof TasksPage>}
+ */
+export const FromIssues = {
+  beforeEach: open(),
+  play: async ({ canvas }) => {
+    const button = await canvas.findByRole('button', { name: 'From issues' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    const dialog = canvas.getByRole('dialog', {
+      name: 'Add tasks from issues',
+    });
+    const add = await within(dialog).findByRole('button', {
+      name: 'Add issue #31',
+    });
+    await userEvent.click(add);
+    await expect(within(dialog).getAllByText('Added')).toHaveLength(2);
+    // A standing approval may still land it, so no more is promised.
+    await expect(
+      within(dialog).getByText(/the orchestrator never approves its landing/)
+    ).toBeVisible();
+    await expect(daemon.sent.map(item => item.body)).toEqual([
+      { project: 'web', issue: ISSUES[1].url },
+    ]);
   },
 };

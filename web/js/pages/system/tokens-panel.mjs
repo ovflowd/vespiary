@@ -9,7 +9,6 @@ import {
   Modal,
 } from '../../components/dialog.mjs';
 import { CheckField } from '../../components/fields/check-field.mjs';
-import { Fieldset } from '../../components/fields/fieldset.mjs';
 import { FormActions } from '../../components/fields/form-actions.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
@@ -26,10 +25,9 @@ import { Loaded } from '../../components/ui/loaded.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
-import { TOKEN_PERMISSIONS, TOKEN_HINTS } from '../../lib/constants.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin, may } from '../../lib/rights.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import {
   createWithDraft,
@@ -38,9 +36,15 @@ import {
 } from '../../lib/use-draft-form.mjs';
 import { useRecords } from '../../lib/use-pagination.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
+import {
+  AllowsField,
+  LIFETIMES,
+  offeredToNew,
+  PERMISSION_TEXT,
+  ttlSecOf,
+} from './allows-field.mjs';
+import { ConvertDialog } from './convert-dialog.mjs';
 import { scopeId, useNames } from './names.mjs';
-
-/** @import { Right } from '../../types.d.ts' */
 
 /** @import { Resource, Markup } from '../../types.d.ts' */
 /**
@@ -58,31 +62,11 @@ import { scopeId, useNames } from './names.mjs';
  * }} ApiToken
  */
 
-const SECONDS_PER_DAY = 86400;
-
-/** How long a new token may live, in days. */
-const LIFETIMES = [
-  { value: '30', label: '30 days' },
-  { value: '90', label: '90 days' },
-  { value: '365', label: 'A year' },
-  { value: 'never', label: 'Never' },
-];
-
-/** What each permission lets a program do, in the order the form shows. */
-const PERMISSION_TEXT = /** @type {Record<string, string>} */ ({
-  ask: 'talk to the orchestrator',
-  request: 'ask for work',
-  queue: 'run the queue',
-  approve: 'decide approvals',
-  steer: 'answer jobs',
-  operate: 'run machines and queues',
-  manage: 'manage projects and people',
-  own: 'choose admins and delete projects',
-  owner: 'everything an owner can do',
-});
-
 const NOBODY_HINT =
   'It no longer works. Make a new one for what uses it, and revoke this one.';
+
+const CONVERT_HINT =
+  'It no longer works. Convert it, or make a new one and revoke this one.';
 
 /**
  * Whether a token has a role that somebody chose for it, as all did before
@@ -135,7 +119,9 @@ const Holder = ({ token }) => {
   }
 
   if (isOld(token) && !revoked) {
-    return html`<${Badge} tone="warn" detail=${NOBODY_HINT}>Nobody<//>`;
+    const hint = token.convertibleTo ? CONVERT_HINT : NOBODY_HINT;
+
+    return html`<${Badge} tone="warn" detail=${hint}>Nobody<//>`;
   }
 
   if (permissions) {
@@ -153,13 +139,35 @@ const expired = ({ expiresAt }) =>
   typeof expiresAt === 'number' && expiresAt <= Date.now();
 
 /**
+ * What a token allows, with the way to convert an old one where an owner can.
+ *
+ * @param {{ token: any, onConvert?: (token: any) => void }} props - The token
+ * and what converting it opens
+ * @returns {Markup} The words and the button
+ */
+const Allows = ({ token, onConvert }) =>
+  html`${allowsText(token)}${
+    token.convertibleTo &&
+    onConvert &&
+    isAdmin() &&
+    html` <button
+      type="button"
+      class="small"
+      aria-label=${`Convert ${token.label}`}
+      onClick=${() => onConvert(token)}
+    >
+      Convert
+    </button>`
+  }`;
+
+/**
  * One token row, with a revoke button unless it no longer works.
  *
- * @param {{ token: any, names: Map<string,string>, own?: boolean, onRevoke: (token: any) => Promise<void> }} props - The
- * token, whether the list is one person's, and the revoke action
+ * @param {{ token: any, names: Map<string,string>, own?: boolean, onRevoke: (token: any) => Promise<void>, onConvert?: (token: any) => void }} props - The
+ * token, whether the list is one person's, and the revoke and convert actions
  * @returns {Markup} The table row
  */
-export const TokenRow = ({ token, names, own, onRevoke }) => {
+export const TokenRow = ({ token, names, own, onRevoke, onConvert }) => {
   const id = token.job ? null : scopeId(token.scope);
   const job = id ? { id, title: names.get(id) ?? 'Job' } : token.job;
   return html`<tr>
@@ -173,7 +181,9 @@ export const TokenRow = ({ token, names, own, onRevoke }) => {
             <${Holder} token=${token} />
           </td>`
     }
-    <td class="small" data-label="Allows">${allowsText(token)}</td>
+    <td class="small" data-label="Allows">
+      <${Allows} token=${token} onConvert=${onConvert} />
+    </td>
     <td class="muted small" data-label="Created">
       <${Time} at=${token.createdAt} />
     </td>
@@ -231,60 +241,6 @@ const CreatedToken = ({ token }) =>
 /** @typedef {{ label: string, permissions: string[], days: string }} TokenDraft */
 
 /**
- * What a new token reads. Without everything an owner can do, it does not
- * open what only owners do.
- *
- * @param {string[]} permissions - The permissions ticked
- * @returns {string} The sentence
- */
-const readsText = permissions => {
-  const what =
-    isAdmin() && !permissions.includes('owner')
-      ? "what everybody on the dashboard can read, not the owners' pages"
-      : 'what you can read, but not your private notes';
-
-  return permissions.length > 0
-    ? `It also reads ${what}.`
-    : `With nothing ticked, it only reads ${what}.`;
-};
-
-/**
- * What a new token may do: ticks for what its person may, and for an owner
- * one for everything. Talking to the orchestrator is left out, as no program
- * can do that with a token yet.
- *
- * @param {{ value: string[], onChange: (permissions: string[]) => void }} props
- * - The permissions ticked, and what to do with a change
- * @returns {Markup} The fieldset
- */
-const AllowsField = ({ value, onChange }) => {
-  const full = value.includes('owner');
-  const offered = TOKEN_PERMISSIONS.filter(name =>
-    name === 'owner'
-      ? isAdmin()
-      : name !== 'ask' && may(/** @type {Right} */ (name))
-  );
-
-  return html`<${Fieldset} legend="It may">
-    ${offered.map(
-      name =>
-        html`<${CheckField}
-          key=${name}
-          label=${sentenceCase(PERMISSION_TEXT[name] ?? name)}
-          checked=${full || value.includes(name)}
-          disabled=${full && name !== 'owner'}
-          onChange=${(/** @type {boolean} */ on) => onChange(on ? [...value, name] : value.filter(item => item !== name))}
-          hint=${TOKEN_HINTS[name]}
-        />`
-    )}
-    <p class="muted small">
-      ${readsText(value)} MCP clients follow this list and your current project
-      permissions. They can never approve anything.
-    </p>
-  <//>`;
-};
-
-/**
  * Label, permissions and lifetime of a new token.
  *
  * @param
@@ -301,7 +257,11 @@ const TokenFields = ({ draft, set, onCancel }) =>
       maxLength=${100}
       placeholder="home-assistant"
     />
-    <${AllowsField} value=${draft.permissions} onChange=${set('permissions')} />
+    <${AllowsField}
+      offered=${offeredToNew()}
+      value=${draft.permissions}
+      onChange=${set('permissions')}
+    />
     <${SelectField}
       label="Ends after"
       value=${draft.days}
@@ -354,10 +314,7 @@ const CreateTokenDialog = ({ open, onClose, onCreated }) => {
           permissions: values.permissions.includes('owner')
             ? ['owner']
             : values.permissions,
-          ttlSec:
-            values.days === 'never'
-              ? null
-              : Number(values.days) * SECONDS_PER_DAY,
+          ttlSec: ttlSecOf(values.days),
         })
       );
       if (result) {
@@ -465,6 +422,7 @@ export const TokensPanel = ({ personId } = {}) => {
   const [showRevoked, setShowRevoked] = useState(false);
   const { tokens, list } = useTokens(showRevoked, personId);
   const [open, setOpen] = useState(false);
+  const [converting, setConverting] = useState(/** @type {any} */ (null));
   const { items, anchor, footer } = useRecords(list, '', tokens.loading);
   const names = useNames(
     list.map(token => (token.job ? null : scopeId(token.scope)))
@@ -497,7 +455,7 @@ export const TokensPanel = ({ personId } = {}) => {
         caption="API tokens"
         columns=${['Label', ...(personId ? [] : ['Whose']), 'Allows', 'Created', 'Last used', 'Ends', ACTIONS_COLUMN]}
       >
-        ${items.map(token => html`<${TokenRow} token=${token} names=${names} own=${Boolean(personId)} onRevoke=${revoke} />`)}
+        ${items.map(token => html`<${TokenRow} token=${token} names=${names} own=${Boolean(personId)} onRevoke=${revoke} onConvert=${setConverting} />`)}
       <//>
     <//>
     <${CreateTokenDialog}
@@ -505,6 +463,15 @@ export const TokensPanel = ({ personId } = {}) => {
       onClose=${() => setOpen(false)}
       onCreated=${tokens.reload}
     />
+    ${
+      converting &&
+      html`<${ConvertDialog}
+        key=${converting.id}
+        token=${converting}
+        onClose=${() => setConverting(null)}
+        onConverted=${tokens.reload}
+      />`
+    }
   </div>`;
 };
 

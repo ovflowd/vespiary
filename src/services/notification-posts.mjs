@@ -12,7 +12,7 @@ const paths = new Map([
   ['ci', '/queue'],
   ['terms', '/integrations/installed'],
   ['request', '/requests'],
-  ['security', '/security'],
+  ['security', '/system'],
   ['activity', '/queue'],
 ]);
 const live = new Set([

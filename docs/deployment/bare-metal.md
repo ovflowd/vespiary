@@ -623,7 +623,8 @@ An upload is refused where the data directory's disk has too little room for it,
 where it has less than three times the backup and 256 MiB free. `GET /api/v1/backups/status` says
 afterwards what came back without a credential or switched off.
 
-An owner signed in to the dashboard can restore a kept or uploaded backup, after a passkey
+An owner signed in to the dashboard can restore a kept or uploaded backup under
+[System → Backups](../dashboard.md#backups), after a passkey
 (`POST /api/v1/backups/:id/restore`); no token can. The daemon verifies the whole file, stops, and
 applies it as its service starts it again, before it opens the database. It waits at most five
 minutes for that start and tries once: a restore that fails leaves the database as it was, and

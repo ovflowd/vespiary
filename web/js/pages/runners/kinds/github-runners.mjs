@@ -10,7 +10,7 @@ import { StateBadge } from '../../../components/ui/state-badge.mjs';
 import { Time } from '../../../components/ui/time.mjs';
 import { bytes, DASH, duration } from '../../../lib/format.mjs';
 import { html } from '../../../lib/html.mjs';
-import { useNames } from '../../security/names.mjs';
+import { useNames } from '../../system/names.mjs';
 import { DrainButton, UnitCell } from '../slots.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */

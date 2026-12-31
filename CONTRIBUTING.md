@@ -160,7 +160,7 @@ mark's source before adding one. The marks are vendored, not the package: list a
 refuses a brand Simple Icons removed or one its data lists under another license, and copies its
 license and disclaimer. Never draw a logo by hand.
 
-Phone numbers are formatted and checked with libphonenumber-js, vendored the same way: `node
+Phone numbers are formatted with libphonenumber-js, vendored the same way: `node
 scripts/vendor-libphonenumber.mjs <version>` takes its prebuilt bundle with the smallest metadata
 as it is, wraps it as a module with types for what the dashboard imports, and copies its MIT
 license and the Apache 2.0 license of the Google metadata it carries. A test checks the files

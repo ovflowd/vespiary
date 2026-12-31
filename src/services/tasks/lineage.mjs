@@ -23,10 +23,16 @@ export const keepTask = async ({ store }, { id, project }, data) => {
     return;
   }
 
-  await store.run(
-    `UPDATE jobs SET task_id = (SELECT task_id FROM jobs
-       WHERE id IN ${sqlList(sources)} AND project_id = ? AND task_id IS NOT NULL LIMIT 1)
-     WHERE id = ?`,
-    [...sources, project, id]
+  const source = await store.get(
+    `SELECT task_id, task_linked FROM jobs
+     WHERE id IN ${sqlList(sources)} AND project_id = ? AND task_id IS NOT NULL LIMIT 1`,
+    [...sources, project]
   );
+
+  if (source) {
+    await store.run(
+      'UPDATE jobs SET task_id = ?, task_linked = ? WHERE id = ?',
+      [source.task_id, source.task_linked, id]
+    );
+  }
 };

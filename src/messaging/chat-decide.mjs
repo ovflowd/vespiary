@@ -7,6 +7,7 @@ import { approvalAction, refuseElsewhere } from '#access/sensitive.mjs';
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isForOwners } from '#services/approval-decision.mjs';
 import { isDecision } from '#services/decision-input.mjs';
+import { proofKey } from '#services/identity-proofs.mjs';
 
 import { privateLimit } from './approval-kinds.mjs';
 import { assertChatApproves, shownOn } from './approval-message.mjs';
@@ -16,10 +17,10 @@ import { APPROVAL_SHOWN_NAMESPACE, WEB_CHANNEL_ID } from './constants.mjs';
 /** @import { Approval, ApprovalDecision, Person } from '#services/types.d.ts' */
 /** @import { ChannelRuntime, HubDeps } from './types.d.ts' */
 
-/** @typedef {{runtime:ChannelRuntime, person:Person, chatKind?:string}} Answerer */
+/** @typedef {{runtime:ChannelRuntime, person:Person, account:string, chatKind?:string}} Answerer */
 
 /**
- * @param {Answerer} who - Channel and person
+ * @param {Pick<Answerer, 'runtime' | 'person'>} who - Channel and person
  * @returns {Omit<ApprovalDecision, 'approve'>} Who answers, as the approvals
  * service takes it
  */
@@ -32,8 +33,27 @@ export const answererOf = ({ runtime, person }) => ({
 });
 
 /**
+ * Refuses an approval from a chat account that never sent a link code: whoever
+ * typed it in may hold it.
+ *
+ * @param {Answerer} who - Channel, person and the account that answered
+ * @returns {void}
+ * @throws {VespiaryError} `E_FORBIDDEN`
+ */
+const assertProven = ({ runtime, person, account }) => {
+  const key = proofKey(runtime.config.platform, account);
+
+  if (!person.provenIdentities.includes(key)) {
+    throw forbidden(
+      'this chat account is not proven, so it cannot approve. Make a link code on the dashboard under Profile (without a passkey, ask an owner for one) and send `/link <code>` from this account'
+    );
+  }
+};
+
+/**
  * Decides an approval for a person and records it, with what its message said.
- * A yes or 👍 is refused with E_FORBIDDEN as `assertChatApproves` says.
+ * A yes or 👍 is refused with E_FORBIDDEN from an account that is not proven,
+ * and as `assertChatApproves` says.
  *
  * @param {HubDeps} deps - Services
  * @param {Answerer} who - Channel and person
@@ -47,6 +67,9 @@ const decide = async (deps, who, approval, approve) => {
   }
   if (who.runtime.id === WEB_CHANNEL_ID) {
     throw forbidden('Open the Approvals page to approve or deny this request');
+  }
+  if (approve) {
+    assertProven(who);
   }
 
   const owner = can(who.person, 'instance.owner');

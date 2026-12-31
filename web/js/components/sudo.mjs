@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { plural } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import {
   confirmPasskey,
@@ -44,12 +45,18 @@ const Actions = ({ sentences }) => {
  * The prompt of sudo mode: what a sensitive action would do, and the button
  * that asks for the passkey. The browser's own passkey window cannot say it.
  *
- * @param {{ sentences: string[], confirm: () => Promise<void>, problem: string | null, settle: (confirmed: boolean) => void }} props
- * - What would happen, what asks for the passkey, why this browser cannot, and
- * where the answer goes
+ * @param {{ sentences: string[], minutes?: number, confirm: () => Promise<void>, problem: string | null, settle: (confirmed: boolean) => void }} props
+ * - What would happen, how long the confirmation counts, what asks for the
+ * passkey, why this browser cannot, and where the answer goes
  * @returns {Markup} The dialog
  */
-export const SudoDialog = ({ sentences, confirm, problem, settle }) => {
+export const SudoDialog = ({
+  sentences,
+  minutes,
+  confirm,
+  problem,
+  settle,
+}) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(/** @type {string | null} */ (null));
   /**
@@ -82,7 +89,8 @@ export const SudoDialog = ({ sentences, confirm, problem, settle }) => {
     <${Actions} sentences=${sentences} />
     <${FormError} message=${problem ?? error} />
     <p class="small muted">
-      Once confirmed, this browser does not ask again for ten minutes.
+      Once confirmed, this browser does not ask again for
+      ${' '}${minutes ? plural(minutes, 'minute') : 'a while'}.
     </p>
     <${FormActions}>
       <${CancelButton} onCancel=${cancel}>Cancel<//>
@@ -112,6 +120,7 @@ export const SudoHost = () => {
   return open
     ? html`<${SudoDialog}
         sentences=${open.sentences}
+        minutes=${open.minutes}
         confirm=${confirmPasskey}
         problem=${passkeySupportProblem()}
         settle=${settleConfirmation}

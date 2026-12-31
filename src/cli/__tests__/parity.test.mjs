@@ -14,6 +14,7 @@ import { createSourcesModule } from '#sources/index.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
+import { withStore } from '#test/sessions.mjs';
 import { socketRoot } from '#test/socket.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { apiCalls, webFiles } from '#test/web-sources.mjs';
@@ -79,6 +80,13 @@ const BROWSER_ONLY = new Set([
   'POST /messaging/web/conversations',
   'PUT /messaging/web/uploads',
   'DELETE /messaging/web/uploads/x',
+  // The server takes an upload or a restore only from an owner's passkey.
+  // `vespiary restore <file>` restores on a stopped node.
+  'POST /backups/upload',
+  'POST /backups/x/restore',
+  // The kept backups are files in `backups/` of the data directory, which
+  // `vespiary restore` takes by path. No command lists them yet.
+  'GET /backups',
 ]);
 
 /**
@@ -93,6 +101,9 @@ const EQUIVALENT = new Map([
   ['PATCH /settings', 'PATCH /settings/x'],
   // The CLI sends a complete target through the route older daemons expose.
   ['PATCH /jobs/x/model', 'POST /jobs/x/model'],
+  // `vespiary backup <file>` makes a new copy and saves it where you say.
+  ['POST /backups', 'GET /backup'],
+  ['GET /backups/x/file', 'GET /backup'],
 ]);
 
 /**
@@ -704,8 +715,23 @@ async function plannedTaskRoutes() {
   await run(['tasks', 'planned'], { check: true });
   await run(['tasks', 'set', id, '--title', 'Parity again'], { check: true });
   await run(['tasks', 'move', id, 'top'], { check: true });
-  const refused = await run(['tasks', 'start', id]);
+  await run(['tasks', 'show', id], { check: true });
+  await run(['tasks', 'start', id], { interactive: true, stdin: 'n' });
+  const refused = await run(['tasks', 'start', id, '--revision', '3']);
   assert.notEqual(refused.code, 0);
+  // There is no job and no Git account here, so these only reach their routes.
+  const unknown = [
+    ['tasks', 'link', id, 'j_missing'],
+    ['tasks', 'candidates', 'tk_missing'],
+    ['tasks', 'unlink', id, 'j_missing'],
+    ['tasks', 'issues', '--project', 'demo'],
+    ['tasks', 'add-issue', '12', '--project', 'demo'],
+  ];
+
+  for (const args of unknown) {
+    const answer = await run(args);
+    assert.notEqual(answer.code, 0, args.join(' '));
+  }
 }
 
 /** Lists and dismisses alerts as their page does. */
@@ -790,7 +816,13 @@ describe('CLI parity with the dashboard', () => {
       await run(['janitor', 'run']);
       await run(['signer', 'status']);
 
+      await using backups = await tempDirectory('backups-');
+      await run(['backup', join(backups.path, 'copy.vbak')], { check: true });
+      await run(['backup-key', 'show'], { check: true });
+      await run(['backup-key', 'change', '--yes'], { check: true });
+
       await run(['config', 'get', 'swarm'], { check: true });
+      await run(['config', 'get', 'dashboard'], { check: true });
       await run(['config', 'get', 'orchestrator'], { check: true });
       await run(['config', 'get', 'messaging'], { check: true });
       await run(['config', 'get', 'requests'], { check: true });
@@ -1045,6 +1077,16 @@ describe('CLI parity with the dashboard', () => {
       ]);
       await run(['tokens', 'ls'], { check: true });
       await run(['tokens', 'revoke', token.id], { check: true });
+      const old = await d.services.tokens.create({
+        label: 'old-script',
+        role: 'observer',
+      });
+      await withStore(d, store =>
+        store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [old.id])
+      );
+      await run(['tokens', 'convert', old.id, '--for', 'alice'], {
+        check: true,
+      });
 
       await run(['auth', 'passkeys'], { check: true });
       await run(['auth', 'rename', 'no-such-passkey', 'phone']);

@@ -125,7 +125,7 @@ export const ManyLocalChecks = {
     const dialog = within(modal);
     const body = dialog.getByRole('region', { name: 'Landing grant details' });
     await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
-    const actions = ['Cancel', 'Confirm with passkey'].map(name =>
+    const actions = ['Cancel', 'Start approval'].map(name =>
       dialog.getByRole('button', { name })
     );
     for (const offset of [0, body.scrollHeight]) {

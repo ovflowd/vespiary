@@ -5,7 +5,7 @@ import { stubWindow } from '../../../__tests__/window.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/security?tab=signer');
-const { movedTab } = await import('../../security.mjs');
+const { movedTab } = await import('../../system.mjs');
 const { TABS: GIT_TABS } = await import('../../git.mjs');
 
 describe('movedTab', () => {

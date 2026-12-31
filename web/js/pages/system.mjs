@@ -7,10 +7,11 @@ import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
-import { AuditPanel } from './security/audit-panel.mjs';
-import { GatePanel } from './security/gate-panel.mjs';
-import { SessionsPanel } from './security/sessions-panel.mjs';
-import { TokensPanel } from './security/tokens-panel.mjs';
+import { AuditPanel } from './system/audit-panel.mjs';
+import { BackupsPanel } from './system/backups-panel.mjs';
+import { GatePanel } from './system/gate-panel.mjs';
+import { SessionsPanel } from './system/sessions-panel.mjs';
+import { TokensPanel } from './system/tokens-panel.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -19,6 +20,7 @@ const TABS = [
   { id: 'tokens', label: 'API tokens' },
   { id: 'gate', label: 'Command gate' },
   { id: 'audit', label: 'Audit log' },
+  { id: 'backups', label: 'Backups', ownersOnly: true },
 ];
 
 /** The panel of each tab. */
@@ -27,6 +29,7 @@ const PANELS = /** @type {Record<string, () => Markup>} */ ({
   tokens: TokensPanel,
   gate: GatePanel,
   audit: AuditPanel,
+  backups: BackupsPanel,
 });
 
 /**
@@ -43,21 +46,21 @@ const MOVED = /** @type {Record<string, string>} */ ({
 /**
  * Where an old tab of this page is now.
  *
- * @param {string} tab - The `?tab=` of a Security link
+ * @param {string} tab - The `?tab=` of an old Security link
  * @returns {string | null} The path it opens now, or null when the tab is
  * still here or never was
  */
 export const movedTab = tab => (Object.hasOwn(MOVED, tab) ? MOVED[tab] : null);
 
 /**
- * Who is signed in and what agents may do, one tab per concern. Links to the
- * tabs that moved elsewhere go there.
+ * Who is signed in, what agents may do and the backups, one tab per concern.
+ * Links to the tabs that moved elsewhere go there.
  *
  * @returns {Markup} The page
  */
-export const SecurityPage = () => {
+export const SystemPage = () => {
   const admin = isAdmin();
-  // Everybody's sessions are an owner's to see; anyone else starts at the log.
+  // Sessions and backups are an owner's; anyone else starts at the log.
   const tabs = TABS.filter(item => admin || !item.ownersOnly);
   const first = admin ? 'sessions' : 'audit';
   const requested = location.value.query.get('tab') ?? first;
@@ -75,7 +78,7 @@ export const SecurityPage = () => {
     return html`<${SkeletonCard} />`;
   }
 
-  return html`<${PageHeader} title="Security">
+  return html`<${PageHeader} title="System">
       ${
         admin &&
         html`<a class="button" href=${href('/people')}
@@ -84,7 +87,7 @@ export const SecurityPage = () => {
       }
     <//>
     <${Tabs}
-      label="Security"
+      label="System"
       value=${tab}
       tabs=${tabs}
       onChange=${(/** @type {string} */ next) => setQuery({ page: null, rows: null, size: null, tab: next === first ? null : next })}

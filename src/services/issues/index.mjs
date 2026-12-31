@@ -5,6 +5,7 @@ import { fromJson, toJson } from '#store/columns.mjs';
 import { lockJob, reload } from '../queue/rows.mjs';
 import { seesProject } from '../read-scope.mjs';
 import { drainOutcomes, stageOutcome } from './lifecycle.mjs';
+import { open } from './open.mjs';
 import { closingRefs, issueContext, parseRef, urlItem } from './references.mjs';
 import { tasks } from './tasks.mjs';
 import { appliesTo, policyOf, write, writeOutcome } from './writes.mjs';
@@ -325,7 +326,15 @@ const context = async ({ provider }, job, project) => {
       ? [result.value]
       : []
   );
-  return issueContext(items.map(item => ({ ...item, body: '', comments: [] })));
+  // A job of a task added from an issue has nothing else that says what to do.
+  const text = job.metadata.issueTask === true;
+  return issueContext(
+    items.map(item => ({
+      ...item,
+      body: text ? item.body : '',
+      comments: [],
+    }))
+  );
 };
 
 /**
@@ -443,7 +452,8 @@ const hasDeliveries = (policy, when) =>
  * Share one scoped issue service between queue, API and the orchestrator.
  * @param {IssueDeps} deps - Issue services
  * @returns {BoundOperations<{ visibleLinks: typeof visibleLinks, visibleJob:
- * typeof visibleJob, lookup: typeof lookup, search: typeof search, resolve:
+ * typeof visibleJob, lookup: typeof lookup, search: typeof search, open:
+ * typeof open, resolve:
  * typeof resolve, add: typeof add, tasks: typeof tasks, context: typeof
  * context, write: typeof write, discover: typeof discover, completed: typeof
  * completed, stageOutcome: typeof stageOutcome, drain: (services: IssueDeps) =>
@@ -456,6 +466,7 @@ export const createIssuesService = deps =>
     visibleJob,
     lookup,
     search,
+    open,
     resolve,
     add,
     tasks,

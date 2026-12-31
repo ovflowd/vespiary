@@ -137,9 +137,9 @@ describe('a change whose body arrives after the caller lost access', () => {
     });
     const change = await hold(t, d, [d.services.tokens, 'verify'], {
       method: 'PATCH',
-      path: `/people/${olga.id}`,
+      path: '/settings/instance',
       headers: { authorization: `Bearer ${token}` },
-      body: { description: 'changed' },
+      body: { name: 'changed' },
     });
     await d.services.tokens.revoke(id);
 

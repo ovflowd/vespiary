@@ -235,6 +235,8 @@ const ACTIONS = {
   'POST /api/v1/requests': 'request',
   'POST /api/v1/tasks/planned': 'request',
   'PATCH /api/v1/tasks/planned/:id': 'request',
+  'GET /api/v1/tasks/planned/issues': 'request',
+  'POST /api/v1/tasks/planned/issues': 'request',
   // The dashboard chat: a session's own thread, refused to every token.
   'GET /api/v1/messaging/web/messages': 'ask',
   'POST /api/v1/messaging/web/messages': 'ask',
@@ -292,6 +294,9 @@ function reasons(reason, keys) {
  * @type {Record<string, string>}
  */
 const NOT_SENSITIVE = {
+  ...reasons('the CLI on the server alone may', [
+    'POST /api/v1/people/:id/identities',
+  ]),
   ...reasons('reads, and changes nothing', [
     'GET /api/v1/secrets',
     'GET /api/v1/secrets/:id',
@@ -380,7 +385,11 @@ const NOT_SENSITIVE = {
     'POST /api/v1/capacity/reset',
     'POST /api/v1/followups/job',
     'POST /api/v1/tasks/planned/:id/move',
+    'GET /api/v1/tasks/planned/:id/start',
     'POST /api/v1/tasks/planned/:id/start',
+    'GET /api/v1/tasks/planned/:id/jobs',
+    'POST /api/v1/tasks/planned/:id/jobs',
+    'DELETE /api/v1/tasks/planned/:id/jobs/:jobId',
     'POST /api/v1/followups/clean-up',
     'POST /api/v1/followups/:id/dismiss',
     'POST /api/v1/followups/:id/export',

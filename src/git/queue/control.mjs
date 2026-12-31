@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { listed } from '#access/sensitive.mjs';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
-import { startedByItself } from '#services/queue/self-started.mjs';
 import { branchWarning } from '#services/work-base.mjs';
 
 import { contributors } from '../contributors.mjs';
@@ -33,6 +32,7 @@ import {
   previewFailed,
 } from './failed-entries.mjs';
 import { fixLineage } from './fix-lineage.mjs';
+import { entryMarks } from './grant-cover.mjs';
 import { fix } from './integration-fix.mjs';
 import { approve, ownApproval, recordLand } from './landing-approval.mjs';
 import { enrollmentTarget, laneBases, policyFor } from './policy.mjs';
@@ -133,10 +133,7 @@ async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
   const named = { id: job.id, author: job.createdBy, requester: actor };
   const people = await contributors(ctx, lane, named, behind?.tokenId);
   const mergeFix = await fixLineage(ctx.services.jobs.get, job, review);
-  const marks = {
-    ciRepairWork: Boolean(job.metadata.ciRepairWork) || undefined,
-    selfStarted: startedByItself(job) || undefined,
-  };
+  const marks = entryMarks(job);
   const added = { ...input, requester: actor, people, mergeFix, ...marks };
   addReviewed(entries, job, review, added);
   await rejectDuplicate(ctx, p, lane, job);

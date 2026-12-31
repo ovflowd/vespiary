@@ -179,7 +179,12 @@ export const peopleTools = [
         ...senderView(person),
         preferDm: person.preferDm,
         platforms: Object.keys(person.identities),
-        ...(full ? { identities: person.identities } : {}),
+        ...(full
+          ? {
+              identities: person.identities,
+              provenIdentities: person.provenIdentities,
+            }
+          : {}),
       }));
       const lines = view.map(
         person =>

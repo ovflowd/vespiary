@@ -11,10 +11,10 @@ import { TruncatedText } from './truncated-text.mjs';
 /**
  * Link only a current, readable project. A historical name alone is not
  * enough to identify it since names can be reused.
- * @param {{project?:Project|null, fallback?:string, icon?:string, onClick?:()=>void}} props - Resolved project and original reference
+ * @param {{project?:Project|null, fallback?:string, icon?:string, newTab?:boolean, onClick?:()=>void}} props - Resolved project, original reference and whether to keep this page
  * @returns {Markup} Project name with its source icon, or plain text
  */
-export const ProjectLink = ({ project, fallback, icon, onClick }) => {
+export const ProjectLink = ({ project, fallback, icon, newTab, onClick }) => {
   const current = rights.value;
   if (!project?.id || (!current.admin && !inProjects(current, project))) {
     const name = fallback ?? project?.name ?? '';
@@ -28,6 +28,8 @@ export const ProjectLink = ({ project, fallback, icon, onClick }) => {
     <a
       class="project-link"
       href=${href(`/projects?project=${encodeURIComponent(project.id)}`)}
+      target=${newTab ? '_blank' : undefined}
+      rel=${newTab ? 'noopener' : undefined}
       onClick=${onClick}
     >
       <${IntegrationIcon}

@@ -347,7 +347,7 @@ export const SetupCodeWrong = {
 /** @type {StoryObj<typeof SetupFrame>} */
 export const Passkey = {
   beforeEach: api({
-    'POST /auth/setup/check': { owners: [], platforms: ['telegram'] },
+    'POST /auth/setup/check': { owners: [] },
   }),
   render: () => html`<${FirstPasskeyPage} />`,
   play: async ({ canvasElement }) => {
@@ -368,7 +368,7 @@ export const Passkey = {
 /** @type {StoryObj<typeof SetupFrame>} */
 export const PasskeyBack = {
   beforeEach: api({
-    'POST /auth/setup/check': { owners: [], platforms: ['telegram'] },
+    'POST /auth/setup/check': { owners: [] },
   }),
   render: () => html`<${FirstPasskeyPage} />`,
   play: async ({ canvasElement }) => {

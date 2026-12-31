@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 /**
  * @typedef {object} Confirmation
  * @property {string[]} sentences - What would happen, as the server says it
+ * @property {number} [minutes] - How long the confirmation will count
  * @property {Promise<boolean>} answer - Settles once the person decided
  * @property {(confirmed: boolean) => void} resolve - Settles it
  */
@@ -19,9 +20,10 @@ export const waitingConfirmation = signal(
  * while the prompt is open join it, so it names everything it covers.
  *
  * @param {string} sentence - What would happen
+ * @param {number} [minutes] - How long the confirmation will count
  * @returns {Promise<boolean>} True once confirmed, false when they declined
  */
-export const askConfirmation = sentence => {
+export const askConfirmation = (sentence, minutes) => {
   const open = waitingConfirmation.value;
 
   if (open) {
@@ -40,6 +42,7 @@ export const askConfirmation = sentence => {
 
   waitingConfirmation.value = {
     sentences: [sentence],
+    minutes,
     answer: promise,
     resolve,
   };

@@ -9,7 +9,7 @@ import { LogsPage } from '../../pages/logs.mjs';
 import { WriteRow } from '../../pages/projects/writes-panel.mjs';
 import { JobsTable } from '../../pages/queue.mjs';
 import { RequestList } from '../../pages/requests.mjs';
-import { TokenRow } from '../../pages/security/tokens-panel.mjs';
+import { TokenRow } from '../../pages/system/tokens-panel.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { ThreadItems } from '../chat/thread.mjs';
 import { ConfirmHost } from '../dialog.mjs';

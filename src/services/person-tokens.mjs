@@ -104,6 +104,34 @@ export const insertToken = async ({ store, clock, tx }, token) => {
 };
 
 /**
+ * The list a person's token is stored with.
+ *
+ * @param {Person} person - The person
+ * @param {readonly TokenPermission[]} wanted - The permissions asked for
+ * @returns {TokenPermission[]} Them, each once, or `owner` alone
+ * @throws {VespiaryError} `E_FORBIDDEN` for one the person does not have
+ */
+export const permissionsFor = (person, wanted) => {
+  const owner = person.roles.includes('owner');
+  const actions = heldPermissions(person);
+  const missing = wanted.filter(permission =>
+    permission === 'owner' ? !owner : !actions.includes(permission)
+  );
+
+  if (missing.length > 0) {
+    throw forbidden(
+      `${person.name} does not have: ${missing.join(', ')}. A token can't do more than its person`
+    );
+  }
+
+  return wanted.includes('owner')
+    ? ['owner']
+    : TOKEN_PERMISSIONS.filter(
+        action => action !== 'owner' && wanted.includes(action)
+      );
+};
+
+/**
  * Creates a token that acts as a person, with some of what they may do. The
  * list is written out: what they gain later reaches no token of theirs.
  *
@@ -128,24 +156,7 @@ export const createFor = (deps, input) => {
       throw notFound(`person ${personId} not found`);
     }
 
-    const owner = person.roles.includes('owner');
-    const actions = heldPermissions(person);
-    const missing = data.permissions.filter(permission =>
-      permission === 'owner' ? !owner : !actions.includes(permission)
-    );
-
-    if (missing.length > 0) {
-      throw forbidden(
-        `${person.name} does not have: ${missing.join(', ')}. A token can't do more than its person`
-      );
-    }
-
-    /** @type {TokenPermission[]} */
-    const permissions = data.permissions.includes('owner')
-      ? ['owner']
-      : TOKEN_PERMISSIONS.filter(
-          action => action !== 'owner' && data.permissions.includes(action)
-        );
+    const permissions = permissionsFor(person, data.permissions);
     const created = await insertToken(deps, {
       ...data,
       personId,

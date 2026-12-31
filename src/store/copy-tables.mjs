@@ -42,7 +42,7 @@ export const TABLES = [
   ),
   table(
     'api_tokens',
-    'id label role token_hash scope created_at last_used_at expires_at revoked owner_id memory_access person_id permissions retired',
+    'id label role token_hash scope created_at last_used_at expires_at revoked owner_id memory_access person_id permissions retired plain_digest converted_at',
     { json: ['permissions'], strict: ['token_hash', 'scope', 'permissions'] }
   ),
   table(
@@ -65,7 +65,7 @@ export const TABLES = [
   ),
   table(
     'tasks',
-    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at',
+    'id project_id title body stage rank person_id issue issue_url job_id writers created_by done_by revision created_at updated_at from_issue',
     { json: ['issue', 'writers'] }
   ),
   table(
@@ -117,7 +117,7 @@ export const TABLES = [
   table('issue_deliveries', 'key created_at pending', { strict: ['key'] }),
   table(
     'people',
-    'id name roles identities prefer_dm created_at aliases description permissions identity_names member_of',
+    'id name roles identities prefer_dm created_at aliases description permissions identity_names member_of identity_proofs',
     {
       json: [
         'roles',
@@ -126,12 +126,13 @@ export const TABLES = [
         'permissions',
         'identity_names',
         'member_of',
+        'identity_proofs',
       ],
     }
   ),
   table(
     'jobs',
-    'id project_id title prompt kind parent_id provider model account_id mode base_ref branch labels node_affinity priority rank state attempts max_attempts created_by created_at updated_at started_at finished_at available_at lease_node lease_token lease_expires_at exit_code error result_summary pid metadata requester_id effort node_targets memory_estimate memory_ceiling memory_retry memory_peak failure_kind review_root review_status review_data review_attempt review_cutoff_at review_series_id stack_detached issue_links enqueue_default checked_out_base followup_fix followup_wait_for review_counts task_id',
+    'id project_id title prompt kind parent_id provider model account_id mode base_ref branch labels node_affinity priority rank state attempts max_attempts created_by created_at updated_at started_at finished_at available_at lease_node lease_token lease_expires_at exit_code error result_summary pid metadata requester_id effort node_targets memory_estimate memory_ceiling memory_retry memory_peak failure_kind review_root review_status review_data review_attempt review_cutoff_at review_series_id stack_detached issue_links enqueue_default checked_out_base followup_fix followup_wait_for review_counts task_id task_linked',
     {
       json: [
         'labels',
@@ -155,7 +156,7 @@ export const TABLES = [
   table('kv', 'namespace key value updated_at', { strict: true }),
   table('leases', 'name holder epoch expires_at'),
   table('legacy_review_series', 'series_id project_id missing_id'),
-  table('link_codes', 'code person_id expires_at', { strict: ['code'] }),
+  table('link_codes', 'code person_id expires_at own', { strict: ['code'] }),
   table(
     'memories',
     'id scope project_id person_id nonce ciphertext tag source author status pinned expires_at created_at updated_at last_used source_job_id reviewer_id'
@@ -268,7 +269,7 @@ export const TABLES = [
   ),
   table(
     'web_sessions',
-    'id_hash credential_id created_at expires_at last_seen_at ip user_agent confirmed_with',
+    'id_hash credential_id created_at expires_at last_seen_at ip user_agent confirmed_with confirmed_until',
     { strict: ['id_hash'] }
   ),
 ];

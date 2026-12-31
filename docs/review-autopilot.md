@@ -245,9 +245,8 @@ automatically. Owners have 24 hours to choose.
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
   Automatic extensions stay on afterwards.
   If the next step is a fix, automatic fixes must be enabled.
-- **Accept findings** asks you to confirm with your passkey, unless you did so in that
-  browser session [in the last ten minutes](security.md#sensitive-actions) and after the request
-  appeared. Like the other answers it is for owners and for whoever has `manage` in the project. The
+- **Accept findings** asks you to confirm with your passkey, unless your confirmation in that
+  browser session [still counts](security.md#sensitive-actions). Like the other answers it is for owners and for whoever has `manage` in the project. The
   CLI on the server, API tokens and agents cannot give it. It approves the listed
   findings for this review and commit, files follow-ups and submits the work to the merge queue.
   The reviewer’s verdict stays in the history. A new review or a different commit needs its own

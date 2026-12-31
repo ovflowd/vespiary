@@ -194,6 +194,7 @@ describe('settings schema', () => {
       paneStreamsPerPrincipal: 3,
       paneStreamsTotal: 20,
       sessionTtlHours: 168,
+      confirmationMinutes: 10,
     });
     assert.deepEqual(settings.executor, {
       limits: { memoryMax: null, tasksMax: 2048, cpuQuota: null },

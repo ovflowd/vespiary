@@ -29,8 +29,10 @@ import { registerRequestRoutes } from './requests.mjs';
 import { registerSecretRoutes } from './secrets.mjs';
 import { registerSettingsRoutes } from './settings.mjs';
 import { registerStatusRoutes } from './status.mjs';
+import { registerTaskLinkRoutes } from './task-links.mjs';
 import { registerTaskRoutes } from './tasks.mjs';
 import { registerTermsRoutes } from './terms.mjs';
+import { registerTokenConversionRoutes } from './token-conversion.mjs';
 import { registerTokenRoutes } from './tokens.mjs';
 import { registerUsageRoutes } from './usage.mjs';
 
@@ -57,6 +59,7 @@ const REGISTRARS = [
   registerJobComments,
   registerTaskRoutes,
   registerPlannedTaskRoutes,
+  registerTaskLinkRoutes,
   registerRequestRoutes,
   registerBoardRoutes,
   registerMemoryRoutes,
@@ -68,6 +71,7 @@ const REGISTRARS = [
   registerNodeRoutes,
   registerEnvironmentRoutes,
   registerTokenRoutes,
+  registerTokenConversionRoutes,
   registerAuditRoutes,
   registerLogRoutes,
   registerBackupRoutes,

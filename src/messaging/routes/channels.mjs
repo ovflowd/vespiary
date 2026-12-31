@@ -1,3 +1,4 @@
+import { assertNoTokenSignIn } from '#access/no-token.mjs';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
@@ -147,7 +148,8 @@ const createChannel = async (ctx, request, reply) => {
 
         return [...list, { ...input, id: /** @type {string} */ (id) }];
       },
-      by
+      by,
+      changes => assertNoTokenSignIn(authOf(request), changes)
     );
     const created = /** @type {ChannelConfig} */ (
       channels.find(channel => channel.id === id)
@@ -225,7 +227,10 @@ const patchChannel = async (ctx, request) => {
         return list;
       },
       actorOf(request).by,
-      changes => assertConfirmed(ctx, authOf(request), settingsAction(changes))
+      async changes => {
+        assertNoTokenSignIn(authOf(request), changes);
+        await assertConfirmed(ctx, authOf(request), settingsAction(changes));
+      }
     );
     const { secrets, ...visible } = patch;
 

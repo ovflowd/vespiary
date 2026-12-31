@@ -89,31 +89,13 @@ const said = (before, changes) =>
 
 describe('what a change of a person does', () => {
   it('names everything it gives, and nothing for what it takes away', () => {
-    assert.equal(
-      said({}, { roles: ['owner'], identities: { telegram: ['1', '2'] } }),
-      'Make Bob an owner and connect 1 on Telegram and 2 on Telegram to Bob'
-    );
+    assert.equal(said({}, { roles: ['owner'] }), 'Make Bob an owner');
     assert.equal(
       said({ identities: { slack: ['U1'] } }, { identities: {} }),
       null
     );
     assert.equal(said({ roles: ['owner'] }, { roles: ['approver'] }), null);
     assert.equal(said({}, { name: 'Robert', description: 'x' }), null);
-  });
-
-  it('knows a number again that was stored before numbers were normalized', () => {
-    const before = { identities: { whatsapp: ['+49 151 1234567'] } };
-    assert.equal(
-      said(before, { identities: { whatsapp: ['491511234567'] } }),
-      null
-    );
-    // A change of something else keeps the number as it is stored.
-    assert.equal(said(before, { description: 'x' }), null);
-    assert.equal(said(before, { roles: ['observer'] }), null);
-    assert.equal(
-      said(before, { identities: { whatsapp: ['491511234567', '4930'] } }),
-      'Connect 4930 on WhatsApp to Bob'
-    );
   });
 
   it('sees a right that only a second role or cleared permissions give', () => {

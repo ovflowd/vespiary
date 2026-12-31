@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { assertNoTokenSignIn } from '#access/no-token.mjs';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { primaryRules } from '#cluster/primary-rules.mjs';
 import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
@@ -15,7 +16,7 @@ import { readableBy, requireEverywhere, requireRead } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';
-import { settingsAction } from '../sensitive-words.mjs';
+import { settingsAction, windowChange } from '../sensitive-words.mjs';
 import { validate } from '../validation.mjs';
 import { ownerLoosening } from './landing-confirm.mjs';
 
@@ -143,13 +144,16 @@ const getSection = async (ctx, request, reply) => {
 };
 
 /**
- * Refuses the settings only an owner of the server changes.
+ * Refuses the settings only an owner of the server changes, and those no
+ * token does.
  *
  * @param {ReturnType<typeof authOf>} auth - The caller
  * @param {SettingsChange[]} changes - The sections, before and after
  * @returns {void}
  */
 const assertMayChange = (auth, changes) => {
+  assertNoTokenSignIn(auth, changes);
+
   if (auth.role === 'admin') {
     return;
   }
@@ -280,6 +284,24 @@ export const confirmedWrite = (ctx, request) => async changes => {
 };
 
 /**
+ * The check inside a write of a settings route, which also notes what the
+ * write does to the confirmation window, for the audit log.
+ *
+ * @param {ModuleContext} ctx - The route context
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
+ * @param {object} noted - Gets what `windowChange` says
+ * @returns {ReturnType<typeof confirmedWrite>} The check
+ */
+const auditedWrite = (ctx, request, noted) => {
+  const check = confirmedWrite(ctx, request);
+
+  return async changes => {
+    await check(changes);
+    Object.assign(noted, windowChange(changes));
+  };
+};
+
+/**
  * @param {RouteContext} ctx - The route context
  * @param {string[]} sections - The sections about to be written
  * @returns {Promise<{ landingBefore?: object }>} The landing approval rule as
@@ -331,11 +353,12 @@ const patchSettings = async (ctx, request) => {
     );
   }
 
+  const noted = {};
   const entries = await ctx.services.settings.updateMany(written, {
     ...actorOf(request),
     person: sessionPerson(authOf(request)),
     versions: expectedVersions(request, sections),
-    check: confirmedWrite(ctx, request),
+    check: auditedWrite(ctx, request, noted),
     confirmLoosening: ownerLoosening(ctx, authOf(request)),
   });
 
@@ -343,7 +366,7 @@ const patchSettings = async (ctx, request) => {
   await audit(ctx.services, request, {
     action: 'settings.update',
     target: sections.join(','),
-    data: { ...values, ...landing },
+    data: { ...values, ...landing, ...noted },
   });
 
   return readableBy(authOf(request), bySection(entries));
@@ -371,12 +394,13 @@ const writeSection = ({ replace }) =>
 
     const landing = await ruleBefore(ctx, [section]);
     const written = await withSavedGroups(ctx, section, value);
+    const noted = {};
     const entry = await ctx.services.settings.update(section, written, {
       ...actorOf(request),
       person: sessionPerson(authOf(request)),
       expectedVersion: expectedVersion(request),
       ...(replace ? { replace: true } : {}),
-      check: confirmedWrite(ctx, request),
+      check: auditedWrite(ctx, request, noted),
       confirmLoosening: ownerLoosening(ctx, authOf(request)),
     });
 
@@ -384,7 +408,7 @@ const writeSection = ({ replace }) =>
     await audit(ctx.services, request, {
       action: replace ? 'settings.replace' : 'settings.update',
       target: section,
-      data: { ...value, ...landing },
+      data: { ...value, ...landing, ...noted },
     });
 
     reply.header('etag', `"${entry.version}"`);
@@ -437,7 +461,10 @@ export const registerSettingsRoutes = async (app, ctx) => {
       method: 'PATCH',
       url: '/settings',
       preHandler: requireEverywhere('manage'),
-      sensitive: { lines: ['commands', 'landing'], action: patches },
+      sensitive: {
+        lines: ['commands', 'landing', 'confirmation'],
+        action: patches,
+      },
       handler: patchSettings,
     },
     {
@@ -445,7 +472,7 @@ export const registerSettingsRoutes = async (app, ctx) => {
       url: '/settings/:section',
       preHandler: requireEverywhere('manage'),
       sensitive: {
-        lines: ['commands', 'landing'],
+        lines: ['commands', 'landing', 'confirmation'],
         action: writes({ replace: false }),
       },
       handler: writeSection({ replace: false }),
@@ -455,7 +482,7 @@ export const registerSettingsRoutes = async (app, ctx) => {
       url: '/settings/:section',
       preHandler: requireEverywhere('manage'),
       sensitive: {
-        lines: ['commands', 'landing'],
+        lines: ['commands', 'landing', 'confirmation'],
         action: writes({ replace: true }),
       },
       handler: writeSection({ replace: true }),

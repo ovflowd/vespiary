@@ -161,6 +161,26 @@ describe('tasks somebody writes down', () => {
     assert.equal(again.status, 409);
   });
 
+  it('shows what a Start would queue to whoever could start it', async () => {
+    const task = await written('Read me first');
+
+    for (const who of ['asker', 'requester', 'noQueue', 'orchestrator']) {
+      const answer = await call(who, 'GET', `/${task.id}/start`);
+      assert.equal(answer.status, 403, who);
+    }
+    const answer = await call('steerer', 'GET', `/${task.id}/start`);
+    const { preview } = await expectJson(answer, 200);
+
+    assert.deepEqual(preview, {
+      revision: task.revision,
+      startable: true,
+      title: 'Read me first',
+      body: '',
+      issue: null,
+      written: null,
+    });
+  });
+
   it('takes no write from a token with a role of its own', async () => {
     const task = await written('For people only');
     const writes = /** @type {const} */ ([
@@ -254,6 +274,50 @@ describe('tasks somebody writes down', () => {
 
     await expectJson(mine, 200);
     assert.equal(theirs.status, 403);
+  });
+
+  it('links a job only for who may change both, and lists issues only for people', async () => {
+    const task = await written('Has a job');
+    const { id: job } = await d.services.queue.enqueue(
+      { project: alpha.id, title: 'Has a job', prompt: 'x', mode: 'rw' },
+      { by: 'cli' }
+    );
+    const path = `/${task.id}/jobs`;
+
+    for (const who of ['requester', 'noQueue', 'admin', 'orchestrator']) {
+      const answer = await call(who, 'POST', path, { job });
+      assert.equal(answer.status, 403, who);
+    }
+
+    const linked = await call('steerer', 'POST', path, { job });
+    const { task: seen } = await expectJson(linked, 200);
+    const hidden = await call('orchestrator', 'GET', `/${task.id}`);
+    const { task: blind } = await expectJson(hidden, 200);
+    const byJob = await call('orchestrator', 'GET', `?job=${job}`);
+    const found = await expectJson(byJob, 200);
+
+    assert.deepEqual(seen.jobs, [
+      { id: job, title: 'Has a job', state: 'queued', linked: true },
+    ]);
+    assert.doesNotMatch(JSON.stringify([blind, found]), /Has a job/);
+    assert.equal(found.tasks[0].id, task.id);
+
+    for (const who of ['asker', 'orchestrator', 'observer', 'admin']) {
+      const answer = await call(who, 'GET', '/issues?project=alpha');
+      assert.equal(answer.status, 403, who);
+      const add = await call(who, 'POST', '/issues', {
+        project: 'alpha',
+        issue: '1',
+      });
+      assert.equal(add.status, 403, who);
+    }
+
+    const elsewhere = await call('requester', 'GET', '/issues?project=bravo');
+    assert.equal(elsewhere.status, 404);
+    const unlinked = await call('steerer', 'DELETE', `${path}/${job}`);
+    const { task: bare } = await expectJson(unlinked, 200);
+
+    assert.deepEqual(bare.jobs, []);
   });
 
   it('records who changed what', async () => {

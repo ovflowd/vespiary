@@ -346,7 +346,7 @@ async function readRefusals(ctx, queues) {
 }
 /**
  * Throws unless the caller is an owner, or has the permission in the project,
- * in a browser session that confirmed with its passkey in the last ten minutes.
+ * in a browser session whose passkey confirmation still counts.
  * The CLI socket never passes, and a token only to approve (`needs.token`).
  *
  * @param {ModuleContext} ctx - Daemon

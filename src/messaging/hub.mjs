@@ -16,7 +16,7 @@ import {
 } from './constants.mjs';
 import { submitChatReply } from './direct-message.mjs';
 import { formatMessage } from './format.mjs';
-import { deliverInbox } from './notification-delivery.mjs';
+import { deliverDue } from './identity-notices.mjs';
 import { createNotifier } from './notifier.mjs';
 import { createOutboxDrain } from './outbox-drain.mjs';
 import { prepareNotification, internalNotifySchema } from './outbox.mjs';
@@ -650,7 +650,7 @@ export class Hub {
     this.#repeat('outbox', () => this.drainOutbox(), outboxMs);
     this.#repeat('reply relay', () => this.sweepReplies(), repliesMs);
     this.#repeat('daily brief', () => this.sendBrief(), briefMs);
-    this.#repeat('inbox', () => deliverInbox(this.#deps), 60000);
+    this.#repeat('inbox', () => deliverDue(this.#deps), 60000);
     this.#repeat('push', () => deliverPush(this.#deps), 60000);
     this.#repeat('channel supervision', () => this.supervise(), superviseMs);
     this.#repeat('map pruning', () => this.#pruneMessageMaps(), pruneMs);

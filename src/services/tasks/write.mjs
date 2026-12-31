@@ -167,7 +167,50 @@ const nextRank = async ({ store }, project) => {
 };
 
 /**
- * Adds a task at the end of its project's list.
+ * Stores a new task at the end of its project's list.
+ *
+ * @param {TaskDeps} deps - The store
+ * @param {{ project: string, title: string, body: string, person?: string | null, issue: TaskIssue | null, fromIssue?: boolean }} task
+ * - What it says
+ * @param {TaskWriter} writer - Who adds it
+ * @returns {Promise<PlannedTask>} The stored task
+ */
+export const insert = async (deps, task, writer) => {
+  const { project, title: name, body: text, person: who, issue: linked } = task;
+  const id = newId(ID_PREFIX.task);
+  const now = deps.clock.now();
+
+  return deps.tx.run(async () => {
+    await lockProject(deps, project);
+    const rank = await nextRank(deps, project);
+    await assertIssueFree(deps, project, linked);
+    await deps.store.run(
+      `INSERT INTO tasks (id, project_id, title, body, rank, person_id, issue,
+         issue_url, writers, created_by, created_at, updated_at, from_issue)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        project,
+        name,
+        text,
+        rank,
+        who ?? null,
+        linked && toJson(linked),
+        linked?.url ?? null,
+        toJson(writer.personId ? [writer.personId] : []),
+        writer.by,
+        now,
+        now,
+        task.fromIssue ? 1 : 0,
+      ]
+    );
+
+    return findTask(deps, id);
+  });
+};
+
+/**
+ * Adds a task somebody wrote.
  *
  * @param {TaskDeps} deps - The store, projects, issues and people
  * @param {z.input<typeof taskInput>} input - The task
@@ -179,35 +222,18 @@ export const add = async (deps, input, writer) => {
   const project = await deps.projects.get(data.project);
   const linked = await issueOf(deps, project, data.issue);
   const who = await assignee(deps, data.person, writer);
-  const id = newId(ID_PREFIX.task);
-  const now = deps.clock.now();
 
-  return deps.tx.run(async () => {
-    await lockProject(deps, project.id);
-    const rank = await nextRank(deps, project.id);
-    await assertIssueFree(deps, project.id, linked);
-    await deps.store.run(
-      `INSERT INTO tasks (id, project_id, title, body, rank, person_id, issue,
-         issue_url, writers, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        project.id,
-        data.title,
-        data.body,
-        rank,
-        who ?? null,
-        linked && toJson(linked),
-        linked?.url ?? null,
-        toJson(writer.personId ? [writer.personId] : []),
-        writer.by,
-        now,
-        now,
-      ]
-    );
-
-    return findTask(deps, id);
-  });
+  return insert(
+    deps,
+    {
+      project: project.id,
+      title: data.title,
+      body: data.body,
+      person: who,
+      issue: linked,
+    },
+    writer
+  );
 };
 
 /**
@@ -256,7 +282,9 @@ const assertMayClose = async ({ store }, task, stage) => {
   );
 
   if (busy) {
-    throw conflict('A job still works on this task. Cancel it first.');
+    throw conflict(
+      'A job still works on this task. Cancel or unlink it first.'
+    );
   }
 };
 
@@ -274,6 +302,38 @@ const writersAfter = (task, wrote, writer) => {
   }
 
   return toJson([...writers]);
+};
+
+/**
+ * The linked jobs of a task that is opened again leave it, or their landed work
+ * would make it done at once. This runs before the project's row is held:
+ * whoever changes a job takes its row first. A refused change undoes it. It
+ * unlinks, so it takes the right to steer, also for one's own task.
+ *
+ * @param {TaskDeps} deps - The transaction
+ * @param {string} id - The task
+ * @param {PlannedTask['stage'] | undefined} stage - Where it goes
+ * @param {TaskWriter} writer - Who sends it there
+ * @returns {Promise<void>}
+ * @throws `E_FORBIDDEN`
+ */
+const unlinkToReopen = async ({ store }, id, stage, writer) => {
+  if (stage !== 'open') {
+    return;
+  }
+
+  const { changes } = await store.run(
+    `UPDATE jobs SET task_id = NULL, task_linked = 0
+     WHERE task_id = ? AND task_linked = 1 AND EXISTS
+       (SELECT 1 FROM tasks WHERE tasks.id = jobs.task_id AND stage <> 'open')`,
+    [id]
+  );
+
+  if (changes && !writer.steer) {
+    throw forbidden(
+      'This task has linked jobs, so only somebody who may steer work here can open it again'
+    );
+  }
 };
 
 /**
@@ -338,6 +398,18 @@ const changedColumns = (task, patch, { linked, writer }) => {
 };
 
 /**
+ * @param {PlannedTask} task - The stored task
+ * @param {TaskIssue | null | undefined} linked - The new issue, if it changes
+ * @returns {void}
+ * @throws `E_INVALID`
+ */
+const assertKeepsIssue = ({ fromIssue, issue: known }, linked) => {
+  if (fromIssue && linked !== undefined && linked?.url !== known?.url) {
+    throw invalid('This task was added from its issue. Leave it out instead.');
+  }
+};
+
+/**
  * Changes a task, unless it changed since the writer read it.
  *
  * @param {TaskDeps} deps - The store, projects, issues and people
@@ -355,10 +427,12 @@ export const update = async (deps, { id, input }, writer) => {
   const resolved = { ...patch, ...(who !== undefined && { person: who }) };
 
   return deps.tx.run(async () => {
+    await unlinkToReopen(deps, id, patch.stage, writer);
     await lockProject(deps, project.id);
     const task = await findTask(deps, id, { lock: true });
     assertFresh(task, seen);
     assertMayChange(task, resolved, writer);
+    assertKeepsIssue(task, linked);
 
     if (patch.stage) {
       await assertMayClose(deps, task, patch.stage);

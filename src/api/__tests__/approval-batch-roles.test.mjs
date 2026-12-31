@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
+import { ageSessions } from '#test/sessions.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
 
@@ -193,7 +194,7 @@ const memberOf = async (group, project) => {
 };
 
 describe('accepting the open findings of a review', () => {
-  it('takes a project admin with a passkey newer than the request, and no token, CLI or developer', async t => {
+  it('takes a project admin with a passkey confirmation, and no token, CLI or developer', async t => {
     const { approvals, projects, queue } = d.services;
     const project = await projects.create({
       name: 'accepting',
@@ -232,6 +233,7 @@ describe('accepting the open findings of a review', () => {
     assert.deepEqual(skipped.body.decided, []);
     assert.match(skipped.body.skipped[0].reason, /^Only owners and admins/);
 
+    await ageSessions(d, 11 * 60_000);
     for (const [path, body] of ways(request.ref)) {
       const stale = await post(admin.headers, path, body);
       assert.equal(stale.body.error.code, 'E_CONFIRM', path);

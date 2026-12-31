@@ -68,6 +68,16 @@ export const TASK_STATES = /** @type {const} */ ([
   'needs-attention',
   'finished',
 ]);
+/** What the list of written tasks can be narrowed to, by how far they are. */
+export const TASKS_SHOWN = /** @type {const} */ ([
+  'open',
+  'todo',
+  'active',
+  'needs-you',
+  'done',
+  'left-out',
+]);
+export const TASK_SORTS = /** @type {const} */ (['order', 'updated', 'title']);
 /** The longest text a job search looks for. */
 export const MAX_JOB_SEARCH = 200;
 export const COMMIT_SUBJECT_MAX = 100;

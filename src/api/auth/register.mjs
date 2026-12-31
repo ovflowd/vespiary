@@ -16,6 +16,7 @@ import { removeCliLogins } from '#git/cli-login.mjs';
 import { SERVER } from '#services/git-personal.mjs';
 
 import { validate } from '../validation.mjs';
+import { assertChatAccountChange } from './chat-accounts.mjs';
 import { giverOf, recordPasskey, toPasskey } from './passkeys.mjs';
 import { resolveRelyingParty } from './relying-party.mjs';
 import {
@@ -35,10 +36,8 @@ import { orNull } from './scope/stream-access.mjs';
 /** @import { RouteSpec } from '../types.d.ts' */
 /**
  * @import {
- *   Identities,
  *   Person,
  *   PersonTarget,
- *   Platform,
  *   WebAuthnCredential,
  * } from '#services/types.d.ts'
  */
@@ -85,34 +84,9 @@ const setupOwner = async (ctx, person) => {
     throw conflict(`${person.name} already names ${existing.name}: pick them`);
   }
 
-  await assertIdentitiesFree(ctx, person.identities);
+  assertChatAccountChange(undefined, {}, person.identities);
 
   return person;
-};
-
-/**
- * Rejects chat ids someone else has, before the browser makes a passkey the
- * server would then refuse to store.
- *
- * @param {AuthContext} ctx - The auth route context
- * @param {Identities | undefined} identities - The new owner's chat ids
- * @returns {Promise<void>}
- */
-const assertIdentitiesFree = async (ctx, identities = {}) => {
-  for (const [platform, ids] of Object.entries(identities)) {
-    for (const id of ids ?? []) {
-      const owner = await ctx.services.people.findByIdentity(
-        /** @type {Platform} */ (platform),
-        id
-      );
-
-      if (owner) {
-        throw conflict(
-          `${platform} identity ${id} already belongs to ${owner.name}`
-        );
-      }
-    }
-  }
 };
 
 /**
@@ -537,6 +511,7 @@ export const REGISTER_ROUTES = [
   {
     method: 'POST',
     url: '/auth/register/options',
+    noToken: true,
     config: PUBLIC_LIMIT,
     sensitive: { lines: ['waysIn'], action: addsPasskey },
     handler: registerOptions,
@@ -544,6 +519,7 @@ export const REGISTER_ROUTES = [
   {
     method: 'POST',
     url: '/auth/register/verify',
+    noToken: true,
     config: PUBLIC_LIMIT,
     handler: registerVerify,
   },

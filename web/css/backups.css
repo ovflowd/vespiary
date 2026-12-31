@@ -1,0 +1,45 @@
+/* System → Backups: one short row per backup, and what a restore does. */
+.backups-table thead th:first-child {
+  width: 30%;
+}
+.backups-table thead :is(th:nth-child(3), th:nth-child(4)) {
+  width: 6.5rem;
+}
+.backups-table thead th:last-child {
+  width: 6rem;
+}
+/* The key wraps between its groups, not inside one. */
+.secret-once.backup-key code {
+  word-break: normal;
+}
+/* On a phone a row is its time and buttons, then one line of facts. */
+@container (width < 54rem) {
+  .security-table.backups-table tbody tr {
+    row-gap: 0;
+    padding-block: 0.4rem 0.6rem;
+  }
+  .security-table.backups-table tbody tr > th {
+    align-self: center;
+  }
+}
+.restore-effects {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+/* Up to 200 names a list: it scrolls in place instead of pushing the backups. */
+.restore-report {
+  position: relative;
+  display: grid;
+  gap: 0.35rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.restore-report :is(p, ul) {
+  margin: 0;
+}
+.restore-report ul {
+  padding-inline-start: 1.2rem;
+}

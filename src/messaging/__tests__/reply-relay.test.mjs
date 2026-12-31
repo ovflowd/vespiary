@@ -4,6 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { proveAccounts } from '#test/proven.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -490,6 +491,7 @@ it('authorizes private command and deferred replies at the actual submission', a
           projects: systemApproval ? null : [project.id],
         },
       });
+      await proveAccounts(services, bob.id, harness.store);
       const inbound = replyOrigin(groupApproval);
       const job = await services.queue.enqueue(
         { project: project.id, title: 'Private build', prompt: 'work' },

@@ -150,7 +150,7 @@ export const landingReads = async (ctx, approvals) => {
     return ctx;
   }
   const { services } = ctx;
-  const { people, webSessions } = services;
+  const { people, tokens, webSessions } = services;
   const ids = new Set(landings.map(item => String(landingItem(item))));
   const jobs = await jobsRead(services, [...ids]);
   const projects = await projectsRead(services);
@@ -161,6 +161,7 @@ export const landingReads = async (ctx, approvals) => {
       ...settingsRead(services),
       jobs,
       people: { ...people, list: once(people.list) },
+      tokens: { ...tokens, converted: once(tokens.converted) },
       projects,
       webSessions: {
         ...webSessions,

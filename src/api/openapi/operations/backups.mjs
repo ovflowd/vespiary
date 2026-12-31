@@ -79,6 +79,7 @@ export const BACKUP_OPERATIONS = [
       'The `application/octet-stream` body, up to 4 GiB. A file that was changed, cut short or added to, or that is not an encrypted backup, is refused (`400`). Needs a passkey confirmation. One at a time (`409`). Audited as `store.backup.upload`.',
     roles: ADMIN,
     sessionOnly: true,
+    noToken: true,
     headers: [
       {
         name: 'x-vespiary-backup-key',
@@ -120,6 +121,7 @@ export const BACKUP_OPERATIONS = [
       'For the session that uploaded the file, on an installation with no job, no stored credential and nobody else: `{ "ask": true, "list", "credentials": [{ "what", "name", "to" }], "people": ["…"] }`, `to` holding every address the credential can be sent to and `people` naming the backup’s other people, who come back without any role, right or passkey. Else `{ "ask": false }`. Restore with `keepCredentials` set to `list` to keep them; they stay off until turned on. Needs a passkey confirmation.',
     roles: ADMIN,
     sessionOnly: true,
+    noToken: true,
     params: backupIdParams,
     body: offerBody,
   },
@@ -133,6 +135,7 @@ export const BACKUP_OPERATIONS = [
       'Verifies the whole file, then stops the daemon to start again, which puts the backup in place of the database before it opens it; a restore that fails leaves the database as it was. It waits at most 5 minutes for that start. It ends all sign-ins and tokens, holds jobs, review loops, requests and merge queues, keeps projects, stored credentials, MCP servers, node file rules, owners’ passkeys and the settings that run, reach or approve something as they are, and switches off what only the backup has. With `keepCredentials` it keeps the listed credentials of the backup on an empty installation, checked again as it is applied. Refused while a job runs or another node uses the database, or where the disk has too little free space (`409`). Needs a passkey confirmation. Audited as `store.restore.request`.',
     roles: ADMIN,
     sessionOnly: true,
+    noToken: true,
     params: backupIdParams,
     body: restoreBody,
     status: 202,

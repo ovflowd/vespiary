@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { forbidden, notFound } from '#core/errors.mjs';
+import { TASKS_SHOWN, TASK_SORTS } from '#services/constants.mjs';
 import { seesProject } from '#services/read-scope.mjs';
 import {
   taskInput,
@@ -29,6 +30,10 @@ import { enqueueActor } from './queue-links.mjs';
 export const plannedTasksQuery = z.strictObject({
   project: z.string().min(1).optional(),
   q: jobSearchQuery,
+  state: z.enum(TASKS_SHOWN).optional(),
+  sort: z.enum(TASK_SORTS).optional(),
+  view: z.enum(['board']).optional(),
+  job: z.string().min(1).max(64).optional(),
   offset: z.coerce.number().int().min(0).max(2147483647).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -42,7 +47,7 @@ export const plannedTasksQuery = z.strictObject({
  * @returns {void}
  * @throws `E_FORBIDDEN`
  */
-const assertWrites = auth => {
+export const assertWrites = auth => {
   if (!isPerson(auth) && auth.via !== 'socket') {
     throw forbidden('Only a person can write or start a task');
   }
@@ -69,7 +74,7 @@ const holds = (auth, project, permission) => {
  * @param {Project} project - Where
  * @returns {TaskWriter} Them, as the tasks service takes a writer
  */
-const writerOf = (auth, project) => ({
+export const writerOf = (auth, project) => ({
   by: auth.personId ? `person:${auth.personId}` : auth.actor,
   personId: auth.personId ?? null,
   steer: holds(auth, project, 'steer'),
@@ -84,7 +89,7 @@ const writerOf = (auth, project) => ({
  * @param {string} id - The task
  * @returns {Promise<Project>} Its project
  */
-const projectOfTask = async ({ services }, auth, id) => {
+export const projectOfTask = async ({ services }, auth, id) => {
   const task = await services.tasks.find(id);
   const scope = await readScope(services, auth);
 
@@ -100,7 +105,7 @@ const projectOfTask = async ({ services }, auth, id) => {
  * @param {string} id - A task
  * @returns {Promise<{ task: unknown }>} It, with how far it is
  */
-const shown = async (ctx, id) => {
+export const shown = async (ctx, id) => {
   const task = await ctx.services.tasks.view(id);
 
   return { task };
@@ -114,17 +119,46 @@ const shown = async (ctx, id) => {
  * @param {Record<string, any>} task - A task
  * @returns {Record<string, any>} It, without its words for an orchestrator
  */
-const withheld = ({ role }, task) =>
-  role === 'orchestrator' ? { ...task, title: '', body: '' } : task;
+const withheld = ({ role }, task) => {
+  if (role !== 'orchestrator') {
+    return task;
+  }
+
+  // A job that Start queued has the task's words for its title.
+  const jobs = task.jobs?.map((/** @type {Record<string, unknown>} */ job) => ({
+    ...job,
+    title: '',
+  }));
+
+  return { ...task, title: '', body: '', ...(jobs && { jobs }) };
+};
 
 /**
  * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
- * @returns {Promise<unknown>} The open tasks in order, then the others
+ * @param {readonly string[] | null} scope - Readable projects
+ * @param {{ job: string, project?: string }} query - A job
+ * @returns {Promise<{ tasks: Record<string, any>[] } & Record<string, unknown>>}
+ * The page with its task, if any
  */
-const listPlanned = async (ctx, request) => {
-  const query = validate(plannedTasksQuery, request.query, 'query');
-  const auth = authOf(request);
+const taskOfJob = async (ctx, scope, { job, project }) => {
+  const task = await ctx.services.tasks.taskOfJob(job);
+  const seen =
+    task &&
+    seesProject(scope, task.projectId) &&
+    (!project || task.projectId === project);
+  const tasks = seen ? [task] : [];
+
+  return { tasks, total: tasks.length, offset: 0 };
+};
+
+/**
+ * @param {RouteContext} ctx - The route context
+ * @param {Auth} auth - The caller
+ * @param {z.output<typeof plannedTasksQuery>} query - What is asked
+ * @returns {Promise<{ tasks: Record<string, any>[] } & Record<string, unknown>>}
+ * The page, of readable projects
+ */
+const pageFor = async (ctx, auth, query) => {
   const scope = await readScope(ctx.services, auth);
   let project;
 
@@ -132,14 +166,36 @@ const listPlanned = async (ctx, request) => {
     project = await visibleProject(ctx.services, auth, query.project);
   }
 
-  // A search would tell an orchestrator what the words it may not see say.
-  const q = auth.role === 'orchestrator' ? undefined : query.q;
+  const { job } = query;
+  const only = { scope, project: project?.id };
+
+  if (job) {
+    const found = await taskOfJob(ctx, scope, { job, project: only.project });
+
+    return found;
+  }
+
+  // A search or a sort would tell an orchestrator what the words it may not
+  // see say.
+  const blind = auth.role === 'orchestrator';
   const page = await ctx.services.tasks.list({
     ...query,
-    q,
-    scope,
-    project: project?.id,
+    ...(blind && { q: undefined, sort: 'order' }),
+    ...only,
   });
+
+  return /** @type {any} */ (page);
+};
+
+/**
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The tasks asked for
+ */
+const listPlanned = async (ctx, request) => {
+  const query = validate(plannedTasksQuery, request.query, 'query');
+  const auth = authOf(request);
+  const page = await pageFor(ctx, auth, query);
 
   return { ...page, tasks: page.tasks.map(task => withheld(auth, task)) };
 };
@@ -229,20 +285,47 @@ const moveTask = async (ctx, request) => {
 };
 
 /**
- * Queues a task's job as the person who pressed Start, who could queue it
- * themselves and may steer work there.
+ * Only whoever could start a task gets what Start shows, with the text of its
+ * issue: who may steer work there and queue it.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<unknown>} The started task
+ * @returns {Promise<{ auth: Auth, id: string, project: Project }>} Who asks,
+ * the task and its project
  */
-const startTask = async (ctx, request) => {
+const starting = async (ctx, request) => {
   const auth = authOf(request);
   assertWrites(auth);
   const { id } = validate(idParams, request.params, 'params');
   const project = await projectOfTask(ctx, auth, id);
   assertMayIn(auth, 'steer', project);
   assertMayIn(auth, 'queue', project);
+
+  return { auth, id, project };
+};
+
+/**
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} What somebody reads before they start the task
+ */
+const previewStart = async (ctx, request) => {
+  const { id } = await starting(ctx, request);
+  const preview = await ctx.services.tasks.startPreview(id);
+
+  return { preview };
+};
+
+/**
+ * Queues a task's job as the person who pressed Start, who could queue it
+ * themselves.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The started task
+ */
+const startTask = async (ctx, request) => {
+  const { auth, id, project } = await starting(ctx, request);
   const input = validate(taskStart, request.body, 'body');
   const actor = await enqueueActor(ctx, request, auth, { project: project.id });
   const { jobId } = await ctx.services.tasks.start({ id, input }, actor);
@@ -297,6 +380,12 @@ export const registerPlannedTaskRoutes = async (app, ctx) => {
       url: '/tasks/planned/:id/move',
       preHandler: steers,
       handler: moveTask,
+    },
+    {
+      method: 'GET',
+      url: '/tasks/planned/:id/start',
+      preHandler: steers,
+      handler: previewStart,
     },
     {
       method: 'POST',

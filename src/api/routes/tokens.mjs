@@ -100,7 +100,7 @@ const listTokens = async (ctx, request) => {
  * @param {readonly TokenPermission[]} permissions - The list
  * @returns {string} e.g. `may change the queue and decide approvals`
  */
-const allows = permissions => {
+export const allows = permissions => {
   if (permissions.includes('owner')) {
     return 'has full access and may approve landings, but cannot give rights or make tokens';
   }
@@ -172,7 +172,7 @@ const assertRole = (request, role) => {
  * @param {string | undefined} person - Whom it names, by id or name
  * @returns {Promise<string>} The person's id
  */
-const personOf = async ({ services }, request, person) => {
+export const personOf = async ({ services }, request, person) => {
   const { via, personId } = authOf(request);
 
   if (person !== undefined) {

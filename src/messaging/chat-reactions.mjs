@@ -7,7 +7,7 @@ import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { baseEmoji } from './intent.mjs';
 import { mayApprove, platformReactionSchema } from './model.mjs';
 
-/** @typedef {{runtime:ChannelRuntime, person:Person, chatKind:string}} Answerer */
+/** @import { Answerer } from './chat-decide.mjs' */
 /**
  * @import {
  *   Approval,
@@ -50,6 +50,20 @@ const readReaction = ({ hub }, { config }, raw) => {
 
   return answers && allowed ? { reaction, approve: emoji === THUMBS_UP } : null;
 };
+
+/**
+ * @param {ChannelRuntime} runtime - The channel
+ * @param {Answerer['person']} person - Who reacted
+ * @param {{ sender: { platformId: string }, chatKind: string }} reaction - Their
+ * reaction
+ * @returns {Answerer} Who answers, and from which account
+ */
+const answererFor = (runtime, person, { sender, chatKind }) => ({
+  runtime,
+  person,
+  account: sender.platformId,
+  chatKind,
+});
 
 /**
  * Decides an approval by a reaction, or says why it did not.
@@ -125,7 +139,7 @@ export const handleReaction = async (deps, runtime, raw) => {
     channel: runtime.id,
     recipientIds: [person.id],
   };
-  const who = { runtime, person, chatKind: reaction.chatKind };
+  const who = answererFor(runtime, person, reaction);
   const refused = await decideOrExplain(deps, who, approval, approve);
 
   if (refused !== null) {

@@ -251,7 +251,7 @@ describe('first-run setup', () => {
       body: {
         label: 'laptop',
         setupCode: body.code.toLowerCase().replace('-', ''),
-        person: { name: 'Claudio', identities: { telegram: ['123456'] } },
+        person: { name: 'Claudio' },
       },
     });
     assert.equal(options.status, 200);
@@ -274,7 +274,7 @@ describe('first-run setup', () => {
     assert.equal(verified.body.passkey.person.name, 'Claudio');
     const claudio = await d.services.people.get('Claudio');
     assert.deepEqual(claudio.roles, ['owner']);
-    assert.deepEqual(claudio.identities, { telegram: ['123456'] });
+    assert.deepEqual(claudio.identities, {});
     assert.equal(verified.body.passkey.person.id, claudio.id);
 
     const cookie = ownerBrowser.setCookies.at(-1) ?? '';
@@ -307,22 +307,18 @@ describe('first-run setup', () => {
     assert.equal(created[0]?.target, claudio.id);
   });
 
-  it('tells a right setup code the owners and the platforms with a channel', async () => {
+  it('tells a right setup code the owners', async () => {
     const ana = await d.services.people.create({
       name: 'Ana',
       roles: ['owner'],
     });
     await d.services.people.create({ name: 'Bob', roles: ['member'] });
-    await d.services.settings.update('messaging', {
-      channels: [{ id: 'tg', platform: 'telegram' }],
-    });
     const { body } = await newSetupCode();
     const check = await ownerBrowser.json('/api/v1/auth/setup/check', {
       body: { code: body.code },
     });
     assert.equal(check.status, 200, JSON.stringify(check.body));
     assert.deepEqual(check.body.owners, [{ id: ana.id, name: 'Ana' }]);
-    assert.deepEqual(check.body.platforms, ['telegram']);
   });
 
   it('gives the first passkey to an owner who exists, adding nobody', async () => {
@@ -347,7 +343,7 @@ describe('first-run setup', () => {
     assert.equal(state.completed, true);
   });
 
-  it("refuses a first passkey that is nobody's, a member's, or a taken name's or chat id's", async () => {
+  it("refuses a first passkey that is nobody's, a member's, a taken name's, or one with a chat id", async () => {
     await d.services.people.create({
       name: 'Bob',
       roles: ['member'],
@@ -364,8 +360,8 @@ describe('first-run setup', () => {
       [{ name: 'Ana', roles: ['member'] }, 400, /roles/],
       [
         { name: 'Ana', identities: { telegram: ['42'] } },
-        409,
-        /telegram identity 42 already belongs to Bob/,
+        403,
+        /nobody can type in a chat account/,
       ],
     ];
     for (const [person, status, message] of cases) {
@@ -387,16 +383,12 @@ describe('first-run setup', () => {
       body: {
         label: 'laptop',
         setupCode: body.code,
-        person: { name: 'Claudio', identities: { telegram: ['42'] } },
+        person: { name: 'Claudio' },
       },
     });
     assert.equal(begun.status, 200, JSON.stringify(begun.body));
-    // Someone links the same chat id while the browser makes the passkey.
-    await d.services.people.create({
-      name: 'Bob',
-      roles: ['member'],
-      identities: { telegram: ['42'] },
-    });
+    // Someone takes the name while the browser makes the passkey.
+    await d.services.people.create({ name: 'Claudio', roles: ['member'] });
     const result = await ownerBrowser.json('/api/v1/auth/register/verify', {
       body: {
         ceremonyId: begun.body.ceremonyId,
@@ -404,11 +396,11 @@ describe('first-run setup', () => {
       },
     });
     assert.equal(result.status, 409, JSON.stringify(result.body));
-    assert.match(result.body.error.message, /telegram identity 42/);
+    assert.match(result.body.error.message, /Claudio/);
     const people = await d.services.people.list();
     assert.deepEqual(
-      people.map(person => person.name),
-      ['Bob']
+      people.map(person => person.roles),
+      [['member']]
     );
     const state = await d.services.webSessions.setupState();
     assert.equal(state.completed, false);

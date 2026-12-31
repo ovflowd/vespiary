@@ -1,5 +1,6 @@
 import { hash } from 'node:crypto';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { unauthenticated } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
@@ -84,6 +85,8 @@ const toSession = async ({ store }, row) => {
     personPermissions: fromJson(row.person_permissions, null),
     personGroups,
     createdAt: Number(row.created_at),
+    confirmedUntil:
+      row.confirmed_until === null ? null : Number(row.confirmed_until),
     expiresAt: Number(row.expires_at),
     lastSeenAt: Number(row.last_seen_at),
     ip: row.ip ?? null,
@@ -122,13 +125,23 @@ const browserKeys = ({ secrets }, sessionId) => ({
 });
 
 /**
+ * @param {number} now - When a passkey was used
+ * @param {number | undefined} minutes - The window then
+ * @returns {number | null} Until when it counts, null when not said
+ */
+const until = (now, minutes) =>
+  minutes === undefined ? null : now + minutes * MINUTE_MS;
+
+/**
  * Starts a dashboard session; only the SHA-256 of its id is stored. Refused
  * when the passkey was removed since it was checked.
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {{ credentialId: string | null, ttlMs: number, ip?: string | null,
- * userAgent?: string | null, previous?: string | null }} input - The passkey signed in with, the
- * session's lifetime and the client
+ * userAgent?: string | null, previous?: string | null,
+ * confirmationMinutes?: number }} input - The passkey signed in with, the
+ * session's lifetime, the client and how long the sign-in counts as a
+ * confirmation
  * @returns {Promise<{ sessionId: string, expiresAt: number }>} The raw id,
  * which goes into the cookie only
  */
@@ -158,8 +171,8 @@ const create = async ({ store, clock, events }, input) => {
     }
 
     await store.run(
-      `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO web_sessions (id_hash, credential_id, created_at, expires_at, last_seen_at, ip, user_agent, confirmed_until)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         next,
         input.credentialId,
@@ -168,6 +181,7 @@ const create = async ({ store, clock, events }, input) => {
         now,
         input.ip ?? null,
         input.userAgent?.slice(0, USER_AGENT_MAX) ?? null,
+        until(now, input.confirmationMinutes),
       ]
     );
 
@@ -199,13 +213,14 @@ const create = async ({ store, clock, events }, input) => {
  *
  * @param {ServiceDeps} deps - The store, clock and event bus
  * @param {string} sessionId - The raw session id
- * @param {{ personId: string, credentialId?: string, ttlMs: number }} confirmed
- * Whose passkey it was, which one, and the session's lifetime
+ * @param {{ personId: string, credentialId?: string, ttlMs: number,
+ * confirmationMinutes?: number }} confirmed - Whose passkey it was, which one,
+ * the session's lifetime and how long the confirmation counts
  * @returns {Promise<{ sessionId: string, expiresAt: number } | null>} Its new
  * raw id and expiry, or null when it ended or is somebody else's
  */
 const confirm = async (deps, sessionId, confirmed) => {
-  const { personId, credentialId, ttlMs } = confirmed;
+  const { personId, credentialId, ttlMs, confirmationMinutes } = confirmed;
   const { store, clock, events } = deps;
   const idHash = hash('sha256', sessionId);
   const renewedId = `${keyOf(sessionId)}.${randomToken(SESSION_ID_BYTES)}`;
@@ -217,7 +232,7 @@ const confirm = async (deps, sessionId, confirmed) => {
     await lockPeople(deps);
 
     const result = await store.run(
-      `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?
+      `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?, confirmed_until = ?
      WHERE id_hash = ? AND expires_at > ?
        AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)
        AND COALESCE(?, credential_id) IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
@@ -227,6 +242,7 @@ const confirm = async (deps, sessionId, confirmed) => {
         now,
         expiresAt,
         credentialId ?? null,
+        until(now, confirmationMinutes),
         idHash,
         now,
         personId,

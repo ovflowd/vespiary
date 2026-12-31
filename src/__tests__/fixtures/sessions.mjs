@@ -31,7 +31,11 @@ export const withStore = async (d, run) => {
  */
 export const ageSessions = (d, ms) =>
   withStore(d, async store => {
-    await store.run('UPDATE web_sessions SET created_at = ?', [
-      Date.now() - ms,
-    ]);
+    const at = Date.now() - ms;
+    // As if it had been given then: its window moves with it.
+    await store.run(
+      `UPDATE web_sessions SET confirmed_until = ? + confirmed_until - created_at,
+         created_at = ?`,
+      [at, at]
+    );
   });

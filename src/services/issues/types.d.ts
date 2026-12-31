@@ -52,6 +52,11 @@ export interface IssueProvider {
     comments?: boolean
   ): Promise<IssueItem | null>;
   search(query: string, kind?: 'pull' | 'issue'): Promise<IssueItem[]>;
+  /** A page of the repository's open issues, the latest first. */
+  listOpen(query: {
+    q: string;
+    page: number;
+  }): Promise<{ issues: IssueItem[]; more: boolean }>;
   hasComment(key: string, body: string): Promise<boolean>;
   comment(key: string, body: string): Promise<void>;
   update(key: string, patch: IssuePatch): Promise<void>;
@@ -125,7 +130,10 @@ export type IssueDeps = ServiceDeps & {
 
 export type ForgeRequest = (
   suffix: string,
-  request?: import('#git/http.mjs').HostRequest
+  request?: import('#git/http.mjs').HostRequest & {
+    /** Drops what is not wanted before the size of the answer is judged. */
+    trim?: (body: unknown) => unknown;
+  }
 ) => Promise<any>;
 
 export interface ForgeDeps {

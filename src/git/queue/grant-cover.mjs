@@ -1,5 +1,8 @@
 import { cutText, onOneLine, truncate } from '#core/text.mjs';
-import { repairedTests } from '#services/queue/self-started.mjs';
+import {
+  repairedTests,
+  startedByItself,
+} from '#services/queue/self-started.mjs';
 
 import { ownPart } from '../contributors.mjs';
 import { ORCHESTRATOR } from './constants.mjs';
@@ -10,6 +13,7 @@ import { replaced } from './range-approval.mjs';
 import { vetted } from './repair-policy.mjs';
 
 /** @import { DecisionInput } from '#services/decision-types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @import { policyFor } from './policy.mjs' */
 /** @typedef {Pick<Lane,'entries'|'grant'>} Granted */
@@ -92,6 +96,21 @@ function outsideGrant(parts, grant) {
   }
 }
 
+/** @param {Job} job - Work entering the queue
+ * @returns {Pick<Entry,'ciRepairWork'|'selfStarted'|'issueTask'>} Why it goes by
+ * protected paths, kept on its entry */
+export const entryMarks = job => ({
+  ciRepairWork: Boolean(job.metadata.ciRepairWork) || undefined,
+  selfStarted: startedByItself(job) || undefined,
+  issueTask: Boolean(job.metadata.issueTask) || undefined,
+});
+
+/** @param {Entry} part - Work that would land
+ * @returns {boolean|undefined} Whether it goes by protected paths: Vespiary
+ * started it, or it is for an issue that anybody may have written */
+export const unaskedWork = ({ selfStarted, ciRepairWork, issueTask }) =>
+  selfStarted || ciRepairWork || issueTask;
+
 /** Longest path or test name a person is shown. */
 const SHOWN = 200;
 
@@ -109,11 +128,30 @@ function unchecked(parts) {
   return `Vespiary did not check that ${listed ? 'these' : 'the repaired'} tests ran, so a removed or renamed one would look repaired${list}.`;
 }
 
+/** @param {Entry[]} parts - A repair of tests and what lands with it
+ * @param {string|null|undefined} path - A protected file it changes, null when
+ * that could not be read
+ * @param {string|false|undefined} eased - What the queue guesses was eased
+ * @returns {string} What the person who has to approve it is told */
+function repairedNotice(parts, path, eased) {
+  // A protected file is never left out for what a test file may do.
+  const look = [
+    path && `it changes ${shownPath(path)}`,
+    path === null && 'which files it changes could not be checked',
+    eased,
+  ]
+    .filter(Boolean)
+    .join('; ');
+  // One test file can be both what is named and what the guess is about.
+  const once = path ? look.replace(`; ${shownPath(path)} `, ', which ') : look;
+  return `Needs you: this work repairs flaky or slow tests, and a person approves each such landing.${once && ` Look first: ${once}.`} ${unchecked(parts)}`;
+}
+
 /** @param {Entry} entry - Work to land
  * @param {Entry[]} [parts] - It and the earlier work that lands with it
  * @returns {string|undefined} Why a person has to approve this candidate:
- * Vespiary started the work itself, and it changes a protected path or nobody
- * could tell */
+ * Vespiary started the work itself or it is an issue's, and it changes a
+ * protected path or nobody could tell */
 export function unaskedChange(entry, parts = [entry]) {
   const { candidate, head, reviewedBase, protectedChange: note } = entry;
   // Work without a candidate cannot land, and is read while it gets one.
@@ -124,27 +162,14 @@ export function unaskedChange(entry, parts = [entry]) {
   const path = current ? note.path : null;
   // Nobody can tell from its output whether a test still asks the same.
   if (parts.some(part => part.testRepair)) {
-    // A protected file is never left out for what a test file may do.
-    const look = [
-      path && `it changes ${shownPath(path)}`,
-      path === null && 'which files it changes could not be checked',
-      current && note.eased,
-    ]
-      .filter(Boolean)
-      .join('; ');
-    // One test file can be both what is named and what the guess is about.
-    const once = path
-      ? look.replace(`; ${shownPath(path)} `, ', which ')
-      : look;
-    return `Needs you: this work repairs flaky or slow tests, and a person approves each such landing.${once && ` Look first: ${once}.`} ${unchecked(parts)}`;
+    return repairedNotice(parts, path, current && note.eased);
   }
-  if (!parts.some(part => part.selfStarted || part.ciRepairWork)) {
+  if (!parts.some(unaskedWork) || path === '') {
     return;
   }
-  if (path === '') {
-    return;
-  }
-  const why = 'Needs you: Vespiary started this work itself';
+  const why = parts.some(part => part.selfStarted || part.ciRepairWork)
+    ? 'Needs you: Vespiary started this work itself'
+    : 'Needs you: this work is for an issue that anybody may have written';
   if (path === null) {
     return `${why} and could not check which files it changes.`;
   }

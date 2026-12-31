@@ -114,7 +114,9 @@ const sessionAuth = async (sessionId, deps) => {
     return null;
   }
 
-  return authOfSession(session);
+  const { confirmationMinutes } = await deps.services.settings.get('dashboard');
+
+  return authOfSession(session, confirmationMinutes);
 };
 
 /**
@@ -423,6 +425,22 @@ export const requireSelf = () => {
  * @returns {PreHandler} The preHandler
  */
 export const requireAdmin = () => requireRole('admin');
+
+/**
+ * Fastify preHandler for what only the CLI on the server does: whoever reaches
+ * its socket has the server. No session or token may, an owner's neither.
+ *
+ * @returns {PreHandler} The preHandler
+ */
+export const requireServer = () => async request => {
+  const auth = authOf(request);
+
+  if (auth.via !== 'socket') {
+    throw forbidden(
+      'only the CLI on the server can do this: from here, the person links their chat account with a link code'
+    );
+  }
+};
 
 /**
  * Fastify preHandler allowing admins, and anybody signed in to the dashboard

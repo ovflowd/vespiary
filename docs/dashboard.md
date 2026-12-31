@@ -88,7 +88,7 @@ If the page says that delivery failed or stopped, turn it on again.
 | Integrations | Every connection to something outside ([below](#integrations))                                                                    |
 | People       | People, roles, permissions, identities, passkeys and invites ([below](#people-and-passkeys))                                      |
 | Settings     | Every settings section as a form, with tabs per group, reset and a search. The terminal button lists the command for each setting |
-| Security     | Sessions, API tokens, the command gate and the audit log                                                                          |
+| System       | Sessions, API tokens, the command gate, the audit log and [backups](#backups)                                                     |
 | Setup wizard | Owners during [initial setup](#first-sign-in) only                                                                                |
 
 ### Chat
@@ -154,7 +154,7 @@ and Projects, and gets the controls of their permissions:
 
 A control you may not use is disabled with a tooltip that says why, or is not shown, and a setting
 only an owner changes shows greyed. The sidebar leaves out the pages you can't open: Tunnel,
-Updates, Security's sessions and the setup wizard are an owner's, Integrations shows runner pools to
+Updates, System's sessions and backups and the setup wizard are an owner's, Integrations shows runner pools to
 who has `operate` for every project, and People and Settings need `manage` for every project. A
 pool's page shows them its Overview and Logs. Its Settings, its test, its Codex sign-in and pairing,
 and adding or removing a pool are an owner's.
@@ -344,9 +344,15 @@ the original log, which may contain credentials that the transcript masks.
 ## Tasks
 
 The page opens on **Planned**: the [tasks somebody wrote down](tasks.md). **Add task** writes a new
-one. Choose its title to read or change it, **Start** to queue its job, and the menu to mark it done,
-move it or leave it out. You see only what you [may do](tasks.md#who-may-do-what). A row that says
-**Needs you** also says why.
+one and **From issues** [adds open issues](tasks.md#tasks-from-issues). Choose a title to read or
+change the task, **Start** to read it and [queue its job](tasks.md#starting-a-task), **All jobs** to
+see [its jobs](tasks.md#jobs-of-a-task), and the menu to link a job, mark it done, move it or leave
+it out. You see only what you [may do](tasks.md#who-may-do-what). A row that says **Needs you** also
+says why.
+
+Switch between **Table** and **Board**, which the browser remembers for you. Filter by project,
+search titles and texts, and sort. Done and left-out tasks are
+[folded away](tasks.md#table-and-board). A job's page names its task.
 
 The other tabs show the [issues that at least one job was given](issues.md#tasks). **In progress**,
 **Needs attention**, **Finished** and **All** each have their count. Each row shows the issue with its number and whether it is open or closed, a job and where it stands, the
@@ -356,9 +362,8 @@ the work up, the row says why, such as **Landing failed** or **Merge queue is pa
 with a merge queue, finished work shows **Landed** or **Not landed**. It only says **Finished** if the
 job was read-only, or if [the job that landed was deleted](issues.md#tasks).
 
-Filter by project, or search. Under **Planned** the search looks in titles and texts, and on the other
-tabs in the issue number, the address and the titles of the jobs. The address keeps the tab, the
-filters and the page.
+Filter by project, or search. On the other tabs the search looks in the issue number, the address and
+the titles of the jobs. The address keeps the tab, the view, the filters and the page.
 
 The states update by themselves. Titles, and whether an issue is open, are read from the Git host
 when you open the page, change the tab, a filter or the page number, and for an issue that comes up
@@ -477,7 +482,7 @@ made by standing rule and the audit log records the owner, rule and request.
 
 On **Approvals → Pending**, select individual requests or use **Select all**
 to include the other pages. Choose **Approve selected** and confirm with one
-passkey confirmation; one of the last ten minutes counts. Requests use their default options.
+passkey confirmation; one that [still counts](security.md#sensitive-actions) is not asked again. Requests use their default options.
 The page lists any skipped requests and why they were skipped. Decisions
 without a default need an explicit choice.
 
@@ -509,7 +514,7 @@ their own requests, and nobody but an owner sees the daemon's errors and the aud
 the description stands below the rest of its row, and category and node are only in the details.
 What the log keeps and for how long is in [security.md](security.md#the-log).
 
-In **Security → Audit log**, search who did it, the action, its target or a token id across all
+In **System → Audit log**, search who did it, the action, its target or a token id across all
 entries, and filter by action and by inclusive UTC dates. Each filter applies as you change it and
 stays in the address. Logs and the audit log name an action in the same words, and its details show
 the code. The search takes either. Select **Live** to pause
@@ -764,9 +769,30 @@ opens for who has `operate` for every project.
 The pages that moved keep working: `#/accounts` opens Integrations → Agents, `#/git` opens
 Integrations → Git (with its `?tab=`), and `#/runners` and the old CI section (`#/integrations/ci`)
 open Integrations → Runners. Messaging & people became People (`#/people`, and `#/messaging`
-still opens it), and its old Channels tab opens Integrations → Chat. Security's old Passkeys and
-Invites tabs open People, and its old Commit signing tab (`#/security?tab=signer`) opens
-Integrations → Git → Commit signing (`#/integrations/git?tab=signing`).
+still opens it), and its old Channels tab opens Integrations → Chat. Security became System
+(`#/system`), and `#/security` links still open it. Its old Passkeys and Invites tabs open People,
+and its old Commit signing tab (`#/security?tab=signer`) opens Integrations → Git → Commit signing
+(`#/integrations/git?tab=signing`).
+
+## Backups
+
+Owners find the backups of the database under **System → Backups** (`#/system?tab=backups`), newest
+first, with when each was made, what made it, its size and version. Nothing makes one on a schedule,
+and nothing deletes old ones.
+
+- **Back up now** makes one and keeps it on the server.
+- **Key** shows the backup key, to save away from the backups, or makes a new one. Until somebody
+  has read the key, the page asks you to save it.
+- **Download** saves a backup on your device, still encrypted.
+- **Upload** takes such a file, checks all of it, keeps it and offers its restore. One made with
+  another key needs that key.
+- **Restore** puts a listed backup in place of the database. Vespiary restarts, and you sign in
+  again. It is refused while a job runs or another node uses the database, so drain first
+  ([what a restore does](deployment/bare-metal.md#from-the-api)). The page then says how it
+  ended and, under **What to check**, what needs you.
+
+Downloading, the key, uploading and restoring ask for your passkey.
+[Backups](deployment/bare-metal.md#backups) says what a backup holds and what to keep beside it.
 
 ## Formatted text
 
@@ -936,9 +962,9 @@ The pictures use fictional demo data and follow your light or dark theme.
 Once the daemon runs, `vespiary setup-code` prints a setup code (valid 30 minutes). The daemon also
 logs one when it starts, and `vespiary init` prints one when it starts the daemon itself. Open the
 dashboard: a welcome screen says what setup covers. Enter the code. The first passkey is the
-owner's, so the wizard asks who you are: the owner `vespiary init` added, or your name, and your
-chat account on a platform that already has a channel, which adds you to People as the owner. Name
-the passkey and confirm with your device.
+owner's, so the wizard asks who you are: the owner `vespiary init` added, or your name, which adds
+you to People as the owner. Name the passkey and confirm with your device. You link your chat
+account afterwards, with a link code from your profile.
 
 The setup wizard then walks through the rest: agents, accounts (with Sign in for CLI-login
 accounts), the first project, a chat channel and people, and ends on a summary with what is still
@@ -977,6 +1003,10 @@ last used, and their open invites. The person's roles decide what a passkey may 
 Whoever has `manage` for every project opens this page too, to add and remove people and give
 [roles](messaging.md#choosing-roles). Passkeys, invites, chat identities and names are an owner's.
 
+**Chat accounts** cannot be typed in: [each person links their own](messaging.md#people-and-identities).
+**Link** or **Link code** on your own card makes a code to send to the bot from that account. An
+owner also sees it on the card of somebody who has no passkey, and can remove any linked account.
+
 - **More devices of yours:** Add a passkey here, on your own card, registers one on this device.
 - **Someone else, or your other device:** Invite a person picks someone listed, or adds someone new
   with a name and roles, and makes a link that adds one passkey for them, once, within 1 hour to 7
@@ -992,10 +1022,7 @@ Whoever has `manage` for every project opens this page too, to add and remove pe
 
 Each person's chat identities show with their platform's mark: a WhatsApp number formatted for
 dialling from abroad, such as +49 1511 2345678, though it is stored as its digits; a username
-after an @; a user ID muted and marked ID. The WhatsApp field takes a number with its country
-code, formatted or as bare digits, and warns when it doesn't fit that country. Telegram,
-Discord and Slack name senders by user ID, so a username added there never matches their
-messages: the field says so.
+after an @; a user ID muted and marked ID.
 
 There is always an owner: the last one can't lose the role or be removed, from anywhere. The
 dashboard also never removes the last passkey, or the person holding every passkey left, and never
@@ -1010,7 +1037,7 @@ owner in chat or an admin MCP client, and `vespiary people invite` lets you back
 CLI on another machine. Tick only what the program needs. With nothing ticked, it only reads. It ends
 after 90 days unless you choose otherwise, and a notification tells you a week before. The token is
 shown once. [What a token can and can't do](security.md#tokens) lists the rest. Owners see everybody's
-under **Security → API tokens** and can revoke any.
+under **System → API tokens** and can revoke any.
 
 ### When it asks for your passkey
 
@@ -1019,11 +1046,14 @@ token or changing a command that runs on the server. The dialog says what is abo
 happen, for example "Make Bob an owner". Nothing has changed until you confirm. If you cancel,
 nothing does.
 
-One confirmation covers every such action for ten minutes, in this browser only. Signing in counts
-as one. Using the dashboard doesn't make it last longer. Taking away rights, tokens, sessions or
-connections never asks. The full list is in [Sensitive actions](security.md#sensitive-actions).
+One confirmation covers every such action for ten minutes, in this browser only, also for requests
+that arrive after it. An owner can set another time, from 1 to 60 minutes, under **Settings** →
+**Dashboard** → **Ask for the passkey again after (min)**. Changing that time takes a passkey used in
+the last ten minutes, however long it is. Signing in counts as one. Using the dashboard doesn't make
+it last longer. Taking away rights, tokens, sessions or connections never asks. The full list is in
+[Sensitive actions](security.md#sensitive-actions).
 Landing work and approving a selection of requests are covered too: one confirmation is enough for
-all of them in those ten minutes ([merge queue](merge-queue.md#authorize-landing)).
+all of them in that time ([merge queue](merge-queue.md#authorize-landing)).
 
 ## Reaching it
 

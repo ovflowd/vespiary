@@ -67,14 +67,39 @@ Skip this section for a new installation.
 1. [Back up the database, master key and configuration](deployment/bare-metal.md#backups).
 2. [Move to Node.js 26](#move-to-nodejs-26) first. The version you have runs on it too.
 3. With PostgreSQL, stop every member sharing the database before starting any on 0.3.0.
+4. Read [which chat accounts are removed](#chat-accounts-are-removed).
 
 You can go back to 0.2.2 without restoring the backup. Keep Node.js 26, or go back to 24 with it.
 On 0.2.2:
 
+- The removed chat accounts stay removed. Restore the backup to get them back.
 - Private chat text that 0.3.0 encrypted, older chats included, reads as
   `[Encrypted. Update Vespiary to read this.]`.
 - **Allow orchestrator to approve** does nothing. The switch stays saved and works again after you
   upgrade again.
+
+### Chat accounts are removed
+
+**The upgrade removes every chat account that nothing shows to be its person's own.** Chat notices
+and approvals from a removed account stop until it is linked again. To people without it, a message
+from it is a stranger's.
+
+An account stays only when the audit log shows that a link code was sent from it, one that its
+person made on the dashboard or that was made on the server, and nobody removed it since. All others
+go: ids typed on the dashboard, with the CLI or in the config file, accounts linked with another
+owner's code, and links older than the audit log keeps (`janitor.auditRetentionDays`, 365 days
+unless changed). Every link code made before the upgrade ends, and the requests still open from a
+removed account are closed.
+
+To link again:
+
+1. Sign in to the dashboard and press **Link code** on your own card under **Profile**.
+2. Send `/link <code>` from the chat account, in a private message to the bot.
+3. For somebody with no passkey, an owner makes the code under **People** and hands it over. On the
+   server, `vespiary people link-code <name>` does the same.
+
+Each person whose accounts went reads which in their dashboard notifications, and on any account
+they keep. Owners see who is affected, for 30 days.
 
 ## Move to Node.js 26
 

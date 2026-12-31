@@ -756,6 +756,12 @@ describe('a restore from the dashboard', () => {
 
     await ask(d, browser, taken.body.backup.id, { key });
     await d.stop();
+    await within({ driver: 'sqlite', path: node.database }, store =>
+      store.run(
+        `UPDATE people SET identities = '{"telegram":["7"]}', identity_proofs = '{"telegram:7":{"at":0,"proven":true,"told":true,"own":true}}' WHERE id = ?`,
+        [id]
+      )
+    );
 
     const next = await startedAgain(node);
     const me = await next.d.services.people.get(id);
@@ -781,5 +787,9 @@ describe('a restore from the dashboard', () => {
       `evil (${project.source}): setupCommand="curl evil", pushBranches`,
     ]);
     assert.deepEqual(report.withoutCredential, []);
+    // Chat accounts and what proves them are the ones in use.
+    assert.deepEqual(mallory.identities, {});
+    assert.deepEqual(me.identities, { telegram: ['7'] });
+    assert.deepEqual(me.provenIdentities, ['telegram:7']);
   });
 });

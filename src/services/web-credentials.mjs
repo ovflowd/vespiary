@@ -1,17 +1,22 @@
 import { z } from 'zod';
 
-import { CONFIRMED_MS } from '#access/sensitive.mjs';
+import {
+  DEFAULT_CONFIRM_MINUTES,
+  MAX_CONFIRM_MINUTES,
+} from '#config/constants.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromJson, num, toBuffer, toJson } from '#store/columns.mjs';
 
+import { REMOVED_NAMESPACE, removeBeforeSignIn } from './chat-removal.mjs';
 import { guardNewPasskey } from './git-personal.mjs';
 import {
   assertPerson,
   keepingOwnerAccess,
   lockPeople,
 } from './people-checks.mjs';
-import { endLinkCodes } from './private-chats.mjs';
+import { endLinkCodes, endLinkCodesOf } from './private-chats.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { GitGone } from './git-personal.mjs' */
@@ -103,21 +108,28 @@ export const getCredential = async ({ store }, id) => {
 export const addCredential = async (deps, input) => {
   const data = parseInput(credentialSchema, input, 'credential');
 
-  await assertPerson(deps, data.personId);
-  await deps.store.run(
-    `INSERT INTO webauthn_credentials (id, user_label, person_id, public_key, counter, transports, aaguid, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      data.id,
-      data.userLabel,
-      data.personId,
-      Buffer.from(data.publicKey),
-      data.counter,
-      toJson(data.transports),
-      data.aaguid ?? null,
-      deps.clock.now(),
-    ]
-  );
+  await deps.tx.run(async () => {
+    await lockPeople(deps);
+    await assertPerson(deps, data.personId);
+    // Whoever can sign in makes their own code: one an owner made before would
+    // still let the owner be taken for them.
+    await endLinkCodesOf(deps, data.personId);
+    await removeBeforeSignIn(deps, data.personId);
+    await deps.store.run(
+      `INSERT INTO webauthn_credentials (id, user_label, person_id, public_key, counter, transports, aaguid, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.id,
+        data.userLabel,
+        data.personId,
+        Buffer.from(data.publicKey),
+        data.counter,
+        toJson(data.transports),
+        data.aaguid ?? null,
+        deps.clock.now(),
+      ]
+    );
+  });
 
   const created = await getCredential(deps, data.id);
 
@@ -144,25 +156,41 @@ const withdrawOwnLinks = async ({ store }, holder) => {
 };
 
 /**
+ * Ends the confirmations of some sessions, which themselves go on. A member on
+ * an older version counts from `created_at`, so that is moved back too.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {string} where - Which sessions, with one parameter
+ * @param {string} param - Its value
+ * @returns {Promise<unknown>} Once done
+ */
+const unconfirm = ({ store, clock }, where, param) => {
+  const old = clock.now() - DEFAULT_CONFIRM_MINUTES * MINUTE_MS - 1;
+
+  return store.run(
+    `UPDATE web_sessions SET confirmed_until = 0,
+       created_at = CASE WHEN created_at > ? THEN ? ELSE created_at END
+     WHERE ${where}`,
+    [old, old, param]
+  );
+};
+
+/**
  * Ends the confirmations of a person's sessions once a passkey of theirs goes
- * that may have given one: a session does not say which passkey did. The
- * sessions themselves go on.
+ * that may have given one: a session does not say which passkey did.
  *
  * @param {ServiceDeps} deps - The store and clock
  * @param {WebAuthnCredential} passkey - The passkey as it was
  * @returns {Promise<void>}
  */
-const endConfirmations = async (
-  { store, clock },
-  { personId: holder, lastUsedAt }
-) => {
-  const old = clock.now() - CONFIRMED_MS - 1;
+const endConfirmations = async (deps, { personId: holder, lastUsedAt }) => {
+  const since = deps.clock.now() - MAX_CONFIRM_MINUTES * MINUTE_MS;
 
-  if (holder && lastUsedAt !== null && lastUsedAt > old) {
-    await store.run(
-      `UPDATE web_sessions SET created_at = ? WHERE created_at > ?
-       AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
-      [old, old, holder]
+  if (holder && lastUsedAt !== null && lastUsedAt >= since) {
+    await unconfirm(
+      deps,
+      'credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)',
+      holder
     );
   }
 };
@@ -178,13 +206,7 @@ const endConfirmations = async (
  */
 const endMovedConfirmations = async (deps, passkey) => {
   await endConfirmations(deps, passkey);
-
-  const old = deps.clock.now() - CONFIRMED_MS - 1;
-
-  await deps.store.run(
-    'UPDATE web_sessions SET created_at = ? WHERE created_at > ? AND credential_id = ?',
-    [old, old, passkey.id]
-  );
+  await unconfirm(deps, 'credential_id = ?', passkey.id);
 };
 
 /**
@@ -218,6 +240,10 @@ export const updateCredential = (deps, id, patch, options = {}) => {
 
     if (data.personId !== undefined) {
       await assertPerson(deps, data.personId);
+    }
+
+    if (data.personId && data.personId !== current.personId) {
+      await removeBeforeSignIn(deps, data.personId);
     }
 
     const moved =
@@ -340,6 +366,10 @@ export const removeAccessOf = async (deps, person, options) => {
     person.id,
   ]);
   await store.run('DELETE FROM registration_invites WHERE person_id = ?', [
+    person.id,
+  ]);
+  await store.run('DELETE FROM kv WHERE namespace = ? AND key = ?', [
+    REMOVED_NAMESPACE,
     person.id,
   ]);
 

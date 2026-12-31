@@ -1,115 +1,44 @@
 import { useState } from 'preact/hooks';
 
-import { safeHref } from '../../components/markdown/urls.mjs';
-import { ProjectLink } from '../../components/project-link.mjs';
-import { Badge } from '../../components/ui/badge.mjs';
 import { Card } from '../../components/ui/card.mjs';
-import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
 import { Empty } from '../../components/ui/empty.mjs';
+import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { usePeople } from '../../lib/people.mjs';
-import { href, jobPath, setQuery } from '../../lib/router.mjs';
-import { TaskActions } from './planned-actions.mjs';
+import { href, location, setQuery } from '../../lib/router.mjs';
+import { toastError } from '../../lib/toast.mjs';
+import { Board } from './board.mjs';
+import { JobsDialog } from './jobs-dialog.mjs';
+import { FoldedAway, PlannedTable } from './planned-table.mjs';
 import { TaskDialog } from './task-dialog.mjs';
-import { me } from './task-rights.mjs';
+import { plannedView } from './use-planned.mjs';
 
-/** @import { Markup, Tone } from '../../types.d.ts' */
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { TaskFilters } from './use-tasks.mjs' */
-
-/** How each state reads. */
-const STATES = /** @type {Record<string, [string, Tone]>} */ ({
-  todo: ['To do', 'neutral'],
-  queued: ['Queued', 'info'],
-  running: ['Running', 'info'],
-  review: ['In review', 'info'],
-  landing: ['Landing', 'info'],
-  'needs-you': ['Needs you', 'warn'],
-  done: ['Done', 'ok'],
-  'left-out': ['Left out', 'neutral'],
-});
-
-/**
- * What a row says under its title: why it waits, who does it, its issue and
- * its job.
- *
- * @param {{ task: any }} props - The task
- * @returns {Markup} The line
- */
-const TaskMeta = ({ task: { reason, personId, issue, workId } }) => {
-  const people = usePeople(Boolean(personId));
-  const who =
-    personId === me() ? 'You' : (people?.get(personId)?.name ?? 'A person');
-
-  return html`<div class="queue-job-meta small muted">
-    ${reason && html`<span>${reason}</span>`}
-    ${personId && html`<span>${who} ${who === 'You' ? 'do' : 'does'} it</span>`}
-    ${
-      issue &&
-      html`<a
-        href=${safeHref(issue.url)}
-        target="_blank"
-        rel="noopener noreferrer"
-        >Issue #${issue.key}</a
-      >`
-    }
-    ${workId && html`<a href=${href(jobPath(workId))}>Open job</a>`}
-  </div>`;
-};
-
-/**
- * One task.
- *
- * @param {{ task: any, project: any, onOpen: () => void, reload: () => unknown }}
- * props - The task, its project, how to open it and how to read the list again
- * @returns {Markup} The table row
- */
-const PlannedRow = ({ task, project, onOpen, reload }) => {
-  const [words, tone] = STATES[task.state] ?? [task.state, 'neutral'];
-
-  return html`<tr>
-    <td class="job-title">
-      <div class="job-line">
-        <button type="button" class="task-name" onClick=${onOpen}>
-          ${task.title}
-        </button>
-      </div>
-      <${TaskMeta} task=${task} />
-    </td>
-    <td class="nowrap"><${Badge} tone=${tone}>${words}<//></td>
-    <td class="job-project">
-      <${ProjectLink} project=${project} fallback=${task.projectId} />
-    </td>
-    <td class="actions-cell">
-      <div class="row-actions control-row" data-size="small">
-        <${TaskActions}
-          task=${task}
-          project=${project}
-          onEdit=${onOpen}
-          reload=${reload}
-        />
-      </div>
-    </td>
-  </tr>`;
-};
 
 /**
  * Why the list is empty.
  *
- * @param {{ filters: TaskFilters, noProjects: boolean }} props - The filters,
- * and whether there is no project yet
+ * @param {{ filters: TaskFilters, data: any, noProjects: boolean }} props - The
+ * filters, the page, and whether there is no project yet
  * @returns {Markup} The empty state
  */
-const NothingPlanned = ({ filters: { project, q }, noProjects }) => {
-  if (project || q) {
+const NothingPlanned = ({ filters: { project, q }, data, noProjects }) => {
+  const { show } = plannedView();
+
+  if (project || q || show !== 'open') {
     return html`<${Empty} title="No matching tasks">
       <button
         type="button"
         class="small"
-        onClick=${() => setQuery({ project: null, q: null, page: null })}
+        onClick=${() => setQuery({ project: null, q: null, show: null, page: null })}
       >
         Reset filters
       </button>
     <//>`;
+  }
+
+  if (data.done || data.leftOut) {
+    return html`<${Empty} title="No open tasks" />`;
   }
 
   return html`<${Empty} title="Nothing planned yet">
@@ -125,12 +54,77 @@ const NothingPlanned = ({ filters: { project, q }, noProjects }) => {
 };
 
 /**
- * The tasks somebody wrote down, in their order, and the dialog of one.
+ * What the list leaves folded away. The board has a column for the done ones,
+ * and a table narrowed to some state says nothing of the others.
+ *
+ * @param {{ data: any }} props - The page
+ * @returns {Markup | false} The buttons that show them
+ */
+const Folded = ({ data }) => {
+  const { board, show } = plannedView();
+
+  return (
+    (board || show === 'open') &&
+    html`<${FoldedAway} data=${board ? { leftOut: data?.leftOut } : data} />`
+  );
+};
+
+/**
+ * @param {any} data - The page
+ * @returns {boolean} Whether there is nothing to show
+ */
+const isEmpty = data => {
+  // A board with nothing open still has its done column.
+  if (plannedView().board) {
+    return !data.open && !data.done;
+  }
+
+  return !data.total;
+};
+
+/**
+ * @param {{ planned: any, projects: any[], filters: TaskFilters, onOpen: (task: any) => void, onJobs: (task: any) => void }}
+ * props - The loaded tasks, the projects, the filters, and how to open a task
+ * and its jobs
+ * @returns {Markup} The board or the table
+ */
+const Listed = ({ planned, projects, filters, onOpen, onJobs }) => {
+  const { board, show, sort } = plannedView();
+  const { data, loading, footer } = planned;
+
+  if (!loading && !data) {
+    return null;
+  }
+
+  if (data && isEmpty(data)) {
+    return html`<${Card}
+        ><${NothingPlanned}
+          filters=${filters}
+          data=${data}
+          noProjects=${projects.length === 0}
+        />${footer}<//
+      ><${Folded} data=${data} />`;
+  }
+
+  const props = { planned, projects, onOpen, onJobs };
+
+  return html`${
+      board
+        ? html`<${Board} ...${props} filters=${filters} />`
+        : html`<${PlannedTable}
+            ...${props}
+            ordered=${sort === 'order' && show === 'open'}
+          />`
+    } <${Folded} data=${data} />`;
+};
+
+/**
+ * The tasks somebody wrote down, and the dialogs of one.
  *
  * @param {{ filters: TaskFilters, planned: any, projects?: any[], adding: boolean, onAdded: () => void }}
  * props - The filters, the loaded tasks, the projects once loaded, whether the
  * add dialog is open, and how to close it
- * @returns {Markup} The table
+ * @returns {Markup} The list
  */
 export const PlannedTasks = ({
   filters,
@@ -140,7 +134,7 @@ export const PlannedTasks = ({
   onAdded,
 }) => {
   const [opened, setOpened] = useState(/** @type {any} */ (null));
-  const { data, loading, footer, reload } = planned;
+  const jobsOf = location.value.query.get('task');
   const list = projects ?? [];
   /** Closes whichever dialog is open. */
   const close = () => {
@@ -150,47 +144,53 @@ export const PlannedTasks = ({
   /** Closes the dialog and reads what it wrote. */
   const saved = () => {
     close();
-    void reload();
+    void planned.reload();
+  };
+  /**
+   * The board leaves the texts out of its cards, so one is read to be opened.
+   *
+   * @param {any} task - A listed task
+   */
+  const open = async task => {
+    if (task.body !== undefined) {
+      setOpened(task);
+
+      return;
+    }
+
+    try {
+      const answer = await api.get(`/tasks/planned/${task.id}`);
+      setOpened(answer.task);
+    } catch (error) {
+      toastError(/** @type {Error} */ (error));
+    }
   };
 
   return html`${
-    (adding || opened) &&
-    html`<${TaskDialog}
-      task=${opened ?? undefined}
+      (adding || opened) &&
+      html`<${TaskDialog}
+        task=${opened ?? undefined}
+        projects=${list}
+        chosen=${filters.project}
+        onClose=${close}
+        onSaved=${saved}
+      />`
+    }
+    ${
+      jobsOf &&
+      projects &&
+      html`<${JobsDialog}
+        key=${jobsOf}
+        id=${jobsOf}
+        projects=${list}
+        onClose=${() => setQuery({ task: null })}
+      />`
+    }
+    <${Listed}
+      planned=${planned}
       projects=${list}
-      chosen=${filters.project}
-      onClose=${close}
-      onSaved=${saved}
-    />`
-  }
-  ${
-    data && !data.tasks.length
-      ? html`<${Card}
-          ><${NothingPlanned}
-            filters=${filters}
-            noProjects=${projects?.length === 0}
-          />${footer}<//
-        >`
-      : (loading || data) &&
-        html`<${DataTable}
-          class="card flush table-wrap stacked-table task-table planned-table"
-          card=${loading}
-          detail
-          busy=${loading}
-          footer=${footer}
-          caption="Planned tasks"
-          columns=${['Task', 'State', 'Project', ACTIONS_COLUMN]}
-        >
-          ${data?.tasks.map(
-            (/** @type {any} */ task) =>
-              html`<${PlannedRow}
-                key=${task.id}
-                task=${task}
-                project=${list.find(item => item.id === task.projectId)}
-                onOpen=${() => setOpened(task)}
-                reload=${reload}
-              />`
-          )}
-        <//>`
-  }`;
+      filters=${filters}
+      onOpen=${open}
+      onJobs=${(/** @type {any} */ task) => setQuery({ task: task.id })}
+    />`;
 };

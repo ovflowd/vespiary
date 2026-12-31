@@ -210,6 +210,7 @@ export function waitingEntry(entry) {
     // A rebuild the queue makes itself must not allow another repeat.
     ciRepeated: entry.ciRepeated,
     selfStarted: entry.selfStarted,
+    issueTask: entry.issueTask,
     solo: entry.solo,
     gate: entry.gate,
     account: entry.account,

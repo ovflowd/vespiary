@@ -330,8 +330,8 @@ review id and exact approved commit. Its read-only reviewer must use the
 [reviewer contract](review-convergence.md#reviewer-contract) or the
 [strict verdict format](review-prompt.md), depending on the review mode. A new review or a changed branch invalidates
 the old decision. The latest successful read-only review must approve that commit, or somebody
-with `manage` in the project must [accept its findings](review-autopilot.md) with a passkey
-confirmed after the request. Automatic triage alone cannot
+with `manage` in the project must [accept its findings](review-autopilot.md) with a
+[passkey confirmation](security.md#sensitive-actions). Automatic triage alone cannot
 approve a changes-requested review for the queue. The queue checks the original decision and
 that personâ€™s current rights again before landing. Integration, checks, signatures and landing
 authorization still apply. The original verdict still counts when checking a standing approval.
@@ -1175,8 +1175,8 @@ For either grant, use the saved branch controls in the project or **Approvals â†
 The confirmation shows the local commands and whether the current branch tip meets the GitHub
 check requirement. Before each automatic landing, Vespiary checks the commit it would push.
 Confirm with an owner's passkey. One confirmation covers every
-[sensitive action](security.md#sensitive-actions) in that browser session for ten minutes, so a
-grant given in that time asks for no other. The prompt for an automatic grant says that it lasts
+[sensitive action](security.md#sensitive-actions) in that browser session for the confirmation
+window (ten minutes by default), so a grant given in that time asks for no other. The prompt for an automatic grant says that it lasts
 until somebody revokes it, and names the waiting work if the grant includes it. Saving settings
 alone grants nothing.
 When the grant is **Off**, its box says why, as far as that was recorded: what changed in the
@@ -1296,6 +1296,8 @@ It leaves an entry to a person, whose request says why, when:
 - somebody who asked for it or wrote it, or did so for work it comes from, may not approve landings in
   the project, or Vespiary cannot tell who asked, such as for a removed job, a cleared token, a
   removed passkey or a token that belongs to nobody other than the orchestrator's,
+- it is the work of a [task added from an issue](tasks.md#tasks-from-issues), or comes from such work,
+  since anybody may have written the issue,
 - an owner left the commit unticked in a standing or automatic approval, also once that approval is
   gone.
 
@@ -1353,6 +1355,10 @@ every folder, also when the work moves or deletes them.
 The entry and its landing request say "Needs you" and name the first such file. Vespiary reads the
 files while it builds the candidate, and asks too where it cannot read them, as for such work that it
 built before an update brought this rule.
+
+Work for a [task added from an issue](tasks.md#tasks-from-issues) is held the same way, as anybody
+may have written that issue. Everything here about such work holds for it too, and its landing
+request says that the work is for an issue instead.
 
 This also holds for what continues such work, such as a check repair, a conflict fix, a new review
 round or another job on its branch, and for work that lands together with it. In a batch, Vespiary

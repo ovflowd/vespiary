@@ -7,11 +7,11 @@ import { MemoryPage } from '../../pages/memory.mjs';
 import { HeldFiles, QueuedDrops } from '../../pages/nodes/files-waiting.mjs';
 import { ProfilePage } from '../../pages/profile.mjs';
 import { Members } from '../../pages/projects/members.mjs';
-import { GatePanel } from '../../pages/security/gate-panel.mjs';
-import { SessionsPanel } from '../../pages/security/sessions-panel.mjs';
-import { TokensPanel } from '../../pages/security/tokens-panel.mjs';
 import { CapacitySettings } from '../../pages/settings/capacity.mjs';
 import { StandingApprovals } from '../../pages/settings/standing-approvals.mjs';
+import { GatePanel } from '../../pages/system/gate-panel.mjs';
+import { SessionsPanel } from '../../pages/system/sessions-panel.mjs';
+import { TokensPanel } from '../../pages/system/tokens-panel.mjs';
 import { PeoplePanel } from '../people.mjs';
 import { GroupList } from '../people/groups.mjs';
 

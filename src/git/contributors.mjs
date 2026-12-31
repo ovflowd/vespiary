@@ -186,11 +186,25 @@ const queuers = ({ createdBy, metadata }) => [
   ...(Array.isArray(metadata.requeuedBy) ? metadata.requeuedBy : []),
 ];
 
+/** What a role token queued names nobody, also once it is converted: the queue
+ * keeps the token's id on the job, or its name on the entry.
+ * @param {Awaited<ReturnType<ModuleContext['services']['tokens']['converted']>>} converted - Tokens
+ * that were role tokens
+ * @param {Job} job - Any job
+ * @param {Set<string|undefined>} programs - Who queued the entries
+ * @returns {boolean} Whether one of them may have queued it before then */
+const fromOldToken = (converted, job, programs) =>
+  converted.some(
+    ({ id, label, convertedAt }) =>
+      job.createdAt <= convertedAt &&
+      (job.metadata.tokenId === id || programs.has(`token:${label}`))
+  );
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {Job} job - Any job
- * @returns {Promise<{names:(string|undefined)[],queuedBy:string[],unsaid:boolean}>}
- * Who asked for it, its `queuers`, and whether a token that did cannot say for
- * whom */
+ * @returns {Promise<{names:(string|undefined)[],queuedBy:string[],unsaid:boolean,outside?:boolean}>}
+ * Who asked for it, its `queuers`, whether a token that did cannot say for
+ * whom, and whether it works on an issue that anybody may have written */
 const askedForJob = async (ctx, job) => {
   if (job.kind === 'review') {
     return { names: [], queuedBy: [], unsaid: false };
@@ -199,13 +213,14 @@ const askedForJob = async (ctx, job) => {
   const more = await askers(ctx, job.metadata);
   const names = [...by, ...more];
   const queuedBy = queuers(job);
+  const outside = job.metadata.issueTask === true;
   const id = tokenPrincipal(String(job.metadata.tokenId ?? ''));
   // Vespiary's own agent stays nobody after its token is pruned.
   if (!id || job.metadata.byOrchestrator) {
-    return { names, queuedBy, unsaid: false };
+    return { names, queuedBy, unsaid: false, outside };
   }
   const unsaid = await namesNobody(ctx, id);
-  return { names, queuedBy, unsaid };
+  return { names, queuedBy, unsaid, outside };
 };
 
 /** Everyone who asked for the work or for anything it comes from. Unlike
@@ -213,9 +228,10 @@ const askedForJob = async (ctx, job) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Pick<Lane,'entries'>} lane - Current queue
  * @param {Entry[]} parts - The work and what lands with it
- * @returns {Promise<{names:string[],known:boolean,queuedBy:string[]}>} Each
- * person as `person:<id>` and passkeys nobody can place, whether that is all of
- * them, and the `queuers` of those jobs */
+ * @returns {Promise<{names:string[],known:boolean,queuedBy:string[],outside:boolean}>}
+ * Each person as `person:<id>` and passkeys nobody can place, whether that is
+ * all of them, the `queuers` of those jobs, and whether any of them works on an
+ * issue that anybody may have written */
 export const askedBy = async (ctx, lane, parts) => {
   /** @type {(string|undefined)[]} */
   const names = [];
@@ -229,8 +245,11 @@ export const askedBy = async (ctx, lane, parts) => {
   /** @type {Set<unknown>} */
   const jobs = new Set(parts.map(part => part.id));
   let known = true;
+  let outside = false;
   /** @type {string[]} */
   const queuedBy = [];
+  const converted = await ctx.services.tokens.converted();
+  const programs = new Set(parts.map(part => part.requester));
   for (const id of jobs) {
     if (typeof id !== 'string') {
       continue;
@@ -243,7 +262,8 @@ export const askedBy = async (ctx, lane, parts) => {
     const asked = await askedForJob(ctx, job);
     names.push(...asked.names);
     queuedBy.push(...asked.queuedBy);
-    known &&= !asked.unsaid;
+    known &&= !asked.unsaid && !fromOldToken(converted, job, programs);
+    outside ||= Boolean(asked.outside);
     for (const source of comesFrom(job)) {
       jobs.add(source);
     }
@@ -251,7 +271,7 @@ export const askedBy = async (ctx, lane, parts) => {
   const people = [...new Set(names)].flatMap(name =>
     name && (isPerson(name) || isUnknown(name)) ? [name] : []
   );
-  return { names: people, known, queuedBy };
+  return { names: people, known, queuedBy, outside };
 };
 
 /** @param {Pick<Entry,'author'|'requester'|'people'>} entry - Queued work

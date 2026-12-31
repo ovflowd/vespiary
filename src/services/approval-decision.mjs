@@ -230,7 +230,7 @@ export const checkSelfDecision = (approval, row, decision) => {
     row.requester_id === decision.principal;
   if (selfDecision && ownUpgrade && !decision.passkeyConfirmed) {
     throw forbidden(
-      'To approve your own upgrade, use your passkey after requesting it and confirm its reference.'
+      'To approve your own upgrade, confirm its reference on its own, with your passkey.'
     );
   }
   if (selfDecision && !ownUpgrade && !answersOwn(approval, decision)) {

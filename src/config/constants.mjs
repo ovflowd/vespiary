@@ -114,3 +114,10 @@ export const MAX_CONFIG_BYTES = 256 * 1024;
  * node with it, and counts against that node's `cluster.gpuCapacity`.
  */
 export const GPU_LABEL = 'gpu';
+
+/**
+ * How long a passkey confirmation counts, in minutes: unless an owner set
+ * otherwise (`dashboard.confirmationMinutes`), and at the longest.
+ */
+export const DEFAULT_CONFIRM_MINUTES = 10;
+export const MAX_CONFIRM_MINUTES = 60;

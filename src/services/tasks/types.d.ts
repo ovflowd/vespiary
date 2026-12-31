@@ -31,6 +31,8 @@ export interface PlannedTask {
   issue: TaskIssue | null;
   /** The job its last Start queued. */
   jobId: string | null;
+  /** Added from an issue, whose title is the Git host's words. */
+  fromIssue: boolean;
   createdBy: string;
   /** `vespiary` once its work landed, else who marked it. */
   doneBy: string | null;
@@ -52,18 +54,46 @@ export interface TaskView extends PlannedTask {
   last: boolean;
 }
 
+/** A job of a task that stands for itself. */
+export interface TaskJob {
+  id: string;
+  title: string;
+  state: string;
+  /** Somebody added it, so it can be taken out again. */
+  linked: boolean;
+}
+
+export interface TaskDetail extends TaskView {
+  /** The newest ones; `jobCount` has them all. */
+  jobs: TaskJob[];
+  jobCount: number;
+}
+
+/** The columns of the board, and what the list can be narrowed to. */
+export type TaskColumn = 'todo' | 'active' | 'needs-you';
+export type TaskShown = TaskColumn | 'open' | 'done' | 'left-out';
+export type TaskSort = 'order' | 'updated' | 'title';
+
 export interface TaskPage {
-  tasks: TaskView[];
+  /** Those of a board come without their `body`. */
+  tasks: (Omit<TaskView, 'body'> & { body?: string })[];
   total: number;
   offset: number;
   /** The open tasks under the filters. */
   open: number;
+  done: number;
+  leftOut: number;
+  /** How many tasks each column of the board has, when it was asked for. */
+  columns?: Record<TaskColumn, number>;
 }
 
 export interface TaskQuery {
   scope: readonly string[] | null;
   project?: string;
   q?: string;
+  state?: TaskShown;
+  sort?: TaskSort;
+  view?: 'board';
   offset?: number;
   limit?: number;
 }
@@ -76,6 +106,18 @@ export interface TaskWriter {
   /** Whether they may steer work in the task's project. */
   steer: boolean;
 }
+
+/** What Start shows. Characters nobody would see are written out. */
+export type TaskStartPreview = {
+  revision: number;
+  startable: boolean;
+  title: string;
+  body: string;
+  /** The issue a task was added from. */
+  issue: { key: string; url: string } | null;
+  /** That issue's words as a job would get them, or null when unreadable. */
+  written: { title: string; body: string } | null;
+};
 
 export type TaskDeps = ServiceDeps &
   Pick<Services, 'projects' | 'settings' | 'issues' | 'people' | 'queue'>;

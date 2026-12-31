@@ -1,5 +1,13 @@
 /** The dashboard chat's transcript, as `web-chat.mjs` stores it. */
 
+/** What a chat platform calls one of a person's identities. */
+export interface IdentityName {
+  displayName: string | null;
+  username: string | null;
+  /** When it was last learned. */
+  at: number;
+}
+
 /** One part of a web chat message: what the panel renders, by reference. */
 export type WebChatPart =
   | {

@@ -13,6 +13,7 @@ import { messagingSchema } from '../../../../src/config/sections/messaging.mjs';
 import { requestSettingsSchema } from '../../../../src/config/sections/requests.mjs';
 import { runnersSchema } from '../../../../src/config/sections/runners.mjs';
 import {
+  dashboardSchema,
   executorSchema,
   instanceSchema,
   janitorSchema,
@@ -61,6 +62,7 @@ const messaging = {
 };
 
 const schemas = {
+  dashboard: dashboardSchema,
   executor: executorSchema,
   gitPolicy: gitPolicySchema,
   instance: instanceSchema,
@@ -77,6 +79,25 @@ const schemas = {
 };
 
 const save = fn();
+
+/** A page reads other sections too: the Dashboard page's sign-in timers, the
+ * executor's limits and a project's landing approvals on the merge queue page.
+ *
+ * @param {string} section - The page's own section
+ * @param {string} path - What it asks for
+ * @returns {object | undefined} What another section holds */
+const besideSection = (section, path) => {
+  const others = {
+    dashboard: () => ({ value: dashboardSchema.parse(undefined), version: 1 }),
+    executor: () => ({ value: { limits: { memoryMax: null } } }),
+    landing: () => ({ value: landingSchema.parse(undefined) }),
+  };
+  const [, answer] =
+    Object.entries(others).find(
+      ([name]) => name !== section && path.endsWith(`/settings/${name}`)
+    ) ?? [];
+  return answer?.();
+};
 
 /** @type {Meta<typeof SettingsPage>} */
 export default {
@@ -117,22 +138,16 @@ export default {
       if (url.pathname.endsWith('/nodes')) {
         return Response.json({ nodes: [] });
       }
+      const other = besideSection(section, url.pathname);
+      if (other) {
+        return Response.json(other);
+      }
       if (url.pathname.endsWith('/projects')) {
         return Response.json({
           projects: [
             { id: 'project_story', name: 'Dashboard', sourceKind: 'git' },
           ],
         });
-      }
-      if (
-        section !== 'executor' &&
-        url.pathname.endsWith('/settings/executor')
-      ) {
-        return Response.json({ value: { limits: { memoryMax: null } } });
-      }
-      // The merge queue page shows a project's landing approvals too.
-      if (section !== 'landing' && url.pathname.endsWith('/settings/landing')) {
-        return Response.json({ value: landingSchema.parse(undefined) });
       }
       if (url.pathname.endsWith(`/settings/${section}`)) {
         if (init?.method === 'PATCH') {
@@ -707,6 +722,32 @@ export const Dashboard = {
   },
 };
 
+/**
+ * An owner sets how long one passkey confirmation counts.
+ *
+ * @type {StoryObj<typeof SettingsPage>}
+ */
+export const SignInTimers = {
+  args: { section: 'dashboard' },
+  play: async ({ canvas }) => {
+    const field = await canvas.findByRole('spinbutton', {
+      name: 'Ask for the passkey again after (min)',
+    });
+    await expect(field).toHaveValue(10);
+    await expect(field).toHaveAttribute('min', '1');
+    await expect(field).toHaveAttribute('max', '60');
+    await userEvent.clear(field);
+    await userEvent.type(field, '30');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith({
+        confirmationMinutes: 30,
+        sessionTtlHours: 168,
+      })
+    );
+  },
+};
+
 /** @type {StoryObj<typeof SettingsPage>} */
 export const StandingAnswers = {
   args: { section: 'requests' },
@@ -759,6 +800,9 @@ const sectionSpacing = (section, cards, tab) => ({
     if (section === 'mergeQueue') {
       await canvas.findByRole('heading', { name: 'Settings of one project' });
     }
+    if (section === 'dashboard') {
+      await canvas.findByRole('heading', { name: 'Sign-in' });
+    }
     if (section === 'swarm') {
       await canvas.findByRole('heading', { name: 'Capacity' });
     }
@@ -787,7 +831,7 @@ export const OrchestratorSpacing = sectionSpacing('orchestrator', 1);
 export const SwarmSpacing = sectionSpacing('swarm', 2);
 export const ProvidersSpacing = sectionSpacing('providers', 1, 'grok');
 export const MessagingSpacing = sectionSpacing('messaging', 1);
-export const DashboardSpacing = sectionSpacing('dashboard', 1);
+export const DashboardSpacing = sectionSpacing('dashboard', 2);
 export const ExecutorSpacing = sectionSpacing('executor', 1);
 export const GitPolicySpacing = sectionSpacing('gitPolicy', 1);
 

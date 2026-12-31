@@ -154,6 +154,8 @@ export type Entry = {
   testRepair?: boolean;
   /** Names of those tests: data of the project. */
   repairedTests?: string[];
+  /** Work for a task added from an issue. It goes by protected paths too. */
+  issueTask?: boolean;
   /** The first protected path of that change, empty without one, null if it
    * could not be read. It counts for this head and reviewed base only, and
    * for `candidate` once that was read too. */

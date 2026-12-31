@@ -5,7 +5,7 @@ import {
   actorId,
   dataId,
   targetId,
-} from '../security/names.mjs';
+} from '../system/names.mjs';
 import { auditTarget } from './audit-target.mjs';
 import { grantMessage } from './git-grant.mjs';
 import { inside, label, projectPart, textDetail, who } from './references.mjs';

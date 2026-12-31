@@ -42,9 +42,7 @@ import { runningJobs } from './store-move.mjs';
  * @returns {Promise<Rights>} People, passkeys, groups and stored credentials
  */
 export const readRights = async db => {
-  const people = await db.all(
-    'SELECT id, roles, identities, permissions, member_of FROM people'
-  );
+  const people = await db.all('SELECT * FROM people');
   const passkeys = await db.all('SELECT * FROM webauthn_credentials');
   const groups = await db.all('SELECT * FROM access_groups');
   const secrets = await db.all('SELECT * FROM secrets');
@@ -491,15 +489,16 @@ const keepPasskeys = async (db, now, people) => {
 const keepPeople = async (db, now, people) => {
   const current = new Set(now.map(row => row.id));
   await db.run(
-    "UPDATE people SET roles = '[]', identities = '{}', permissions = NULL, member_of = NULL"
+    "UPDATE people SET roles = '[]', identities = '{}', identity_proofs = '{}', permissions = NULL, member_of = NULL"
   );
 
   for (const held of now) {
     await db.run(
-      'UPDATE people SET roles = ?, identities = ?, permissions = ?, member_of = ? WHERE id = ?',
+      'UPDATE people SET roles = ?, identities = ?, identity_proofs = ?, permissions = ?, member_of = ? WHERE id = ?',
       [
         asText(held.roles) ?? '[]',
         asText(held.identities) ?? '{}',
+        asText(held.identity_proofs) ?? '{}',
         asText(held.permissions),
         asText(held.member_of),
         held.id,

@@ -212,6 +212,10 @@ seed:
     - { provider: codex, label: me, authKind: cli_login }
 ```
 
+A seed writes chat ids only for people with no passkey, as unproven ones, and their first passkey
+removes them: [each person links their own](messaging.md#people-and-identities). Importing over
+somebody who can sign in leaves their accounts as they are.
+
 For [custom job branches](git.md#job-branch-names), an owner can add
 `providerOverrides: { jobBranchPatterns: ["feat/ui-*", "fix/api-*"] }` to a project in
 `seed.projects`. Leaving it out allows only the standard Vespiary names for pushes.
@@ -439,6 +443,7 @@ the daily brief on this channel.
 | `dashboard.paneStreamsPerPrincipal` | `3`        | Maximum live consoles per person, API token or local socket principal                                    |
 | `dashboard.paneStreamsTotal`        | `20`       | Maximum live consoles on this server                                                                     |
 | `dashboard.sessionTtlHours`         | `168`      | A session ends after this long without use, and 30 days after its passkey was last used at the latest    |
+| `dashboard.confirmationMinutes`     | `10`       | Minutes one passkey confirmation covers [sensitive actions](security.md#sensitive-actions), 1 to 60      |
 
 With `dashboard.origins` empty, only the request's own origin is allowed, and only from loopback.
 Passkeys then also need that origin to be on Vespiary's own port, so a tunnel or local proxy on

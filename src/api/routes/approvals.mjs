@@ -9,7 +9,6 @@ import { createApprovalSchema } from '#services/approval-input.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
   APPROVAL_SHORT_REF_LENGTH,
-  SYSTEM_UPDATE_KIND,
 } from '#services/constants.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
@@ -187,9 +186,6 @@ const requestApproval = async (ctx, request, reply) => {
 
 /**
  * What approving a request does that is on the list of sensitive actions.
- * One's own system upgrade needs a confirmation newer than the request, so
- * that asking for it and approving it are two decisions. So do the open findings
- * of a review: a passkey from before says nothing about them.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -203,19 +199,11 @@ const approves = async (ctx, request) => {
   const scope = await ctx.services.approvals.scopeOf(pending);
   // Whoever may give it needs the passkey an owner would: accepting the open
   // findings of a review is a landing.
-  const action = approvalAction(pending, {
+  return approvalAction(pending, {
     approve: true,
     reviewChoice,
     owner: mayDecide(deciderOf(auth), pending, scope),
   });
-  const own =
-    pending.kind === SYSTEM_UPDATE_KIND &&
-    auth.personId &&
-    pending.requesterPersonId === auth.personId;
-
-  return action && (own || reviewChoice === 'land')
-    ? { ...action, since: pending.createdAt }
-    : action;
 };
 
 /**
@@ -256,11 +244,9 @@ const decide = action =>
       request.body,
       'body'
     );
-    const { createdAt } = pending;
     const now = ctx.clock.now();
     const named = confirm === pending.ref;
-    const passkey =
-      action === 'approve' && named && isConfirmed(auth, now, createdAt);
+    const passkey = action === 'approve' && named && isConfirmed(auth, now);
 
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(
       pending.id,

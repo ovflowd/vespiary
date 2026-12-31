@@ -48,6 +48,28 @@ const seed = {
 const env = { TG_TOKEN: 'tg-secret', OPENAI_KEY: 'sk-test' };
 
 describe('applySeed', () => {
+  it('types no chat account onto somebody who can sign in', async () => {
+    const { services } = t;
+    const { id } = await services.people.create({ name: 'Alice' });
+    await services.webSessions.addCredential({
+      id: 'alice',
+      userLabel: 'Laptop',
+      personId: id,
+      publicKey: new Uint8Array([1]),
+    });
+
+    const report = await applySeed({
+      services,
+      seed: { settings: {}, projects: [], people: seed.people, accounts: [] },
+      force: true,
+    });
+
+    const alice = await services.people.get(id);
+    assert.deepEqual(alice.identities, {});
+    assert.deepEqual(alice.roles, ['owner']);
+    assert.deepEqual(report.chatAccountsLeftOut, ['Alice']);
+  });
+
   for (const scope of ['swarm', 'project']) {
     it(`restores a twelve-round ${scope} export without changing the limit`, async () => {
       const review = { enabled: false, maxRounds: 12 };

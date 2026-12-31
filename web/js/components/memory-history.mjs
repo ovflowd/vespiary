@@ -1,12 +1,10 @@
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { useResource } from '../lib/use-resource.mjs';
-import { ActionButton } from './buttons/action-button.mjs';
 import { Modal } from './dialog.mjs';
-import { MemoryAuthor } from './memory-list.mjs';
+import { MemoryAuthor, MemoryCard, MemoryTags } from './memory-card.mjs';
+import { RowAction } from './row-actions.mjs';
 import { SkeletonCard } from './skeleton.mjs';
-import { Snippet } from './snippet.mjs';
-import { Card } from './ui/card.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
 import { Time } from './ui/time.mjs';
 
@@ -45,27 +43,21 @@ export const MemoryHistory = ({ item, close, done }) => {
     <div class="memory-list">
       ${list.data?.versions.map(
         (/** @type {Version} */ entry) =>
-          html`<${Card}
-            class="memory-card break-anywhere"
+          html`<${MemoryCard}
             key=${entry.version}
-            title=${entry.title}
-            actions=${html`<${ActionButton}
-              class="small"
+            item=${entry}
+            actions=${html`<${RowAction}
+              label=${`Restore ${entry.title}`}
+              title="Restore"
+              icon="undo"
               onClick=${() => restore(entry.version)}
-              >Restore<//
-            >`}
-          >
-            <${Snippet}
-              text=${entry.body}
-              caption="Exact text"
-              compact=${true}
-            />
-            <div class="row small muted">
-              ${entry.tags.map(tag => html`<span class="chip">${tag}</span>`)}
+            />`}
+            meta=${html`<div class="row small muted memory-meta">
+              <${MemoryTags} tags=${entry.tags} />
               <span>Replaced <${Time} at=${entry.replacedAt} /></span>
               <${MemoryAuthor} author=${entry.actor} />
-            </div>
-          <//>`
+            </div>`}
+          />`
       )}
     </div>
   <//>`;

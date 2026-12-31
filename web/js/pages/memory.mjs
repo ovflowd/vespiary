@@ -124,7 +124,7 @@ const useMemoryData = filters => {
  * filters: Filters;
  * update: (patch: Partial<Filters>) => void;
  * clear: () => void;
- * change: (action: string, item: MemoryItem) => Promise<void>;
+ * change: (action: string, item: MemoryItem) => Promise<boolean>;
  * editing: MemoryItem | null;
  * setEditing: Dispatch<StateUpdater<MemoryItem | null>>;
  * history: MemoryItem | null;
@@ -155,11 +155,12 @@ const useMemoryPage = () => {
   };
   /** @param {string} action - Row operation
    * @param {any} item - Target memory
+   * @returns {Promise<boolean>} False when not confirmed
    */
   const change = async (action, item) => {
-    const confirmed = await confirmChange(action, item);
+    const confirmed = await confirmChange(action, item, data.projects);
     if (!confirmed) {
-      return;
+      return false;
     }
     try {
       await api.post('/memories', memoryCommand(action, item));
@@ -167,6 +168,7 @@ const useMemoryPage = () => {
       // A refused change means the card is out of date.
       await refresh();
     }
+    return true;
   };
   /** @param {string} scope - Destination
    * @param {string} project - Selected project
@@ -418,6 +420,8 @@ export const MemoryPage = () => {
             suggestions=${page.tags}
             close=${() => setEditing(null)}
             refresh=${page.refresh}
+            change=${page.change}
+            history=${page.setHistory}
             done=${(
               /** @type {string} */ scope,
               /** @type {string} */ project

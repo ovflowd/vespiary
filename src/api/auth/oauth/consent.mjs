@@ -1,4 +1,5 @@
-import { isConfirmed } from '#access/sensitive.mjs';
+import { counted, isConfirmed } from '#access/sensitive.mjs';
+import { DEFAULT_CONFIRM_MINUTES } from '#config/constants.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { TOKEN_PERMISSIONS } from '#services/constants.mjs';
 
@@ -178,15 +179,16 @@ dashboard can allow that.</p>
  * passkey.
  *
  * @param {FastifyReply} reply - The reply
- * @param {{ name: string, next: string, link?: string }} page - What asks for
- * access, the step after the passkey, and the page that continues, if any
+ * @param {{ auth: Auth, name: string, next: string, link?: string }} page - Who
+ * asks, what for access, the step after the passkey, and the page that
+ * continues, if any
  * @returns {FastifyReply} The sent reply
  */
-const confirmPage = (reply, { name, next, link }) =>
+const confirmPage = (reply, { auth, name, next, link }) =>
   sendPage(reply, {
     status: 200,
     title: 'Confirm with your passkey',
-    body: `<p>To connect <strong>${escapeHtml(name)}</strong>, use your passkey first. You used it more than ten minutes ago.</p>
+    body: `<p>To connect <strong>${escapeHtml(name)}</strong>, use your passkey first. You used it more than ${counted(auth.confirmationMinutes ?? DEFAULT_CONFIRM_MINUTES, 'minute')} ago.</p>
 <ol>
   <li><a href="/#/confirm" target="_blank" rel="noopener">Open the dashboard</a> and confirm there.</li>
   <li>${escapeHtml(next)}</li>
@@ -298,6 +300,7 @@ const askConsent = async (
 
   if (!isConfirmed(auth, ctx.clock.now())) {
     return confirmPage(reply, {
+      auth,
       name: client.name,
       next: 'Come back to this page and press Continue.',
       link: request.url,
@@ -509,6 +512,7 @@ export const answerConsent = async ({ ctx, store }, request, reply) => {
   if (form.decision === 'approve' && !isConfirmed(auth, ctx.clock.now())) {
     // The request is not used up, so its page can be answered again.
     return confirmPage(reply, {
+      auth,
       name: 'an application',
       next: 'Go back to the page before this one and approve again.',
     });

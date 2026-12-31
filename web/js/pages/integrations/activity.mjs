@@ -9,7 +9,7 @@ import { useActorText } from '../../lib/actor-names.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { useNodes } from '../../lib/provider-hosts.mjs';
-import { targetId, useNames } from '../security/names.mjs';
+import { targetId, useNames } from '../system/names.mjs';
 import { toLogRow } from './activity-rows.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

@@ -104,7 +104,11 @@ const showPeople = (query, platforms = [], count = 0) => {
       ],
     })
   );
-  const post = spyOn(api, 'post').mockResolvedValue({ learned: 0 });
+  const post = spyOn(api, 'post').mockImplementation(async path =>
+    path.endsWith('/link-code')
+      ? { code: 'K7QM4WZD', expiresAt: Date.UTC(2027, 0, 1) }
+      : { learned: 0 }
+  );
   return () => {
     window.history.replaceState(window.history.state, '', url);
     location.value = previous;
@@ -574,7 +578,45 @@ export const ConnectedProfile = {
       canvas.getAllByRole('button', { name: /^Link (?!code)/ })
     ).toHaveLength(3);
     await userEvent.click(canvas.getByRole('button', { name: 'Link Discord' }));
-    await canvas.findByRole('dialog');
+    const shown = await canvas.findByRole('dialog');
+    const dialog = within(shown);
+    await expect(dialog.getByText('/link K7QM4WZD')).toBeVisible();
+    // Rae is who is signed in.
+    await expect(dialog.getByText(/^Send this/)).toBeVisible();
+  },
+};
+
+/**
+ * Somebody who can sign in links their own accounts: an owner only removes.
+ *
+ * @type {StoryObj<typeof MessagingPage>}
+ */
+export const LinkedByThemselves = {
+  beforeEach: () => {
+    const other = { ...person, id: 'person_other' };
+    const restore = showPeople(`person=${other.id}`, ['telegram', 'discord']);
+    mocked(api.get).mockImplementation(
+      answer({
+        people: [{ ...other, identities: { telegram: ['123'] } }],
+        channels: [{ platform: 'telegram' }, { platform: 'discord' }],
+        passkeys: [{ id: 'pk_1', label: 'Laptop', person: other }],
+        invites: [],
+      })
+    );
+    return restore;
+  },
+  render: Directory.render,
+  play: async ({ canvas }) => {
+    const note = await canvas.findByText(
+      /^Only Rae Kim can link their chat accounts/
+    );
+    await expect(note).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Unlink Telegram ID 123' })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /^Link (Discord|code)/ })
+    ).toBeNull();
   },
 };
 
@@ -598,7 +640,6 @@ export const EditPerson = {
     await expect(Object.keys(/** @type {object} */ (body)).toSorted()).toEqual([
       'aliases',
       'description',
-      'identities',
       'name',
     ]);
     patch.mockRestore();

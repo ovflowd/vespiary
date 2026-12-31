@@ -124,6 +124,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'dashboard.origins':
     'Every origin the dashboard is opened from, like https://vespiary.example.com. Leave empty for loopback only.',
   'dashboard.sessionTtlHours': 'Sessions expire after this long without use.',
+  'dashboard.confirmationMinutes':
+    'One passkey confirmation covers every sensitive action in that browser this long, at most 60. Longer means a taken-over or unattended session can act longer.',
   'messaging.approvals.timeoutSec':
     'An approval nobody answers in time counts as no.',
   'messaging.progress.dailyBrief':

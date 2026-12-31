@@ -209,16 +209,44 @@ const besidesRoles = op => {
 };
 
 /**
+ * @param {Operation} op - An operation no token may call
+ * @returns {string} Who may
+ */
+const inPerson = op => {
+  if (op.roles.length === 0) {
+    return 'No sign-in needed, and no token: one that is sent is refused.';
+  }
+
+  const person = op.person ? `, or of a person who ${op.person}` : '';
+  const action = op.action ? `, or of somebody who may \`${op.action}\`` : '';
+
+  return `No token may call it. The local socket, or a dashboard session of an owner${action}${person}.`;
+};
+
+/**
  * Who may call an operation, in the sentence its description starts with.
  *
  * @param {Operation} op - The operation
  * @returns {string} The sentence
  */
 export const whoMayCall = op => {
+  if (op.noToken) {
+    return `${inPerson(op)}${PROJECT_NOTES[op.projects ?? 'none']}`;
+  }
+
   if (op.roles.length === 0) {
     return 'No sign-in needed.';
   }
 
+  return limitedTo(op) ?? withRoles(op);
+};
+
+/**
+ * @param {Operation} op - An operation a token may call, if it may at all
+ * @returns {string | undefined} Who may, where it is for people, sessions or
+ * owners only
+ */
+const limitedTo = op => {
   if (op.ownerOnly && op.roles.includes('observer')) {
     return 'Any dashboard session or the local owner socket. Bearer tokens are refused.';
   }
@@ -240,7 +268,13 @@ export const whoMayCall = op => {
 
     return `A person who ${who}, on the dashboard or with a token of their own, and the unix socket. A token with a role of its own is refused.`;
   }
+};
 
+/**
+ * @param {Operation} op - An operation that goes by roles
+ * @returns {string} Who may
+ */
+const withRoles = op => {
   if (op.own) {
     return "Role `admin`, or anybody's dashboard session for what is their own.";
   }
@@ -257,7 +291,7 @@ export const whoMayCall = op => {
  * @returns {Record<string, string[]>[] | undefined} The requirements
  */
 const securityOf = op => {
-  if (op.sessionOnly || op.ownerOnly) {
+  if (op.sessionOnly || op.ownerOnly || (op.noToken && op.roles.length > 0)) {
     return [{ passkeySession: [] }];
   }
   if (op.roles.length === 0) {

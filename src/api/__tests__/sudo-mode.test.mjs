@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -25,7 +26,7 @@ import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
 /** @import { TestBrowser } from '../auth/__tests__/fixtures/browser.mjs' */
 
 /** @typedef {{ status: number, body: any }} Answer */
-/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, person?: boolean, elsewhere?: RegExp, landing?: boolean, tokenLands?: boolean, unseen?: boolean }} Case */
+/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, person?: boolean, elsewhere?: RegExp, landing?: boolean, tokenLands?: boolean, unseen?: boolean, inPerson?: boolean }} Case */
 
 /** @type {TestDaemon} */
 let d;
@@ -369,7 +370,11 @@ const testedCandidate = async title => {
  * @returns {Promise<void>}
  */
 const seed = async () => {
-  const { people, projects, git, secrets, approvals } = d.services;
+  const { people, projects, git, secrets, approvals, tokens } = d.services;
+  ({ id: ids.old } = await tokens.create({ label: 'ci', role: 'admin' }));
+  await withStore(d, store =>
+    store.run('UPDATE api_tokens SET retired = 1 WHERE id = ?', [ids.old])
+  );
   const bob = await people.create({ name: 'Bob', roles: ['member'] });
   const web = await projects.create({
     name: 'web',
@@ -543,6 +548,9 @@ const seed = async () => {
   });
 };
 
+/** What every token hears of who the people are and how they sign in. */
+const NO_TOKEN = /no token can change people, groups or how somebody signs in/;
+
 /** What a token hears of what is a person's alone. */
 const ALONE = /only the person themselves can do this/;
 
@@ -602,10 +610,9 @@ const cases = () => [
         { group: 'read', projects: null },
         { group: 'reviewers', projects: ['web'] },
       ],
-      identities: { telegram: ['4712'] },
     },
     sentence:
-      'Add Frank, who may talk to the orchestrator in every project (group “Read”) and decide approvals in web (group “Reviewers”), reachable as 4712 on Telegram',
+      'Add Frank, who may talk to the orchestrator in every project (group “Read”) and decide approvals in web (group “Reviewers”)',
   },
   {
     route: 'POST /api/v1/people',
@@ -678,18 +685,6 @@ const cases = () => [
   },
   // Ways in, and what speaks in one's name.
   {
-    route: 'PATCH /api/v1/people/:id',
-    path: `/people/${ids.bob}`,
-    body: { identities: { telegram: ['4711'] } },
-    sentence: 'Connect 4711 on Telegram to Bob',
-  },
-  {
-    route: 'POST /api/v1/people/:id/identities',
-    path: `/people/${ids.bob}/identities`,
-    body: { platform: 'telegram', id: '4711' },
-    sentence: 'Connect 4711 on Telegram to Bob',
-  },
-  {
     route: 'POST /api/v1/people/:id/link-code',
     path: `/people/${ids.bob}/link-code`,
     body: {},
@@ -718,7 +713,6 @@ const cases = () => [
     path: '/auth/setup-code',
     body: {},
     sentence: 'Make the code that sets up the first owner',
-    elsewhere: /run `vespiary setup-code` on the server/,
   },
   {
     route: 'POST /api/v1/auth/register/options',
@@ -848,6 +842,13 @@ const cases = () => [
     route: 'POST /api/v1/tokens',
     body: { label: 'home-assistant', permissions: ['approve'] },
     sentence: 'Make a token for “home-assistant” that may decide approvals',
+  },
+  {
+    route: 'POST /api/v1/tokens/:id/convert',
+    path: `/tokens/${ids.old}/convert`,
+    body: {},
+    sentence:
+      'Turn the old token “ci” into one that acts as you and has full access and may approve landings, but cannot give rights or make tokens',
   },
   // Landing, which the CLI on the server is refused too.
   {
@@ -1248,7 +1249,7 @@ const cases = () => [
     },
     sentence:
       'Connect the chat channel “telegram” to https://telegram.example.com',
-    token: true,
+    inPerson: true,
   },
   {
     route: 'POST /api/v1/messaging/channels/:id/pair',
@@ -1400,6 +1401,29 @@ const UNSEEN =
   'Let the check “unit” (“npm test”) be left out of work that lands without a person in the project ';
 
 /**
+ * What a token is told for a case it may not do: that no token may, for who
+ * the people are and how they sign in, else where to do it.
+ *
+ * @param {Case} item - The case
+ * @returns {RegExp} What the refusal says
+ */
+const refusedWith = item => {
+  const [method = '', url] = item.route.split(' ');
+  const marked = d.daemon.server.routes.some(
+    route => route.url === url && route.method.includes(method) && route.noToken
+  );
+
+  if (marked || item.inPerson) {
+    return NO_TOKEN;
+  }
+
+  return (
+    item.elsewhere ??
+    /: this needs your passkey\. Do it on the dashboard, under \w+: https:\/\/hive\.example\/(#\/|approvals\/)\w/
+  );
+};
+
+/**
  * Whether a case is a landing itself, takes a project's landing rule away,
  * adds checks or lets one be left out unseen, which even the CLI on the server
  * may not do.
@@ -1501,8 +1525,7 @@ describe('sudo mode: actions on the list', () => {
           assert.equal(answer.body.error.code, 'E_FORBIDDEN', item.route);
           assert.match(
             answer.body.error.message,
-            item.elsewhere ??
-              /: this needs your passkey\. Do it on the dashboard, under \w+: https:\/\/hive\.example\/(#\/|approvals\/)\w/,
+            refusedWith(item),
             item.route
           );
         }
@@ -1605,14 +1628,7 @@ describe('sudo mode: actions on the list', () => {
       }
     }
 
-    // Open findings take a passkey from after the request.
-    const newer = cases().filter(
-      ({ body }) => /** @type {any} */ (body)?.reviewChoice === 'land'
-    );
-    assert.deepEqual(
-      asked,
-      newer.map(({ route }) => route)
-    );
+    assert.deepEqual(asked, []);
     // The others fail for a reason of their own: no such package, host or
     // runner here.
     assert.ok(done.length > 25, `only ${done.join(', ')} went through`);
@@ -2094,8 +2110,9 @@ describe('sudo mode: what counts as a confirmation', () => {
     );
   });
 
-  it("must be newer than one's own request for a system upgrade", async () => {
+  it("covers one's own system upgrade, also one requested after it", async () => {
     await confirm(browser, olive.passkey);
+    await sleep(5);
     const upgrade = await d.services.approvals.create(
       {
         kind: 'updates.system',
@@ -2109,16 +2126,6 @@ describe('sudo mode: what counts as a confirmation', () => {
       inBrowser(browser)('POST', `/approvals/${upgrade.ref}/approve`, {
         confirm: upgrade.ref,
       });
-    const early = await approve();
-    asks(early, `Approve the system upgrade ${upgrade.ref}`);
-    // A confirmation after the request counts for ten minutes, as any does.
-    await confirm(browser, olive.passkey);
-    await withStore(d, store =>
-      store.run('UPDATE approvals SET created_at = ? WHERE id = ?', [
-        Date.now() - 20 * MINUTE_MS,
-        upgrade.id,
-      ])
-    );
     await age(10 * MINUTE_MS + 1000);
     const late = await approve();
     asks(late, `Approve the system upgrade ${upgrade.ref}`);

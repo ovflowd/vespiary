@@ -102,7 +102,8 @@ on every change. With none set, changes are accepted only from loopback, with th
 Each route says who may call it. In the [routes](#routes) below, **read** means the read roles:
 `admin`, `operator`, `orchestrator` and `observer`. An admin may call every route but the cluster
 protocol's, but a full-power token, a person's with `owner` in its list, not every
-[sensitive action](#sensitive-actions).
+[sensitive action](#sensitive-actions), and nothing that
+[changes people or sign-ins](security.md#what-no-token-changes).
 
 A passkey session acts as its person ([security.md](security.md#the-dashboard)): an owner's as
 `admin`, anyone else's as `observer`, which also calls the routes marked **may queue**,
@@ -124,10 +125,17 @@ Refused, a caller gets 403; without a session or a token, a route answers 401.
 ### Sensitive actions
 
 [Some actions](security.md#sensitive-actions) need more than being signed in. A passkey session gets
-`E_CONFIRM` (403) for them unless its passkey was used in the last ten minutes. The message says what
-would happen, and nothing has happened yet. Confirm with `POST /auth/login/options` and
+`E_CONFIRM` (403) for them unless its passkey confirmation still counts: the
+[confirmation window](security.md#sensitive-actions), ten minutes unless an owner set
+`dashboard.confirmationMinutes`. No token may change it, and changing it takes a confirmation of the
+last ten minutes, whatever the window is. The message says what would happen, and nothing has
+happened yet; `error.details.minutes` is the window. Confirm with `POST /auth/login/options` and
 `POST /auth/login/verify`, both with `"confirm": true`, then send the request again with the new
 session cookie of that answer. The old one stops working. It must be a passkey of the same person.
+
+No token [changes people or sign-ins](security.md#what-no-token-changes): the routes for people,
+groups, chat identities, invites and passkeys, and the settings that decide who can sign in, answer
+it 403.
 
 A token can't confirm. A person's with `owner` in its list may change commands
 and protections, start updates and download backups. A person's own token may also approve a system
@@ -139,7 +147,7 @@ asked.
 A landing is among them, with a narrower rule: a passkey session of somebody who may approve
 landings there approves one, or a person's own token where
 [the rules allow it](merge-queue.md#approve-with-your-api-token). One confirmation covers every
-landing for ten minutes, and an older session gets `E_CONFIRM`. Any other caller, the unix socket
+landing for the confirmation window, and an older session gets `E_CONFIRM`. Any other caller, the unix socket
 included, gets `E_FORBIDDEN`.
 
 ## Conventions
@@ -333,14 +341,20 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 
 Work somebody wrote down: a list per project, in order, that a person starts one task at a time.
 
-| Route                           | Who         | What                                 |
-| ------------------------------- | ----------- | ------------------------------------ |
-| `GET /tasks/planned`            | read        | List the tasks written down          |
-| `GET /tasks/planned/:id`        | read        | Read one task                        |
-| `POST /tasks/planned`           | may request | Write a task down                    |
-| `PATCH /tasks/planned/:id`      | may request | Change a task, or close or reopen it |
-| `POST /tasks/planned/:id/move`  | admin       | Move a task in its project’s list    |
-| `POST /tasks/planned/:id/start` | admin       | Start a task                         |
+| Route                                   | Who         | What                                       |
+| --------------------------------------- | ----------- | ------------------------------------------ |
+| `GET /tasks/planned`                    | read        | List the tasks written down                |
+| `GET /tasks/planned/:id`                | read        | Read one task                              |
+| `POST /tasks/planned`                   | may request | Write a task down                          |
+| `PATCH /tasks/planned/:id`              | may request | Change a task, or close or reopen it       |
+| `POST /tasks/planned/:id/move`          | admin       | Move a task in its project’s list          |
+| `GET /tasks/planned/:id/start`          | admin       | Read what Start would queue                |
+| `POST /tasks/planned/:id/start`         | admin       | Start a task                               |
+| `GET /tasks/planned/:id/jobs`           | admin       | List the jobs that can be linked to a task |
+| `POST /tasks/planned/:id/jobs`          | admin       | Link a job to a task                       |
+| `DELETE /tasks/planned/:id/jobs/:jobId` | admin       | Unlink a job from a task                   |
+| `GET /tasks/planned/issues`             | may request | List the open issues of a project          |
+| `POST /tasks/planned/issues`            | may request | Add an open issue as a task                |
 
 ### Requests
 
@@ -483,33 +497,34 @@ SFTP, SCP and Samba servers that file projects come from, their pinned host keys
 
 Who Vespiary knows: groups, roles, permissions and chat identities.
 
-| Route                                                 | Who   | What                                                      |
-| ----------------------------------------------------- | ----- | --------------------------------------------------------- |
-| `GET /people`                                         | read  | List people                                               |
-| `GET /people/:id`                                     | read  | Read a person                                             |
-| `POST /people`                                        | admin | Add a person                                              |
-| `PATCH /people/:id`                                   | admin | Change a person                                           |
-| `PUT /people/:id/groups`                              | admin | Set a person's groups in one project, or in every project |
-| `DELETE /people/:id`                                  | admin | Remove a person                                           |
-| `DELETE /people/:id/git/:item`                        | admin | Remove a person's own Git account                         |
-| `POST /people/:id/identities`                         | admin | Link a chat identity to a person                          |
-| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID                       |
-| `POST /people/:id/link-code`                          | admin | Create a link code                                        |
-| `GET /groups`                                         | read  | List groups                                               |
-| `POST /groups`                                        | admin | Make a group                                              |
-| `PATCH /groups/:id`                                   | admin | Change a group                                            |
-| `DELETE /groups/:id`                                  | admin | Delete a group                                            |
-| `POST /people/identity-names`                         | admin | Look up the names behind chat identities                  |
+| Route                                                 | Who                            | What                                                      |
+| ----------------------------------------------------- | ------------------------------ | --------------------------------------------------------- |
+| `GET /people`                                         | read                           | List people                                               |
+| `GET /people/:id`                                     | read                           | Read a person                                             |
+| `POST /people`                                        | admin                          | Add a person                                              |
+| `PATCH /people/:id`                                   | admin                          | Change a person                                           |
+| `PUT /people/:id/groups`                              | admin                          | Set a person's groups in one project, or in every project |
+| `DELETE /people/:id`                                  | admin                          | Remove a person                                           |
+| `DELETE /people/:id/git/:item`                        | admin                          | Remove a person's own Git account                         |
+| `POST /people/:id/identities`                         | admin                          | Link a chat identity to a person                          |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin                          | Unlink a chat identity by person ID                       |
+| `POST /people/:id/link-code`                          | admin, any session for its own | Create a link code                                        |
+| `GET /groups`                                         | read                           | List groups                                               |
+| `POST /groups`                                        | admin                          | Make a group                                              |
+| `PATCH /groups/:id`                                   | admin                          | Change a group                                            |
+| `DELETE /groups/:id`                                  | admin                          | Delete a group                                            |
+| `POST /people/identity-names`                         | admin                          | Look up the names behind chat identities                  |
 
 ### Tokens
 
 API tokens. One acts as its person, with what its list allows; older ones and those of machines have a role instead.
 
-| Route                | Who                            | What                |
-| -------------------- | ------------------------------ | ------------------- |
-| `GET /tokens`        | admin, any session for its own | List API tokens     |
-| `POST /tokens`       | admin, any session for its own | Create an API token |
-| `DELETE /tokens/:id` | admin, any session for its own | Revoke an API token |
+| Route                      | Who                            | What                                   |
+| -------------------------- | ------------------------------ | -------------------------------------- |
+| `GET /tokens`              | admin, any session for its own | List API tokens                        |
+| `POST /tokens`             | admin, any session for its own | Create an API token                    |
+| `POST /tokens/:id/convert` | admin                          | Turn an old role token into a person’s |
+| `DELETE /tokens/:id`       | admin, any session for its own | Revoke an API token                    |
 
 ### Orchestrators
 

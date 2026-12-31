@@ -123,6 +123,7 @@ export const choose = async (repo, id, option, name = 'one') => {
       actor: 'passkey:Laptop',
       via: 'web',
       authenticatedAt: t.clock.now(),
+      confirmedUntil: t.clock.now() + 600000,
       credentialId: signedIn,
       confirmedWith: signedIn,
       personId: id,

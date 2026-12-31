@@ -158,13 +158,16 @@ export const MemberRecords = {
       roles: ['member'],
       identities: {},
     };
-    api.get = async () => ({
-      person,
-      passkeys: [{ id: 'key-1', label: 'Desk passkey' }],
-      sessions: [
-        { id: 'session-1', person, credentialId: 'key-1', current: true },
-      ],
-    });
+    api.get = async path =>
+      path === '/messaging/channels'
+        ? { channels: [] }
+        : {
+            person,
+            passkeys: [{ id: 'key-1', label: 'Desk passkey' }],
+            sessions: [
+              { id: 'session-1', person, credentialId: 'key-1', current: true },
+            ],
+          };
     return () => {
       api.get = get;
     };

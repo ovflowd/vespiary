@@ -302,15 +302,23 @@ const assertSchemas = (op, checks, answers) => {
   for (const [part, declared] of declaredOf(op)) {
     assert.ok(
       stopped ||
+        // No caller with a token gets past the guard to a check.
+        op.socketOnly ||
         op.sessionOnly ||
         op.ownerOnly ||
         op.personOnly ||
+        op.noToken ||
         CHECKED_ELSEWHERE.has(op.id) ||
         checks.some(check => sameSchema(check.schema, declared)),
       `the operation declares a ${part} schema the route never checks with`
     );
   }
 };
+
+/** @param {Operation} op - An operation
+ * @returns {boolean} Whether a role decides it, not who the caller is */
+const goesByRole = op =>
+  !(op.sessionOnly || op.ownerOnly || op.personOnly || op.noToken);
 
 describe('who may call each route', () => {
   it('sends an allowed caller through every route but admin-only ones', () => {
@@ -351,9 +359,7 @@ describe('who may call each route', () => {
       for (const [role, token] of tokens) {
         const allowed = op.roles.length === 0 || op.roles.includes(role);
 
-        const byRole = !(op.sessionOnly || op.ownerOnly || op.personOnly);
-
-        if (!allowed || op.socketOnly || !byRole) {
+        if (!allowed || op.socketOnly || !goesByRole(op)) {
           const status = await call(op, token, request);
 
           assert.equal(status, refused, `${role} was let through`);

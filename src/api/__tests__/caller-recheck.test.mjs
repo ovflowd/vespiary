@@ -44,13 +44,6 @@ const WRITES = [
   },
   {
     service: 'people',
-    method: 'link',
-    verb: 'POST',
-    path: ({ olga }) => `/people/${olga}/identities`,
-    body: { platform: 'telegram', id: '77' },
-  },
-  {
-    service: 'people',
     method: 'unlink',
     verb: 'DELETE',
     path: ({ olga }) => `/people/${olga}/identities/telegram/5`,
@@ -59,7 +52,7 @@ const WRITES = [
     service: 'people',
     method: 'createLinkCode',
     verb: 'POST',
-    path: ({ olga }) => `/people/${olga}/link-code`,
+    path: ({ mo }) => `/people/${mo}/link-code`,
     body: {},
   },
   {
@@ -186,7 +179,8 @@ for (const driver of DRIVERS) {
       const { people, groups, tokens } = d.services;
       const olga = await people.create({ name: 'Olga', roles: ['owner'] });
       await signIn(d, olga.id);
-      await people.link(olga.id, 'telegram', '5');
+      const { code } = await people.createLinkCode(olga.id, { by: olga.id });
+      await people.redeemLinkCode(code, 'telegram', '5');
       const mo = await people.create({ name: 'Mo' });
       const group = await groups.create({ name: 'Idle', permissions: ['ask'] });
       const token = await tokens.create({ label: 'ci', role: 'observer' });

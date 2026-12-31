@@ -59,6 +59,10 @@ export interface Auth {
   sessionKey?: string;
   /** When a passkey last signed this session in or confirmed in it. */
   authenticatedAt?: number;
+  /** The last time that confirmation counts at, under the window now. */
+  confirmedUntil?: number;
+  /** The window now: `dashboard.confirmationMinutes`. */
+  confirmationMinutes?: number;
   credentialId?: string | null;
   /** The passkey that last confirmed in the session. An approval keeps it. */
   confirmedWith?: string | null;
@@ -196,6 +200,8 @@ export interface RouteEntry {
   url: string;
   /** The lines of the list of sensitive actions it names, if any. */
   sensitive?: readonly SensitiveLine[];
+  /** No token may call it. */
+  noToken?: boolean;
 }
 
 export interface ApiServer {
@@ -226,6 +232,11 @@ export interface RouteSpec<C = RouteContext> {
   config?: Record<string, unknown>;
   /** The largest body this route reads, in bytes. */
   bodyLimit?: number;
+  /**
+   * It changes people, groups, identities, invites or passkeys, or who can
+   * sign in: no token may call it (`src/access/no-token.mjs`).
+   */
+  noToken?: boolean;
   /**
    * For a route on the list of sensitive actions
    * (`src/access/sensitive.mjs`): its lines, and what this request would do.

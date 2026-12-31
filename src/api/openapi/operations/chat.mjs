@@ -74,6 +74,7 @@ export const CHAT_OPERATIONS = [
     method: 'POST',
     path: `${V1}/people/identity-names`,
     id: 'lookUpIdentityNames',
+    noToken: true,
     tag: 'People',
     summary: 'Look up the names behind chat identities',
     description:

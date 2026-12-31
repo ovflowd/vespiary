@@ -196,6 +196,32 @@ const NEW_CASES = [
   ['Bash', { command: 'rg merge_queue_add src' }, null],
   ['Bash', { command: 'curl -X PATCH /api/v1/settings/mergeQueue' }, 'deny'],
   ['Bash', { command: 'vespiary approvals approve K7Q2' }, 'deny'],
+  // A chat account is its person's: an owner asking in chat may not have an
+  // agent type one in, or make a code for somebody, over the server's socket.
+  ['Bash', { command: 'vespiary people link p_1 telegram 1' }, 'deny'],
+  ['Bash', { command: 'vespiary people link-code p_1' }, 'deny'],
+  [
+    'Bash',
+    { command: 'vespiary --home /x people -- link Bo slack U1' },
+    'deny',
+  ],
+  ['Bash', { command: 'vespiary people add Eve --identity slack:U1' }, 'deny'],
+  // Quotes change nothing of what the shell runs.
+  ...[
+    'vespiary "people" link-code p_1',
+    "vespiary people 'link-code' p_1",
+    'vespiary "people" "link" p_1 telegram 1',
+    "vespiary 'people' -- 'link' p_1 telegram 1",
+    'vespiary people add Eve "--identity" slack:U1',
+  ].map(
+    command =>
+      /** @type {[string, Record<string,unknown>, 'deny']} */ ([
+        'Bash',
+        { command },
+        'deny',
+      ])
+  ),
+  ['Bash', { command: 'vespiary people add Eve --role member' }, 'ask'],
   ['Bash', { command: 'vespiary approvals bulk-approve K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals bulk-decide review K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals choose K7Q2 Yes' }, 'deny'],
@@ -665,7 +691,7 @@ const ADMIN_COMMANDS = [
   'orchestrators rm second',
   'orchestrators set second --account work',
   'orchestrators stop second',
-  'people link p_1 telegram:1',
+  'people unlink p_1 telegram 1',
   'projects add site --path /srv/site',
   'projects import git:work ovflowd/site',
   'projects policy site --confirm abc',

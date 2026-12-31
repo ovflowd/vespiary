@@ -1,6 +1,7 @@
 import type { NODE_CAPABILITIES, PLATFORMS } from '#config/constants.mjs';
 import type { ObservedWindow } from '#providers/types.d.ts';
 
+import type { IdentityName } from './chat-models.d.ts';
 import type {
   AUTH_KINDS,
   CHAT_KINDS,
@@ -14,6 +15,7 @@ import type {
 import type { Membership } from './group-models.d.ts';
 
 export type * from './group-models.d.ts';
+export type { IdentityName };
 export type * from './token-models.d.ts';
 export type { UsageGroup, UsageQuery, UsageTotals } from './usage-models.d.ts';
 
@@ -193,16 +195,13 @@ export interface Person {
   identities: Identities;
   /** The names behind identities, by `platform:id`. */
   identityNames: Record<string, IdentityName>;
+  /**
+   * The identities, by `platform:id`, whose own account sent a link code. Only
+   * those may approve from chat.
+   */
+  provenIdentities: string[];
   preferDm: boolean;
   createdAt: number;
-}
-
-/** What a chat platform calls one of a person's identities. */
-export interface IdentityName {
-  displayName: string | null;
-  username: string | null;
-  /** When it was last learned. */
-  at: number;
 }
 
 export interface Approval {

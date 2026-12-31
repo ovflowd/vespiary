@@ -78,6 +78,11 @@ export interface Operation {
    * with a role of its own is refused, an admin's too (`/tasks/planned`).
    */
   personOnly?: boolean;
+  /**
+   * Refused to every token, whatever its role: the route changes people or
+   * how somebody signs in.
+   */
+  noToken?: boolean;
   /** Also for anybody signed in to the dashboard, for what is their own. */
   own?: boolean;
   params?: z.ZodType;

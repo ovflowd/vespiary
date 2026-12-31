@@ -13,7 +13,7 @@ import {
   startedByItself,
 } from '#services/queue/self-started.mjs';
 
-import { carried, shownPath } from './grant-cover.mjs';
+import { carried, shownPath, unaskedWork } from './grant-cover.mjs';
 import { wordsOf } from './named-files.mjs';
 import {
   codeNamedIn,
@@ -291,10 +291,12 @@ export async function noteReviewedChange(
     entry.testRepair = true;
     entry.repairedTests = repairedTests([source.metadata, ...parts]);
   }
+  if (source.metadata.issueTask || parts.some(part => part.issueTask)) {
+    entry.issueTask = true;
+  }
   const { head, reviewedBase } = entry;
   const commands = commandsOf(p, policy);
-  const unasked =
-    Boolean(entry.selfStarted) || parts.some(part => part.ciRepairWork);
+  const unasked = parts.some(unaskedWork);
   const range = { from: String(reviewedBase), to: head, commands, unasked };
   const path = await read(options, range);
   entry.protectedChange = { head, base: reviewedBase, path };
@@ -323,14 +325,14 @@ export async function noteCandidateChange(options, { entry, project, policy }) {
   } catch (error) {
     // Other work does not wait for this read, which only takes away from
     // what lands without a person.
-    if (entry.selfStarted || gaveNoAnswer(error)) {
+    if (entry.selfStarted || entry.issueTask || gaveNoAnswer(error)) {
       throw error;
     }
     note.path = null;
     return;
   }
   const commands = commandsOf(project, policy);
-  const unasked = Boolean(entry.ciRepairWork || entry.selfStarted);
+  const unasked = Boolean(unaskedWork(entry));
   note.path = await read(options, { from, to, commands, unasked });
   note.candidate = to;
 }

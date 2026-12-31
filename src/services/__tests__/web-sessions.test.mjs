@@ -3,7 +3,8 @@ import { hash } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { CONFIRMED_MS } from '#access/sensitive.mjs';
+import { DEFAULT_CONFIRM_MINUTES } from '#config/constants.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
 import { forUpdate } from '#store/sql.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -530,7 +531,9 @@ for (const driver of DRIVERS) {
       await webSessions.touchCredential('cred-2', 1);
       await webSessions.removeCredential('cred-2');
       const left = await webSessions.verify(mine.sessionId, { ttlMs });
-      assert.ok(left && now - left.createdAt > CONFIRMED_MS);
+      assert.ok(
+        left && now - left.createdAt > DEFAULT_CONFIRM_MINUTES * MINUTE_MS
+      );
       const apart = await webSessions.verify(theirs.sessionId, { ttlMs });
       assert.equal(apart?.createdAt, now);
 
@@ -542,7 +545,9 @@ for (const driver of DRIVERS) {
       await webSessions.touchCredential('cred-3', 1);
       await webSessions.updateCredential('cred-3', { personId: other.id });
       const moved = await webSessions.verify(confirmed.sessionId, { ttlMs });
-      assert.ok(moved && now - moved.createdAt > CONFIRMED_MS);
+      assert.ok(
+        moved && now - moved.createdAt > DEFAULT_CONFIRM_MINUTES * MINUTE_MS
+      );
       await webSessions.removeCredential('cred-1');
       const ended = await webSessions.verify(confirmed.sessionId, { ttlMs });
       assert.equal(ended, null);

@@ -73,7 +73,7 @@ export interface ApprovalDecision {
   /** Only the REST guard can attest to an interactive confirmation. */
   passkeyConfirmed?: boolean;
   /**
-   * The session used its passkey in the last ten minutes. Only the REST guard
+   * The session's passkey confirmation still counts. Only the REST guard
    * can attest to it, as with `passkeyConfirmed`.
    */
   freshPasskey?: boolean;

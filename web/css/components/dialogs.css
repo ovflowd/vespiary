@@ -281,6 +281,18 @@ dialog button:not(.icon, .badge, .control-row > *) {
 .planned-table .queue-job-meta > span:not([hidden]) {
   flex: 0 1 auto;
 }
+.task-start-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-issue {
+  border-left: 3px solid var(--warn);
+  margin-bottom: 1rem;
+  padding-left: 0.75rem;
+}
+.task-issue .task-start-title {
+  margin-top: 0.75rem;
+}
 .task-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

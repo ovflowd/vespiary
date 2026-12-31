@@ -1,7 +1,8 @@
 # Tasks
 
 Write down what you want done, and let Vespiary work on one task when you are ready. Tasks are on the
-[Tasks page](dashboard.md#tasks), under **Planned**, and on the command line.
+[Tasks page](dashboard.md#tasks), under **Planned**, and on the command line. You can also
+[add open issues as tasks](#tasks-from-issues) and [link jobs you already have](#jobs-of-a-task).
 
 ```sh
 vespiary tasks add 'Add a sitemap' --project web --text 'Search engines should find every page.'
@@ -29,11 +30,100 @@ out.
 | Done      | The work landed, or somebody marked the task done |
 | Left out  | Somebody left it out                              |
 
+A task follows the newest of its jobs that changes files. A read-only job counts only while it runs,
+or when the task has no other. While any job of the task runs or waits to run, the task says so.
+
 A job that only succeeded does not make a task done: its work has to land. The merge queue landing it
 counts, and so does a pull request of the job once the Git host says it merged that commit. If the work
 got there another way, or the job had nothing to change, choose **Mark as done**.
 
+## Jobs of a task
+
+Work that is under way already can belong to a task. Choose **Link a job** in a task's menu and pick a
+job of its project that is in no task, or choose **Add to task** on the job's page.
+
+```sh
+vespiary tasks candidates <task>
+vespiary tasks link <task> <job>
+vespiary tasks unlink <task> <job>
+vespiary tasks show <task>
+```
+
+- A job belongs to one task at most. Reviews, fix rounds and sub-jobs come with the job they work for,
+  so you link that job, not them. Reruns of a linked job come along too, also later ones.
+- The task's state follows a linked job like the job Start queued. A linked job whose work has landed
+  makes the task done, even if the job is old.
+- Linking changes nothing about the job: what it may do, who asked for it and who may approve its
+  landing stay as they were. The task's title and text do not reach it.
+- **Unlink** takes a linked job out again, with what came with it. The job Start queued stays.
+- Opening a done or left-out task again unlinks its jobs, so that it starts over. With linked jobs,
+  that takes the permission to steer, also for your own task.
+
+## Tasks from issues
+
+**From issues** lists the open issues of a project's own repository, which you can search by words or
+number. **Add** makes one a task, once per issue. Nothing is written to the Git host. The project needs
+a [Git account](git.md) that can read its issues.
+
+```sh
+vespiary tasks issues --project web --search sitemap
+vespiary tasks add-issue 12 --project web
+```
+
+The task takes the issue's title, for your list. Anybody may have written that issue, so:
+
+- The job's title and prompt name only the issue's number. Its title and text reach the agent marked
+  as untrusted data. Only the first 3,000 characters of the text do, and no comments. What you write
+  under **What should happen** is your instruction.
+- The orchestrator never approves the landing of its work, or of work that continues it, whoever added
+  or started the task. A person approves it, unless a [standing or automatic
+  approval](merge-queue.md#authorize-landing) covers it.
+- No standing or automatic approval lands it where it changes a protected file or takes a test away,
+  [as for work that Vespiary started by itself](merge-queue.md#work-that-vespiary-started-by-itself).
+
+The table and the board mark it **From issue**, and `vespiary tasks planned` names the issue under
+`FROM`.
+
+A task added from an issue keeps that issue. Leave the task out if you do not want it.
+
+An issue you only attach to a task you wrote does not change the above: the job gets your words, and
+the issue's title as untrusted data.
+
+## Table and board
+
+Tasks show as a table or as a board with the columns **To do**, **In progress**, **Needs you** and
+**Done**. The dashboard remembers which you chose, for you and in that browser. **Done** stays folded
+until you choose **Show** in its heading, and left-out tasks are folded away under the board. The table
+lists the open tasks, and **Show** narrows it to one column, or to **Done** or **Left out**, which are
+otherwise folded away under the list. A column of the board shows 20 tasks and more on demand, up to 100. A task whose work just landed
+stays under **In progress**, marked **Done**, until it moves to the **Done** column, within a minute.
+On a narrow screen, swipe sideways to reach the other columns.
+
+**Sort** orders by project order, last change or title. In project order, a task's menu moves it: to
+the top, up or down in the table, and to the top on the board. You cannot drag cards.
+
+```sh
+vespiary tasks planned --state needs-you --sort updated
+```
+
 ## Starting a task
+
+Whoever starts a task vouches for its text. Somebody else may have written it, or changed it since you
+last looked, so **Start** shows you the title and the text first and queues only what you were shown.
+If the task changed meanwhile, nothing starts and you see what it says now. Characters that nobody
+would see are written out, as `\u202e`.
+
+A task added from an issue also shows that issue's title and text, as a job would get them, marked as
+untrusted: anybody may have written them on the Git host. They are read again when the job runs, so
+they can change after you start it. Where the Git host does not give them, Start says so.
+
+On the command line, `vespiary tasks start <id>` prints the title and text and asks you. A script, or
+any run without a terminal or with `--json`, names the revision it read instead, which
+`vespiary tasks show <id> --json` gives:
+
+```sh
+vespiary tasks start <id> --revision <revision>
+```
 
 **Start** queues one job with the title and the text. Reviews, fixes, reruns and sub-jobs of that job
 belong to the task. Follow-ups do not. A task can be started again once everything from its last start
@@ -60,8 +150,9 @@ Landing works as for any other job. With [approval for each landing](merge-queue
 | Add a task                                  | Post requests              |
 | Change or leave out your own unstarted task | Post requests              |
 | Mark a task assigned to you as done         | Post requests              |
+| List open issues and add one as a task      | Post requests              |
 | Change, order, assign, close or reopen any  | Steer                      |
-| Start                                       | Steer and change the queue |
+| Start, link a job or unlink one             | Steer and change the queue |
 
 Only people write and start tasks: on the dashboard, with a token of their own, or with the command on
 the server. Orchestrators, jobs and tokens with a role of their own read them at most, and an

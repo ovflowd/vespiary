@@ -27,6 +27,8 @@ import { href, jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { MAX_SEARCH } from './queue/query.mjs';
 import { LeftOut, NoTasks } from './tasks/empty.mjs';
+import { IssueDialog } from './tasks/issue-dialog.mjs';
+import { plannedFields, ViewSwitch } from './tasks/planned-filters.mjs';
 import { PlannedTasks } from './tasks/planned.mjs';
 import { usePlanned } from './tasks/use-planned.mjs';
 import { taskKey, useTasks } from './tasks/use-tasks.mjs';
@@ -278,26 +280,74 @@ const TaskTable = ({ filters, tasks, projects }) => {
 };
 
 /**
- * The one thing to add on the tab shown: a task, or a job for an issue.
+ * What the tab shown adds: tasks, or a job for an issue.
  *
- * @param {{ planned: boolean, projects: any[], onAdd: () => void }} props - The
- * tab, the projects, and how to add a task
- * @returns {Markup} The button
+ * @param {{ planned: boolean, projects: any[], onAdd: () => void, onImport: () => void }}
+ * props - The tab, the projects, and how to add a task or some from issues
+ * @returns {Markup} The buttons
  */
-const AddButton = ({ planned, projects, onAdd }) => {
+const AddButtons = ({ planned, projects, onAdd, onImport }) => {
   if (!planned) {
     return html`<${QueueJob} projects=${projects} />`;
   }
 
+  const denied = !projects.some(project => !deniedReason('request', project));
+
   return html`<${ActionButton}
-    class="primary"
-    opensDialog=${true}
-    disabled=${!projects.some(project => !deniedReason('request', project))}
-    denied=${deniedReason('request')}
-    onClick=${onAdd}
-  >
-    <${Icon} name="plus" />Add task
-  <//>`;
+      opensDialog=${true}
+      disabled=${denied}
+      denied=${deniedReason('request')}
+      onClick=${onImport}
+    >
+      From issues
+    <//>
+    <${ActionButton}
+      class="primary"
+      opensDialog=${true}
+      disabled=${denied}
+      denied=${deniedReason('request')}
+      onClick=${onAdd}
+    >
+      <${Icon} name="plus" />Add task
+    <//>`;
+};
+
+/**
+ * The title of the page and what the tab shown adds, with the dialog of the
+ * open issues.
+ *
+ * @param {{ written: boolean, projects: any[], chosen: string, onAdd: () => void, onImported: () => unknown }}
+ * props - Whether the written tasks show, the projects, the one the list
+ * shows, how to add a task, and what follows adding some from issues
+ * @returns {Markup} The header
+ */
+const TasksHeader = ({ written, projects, chosen, onAdd, onImported }) => {
+  const [importing, setImporting] = useState(false);
+  /** Closes the dialog and reads what it added. */
+  const close = () => {
+    setImporting(false);
+    void onImported();
+  };
+
+  return html`<${PageHeader}
+      title="Tasks"
+      description="What you want done, and the issues that jobs work on."
+    >
+      <${AddButtons}
+        planned=${written}
+        projects=${projects}
+        onAdd=${onAdd}
+        onImport=${() => setImporting(true)}
+      />
+    <//>
+    ${
+      importing &&
+      html`<${IssueDialog}
+        projects=${projects}
+        chosen=${chosen}
+        onClose=${close}
+      />`
+    }`;
 };
 
 /**
@@ -308,7 +358,9 @@ const AddButton = ({ planned, projects, onAdd }) => {
  * @returns {Markup} The filter row
  */
 const TaskFilterBar = ({ filters, projects }) =>
-  html`<${FilterBar}>
+  html`<${FilterBar}
+    active=${[filters.project, ...['show', 'sort'].map(name => location.value.query.get(name))].filter(Boolean).length}
+  >
     <${SelectField}
       label="Project"
       value=${filters.project}
@@ -329,6 +381,7 @@ const TaskFilterBar = ({ filters, projects }) =>
       }
       maxLength=${MAX_SEARCH}
     />
+    ${filters.state === 'planned' && plannedFields()}
   <//>`;
 
 /**
@@ -361,16 +414,13 @@ export const TasksPage = () => {
 
   const shown = written ? planned : tasks;
 
-  return html`<${PageHeader}
-      title="Tasks"
-      description="What you want done, and the issues that jobs work on."
-    >
-      <${AddButton}
-        planned=${written}
-        projects=${projectList}
-        onAdd=${() => setAdding(true)}
-      />
-    <//>
+  return html`<${TasksHeader}
+      written=${written}
+      projects=${projectList}
+      chosen=${filters.project}
+      onAdd=${() => setAdding(true)}
+      onImported=${planned.reload}
+    />
     <${TabBar}
       label="Task states"
       value=${filters.state}
@@ -378,7 +428,7 @@ export const TasksPage = () => {
       tabs=${TABS.map(tab => ({ ...tab, count: counts.current[tab.id] }))}
     />
     <${TabPanel} id=${filters.state} class="stack">
-      ${shown.anchor}<${TaskFilterBar}
+      ${written && html`<${ViewSwitch} />`} ${shown.anchor}<${TaskFilterBar}
         filters=${filters}
         projects=${projectList}
       />

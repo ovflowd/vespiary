@@ -12,6 +12,7 @@ const HIDDEN = new Set([
   'messageId',
   'identities',
   'identityNames',
+  'provenIdentities',
 ]);
 
 /**

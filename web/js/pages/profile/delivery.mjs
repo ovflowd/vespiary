@@ -104,9 +104,10 @@ const Connect = ({ platform, name, refresh }) =>
             ${pageAllowed('/settings') && html`<a href=${href('/settings/messaging')}>Messaging settings</a>`}
           </p>`
         : html`<p>
-            ${isAdmin() ? html`Create a link code for yourself in <a href=${href('/people')}>People</a>.` : 'Ask an owner for a link code and the bot name.'}
-            Send <code>/link CODE</code> in a private message to the ${name}
-            bot. Replace CODE with your link code.
+            Make a link code under Chat accounts in
+            <a href=${href('/profile')}>your profile</a>. Send
+            <code>/link CODE</code> in a private message to the ${name} bot.
+            Replace CODE with your link code.
             ${isAdmin() && html`<a href=${href('/integrations/chat')}>Manage bots</a>`}
           </p>`
     }

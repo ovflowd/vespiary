@@ -52,6 +52,7 @@ export const IDENTITY_NAME_ROUTES = [
   {
     method: 'POST',
     url: '/people/identity-names',
+    noToken: true,
     preHandler: requireAdmin(),
     handler: refreshNames,
   },

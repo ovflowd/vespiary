@@ -9,13 +9,14 @@ import { DraftStatus } from '../../components/draft-status.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
-import { Snippet } from '../../components/snippet.mjs';
+import { MemoryCard } from '../../components/memory-card.mjs';
 import { TagInput, mergeTags } from '../../components/tag-input.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { scopes } from '../../lib/memory-filters.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
+import { SavedMemory } from './saved.mjs';
 
 /** @import { Submission, Markup } from '../../types.d.ts' */
 
@@ -23,15 +24,19 @@ import { useSubmit } from '../../lib/use-submit.mjs';
 /** @import {Project} from '../../components/project-link.mjs' */
 
 /**
- * What a suggestion says, for the dialog that asks before it is put to use.
+ * A suggestion as its card shows it, for the dialog that asks before it is put
+ * to use. Links open beside the question instead of leaving it behind.
  *
- * @param {{item:any,children:Markup}} props - Suggestion and what the change does
- * @returns {Markup} The suggested title and exact reference text
+ * @param {{item:any,projects?:Project[],children?:Markup}} props - Suggestion and what the change does, where its card does not say
+ * @returns {Markup} The suggestion and the effect of the change
  */
-const Suggested = ({ item, children }) =>
-  html`<p><strong class="break-anywhere">${item.title}</strong></p>
-    <${Snippet} text=${item.body} caption="Exact text" compact=${true} />
-    <p class="muted small">${children}</p>`;
+const Suggested = ({ item, projects, children }) =>
+  html`<${MemoryCard}
+      item=${item}
+      projects=${projects}
+      openRouteLinksInNewTab=${true}
+    />
+    ${children ? html`<p class="muted small">${children}</p>` : null}`;
 
 /**
  * Asks before a change that a second press or click must not make: a delete,
@@ -40,9 +45,11 @@ const Suggested = ({ item, children }) =>
  *
  * @param {string} action - Row operation
  * @param {any} item - Target memory
+ * @param {Project[]} [projects] - Readable projects
  * @returns {Promise<boolean>} True when confirmed, or nothing to ask
  */
-export const confirmChange = async (action, item) => {
+export const confirmChange = async (action, item, projects) => {
+  const shown = { item, projects };
   if (action === 'delete') {
     return confirmAction({
       title: 'Delete memory?',
@@ -56,23 +63,21 @@ export const confirmChange = async (action, item) => {
   if (action === 'approve') {
     return confirmAction({
       title: 'Accept this suggestion?',
-      body: html`<${Suggested} item=${item}>Jobs receive it from now on.<//>`,
+      body: html`<${Suggested} ...${shown}>Jobs receive it from now on.<//>`,
       confirmLabel: 'Accept',
     });
   }
   if (action === 'reject') {
     return confirmAction({
       title: 'Discard this suggestion?',
-      body: html`<${Suggested} item=${item}>This permanently removes it.<//>`,
+      body: html`<${Suggested} ...${shown}>This permanently removes it.<//>`,
       confirmLabel: 'Discard',
     });
   }
   if (action === 'merge') {
     return confirmAction({
       title: 'Merge this suggestion?',
-      body: html`<${Suggested} item=${item}
-        >It goes below the text of ${item.repeats?.title}.<//
-      >`,
+      body: html`<${Suggested} ...${shown} />`,
       confirmLabel: 'Merge',
     });
   }
@@ -146,7 +151,7 @@ const invalidMemory = ({ scope, project, title, body }, tagError) =>
   (scope === 'project' && !project);
 
 /** Scope and project are fixed once the record has been created.
- * @param {{item:any,projects:Project[],suggestions:string[],groups?:TagGroup[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void}} props - Destination and permissions
+ * @param {{item:any,projects:Project[],suggestions:string[],groups?:TagGroup[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void,change?:(action:string,item:any)=>Promise<boolean>,history?:(item:any)=>void}} props - Destination, permissions and the card's operations
  * @returns {{
  * scope: string;
  * setScope: (value: string) => void;
@@ -232,12 +237,7 @@ const useEditor = ({ item, admin, personal, done, refresh }) => {
 const Destination = ({ editor, item, projects }) => {
   const { scope, setScope, project, setProject, options } = editor;
   return item.id
-    ? html`<div class="row">
-        Scope
-        <strong
-          >${item.projectName ?? options.find(s => s.value === scope)?.label}</strong
-        >
-      </div>`
+    ? null
     : html`
         <${SelectField}
           label="Scope"
@@ -286,6 +286,7 @@ export const Editor = props => {
     submit,
     invalid,
   } = editor;
+  const unsaved = draft.dirty ? 'Save your changes first.' : null;
   return html`<${Modal}
     open=${true}
     size="xl"
@@ -294,6 +295,7 @@ export const Editor = props => {
     onClose=${close}
     onSubmit=${submit.onSubmit}
   >
+    ${item.id ? html`<${SavedMemory} ...${props} denied=${submit.busy ? 'Saving…' : unsaved} />` : null}
     <fieldset class="memory-fields" disabled=${submit.busy}>
       <div class="memory-title">
         <${Destination} editor=${editor} item=${item} projects=${projects} />

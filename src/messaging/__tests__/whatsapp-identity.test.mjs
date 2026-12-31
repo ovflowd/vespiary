@@ -7,6 +7,7 @@ import * as baileys from '@whiskeysockets/baileys';
 import { WebSocketServer } from 'ws';
 
 import { createLogger } from '#core/logger.mjs';
+import { createProven } from '#test/proven.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -156,12 +157,12 @@ const setup = async (test, { group, silent = false } = {}) => {
 
   const t = await createTestServices();
   const { services } = t;
-  await services.people.create({
+  await createProven(services, {
     name: 'Alice',
     roles: ['owner'],
     identities: { whatsapp: [PHONES.alice] },
   });
-  await services.people.create({
+  await createProven(services, {
     name: 'Carol',
     roles: ['member'],
     identities: { whatsapp: [PHONES.carol] },
@@ -597,7 +598,7 @@ describe('who a WhatsApp message is from', () => {
     let told = await alerts();
     assert.deepEqual(told, ['messaging.unnamed_sender']);
     const text = await chatTexts();
-    assert.match(text, /create a link code for them under People/);
+    assert.match(text, /their own from Profile, or yours from People/);
 
     clock.advance(DAY + 1);
     await receive('hello?');
@@ -648,7 +649,7 @@ describe('who a WhatsApp message is from', () => {
   it('is somebody new in People without a restart, and nobody removed', async test => {
     const { whatsapp, receive, services, stats } = await setup(test);
     whatsapp.accounts[PHONES.dave] = LID;
-    const dave = await services.people.create({
+    const dave = await createProven(services, {
       name: 'Dave',
       roles: ['owner'],
       identities: { whatsapp: [PHONES.dave] },

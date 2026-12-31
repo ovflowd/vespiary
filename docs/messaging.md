@@ -29,18 +29,59 @@ senders.
 ```sh
 vespiary people add alice --role owner
 vespiary people add bob --role approver
+vespiary people link-code bob
+```
+
+A chat account acts as its person, so **each person links their own**: they make a link code and
+send it to the bot as `/link <code>`, in a private message from that account. On the dashboard that
+is **Link code** on their own card under **Profile**, on the server `vespiary people link-code bob`.
+A code sent to the group stops working. That is the only message Vespiary reads from strangers.
+Everything else they send is dropped unread.
+
+| Who                                  | May make a link code for               | May type in an id |
+| ------------------------------------ | -------------------------------------- | ----------------- |
+| The CLI on the server                | anybody                                | yes               |
+| Anybody signed in to the dashboard   | themselves                             | no                |
+| An owner, signed in to the dashboard | also whoever has no passkey to sign in | no                |
+| Tokens, MCP and chat commands        | nobody                                 | no                |
+
+The owner who makes a code for somebody else hands it to them, and they send it. Owners can remove
+any linked account, on the dashboard or with the CLI on the server. A new passkey ends its person's
+open codes. Demoting or removing an owner ends every open code, and so does removing a passkey or
+moving it to another person.
+
+At a person's first passkey, every account that somebody else linked to them is removed, typed ids
+and an owner's codes alike, and they are told in their dashboard notifications and on the accounts
+they keep. What they or the server linked stays.
+
+For somebody with no passkey, the CLI on the server and the [config file](configuration.md) can also
+write an id down:
+
+```sh
 vespiary people link alice telegram 123456789
 ```
 
-Platform ids are hard to find, so let people link themselves: `vespiary people link-code bob` prints
-a one-time code that Bob sends to the bot as `/link <code>`, in a private message. A code sent to
-the group stops working. That is the only message Vespiary reads from strangers. Everything else they
-send is dropped unread. Demoting or removing an owner ends every open code, and so does removing a
-passkey or moving it to another person.
+### Proven and unproven accounts
 
-An identity on a platform with no channel reaches nothing until you add one. The dashboard's person
-form asks for ids only on platforms that have a channel, and marks an identity on any other, which
-can then only be removed; `people add --identity` and `people link` warn about it.
+An account is **proven** once a link code was sent from it. An id written down for somebody with no
+passkey, with the CLI or the config file, is **unproven**: nothing shows that its person holds it.
+It reaches them, and they can write from it, but **a yes or a 👍 from it approves nothing**; the
+answer says how to prove it. A no still counts. The dashboard marks such an account **Unproven**, and
+`vespiary people list` says `(unproven)`.
+
+To prove one, send the `/link <code>` of a [link code](#people-and-identities) from that account, in
+a private message to the bot.
+
+The upgrade to 0.3.0 keeps only the accounts that the audit log shows were proven by a link code of
+their person's own or one made on the server, and
+[removes all others](updates.md#chat-accounts-are-removed).
+
+A person is told when an account is connected to them: in a private message on the chats they had
+before, never on the new one, and for a week in their dashboard notifications. Only the last four
+characters of the id are shown.
+
+An identity on a platform with no channel reaches nothing until you add one; `people add --identity`
+and `people link` warn about it.
 
 A person can also have dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)). Their
 roles decide what those may do there too: an owner's passkey is an admin, and anyone else's reads
@@ -236,7 +277,8 @@ Vespiary checks each message in this order:
 1. **Approvals:** `yes K7Q2`, `no K7Q2`, `/approve K7Q2`, `/deny K7Q2`, a reply to the approval
    message with yes or no, or a thumbs-up or thumbs-down reaction on it. Only from someone with the
    `approve` permission for the approval's project (owners and approvers by default), and only for a
-   pending approval that has not expired. To accept answers only in the group, set
+   pending approval that has not expired. A yes or 👍 counts only from a
+   [proven account](#proven-and-unproven-accounts). To accept answers only in the group, set
    `messaging.approvals.inDm` off (`vespiary messaging approvals --in-dm off`). To ignore reactions,
    set `messaging.approvals.reactions` off (`vespiary messaging approvals --reactions off`).
    To allow only some kinds in private chat, see
@@ -799,9 +841,9 @@ number that a message brings along.
 
 - **An account that no number in People has** is a stranger's. The owners get an alert, at most once
   a day. If it was somebody you know, their number may be missing in People or be written differently
-  there, or WhatsApp doesn't tell whose it is. Create a [link code](#people-and-identities) for them
-  and have them send `/link <code>` in a private message. The LID is then one of their identities, next
-  to the number. Private messages, approval requests too, still go to the first identity: if the
+  there, or WhatsApp doesn't tell whose it is. Have them send `/link <code>` in a private message,
+  with a [link code](#people-and-identities) of their own; you can make one only for somebody who has
+  no passkey. The LID is then one of their identities, next to the number. Private messages, approval requests too, still go to the first identity: if the
   number there is wrong, correct it or remove it.
 - **While WhatsApp hasn't answered**, messages from accounts are ignored and the owners get an alert
   that says so. Vespiary asks again after a minute, then less often, up to once an hour. Send the

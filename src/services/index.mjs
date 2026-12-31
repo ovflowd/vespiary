@@ -48,6 +48,7 @@ import { createSettingsService } from './settings.mjs';
 import { createSourceWritesService } from './source-writes.mjs';
 import { createTasksService } from './tasks/index.mjs';
 import { createTermsService, verifyDecisionTerms } from './terms.mjs';
+import { createTokenConversionService } from './token-conversion.mjs';
 import { createTokensService } from './tokens.mjs';
 import { createTransactor } from './transactor.mjs';
 import { createTunnelSessions } from './tunnel-sessions.mjs';
@@ -91,8 +92,7 @@ const serviceDeps = options => {
  * @returns {Services} The services
  */
 export const createServices = options => {
-  const { clock, paths } = options;
-  const deps = serviceDeps(options);
+  const [{ clock, paths }, deps] = [options, serviceDeps(options)];
   const services = createWorkflowServices(deps, options, {
     /** @param {Parameters<ApprovalsDeps['verifyTerms']>} args - Receipt
      * @returns {Promise<boolean>} Whether it applies */
@@ -145,6 +145,7 @@ export const createServices = options => {
     nodeCopies: createNodeCopiesService(deps),
     tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
+    tokenConversion: createTokenConversionService(deps),
     joinCodes: createJoinCodesService(deps),
     forwards: createForwardsService(deps),
     terms: createTermsService(deps, { kv, audit }),

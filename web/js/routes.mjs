@@ -33,9 +33,9 @@ import { ProjectRulesPage } from './pages/projects/rules.mjs';
 import { QueuePage } from './pages/queue.mjs';
 import { ReferenceProfile } from './pages/reference-profile.mjs';
 import { RequestsPage } from './pages/requests.mjs';
-import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
 import { SetupPage } from './pages/setup.mjs';
+import { SystemPage } from './pages/system.mjs';
 import { TasksPage } from './pages/tasks.mjs';
 import { TunnelPage } from './pages/tunnel.mjs';
 import { UpdatesPage } from './pages/updates.mjs';
@@ -197,7 +197,9 @@ const ROUTES = [
     params =>
       html`<${SettingsPage} section=${params.section} tab=${params.tab} />`,
   ],
-  ['/security', 'Security', () => html`<${SecurityPage} />`],
+  ['/system', 'System', () => html`<${SystemPage} />`],
+  // What the System page was called: old links and bookmarks still work.
+  ['/security', 'System', () => html`<${Redirect} to="/system" />`],
   // Where the consent page of MCP clients sends somebody to use the passkey.
   ['/confirm', 'Confirm', () => html`<${ConfirmPage} />`],
   ['/setup', 'Setup', () => html`<${SetupPage} />`],

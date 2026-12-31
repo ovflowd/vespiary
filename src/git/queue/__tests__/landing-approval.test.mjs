@@ -68,6 +68,7 @@ const session = (t, id) => ({
   actor: 'passkey:Laptop',
   via: 'web',
   authenticatedAt: t.clock.now(),
+  confirmedUntil: t.clock.now() + 600000,
   credentialId: `key-${id}`,
   confirmedWith: `key-${id}`,
   personId: id,
@@ -283,7 +284,7 @@ for (const driver of DRIVERS) {
         const pending = await approval();
         const viewed = await viewLanding(ctx, auth, pending);
         assert.equal(viewed.landingDenied, undefined);
-        const stale = { ...auth, authenticatedAt: t.clock.now() - 600001 };
+        const stale = { ...auth, confirmedUntil: t.clock.now() - 1 };
         const answer = { option: LAND };
         await assert.rejects(
           answerDecision(/** @type {any} */ (ctx), stale, pending, answer),

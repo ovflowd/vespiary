@@ -1,3 +1,4 @@
+import { assertNoToken } from '#access/no-token.mjs';
 import { assertConfirmed, isAsked } from '#access/sensitive.mjs';
 
 import { authOf } from './auth/caller.mjs';
@@ -62,9 +63,39 @@ const confirmation =
   };
 
 /**
+ * A route no token may call, whatever it asks for. The refusal comes before
+ * the route's own guard, so before its body is read and before anybody works
+ * out what the request would give.
+ *
+ * @template {{ preHandler?: PreHandler, config?: Record<string, unknown> }} T
+ * @param {T} options - The route
+ * @returns {T} The route, refusing tokens and marked as doing so
+ */
+const inPersonOnly = options => {
+  const { preHandler, config } = options;
+
+  return {
+    ...options,
+    config: { ...config, noToken: true },
+
+    /**
+     * Refuses a token, then asks the route's guard.
+     *
+     * @param {FastifyRequest} request - The request
+     * @returns {Promise<void>}
+     */
+    async preHandler(request) {
+      assertNoToken(request.auth);
+      await preHandler?.(request);
+    },
+  };
+};
+
+/**
  * Registers routes whose handlers take the route context first. A route on
  * the list of sensitive actions also names its lines in its `config`, for the
- * test that every route for owners names one.
+ * test that every route for owners names one. One marked `noToken` changes
+ * who the people are or how they sign in.
  *
  * @template C
  * @param {FastifyInstance} app - The Fastify instance (or plugin scope)
@@ -74,7 +105,8 @@ const confirmation =
  */
 export const mountRoutes = (app, ctx, routes) => {
   for (const route of routes) {
-    const { handler, sensitive, ...options } = route;
+    const { handler, sensitive, noToken, ...spec } = route;
+    const options = noToken ? inPersonOnly(spec) : spec;
     const bound = bindContext(handler, ctx);
 
     if (!sensitive) {

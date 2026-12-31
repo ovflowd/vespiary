@@ -220,7 +220,12 @@ const applyAnswer = async (deps, answered, target, approve) => {
   const { runtime, message, person } = answered;
   const options = await approvalReply(deps.services, person, target);
 
-  const who = { runtime, person, chatKind: message.chatKind };
+  const who = {
+    runtime,
+    person,
+    account: message.sender.platformId,
+    chatKind: message.chatKind,
+  };
   const refused = await tryDecide(deps, who, target, approve);
 
   if (refused !== null) {

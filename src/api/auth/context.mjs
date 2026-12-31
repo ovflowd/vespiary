@@ -85,10 +85,12 @@ export const createAuthContext = ctx => {
     const previous = sessionIdOf(request);
 
     const ttlMs = await sessionTtlMs();
+    const { confirmationMinutes } = await dashboardSettings();
     const session = await webSessions.create({
       credentialId,
       previous,
       ttlMs,
+      confirmationMinutes,
       ip: request.ip ?? null,
       userAgent: request.headers['user-agent'] ?? null,
     });

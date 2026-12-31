@@ -113,6 +113,14 @@ export const DENY = [
     /\bvespiary\b[^|;&]*\bmerge[-_]?queue\b|\/api\/v1\/(?:settings\/)?merge[-_]?queue\b/i,
     'using the merge queue from a shell (use the merge_queue tools)',
   ],
+  // Over the socket the CLI writes a chat account down, or makes a link code,
+  // for anybody: an agent asked in chat would hand one person another's.
+  [
+    new RegExp(
+      String.raw`\bvespiary\b[^|;&]*\bpeople(?:["']?${GAP}["']?link(?:-code)?(?![\w-])|\b[^|;&]*\s["']?--identity\b)`
+    ),
+    'linking a chat account (its person does, with a link code from the dashboard)',
+  ],
   [/vespiary\.sock\b/, REASONS.adminSocket],
   // `mcp serve` relays MCP to the socket, as an operator or any role asked.
   [

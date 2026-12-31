@@ -2,7 +2,9 @@ import { useRef, useState, useLayoutEffect } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
 import { FieldRow } from '../../components/field-row.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -84,13 +86,15 @@ const MatchCard = ({ item }) => {
           included
             ? html`<span class="chip">${labels[item.scope]}</span>
                 <span class="small">${count.format(item.tokens)} tokens</span>
-                <a
-                  href=${href(`/memory?${query}`)}
-                  target="_blank"
-                  rel="noopener"
-                  aria-label=${`Open ${title}`}
-                  >Open</a
-                >`
+                <${Tooltip} content="Open" toggleOnClick=${false}
+                  ><a
+                    class="button small icon ghost"
+                    href=${href(`/memory?${query}`)}
+                    target="_blank"
+                    rel="noopener"
+                    aria-label=${`Open ${title}`}
+                    ><${Icon} name="external" /></a
+                ><//>`
             : html`<span class="small">${item.reason}</span>`
         }
       </div>

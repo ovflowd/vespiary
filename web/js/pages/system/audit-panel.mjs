@@ -313,7 +313,7 @@ const actionsWith = applied =>
  * @returns {(value:string)=>void} Its change handler */
 const set = name => value => setQuery({ [name]: value || null });
 
-/** Clears the audit filters and keeps the current security tab.
+/** Clears the audit filters and keeps the current tab.
  * @returns {void} No value
  */
 const resetAuditFilters = () =>

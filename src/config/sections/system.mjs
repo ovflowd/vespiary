@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { DEFAULT_CONFIRM_MINUTES, MAX_CONFIRM_MINUTES } from '../constants.mjs';
 import { httpUrl, origin, positiveInt, timezone } from '../fields.mjs';
 import { cpuCores, memorySize } from './capacity.mjs';
 
@@ -35,6 +36,9 @@ export const dashboardSchema = z
     paneStreamsPerPrincipal: positiveInt.default(3),
     paneStreamsTotal: positiveInt.default(20),
     sessionTtlHours: positiveInt.max(24 * 365).default(168),
+    confirmationMinutes: positiveInt
+      .max(MAX_CONFIRM_MINUTES)
+      .default(DEFAULT_CONFIRM_MINUTES),
   })
   .prefault({});
 

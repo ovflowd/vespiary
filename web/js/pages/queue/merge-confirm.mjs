@@ -60,7 +60,7 @@ export function confirmRemoval(lane, items) {
 
 /** @param {any} lane - Branch
  * @param {any} item - Tested entry
- * @returns {Promise<boolean>} Whether the owner wants to sign in for it */
+ * @returns {Promise<boolean>} Whether the owner wants it landed */
 export function confirmLanding(lane, item) {
   const others = item.batchWith?.length;
   return confirmAction({
@@ -70,7 +70,7 @@ export function confirmLanding(lane, item) {
       ${others > 0 && html`<p>It lands together with ${plural(others, 'other change')}.</p>`}
       <${LandingChange} change=${item.change} commits=${item.commits} />
     </div>`,
-    confirmLabel: 'Confirm with passkey',
+    confirmLabel: 'Land',
   });
 }
 

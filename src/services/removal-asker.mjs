@@ -61,10 +61,12 @@ const signIns = async (deps, scope) => {
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} asker - As `askerOf` told it
+ * @param {number} askedAt - When it asked
  * @returns {Promise<Asker[]>} More than one only for a client that several
- * people signed in; none once their access ended
+ * people signed in; none once their access ended, or for a token that was
+ * converted since: what it asked before is nobody's
  */
-const askersOf = async (deps, asker) => {
+const askersOf = async (deps, asker, askedAt) => {
   if (asker.startsWith(OAUTH_SCOPE_PREFIX)) {
     return signIns(deps, asker);
   }
@@ -81,7 +83,7 @@ const askersOf = async (deps, asker) => {
   }
   const token = await lookup(deps, tokenId);
 
-  if (!token) {
+  if (!token || askedAt <= (token.convertedAt ?? -Infinity)) {
     return [];
   }
   const { person, permissions = [], ownerId } = token;
@@ -106,10 +108,14 @@ const askersOf = async (deps, asker) => {
  */
 export const assertMayStillRemove = async (deps, services, approval) => {
   const row = await deps.store.get(
-    'SELECT requester_id FROM approvals WHERE id = ?',
+    'SELECT requester_id, created_at FROM approvals WHERE id = ?',
     [approval.id]
   );
-  const askers = await askersOf(deps, row?.requester_id ?? '');
+  const askers = await askersOf(
+    deps,
+    row?.requester_id ?? '',
+    Number(row?.created_at)
+  );
   const { id } = snapshot.parse(approval.detail.removal);
   const job = await services.jobs.get(id);
   const project = await services.projects.get(job.projectId);

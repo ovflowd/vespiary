@@ -86,9 +86,20 @@ vespiary status
 any other flag ([conventions](#conventions)), while `VESPIARY_TOKEN` holds the token itself. A token
 acts as its person and does what `--allow` lists: `request`, `approve` and `queue`, or `none` to only
 read. `ask` does nothing with a token yet, as only the dashboard has [chat](dashboard.md#chat).
-`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as adding
-people, making tokens or adding Git accounts. Those need the dashboard, or the CLI on the server.
+`owner` can do everything but some [sensitive actions](security.md#sensitive-actions), such as making
+tokens or adding Git accounts, and [no token changes people or sign-ins](security.md#what-no-token-changes):
+`people`, `groups` and `auth` commands that change something are refused. Those need the dashboard, or
+the CLI on the server.
 Everybody can also make their own on the dashboard, under **Profile → API tokens**.
+
+A token from before Vespiary 0.3.0 that has a role and no person can be
+[turned into yours](security.md#converting-an-old-token) on the server, and keeps its value. One that
+somebody else made only becomes theirs (`--for <name>`):
+
+```sh
+vespiary tokens ls
+vespiary tokens convert t_abc123 --allow queue --ttl 30d
+```
 
 ## Conventions
 
@@ -246,7 +257,8 @@ The rest are groups of subcommands:
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`
-- `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`. `ls` lists
+- `tasks`, [the tasks you wrote down](tasks.md): `planned`, `add`, `set`, `move`, `start`, `show`,
+  `candidates`, `link`, `unlink`, `issues`, `add-issue`. `ls` lists
   [the issues jobs work on](issues.md#tasks), with `--state`, `--project` and `--search`
 - `requests` to the orchestrator: `ls`, `show`, `reply`, `close`, `close-obsolete`, `reopen`,
   `add --kind question|info|blocker|approval`
@@ -289,8 +301,9 @@ The rest are groups of subcommands:
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
   `roles` (the [roles](messaging.md#groups) there are), `groups` (the roles of one person),
-  `link`, `unlink`, `link-code`, `names` (looks up the names behind chat identities with the
-  connected bots), `rm` (their passkeys, invites, Git accounts and API tokens go too), and their
+  `link` (only for somebody with no passkey), `unlink` (no token may), `link-code`, `names` (looks
+  up the names behind chat identities with the connected bots), `rm` (their passkeys, invites, Git
+  accounts and API tokens go too), and their
   dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's
   and their open invites, `invite <name>` makes a one-time link that adds a passkey for them
   (`--role` adds them first, `--ttl`, `--label`)

@@ -293,7 +293,9 @@ const rowsOf = ({ projectId, personId, jobId }) => ({
   job_waits: [{ job_id: jobId, kind: 'approval', ref: 'ap1', created_at: 1 }],
   leases: [{ name: 'leader', holder: 'n1', epoch: 7, expires_at: 1 }],
   legacy_review_series: [{ series_id: 'rs', project_id: projectId }],
-  link_codes: [{ code: 'ABCD1234', person_id: personId, expires_at: 1 }],
+  link_codes: [
+    { code: 'ABCD1234', person_id: personId, expires_at: 1, own: 1 },
+  ],
   nodes: [
     {
       id: 'n1',

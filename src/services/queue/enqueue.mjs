@@ -28,6 +28,7 @@ import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
 import { keepTask } from '../tasks/lineage.mjs';
+import { keepIssueWork } from '../tasks/words.mjs';
 import { keepSourceBases } from '../work-base.mjs';
 import { accountTarget } from './account.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
@@ -137,6 +138,7 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
 const inherit = async (deps, project, data, actor) => {
   await keepLineage(deps, data);
   await keepSelfStarted(deps, data, actor);
+  await keepIssueWork(deps, data, actor);
   await joinRepair(deps, project, data, actor.by);
 };
 

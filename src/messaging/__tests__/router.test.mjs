@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { summarize } from '#security/call-text.mjs';
+import { createProven } from '#test/proven.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { bare } from './delivery-helpers.mjs';
@@ -570,11 +571,15 @@ describe('messaging router', () => {
     });
 
     it('asks only owners about Vespiary itself, and takes no other answer', async () => {
-      await h.services.people.create({
-        name: 'Ann',
-        roles: ['approver'],
-        identities: { whatsapp: ['4915199'] },
-      });
+      await createProven(
+        h.services,
+        {
+          name: 'Ann',
+          roles: ['approver'],
+          identities: { whatsapp: ['4915199'] },
+        },
+        h.store
+      );
       const approval = await h.services.approvals.create({
         kind: 'gate.owner',
         summary: 'Vespiary administration: vespiary people update Ann',
@@ -757,11 +762,15 @@ describe('messaging router', () => {
       const answered = await h.services.approvals.get(comment.id);
       assert.equal(answered.state, 'approved');
 
-      const ann = await h.services.people.create({
-        name: 'Ann',
-        roles: ['approver'],
-        identities: { whatsapp: ['4915199'] },
-      });
+      const ann = await createProven(
+        h.services,
+        {
+          name: 'Ann',
+          roles: ['approver'],
+          identities: { whatsapp: ['4915199'] },
+        },
+        h.store
+      );
       const question = await h.services.approvals.create({
         kind: 'gate.owner',
         summary: 'Vespiary administration: vespiary people update Ann',

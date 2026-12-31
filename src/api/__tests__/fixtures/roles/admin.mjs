@@ -124,7 +124,7 @@ export const ADMIN_ROUTES = {
     path: () => '/api/v1/people/approver/groups',
     body: place => ({ project: place, groups: [] }),
   },
-  'POST /api/v1/people/:id/identities': 'owner',
+  'POST /api/v1/people/:id/identities': 'none',
   'DELETE /api/v1/people/:id/identities/:platform/:platformId': 'owner',
   'POST /api/v1/people/:id/link-code': 'owner',
   'POST /api/v1/people/identity-names': 'owner',

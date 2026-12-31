@@ -1,12 +1,17 @@
 import { REF_ALPHABET } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { newShortCode } from '#core/ids.mjs';
+import { toFlag } from '#store/columns.mjs';
 
 import { LINK_CODE_LENGTH, LINK_CODE_TTL_MS } from './constants.mjs';
+import { proofKey, proveSender } from './identity-proofs.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { lockPeople } from './people-basics.mjs';
 
 /** @import { Person, Identities, Platform, ServiceDeps } from './types.d.ts' */
+
+/** Who made a link code with the CLI on the server. */
+export const SERVER = 'server';
 
 /**
  * Forget private confirmations when an identity is removed, even if an
@@ -35,6 +40,15 @@ export const forgetRemoved = async (deps, person, next) => {
  */
 export const endLinkCodes = async ({ store }) => {
   await store.run('DELETE FROM link_codes');
+};
+
+/**
+ * Ends the open link codes of one person.
+ * @param {ServiceDeps} deps - Current transaction
+ * @param {string} personId - The person the codes are for
+ */
+export const endLinkCodesOf = async ({ store }, personId) => {
+  await store.run('DELETE FROM link_codes WHERE person_id = ?', [personId]);
 };
 
 /**
@@ -81,11 +95,32 @@ const discardLinkCode = async (deps, text) => {
 };
 
 /**
+ * Keeps the private chat a Telegram or Discord bot saw its code arrive in.
+ * @param {ServiceDeps} deps - Current transaction
+ * @param {Person} person - Who sent it
+ * @param {Platform} platform - External platform
+ * @param {string|{id:string,channelId:string,chatId:string}} sender - Sender id
+ * or bot-confirmed private chat
+ */
+const confirmChat = async (deps, person, platform, sender) => {
+  if (
+    typeof sender !== 'string' &&
+    (platform === 'telegram' || platform === 'discord')
+  ) {
+    await setValue(deps, {
+      namespace: 'private-chat',
+      key: `${person.id}:${platform}:${sender.id}`,
+      value: { kind: 'dm', channelId: sender.channelId, chatId: sender.chatId },
+    });
+  }
+};
+
+/**
  * Keep link redemption and private chat confirmation in one transaction.
  * @param {(deps:ServiceDeps,id:string)=>Promise<Person>} get - Resolve a person
  * @param {(deps:ServiceDeps,id:string,platform:Platform,user:string)=>Promise<Person>} link - Claim an identity
  * @returns {{ createLinkCode: (deps: ServiceDeps, idOrName: string, options?: {
- * ttlMs?: number }) => Promise<{ code: string, expiresAt: number, personId:
+ * ttlMs?: number, by?: string, check?: (person: Person) => Promise<void> }) => Promise<{ code: string, expiresAt: number, personId:
  * string }>, redeemLinkCode: (deps: ServiceDeps, code: string, platform:
  * Platform, sender: string | { id: string, channelId: string, chatId: string })
  * => Promise<Person | null>, discardLinkCode: (deps: ServiceDeps, text: string)
@@ -98,7 +133,10 @@ export const linkCodes = (get, link) => {
    *
    * @param {ServiceDeps} deps - The store, transactor and clock
    * @param {string} idOrName - The person's id or name
-   * @param {{ ttlMs?: number }} [options] - How long the code stays valid
+   * @param {{ ttlMs?: number, by?: string,
+   * check?: (person: Person) => Promise<void> }} [options] - How long the code
+   * stays valid, who makes it (a person's id or `SERVER`), and what must hold of
+   * the person, checked before anything is written
    * @returns {Promise<{ code: string, expiresAt: number, personId: string }>}
    * The code
    */
@@ -108,15 +146,18 @@ export const linkCodes = (get, link) => {
 
       const { store, clock } = deps;
       const person = await get(deps, idOrName);
+      await options.check?.(person);
       const code = newShortCode(LINK_CODE_LENGTH);
       const expiresAt = clock.now() + (options.ttlMs ?? LINK_CODE_TTL_MS);
 
       await store.run('DELETE FROM link_codes WHERE expires_at < ?', [
         clock.now(),
       ]);
+      const own = options.by === SERVER || options.by === person.id;
+
       await store.run(
-        'INSERT INTO link_codes (code, person_id, expires_at) VALUES (?, ?, ?)',
-        [code, person.id, expiresAt]
+        'INSERT INTO link_codes (code, person_id, expires_at, own) VALUES (?, ?, ?, ?)',
+        [code, person.id, expiresAt, toFlag(own)]
       );
 
       return { code, expiresAt, personId: person.id };
@@ -140,7 +181,7 @@ export const linkCodes = (get, link) => {
       await lockPeople(deps);
 
       const row = await deps.store.get(
-        'DELETE FROM link_codes WHERE code = ? RETURNING person_id, expires_at',
+        'DELETE FROM link_codes WHERE code = ? RETURNING person_id, expires_at, own',
         [code.trim().toUpperCase()]
       );
 
@@ -148,29 +189,16 @@ export const linkCodes = (get, link) => {
         return null;
       }
 
-      const person = await link(
-        deps,
-        row.person_id,
-        platform,
-        typeof sender === 'string' ? sender : sender.id
-      ).catch(keepConflict);
+      const user = typeof sender === 'string' ? sender : sender.id;
+      const person = await link(deps, row.person_id, platform, user).catch(
+        keepConflict
+      );
       if ('conflict' in person) {
         return person;
       }
-      if (
-        typeof sender !== 'string' &&
-        (platform === 'telegram' || platform === 'discord')
-      ) {
-        await setValue(deps, {
-          namespace: 'private-chat',
-          key: `${person.id}:${platform}:${sender.id}`,
-          value: {
-            kind: 'dm',
-            channelId: sender.channelId,
-            chatId: sender.chatId,
-          },
-        });
-      }
+      const own = Boolean(Number(row.own));
+      await proveSender(deps, person, proofKey(platform, user), { own });
+      await confirmChat(deps, person, platform, sender);
       return person;
     });
 

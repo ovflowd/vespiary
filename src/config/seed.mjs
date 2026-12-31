@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
+import { TYPED_CHAT } from '#services/chat-removal.mjs';
 
 import { mergePatch } from './merge-patch.mjs';
 import {
@@ -245,17 +246,46 @@ const seedProjects = (projects, options, checkFolder) =>
   );
 
 /**
+ * Updates a seeded person. One who can sign in links their own chat accounts,
+ * so ids the seed would type onto them are left out, and the rest is written.
+ *
+ * @param {SeedServices['people']} people - The people service
+ * @param {string} id - The person
+ * @param {SeedInput} patch - What the seed says of them
+ * @returns {Promise<boolean>} Whether the chat ids were left out
+ */
+const updateUntyped = async (people, id, patch) => {
+  try {
+    await people.update(id, /** @type {any} */ (patch));
+
+    return false;
+  } catch (error) {
+    if (/** @type {any} */ (error).details?.reason !== TYPED_CHAT) {
+      throw error;
+    }
+
+    const { identities: _typed, ...rest } = patch;
+
+    await people.update(id, /** @type {any} */ (rest));
+
+    return true;
+  }
+};
+
+/**
  * Seeds people by name; an update keeps the name.
  *
  * @param {SeedServices['people']} people - The people service
  * @param {SeedOptions} options - The seed people,
  * and whether to overwrite
- * @returns {Promise<string[]>} The names seeded
+ * @returns {Promise<{ names: string[], untyped: string[] }>} The names seeded,
+ * and those whose chat ids were left out
  */
 const seedPeople = async (people, options) => {
   const everyone = await people.list();
-
-  return seedEach(
+  /** @type {string[]} */
+  const untyped = [];
+  const names = await seedEach(
     options,
     async input => {
       const name = String(input.name ?? '');
@@ -263,16 +293,23 @@ const seedPeople = async (people, options) => {
 
       return { name, existing, input };
     },
-    (input, existing) => {
+    async (input, existing) => {
       if (!existing) {
-        return people.create(/** @type {any} */ (input));
+        await people.create(/** @type {any} */ (input));
+
+        return;
       }
 
-      const { name: _name, ...patch } = input;
+      const { name, ...patch } = input;
+      const left = await updateUntyped(people, existing.id, patch);
 
-      return people.update(existing.id, /** @type {any} */ (patch));
+      if (left) {
+        untyped.push(String(name));
+      }
     }
   );
+
+  return { names, untyped };
 };
 
 /**
@@ -360,5 +397,13 @@ export const applySeed = async ({
     env,
   });
 
-  return { settings, projects, people, accounts };
+  return {
+    settings,
+    projects,
+    people: people.names,
+    accounts,
+    ...(people.untyped.length > 0 && {
+      chatAccountsLeftOut: people.untyped,
+    }),
+  };
 };

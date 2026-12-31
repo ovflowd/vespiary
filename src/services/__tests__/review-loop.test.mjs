@@ -387,7 +387,7 @@ it('lets a project admin with a fresh passkey accept findings, and nobody withou
   ])) {
     await assert.rejects(
       accept(admin, given),
-      /with a passkey, after the request/,
+      /with a passkey, or with an owner/,
       JSON.stringify(given)
     );
   }
@@ -540,7 +540,7 @@ it('takes no yes to the findings from the socket or a token that does not name i
   ]) {
     await assert.rejects(
       approvals.decide(request.id, { ...decision, ...given }),
-      /with a passkey, after the request/,
+      /with a passkey, or with an owner/,
       JSON.stringify(given)
     );
   }

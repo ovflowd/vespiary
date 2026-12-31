@@ -4,7 +4,7 @@ import { after, before, describe, it, mock } from 'node:test';
 import { createClusterModule } from '#cluster/index.mjs';
 import { ownerPost, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
-import { withStore } from '#test/sessions.mjs';
+import { ageSessions, withStore } from '#test/sessions.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { SYSTEM_PACKAGES_TARGET, SYSTEM_UPDATE_FILES } from '../constants.mjs';
@@ -253,6 +253,8 @@ describe('system package updates', () => {
     assert.equal(second.status, 409, 'one update at a time per node');
 
     const path = `/approvals/${approval.ref}/approve`;
+    // Once the confirmation from before has ended, the session cannot.
+    await ageSessions(daemon, 11 * 60_000);
     const stale = await post(path, { confirm: approval.ref });
     assert.equal(stale.status, 403);
     const fresh = await ownerPost(daemon, owner.id);
