@@ -12,7 +12,9 @@ import { createSecrets } from '#core/secrets.mjs';
 import { compactTests } from '#executor/check-report.mjs';
 import { countChecks } from '#git/queue/check-jobs.mjs';
 import { pruneTables } from '#janitor/tables.mjs';
+import { byHashJoin } from '#services/check-runs.mjs';
 import { createServices } from '#services/index.mjs';
+import { migrate } from '#store/migrate.mjs';
 import { overlap } from '#test/overlap.mjs';
 import {
   createProject,
@@ -112,15 +114,21 @@ for (const driver of DRIVERS) {
     /** @type {string[]} */
     let lines;
 
-    beforeEach(async () => {
+    /** @param {{migrate?:boolean}} [options] - `migrate: false` for a schema of
+     * its own, which is dropped and not used again */
+    const start = async (options = {}) => {
       lines = [];
       const log = pino({ level: 'warn' }, { write: line => lines.push(line) });
-      t = await createTestServices({ driver, log });
+      t = await createTestServices({ driver, log, ...options });
+      if (options.migrate === false) {
+        await migrate(t.store);
+      }
       project = await createProject(t.services);
       await t.services.projects.update(project.id, {
         providerOverrides: { mergeQueue: { checks: [lint, unit] } },
       });
-    });
+    };
+    beforeEach(() => start());
     afterEach(() => t.cleanup());
 
     /** @param {string} [where]
@@ -1508,6 +1516,160 @@ for (const driver of DRIVERS) {
           ['fulfilled', 'fulfilled']
         );
         assert.equal(written, 2);
+      });
+
+      it('reads rows again only by their key or id, whatever the statistics say', async () => {
+        await t.cleanup();
+        await start({ migrate: false });
+        await t.store.exec(
+          `ALTER TABLE check_history SET (autovacuum_enabled=false);
+           ALTER TABLE jobs SET (autovacuum_enabled=false)`
+        );
+        // The statistics of jobs know many of another project, none of this one.
+        const other = await createProject(t.services, 'other');
+        const seed = await t.services.queue.enqueue(
+          { project: other.id, title: 'other', prompt: 'edit' },
+          { by: 'person:a' }
+        );
+        await t.store.run("UPDATE jobs SET state='succeeded' WHERE id=?", [
+          seed.id,
+        ]);
+        await t.store.run(
+          `INSERT INTO jobs SELECT (jsonb_populate_record(j,jsonb_build_object('id','other-'||r))).*
+           FROM jobs j, generate_series(1,2000) AS s(r) WHERE j.id=?`,
+          [seed.id]
+        );
+        // What deleting many rows can leave: analyzed as empty, with its pages.
+        await t.store.run(
+          `INSERT INTO check_history(project_id,item,run,test,kind,name,folder,node,branch,event,landed,at,result)
+           SELECT ?,'gone','run-'||r,'','local','gone','','n','main','',1,0,'passed'
+           FROM generate_series(1,20000) AS s(r)`,
+          [project.id]
+        );
+        await t.store.exec(
+          'DELETE FROM check_history; ANALYZE check_history; ANALYZE jobs'
+        );
+
+        /** @type {Map<string,{plan:any,params?:any[]}>} */
+        const plans = new Map();
+        const { all, run } = t.store;
+        /** @param {(sql:string,params?:any[])=>Promise<any>} send
+         * @returns {(sql:string,params?:any[])=>Promise<any>} It, which first
+         * notes the plan of a statement, in the transaction that runs it */
+        const explained = send => async (sql, params) => {
+          if (/\bcheck_history\b/.test(sql) && !sql.startsWith('INSERT')) {
+            const [row] = await all(`EXPLAIN (FORMAT JSON) ${sql}`, params);
+            plans.set(sql, { plan: row['QUERY PLAN'][0].Plan, params });
+          }
+          const result = await send(sql, params);
+          return result;
+        };
+        t.store.all = explained(all);
+        t.store.run = explained(run);
+        // A red and then green commit, often enough that the cleanup deletes.
+        await landed(commit('a'), [ran(0), red]);
+        for (let n = 0; n < 4; n++) {
+          await landed(commit('a'), [ran(0), ran(1, { compact: report(3) })]);
+        }
+        const { checkHistory } = t.services;
+        await checkHistory.prune(0);
+        const failed = await work();
+        await t.services.queue.fail(failed.id, failed.leaseToken, {
+          error: 'red',
+          retryable: false,
+          checkRuns: [red],
+        });
+        await checkHistory.overview(project);
+        await checkHistory.explain(project, [failed.id]);
+        t.store.all = all;
+        t.store.run = run;
+
+        /** @param {any} node - Of a plan
+         * @returns {any[]} It and all below it */
+        const nodes = node => [node, ...(node.Plans ?? []).flatMap(nodes)];
+        let joins = 0;
+        for (const [sql, { plan }] of plans) {
+          const text = `${sql}\n${JSON.stringify(plan, null, 1)}`;
+          const parts = nodes(plan);
+          joins += Number(
+            parts.some(part => /Join|Loop/.test(part['Node Type']))
+          );
+          // A merge join reads each side once, but not one of check_history.
+          assert.ok(
+            !parts.some(
+              part =>
+                part['Node Type'] === 'Merge Join' &&
+                !part['Merge Cond'].includes('job_id')
+            ),
+            text
+          );
+          // The second part of a nested loop is read again for each row.
+          const repeated = parts
+            .filter(part => part['Node Type'] === 'Nested Loop')
+            .flatMap(part => nodes(part.Plans[1]))
+            .filter(part => part['Relation Name'] === 'check_history');
+          for (const scan of repeated) {
+            assert.match(scan['Index Cond'] ?? '', /item.*run/, text);
+          }
+          // Nor are jobs looked for by their project.
+          for (const scan of parts) {
+            if (scan['Relation Name'] === 'jobs') {
+              assert.doesNotMatch(scan['Index Cond'] ?? '', /project_id/, text);
+            }
+          }
+          // A single row is not looked for by its date.
+          if (sql.includes(' AND test=? AND ')) {
+            assert.ok(
+              !parts.some(part => part['Index Name'] === 'check_history_at'),
+              text
+            );
+          }
+        }
+        assert.equal(joins, 6);
+        // With good statistics, workers can share the look-up of those jobs.
+        const [stopped] = [...plans].filter(([sql]) =>
+          sql.includes('WITH failed')
+        );
+        await t.store.run(
+          `INSERT INTO check_history(project_id,item,run,test,kind,name,folder,job_id,node,branch,event,landed,at,result)
+           SELECT ?,'many','run-'||r,'','local','many','','other-'||(r%2000+1),'n','','',0,?,'failed'
+           FROM generate_series(1,20000) AS s(r)`,
+          [project.id, t.clock.now()]
+        );
+        await t.store.exec('ANALYZE check_history; ANALYZE jobs');
+        await t.store.tx(async () => {
+          await t.store.exec(
+            `SET LOCAL parallel_setup_cost=0; SET LOCAL parallel_tuple_cost=0;
+             SET LOCAL min_parallel_table_scan_size=0; SET LOCAL min_parallel_index_scan_size=0;
+             SET LOCAL max_parallel_workers_per_gather=2`
+          );
+          const [row] = await t.store.all(
+            `EXPLAIN (FORMAT JSON) ${stopped[0]}`,
+            stopped[1].params
+          );
+          const [{ Plan: plan }] = row['QUERY PLAN'];
+          const shared = nodes(plan)
+            .filter(part => part['Node Type'].startsWith('Gather'))
+            .flatMap(nodes)
+            .filter(part => part['Relation Name'] === 'jobs');
+          assert.deepEqual(
+            shared.map(part => part.Alias).toSorted(),
+            ['j', 'r', 'w'],
+            JSON.stringify(plan, null, 1)
+          );
+        });
+        // A longer transaction has its planner back afterwards.
+        await t.store.tx(async () => {
+          await byHashJoin(t.store, () => t.store.all('SELECT 1'));
+          const settings = await t.store.all(
+            "SELECT setting FROM pg_settings WHERE name IN ('enable_nestloop','enable_mergejoin')"
+          );
+          assert.deepEqual(
+            settings.map(row => row.setting),
+            ['on', 'on']
+          );
+        });
+        assert.deepEqual(lines, []);
       });
     }
 

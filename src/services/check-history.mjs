@@ -31,7 +31,7 @@ import {
   rowsOf,
   saveResults,
 } from './check-rows.mjs';
-import { counted, indexedBy, prune } from './check-runs.mjs';
+import { counted, indexedBy, prune, rowsOfRun } from './check-runs.mjs';
 import { toJob } from './job-model.mjs';
 import { getValue, setValue } from './kv.mjs';
 
@@ -61,9 +61,9 @@ async function passesOf({ store }, project, results) {
   const items = [...steps.keys()];
   const rows = await store.all(
     `SELECT h.item,h.test,MAX(h.name) AS name,MAX(h.folder) AS folder
-    FROM check_history s${indexedBy(store, 'check_history_counted')} CROSS JOIN check_history h
-    WHERE s.project_id=? AND s.item IN ${sqlList(items)} AND s.test='' AND s.landed=1
-    AND h.project_id=s.project_id AND h.item=s.item AND h.run=s.run AND h.test<>'' AND h.landed=1
+    FROM check_history p${indexedBy(store, 'check_history_counted')} ${rowsOfRun(store)}
+    WHERE p.project_id=? AND p.item IN ${sqlList(items)} AND p.test='' AND p.landed=1
+    AND h.test<>'' AND h.landed=1
     AND h.kind<>'seen' AND (h.result<>'passed' OR h.duration_ms IS NOT NULL)
     GROUP BY h.item,h.test ORDER BY MAX(h.at) DESC,h.item,h.test`,
     [project, ...items]
@@ -293,7 +293,9 @@ async function rememberFlakes(deps, job, branch, results) {
     // commit would else wait for each other.
     for (const row of rows.toSorted((a, b) => (byKey(a) < byKey(b) ? -1 : 1))) {
       await deps.store.run(
-        'DELETE FROM check_history WHERE project_id=? AND item=? AND run=? AND test=? AND at<?',
+        // With no usable statistics, `at<?` can make PostgreSQL go through the
+        // index on `at` for each row.
+        'DELETE FROM check_history WHERE project_id=? AND item=? AND run=? AND test=? AND at+0<?',
         [...row.slice(0, KEY_COLUMNS), row[at]]
       );
     }

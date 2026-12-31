@@ -17,6 +17,7 @@ import {
   indexedBy,
   KEPT_MS,
   kindOf,
+  rowsOfRun,
   RUNS_KEPT,
 } from './check-runs.mjs';
 
@@ -72,13 +73,16 @@ function runsPage({ source, sourceKind }) {
  * @param {string} project - Project id
  * @returns {Promise<Map<string,Row[]>>} The changes of each step, the newest first, 24 at most, each with how many there are */
 async function stoppedBy({ store, clock }, project) {
+  // `IS NOT DISTINCT FROM` says the same as `=` here, and no index serves it, so
+  // PostgreSQL looks for `w` and `r` by their id. By their project, it can read
+  // all its jobs for every failed row while the statistics know hardly any.
   const rows = await store.all(
     `WITH failed AS (
       SELECT h.item,h.kind,h.name,h.at,COALESCE(r.id,w.id) AS job_id,COALESCE(r.title,w.title) AS title,
       COALESCE(w.review_root,w.id) AS change_id
       FROM check_history h${indexedBy(store, 'check_history_stopped')} JOIN jobs j ON j.id=h.job_id
-      JOIN jobs w ON w.project_id=h.project_id AND w.id=CASE WHEN j.created_by='merge-queue' THEN j.metadata ->> 'blames' ELSE j.id END
-      LEFT JOIN jobs r ON r.project_id=h.project_id AND r.id=w.review_root
+      JOIN jobs w ON w.project_id IS NOT DISTINCT FROM h.project_id AND w.id=CASE WHEN j.created_by='merge-queue' THEN j.metadata ->> 'blames' ELSE j.id END
+      LEFT JOIN jobs r ON r.project_id IS NOT DISTINCT FROM h.project_id AND r.id=w.review_root
       WHERE h.project_id=? AND h.landed=0 AND h.test='' AND h.result='failed' AND h.at>=?
     ), changes AS (
       SELECT failed.*,ROW_NUMBER() OVER (PARTITION BY item,change_id ORDER BY at DESC,job_id DESC) AS again FROM failed
@@ -285,6 +289,24 @@ const known = ({ step: { item, name }, runs }, now, flakes) => {
   };
 };
 
+/** @param {ServiceDeps} deps - Database
+ * @param {string} project - Project id
+ * @param {Counted[]} steps - Counted runs of its steps
+ * @returns {Promise<Row[]>} The jobs of those runs that still exist */
+async function jobsLeft({ store }, project, steps) {
+  // By their ids: a join with the history can read one of the two again for
+  // every row of the other, see rowsOfRun.
+  const runs = steps.flatMap(step => [...step.runs, ...step.unclear]);
+  const ids = [...new Set(runs.flatMap(run => run.jobId ?? []))];
+  if (!ids.length) {
+    return [];
+  }
+  return store.all(
+    `SELECT id FROM jobs WHERE project_id=? AND id IN ${sqlList(ids)}`,
+    [project, ...ids]
+  );
+}
+
 /** One entry for each step that ran in the last 90 days, also for one that only
  * stopped work so far: the most useful check can have no failure on a branch.
  * @param {ServiceDeps} deps - Database
@@ -298,11 +320,7 @@ export async function overview(deps, project, { person = false } = {}) {
   const steps = await counted(deps, id);
   const stopped = await stoppedBy(deps, id);
   const nodes = await store.all("SELECT id FROM nodes WHERE role='satellite'");
-  const jobs = await store.all(
-    `SELECT id FROM jobs WHERE project_id=? AND id IN (
-      SELECT job_id FROM check_history WHERE project_id=? AND test='' AND landed=1)`,
-    [id, id]
-  );
+  const jobs = await jobsLeft(deps, id, steps);
   const from = {
     satellites: new Set(nodes.map(node => node.id)),
     page: runsPage(project),
@@ -388,9 +406,9 @@ export async function explain(deps, { id }, jobs) {
     .filter(({ labels, tests }) => labels.length || tests.length);
   const rows = await store.all(
     `SELECT h.job_id,h.item,h.run,h.test,h.kind,h.failures
-    FROM check_history s CROSS JOIN check_history h
-    WHERE s.project_id=? AND s.landed=0 AND s.test='' AND s.job_id IN ${sqlList(jobs)}
-    AND h.project_id=s.project_id AND h.item=s.item AND h.run=s.run AND h.landed=0 AND h.result='failed'
+    FROM check_history p ${rowsOfRun(store)}
+    WHERE p.project_id=? AND p.landed=0 AND p.test='' AND p.job_id IN ${sqlList(jobs)}
+    AND h.landed=0 AND h.result='failed'
     ORDER BY h.job_id,h.item,h.run,h.test`,
     [id, ...jobs]
   );

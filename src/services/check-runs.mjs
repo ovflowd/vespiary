@@ -27,6 +27,46 @@ const PRUNE_STEPS = 200;
 export const indexedBy = ({ driver }, index) =>
   driver === 'sqlite' ? ` INDEXED BY ${index}` : '';
 
+/** The rows of the run of `p`, as `h`. SQLite reads the few `p` first and keeps
+ * that order for a cross join. PostgreSQL chooses the way by the statistics.
+ * After many rows were written or deleted, they can hold hardly a row of what is
+ * asked for until the next ANALYZE: it then reads all rows of a project again for
+ * every row, until the statement runs out of time. In a subquery of its own, only
+ * the key is there to find them by.
+ * @param {ServiceDeps['store']} store - Database
+ * @returns {string} The join */
+export const rowsOfRun = ({ driver }) => {
+  const key = 'h.project_id=p.project_id AND h.item=p.item AND h.run=p.run';
+  return driver === 'sqlite'
+    ? `CROSS JOIN check_history h ON ${key}`
+    : `CROSS JOIN LATERAL (SELECT * FROM check_history h WHERE ${key} OFFSET 0) h`;
+};
+
+/** Run a statement that deletes rows of `check_history` picked by a query of the
+ * same table, on PostgreSQL by hash joins only, which read each side once. It
+ * else can run that query again for every row, see `rowsOfRun`.
+ * @template T
+ * @param {ServiceDeps['store']} store - Database
+ * @param {() => Promise<T>} statement - Sends it
+ * @returns {Promise<T>} What it returned */
+export async function byHashJoin(store, statement) {
+  if (store.driver !== 'postgres') {
+    const result = await statement();
+    return result;
+  }
+  return store.tx(async () => {
+    await store.exec(
+      'SET LOCAL enable_nestloop=off; SET LOCAL enable_mergejoin=off'
+    );
+    const result = await statement();
+    // The transaction can be a longer one of the caller.
+    await store.exec(
+      'SET LOCAL enable_nestloop TO DEFAULT; SET LOCAL enable_mergejoin TO DEFAULT'
+    );
+    return result;
+  });
+}
+
 /** The counted runs of steps, each with its `place`: how many commits of the step
  * on the branch are newer, and with `again`: how many newer runs of the commit ended alike. Both
  * start at 1. A check that somebody repeats on one commit so takes the place of no
@@ -39,9 +79,9 @@ export const indexedBy = ({ driver }, index) =>
 const placedRuns = (store, where) => {
   const index = indexedBy(store, 'check_history_counted');
   const lost = "CASE WHEN result='unclear' THEN 1 ELSE 0 END";
-  return `SELECT item,run,at,lost,again,
+  return `SELECT project_id,item,run,at,lost,again,
     DENSE_RANK() OVER (PARTITION BY item,branch,lost ORDER BY latest DESC,sha) AS place
-    FROM (SELECT item,run,at,branch,sha,${lost} AS lost,
+    FROM (SELECT project_id,item,run,at,branch,sha,${lost} AS lost,
       ROW_NUMBER() OVER (PARTITION BY item,branch,sha,node,event,result ORDER BY at DESC,run DESC) AS again,
       MAX(at) OVER (PARTITION BY item,${lost},branch,sha) AS latest
       FROM check_history${index} WHERE ${where} AND test='' AND landed=1
@@ -89,14 +129,13 @@ const toRun = row => ({
  * @returns {Promise<Counted[]>} Each step with its runs on the last 24 commits of each branch */
 export async function counted({ store, clock }, project, item) {
   const where = `project_id=? ${item ? 'AND item=?' : ''} AND at>=?`;
-  // SQLite keeps the order of a cross join: few runs first, then their rows.
+  // Few runs first, then their rows. SQLite keeps the order of a cross join.
   const rows = await store.all(
     `WITH placed AS (${placedRuns(store, where)})
-    SELECT h.* FROM placed p CROSS JOIN check_history h
-    WHERE p.place<=${RUNS_KEPT} AND p.again<=${REPEATS_KEPT}
-    AND h.project_id=? AND h.item=p.item AND h.run=p.run AND h.landed=1
-    ORDER BY h.item,p.lost,p.at DESC,p.run DESC,h.test`,
-    [project, ...(item ? [item] : []), clock.now() - KEPT_MS, project]
+    SELECT h.* FROM placed p ${rowsOfRun(store)}
+    WHERE p.place<=${RUNS_KEPT} AND p.again<=${REPEATS_KEPT} AND h.landed=1
+    ORDER BY p.item,p.lost,p.at DESC,p.run DESC,h.test`,
+    [project, ...(item ? [item] : []), clock.now() - KEPT_MS]
   );
   const steps = [];
   for (const own of Map.groupBy(rows, row => row.item).values()) {
@@ -164,11 +203,13 @@ export async function prune({ store }, before) {
     if (changes >= PRUNE_ROWS) {
       break;
     }
-    const beyond = await store.run(
-      `DELETE FROM check_history WHERE project_id=? AND item=? AND landed=1 AND run IN (
-        SELECT run FROM (${placedRuns(store, 'project_id=? AND item=?')}) placed
-        WHERE place>${RUNS_KEPT} OR again>${REPEATS_KEPT})`,
-      [project, item, project, item]
+    const beyond = await byHashJoin(store, () =>
+      store.run(
+        `DELETE FROM check_history WHERE project_id=? AND item=? AND landed=1 AND run IN (
+          SELECT run FROM (${placedRuns(store, 'project_id=? AND item=?')}) placed
+          WHERE place>${RUNS_KEPT} OR again>${REPEATS_KEPT})`,
+        [project, item, project, item]
+      )
     );
     changes += beyond.changes;
   }

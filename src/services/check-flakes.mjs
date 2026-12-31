@@ -6,7 +6,7 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { sqlList } from '#store/sql.mjs';
 
-import { indexedBy } from './check-runs.mjs';
+import { byHashJoin, indexedBy } from './check-runs.mjs';
 import { toJob } from './job-model.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
@@ -159,11 +159,13 @@ export async function trimFlakes({ store }, project) {
     return;
   }
   const own = `project_id=? AND item IN ${sqlList(items)} AND run='${FLAKE_RUN}'`;
-  await store.run(
-    `DELETE FROM check_history WHERE ${own} AND (item,test) IN (
-      SELECT item,test FROM check_history WHERE ${own}
-      ORDER BY at DESC,item,test LIMIT 1000000 OFFSET ${FLAKES_KEPT})`,
-    [project, ...items, project, ...items]
+  await byHashJoin(store, () =>
+    store.run(
+      `DELETE FROM check_history WHERE ${own} AND (item,test) IN (
+        SELECT item,test FROM check_history WHERE ${own}
+        ORDER BY at DESC,item,test LIMIT 1000000 OFFSET ${FLAKES_KEPT})`,
+      [project, ...items, project, ...items]
+    )
   );
 }
 
