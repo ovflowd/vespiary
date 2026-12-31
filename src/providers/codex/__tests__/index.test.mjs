@@ -125,6 +125,59 @@ describe('codex', () => {
     assert.ok(!run.args.includes('--add-dir'));
   });
 
+  it("leaves a job that writes on a node with an agent user to the executor's sandbox", () => {
+    const writes = { settings, mode: /** @type {const} */ ('rw') };
+    const confined = adapter.buildExec(
+      buildOptions({ ...writes, isolated: true, writableRoots: ['/scratch'] })
+    );
+
+    assert.equal(
+      confined.args[confined.args.indexOf('--sandbox') + 1],
+      'danger-full-access'
+    );
+    assert.ok(!confined.args.includes('--add-dir'));
+    assert.equal(confined.confined, true);
+    assert.equal(adapter.canCommit?.(settings), false);
+  });
+
+  it("keeps Codex's own sandbox for every other run", () => {
+    for (const opts of [
+      { mode: /** @type {const} */ ('rw'), isolated: false },
+      { mode: /** @type {const} */ ('ro'), isolated: true },
+    ]) {
+      const run = adapter.buildExec(buildOptions({ settings, ...opts }));
+
+      assert.equal(
+        run.args[run.args.indexOf('--sandbox') + 1],
+        opts.mode === 'ro' ? 'read-only' : 'workspace-write'
+      );
+      assert.equal(run.confined, false);
+    }
+
+    const open = adapter.buildExec(
+      buildOptions({
+        settings: { ...settings, sandbox: 'danger-full-access' },
+        mode: 'rw',
+        isolated: true,
+      })
+    );
+    assert.equal(open.confined, false, 'the settings ask for no sandbox');
+  });
+
+  it('refuses a confined job that may not use the network, as it cannot keep it off', () => {
+    assert.throws(
+      () =>
+        adapter.buildExec(
+          buildOptions({
+            settings: { ...settings, networkAccess: false },
+            mode: 'rw',
+            isolated: true,
+          })
+        ),
+      /networkAccess/
+    );
+  });
+
   it('lets agents commit only outside the sandbox, which keeps git metadata read-only', () => {
     assert.equal(adapter.canCommit?.(settings), false);
     assert.equal(

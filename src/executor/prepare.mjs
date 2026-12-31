@@ -346,6 +346,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
   const options = {
     ...permissions,
     reviewExport,
+    isolated: runtime.isolated,
     instructionFiles: handedInstructions(workspace),
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
     settings,

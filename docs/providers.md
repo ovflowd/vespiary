@@ -537,7 +537,8 @@ Read-write jobs use `providers.codex.sandbox` (default `workspace-write`, with n
 `.git` read-only, and for a worktree also the git directory its `.git` file points to, so Codex
 agents cannot commit: their prompt tells them to leave changes uncommitted, and Vespiary commits
 (and pushes, when it pushes the branch) when the job ends. Only `danger-full-access` lets them
-commit themselves.
+commit themselves. On a node with an [agent user](security.md#agent-user), Vespiary's own
+bubblewrap takes the place of `workspace-write`, which needs `providers.codex.networkAccess` on.
 
 `codex exec` (jobs and the headless orchestrator) always runs with `-c approval_policy="never"`:
 nobody can answer it, so it would reject every request it asks, and Vespiary gates jobs with its own

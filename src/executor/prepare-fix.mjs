@@ -10,6 +10,7 @@ import { selectAccount } from './account-lending.mjs';
 import { gateCommand } from './agent-access.mjs';
 import { continuesWork, invocationPermissions } from './completion-gate.mjs';
 import { gpuEnv } from './gpu.mjs';
+import { confinement } from './job-sandbox.mjs';
 import { agentEnv, writeAgentFiles } from './launch-files.mjs';
 import { assertServer } from './provider-server.mjs';
 
@@ -87,6 +88,7 @@ export async function prepareFix(runtime, item, all, input) {
         command,
         args,
         accountId,
+        confine: confinement(fresh, workspace),
       };
       return fresh;
     }

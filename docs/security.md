@@ -1401,6 +1401,31 @@ user has no service manager running, start processes outside their own unit. Eve
 same agent user, though, so a job can read another job's files, including its token. A `path`
 project's setup command also runs as the agent user.
 
+With an agent user, a Codex job that writes (`providers.codex.sandbox` `workspace-write`) does not use
+Codex's own sandbox, which cannot be built below folders the agent user may only pass through. Codex
+runs with `danger-full-access` inside Vespiary's bubblewrap instead, and so does everything it
+starts:
+
+- Vespiary's home holds only the job's own folder, read-only but for its scratch, account home and
+  report, its own worktree, the shared clone of its project, and the programs in `.local`,
+  `.opencode`, `bin` and the job's `PATH`. Other jobs' folders, worktrees and logins and other
+  projects' clones are not there. Anything else that a job read from the home before is not either.
+- The rest of the host is read-only, except `/tmp`, which the agent unit makes private to the job.
+  The `.git`, `.codex` and `.agents` of the worktree and the git directories of all worktrees are
+  read-only, so the agent still cannot commit.
+- It has its own processes, a `/dev` without the host's devices and the host's network, without the
+  sockets in `/run/user`, `/run/dbus` and the tmux folder. A rootless Docker socket that
+  `DOCKER_HOST` names stays, and so does the signer's.
+
+Codex needs the network itself, so this sandbox cannot keep it from the commands Codex runs: with
+`providers.codex.networkAccess` off, such a job fails and says so. It also fails when bubblewrap
+cannot start, and never runs without it.
+
+This keeps a job's Codex from other jobs; it is no wall against a hostile job. The setup command and
+the project's checks run outside it and run code the job wrote. Commands Codex runs can read the
+launch environment in `/proc/1/environ`, with the provider's API key and the job's Vespiary token.
+A tool that a `PATH` folder in Vespiary's home links to elsewhere in that home is not there.
+
 A hostile job can make the review and the **Changes** tab show other text than the pushed commit
 holds. Look at the change on the Git host before you approve work of a job that read text from
 strangers, and use no standing or automatic approval for such projects.

@@ -313,7 +313,7 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `providers.claude.defaultEffort`     | `null`                   | `low`, `medium`, `high`, `xhigh` or `max` for [runs that name none](providers.md#a-providers-own-default)           |
 | `providers.codex.command`            | `codex`                  | Codex binary                                                                                                        |
 | `providers.codex.sandbox`            | `workspace-write`        | `--sandbox` for read-write jobs: `read-only`, `workspace-write` or `danger-full-access`                             |
-| `providers.codex.networkAccess`      | `true`                   | Network inside the `workspace-write` sandbox (installs, tests that fetch)                                           |
+| `providers.codex.networkAccess`      | `true`                   | Network inside the `workspace-write` sandbox (installs, tests that fetch). Must be on with an agent user            |
 | `providers.codex.defaultEffort`      | `null`                   | `low`, `medium` or `high` for [runs that name none](providers.md#a-providers-own-default)                           |
 | `providers.opencode.command`         | `opencode`               | OpenCode binary                                                                                                     |
 | `providers.grok.command`             | `grok`                   | xAI's Grok CLI binary                                                                                               |

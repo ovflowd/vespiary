@@ -28,6 +28,7 @@ import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { fixEnvironment, jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
+import { jobCommand } from './job-sandbox.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { maskResultFile } from './result-file.mjs';
 import { tendLogin } from './review-account.mjs';
@@ -36,7 +37,7 @@ import { freshHome } from './review-home.mjs';
 import { attemptScratch, clearReviews } from './review-scratch.mjs';
 import { runChecks } from './run-checks.mjs';
 import { finishGate } from './run-gate.mjs';
-import { sandboxedCommand, socketFolders } from './sandbox-probe.mjs';
+import { socketFolders } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { setupInvocation } from './setup-invocation.mjs';
 import { createSupervisor } from './supervisor.mjs';
@@ -220,32 +221,18 @@ const runAgent = async (run, supervisor, io) => {
     () => supervisor.stop('timeout'),
     run.spec.timeoutMs
   ).unref();
-  const { review, command, args } = run.spec;
-  /**
-   * @param {{ command: string, args: string[] }} invocation - Program for the agent's place
-   * @returns {Promise<{ command: string; args: string[]; }>}
-   * The command and arguments suitable for the selected sandbox.
-   */
-  const box = invocation =>
-    sandboxedCommand([run.files.scratch], invocation, run.env, {
-      enabled: Boolean(review),
-      hidden: run.hidden,
-      readOnly: [
-        join(run.files.scratch, 'index'),
-        join(run.files.scratch, 'export', '.git'),
-      ],
-    });
+  const { command, args } = run.spec;
   const agent = await withoutDebugSignal(
     { command, args },
     run.env,
     async probe => {
-      const boxed = await box(probe);
+      const boxed = await jobCommand(run, probe);
       const place = { cwd: run.spec.cwd, env: run.env };
 
       return runCommand(boxed.command, boxed.args, place);
     }
   );
-  const boxed = await box(agent);
+  const boxed = await jobCommand(run, agent);
   const streams = await agentStreams(run, io);
   const exit = await supervisor.run(
     boxed.command,
