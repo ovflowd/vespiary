@@ -443,6 +443,10 @@ for (const driver of DRIVERS) {
     'directly after a nested list item': ['1. Summary\n   - Detail\n', ''],
     'before a dash divider': ['', '\n---'],
     'before an equals divider': ['', '\n==='],
+    'directly after a Markdown table before a dash divider': [
+      '| Check | Result |\n| --- | --- |\n| Regression | Passed |\n',
+      '\n---',
+    ],
     'before a dash divider inside fenced code': ['```text\n', '\n---\n```'],
     'before a dash divider inside indented code': ['    ', '\n    ---'],
     'before an equals divider inside a lazy block quote': [
@@ -464,6 +468,7 @@ for (const driver of DRIVERS) {
     ['same fix', 'directly after a nested list item'],
     ['same fix', 'before a dash divider'],
     ['same fix', 'before an equals divider'],
+    ['same fix', 'directly after a Markdown table before a dash divider'],
     ['same fix', 'before a dash divider inside fenced code', true],
     ['same fix', 'before a dash divider inside indented code', true],
     ['same fix', 'before an equals divider inside a lazy block quote', true],
@@ -475,7 +480,15 @@ for (const driver of DRIVERS) {
     ['closing fix while another job holds the claim'],
     ['agent result read after landing', 'directly after a summary bullet'],
     ['agent result read after landing', 'before a dash divider'],
+    [
+      'agent result read after landing',
+      'directly after a Markdown table before a dash divider',
+    ],
     ['agent result saved before landing', 'before an equals divider'],
+    [
+      'agent result saved before landing',
+      'directly after a Markdown table before a dash divider',
+    ],
     [
       'agent result saved before landing',
       'after a summary bullet and blank line',

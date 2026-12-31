@@ -21,7 +21,7 @@ export const openStore = options => {
       throw invalid('sqlite store needs a path');
     }
 
-    return openSqliteStore({ path });
+    return openSqliteStore({ path, synchronous: options.synchronous });
   }
 
   if (options.driver === 'postgres') {

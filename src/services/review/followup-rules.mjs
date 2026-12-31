@@ -127,15 +127,16 @@ function* outcomeLines(text) {
     if (token.type === 'blockquote_close') {
       quoteDepth--;
     }
-    // A divider can turn a protocol line into a Setext heading. Use the
-    // source indentation for both headings and list continuations.
+    // A divider can turn a protocol line into a Setext heading, and a table
+    // can absorb it as a body row. Read the original lines so indentation
+    // and table cell delimiters stay visible to the protocol matcher.
     const setext =
       token.type === 'heading_open' &&
       (token.markup === '-' || token.markup === '=');
     if (
       quoteDepth === 0 &&
       token.map &&
-      (token.type === 'paragraph_open' || setext)
+      (token.type === 'paragraph_open' || token.type === 'tbody_open' || setext)
     ) {
       const [start, end] = token.map;
       yield* lines.slice(start, setext ? end - 1 : end);

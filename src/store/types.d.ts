@@ -49,12 +49,17 @@ export interface Store extends Queryable {
 /** Runs `fn` against the queryable a statement should go to. */
 export type QueryRouter = <T>(fn: (db: Queryable) => Promise<T>) => Promise<T>;
 
+/** A SQLite `synchronous` level (`SQLITE_SYNCHRONOUS`). */
+export type SqliteSynchronous = 'FULL' | 'NORMAL';
+
 export interface OpenStoreOptions {
   driver: StoreDriver;
   /** Postgres: the connection URL. SQLite: a file path or `:memory:`, used when `path` is absent. */
   url?: string | null;
   /** SQLite: the database file path. */
   path?: string;
+  /** SQLite: `PRAGMA synchronous`, FULL by default. */
+  synchronous?: SqliteSynchronous;
   /** Postgres: the schema to put first on the search path. */
   schema?: string;
   log?: Logger;
