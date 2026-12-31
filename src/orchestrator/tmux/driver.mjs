@@ -21,12 +21,14 @@ import { beforeDelivery, sendWake } from '../wake.mjs';
 import { readForGuard, submitLine } from './input.mjs';
 import {
   buildInteractiveInvocation,
+  conversationSince,
   hookRefresh,
   isOpenSession,
   describeQuickExit as quickExit,
   lastStart,
   paneStart,
   saveStart,
+  startTarget,
   startTmuxSession,
 } from './launch.mjs';
 import { settleUncertain } from './receipt.mjs';
@@ -113,13 +115,13 @@ export class TmuxDriver {
    * guard.
    *
    * @param {Prepared} prepared - The prepared session
-   * @param {{ reason: string, continued: boolean }} start - Why it started, and
+   * @param {{ reason: string, continued: boolean, since?: number }} start - Why it started, and
    * whether it continues the last conversation
    * @returns {Promise<Session>} The session
    */
   async #recordStart(
     { adapter, account, build, settings },
-    { reason, continued }
+    { reason, continued, since }
   ) {
     const { runtime } = this;
     const now = runtime.clock.now();
@@ -128,19 +130,12 @@ export class TmuxDriver {
       credential: account?.fingerprint,
     };
     const gated = build.gateCommand !== null;
-    const target = {
-      ...launchTarget({ ...settings, mode: 'tmux' }),
-      // Told apart from a chosen model, yet not what the CLI picks by itself.
-      ...(!settings.model && build.model && { defaultModel: build.model }),
-      ...(!settings.effort &&
-        build.effort && {
-          defaultEffort: /** @type {Session['effort']} */ (build.effort),
-        }),
-    };
+    const target = startTarget(settings, build);
     await saveStart(runtime, adapter.id, {
       target,
       ...login,
       gated,
+      since,
       hookCommands: commandsOf(build),
     });
     await runtime.kvSet('node', runtime.nodeId);
@@ -172,6 +167,7 @@ export class TmuxDriver {
       ...target,
       ...login,
       startedAt: now,
+      since,
       reason,
       gated,
     };
@@ -205,7 +201,10 @@ export class TmuxDriver {
     });
     const cursor = await startTmuxSession(this, prepared, invocation);
     this.#wakeRequests = pending.requests;
-    const session = await this.#recordStart(prepared, { reason, continued });
+    const start = { continued, started };
+    const since = await conversationSince(runtime, current.provider, start);
+    const how = { reason, continued, since };
+    const session = await this.#recordStart(prepared, how);
     const env = prepared.envFor(invocation);
     await this.usage.start(prepared.adapter, accountId, { cursor, env });
     runtime.session = session;
@@ -237,6 +236,7 @@ export class TmuxDriver {
       accountId,
       credential: started?.credential,
       startedAt: runtime.clock.now(),
+      since: started?.since,
       reason: ADOPTED,
       // Without a record of its start the session is not known to have the
       // gate: with the gate on, it is restarted.

@@ -195,13 +195,19 @@ export const dmKnownBy = auth =>
  * Whether there is no private chat the caller may not read. An orchestrator's
  * console shows whatever it reads and writes, and a terminal cannot be cut.
  *
+ * A chat that was closed before the conversation in the console began, and
+ * stayed so, is not in it. An owner can still tell the orchestrator to read one
+ * again, which only its instructions keep it from.
+ *
  * @param {Services} services - The requests
  * @param {Auth} auth - The caller
- * @returns {Promise<boolean>} True when it may watch a console
+ * @param {number} [since] - When that conversation began, none if unknown
+ * @returns {Promise<boolean>} True when it may watch the console
  */
-export const readsEveryChat = async (services, auth) => {
-  const all = await services.requests.count({});
+export const readsEveryChat = async (services, auth, since) => {
+  const all = await services.requests.count({ activeSince: since });
   const readable = await services.requests.count({
+    activeSince: since,
     dmReader: dmReaderOf(auth),
   });
 

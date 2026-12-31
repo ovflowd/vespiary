@@ -102,6 +102,8 @@ export interface Session extends Omit<OrchestratorSpec, 'id' | 'enabled'> {
   credential?: string | null;
   startedAt: number;
   reason: string;
+  /** When the conversation in its terminal began, if known. */
+  since?: number;
   /** The model its provider's settings gave, when none was chosen. */
   defaultModel?: string;
   /** The level its provider's settings gave, when none was chosen. */

@@ -1,6 +1,7 @@
 import { maskPane, SGR } from '#web/lib/pane-lines.mjs';
 
 import { OUTPUT_TAIL_CHARS } from './constants.mjs';
+import { oldest } from './conversation-since.mjs';
 
 /**
  * The end of a text, from the start of a line unless its last line alone is
@@ -49,6 +50,35 @@ export class HeadlessConsole {
   /** That text, masked. */
   #shown = '';
 
+  /** @type {{since?:number}|undefined} The conversation of the latest turn. */
+  #turn;
+
+  /** @type {{since?:number}|undefined} The conversation of the text shown. */
+  #kept;
+
+  /**
+   * @param {number|undefined} since - When the conversation of the turn that
+   * starts began, none if unknown
+   * @returns {void}
+   */
+  began(since) {
+    this.#turn = { since };
+  }
+
+  /** @returns {boolean} Whether there is no text to show */
+  get empty() {
+    return !this.#shown && !this.#running;
+  }
+
+  /** @returns {number|undefined} When the oldest conversation whose text can
+   * be shown began */
+  get since() {
+    if (!this.#running) {
+      return this.#kept?.since;
+    }
+    return this.#shown ? oldest(this.#turn, this.#kept) : this.#turn?.since;
+  }
+
   /**
    * Shows a text, unless a turn has not said anything: the reply before it
    * stays, or a turn that follows at once would wipe it before anyone reads it.
@@ -60,6 +90,7 @@ export class HeadlessConsole {
     if (text && text !== this.#raw) {
       this.#raw = text;
       this.#shown = masked(text);
+      this.#kept = this.#turn;
     }
   }
 

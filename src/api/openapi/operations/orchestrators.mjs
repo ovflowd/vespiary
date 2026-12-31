@@ -17,7 +17,7 @@ const PANE_STREAM =
   'Supply both columns and rows to request a window size. attached indicates a tmux client controls sizing. Server-sent JSON frames with mode, terminal `columns` and `height` in cells when available, and redacted ANSI lines. Keep the first `keep` lines of the previous frame and replace the rest with `lines`. The first frame has `keep` zero. Returns 429 when the per-principal or server-wide stream limit is reached.';
 
 const PRIVATE_CONSOLE =
-  '403 while the server holds a private chat that the caller may not read, as the console shows what the orchestrator reads.';
+  '403 while a private chat that the caller may not read is open, or was written in since the conversation in the console began, as the console shows what the orchestrator reads.';
 
 const OPERATES = 'may `operate` in every project';
 

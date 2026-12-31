@@ -57,7 +57,9 @@ describe('orchestrator controller (headless mode)', () => {
       'orchestrator',
       `session:${h.nodeId}:claude`
     );
-    assert.deepEqual(saved, { id: 'sess-new', accountId: null });
+    const { since, ...session } = saved ?? {};
+    assert.deepEqual(session, { id: 'sess-new', accountId: null });
+    assert.ok(since > 0, 'when the conversation began');
     const usage = await h.services.usage.summary({ by: 'role' });
     assert.equal(usage[0]?.key, 'orchestrator');
     assert.equal(usage[0]?.inputTokens, 10);

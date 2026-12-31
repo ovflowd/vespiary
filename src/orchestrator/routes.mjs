@@ -26,6 +26,7 @@ import {
 } from '#core/errors.mjs';
 
 import { NOT_HERE, PANE_VIEW_LINES } from './constants.mjs';
+import { consoleSince } from './conversation-since.mjs';
 import {
   addInstancePatch,
   orchestratorSpecs,
@@ -267,13 +268,14 @@ const registerStatus = (app, ctx, fleet, { prefix, idOf }) => {
  *
  * @param {RouteContext} ctx - Module context
  * @param {FastifyRequest} request - Who asks
+ * @param {number} [since] - When the console's conversation began, if known
  * @returns {Promise<void>}
  */
-const assertWatches = async (ctx, request) => {
-  const open = await readsEveryChat(ctx.services, authOf(request));
+const assertWatches = async (ctx, request, since) => {
+  const open = await readsEveryChat(ctx.services, authOf(request), since);
   if (!open) {
     throw forbidden(
-      'the console shows private chats of other people, so it is not served; status, doctor and nudge still work, and on the server `vespiary orchestrator attach`'
+      'the console shows private chats of other people, so it is not served; they are those open or written in since its conversation began. Status, doctor and nudge still work, and on the server `vespiary orchestrator attach`'
     );
   }
 };
@@ -293,7 +295,8 @@ const registerControls = (app, ctx, fleet, mount) => {
   const { prefix, idOf } = mount;
   app.get(`${prefix}/pane`, { preHandler: requireAdmin() }, async request => {
     const { lines, view } = validate(paneQuery, request.query, 'query');
-    await assertWatches(ctx, request);
+    const shown = fleet.get(idOf(request));
+    await assertWatches(ctx, request, consoleSince(shown));
 
     return runningOf(fleet, idOf(request)).pane({ lines, view });
   });
@@ -304,7 +307,7 @@ const registerControls = (app, ctx, fleet, mount) => {
     async (request, reply) => {
       const id = idOf(request);
       const size = viewerSize(request);
-      await assertWatches(ctx, request);
+      await assertWatches(ctx, request, consoleSince(fleet.get(id)));
       runningOf(fleet, id);
       await streamPane(request, reply, ctx, {
         size,
@@ -327,6 +330,8 @@ const registerControls = (app, ctx, fleet, mount) => {
          * dimensions.
          */
         capture: () => runningOf(fleet, id).pane({ ansi: true, lines: 2000 }),
+        /** @returns {number|undefined} When its conversation began */
+        since: () => consoleSince(fleet.get(id)),
       });
     }
   );

@@ -201,11 +201,12 @@ export class HeadlessDriver {
    *
    * @param {Prepared} prepared - The prepared turn
    * @param {TurnResult} result - The turn's result
-   * @param {{ sessionId: string | undefined, saved: SavedSession | undefined }}
-   * resumed - The session it resumed
+   * @param {{sessionId?:string,saved?:any,since?:number}} turn - The session it
+   * resumed, what was saved with it, and when its conversation began
    * @returns {Promise<void>}
    */
-  async #recordTurn({ adapter, account, build }, result, { sessionId, saved }) {
+  async #recordTurn({ adapter, account, build }, result, turn) {
+    const { sessionId, saved, since } = turn;
     const { runtime } = this;
     const accountId = account?.id ?? null;
     const usage = adapter.sessionUsage
@@ -215,6 +216,7 @@ export class HeadlessDriver {
       await runtime.kvSet(headlessSessionKey(runtime, adapter.id), {
         id: result.sessionId,
         accountId,
+        since,
         ...(usage.baseline && { usage: usage.baseline }),
       });
     }
@@ -278,12 +280,14 @@ export class HeadlessDriver {
     }
     runtime.session.accountId = accountId;
     runtime.session.gated = build.gateCommand !== null;
+    const since = sessionId ? saved?.since : runtime.clock.now();
+    this.console.began(since);
     const turn = { text, reason, onSuccess, onSubmit, valid };
     const result = await this.#execute(prepared, invocation, turn);
     if (!result) {
       return null;
     }
-    await this.#recordTurn(prepared, result, { sessionId, saved });
+    await this.#recordTurn(prepared, result, { sessionId, saved, since });
     await this.#settle(prepared, result, Boolean(sessionId));
 
     return result;

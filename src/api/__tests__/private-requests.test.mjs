@@ -392,6 +392,33 @@ describe('a private chat request', () => {
     assert.deepEqual([mine, theirs], [true, false]);
   });
 
+  it('counts for the console only chats since its conversation began', async () => {
+    const owner = /** @type {any} */ ({
+      role: 'admin',
+      personId: people.Olga.id,
+    });
+    /** @param {number} [since] - When the talk in the console began
+     * @returns {Promise<boolean>} Whether the owner may watch */
+    const watches = since => readsEveryChat(d.services, owner, since);
+    const later = Date.now() + 60_000;
+
+    // The private chat is open, so it counts whenever the talk began.
+    const open = await watches(later);
+    assert.equal(open, false);
+    const all = await d.services.requests.listOpen();
+    const chats = all.filter(({ chatKind }) => chatKind === 'dm');
+    for (const { id } of chats) {
+      await d.services.requests.close(String(id), { by: people.Vera.id });
+    }
+    const written = await watches(0);
+    const silent = await watches(later);
+    const unknown = await watches();
+    assert.deepEqual([written, silent, unknown], [false, true, false]);
+    for (const { id } of chats) {
+      await d.services.requests.reopen(String(id), { by: people.Vera.id });
+    }
+  });
+
   it('leaves what only a person may decide to an owner, unread', async () => {
     const id = await chat(
       people.Vera.id,

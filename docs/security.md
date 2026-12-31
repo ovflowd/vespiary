@@ -100,9 +100,10 @@ the server. The orchestrator does, as it answers.
   from the chat is an approval like any other.
 - What only a person may decide (a password, a permission, `sudo`) stays with the orchestrator, which
   may not answer it. It asks an owner in an approval, in its own words.
-- While the server holds a private chat of somebody else, the orchestrator's
-  [console](dashboard.md#orchestrator-console) and `vespiary orchestrator pane` answer 403, because
-  they show what the orchestrator reads. Requests are kept, so for a team this is for good.
+- The orchestrator's [console](dashboard.md#orchestrator-console) and `vespiary orchestrator pane`
+  show what it reads. They answer 403 while a private chat of somebody else is open, or was written
+  in since the oldest conversation they can show began. A resumed conversation keeps its start, and
+  where the start is not known, as for one begun before an update, every private chat counts.
 - No [shared folder](#node-file-sharing) reaches `~/.claude/projects` or `~/.codex/sessions`,
   where Claude Code and Codex keep their sessions.
 
@@ -119,7 +120,8 @@ The limits, which no setting removes:
   typed in a private chat.
 - **What the orchestrator writes is not private:** approvals, job prompts, the board, memories and
   notifications. It is told to keep private chats out of them, which nothing enforces, and whoever
-  can instruct it can ask it what it read.
+  can instruct it can ask it what it read. So an owner who asks it to repeat somebody's private chat,
+  also one that was closed long ago, is not stopped by the console rule.
 - Whoever runs the bot's account on a chat platform, and the platform, can read what is sent there.
 
 ### Tokens

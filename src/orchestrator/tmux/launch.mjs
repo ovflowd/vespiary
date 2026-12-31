@@ -7,9 +7,12 @@ import { isNotFound } from '#core/file-entry.mjs';
 import { cutStart } from '#core/text.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
+import { oldest } from '../conversation-since.mjs';
+import { launchTarget } from '../instances.mjs';
 import { emptyPrompt } from '../pane-input.mjs';
 import { resumePromptFor } from '../resume.mjs';
 import { startCursor, transcriptDir } from '../transcripts.mjs';
+import { headlessSessionKey } from '../wake-events.mjs';
 
 /** @import { TmuxDriver } from './driver.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
@@ -34,6 +37,42 @@ import { startCursor, transcriptDir } from '../transcripts.mjs';
  */
 export const lastStart = (runtime, provider) =>
   runtime.kvGet(`started:${runtime.nodeId}:${provider}`);
+
+/**
+ * The settings a session starts with, and what its provider chose for those
+ * not set. Told apart from a chosen model, that is not what the CLI picks.
+ *
+ * @param {Settings['orchestrator']} settings - The orchestrator's settings
+ * @param {Prepared['build']} build - What the provider is given
+ * @returns {ReturnType<typeof launchTarget> & Partial<Pick<Session, 'defaultModel' | 'defaultEffort'>>}
+ * The target of the start
+ */
+export const startTarget = (settings, build) => ({
+  ...launchTarget({ ...settings, mode: 'tmux' }),
+  ...(!settings.model && build.model && { defaultModel: build.model }),
+  ...(!settings.effort &&
+    build.effort && {
+      defaultEffort: /** @type {Session['effort']} */ (build.effort),
+    }),
+});
+
+/**
+ * When the conversation a session starts with began. A continued one may be
+ * that of the turns made without a terminal.
+ *
+ * @param {OrchestratorRuntime} runtime - The shared runtime
+ * @param {string} provider - The provider
+ * @param {{ continued: boolean, started: any }} start - Whether it continues
+ * the last one, and the record of the last start
+ * @returns {Promise<number|undefined>} The time, none if unknown
+ */
+export const conversationSince = async (runtime, provider, start) => {
+  if (!start.continued) {
+    return runtime.clock.now();
+  }
+  const turns = await runtime.kvGet(headlessSessionKey(runtime, provider));
+  return oldest(...[start.started, turns].filter(Boolean));
+};
 
 /**
  * Records the session that now runs in the pane.

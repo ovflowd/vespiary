@@ -23,13 +23,16 @@ const servers = new WeakMap();
 /**
  * @param {RouteContext['services']} services - The requests
  * @param {Auth} auth - The reader
- * @param {() => Promise<boolean>} holds - Whether their access holds
+ * @param {{holds:() => Promise<boolean>,since:() => number|undefined}} checks
+ * - Whether their access holds, and when the console's conversation began
  * @returns {() => Promise<boolean>} Whether they may still read the console
  */
-const stillReads = (services, auth, holds) => async () => {
-  const kept = await holds();
-  return kept && readsEveryChat(services, auth);
-};
+const stillReads =
+  (services, auth, { holds, since }) =>
+  async () => {
+    const kept = await holds();
+    return kept && readsEveryChat(services, auth, since());
+  };
 
 /**
  * @param {SseStream} stream - The console
@@ -48,9 +51,10 @@ const closeUnless = async (stream, reads) => {
  * @param {RouteContext} ctx - Server resources
  * @param {Auth} auth - Admitted admin
  * @param {SseStream} stream - Reader lifetime
+ * @param {() => number|undefined} since - When the console's conversation began
  * @returns {Promise<()=>boolean>} Synchronous delivery guard
  */
-const watchAdmin = async (ctx, auth, stream) => {
+const watchAdmin = async (ctx, auth, stream, since) => {
   const { services, events, clock } = ctx;
   const keys = revocationKeys(auth);
   stream.onClose(
@@ -82,13 +86,27 @@ const watchAdmin = async (ctx, auth, stream) => {
   // moving a passkey to another person.
   const holds = await accessHolds(services, auth);
   // Somebody else's private chat may arrive while the console is open.
-  const reads = stillReads(services, auth, holds);
+  const reads = stillReads(services, auth, { holds, since });
   closeWhenAccessEnds(stream, reads, () => stream.close());
-  stream.onClose(events.on('request.posted', () => closeUnless(stream, reads)));
+  for (const type of [
+    'request.posted',
+    'request.replied',
+    'request.reopened',
+  ]) {
+    stream.onClose(events.on(type, () => closeUnless(stream, reads)));
+  }
+  const judged = since();
+  // Judged without a start, every chat counted, which holds for any.
+  /** @returns {boolean} Whether no older text can show than was judged */
+  const holdsFor = () => judged === undefined || Number(since()) >= judged;
   // One may have arrived since the route let them in.
   await closeUnless(stream, reads);
   return () =>
-    !stream.closed() && auth.role === 'admin' && clock.now() < expires;
+    !stream.closed() &&
+    auth.role === 'admin' &&
+    clock.now() < expires &&
+    // Older text than was judged: the reader connects and is judged again.
+    holdsFor();
 };
 
 /**
@@ -253,13 +271,13 @@ const subscribe = (feeds, { id, feed, reader, resize }) => {
  * @param {FastifyRequest} request - Authenticated reader
  * @param {FastifyReply} reply - Event response
  * @param {RouteContext} ctx - Server resources
- * @param {{size?:ConsoleSize,resize?:Resize,id:string,capture:()=>Promise<Frame>}} source - Canonical id and masked snapshot
+ * @param {{size?:ConsoleSize,resize?:Resize,id:string,capture:()=>Promise<Frame>,since?:()=>number|undefined}} source - Canonical id, masked snapshot and when its conversation began
  */
 export const streamPane = async (
   request,
   reply,
   ctx,
-  { id, capture, size, resize }
+  { id, capture, size, resize, since = () => undefined }
 ) => {
   const auth = authOf(request);
   const principal = `${auth.via}:${auth.personId ?? auth.tokenId ?? auth.actor}`;
@@ -289,7 +307,7 @@ export const streamPane = async (
   const reader = { stream, principal, version: -1, size };
   subscribe(feeds, { id, feed, reader, resize });
   try {
-    reader.allowed = await watchAdmin(ctx, auth, stream);
+    reader.allowed = await watchAdmin(ctx, auth, stream, since);
     if (!reader.allowed()) {
       stream.close();
     } else if (!feed.running) {

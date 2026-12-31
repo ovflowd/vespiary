@@ -366,8 +366,8 @@ to the job.
 
 Each orchestrator's tab shows its state and its part of the board. Admins also see the controls
 and a read-only live console. Use the separate orchestrator controls to send a message. The console
-is not served while the server holds a private chat of somebody else
-([security.md](security.md#private-chats)).
+is not served while a private chat of somebody else is open, or was written in since its conversation
+began ([security.md](security.md#private-chats)).
 
 ### Orchestrator console
 
