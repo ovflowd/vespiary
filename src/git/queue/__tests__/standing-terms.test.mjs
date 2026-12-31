@@ -507,7 +507,7 @@ it('reads an answered request without options as turned down, unless it expired'
   }
 });
 
-it('does not show a review the owner unticked as covered', () => {
+it('shows coverage for reviews inside the window or explicitly included', () => {
   const entry = {
     id: 'j_unticked',
     head: 'a'.repeat(40),
@@ -517,15 +517,24 @@ it('does not show a review the owner unticked as covered', () => {
     priority: 0,
     depends: [],
   };
+  const older = { ...entry, reviewedAt: 4 };
   const grant = {
     actor: 'person:owner',
     since: 5,
     until: 100,
-    excluded: [reviewKey(entry)],
   };
-  assert.equal(grantReview(entry, grant, 10, 'standing'), 'waiting');
+  const included = { ...grant, covered: [reviewKey(older)] };
+  assert.equal(grantReview(entry, grant, 10, 'standing'), 'covered');
+  assert.equal(grantReview(older, grant, 10, 'standing'), 'waiting');
+  assert.equal(grantReview(older, included, 10, 'standing'), 'covered');
+  assert.equal(grantReview(older, included, 100, 'standing'), 'waiting');
   assert.equal(
-    grantReview(entry, { ...grant, excluded: [] }, 10, 'standing'),
-    'covered'
+    grantReview(
+      entry,
+      { ...grant, excluded: [reviewKey(entry)] },
+      10,
+      'standing'
+    ),
+    'waiting'
   );
 });

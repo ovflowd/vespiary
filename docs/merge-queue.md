@@ -897,14 +897,13 @@ alone grants nothing.
 When the grant is **Off**, follow the prompt for that branch. Until an owner confirms,
 changes need individual approval. The prompt returns when a window expires.
 **Queue reviewed work** only controls enrollment. Activate each target branch separately.
-At the top of each branch, **Queue reviewed work** is the bolt button beside pause and settings,
-pressed while it is on, and the branch's rules are the line under its name. The approval has its
-own box. Its menu holds, as your rights allow, the button that starts the grant (**Renew for** on
-a standing approval that is on), **Include waiting work**, **Revoke**, and on the queue page
-**Approve all waiting landings** when one queue is shown. A warning about particular entries links
-to their tab.
-Use **Revoke** in that menu, or
-`vespiary merge-queue revoke demo --base main` to stop future landings immediately.
+Each branch header shows the queue state, landing grant and rules, followed by any known
+obstacle and the actions available to you. **Renew until** shows the estimated end of a new
+standing approval window. **Queue reviewed work** is the bolt button beside pause and settings,
+pressed while it is on. A note about particular entries links to their tab. When the queue page
+shows one branch with a grant, **Approve all waiting landings** also appears in that header.
+Use **Revoke** in the header or `vespiary merge-queue revoke demo --base main` to stop future
+landings immediately.
 A push already sent cannot be recalled. To prevent an old automatic grant from coming back
 when settings are restored, any project edit or write to the instance's merge queue or landing
 approval settings ends automatic approval. Changing an inherited review or repair rule that
@@ -923,9 +922,10 @@ which also holds after another review of the same commit and when you replace or
 unless you tick it then. Revoking the grant forgets the choice.
 The list explains exclusions, such as a later review requesting changes, a superseded round,
 work the owner wrote or queued, or a continuation carrying an earlier review that cannot be
-selected. The list includes waiting reviews already covered, and the button counts only those
-outside the active grant. A changed list or a selection that becomes ineligible requires a fresh
-confirmation. **Renew for** starts a new window for future reviews when the grant is saved, and the
+selected. The button counts reviews outside the active grant and disappears when all waiting reviews
+are covered. In the confirmation, reviews already covered are marked separately so you can
+keep them covered in the replacement grant. A changed list or a selection that becomes ineligible requires a fresh
+confirmation. **Renew until** starts a new window for future reviews when the grant is saved, and the
 queue shows the saved expiry. Use **Include waiting work** when offered to renew the window and
 carry the selected reviews into it. Neither grant covers work its giver wrote or queued. An
 individual decision can still be necessary for a repair.
