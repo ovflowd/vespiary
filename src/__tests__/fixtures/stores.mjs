@@ -134,6 +134,48 @@ export const createTestSchema = async url => {
 };
 
 /**
+ * A database of its own, where no other test is connected: the read cache is
+ * off while others are.
+ *
+ * @param {string} url - PostgreSQL test database
+ * @param {{ plainRole?: boolean }} [options] - `plainRole` gives it to a new
+ * role without any right of its own, as an installation has
+ * @returns {Promise<AsyncDisposable & { url: string, adminUrl: string }>} The
+ * database, as its owner and as the test's role
+ */
+export const createTestDatabase = async (url, { plainRole } = {}) => {
+  const name = `vsp_db_${randomBytes(6).toString('hex')}`;
+  const admin = openStore({ driver: 'postgres', url });
+  const adminUrl = new URL(url);
+  adminUrl.pathname = `/${name}`;
+  const owned = new URL(adminUrl);
+
+  if (plainRole) {
+    owned.username = name;
+    owned.password = 'plain';
+    await admin.exec(`CREATE ROLE ${name} LOGIN PASSWORD 'plain' NOSUPERUSER`);
+  }
+
+  await admin.exec(
+    `CREATE DATABASE ${name}${plainRole ? ` OWNER ${name}` : ''}`
+  );
+
+  return {
+    url: owned.href,
+    adminUrl: adminUrl.href,
+    async [Symbol.asyncDispose]() {
+      await admin.exec(`DROP DATABASE ${name} WITH (FORCE)`);
+
+      if (plainRole) {
+        await admin.exec(`DROP ROLE ${name}`);
+      }
+
+      await admin.close();
+    },
+  };
+};
+
+/**
  * @typedef {object} MigratedSchema
  * @property {string} url - The database, with this schema as its search path
  * @property {string} name - The schema

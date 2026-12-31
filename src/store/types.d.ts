@@ -98,14 +98,139 @@ export interface Store extends Queryable {
   hurry(ms: number): void;
   /** SQLite: for whoever is about to end the process. The exit does not wait for a thread that still has a statement. */
   abandon?(): void;
+  /** What the read cache holds and did, null without one. */
+  cacheStats(): CacheStats | null;
   close(): Promise<void>;
 }
 
-/** Runs `fn` against the queryable a statement should go to; `sql` is a query that returns rows. */
+/** A call of a `Queryable`. */
+export interface Statement {
+  kind: 'all' | 'get' | 'run' | 'exec';
+  sql: string;
+  params?: SqlValue[];
+}
+
+/** Runs `fn` against the queryable a statement should go to. */
 export type QueryRouter = <T>(
   fn: (db: Queryable) => Promise<T>,
-  sql?: string
+  statement: Statement
 ) => Promise<T>;
+
+/** What the read cache needs to know about a statement. */
+export interface StatementFacts {
+  /** The words that may name a table, in lower case. */
+  words: string[];
+  /** Whether its answer may be kept, if its tables allow. */
+  cacheable: boolean;
+  /** Whether it is a write whose words tell what it changes. */
+  write: boolean;
+  /** Whether it may change the schema. */
+  schema: boolean;
+}
+
+/** The tables of a database, and what a change of one changes besides. */
+export interface StoreCatalog {
+  tables: Set<string>;
+  also: Map<string, Set<string>>;
+  /** Views, and tables whose triggers run what they do not name. */
+  opaque: Set<string>;
+}
+
+/** When a read began. */
+export interface CacheMark {
+  epoch: number;
+  sequence: number;
+  at: number;
+}
+
+export interface CachedRead {
+  result: any;
+  bytes: number;
+  since: CacheMark;
+  tables: string[];
+}
+
+export interface ReadCacheOptions {
+  driver: StoreDriver;
+  /** Reads past the cache. */
+  catalog: () => Queryable;
+  /**
+   * Notices what other processes changed, and clears the cache for it. True
+   * when what is kept counts, false when it does not, undefined when it could
+   * not look just now. `wait` for tests: else a busy store does not look.
+   */
+  confirm: (wait: boolean) => Promise<boolean | undefined>;
+  /** How long an entry may live, no limit by default. */
+  ttlMs?: number;
+  /** For tests: the file differences from the database go to. */
+  verify?: string;
+}
+
+/** The writes of one transaction, which count when it commits. */
+export interface CacheTransaction {
+  note(statement: Statement): void;
+  /** Called as the COMMIT is sent; what it returns, once it answered. */
+  committing(): () => void;
+  undone(): void;
+}
+
+export interface CacheStats {
+  hits: number;
+  misses: number;
+  /** Reads of a page that are never kept. */
+  skipped: number;
+  /** Reads that went to the database as others' changes could not be told. */
+  unconfirmed: number;
+  entries: number;
+  bytes: number;
+  /** Why it is off at the moment, if it is. */
+  off?: string | null;
+}
+
+export interface PostgresCacheOptions {
+  /** Reads past the cache. */
+  db: Queryable;
+  /** Sends a named statement past the cache. */
+  ask: (request: QueryConfig) => Promise<QueryResult>;
+  /** The server processes of the store's own connections. */
+  processes: () => number[];
+  /** The name the connections carry, for tests. */
+  name: string;
+  /** For tests: the file differences from the database go to. */
+  verify?: string;
+}
+
+/** What the parts of a read cache share. */
+export interface CacheParts {
+  statements: (sql: string) => StatementFacts;
+  marks: {
+    mark(): CacheMark;
+    unchanged(since: CacheMark, tables: readonly string[]): boolean;
+    begin(tables: readonly string[] | null): () => void;
+    all(): void;
+  };
+  shelf: {
+    get(key: string): CachedRead | undefined;
+    set(key: string, entry: CachedRead): void;
+    drop(key: string): void;
+    clear(): void;
+    size(): { entries: number; bytes: number };
+  };
+  schema: {
+    known(): StoreCatalog | null;
+    learn(): Promise<StoreCatalog | null>;
+    forget(): void;
+  };
+}
+
+export interface ReadCache {
+  read<T>(statement: Statement, load: () => Promise<T>): Promise<T>;
+  written<T>(statement: Statement, send: () => Promise<T>): Promise<T>;
+  transaction(): CacheTransaction;
+  clear(): void;
+  hold(ms: number): void;
+  stats(): CacheStats;
+}
 
 /** A SQLite `synchronous` level (`SQLITE_SYNCHRONOUS`). */
 export type SqliteSynchronous = 'FULL' | 'NORMAL';
@@ -127,12 +252,19 @@ export interface OpenStoreOptions {
    * works any more. The process then has to end.
    */
   onFailure?: (error: Error) => void;
+  /** Whether reads for pages may be kept in memory, false by default. */
+  cache?: boolean;
+  /**
+   * Postgres: tell a daemon on the same database that this process writes, so
+   * it drops what it kept.
+   */
+  announce?: boolean;
   log?: Logger;
 }
 
-export type SqliteStoreOptions = { path: string } & Pick<
+export type SqliteStoreOptions = { path: string; verify?: string } & Pick<
   OpenStoreOptions,
-  'synchronous' | 'readers' | 'onFailure'
+  'synchronous' | 'readers' | 'onFailure' | 'cache'
 >;
 
 /** What a thread with a connection to a SQLite store is started with. */
@@ -204,6 +336,9 @@ export interface SqliteReaders {
 export interface PostgresStoreOptions {
   url: string;
   schema?: string;
+  cache?: boolean;
+  announce?: boolean;
+  verify?: string;
   /** The pool size. */
   max?: number;
   log?: Logger;
@@ -234,6 +369,8 @@ export interface PostgresPool {
     request: QueryConfig,
     options?: Pick<TxOptions, 'unlimited'>
   ): Promise<QueryResult>;
+  /** The server processes of this pool's connections, also just closed ones. */
+  processes(): number[];
   hurry: Store['hurry'];
   close: Store['close'];
 }

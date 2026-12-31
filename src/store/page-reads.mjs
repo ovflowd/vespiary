@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-/** @type {AsyncLocalStorage<{ open: boolean, writing: number }>} */
+/** @type {AsyncLocalStorage<{ open: boolean, writing: number, cached?: boolean }>} */
 const scope = new AsyncLocalStorage();
 
 /**
@@ -68,4 +68,29 @@ export const whileWriting = async fn => {
   } finally {
     page.writing -= 1;
   }
+};
+
+/**
+ * Lets the reads of the page being answered come from the read cache.
+ *
+ * @returns {void}
+ */
+export const cachePage = () => {
+  const page = scope.getStore();
+
+  if (page) {
+    page.cached = true;
+  }
+};
+
+/**
+ * The page whose read may be answered from memory: one that `cachePage` named,
+ * while it is a page read.
+ *
+ * @returns {object | undefined} It, one for each request
+ */
+export const cachingPage = () => {
+  const page = scope.getStore();
+
+  return page?.cached && isPageRead() ? page : undefined;
 };

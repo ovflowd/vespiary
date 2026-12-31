@@ -33,6 +33,7 @@ import { copySnapshot } from '#store/copy.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { isMarkedMoved, readMovedNote } from '#store/moved.mjs';
+import { markWriter } from '#store/postgres-cache.mjs';
 
 import { freshDatabase, openBackup } from './backup-file.mjs';
 import {
@@ -99,7 +100,8 @@ const cannotRead = error =>
   );
 
 /**
- * Notes the restore in the restored database.
+ * Notes the restore in the restored database. The copy brought the backup's own
+ * writer mark, which a daemon may have seen, so PostgreSQL gets a new one.
  *
  * @param {Store} db - It
  * @param {RestoreOptions} options - Who asked, and of what
@@ -120,6 +122,10 @@ const noteRestore = async (db, options, fromBackup) => {
     },
     dashboard && { actor: dashboard.actor, via: 'web' }
   );
+
+  if (db.driver === 'postgres') {
+    await markWriter(db);
+  }
 };
 
 /**

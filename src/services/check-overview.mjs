@@ -15,7 +15,7 @@ import {
 import {
   counted,
   indexedBy,
-  KEPT_MS,
+  keptSince,
   kindOf,
   rowsOfRun,
   RUNS_KEPT,
@@ -96,7 +96,7 @@ async function stoppedBy({ store, clock }, project) {
       SELECT item,kind,name,at,job_id,title,COUNT(*) OVER (PARTITION BY item) AS total,
       ROW_NUMBER() OVER (PARTITION BY item ORDER BY at DESC,change_id) AS place FROM changes WHERE again=1
     ) placed WHERE place<=${RUNS_KEPT} ORDER BY item,place`,
-    [project, clock.now() - KEPT_MS]
+    [project, keptSince(clock.now())]
   );
   return Map.groupBy(rows, row => row.item);
 }
@@ -386,7 +386,7 @@ export async function overview(deps, project, { person = false } = {}) {
     deps,
     id,
     person ? [...ran] : [],
-    now - KEPT_MS
+    keptSince(now)
   );
   // No project has an empty id, so that others than people get none.
   const repairs = await repairsOf(deps, person ? id : '');

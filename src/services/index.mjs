@@ -324,4 +324,11 @@ const storeHealth = store => ({
     // A server adds the build of its distribution in brackets.
     return String(row?.version).split(' ')[0] ?? '';
   },
+
+  /**
+   * What the store's read cache holds and did.
+   *
+   * @returns {ReturnType<Store['cacheStats']>} Null where reads are not kept
+   */
+  cache: () => store.cacheStats(),
 });

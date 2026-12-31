@@ -54,6 +54,21 @@ const toLabels = value =>
 const toNullable = value => value || null;
 
 /**
+ * Reads `true` and `false`.
+ *
+ * @param {string} value - The variable's value
+ * @param {string} name - The variable's name, for the error
+ * @returns {boolean} The switch
+ */
+const toSwitch = (value, name) => {
+  if (value !== 'true' && value !== 'false') {
+    throw invalid(`${name} must be true or false`);
+  }
+
+  return value === 'true';
+};
+
+/**
  * The `VESPIARY_*` variables that override one config key each, in the order
  * they apply. `allowEmpty` variables apply even when set to an empty string.
  *
@@ -72,6 +87,7 @@ const ENV_OVERRIDES = [
   { name: 'VESPIARY_LOG_LEVEL', path: ['logLevel'] },
   { name: 'VESPIARY_STORE_DRIVER', path: ['store', 'driver'] },
   { name: 'VESPIARY_STORE_URL', path: ['store', 'url'] },
+  { name: 'VESPIARY_STORE_CACHE', path: ['store', 'cache'], parse: toSwitch },
   { name: 'VESPIARY_CLUSTER_MODE', path: ['cluster', 'mode'] },
   { name: 'VESPIARY_NODE_NAME', path: ['cluster', 'nodeName'] },
   { name: 'VESPIARY_PRIMARY_URL', path: ['cluster', 'primaryUrl'] },

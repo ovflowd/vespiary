@@ -50,6 +50,8 @@ export interface BootstrapConfig {
     url: string;
     /** SQLite only: `PRAGMA synchronous`. */
     synchronous?: 'FULL' | 'NORMAL';
+    /** Whether the dashboard's pages may be answered from memory. */
+    cache?: boolean;
   };
   cluster: {
     mode: (typeof CLUSTER_MODES)[number];

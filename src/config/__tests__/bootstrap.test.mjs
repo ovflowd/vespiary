@@ -29,6 +29,7 @@ describe('bootstrap config', () => {
       driver: 'sqlite',
       url: join(home, 'vespiary.db'),
       synchronous: 'FULL',
+      cache: true,
     });
     assert.equal(config.cluster.mode, 'standalone');
     assert.equal(config.cluster.nodeName, 'Studio');
@@ -84,6 +85,7 @@ describe('bootstrap config', () => {
     assert.deepEqual(config.store, {
       driver: 'postgres',
       url: 'postgres://u:p@db/vsp',
+      cache: true,
     });
     assert.equal(config.cluster.mode, 'member');
     assert.deepEqual(config.masterKey, { env: 'VESPIARY_MASTER_KEY' });
@@ -176,6 +178,30 @@ describe('bootstrap config', () => {
     await assert.rejects(
       loadBootstrapConfig({ env: { VESPIARY_HOME: home } }),
       /synchronous/
+    );
+  });
+
+  it('switches the read cache off by file or variable', async () => {
+    const home = join(dir, 'cache');
+    await writeBootstrapConfig(join(home, 'config.yaml'), {
+      store: { cache: false },
+    });
+    const fromFile = await loadBootstrapConfig({
+      env: { VESPIARY_HOME: home },
+    });
+    const fromEnv = await loadBootstrapConfig({
+      env: { VESPIARY_HOME: dir, VESPIARY_STORE_CACHE: 'false' },
+    });
+
+    assert.deepEqual(
+      [fromFile.store.cache, fromEnv.store.cache],
+      [false, false]
+    );
+    await assert.rejects(
+      loadBootstrapConfig({
+        env: { VESPIARY_HOME: dir, VESPIARY_STORE_CACHE: 'off' },
+      }),
+      /VESPIARY_STORE_CACHE must be true or false/
     );
   });
 

@@ -25,6 +25,7 @@ store:
   driver: sqlite # sqlite or postgres; inferred from url
   url: null # sqlite: file path (default vespiary.db); postgres: postgres://...
   synchronous: FULL # sqlite only: FULL or NORMAL (see below)
+  cache: true # keep rows of the dashboard's pages in memory
 cluster:
   mode: standalone # standalone, member or satellite
   nodeName: node-a # default: the host name
@@ -118,6 +119,7 @@ take `env:NAME` or `file:/path`.
 | `VESPIARY_LOG_LEVEL`       | `logLevel`                                                                       |
 | `VESPIARY_STORE_DRIVER`    | `store.driver`                                                                   |
 | `VESPIARY_STORE_URL`       | `store.url`                                                                      |
+| `VESPIARY_STORE_CACHE`     | `store.cache` (`true` or `false`)                                                |
 | `VESPIARY_CLUSTER_MODE`    | `cluster.mode`                                                                   |
 | `VESPIARY_NODE_NAME`       | `cluster.nodeName`                                                               |
 | `VESPIARY_PRIMARY_URL`     | `cluster.primaryUrl`                                                             |

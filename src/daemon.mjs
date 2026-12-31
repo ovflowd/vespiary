@@ -75,6 +75,8 @@ export const startDaemon = async (options = {}) => {
     url: config.store.url,
     synchronous: config.store.synchronous,
     readers: SQLITE_READERS,
+    cache: config.store.cache,
+    announce: true,
     /**
      * Stops the daemon.
      *

@@ -69,6 +69,8 @@ unless it is listed as coming from the backup. A restore asked for on the
 dashboard waits in `restore-pending.json`, and the daemon applies it as it starts again, before it
 opens the database (`cli/store/pending.mjs`).
 
+Pages of the dashboard can be answered from memory ([read cache](#the-read-cache)).
+
 No other program may open a live `vespiary.db`; `vespiary backup` copies it through a connection of
 the daemon ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
 it with POSIX locks, which belong to a process and a file, not to a descriptor: if the daemon
@@ -249,6 +251,35 @@ daemon keeps a slow report in memory, with SQLite and with PostgreSQL:
 
 It is for showing only: budgets, limits, `vespiary status` and the agents' tools read the database.
 A test fails if anything but a route imports it (`src/api/page-cache.mjs`).
+
+### The read cache
+
+The store keeps the rows of some reads in memory (`store.cache`, on by default), so that a page
+that is opened again does not ask the database again. What changes something never reads it. The
+checks of whether a person may see a job read it with the page, from kept job and project rows;
+their rights and sessions are always read from the database:
+
+- Only the `GET` routes in `CACHED_GETS` (`src/api/constants.mjs`), signed in with a dashboard
+  session, are answered from it. The command line, access tokens, agents, MCP, nodes and the
+  daemon's own work read the database, as does everything inside a transaction.
+- A read is kept only when every table it names is in `CACHED_TABLES` (`src/store/constants.mjs`):
+  jobs and what belongs to them, projects, usage, samples, nodes, the board and CI results. People,
+  groups, tokens, sessions, passkeys, secrets, accounts, approvals, settings, `kv`, chats and
+  requests, events, the audit log and memories are always read from the database, and so are
+  searches and queries that ask for the time.
+- A change the daemon saves is seen by the next read. Each write marks the tables it changes,
+  also those its triggers and cascades change, when it is sent and when it is saved; a kept result
+  counts only if none of its tables was marked since before it was read.
+- On SQLite the daemon asks before a page takes anything from memory whether another program
+  wrote to the file, and drops everything if one did. While the writing thread is busy, the page
+  reads the database.
+- On PostgreSQL the cache is on only while the daemon is alone there: it is off while anything
+  else is connected to the database or a second server leads, and it drops everything when a
+  Vespiary command wrote beside it. An entry ends after 60 seconds, which covers a change made by
+  hand with `psql`. A connection pooler between Vespiary and PostgreSQL keeps the cache off.
+
+It holds at most 32 MiB in 5,000 results, none larger than 1 MiB. `/metrics` tells how often it
+answered, what it holds and whether it is off, as `vespiary_store_cache_*`.
 
 ## The queue
 

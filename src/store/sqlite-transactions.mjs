@@ -5,9 +5,10 @@ import { unavailable, VespiaryError } from '#core/errors.mjs';
 import { LONGEST_TRANSACTION_MS } from './constants.mjs';
 import { markTransaction } from './open-transactions.mjs';
 import { routeQueries } from './query-router.mjs';
+import { onlyReads } from './sql.mjs';
 import { createThreadQueries } from './sqlite-thread.mjs';
 
-/** @import { Queryable, SqliteThread, TxOptions } from './types.d.ts' */
+/** @import { CacheTransaction, Queryable, ReadCache, SqliteThread, TxOptions } from './types.d.ts' */
 
 /** Kept from the start, so tests that replace timers cannot end a transaction. */
 const { clearTimeout, setTimeout } = globalThis;
@@ -25,9 +26,11 @@ const { clearTimeout, setTimeout } = globalThis;
  *
  * @param {SqliteThread} writer - The writing thread
  * @param {boolean} long - Whether its statements may take as long as they take
+ * @param {CacheTransaction | undefined} changes - Where its writes are noted
+ * for the read cache
  * @returns {Transaction} The transaction
  */
-const createTransaction = (writer, long) => {
+const createTransaction = (writer, long, changes) => {
   const inside = createThreadQueries(question =>
     writer.ask({ ...question, inTransaction: true, long })
   );
@@ -35,9 +38,13 @@ const createTransaction = (writer, long) => {
   let ended = null;
 
   return {
-    queries: routeQueries(async run => {
+    queries: routeQueries(async (run, statement) => {
       if (ended) {
         throw ended;
+      }
+
+      if (!onlyReads(statement)) {
+        changes?.note(statement);
       }
 
       return run(inside);
@@ -98,11 +105,12 @@ const withinLimit = async (body, limitMs) => {
  * @param {SqliteThread} writer - The writing thread
  * @param {<T>(fn: () => Promise<T>) => Promise<T>} exclusive - The line every
  * statement of the writer waits in
+ * @param {ReadCache} [cache] - The read cache, which hears of each commit
  * @returns {{ current: () => Queryable | undefined,
  * tx: <T>(fn: (db: Queryable) => Promise<T>, options?: TxOptions) => Promise<T> }}
  * The statements of the transaction the caller is in, and a way to run one
  */
-export const createTransactions = (writer, exclusive) => {
+export const createTransactions = (writer, exclusive, cache) => {
   /** @type {AsyncLocalStorage<Transaction>} */
   const context = new AsyncLocalStorage();
 
@@ -120,7 +128,8 @@ export const createTransactions = (writer, exclusive) => {
 
     await writer.ask({ op: 'exec', sql: 'BEGIN IMMEDIATE' });
 
-    const transaction = createTransaction(writer, long);
+    const changes = cache?.transaction();
+    const transaction = createTransaction(writer, long, changes);
     const { queries } = transaction;
 
     try {
@@ -134,15 +143,22 @@ export const createTransactions = (writer, exclusive) => {
           'this transaction ended before the statement came'
         )
       );
-      await writer.ask({
-        op: 'exec',
-        sql: 'COMMIT',
-        inTransaction: true,
-        long,
-      });
+      const committed = changes?.committing();
+
+      try {
+        await writer.ask({
+          op: 'exec',
+          sql: 'COMMIT',
+          inTransaction: true,
+          long,
+        });
+      } finally {
+        committed?.();
+      }
 
       return result;
     } catch (error) {
+      changes?.undone();
       transaction.end(/** @type {Error} */ (error));
       await writer.ask({ op: 'rollback', long });
 

@@ -6,13 +6,14 @@ import { ERROR_STATUS } from '#core/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { asCaller } from '#services/people-basics.mjs';
 import { CommitUnknown } from '#store/errors.mjs';
-import { readForPage } from '#store/page-reads.mjs';
+import { cachePage, readForPage } from '#store/page-reads.mjs';
 
 import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
 import { accessUnchanged } from './auth/scope/stream-access.mjs';
 import { readScope } from './auth/scope/visibility.mjs';
 import { dashboardSessionTtlMs } from './auth/session-lifetime.mjs';
 import {
+  CACHED_GETS,
   CONTENT_SECURITY_POLICY,
   IN_LINE_GETS,
   RATE_LIMIT,
@@ -207,6 +208,16 @@ export const registerRequestHooks = (app, services) => {
       const dashboard = await services.settings.get('dashboard');
 
       assertSameOrigin(request, dashboard.origins);
+
+      // A browser only shows what it gets. A program may act on it. A followed
+      // file is a stream, which would ask once whether others wrote.
+      if (
+        request.method === 'GET' &&
+        !(/** @type {{ follow?: string }} */ (request.query).follow) &&
+        CACHED_GETS.has(request.routeOptions.url ?? '')
+      ) {
+        cachePage();
+      }
     }
   });
 

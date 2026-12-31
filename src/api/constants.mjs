@@ -309,6 +309,43 @@ export const IN_LINE_GETS = new Set([
 ]);
 
 /**
+ * The pages whose reads may be answered from the store's read cache, for a
+ * signed-in browser. A route belongs here when it only shows something. Which
+ * tables are kept is the store's to say (`CACHED_TABLES`), so a page may also
+ * read rights or approvals: those always come from the database.
+ *
+ * @type {ReadonlySet<string>}
+ */
+export const CACHED_GETS = new Set([
+  '/api/v1/metrics/overview',
+  '/api/v1/status',
+  '/api/v1/notifications',
+  '/api/v1/approvals',
+  '/api/v1/board',
+  '/api/v1/capacity',
+  '/api/v1/followups',
+  '/api/v1/jobs',
+  '/api/v1/jobs/:id',
+  '/api/v1/jobs/:id/comments',
+  '/api/v1/jobs/:id/output',
+  '/api/v1/jobs/:id/result',
+  '/api/v1/jobs/:id/samples',
+  '/api/v1/jobs/:id/usage',
+  '/api/v1/merge-queue',
+  '/api/v1/nodes',
+  '/api/v1/nodes/:id',
+  '/api/v1/nodes/:id/samples',
+  '/api/v1/projects',
+  '/api/v1/projects/:id',
+  '/api/v1/projects/:id/checks',
+  '/api/v1/queue',
+  '/api/v1/review/metrics',
+  '/api/v1/tasks',
+  '/api/v1/usage',
+  '/api/v1/usage/limits',
+]);
+
+/**
  * The page cache (`page-cache.mjs`). A page is kept only when computing it took
  * this long, so a small install never sees old numbers.
  */

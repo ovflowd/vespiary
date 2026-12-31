@@ -11,7 +11,8 @@ import {
 import { createMutex } from './mutex.mjs';
 import { isPageRead, whileWriting } from './page-reads.mjs';
 import { routeQueries } from './query-router.mjs';
-import { isRead } from './sql.mjs';
+import { createReadCache } from './read-cache.mjs';
+import { onlyReads } from './sql.mjs';
 import { inspectSqliteFiles } from './sqlite-files.mjs';
 import { startSqliteReaders } from './sqlite-readers.mjs';
 import { createThreadQueries, startSqliteThread } from './sqlite-thread.mjs';
@@ -20,6 +21,8 @@ import { createTransactions } from './sqlite-transactions.mjs';
 /**
  * @import {
  *   Queryable,
+ *   QueryRouter,
+ *   ReadCache,
  *   SqliteReaders,
  *   SqliteStoreOptions,
  *   SqliteThread,
@@ -209,6 +212,107 @@ const startThreads = ({
 };
 
 /**
+ * The read cache of a store. Other processes are noticed by the writer's
+ * `data_version`, which moves with every commit but its own.
+ *
+ * @param {SqliteThread} writer - The writing thread
+ * @param {() => Queryable} read - Reads past the cache
+ * @param {string | undefined} verify - For tests, where differences go
+ * @returns {ReadCache} The cache
+ */
+const createSqliteCache = (writer, read, verify) => {
+  /** @type {number | undefined} */
+  let version;
+  const cache = createReadCache({
+    driver: 'sqlite',
+    catalog: read,
+    verify,
+    /**
+     * Drops everything if another connection committed since the last look.
+     * A writer at work is not waited for: the database is read instead.
+     *
+     * @param {boolean} wait - For tests: wait for it anyway
+     * @returns {Promise<true | undefined>} Undefined when it could not look
+     */
+    async confirm(wait) {
+      if (!wait && writer.waiting() > 0) {
+        return undefined;
+      }
+
+      try {
+        const { value } = await writer.ask({
+          op: 'get',
+          sql: 'PRAGMA data_version',
+        });
+
+        // Also the first time: nothing says since when what is kept holds.
+        if (value.data_version !== version) {
+          cache.clear();
+        }
+
+        version = value.data_version;
+
+        return true;
+      } catch {
+        return undefined;
+      }
+    },
+  });
+
+  return cache;
+};
+
+/**
+ * The writes of a store outside of transactions, one at a time.
+ *
+ * @param {{ direct: Queryable, exclusive: <T>(fn: () => Promise<T>) =>
+ * Promise<T>, cache: ReadCache | undefined }} store - The writing thread's
+ * queries, the line they wait in, and the read cache
+ * @returns {Queryable} The queries
+ */
+const writesInLine = ({ direct, exclusive, cache }) =>
+  routeQueries((run, statement) =>
+    // The cache hears of it as it is sent, not as it joins the line.
+    exclusive(() =>
+      cache ? cache.written(statement, () => run(direct)) : run(direct)
+    )
+  );
+
+/**
+ * Where each statement of the store goes.
+ *
+ * @param {{ inLine: Queryable, writing: Queryable, current: () => Queryable |
+ * undefined, pages: () => Queryable | undefined, cache: ReadCache | undefined
+ * }} store - Reads and writes in line, the statements of the transaction the
+ * caller is in, the readers, and the read cache
+ * @returns {QueryRouter} The router
+ */
+const routeStatements =
+  ({ inLine, writing, current, pages, cache }) =>
+  (run, statement) => {
+    if (!onlyReads(statement)) {
+      return whileWriting(() => run(current() ?? writing));
+    }
+
+    const inside = current();
+
+    if (inside) {
+      return run(inside);
+    }
+
+    const page = isPageRead() ? pages() : undefined;
+
+    /**
+     * Reads it from a thread.
+     *
+     * @returns {ReturnType<typeof run>} What the database answers
+     */
+    const load = () => run(page ?? inLine);
+
+    return cache ? cache.read(statement, load) : load();
+  };
+
+/**
  * Opens a SQLite store, whose statements run on threads of their own, so the
  * daemon's main thread does not wait for them.
  *
@@ -228,8 +332,12 @@ export const openSqliteStore = options => {
   const { writer, opening, pages, unwatch, abandon } = startThreads(options);
   const direct = createThreadQueries(writer.ask);
   const exclusive = createMutex();
-  const { current, tx } = createTransactions(writer, exclusive);
   const inLine = routeQueries(run => exclusive(() => run(direct)));
+  const cache = options.cache
+    ? createSqliteCache(writer, () => pages() ?? inLine, options.verify)
+    : undefined;
+  const { current, tx } = createTransactions(writer, exclusive, cache);
+  const writing = writesInLine({ direct, exclusive, cache });
   // Whoever asks the store gets the same error.
   const settled = Promise.allSettled([opening]);
   let closed = false;
@@ -247,15 +355,16 @@ export const openSqliteStore = options => {
      */
     tx: (fn, limits) => whileWriting(() => tx(fn, limits)),
 
-    ...routeQueries((run, sql) => {
-      if (!sql || !isRead(sql)) {
-        return whileWriting(() => run(current() ?? inLine));
-      }
+    ...routeQueries(
+      routeStatements({ inLine, writing, current, pages, cache })
+    ),
 
-      const page = isPageRead() ? pages() : undefined;
-
-      return run(current() ?? page ?? inLine);
-    }),
+    /**
+     * What the read cache holds and did.
+     *
+     * @returns {ReturnType<Store['cacheStats']>} Null without one
+     */
+    cacheStats: () => cache?.stats() ?? null,
 
     /**
      * Whether the caller runs inside a transaction.

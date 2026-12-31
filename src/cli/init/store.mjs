@@ -135,6 +135,8 @@ export const seedThroughStore = async context => {
     driver: config.store.driver,
     url: config.store.url,
     synchronous: config.store.synchronous,
+    // A daemon on the same database may keep what this changes.
+    announce: true,
     log,
   });
 

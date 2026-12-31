@@ -1,6 +1,6 @@
 /** Which counted runs of a step are read, and which the cleanup deletes. */
 
-import { DAY_MS } from '#core/constants.mjs';
+import { DAY_MS, HOUR_MS } from '#core/constants.mjs';
 import { num } from '#store/columns.mjs';
 
 import { perCommit } from './check-labels.mjs';
@@ -15,6 +15,15 @@ export const RUNS_KEPT = 24;
 /** Runs of one commit that ended alike on the same node. More say nothing new. */
 const REPEATS_KEPT = 3;
 export const KEPT_MS = 90 * DAY_MS;
+
+/**
+ * From when on a page reads results: the full hour before what is kept, so the
+ * question stays the same for an hour and the read cache can answer it.
+ *
+ * @param {number} now - The time
+ * @returns {number} The oldest time to read
+ */
+export const keptSince = now => Math.floor((now - KEPT_MS) / HOUR_MS) * HOUR_MS;
 /** What one cleanup pass deletes, give or take one step, and looks at. */
 const PRUNE_ROWS = 10_000;
 const PRUNE_STEPS = 200;
@@ -135,7 +144,7 @@ export async function counted({ store, clock }, project, item) {
     SELECT h.* FROM placed p ${rowsOfRun(store)}
     WHERE p.place<=${RUNS_KEPT} AND p.again<=${REPEATS_KEPT} AND h.landed=1
     ORDER BY p.item,p.lost,p.at DESC,p.run DESC,h.test`,
-    [project, ...(item ? [item] : []), clock.now() - KEPT_MS]
+    [project, ...(item ? [item] : []), keptSince(clock.now())]
   );
   const steps = [];
   for (const own of Map.groupBy(rows, row => row.item).values()) {

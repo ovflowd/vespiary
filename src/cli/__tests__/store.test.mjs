@@ -27,9 +27,10 @@ import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { markMoved, writeMovedNote } from '#store/moved.mjs';
+import { cachePage, readForPage } from '#store/page-reads.mjs';
 import { fillEveryTable } from '#test/every-table.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
-import { createTestSchema, PG_URL } from '#test/stores.mjs';
+import { createTestDatabase, createTestSchema, PG_URL } from '#test/stores.mjs';
 
 import { databaseCheck, oldDatabasesCheck } from '../doctor/database.mjs';
 import { readRecord } from '../store/record.mjs';
@@ -1430,6 +1431,54 @@ describe('a database from outside, or a second try', () => {
     assert.ok(!name.includes('s3cret'), name);
     assert.match(name, /x=1/);
   });
+
+  // In that mode the database answers every read.
+  it(
+    'leaves nothing kept in a daemon that was running on PostgreSQL',
+    { skip: !PG_URL || Boolean(process.env.VESPIARY_TEST_CACHE_VERIFY) },
+    async () => {
+      await using own = await createTestDatabase(String(PG_URL));
+      await using n = await node({ TARGET: own.url });
+      const moved = await n.run(['store', 'move', 'env:TARGET', '--yes']);
+      assert.equal(moved.code, 0, moved.stderr);
+      // As the daemon opens it. It has no socket here, so nothing stops it.
+      const daemon = openStore({
+        ...postgres(own.url),
+        cache: true,
+        announce: true,
+      });
+      const marks = () =>
+        readForPage(() => {
+          cachePage();
+
+          return daemon.all(
+            'SELECT memory_suggested_at AS marked FROM projects ORDER BY id'
+          );
+        });
+      // A column that a restore takes from the backup: it keeps the names.
+      await daemon.run('UPDATE projects SET memory_suggested_at = 111');
+      // Before the backup, which so carries the mark the daemon has seen.
+      const then = await marks();
+      const plain = join(n.home, 'saved.db');
+      await daemon.backup(plain);
+      await daemon.run('UPDATE projects SET memory_suggested_at = 222');
+      await marks();
+      await marks();
+      const hits = daemon.cacheStats()?.hits;
+      const file = await sealed(n, plain);
+
+      const restored = await n.run(['restore', file, '--yes']);
+      // A server ends its side of a connection a moment later.
+      await delay(200);
+      const later = await marks();
+      await daemon.close();
+
+      assert.equal(restored.code, 0, restored.stderr);
+      assert.ok(then.length > 0);
+      assert.equal(hits, 1);
+      assert.deepEqual(later, then);
+    }
+  );
 
   it(
     'leaves PostgreSQL alone while another node still uses it',

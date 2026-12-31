@@ -4,6 +4,7 @@ import type { Settings, SettingsSection } from '#config/types.d.ts';
 import type { EventBus } from '#core/events.mjs';
 import type { Clock, Paths, Secrets, VespiaryEvent } from '#core/types.d.ts';
 import type {
+  CacheStats,
   Row,
   SqlValue,
   Store,
@@ -316,6 +317,8 @@ export interface Services extends ReviewServices, MachineServices {
     searchIndex(): Promise<boolean>;
     /** The version of SQLite, or of the PostgreSQL server. */
     version(): Promise<string>;
+    /** What the store's read cache holds and did, null without one. */
+    cache(): CacheStats | null;
   };
   backup: BackupService;
 }

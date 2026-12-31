@@ -140,12 +140,12 @@ const isMistyped = (url, driver) =>
  * the config, if any
  * @param {string | null} url - The resolved store URL
  * @param {(path: string) => string} inHome - Resolves a path in the home
- * @param {BootstrapFile['store']['synchronous']} synchronous - SQLite's
- * `synchronous` level
- * @returns {BootstrapConfig['store']} The driver, its URL and, for SQLite,
- * its `synchronous` level
+ * @param {Pick<BootstrapFile['store'], 'synchronous' | 'cache'>} settings
+ * - SQLite's `synchronous` level, and whether reads are kept
+ * @returns {BootstrapConfig['store']} The driver, its URL, whether it keeps
+ * reads and, for SQLite, its `synchronous` level
  */
-const resolveStore = (configured, url, inHome, synchronous) => {
+const resolveStore = (configured, url, inHome, { synchronous, cache }) => {
   const driver =
     configured ??
     (url && /^postgres(ql)?:\/\//.test(url) ? 'postgres' : 'sqlite');
@@ -157,14 +157,19 @@ const resolveStore = (configured, url, inHome, synchronous) => {
   }
 
   if (driver === 'sqlite') {
-    return { driver, url: inHome(url ?? SQLITE_FILE_NAME), synchronous };
+    return {
+      driver,
+      url: inHome(url ?? SQLITE_FILE_NAME),
+      synchronous,
+      cache,
+    };
   }
 
   if (!url) {
     throw invalid('store.driver postgres needs store.url (postgres://...)');
   }
 
-  return { driver, url };
+  return { driver, url, cache };
 };
 
 /**
@@ -271,12 +276,7 @@ export const loadBootstrapConfig = async (options = {}) => {
   const inHome = pathsIn(home);
   const storeUrl = await resolveNullableRef(file.store.url, env);
   const nodeToken = await resolveNullableRef(file.cluster.nodeToken, env);
-  const store = resolveStore(
-    file.store.driver,
-    storeUrl,
-    inHome,
-    file.store.synchronous
-  );
+  const store = resolveStore(file.store.driver, storeUrl, inHome, file.store);
 
   assertClusterFits(file.cluster, store.driver);
 

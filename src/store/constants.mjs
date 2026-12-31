@@ -236,3 +236,60 @@ export const COPY_PARAMETERS = 30_000;
 
 /** Reads a store as it is at one moment, however long that takes. */
 export const SNAPSHOT = Object.freeze({ unlimited: true, snapshot: true });
+
+/**
+ * The tables whose reads for a page may be kept in memory (`read-cache.mjs`). A
+ * statement is kept only when every table it names is here, so people and their
+ * rights, sign-ins, tokens, secrets, accounts, approvals, settings, `kv`,
+ * private chats and what quotes them (events, audit), and the table of a new
+ * migration, are always read from the database.
+ */
+export const CACHED_TABLES = new Set([
+  'board',
+  'check_history',
+  'ci_repair_steps',
+  'ci_results',
+  'ci_steps',
+  'ci_watch',
+  'job_comments',
+  'job_memory_history',
+  'job_prompts',
+  'job_relations',
+  'job_results',
+  'job_search',
+  'jobs',
+  'legacy_review_series',
+  'nodes',
+  'projects',
+  'review_extensions',
+  'samples',
+  'usage',
+]);
+
+/** How much the read cache holds, and the largest result it takes. */
+export const STORE_CACHE_BYTES = 32 * 1024 * 1024;
+export const STORE_CACHE_ENTRIES = 5000;
+export const STORE_CACHE_ENTRY_BYTES = 1024 * 1024;
+
+/** A statement with longer parameters is not kept: nobody asks it twice. */
+export const STORE_CACHE_PARAM_CHARS = 4096;
+
+/** How many statements the read cache remembers the analysis of. */
+export const STORE_CACHE_STATEMENTS = 1000;
+
+/**
+ * On PostgreSQL an entry ends after this long, for what changed the database
+ * without saying so, such as `psql`; a commit without an answer keeps the cache
+ * off for as long.
+ */
+export const PG_CACHE_TTL_MS = 60_000;
+export const PG_CACHE_HOLD_MS = 60_000;
+
+/** How long a daemon that is not alone stays off before it looks again. */
+export const PG_CACHE_OFF_MS = 1000;
+
+/** A lead seen this recently counts as another server on the database. */
+export const PG_CACHE_LEAD_MS = 5 * 60_000;
+
+/** How long a server may take to end a connection this side has closed. */
+export const PG_CLOSING_MS = 5000;

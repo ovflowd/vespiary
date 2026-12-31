@@ -1,4 +1,4 @@
-/** @import { Queryable, SqlValue, Store } from './types.d.ts' */
+/** @import { Queryable, SqlValue, Statement, Store } from './types.d.ts' */
 /** @import { SqlCondition } from '#services/types.d.ts' */
 
 /** The most an INTEGER column of postgres holds. */
@@ -28,6 +28,15 @@ const WRITE = /\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i;
  */
 export const isRead = sql =>
   SELECT.test(sql) || (WITH.test(sql) && !WRITE.test(sql));
+
+/**
+ * Whether a call surely only reads rows: `run` and `exec` never count.
+ *
+ * @param {Statement} statement - The call
+ * @returns {boolean} False when in doubt
+ */
+export const onlyReads = ({ kind, sql }) =>
+  (kind === 'all' || kind === 'get') && isRead(sql);
 
 /**
  * Appended to a SELECT whose row the transaction rewrites from what it read,

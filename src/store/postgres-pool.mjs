@@ -4,6 +4,7 @@ import { invalid } from '#core/errors.mjs';
 
 import {
   PG_ANSWER_MS,
+  PG_CLOSING_MS,
   PG_CONNECT_MS,
   PG_IDLE_TX_MS,
   PG_KEEPALIVE_MS,
@@ -95,6 +96,8 @@ const send = async (client, request, answerMs) => {
 /**
  * @typedef {object} Connections
  * @property {Set<Client>} open - Every connection, also one that is opening
+ * @property {Map<number, number>} closed - The server processes of closed ones,
+ * with when: a server ends its side a little later
  * @property {boolean} abandoned - Whether new ones are ended before their use
  */
 
@@ -136,7 +139,15 @@ const newClient = (config, connections, log) => {
   }
 
   connections.open.add(client);
-  client.once('end', () => connections.open.delete(client));
+  client.once('end', () => {
+    connections.open.delete(client);
+
+    const pid = /** @type {any} */ (client).processID;
+
+    if (pid) {
+      connections.closed.set(pid, performance.now());
+    }
+  });
   client.on('error', error => {
     // Not one that was dropped on purpose.
     if (connections.open.has(client)) {
@@ -177,6 +188,54 @@ const abandon = (connections, log) => {
     client.connection.stream.destroy();
   }
 };
+
+/**
+ * The server processes of the pool's connections, and of those closed in the
+ * last moments.
+ *
+ * @param {Connections} connections - The store's
+ * @returns {number[]} Their ids
+ */
+const processesOf = connections => {
+  for (const [pid, at] of connections.closed) {
+    if (performance.now() - at > PG_CLOSING_MS) {
+      connections.closed.delete(pid);
+    }
+  }
+
+  const open = [...connections.open].flatMap(client => {
+    const pid = /** @type {any} */ (client).processID;
+
+    return pid ? [pid] : [];
+  });
+
+  return [...open, ...connections.closed.keys()];
+};
+
+/**
+ * What tells a pool's connections from others.
+ *
+ * @param {Connections} connections - The store's
+ * @returns {Pick<PostgresPool, 'processes'>} The method
+ */
+const connectionIds = connections => ({
+  /**
+   * The server processes of this pool's connections.
+   *
+   * @returns {number[]} Their ids
+   */
+  processes: () => processesOf(connections),
+});
+
+/** The limits a store has unless its opener gives others. */
+const LIMITS = Object.freeze({
+  connectMs: PG_CONNECT_MS,
+  idleTxMs: PG_IDLE_TX_MS,
+  lockMs: PG_LOCK_MS,
+  poolWaitMs: PG_POOL_WAIT_MS,
+  statementMs: PG_STATEMENT_MS,
+  answerMs: PG_ANSWER_MS,
+});
 
 /**
  * Makes the pool, whose connections all have the limits.
@@ -238,17 +297,13 @@ const createPool = (
  * waiting for answers
  */
 export const openPool = ({ limits: given, log, ...options }) => {
-  const limits = {
-    connectMs: PG_CONNECT_MS,
-    idleTxMs: PG_IDLE_TX_MS,
-    lockMs: PG_LOCK_MS,
-    poolWaitMs: PG_POOL_WAIT_MS,
-    statementMs: PG_STATEMENT_MS,
-    answerMs: PG_ANSWER_MS,
-    ...given,
-  };
+  const limits = { ...LIMITS, ...given };
   /** @type {Connections} */
-  const connections = { open: new Set(), abandoned: false };
+  const connections = {
+    open: new Set(),
+    closed: new Map(),
+    abandoned: false,
+  };
   const pool = createPool(options, limits, { connections, log });
   let answered = false;
 
@@ -314,6 +369,7 @@ export const openPool = ({ limits: given, log, ...options }) => {
       }
     },
 
+    ...connectionIds(connections),
     /**
      * Gives the database up after `ms`, whatever still waits for it.
      *
