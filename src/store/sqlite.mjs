@@ -3,13 +3,14 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, invalid } from '#core/errors.mjs';
 
 import {
   LONGEST_TURN_MS,
   SQLITE_BUSY_TIMEOUT_MS,
   SQLITE_CONSTRAINT_PRIMARYKEY,
   SQLITE_CONSTRAINT_UNIQUE,
+  SQLITE_SYNCHRONOUS,
   STATEMENT_CACHE_SIZE,
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
@@ -26,6 +27,7 @@ import {
  * @import {
  *   Queryable,
  *   Row,
+ *   SqliteSynchronous,
  *   SqlValue,
  *   Store,
  *   StoreFileHealth,
@@ -76,9 +78,17 @@ const execute = statement => {
  * Opens the database file (owner-only) in WAL mode with foreign keys on.
  *
  * @param {string} path - The database file, or `:memory:`
+ * @param {SqliteSynchronous} synchronous - Its `synchronous` level
  * @returns {DatabaseSync} The open database
  */
-const openDatabase = path => {
+const openDatabase = (path, synchronous) => {
+  // Interpolated into a PRAGMA below, so only a known level.
+  if (!SQLITE_SYNCHRONOUS.includes(synchronous)) {
+    throw invalid(
+      `sqlite synchronous must be one of ${SQLITE_SYNCHRONOUS.join(', ')}`
+    );
+  }
+
   if (path !== IN_MEMORY) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   }
@@ -96,7 +106,7 @@ const openDatabase = path => {
   }
 
   db.exec('PRAGMA journal_mode = WAL');
-  db.exec('PRAGMA synchronous = FULL');
+  db.exec(`PRAGMA synchronous = ${synchronous}`);
   // The built-in LOWER folds ASCII only, and postgres folds every letter, so
   // a search ignoring case would differ between the stores outside ASCII.
   db.function('lower', { deterministic: true }, text =>
@@ -216,11 +226,12 @@ const createDirectQueries = (db, prepare) => ({
  * issued inside a transaction body (even through other services) onto that
  * transaction instead of deadlocking on the mutex.
  *
- * @param {{ path: string }} options - The database file, or `:memory:`
+ * @param {{ path: string, synchronous?: SqliteSynchronous }} options - The
+ * database file, or `:memory:`, and its `synchronous` level, FULL by default
  * @returns {Store} The store
  */
-export const openSqliteStore = ({ path }) => {
-  const db = openDatabase(path);
+export const openSqliteStore = ({ path, synchronous = 'FULL' }) => {
+  const db = openDatabase(path, synchronous);
   const cache = createStatementCache(db);
   const direct = createDirectQueries(db, cache.prepare);
   const exclusive = createFairMutex(LONGEST_TURN_MS);

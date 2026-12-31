@@ -48,8 +48,8 @@ export const renderCiUnit = manifest => {
     `Environment=AGENT_TOOLSDIRECTORY=${layout.ciDir}/slots/%i/tools`,
     // A runner too old for GitHub exits 7 instead of a generic 1.
     'Environment=ACTIONS_RUNNER_RETURN_VERSION_DEPRECATED_EXIT_CODE=1',
-    `Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=${layout.ciBin}/job-started`,
-    `Environment=ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${layout.ciBin}/job-completed`,
+    `Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=${layout.ciBin}/job-started.sh`,
+    `Environment=ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${layout.ciBin}/job-completed.sh`,
     `Environment=VESPIARY_CI_EVENTS=${layout.ciDir}/events/%i`,
     'UMask=0077',
     `ExecStartPre=+${layout.ciBin}/slot-credential %i`,

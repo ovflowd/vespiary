@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   chmod,
+  chown,
   mkdir,
   mkdtemp,
   readdir,
@@ -232,6 +233,34 @@ ln -sfn ${precious} .profile
     );
   });
 }
+
+describe('the cleanup record of a GitHub slot', () => {
+  it("is readable through the state directory's group under the unit's umask", async () => {
+    await leaveSession(github);
+
+    // A group a new file does not get by itself, where the user has a second.
+    const group =
+      process.getgroups?.().find(gid => gid !== process.getgid?.()) ?? -1;
+    // A sandbox may list a group that it does not let a file take.
+    await chown(join(root, 'ci', 'state'), -1, group).catch(() => {});
+
+    const umask = process.umask(0o077);
+    let result;
+
+    try {
+      result = host.run(github.script(), github.args);
+    } finally {
+      process.umask(umask);
+    }
+
+    const record = await stat(join(root, 'ci', 'state', '1'));
+    const parent = await stat(join(root, 'ci', 'state'));
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(record.mode & 0o777, 0o640);
+    assert.equal(record.gid, parent.gid);
+  });
+});
 
 describe('a GitHub slot whose home cannot be filled', () => {
   it('is recorded as failed, so that it takes no job', async () => {

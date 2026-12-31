@@ -1,6 +1,13 @@
 export const STORE_DRIVERS = /** @type {const} */ (['sqlite', 'postgres']);
 
 /**
+ * The `synchronous` levels a SQLite store may use. FULL fsyncs the WAL on every
+ * commit; NORMAL only at checkpoints, which in WAL mode can lose the last
+ * commits to a power cut or OS crash but never corrupts the database.
+ */
+export const SQLITE_SYNCHRONOUS = /** @type {const} */ (['FULL', 'NORMAL']);
+
+/**
  * Prepared statements a SQLite store keeps, least recently used evicted first.
  */
 export const STATEMENT_CACHE_SIZE = 200;
