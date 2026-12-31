@@ -177,7 +177,8 @@ need no word of the reviewer. A step is never counted as left out when:
 - the change removes one of its test files, or edits one and the reviewer wants
   to skip it;
 - it has results for fewer than 10 landed commits, ended without a result since
-  it last passed, or has no later result for three days since it was left out;
+  it last passed, or has no later result since it was left out, for three days or
+  since the run after that landing ended without one;
 - it usually takes less than a minute, or picks its own tests without a `whole`
   command.
 
@@ -203,10 +204,13 @@ to come, and nothing passed in between. A failure found after the queue did not
 run the check raises an alert, and so does a run after the landing that ends
 without a result, and a check that has not run three days after it was queued or,
 without a run, after the landing. Until that run reports, the next change can
-still leave the check out.
+still leave the check out. Its results count from the time of the landing, so a
+late pass says nothing about what landed since.
 
 The queue decides once for each candidate, and the check, the approval and the
-push read the same choice. The target runs the same checks as the candidate. These
+push read the same choice. Right before the push it reads the history again: if a
+check that it left out now has to run, or it stopped following plans, the
+candidate starts over. The target runs the same checks as the candidate. These
 always run every check:
 
 - a batch of more than one job;
