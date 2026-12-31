@@ -173,7 +173,10 @@ itself: run them on the server, as the user of the daemon, while it is stopped. 
 and `--config`, and `move` and `restore` ask before they act unless you pass `--yes`. Restore only a
 backup that you made: where the database holds nothing yet, `restore` also asks about its settings
 that run programs or decide who signs in, and it asks what projects that only the backup has would
-run; `--accept-settings` answers both. `--key-file` gives the key of a backup made with another one,
+run; `--accept-settings` answers both. Onto an empty installation it also lists the backup's
+credentials with where each can be sent, and asks whether to keep them (`--keep-credentials`; see
+[keeping the credentials](deployment/bare-metal.md#keeping-the-credentials-on-an-empty-installation)).
+`--key-file` gives the key of a backup made with another one,
 and `--plain` takes an unencrypted backup from before 0.3.0. See
 [restoring](deployment/bare-metal.md#restoring) and
 [moving](deployment/bare-metal.md#moving-between-sqlite-and-postgresql).

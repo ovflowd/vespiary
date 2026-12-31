@@ -11,7 +11,11 @@ import { conflict } from '#core/errors.mjs';
 import { readFileOrNull } from '#core/fs.mjs';
 import { cutText } from '#core/text.mjs';
 import { removeLeftovers } from '#services/backup.mjs';
-import { BACKUP_DIR_PREFIX, UPLOAD_DIR_PREFIX } from '#services/constants.mjs';
+import {
+  BACKUP_DIR_PREFIX,
+  OFFER_DIR_PREFIX,
+  UPLOAD_DIR_PREFIX,
+} from '#services/constants.mjs';
 import { parseKey } from '#store/backup-key.mjs';
 import { findBackup } from '#store/backup-library.mjs';
 
@@ -20,6 +24,7 @@ import { lockOffline } from './offline.mjs';
 import { restoreStore } from './restore.mjs';
 
 /** @import { PendingRestore, RestoreOutcome, RestoreReport } from '#services/backup-types.d.ts' */
+/** @import { CredentialOffer } from '#services/restore-types.d.ts' */
 /** @import { OfflineNode, RestoreResult } from './types.d.ts' */
 
 /** How many names a report lists, and how long each may be. */
@@ -39,8 +44,21 @@ const listed = lines =>
  * @param {RestoreResult} result - What was done
  * @returns {RestoreReport} What came back without, or switched off
  */
-const reportOf = ({ running, settings, held, access, rights }) => ({
+const reportOf = ({
+  running,
+  settings,
+  held,
+  access,
+  rights,
+  credentials,
+}) => ({
   withoutCredential: listed(running.bare),
+  credentialsKept: listed(
+    credentials.map(
+      ({ what, name, to }) =>
+        `${what} ${name}${to.length ? ` (${to.join(', ')})` : ''}`
+    )
+  ),
   credentialsNotBack: running.secrets ?? 0,
   projects: listed(running.projects),
   switchedOff: listed(running.left),
@@ -75,6 +93,13 @@ const apply = async (node, pending) => {
     sha256: pending.sha256,
     ...(pending.key && { key: parseKey(pending.key) }),
     dashboard: pending.by,
+    keepCredentials: Boolean(pending.keep),
+    /**
+     * What the owner saw and accepted, when they asked.
+     *
+     * @returns {Promise<CredentialOffer[]>} It
+     */
+    askCredentials: async () => pending.keep ?? [],
     /**
      * A database that somebody asked on the dashboard about holds people.
      *
@@ -163,6 +188,7 @@ export const applyPendingRestore = async node => {
   await removeLeftovers(held.paths.run, [
     BACKUP_DIR_PREFIX,
     UPLOAD_DIR_PREFIX,
+    OFFER_DIR_PREFIX,
     WORK_DIR,
   ]);
   const outcome = await applyHeld(held);

@@ -3,6 +3,7 @@ import type { Paths, Secrets } from '#core/types.d.ts';
 import type { RestoreBy } from '#services/backup-types.d.ts';
 import type {
   AccessEnded,
+  CredentialOffer,
   RightsKept,
   RunningKept,
   StoreUse,
@@ -89,6 +90,11 @@ export interface RestoreOptions {
   plain?: boolean;
   /** What the file must still be. */
   sha256?: string;
+  /**
+   * Somebody said to keep the backup's credentials, which only a restore onto
+   * an empty installation does.
+   */
+  keepCredentials?: boolean;
   /** Who asked on the dashboard, when the daemon applies it at its start. */
   dashboard?: RestoreBy;
   /**
@@ -100,6 +106,14 @@ export interface RestoreOptions {
    * Asked with what the projects only the backup has would run; true keeps it.
    */
   askRunning: (lines: string[]) => Promise<boolean>;
+  /**
+   * Asked, where the installation is empty, with the credentials the backup
+   * holds; only those returned as they were listed are kept.
+   */
+  askCredentials: (
+    list: CredentialOffer[],
+    people: PeopleAfter
+  ) => Promise<CredentialOffer[]>;
 }
 
 export interface RestoreResult {
@@ -118,4 +132,6 @@ export interface RestoreResult {
   settings: string[];
   /** What only the backup has, which came back switched off. */
   running: RunningKept;
+  /** The credentials of the backup that were kept. */
+  credentials: CredentialOffer[];
 }

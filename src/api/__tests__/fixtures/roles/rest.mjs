@@ -30,6 +30,7 @@ export const REST_ROUTES = {
   'GET /api/v1/backups/status': 'owner',
   'POST /api/v1/backups': 'owner',
   'POST /api/v1/backups/:id/restore': 'owner',
+  'POST /api/v1/backups/:id/restore/credentials': 'owner',
   'POST /api/v1/backups/key/change': 'owner',
   'POST /api/v1/backups/key/show': 'owner',
   'POST /api/v1/backups/upload': 'owner',

@@ -2351,14 +2351,14 @@
         ]
       }
     },
-    "/api/v1/backups/{id}/restore": {
+    "/api/v1/backups/{id}/restore/credentials": {
       "post": {
-        "operationId": "restoreBackup",
+        "operationId": "offerBackupCredentials",
         "tags": [
           "Status"
         ],
-        "summary": "Restart Vespiary and restore a kept backup",
-        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nVerifies the whole file, then stops the daemon to start again, which puts the backup in place of the database before it opens it; a restore that fails leaves the database as it was. It waits at most 5 minutes for that start. It ends all sign-ins and tokens, holds jobs, review loops, requests and merge queues, keeps projects, stored credentials, MCP servers, node file rules, owners’ passkeys and the settings that run, reach or approve something as they are, and switches off what only the backup has. Refused while a job runs or another node uses the database, or where the disk has too little free space (`409`). Needs a passkey confirmation. Audited as `store.restore.request`.",
+        "summary": "Which credentials of an upload a restore could keep",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nFor the session that uploaded the file, on an installation with no job, no stored credential and nobody else: `{ \"ask\": true, \"list\", \"credentials\": [{ \"what\", \"name\", \"to\" }], \"people\": [\"…\"] }`, `to` holding every address the credential can be sent to and `people` naming the backup’s other people, who come back without any role, right or passkey. Else `{ \"ask\": false }`. Restore with `keepCredentials` set to `list` to keep them; they stay off until turned on. Needs a passkey confirmation.",
         "parameters": [
           {
             "name": "id",
@@ -2380,6 +2380,69 @@
                   "key": {
                     "type": "string",
                     "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "passkeySession": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/backups/{id}/restore": {
+      "post": {
+        "operationId": "restoreBackup",
+        "tags": [
+          "Status"
+        ],
+        "summary": "Restart Vespiary and restore a kept backup",
+        "description": "An owner dashboard session only. Tokens and the socket are refused.\n\nVerifies the whole file, then stops the daemon to start again, which puts the backup in place of the database before it opens it; a restore that fails leaves the database as it was. It waits at most 5 minutes for that start. It ends all sign-ins and tokens, holds jobs, review loops, requests and merge queues, keeps projects, stored credentials, MCP servers, node file rules, owners’ passkeys and the settings that run, reach or approve something as they are, and switches off what only the backup has. With `keepCredentials` it keeps the listed credentials of the backup on an empty installation, checked again as it is applied. Refused while a job runs or another node uses the database, or where the disk has too little free space (`409`). Needs a passkey confirmation. Audited as `store.restore.request`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,100}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "keepCredentials": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
                   }
                 },
                 "additionalProperties": false

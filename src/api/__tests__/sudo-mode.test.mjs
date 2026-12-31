@@ -1308,6 +1308,13 @@ const cases = () => [
     elsewhere: /only an owner signed in to the dashboard/,
   },
   {
+    route: 'POST /api/v1/backups/:id/restore/credentials',
+    path: '/backups/x/restore/credentials',
+    sentence: 'Read which credentials of this backup a restore could keep',
+    token: false,
+    elsewhere: /only an owner signed in to the dashboard/,
+  },
+  {
     route: 'POST /api/v1/backups/:id/restore',
     path: '/backups/x/restore',
     sentence: 'Restart Vespiary and replace its database with this backup',

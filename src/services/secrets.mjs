@@ -94,7 +94,7 @@ export const refToId = ref => ref.slice(REF_PREFIX.length);
  * @param {Pick<SecretMeta, 'id' | 'kind' | 'label'>} meta - The secret
  * @returns {boolean} Whether the credential is private to a record
  */
-const isRecordMade = ({ id, kind, label }) =>
+export const isRecordMade = ({ id, kind, label }) =>
   id.endsWith('owned') ||
   (!id.endsWith('manual') && LEGACY_RECORD.test(`${kind} ${label}`));
 

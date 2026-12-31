@@ -9,6 +9,7 @@ import { inspectBackup } from '#store/backup-seal.mjs';
 import { examples } from '../arguments.mjs';
 import { bind } from '../context.mjs';
 import { escapeControls, formatBytes } from '../format.mjs';
+import { credentialsAsker, keepOption, printKept } from '../store/keep.mjs';
 import { moveStore } from '../store/move.mjs';
 import { openOffline } from '../store/offline.mjs';
 import { restoreStore } from '../store/restore.mjs';
@@ -170,8 +171,10 @@ const printRunning = (
  */
 const printRestore = (ctx, result) => {
   const { out } = ctx;
-  const { access, held, rights, kept, settings, running } = result;
+  const { access, held, rights, kept, settings, running, credentials } = result;
   printValues(ctx, result);
+
+  printKept(ctx, credentials);
 
   if (kept) {
     out.line(
@@ -434,7 +437,7 @@ const runRestore = async (ctx, file) => {
   }
 
   await ctx.confirm(
-    `Replace the database of ${node.config.home} with ${file}? What was done since the backup is lost. ${ends} Open and unused approvals and standing approvals end, runner pools stop, and unfinished jobs and merge queues wait for you. Settings, projects and stored credentials in use that run programs, decide who signs in or say where a token goes stay; accounts only the backup has come back without their credential. Restore only a backup that you made and kept to yourself.${unchecked}`
+    `Replace the database of ${node.config.home} with ${file}? What was done since the backup is lost. ${ends} Open and unused approvals and standing approvals end, runner pools stop, and unfinished jobs and merge queues wait for you. Settings, projects and stored credentials in use that run programs, decide who signs in or say where a token goes stay; accounts only the backup has come back without their credential, unless this installation is empty and you keep them. Restore only a backup that you made and kept to yourself.${unchecked}`
   );
 
   const path = resolve(ctx.io.cwd, file);
@@ -446,6 +449,7 @@ const runRestore = async (ctx, file) => {
     ...(key && { key }),
     askSettings: settingsAsker(ctx),
     askRunning: runningAsker(ctx),
+    askCredentials: credentialsAsker(ctx),
   });
 
   ctx.out.result(result, data => printRestore(ctx, data));
@@ -459,7 +463,7 @@ const runRestore = async (ctx, file) => {
  * @returns {void}
  */
 const registerRestore = (io, program) => {
-  const restore = offlineOptions(program.command('restore'))
+  const restore = keepOption(offlineOptions(program.command('restore')))
     .argument('<file>', 'a backup of vespiary backup')
     .option(
       '--key-file <file>',

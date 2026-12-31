@@ -3,7 +3,7 @@
  * them it leaves off whatever the answer is.
  */
 import { scrubText } from '#core/scrub.mjs';
-import { shownAddress } from '#core/url.mjs';
+import { shownAddress, shownText } from '#core/url.mjs';
 import { asColumn, toJson } from '#store/columns.mjs';
 
 import { settingsFor } from './ci.mjs';
@@ -15,7 +15,7 @@ import { settingsFor } from './ci.mjs';
  * @param {string} text - Of a project of the backup
  * @returns {string} It as a person is shown it
  */
-const scrubbed = text => scrubText(text, Infinity);
+const scrubbed = text => shownText(text, part => scrubText(part, Infinity));
 
 /**
  * What a project would run, as the confirm question names it.

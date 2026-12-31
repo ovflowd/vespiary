@@ -3,7 +3,11 @@ import type { Readable } from 'node:stream';
 
 import type { BackupEntry } from '#store/types.d.ts';
 
-import type { AccessEnded, WorkHeld } from './restore-types.d.ts';
+import type {
+  AccessEnded,
+  CredentialOffer,
+  WorkHeld,
+} from './restore-types.d.ts';
 
 export interface BackupService {
   readonly failedAt: number | null;
@@ -20,10 +24,19 @@ export interface BackupService {
   showKey(): Promise<{ id: string; key: string }>;
   changeKey(): Promise<{ id: string }>;
   noteRestore(outcome: RestoreOutcome): Promise<void>;
+  offerCredentials(request: {
+    id: string;
+    key?: string;
+    by: RestoreBy;
+    sessionKey?: string;
+  }): Promise<CredentialsOffered | null>;
   requestRestore(request: {
     id: string;
     key?: string;
     by: RestoreBy;
+    sessionKey?: string;
+    /** The digest of the list of credentials that the owner accepted. */
+    keepCredentials?: string;
   }): Promise<{
     id: string;
     sha256: string;
@@ -46,6 +59,17 @@ export interface RestoreBy {
   personId: string | null;
 }
 
+/** What an owner is asked before their upload is restored. */
+export interface CredentialsOffered {
+  /** Of the file the list was read from. */
+  sha256: string;
+  /** Of the list, which the answer names. */
+  list: string;
+  credentials: CredentialOffer[];
+  /** The backup's other people, who come back without any right. */
+  people: string[];
+}
+
 /** A restore that the next start of the daemon applies. */
 export interface PendingRestore {
   id: string;
@@ -54,6 +78,8 @@ export interface PendingRestore {
   /** Only a key that was typed: the server's own is read at the start. */
   key?: string;
   by: RestoreBy;
+  /** The credentials the owner said to keep, as they were shown to them. */
+  keep?: CredentialOffer[];
   expiresAt: number;
 }
 
@@ -74,6 +100,8 @@ export interface RestoreOutcome {
 export interface RestoreReport {
   /** Accounts, profiles, file remotes and runner pools only the backup had. */
   withoutCredential: string[];
+  /** Credentials of the backup that the owner kept, with where they go. */
+  credentialsKept: string[];
   /** Stored credentials only the backup had, which did not come back. */
   credentialsNotBack: number;
   /** Projects only the backup had, their merge queues paused. */

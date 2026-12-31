@@ -331,7 +331,11 @@ export const createGithubReconciler = (ctx, deps, notInstalled) => {
    * @returns {Promise<void>}
    */
   const run = async (pool, found) => {
-    if (found === null) {
+    // A restore kept its credential: nothing uses it before a person starts
+    // the pool.
+    const held = pool.status.held && pool.desired === 'stopped';
+
+    if (found === null || held) {
       return;
     }
 

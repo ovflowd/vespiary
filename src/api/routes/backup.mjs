@@ -18,7 +18,7 @@ import { validate } from '../validation.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { Readable } from 'node:stream' */
 /** @import { SensitiveAction, SensitiveLine } from '#access/sensitive.mjs' */
-/** @import { StoreBackup } from '#services/backup-types.d.ts' */
+/** @import { RestoreBy, StoreBackup } from '#services/backup-types.d.ts' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 /** The longest backup that the dashboard takes. */
@@ -39,8 +39,16 @@ export const backupIdParams = z.strictObject({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,100}$/i, 'not the id of a backup'),
 });
 
+export const offerBody = z.strictObject({
+  key: z.string().max(200).optional(),
+});
+
 export const restoreBody = z.strictObject({
   key: z.string().max(200).optional(),
+  keepCredentials: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'not the digest of a list of credentials')
+    .optional(),
 });
 
 /**
@@ -224,9 +232,11 @@ const upload = async (ctx, request, reply) => {
   }
 
   const key = request.headers[BACKUP_KEY_HEADER];
+  const { sessionKey } = authOf(request);
   const length = Number(request.headers['content-length']);
   const { sha256, ...backup } = await ctx.services.backup.upload(source, {
     maxBytes: MAX_BACKUP_UPLOAD_BYTES,
+    ...(sessionKey && { sessionKey }),
     ...(length >= 0 && { size: length }),
     ...(typeof key === 'string' && { key }),
   });
@@ -275,6 +285,52 @@ const changeKey = async (ctx, request) => {
 };
 
 /**
+ * @param {FastifyRequest} request - The request
+ * @returns {{ by: RestoreBy, sessionKey?: string }} Who asks
+ */
+const asker = request => {
+  const { actor, personId, sessionKey } = authOf(request);
+
+  return {
+    by: { actor, personId: personId ?? null },
+    ...(sessionKey && { sessionKey }),
+  };
+};
+
+/**
+ * The credentials of an upload that the one who sent it may keep, where this
+ * installation is empty.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {FastifyReply} reply - The reply
+ * @returns {Promise<unknown>} The list, or that nothing is asked
+ */
+const offerCredentials = async (ctx, request, reply) => {
+  const { id } = validate(backupIdParams, request.params, 'params');
+  const { key } = validate(offerBody, request.body ?? {}, 'restore');
+  const found = await ctx.services.backup.offerCredentials({
+    id,
+    ...(key && { key }),
+    ...asker(request),
+  });
+  reply.header('cache-control', 'no-store');
+
+  return found
+    ? {
+        ask: true,
+        list: found.list,
+        credentials: found.credentials.map(({ what, name, to }) => ({
+          what,
+          name,
+          to,
+        })),
+        people: found.people,
+      }
+    : { ask: false };
+};
+
+/**
  * Notes a restore, answers, and starts the daemon again to apply it.
  *
  * @param {RouteContext} ctx - The route context
@@ -285,7 +341,11 @@ const changeKey = async (ctx, request) => {
 const restore = async (ctx, request, reply) => {
   const { restart } = ctx;
   const { id } = validate(backupIdParams, request.params, 'params');
-  const { key } = validate(restoreBody, request.body ?? {}, 'restore');
+  const { key, keepCredentials } = validate(
+    restoreBody,
+    request.body ?? {},
+    'restore'
+  );
 
   if (!restart) {
     throw unavailable(
@@ -293,16 +353,19 @@ const restore = async (ctx, request, reply) => {
     );
   }
 
-  const auth = authOf(request);
   const waits = await ctx.services.backup.requestRestore({
     id,
     ...(key && { key }),
-    by: { actor: auth.actor, personId: auth.personId ?? null },
+    ...(keepCredentials && { keepCredentials }),
+    ...asker(request),
   });
   await audit(ctx.services, request, {
     action: 'store.restore.request',
     target: id,
-    data: { sha256: waits.sha256 },
+    data: {
+      sha256: waits.sha256,
+      ...(keepCredentials && { keepFromBackup: true }),
+    },
   });
   // Once the answer is out: the daemon stops. Also when the browser left while
   // the file was verified, which `close` would have told already.
@@ -359,6 +422,16 @@ const ROUTES = [
     preHandler: requireAdmin(),
     sensitive: asks('restores', 'Change the backup key'),
     handler: changeKey,
+  },
+  {
+    method: 'POST',
+    url: '/backups/:id/restore/credentials',
+    preHandler: inPerson(),
+    sensitive: asks(
+      'restores',
+      'Read which credentials of this backup a restore could keep'
+    ),
+    handler: offerCredentials,
   },
   {
     method: 'POST',

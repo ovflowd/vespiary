@@ -4,6 +4,7 @@
  * them, with their secrets, and what only the backup has comes back without one.
  */
 import { secretPaths } from '#config/settings.mjs';
+import { shownAddress } from '#core/url.mjs';
 import { asColumn, fromJson, toJson } from '#store/columns.mjs';
 
 import { readSettings } from './restore-settings.mjs';
@@ -16,6 +17,8 @@ import { isSecretRef, refToId } from './secrets.mjs';
  * @typedef {object} Holder
  * @property {'accounts' | 'git_accounts' | 'git_profiles' | 'file_remotes' | 'runner_pools'} table
  * - A table whose rows use a stored credential
+ * @property {string[]} back - The columns that a row only the backup has gets
+ * again when its credential is kept
  * @property {string[][]} unique - Its columns that no two rows may share
  * @property {Row} off - What a row only the backup has is changed to
  * @property {string} what - What a person calls a row
@@ -25,11 +28,12 @@ import { isSecretRef, refToId } from './secrets.mjs';
  */
 
 /** @type {readonly Holder[]} */
-const HOLDERS = [
+export const HOLDERS = [
   {
     table: 'accounts',
     unique: [['provider', 'label']],
     off: { secret_id: null, enabled: 0 },
+    back: ['secret_id'],
     what: 'provider account',
     named: ['provider', 'label'],
   },
@@ -37,6 +41,7 @@ const HOLDERS = [
     table: 'git_accounts',
     unique: [['label']],
     off: { secret_ref: null, is_default: 0, person_default: 0 },
+    back: ['secret_ref'],
     what: 'Git account',
     named: ['label'],
     sentTo: ['api_url', 'host'],
@@ -52,6 +57,7 @@ const HOLDERS = [
       is_default: 0,
       person_default: 0,
     },
+    back: ['secret_ref', 'signing', 'hosts'],
     what: 'Git profile',
     named: ['name'],
   },
@@ -59,6 +65,7 @@ const HOLDERS = [
     table: 'file_remotes',
     unique: [['name']],
     off: { secret_ref: null },
+    back: ['secret_ref'],
     what: 'file remote',
     named: ['name'],
     sentTo: ['host'],
@@ -67,6 +74,7 @@ const HOLDERS = [
     table: 'runner_pools',
     unique: [['name'], ['node_id', 'kind']],
     off: { secret_ref: null },
+    back: ['secret_ref'],
     what: 'runner pool',
     named: ['name'],
   },
@@ -89,12 +97,30 @@ const REFERENCES = [
  * @param {Row} row - A row of it
  * @returns {string} The row as a person knows it
  */
-const nameOf = ({ what, named, sentTo }, row) => {
+export const nameOf = ({ what, named, sentTo }, row) => {
   const name = `${what} ${named.map(key => row[key]).join('/')}`;
   const address = sentTo?.map(key => row[key]).find(Boolean);
 
-  return address ? `${name} (${address})` : name;
+  return address ? `${name} (${shownAddress(String(address))})` : name;
 };
+
+/**
+ * Some lookups take an id or a name, so neither of a row may be the other one
+ * of a row in use either.
+ *
+ * @param {Holder} holder - The table
+ * @param {Row} row - A row of the backup
+ * @param {Row[]} current - Its rows in use
+ * @returns {boolean} Whether one in use comes back in its place: it is the
+ * same row, or takes its name
+ */
+export const isTaken = ({ unique, named }, row, current) =>
+  current.some(
+    mine =>
+      mine.id === row.id ||
+      unique.some(columns => columns.every(key => mine[key] === row[key])) ||
+      named.some(key => row[key] === mine.id || mine[key] === row.id)
+  );
 
 /**
  * @param {Queryable} db - The database in use now
@@ -156,25 +182,13 @@ const putSecrets = async (db, secrets) => {
  * credential
  */
 const keepHolder = async (db, holder, current) => {
-  const { table, unique, named, off } = holder;
-  const ids = new Set(current.map(row => row.id));
+  const { table, off } = holder;
   const restored = await db.all(`SELECT * FROM ${table}`);
   /** @type {string[]} */
   const bare = [];
 
   for (const row of restored) {
-    // One in use comes back as it is, and takes its name. Some lookups take an
-    // id or a name, so neither of a row may be the other one of a row in use.
-    const taken =
-      ids.has(row.id) ||
-      current.some(
-        mine =>
-          unique.some(columns =>
-            columns.every(key => mine[key] === row[key])
-          ) || named.some(key => row[key] === mine.id || mine[key] === row.id)
-      );
-
-    if (taken) {
+    if (isTaken(holder, row, current)) {
       await db.run(`DELETE FROM ${table} WHERE id = ?`, [row.id]);
       continue;
     }
@@ -309,20 +323,23 @@ export const keepCredentials = async (db, current) => {
 /**
  * Removes every secret that the backup brings and nothing in use has: one that
  * was deleted since stays deleted. A setting that a person accepted keeps what
- * it names.
+ * it names. Where a person was asked about the credentials, only their yes
+ * keeps one, so that a setting this version cannot read keeps none.
  *
  * @param {Queryable} db - The restored database, with its final settings
  * @param {Row[]} current - The secrets of the database in use
+ * @param {string[]} [accepted] - Those of the backup that somebody kept, where
+ * they were asked
  * @returns {Promise<number>} How many did not come back
  */
-export const pruneSecrets = async (db, current) => {
+export const pruneSecrets = async (db, current, accepted) => {
   const settings = await readSettings(db);
   const value = fromJson(settings.get('messaging')?.value, null);
   const named = secretPaths('messaging', value)
     .map(path => path.reduce((found, key) => found?.[key], value))
     .filter(ref => isSecretRef(ref))
     .map(ref => refToId(ref));
-  const keep = new Set([...current.map(row => row.id), ...named]);
+  const keep = new Set([...current.map(row => row.id), ...(accepted ?? named)]);
   const stored = await db.all('SELECT id FROM secrets');
   const gone = stored.filter(row => !keep.has(row.id));
 

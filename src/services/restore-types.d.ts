@@ -46,10 +46,41 @@ export interface RunningState {
 
 /** What is in use, as far as what runs is kept by it. */
 export type RunningUse = RunningState & {
+  /** Its owners, whole. */
+  owners: Row[];
   settings: Map<string, Row>;
   secrets: Row[];
   inUse: boolean;
 };
+
+/** A credential of a backup, and where it can go. */
+export interface CredentialOffer {
+  /** Which it is, the same when asked and when applied. */
+  key: string;
+  /** Such as `Git account`. */
+  what: string;
+  name: string;
+  /** Every address it can be sent to, also those set by settings. */
+  to: string[];
+}
+
+/** Who is there after a restore of an empty installation. */
+export interface PeopleAfter {
+  /** People of the backup who are not here now, with their roles as they will
+   * be. */
+  back: { name: string; roles: string[] }[];
+  /** Who is here now and not after. */
+  gone: string[];
+}
+
+/** The parts of a backup that hold or name a credential. */
+export interface Offered {
+  holders: Record<string, Row[]>;
+  secrets: Row[];
+  people: Row[];
+  settings: Map<string, Row>;
+  catalog: any;
+}
 
 /** What came back switched off. */
 export interface RunningKept {
@@ -73,6 +104,7 @@ export type CurrentState = Rights &
     settings: Map<string, Row>;
     /** Whether it has a person or a job. */
     inUse: boolean;
+    hasJob: boolean;
     /** Running jobs. */
     running: number;
     /** Its owners, whole. */

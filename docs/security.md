@@ -2653,7 +2653,9 @@ What this does not protect against:
 - **A sign-in with `gh` or `glab` and a classic token reach all repositories of the person.** A
   fine-grained token for only the repositories concerned, without administration rights, is better.
 - **A removed credential still works at its host.** A restore does not bring it back to Vespiary,
-  but `--keep-access` brings back removed sign-ins and tokens of Vespiary. Revoke it at the host.
+  except where you keep the credentials of an old backup on an
+  [empty installation](deployment/bare-metal.md#keeping-the-credentials-on-an-empty-installation),
+  and `--keep-access` brings back removed sign-ins and tokens of Vespiary. Revoke it at the host.
 - **A credential no host confirmed is not masked** in diffs and issue texts unless its format is known.
   That is a person's SSH key, or their token for a plain Git host: anybody could type any words there
   and hide them from whoever reviews a job.

@@ -17,6 +17,7 @@ import { liveNodes, otherMembers, runningJobs } from './store-move.mjs';
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { Store } from '#store/types.d.ts' */
 /** @import { PendingRestore, RestoreBy } from './backup-types.d.ts' */
+/** @import { CredentialOffer } from './restore-types.d.ts' */
 
 /** How long it waits for the daemon to start again. */
 export const RESTORE_WAIT_MS = 5 * MINUTE_MS;
@@ -56,14 +57,16 @@ const assertIdle = async (store, nodeId) => {
  *
  * @param {{ store: Store, paths: Paths, nodeId: string }} deps - The database
  * in use, the paths and this node
- * @param {{ id: string, key?: string, by: RestoreBy }} request - Which backup,
- * the key where it was made with another one, and who asks
+ * @param {{ id: string, key?: string, by: RestoreBy, keep?: CredentialOffer[],
+ * expected?: string }} request - Which backup, the key where it was made with
+ * another one, who asks, the credentials they accepted, and what the file must
+ * be for that
  * @returns {Promise<{ id: string, sha256: string, madeAt: number,
  * expiresAt: number }>} What waits
  */
 export const requestRestore = async (
   { store, paths, nodeId },
-  { id, key, by }
+  { id, key, by, keep, expected }
 ) => {
   await assertIdle(store, nodeId);
   const { path, entry } = await findBackup(paths.home, id);
@@ -76,6 +79,11 @@ export const requestRestore = async (
   }
 
   const { sha256 } = await openSealedFile(path, { key: used });
+
+  if (expected && sha256 !== expected) {
+    throw conflict('this is not the file that was uploaded: upload it again');
+  }
+
   const expiresAt = Date.now() + RESTORE_WAIT_MS;
   /** @type {PendingRestore} */
   const pending = {
@@ -83,6 +91,7 @@ export const requestRestore = async (
     sha256,
     ...(key && { key: formatKey(used) }),
     by,
+    ...(keep && { keep }),
     expiresAt,
   };
   await writeFileAtomic(

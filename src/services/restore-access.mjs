@@ -67,12 +67,14 @@ export const readCurrent = async db => {
   const run = await readRunning(db);
   const people = await db.all('SELECT * FROM people');
 
+  const hasJob = Boolean(job);
+
   return {
     ...rights,
     ...run,
     settings,
-    inUse:
-      rights.people.length > 0 || rights.secrets.length > 0 || Boolean(job),
+    hasJob,
+    inUse: rights.people.length > 0 || rights.secrets.length > 0 || hasJob,
     running,
     owners: people.filter(row => fromJson(row.roles, []).includes('owner')),
   };

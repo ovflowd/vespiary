@@ -13,6 +13,7 @@ import { socketAnswers } from '#core/net.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
+import { liveNodes, otherMembers } from '#services/store-move.mjs';
 import { openStore } from '#store/index.mjs';
 import { readMovedNote } from '#store/moved.mjs';
 
@@ -165,4 +166,30 @@ export const openExisting = async ({ driver, url }) => {
   }
 
   return opened;
+};
+
+/**
+ * Refuses to replace a database that other nodes may be writing.
+ *
+ * @param {OfflineNode} node - The node
+ * @param {Store} current - The database
+ * @param {{ membersStopped?: boolean }} options - Whether they are stopped
+ * @returns {Promise<void>}
+ */
+export const assertAlone = async ({ nodeId }, current, { membersStopped }) => {
+  const live = await liveNodes(current, nodeId);
+
+  if (live.length > 0) {
+    throw forbidden(
+      `${live.join(', ')} still uses this database: stop Vespiary there, wait half a minute, and run this again`
+    );
+  }
+
+  const members = await otherMembers(current, nodeId);
+
+  if (members.length > 0 && !membersStopped) {
+    throw forbidden(
+      `other nodes keep their data in this database (${members.join(', ')}): stop Vespiary on each, then add --members-stopped`
+    );
+  }
 };

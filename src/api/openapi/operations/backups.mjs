@@ -1,6 +1,7 @@
 import {
   backupIdParams,
   backupListQuery,
+  offerBody,
   restoreBody,
 } from '#api/routes/backup.mjs';
 
@@ -111,12 +112,25 @@ export const BACKUP_OPERATIONS = [
   },
   {
     method: 'POST',
+    path: `${V1}/backups/:id/restore/credentials`,
+    id: 'offerBackupCredentials',
+    tag: 'Status',
+    summary: 'Which credentials of an upload a restore could keep',
+    description:
+      'For the session that uploaded the file, on an installation with no job, no stored credential and nobody else: `{ "ask": true, "list", "credentials": [{ "what", "name", "to" }], "people": ["…"] }`, `to` holding every address the credential can be sent to and `people` naming the backup’s other people, who come back without any role, right or passkey. Else `{ "ask": false }`. Restore with `keepCredentials` set to `list` to keep them; they stay off until turned on. Needs a passkey confirmation.',
+    roles: ADMIN,
+    sessionOnly: true,
+    params: backupIdParams,
+    body: offerBody,
+  },
+  {
+    method: 'POST',
     path: `${V1}/backups/:id/restore`,
     id: 'restoreBackup',
     tag: 'Status',
     summary: 'Restart Vespiary and restore a kept backup',
     description:
-      'Verifies the whole file, then stops the daemon to start again, which puts the backup in place of the database before it opens it; a restore that fails leaves the database as it was. It waits at most 5 minutes for that start. It ends all sign-ins and tokens, holds jobs, review loops, requests and merge queues, keeps projects, stored credentials, MCP servers, node file rules, owners’ passkeys and the settings that run, reach or approve something as they are, and switches off what only the backup has. Refused while a job runs or another node uses the database, or where the disk has too little free space (`409`). Needs a passkey confirmation. Audited as `store.restore.request`.',
+      'Verifies the whole file, then stops the daemon to start again, which puts the backup in place of the database before it opens it; a restore that fails leaves the database as it was. It waits at most 5 minutes for that start. It ends all sign-ins and tokens, holds jobs, review loops, requests and merge queues, keeps projects, stored credentials, MCP servers, node file rules, owners’ passkeys and the settings that run, reach or approve something as they are, and switches off what only the backup has. With `keepCredentials` it keeps the listed credentials of the backup on an empty installation, checked again as it is applied. Refused while a job runs or another node uses the database, or where the disk has too little free space (`409`). Needs a passkey confirmation. Audited as `store.restore.request`.',
     roles: ADMIN,
     sessionOnly: true,
     params: backupIdParams,

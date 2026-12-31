@@ -19,13 +19,14 @@ import {
   readCurrent,
 } from '#services/restore-access.mjs';
 import { pruneSecrets } from '#services/restore-credentials.mjs';
+import {
+  isEmptyInstallation,
+  keepOffered,
+  readOffered,
+} from '#services/restore-offer.mjs';
 import { keepRunning } from '#services/restore-running.mjs';
 import { keepSettings, settingsToAsk } from '#services/restore-settings.mjs';
-import {
-  liveNodes,
-  otherMembers,
-  recordStoreAudit,
-} from '#services/store-move.mjs';
+import { recordStoreAudit } from '#services/store-move.mjs';
 import { ensureBackupKey, readBackupKey } from '#store/backup-key.mjs';
 import { newBackup, sealTo } from '#store/backup-library.mjs';
 import { copySnapshot } from '#store/copy.mjs';
@@ -41,12 +42,12 @@ import {
   sealStore,
   WORK_DIR,
 } from './files.mjs';
-import { assertStopped, openExisting } from './offline.mjs';
+import { assertStopped, openExisting, assertAlone } from './offline.mjs';
 import { removeRecord } from './record.mjs';
 import { storeName } from './target.mjs';
 import { verifySealed } from './verify.mjs';
 
-/** @import { CurrentState } from '#services/restore-types.d.ts' */
+/** @import { CurrentState, Offered } from '#services/restore-types.d.ts' */
 /** @import { Fresh } from './backup-file.mjs' */
 /** @import { Store } from '#store/types.d.ts' */
 /** @import { OfflineNode, RestoreOptions, RestoreResult } from './types.d.ts' */
@@ -55,6 +56,7 @@ import { verifySealed } from './verify.mjs';
  * @typedef {object} Current
  * @property {CurrentState | null} known - Its rights and settings, or null where
  * there is no database, or it cannot tell and may be discarded
+ * @property {boolean} [damaged] - It is there and could not tell
  * @property {string | null} kept - Where the database as it is now stays
  */
 
@@ -101,15 +103,19 @@ const cannotRead = error =>
  *
  * @param {Store} db - It
  * @param {RestoreOptions} options - Who asked, and of what
+ * @param {number} fromBackup - How many credentials of the backup were kept
  * @returns {Promise<void>}
  */
-const noteRestore = async (db, { keepAccess, plain, sha256, dashboard }) => {
+const noteRestore = async (db, options, fromBackup) => {
+  const { keepAccess, plain, sha256, dashboard } = options;
   await recordStoreAudit(
     db,
     'store.restore',
     {
       keptAccess: Boolean(keepAccess),
       plain: Boolean(plain),
+      // Not named for credentials, or the audit log would take the number out.
+      ...(fromBackup && { keptFromBackup: fromBackup }),
       ...(dashboard && { sha256, by: dashboard.personId }),
     },
     dashboard && { actor: dashboard.actor, via: 'web' }
@@ -170,18 +176,35 @@ const restoreSettings = async (db, { known, fresh, options }) => {
  *
  * @param {OfflineNode} node - The node
  * @param {Store} db - The database, inside the copy's transaction
- * @param {{ known: CurrentState | null, fresh: Fresh, options: RestoreOptions }} restore
+ * @param {{ known: CurrentState | null, damaged?: boolean, fresh: Fresh, options: RestoreOptions }} restore
  * - What is in use, what a new database has, and what may come back
  * @returns {Promise<Omit<RestoreResult, 'into' | 'kept' | 'copied'>>} What
  * was done
  */
-const settle = async (node, db, { known, fresh, options }) => {
+const settle = async (node, db, { known, damaged, fresh, options }) => {
+  // Now, as it is applied, and not only when it was asked for.
+  const empty =
+    !damaged && isEmptyInstallation(known, options.dashboard?.personId);
+
+  if (options.keepCredentials && !empty) {
+    throw conflict(
+      'this installation is not empty, so the credentials of the backup cannot be kept: that is only for one with no job, no stored credential and nobody else'
+    );
+  }
+
   await assertKeys(db);
   const { opened, unreadable } = await verifySealed(
     db,
     node.secrets,
     options.acceptUnreadable
   );
+  /** @type {Offered | null} */
+  let offered = null;
+
+  // Read before any of it is switched off or removed.
+  if (empty) {
+    offered = await readOffered(db, unreadable);
+  }
   /** @type {Pick<RestoreResult, 'access' | 'rights'>} */
   let ended = { access: null, rights: null };
 
@@ -197,17 +220,33 @@ const settle = async (node, db, { known, fresh, options }) => {
   const held = await holdWork(db, Date.now());
   await confineUploads(db, webUploadDir(node.paths));
   const settings = await restoreSettings(db, { known, fresh, options });
+  // Its `secrets` are there only where somebody was asked.
+  /** @type {Omit<Awaited<ReturnType<typeof keepOffered>>, 'secrets'> & { secrets?: string[] }} */
+  let chosen = { kept: [], names: [], settings: [] };
+
+  if (offered) {
+    chosen = await keepOffered(db, offered, {
+      current: known,
+      ask: options.askCredentials,
+    });
+  }
+
+  const bare = running.bare.filter(name => !chosen.names.includes(name));
+  const stayed = settings.filter(
+    name => !chosen.settings.some(prefix => name.startsWith(prefix))
+  );
   // Once the settings are final, as they name secrets too.
-  const secrets = await pruneSecrets(db, known?.secrets ?? []);
-  await noteRestore(db, options);
+  const secrets = await pruneSecrets(db, known?.secrets ?? [], chosen.secrets);
+  await noteRestore(db, options, chosen.kept.length);
 
   return {
     opened,
     unreadable,
     ...ended,
     held,
-    settings,
-    running: { ...running, secrets },
+    settings: stayed,
+    running: { ...running, bare, secrets },
+    credentials: chosen.kept,
   };
 };
 
@@ -215,12 +254,12 @@ const settle = async (node, db, { known, fresh, options }) => {
  * Copies the backup over a store, and ends what must not come back.
  *
  * @param {OfflineNode} node - The node
- * @param {{ source: Store, target: Store, known: CurrentState | null, replace: boolean, fresh: Fresh, options: RestoreOptions }} restore
+ * @param {{ source: Store, target: Store, known: CurrentState | null, damaged?: boolean, replace: boolean, fresh: Fresh, options: RestoreOptions }} restore
  * - The backup, the database and what is known of it
  * @returns {Promise<Omit<RestoreResult, 'into' | 'kept'>>} What was done
  */
 const copyBack = async (node, restore) => {
-  const { source, target, known, replace, fresh, options } = restore;
+  const { source, target, known, damaged, replace, fresh, options } = restore;
 
   // Jobs that started since it was asked for.
   if (options.dashboard && known?.running) {
@@ -234,7 +273,7 @@ const copyBack = async (node, restore) => {
    * @returns {Promise<void>}
    */
   const finish = async db => {
-    done = await settle(node, db, { known, fresh, options });
+    done = await settle(node, db, { known, damaged, fresh, options });
   };
   const copied = await copySnapshot(source, target, { replace, finish });
 
@@ -325,6 +364,7 @@ const restoreSqlite = async (node, source, { folder, fresh, options }) => {
       source,
       target,
       known,
+      damaged: found && !known,
       replace: false,
       fresh,
       options,
@@ -351,32 +391,6 @@ const restoreSqlite = async (node, source, { folder, fresh, options }) => {
     await target.close();
     await current?.close();
     await removeDatabase(building);
-  }
-};
-
-/**
- * Refuses to replace a database that other nodes may be writing.
- *
- * @param {OfflineNode} node - The node
- * @param {Store} current - The database
- * @param {RestoreOptions} options - Whether they are stopped
- * @returns {Promise<void>}
- */
-const assertAlone = async ({ nodeId }, current, { membersStopped }) => {
-  const live = await liveNodes(current, nodeId);
-
-  if (live.length > 0) {
-    throw forbidden(
-      `${live.join(', ')} still uses this database: stop Vespiary there, wait half a minute, and run this again`
-    );
-  }
-
-  const members = await otherMembers(current, nodeId);
-
-  if (members.length > 0 && !membersStopped) {
-    throw forbidden(
-      `other nodes keep their data in this database (${members.join(', ')}): stop Vespiary on each, then add --members-stopped`
-    );
   }
 };
 
@@ -431,7 +445,7 @@ const keepCurrent = async (node, current, options) => {
       throw cannotRead(error);
     }
 
-    return { known: null, kept };
+    return { known: null, damaged: true, kept };
   }
 };
 
@@ -451,13 +465,14 @@ const restorePostgres = async (node, source, { fresh, options }) => {
   });
 
   try {
-    const { known, kept } = await keepCurrent(node, target, options);
+    const { known, damaged, kept } = await keepCurrent(node, target, options);
     // A daemon started meanwhile would lose what it wrote.
     await assertStopped(node.config);
     const result = await copyBack(node, {
       source,
       target,
       known,
+      damaged,
       replace: true,
       fresh,
       options,

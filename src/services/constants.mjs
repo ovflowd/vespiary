@@ -565,6 +565,8 @@ export const BACKUP_FILE_NAME = 'vespiary.db';
 export const DISK_RESERVE_BYTES = 256 * 1024 ** 2;
 /** An uploaded backup is verified in a folder under `run/` named so. */
 export const UPLOAD_DIR_PREFIX = 'upload-';
+/** The plain copy a list of a backup's credentials is read from, in `run/`. */
+export const OFFER_DIR_PREFIX = 'offer-';
 /** A backup holds every secret, encrypted, and every token's hash. */
 export const BACKUP_FILE_MODE = 0o600;
 

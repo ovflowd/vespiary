@@ -664,8 +664,9 @@ it. So a restore ends access and holds work, and says what it did:
   never moves to another address. Ones only the backup has come back without their credential:
   accounts are off, a profile neither signs nor is a default, a runner pool names no Git account,
   and you enter the credential again. A project only the backup has uses no Git account, profile or
-  file remote in use: a file project of that kind has to be removed and added again.
-  Stored credentials that only the backup has do not come back.
+  file remote in use: a file project of that kind has to be removed and added again. Stored
+  credentials that only the backup has do not come back, unless you
+  [keep them on an empty installation](#keeping-the-credentials-on-an-empty-installation).
 - **Projects keep their name, source, default branch, labels, setup command, provider overrides**
   (with the checks and rules in them), sync settings, and whether they install for reviews and push
   branches, as they are now. MCP servers and skills of the catalog, what nodes share, which nodes
@@ -687,6 +688,37 @@ settings to keep:
 `restore` lists those settings of the backup and asks. `--yes` does not answer that; look at the
 list, then pass `--accept-settings`. To take the backup's settings over a database in use, move that
 one away first. Its projects then count as ones only the backup has.
+
+#### Keeping the credentials on an empty installation
+
+Onto an installation with **no job, no stored credential and nobody but you** (on the server, at most
+the owner who set it up), a restore can keep the backup's credentials. It needs the backup's master
+key, as every restore does, so copy `master.key` over first.
+
+It first lists each credential with every address it can be sent to: a Git account's API and host, a
+file server and its port, a provider with the base URL, proxy and other settings that apply to it,
+chat and voice servers, and the command of an MCP server. Read the addresses: whoever could edit the
+backup chose them. An address is shown as Vespiary reads it, without its login, query and fragment,
+and no host is hidden. Only what you saw comes back, as you saw it. A sign-in through `gh` or `glab`
+is not in a backup: sign in again.
+
+The people of the backup come back too. On the server, where you are not one of them, they take the
+place of the owner who set the installation up, and can use what you keep: the question names them
+and their roles. From the API you stay the owner, and they come back without any role, right or
+passkey.
+
+What you keep stays unused until you turn it on. Accounts are disabled, the orchestrator, every
+provider, the backup's chat channels and voice transcription are off, runner pools and merge queues
+wait, MCP servers need approval, and no project or host uses a kept Git account before you choose it
+again (`vespiary git accounts`).
+
+- **On the server,** `vespiary restore` asks, and the answer is no unless you say yes. `--yes` does
+  not say it; `--keep-credentials` does, and prints the list. It refuses that option where the
+  installation is not empty.
+- **From the API,** only the dashboard session that uploaded the file can, with a passkey
+  confirmation: `POST /api/v1/backups/:id/restore/credentials` returns the list, and the restore
+  takes its digest as `keepCredentials`. The daemon checks again at its start that the installation
+  is still empty, and restores nothing if it is not.
 
 Accounts and file remotes that you removed since are listed again, without their credential. MCP
 servers and skills of the catalog that you removed since are listed again, unapproved or off. `--keep-access` restores the backup's sign-ins, tokens and rights instead; approvals, jobs,

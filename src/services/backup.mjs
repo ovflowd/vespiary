@@ -38,7 +38,7 @@ import {
   UPLOAD_DIR_PREFIX,
 } from './constants.mjs';
 import { setValue } from './kv.mjs';
-import { requestRestore } from './restore-request.mjs';
+import { createRestoreRequests } from './restore-asked.mjs';
 
 /** @import { FileHandle } from 'node:fs/promises' */
 /** @import { Readable } from 'node:stream' */
@@ -439,6 +439,18 @@ export const createBackupService = ({
   const deps = { store, paths, clock, free };
   const copying = oneAtATime('a backup is already being made');
   const uploading = oneAtATime('a backup is already being uploaded');
+  const restores = createRestoreRequests({
+    store,
+    paths,
+    nodeId,
+    reading: oneAtATime('a backup is already being read'),
+    /**
+     * @param {number} bytes - What is about to be written
+     * @param {string} what - What for
+     * @returns {Promise<void>}
+     */
+    assertSpace: (bytes, what) => assertSpace(deps, bytes, what),
+  });
   let failedAt = /** @type {number|null} */ (null);
 
   /**
@@ -506,11 +518,19 @@ export const createBackupService = ({
     read: id => openKept(deps, id),
     /**
      * @param {Readable} source - A file from outside
-     * @param {{ key?: string, maxBytes: number }} options - Its key and limit
+     * @param {{ key?: string, maxBytes: number, sessionKey?: string }} options
+     * - Its key, the limit and the session of the dashboard that sends it
      * @returns {Promise<BackupEntry & { sha256: string }>} It, verified
      */
-    upload: (source, options) =>
-      uploading(() => receive(deps, source, options)),
+    upload: (source, { sessionKey, ...options }) =>
+      uploading(async () => {
+        const made = await receive(deps, source, options);
+
+        restores.uploaded(made, sessionKey);
+
+        return made;
+      }),
+    offerCredentials: restores.offerCredentials,
     /**
      * @returns {Promise<{ id: string, key: string }>} The key, to save
      */
@@ -529,17 +549,6 @@ export const createBackupService = ({
         value: outcome,
       });
     },
-    /**
-     * @param {{ id: string, key?: string, by: RestoreBy }} request - Which
-     * backup, the key where it was made with another one, and who asks
-     * @returns {ReturnType<typeof requestRestore>} What waits for the restart
-     */
-    async requestRestore(request) {
-      const { entry } = await findBackup(paths.home, request.id);
-      // Its plain copy, the new database and the one kept of today's.
-      await assertSpace(deps, 3 * entry.size, 'to restore this backup');
-
-      return requestRestore({ store, paths, nodeId }, request);
-    },
+    requestRestore: restores.requestRestore,
   };
 };

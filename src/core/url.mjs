@@ -37,6 +37,13 @@ export const redactUrl = source => {
   return url.href;
 };
 
+/** The scheme and login that a text which is one address starts with. */
+const ADDRESS_START = /^[a-z][a-z0-9+.-]*:[\\/]{1,2}(?:[^/?#]*@)?/i;
+
+/** An address in a longer text, without the quotes and brackets around it. */
+const ADDRESS_IN_TEXT =
+  /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/\S*?(?=["'`),;}]{0,8}(?:\s|$)))/gi;
+
 /** What makes clients read one address in different ways. */
 const ODD_ADDRESS = /[\\\s\p{Cc}]/u;
 
@@ -66,4 +73,23 @@ export const shownAddress = value => {
   url.search = '';
   url.hash = '';
   return url.pathname === '/' ? url.href.slice(0, -1) : url.href;
+};
+
+/**
+ * @param {string} text - A command, an argument or the value of a variable
+ * @param {(part: string) => string} [rest] - For what is between the addresses
+ * @returns {string} The text with each address as `shownAddress` shows it
+ */
+export const shownText = (text, rest = part => part) => {
+  const start = ADDRESS_START.exec(text)?.[0];
+
+  // Alone, an address may hold a space in its login, and need no `//`.
+  if (start && !/\s/.test(text.slice(start.length))) {
+    return shownAddress(text);
+  }
+
+  return text
+    .split(ADDRESS_IN_TEXT)
+    .map((part, index) => (index % 2 ? shownAddress(part) : rest(part)))
+    .join('');
 };
