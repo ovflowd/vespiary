@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { DAY_MS } from '#core/constants.mjs';
 import { localItem } from '#services/check-results.mjs';
 import { rowsOf, saveResults } from '#services/check-rows.mjs';
 import { planQuestion } from '#services/review/plan-question.mjs';
@@ -11,6 +12,7 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
+import { targetOf } from './merge-repo.mjs';
 import {
   activateGrant,
   entriesOf,
@@ -89,8 +91,9 @@ async function planned(t, steps = [{ name: 'e2e', command: e2e }], policy) {
   }
   // The leader runs what is left out, and checks what may land by itself.
   repo.hooks.nodes = ['node', ctx.nodeId];
-  for (const { command } of steps) {
-    await seed(t, repo, command);
+  // Of a check that picks its own tests, the runs of all of it count.
+  for (const { command, whole } of /** @type {any[]} */ (steps)) {
+    await seed(t, repo, whole ?? command);
   }
   return { repo, broken };
 }
@@ -206,6 +209,13 @@ async function approveAfterAMove(repo, { id, candidate, base }) {
   await repo.work('switch', '-qfC', 'moved', 'origin/main');
   await repo.commit('moved on', { moved: 'x\n' });
   await repo.work('push', '-q', 'origin', 'HEAD:main');
+  await approve(repo, { id, candidate, base });
+}
+
+/** A person approves what they were asked about.
+ * @param {Lab} repo - Queue
+ * @param {any} entry - Waiting for a decision */
+async function approve(repo, { id, candidate, base }) {
   await addOwner(repo.t, 'owner');
   const input = { action: /** @type {const} */ ('approve'), id, candidate };
   await control(repo.ctx, { ...input, expected: base }, 'person:owner', true);
@@ -670,6 +680,144 @@ for (const driver of DRIVERS) {
     const { plan } = await settled(repo, id);
     assert.deepEqual(plan.left, []);
     assert.equal(plan.kept[0].why, 'the change touches mix.exs');
+  });
+
+  it(`runs every check for a follow-up that lands with work its reviewer did not read (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo, broken } = await planned(t);
+    broken.add('npm run e2e');
+    const start = await targetOf(t.paths.home, repo.run);
+    await repo.work('switch', '-qC', 'a', start);
+    await repo.commit('a\n\nVespiary-Job: a', { a: 'a\n' });
+    const first = await repo.submit(start);
+    await repo.review(first);
+    await repo.commit('b\n\nVespiary-Job: b', { b: 'b\n' });
+    const second = await repo.submit(first.head, first.id);
+    await repo.review(second);
+    await t.store.run(
+      "UPDATE jobs SET result_summary=? WHERE kind='review' AND parent_id=?",
+      [report, second.id]
+    );
+    const entry = await settled(repo, second.id);
+    assert.ok(entry.range, 'both commits land as one range');
+    assert.deepEqual(entry.plan.left, []);
+    assert.equal(entry.state, 'failed', entry.reason);
+  });
+
+  for (const [ends, told] of /** @type {const} */ ([
+    ['fails', /picked failed on/],
+    ['hangs', /ended without a result/],
+  ])) {
+    it(`counts no pass of a command that picks its tests where all of the check ${ends} (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const changed = script('test:changed');
+      const all = ['node', 'all.mjs'];
+      const { repo, broken } = await planned(
+        t,
+        [
+          /** @type {any} */ ({
+            name: 'picked',
+            command: changed,
+            run: 'after-landing',
+            selects: true,
+            whole: all,
+          }),
+        ],
+        { approvalMode: 'per-entry' }
+      );
+      broken.add('node all.mjs');
+      const id = await submit(repo, 'a');
+      // A person approves a landing that did not run all of such a check.
+      const asked = await settled(repo, id, 'needs decision');
+      assert.equal(asked.plan.left.length, 1);
+      await approve(repo, asked);
+      await settle(repo);
+      const entries = await entriesOf(repo);
+      const entry = /** @type {any} */ (entries.get(id));
+      assert.equal(entry.state, 'landed', entry.reason);
+      // As the next check of this target, where it picks nothing.
+      const on = { run: 'nothing', sha: entry.candidate };
+      await passed(t, repo, changed, { ...on, at: repo.ctx.clock.now() + 1 });
+      await processProject(repo.ctx, repo.p);
+      const meanwhile = await plans(repo);
+      assert.equal(meanwhile.list[0].left[0].end, undefined);
+      if (ends === 'hangs') {
+        repo.hooks.check = async () => undefined;
+        repo.hooks.crash = 'The job ran out of time';
+      }
+      await after(repo);
+      const alerted = await alerts(repo, 'checks.left-out');
+      assert.equal(alerted.length, 1);
+      assert.match(alerted[0], told);
+    });
+  }
+
+  it(`runs after landing what a restart left unnoted (${driver})`, async t2 => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    const { checkHistory } = t.services;
+    const note = t2.mock.method(
+      checkHistory,
+      'planLanded',
+      async () => {
+        throw new Error('The daemon stopped');
+      },
+      { times: 1 }
+    );
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    assert.equal(note.mock.callCount(), 1);
+    const stored = await plans(repo);
+    assert.ok(stored.list[0].landedAt);
+    const job = await t.services.jobs.get(stored.list[0].job);
+    assert.equal(job.baseRef, entry.candidate);
+  });
+
+  it(`runs what was left out on a node that can take it, not only the leader (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    await t.store.run(`UPDATE nodes SET labels='["build"]' WHERE id='node'`);
+    repo.hooks.labels = { node: ['build'] };
+    // The lab's author takes no labelled job, so it works first.
+    const id = await submit(repo, 'a');
+    repo.p = await t.services.projects.update(repo.p.id, {
+      labels: ['build'],
+    });
+    await activateGrant(repo);
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    assert.equal(entry.plan.left.length, 1);
+    const stored = await plans(repo);
+    const job = await t.services.jobs.get(stored.list[0].job);
+    assert.equal(job.nodeAffinity, 'node');
+  });
+
+  it(`leaves nothing out where no node could run it afterwards (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    await t.store.run('UPDATE nodes SET capacity=0');
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    assert.deepEqual(entry.plan.left, []);
+    assert.equal(entry.plan.kept[0].why, 'no node could run it afterwards');
+  });
+
+  it(`tells once when a run after landing waits for days (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { repo } = await planned(t);
+    const id = await submit(repo, 'a');
+    const entry = await settled(repo, id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    let told = await alerts(repo, 'checks.left-out');
+    assert.deepEqual(told, []);
+    t.clock.advance(4 * DAY_MS);
+    await processProject(repo.ctx, repo.p);
+    await processProject(repo.ctx, repo.p);
+    told = await alerts(repo, 'checks.left-out');
+    assert.equal(told.length, 1);
+    assert.match(told[0], /e2e has not run since .* landed/);
   });
 
   it(`plans nothing without a list (${driver})`, async () => {

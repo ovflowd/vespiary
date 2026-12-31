@@ -20,9 +20,11 @@ import { listMark, stepsOf } from '#services/check-steps.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { approvalsOf } from './entry-approvals.mjs';
+import { laterNode } from './left-out-checks.mjs';
 import { switchedOn } from './orchestrator-approval.mjs';
 import { wholeCommand } from './planned-checks.mjs';
 import { isProtectedPath } from './protected-path.mjs';
+import { replaced } from './range-approval.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -36,6 +38,8 @@ import { isProtectedPath } from './protected-path.mjs';
 /** Patterns of `when` that are looked up in the tree. A step with another one
  * runs. */
 const PATTERNS_MAX = 32;
+
+const NO_RUNNER = 'no node could run it afterwards';
 
 /** @param {GitOptions} options - Private repo
  * @param {string} commit - Commit
@@ -206,14 +210,16 @@ async function readChange(options, e, { p, list, policy, proposals }) {
   return { folder: partOf(paths), change };
 }
 
-/** Only a review of exactly this change plans for it. Work that an agent changed
- * afterwards follows the project's settings.
+/** Only a review of exactly this landing plans for it. Work that an agent
+ * changed afterwards follows the project's settings, as does a landing with
+ * earlier work that the reviewer did not read, such as under a follow-up.
  * @param {ModuleContext} ctx - Leader
- * @param {Entry} e - Entry
+ * @param {{lane:Lane,entry:Entry}} work - Planned entry
  * @param {Set<string>} names - Steps that may be left out
  * @returns {Promise<Map<string,Proposal>>} What the reviewer would not run */
-async function proposalsFor({ services }, e, names) {
-  if (e.reworked || e.repair) {
+async function proposalsFor({ services }, { lane, entry: e }, names) {
+  const more = e.range || e.gate || replaced(lane, e).length > 0;
+  if (e.reworked || e.repair || more) {
     return new Map();
   }
   const review = await services.jobs.get(e.review);
@@ -245,7 +251,7 @@ async function keepRecord({ services }, p, { lane, steps, entry: e }) {
       return {
         name: item.name,
         items: itemsOf(step),
-        run: step.whole ?? step.command,
+        run: wholeCommand(step),
         ci: step.ci,
         estimated: item.sure !== null,
       };
@@ -287,6 +293,25 @@ async function followed({ services }, p) {
   return follow;
 }
 
+/** @param {Step[]} steps - All steps
+ * @param {{name:string,how:string}[]} left - What the plan leaves out
+ * @param {{facts:{red?:boolean}[],whole:boolean}} about - Whether each check
+ * is red, and whether all of every check runs
+ * @returns {string[][]} What the check jobs run */
+function commandsFor(steps, left, { facts, whole }) {
+  // The queue runs no part of a check: what only needs some files runs whole.
+  const out = new Set(
+    left.flatMap(item => (item.how === 'only' ? [] : [item.name]))
+  );
+  return steps.flatMap((step, i) => {
+    if (out.has(step.name)) {
+      return [];
+    }
+    // A red check could be missed by the tests that its own tool picks.
+    return [whole || facts[i].red ? wholeCommand(step) : step.command];
+  });
+}
+
 /** Plan what this candidate can do without. Whatever fails here leaves no
  * plan, so every check runs.
  * @param {ModuleContext} ctx - Leader
@@ -301,9 +326,11 @@ export async function planChecks(ctx, options, { p, lane, entry: e, policy }) {
       return;
     }
     const names = new Set(steps.filter(plannable).map(step => step.name));
-    const proposals = await proposalsFor(ctx, e, names);
+    const proposals = await proposalsFor(ctx, { lane, entry: e }, names);
     const about = { p, list, policy, proposals };
-    const { all, folder, change } = await readChange(options, e, about);
+    const { all: always, folder, change } = await readChange(options, e, about);
+    const runner = await laterNode(ctx, p);
+    const all = always ?? (runner ? undefined : NO_RUNNER);
     const { jobs, checkHistory } = ctx.services;
     const root = await jobs.workRoot(e.id);
     const history = await checkHistory.planFacts(p.id, {
@@ -325,16 +352,9 @@ export async function planChecks(ctx, options, { p, lane, entry: e, policy }) {
     const candidate = String(e.candidate);
     const sure = sureness(left, history);
     const follow = await followed(ctx, p);
-    // The queue runs no part of a check: what only needs some files runs whole.
-    const out = new Set(
-      left.flatMap(item => (item.how === 'only' ? [] : [item.name]))
-    );
-    const run = steps.flatMap((step, i) => {
-      if (out.has(step.name)) {
-        return [];
-      }
-      // A red check could be missed by the tests that its own tool picks.
-      return [alone || all || facts[i].red ? wholeCommand(step) : step.command];
+    const run = commandsFor(steps, left, {
+      facts,
+      whole: alone || Boolean(all),
     });
     const plan = {
       candidate,

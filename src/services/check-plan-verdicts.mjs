@@ -13,6 +13,7 @@ import {
   trustedNodes,
   WAIT_MS,
 } from './check-plan-records.mjs';
+import { localItem } from './check-results.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { PlanRecord, Plans, Recorded } from './check-plan-records.mjs' */
@@ -102,11 +103,17 @@ function resultsOf(rows) {
 function judgeLanded(own, { trusted, now }, record, item) {
   const at = item.on ?? record.sha;
   const since = Number(record.landedAt);
+  const all = localItem(item.run);
+  // A command that picks its own tests can pass having run none of them.
+  const complete = /** @type {(row:Row)=>boolean} */ (
+    row => row.kind === 'github' || row.item === all
+  );
   // A check that GitHub runs as well is only known to hold once it said so.
   const proves = /** @type {(row:Row)=>boolean} */ (
     row =>
       row.result !== 'failed' &&
       trusted.has(row.node) &&
+      complete(row) &&
       (!item.ci || row.kind === 'github')
   );
   const mine = own.filter(row => row.sha === at);
@@ -121,7 +128,7 @@ function judgeLanded(own, { trusted, now }, record, item) {
       return;
     }
     // Nor does a satellite's pass keep a later failure away from it.
-    const passed = mine.some(row => trusted.has(row.node));
+    const passed = mine.some(row => trusted.has(row.node) && complete(row));
     const next = own.find(
       row =>
         row.sha !== at &&
@@ -162,31 +169,38 @@ function noteWrong(plans, { items: [item] }, { folder, at }) {
 
 /** @typedef {{entry:string,sha:string,names:string[],unseen:{name:string,red:string}[]}} Wrong
  * A plan that now has a wrong choice, `unseen` of which the queue had not run */
+/** @typedef {{wrong:Wrong[],run:PlanRecord[],read:PlanRecord[],late:PlanRecord[]}} Found */
 
 /** Read what came of the open plans of a branch.
  * @param {ServiceDeps} deps - Database
  * @param {string} project - Project id
  * @param {string} branch - Where the queue lands
- * @returns {Promise<{wrong:Wrong[],run:PlanRecord[],read:PlanRecord[]}>}
- * Plans with a new wrong choice, landed ones whose left-out checks nothing has
- * run, and those with a later check to read */
-export async function settlePlans(deps, project, branch) {
+ * @param {Map<string,number>} [known] - Commits that the queue says it landed,
+ * with when
+ * @returns {Promise<Found>} Plans with a new wrong choice, landed ones whose
+ * left-out checks nothing has run, those with a later check to read, and those
+ * that have waited for days and were not told about */
+export async function settlePlans(deps, project, branch, known = new Map()) {
   const due = /** @type {(record:PlanRecord)=>boolean} */ (
     record => record.branch === branch && (isOpen(record) || isUnread(record))
   );
   const stored = await plansOf(deps, project);
   if (!stored.list.some(due)) {
-    return { wrong: [], run: [], read: [] };
+    return { wrong: [], run: [], read: [], late: [] };
   }
   const trusted = await trustedNodes(deps);
   return edit(deps, project, async plans => {
-    const found = { wrong: [], run: [], read: [] };
+    /** @type {Found} */
+    const found = { wrong: [], run: [], read: [], late: [] };
     const before = new Map(
       plans.list
         .filter(due)
         .map(record => [record, record.left.filter(item => !item.end)])
     );
     const pending = [...before.keys()];
+    for (const record of pending) {
+      record.landedAt ??= known.get(record.sha);
+    }
     await judgeStopped(
       deps,
       project,
@@ -194,9 +208,9 @@ export async function settlePlans(deps, project, branch) {
     );
     const landed = pending.filter(record => record.landedAt);
     const rows = await resultsOn(deps, project, branch, landed);
-    const known = { trusted, now: deps.clock.now(), own: resultsOf(rows) };
+    const seen = { trusted, now: deps.clock.now(), own: resultsOf(rows) };
     for (const [record, open] of before) {
-      settleOne(plans, { record, open }, known, found);
+      settleOne(plans, { record, open }, seen, found);
     }
     return found;
   });
@@ -207,7 +221,7 @@ export async function settlePlans(deps, project, branch) {
  * checks without an end
  * @param {{trusted:Set<string>,now:number,own:(item:Recorded)=>Row[]}} known
  * Results on the branch
- * @param {{wrong:Wrong[],run:PlanRecord[],read:PlanRecord[]}} found - To add to */
+ * @param {Found} found - To add to */
 function settleOne(plans, { record, open }, known, found) {
   if (record.landedAt) {
     for (const item of open) {
@@ -229,13 +243,15 @@ function settleOne(plans, { record, open }, known, found) {
       unseen: unseen.map(({ name, red }) => ({ name, red: String(red) })),
     });
   }
+  const waits = open.filter(item => !item.end && !item.on);
+  const days = known.now - Number(record.landedAt ?? known.now) > WAIT_MS;
+  if (days && !record.done && !record.told && waits.length) {
+    found.late.push({ ...record, left: waits });
+  }
   if (isUnread(record)) {
     found.read.push(record);
-  } else if (record.landedAt && !record.job) {
-    const missing = record.left.filter(item => !item.end && !item.on);
-    if (missing.length) {
-      found.run.push({ ...record, left: missing });
-    }
+  } else if (record.landedAt && !record.job && waits.length) {
+    found.run.push({ ...record, left: waits });
   }
 }
 
@@ -252,13 +268,17 @@ export async function silentChecks({ store }, project, { sha, left }) {
   }
   const asked = due.flatMap(item => item.items);
   const rows = await store.all(
-    `SELECT DISTINCT item FROM check_history WHERE project_id=? AND sha=?
+    `SELECT DISTINCT item,result FROM check_history WHERE project_id=? AND sha=?
     AND test='' AND landed=1 AND result<>'unclear'
     AND item IN ${sqlList(asked)}`,
     [project, sha, ...asked]
   );
-  const found = new Set(rows.map(row => row.item));
-  return due.flatMap(({ name, items }) =>
-    items.some(id => found.has(id)) ? [] : [name]
-  );
+  return due.flatMap(({ name, items, run }) => {
+    const all = localItem(run);
+    // As in `judgeLanded`, only a failure or a run of all of it says something.
+    const spoke = rows.some(row =>
+      row.result === 'failed' ? items.includes(row.item) : row.item === all
+    );
+    return spoke ? [] : [name];
+  });
 }

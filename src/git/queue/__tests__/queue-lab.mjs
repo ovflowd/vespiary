@@ -264,9 +264,10 @@ const createWorkers = (
     for (const nodeId of hooks.nodes ?? ['node']) {
       // A satellite's requests say that it takes no file projects, which
       // is also how the queue knows that Vespiary writes no commits there.
+      const own = { nodeId, labels: hooks.labels?.[nodeId] };
       const ask = hooks.satellites?.includes(nodeId)
-        ? { nodeId, noFileProjects: true }
-        : { nodeId };
+        ? { ...own, noFileProjects: true }
+        : own;
       let job = await queue.lease(ask);
       while (job) {
         if (hold?.(job)) {

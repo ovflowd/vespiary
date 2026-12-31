@@ -38,6 +38,8 @@ export interface QueueHooks {
   nodes?: string[];
   /** Those of them that are satellites, where Vespiary writes no commits. */
   satellites?: string[];
+  /** Labels that a node offers when it leases. */
+  labels?: Record<string, string[]>;
   repair?: (job: Job) => Promise<void>;
   signing?: string[][] | ((job: LeasedJob) => string[][] | undefined);
   problem?: string;

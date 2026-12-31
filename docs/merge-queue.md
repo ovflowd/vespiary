@@ -151,9 +151,11 @@ removes it.
 
 Once a step is `when-it-matters` or `after-landing`, the queue plans for each
 candidate which checks it can do without, runs the others, and shows what it did,
-such as **Left out 1 of 3 checks · 97 %**. What it left out runs on the leader
-after the landing. A project without a list, and one whose steps are all
-`always`, behaves as before.
+such as **Left out 1 of 3 checks · 97 %**. What it left out runs after the
+landing on the leader, or on another node that can lead if the leader cannot take
+the project's jobs, for instance because it lacks a label of the project. With
+no such node, nothing is left out. A project without a list, and one whose steps
+are all `always`, behaves as before.
 
 The reviewer of an autopilot review with `converge` convergence says which
 checks the change cannot make fail, and how sure it is. `after-landing` steps
@@ -190,16 +192,18 @@ never higher than the share that held. There is no number while a left-out step
 has no estimate, such as an `after-landing` step the reviewer said nothing about.
 
 A left-out check holds when it passed on the commit it ran on: the landed one, or
-the last one of its batch. A step with a `ci` name holds only once GitHub passed
-it there. If a later commit passes it and no result of its own came within three
+the last one of its batch. For a step with `selects` and `whole` only a pass of
+`whole` counts, here and as a result of the step. A step with a `ci` name holds
+only once GitHub passed it there. If a later commit passes it and no result of its own came within three
 days, it counts neither way. A left-out check that the queue did not run before a
-landing runs on the leader afterwards. It was wrong when it failed the change, or
+landing runs afterwards, as above. It was wrong when it failed the change, or
 failed there although it passed before the landing. A failure of a later commit
 counts against a landing only if the check has no result of its own, none is still
 to come, and nothing passed in between. A failure found after the queue did not
 run the check raises an alert, and so does a run after the landing that ends
-without a result. Until that run reports, the next change can still leave the
-check out.
+without a result, and a check that has not run three days after it was queued or,
+without a run, after the landing. Until that run reports, the next change can
+still leave the check out.
 
 The queue decides once for each candidate, and the check, the approval and the
 push read the same choice. The target runs the same checks as the candidate. These
@@ -210,7 +214,9 @@ always run every check:
   landings were wrong. An alert says so, and it holds until the list of steps
   changes;
 - work for which no plan could be made. Without a reviewer's plan, such as after
-  an agent repaired the work, only `after-landing` steps are left out.
+  an agent repaired the work, only `after-landing` steps are left out. The same
+  holds for a landing with earlier work that its reviewer did not read, such as a
+  follow-up reviewed on its own that lands together with the job it continues.
 
 The request to approve a landing names what was left out. A grant or the
 orchestrator never approves a candidate where a step without `skipAlone` was left
