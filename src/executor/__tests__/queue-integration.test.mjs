@@ -20,6 +20,7 @@ import { control } from '#git/queue/control.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { processProject } from '#git/queue/processor.mjs';
 import { readLane } from '#git/queue/state.mjs';
+import { asDaemonReview } from '#test/daemon-review.mjs';
 import {
   cleanupExecutors,
   createExecutorHarness,
@@ -111,7 +112,7 @@ async function fixture(t, policy, names, setupCommand) {
     );
     const evidence = { baseCommit: base, pushed: true, mergeBranch: name };
     await finish('Done', { ...evidence, commit: head });
-    await services.queue.enqueue(
+    const queued = await services.queue.enqueue(
       {
         project: p.id,
         title: 'review',
@@ -121,6 +122,7 @@ async function fixture(t, policy, names, setupCommand) {
       },
       { by: 'person:operator' }
     );
+    await asDaemonReview(h.store, queued.id);
     await finish('APPROVED', { baseCommit: head });
     await control(ctx, { action: 'add', id: job.id }, 'owner', true);
     ids.push(job.id);

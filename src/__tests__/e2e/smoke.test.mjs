@@ -413,8 +413,10 @@ describe(
       const token = await vespiary([
         'tokens',
         'create',
-        '--role',
-        'operator',
+        '--for',
+        'Alice',
+        '--allow',
+        'queue',
         '--label',
         'e2e',
       ]);
