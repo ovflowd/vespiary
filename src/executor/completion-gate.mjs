@@ -33,6 +33,20 @@ function completionChecks(job, all) {
   );
 }
 
+/** A command's own `network` wins over the project's setting.
+ * @param {Settings['gitPolicy']['prePush'][number]} hook - A push command
+ * @param {Settings['gitPolicy']} policy - The policy of its project
+ * @returns {NonNullable<LaunchSpec['prePush']>[number]} It, with what it may reach
+ */
+function withReach(hook, { hookNetwork, hookHosts }) {
+  if (hook.network !== undefined || hookNetwork === 'none') {
+    return hook;
+  }
+  return hookNetwork === 'all'
+    ? { ...hook, network: true }
+    : { ...hook, hosts: hookHosts };
+}
+
 /** The pre-push commands of a job, which only writable Git jobs have.
  * @param {TrackedJob} item - The job
  * @param {Workspace} workspace - Its workspace
@@ -65,7 +79,7 @@ function pushHooks({ state: { job, push } }, workspace, defaults) {
       failure: 'block',
     });
   }
-  return hooks;
+  return hooks.map(hook => withReach(hook, policy));
 }
 
 /** What an agent's work must pass before Vespiary commits and pushes it.

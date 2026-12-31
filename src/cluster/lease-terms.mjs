@@ -1,3 +1,4 @@
+/** @import { Project } from '#services/types.d.ts' */
 import { PROVIDER_IDS } from '#config/constants.mjs';
 
 /** @import { LeaseRequest } from './types.d.ts' */
@@ -124,4 +125,28 @@ export const recordHeldTerms = async ({ accounts }, pending, held) => {
       await automaticReady(accounts, provider, true);
     }
   }
+};
+
+/**
+ * An older satellite refuses the whole policy of a queue with a setting it does
+ * not know, so `jobChecks` stays here. The job's grant says when the shorter
+ * list applies. What hooks may reach goes apart (`hookEgress`).
+ *
+ * @param {Project} project - The job's project
+ * @returns {Project} It, as a satellite gets it
+ */
+export const satelliteProject = project => {
+  const providerOverrides = /** @type {Record<string, any>} */ (
+    structuredClone(project.providerOverrides)
+  );
+  delete providerOverrides.mergeQueue?.firstFixModel;
+  delete providerOverrides.land?.firstFixModel;
+  delete providerOverrides.mergeQueue?.jobChecks;
+  delete providerOverrides.land?.jobChecks;
+  delete providerOverrides.mergeQueue?.checkReaders;
+  delete providerOverrides.land?.checkReaders;
+  delete providerOverrides.gitPolicy?.hookNetwork;
+  delete providerOverrides.gitPolicy?.hookHosts;
+
+  return { ...project, providerOverrides };
 };

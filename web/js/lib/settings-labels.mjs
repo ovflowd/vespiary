@@ -56,6 +56,10 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'gitPolicy.prePush':
     'These commands run as the isolated agent user before Vespiary pushes.',
   'gitPolicy.repoPrePush': 'The hook runs as the isolated agent user.',
+  'gitPolicy.hookNetwork':
+    'For the commands before a push and the repository’s hook. A command with its own “Network access” keeps that. A satellite’s own setting limits it too.',
+  'gitPolicy.hookHosts':
+    'Exact host names, for “Listed hosts only”. Only programs that use the HTTP proxy reach them.',
   'instance.publicUrl':
     "The dashboard's public address, used in invite links and chat messages.",
   'instance.issueBase':

@@ -23,6 +23,9 @@ export interface NodeRules {
    * sends none. Returns why they do not apply here, or null.
    */
   follow: (answer: unknown) => Promise<string | null>;
-  /** Its own Git rules, added to those that come with a job. */
-  git: GitRules;
+  /**
+   * Its own Git rules, added to those that come with a job, and what it lets
+   * hooks reach, which the primary can only narrow.
+   */
+  git: GitRules & Pick<Settings['gitPolicy'], 'hookNetwork' | 'hookHosts'>;
 }

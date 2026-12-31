@@ -109,7 +109,15 @@ export const launchSpecSchema = z.strictObject({
       hooksPath: z.string().optional(),
     })
     .optional(),
-  prePush: policyFields.shape.prePush.optional(),
+  prePush: z
+    .array(
+      policyFields.shape.prePush.unwrap().element.extend({
+        // The command reaches these through a proxy and nothing else.
+        hosts: policyFields.shape.hookHosts.unwrap().optional(),
+      })
+    )
+    .max(33)
+    .optional(),
   setup: z
     .strictObject({
       command: z.string().min(1),

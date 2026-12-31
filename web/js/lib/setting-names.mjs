@@ -59,6 +59,8 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   preMerge: 'Before a merge',
   postMerge: 'After a merge',
   repoPrePush: 'Run the repository’s own pre-push hook',
+  hookNetwork: 'Network for hooks',
+  hookHosts: 'Hosts hooks may reach',
 });
 
 /** Names by dotted path, where the key alone does not say enough. */
@@ -173,6 +175,11 @@ const NAMES = /** @type {Record<string, string>} */ ({
 
 /** What a stored choice does, by setting and then for any setting. */
 const CHOICES = /** @type {Record<string, Record<string, string>>} */ ({
+  'gitPolicy.hookNetwork': {
+    none: 'No network',
+    allowlist: 'Listed hosts only',
+    all: 'All traffic',
+  },
   'orchestrator.mode': {
     tmux: 'In a terminal you can open (tmux)',
     headless: 'In the background',

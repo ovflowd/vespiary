@@ -2722,8 +2722,11 @@ Automated cleanup also rechecks the GitHub creation activity recorded during the
 push. A same-tip replacement after that final check can still race deletion. Review policy before
 enabling PR delivery because job titles and configured public URLs can leave the
 instance. Pre-push commands run in Bubblewrap with the worktree, read-only Git data,
-a fresh home and scratch space. Repository hooks have no network access. Only enable
-network access for configured commands you trust. A hook result is advisory for human review and cannot authorize landing.
+a fresh home and scratch space. They and the repository's hook have no network unless
+[`hookNetwork`](git.md#network-for-hooks) or a command's own `network` gives it. The hook runs code
+of the branch: give it `all` only if you trust that code, and prefer `allowlist`. A listed host that
+takes uploads is a way out for what the job can read. A hook result is advisory for human review and
+cannot authorize landing.
 
 ## Bugs filed as follow-ups
 

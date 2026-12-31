@@ -8,8 +8,13 @@ import { namedForJob } from '#services/job-branch.mjs';
 
 import { assertLeasedBy, nodeOf } from './binding.mjs';
 import { LEASE_PROTOCOL, PRIMARY_FEATURES } from './constants.mjs';
-import { satelliteReadiness } from './lease-terms.mjs';
-import { gitRules, ruledProject, rulesToSend } from './primary-rules.mjs';
+import { satelliteProject, satelliteReadiness } from './lease-terms.mjs';
+import {
+  gitRules,
+  hookEgress,
+  ruledProject,
+  rulesToSend,
+} from './primary-rules.mjs';
 import { saveRecords } from './record-save.mjs';
 import {
   completeBody,
@@ -212,28 +217,6 @@ const readingOf = async (ctx, job, project) => {
 };
 
 /**
- * An older satellite refuses the whole policy of a queue with a setting it does
- * not know, so `jobChecks` stays here. The job's grant says when the shorter
- * list applies.
- *
- * @param {Project} project - The job's project
- * @returns {Project} It, as a satellite gets it
- */
-const satelliteProject = project => {
-  const providerOverrides = /** @type {Record<string, any>} */ (
-    structuredClone(project.providerOverrides)
-  );
-  delete providerOverrides.mergeQueue?.firstFixModel;
-  delete providerOverrides.land?.firstFixModel;
-  delete providerOverrides.mergeQueue?.jobChecks;
-  delete providerOverrides.land?.jobChecks;
-  delete providerOverrides.mergeQueue?.checkReaders;
-  delete providerOverrides.land?.checkReaders;
-
-  return { ...project, providerOverrides };
-};
-
-/**
  * Reads the rules that go with a leased job, whatever its project.
  *
  * @param {Pick<ModuleContext['services'], 'settings'>} services - The services
@@ -257,6 +240,7 @@ const rulesReader = async ({ settings }) => {
     return {
       ...ruled,
       project: satelliteProject(ruled.project),
+      hookEgress: hookEgress(project, defaults),
       firstFixModel,
       // Sent even without readers, so that a satellite's own never count.
       comparison: { checkReaders, allowBaselineFailures, pauseOnRedBase },

@@ -113,7 +113,7 @@ const CLUSTER = [
     id: 'leaseJob',
     summary: 'Lease a job',
     description:
-      'Answers `{ "job": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.',
+      'Answers `{ "job": null }` when nothing fits. A Mac gets local-model jobs only, whatever limits it sends, and a node that reported no agent user gets no writing job that runs Git hooks. The project carries the checks and pre-push hooks its jobs run, those from the settings also as `gitRules`, `hookEgress` says how far the primary lets those hooks reach, and `rules` are those `reportNode` answers. A retry with the same `requestId` gets the lease the lost answer carried.',
     body: leaseBody,
   }),
   {

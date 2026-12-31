@@ -20,6 +20,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { nodeRules } from '../follow-rules.mjs';
 import { createClusterModule } from '../index.mjs';
 import {
+  hookEgress,
   ruledProject,
   rulesState,
   settingsInForce,
@@ -36,6 +37,15 @@ import { createSatelliteAgent } from '../satellite.mjs';
 /** @import { Job } from '#services/types.d.ts' */
 
 const HOUR_MS = 3_600_000;
+
+/** A satellite nobody gave a Git rule. */
+const NO_RULES = {
+  checks: [],
+  prePush: [],
+  repoPrePush: false,
+  hookNetwork: /** @type {const} */ ('none'),
+  hookHosts: [],
+};
 
 const by = { by: 'test' };
 
@@ -64,6 +74,13 @@ const projectWith = providerOverrides =>
   /** @type {Project} */ (
     /** @type {unknown} */ ({ name: 'demo', providerOverrides })
   );
+
+/**
+ * @param {'none' | 'allowlist' | 'all'} hookNetwork - How much
+ * @param {string[]} [hookHosts] - The listed hosts
+ * @returns {Parameters<typeof hookEgress>[1]} What hooks may reach
+ */
+const net = (hookNetwork, hookHosts = []) => ({ hookNetwork, hookHosts });
 
 /**
  * @param {boolean} enabled @param {string} pattern - A command to ask about
@@ -708,6 +725,7 @@ describe("the primary's rules on a satellite", () => {
     }
 
     const git = {
+      ...NO_RULES,
       checks: [['make'], ...checks],
       prePush: [lint, leaks],
       repoPrePush: true,
@@ -783,7 +801,13 @@ describe("the primary's rules on a satellite", () => {
         ),
     });
     await older.info();
-    const own = { checks: [['make']], prePush: [], repoPrePush: true };
+    const own = {
+      checks: [['make']],
+      prePush: [],
+      repoPrePush: true,
+      hookNetwork: /** @type {const} */ ('all'),
+      hookHosts: [],
+    };
     const leased = await older.lease({
       rules: { current: () => false, follow: async () => null, git: own },
     });
@@ -809,11 +833,25 @@ describe("the primary's rules on a satellite", () => {
       mergeQueue: { checks: [['npm', 'test']] },
       gitPolicy: { repoPrePush: true },
     });
+    const hosts = { hookNetwork: 'allowlist', hookHosts: ['a.test'] };
+    await primary.services.projects.update('demo', {
+      providerOverrides: { gitPolicy: hosts },
+    });
     await enqueue(primary);
     const ruled = await node.lease({ capacity: 9 });
     assert.deepEqual(ruled?.project.providerOverrides, {
       mergeQueue: { checks: [['npm', 'test']] },
       gitPolicy: { repoPrePush: true },
+    });
+
+    // A newer node takes what hooks may reach from beside the project.
+    await enqueue(primary);
+    const newer = await node.lease({
+      capacity: 9,
+      rules: { current: () => true, follow: async () => null, git: own },
+    });
+    assert.partialDeepStrictEqual(newer?.project.providerOverrides, {
+      gitPolicy: hosts,
     });
   });
 
@@ -888,9 +926,42 @@ it('applies leased test readers alongside inherited checks', () => {
   const joined = withOwnRules(answer, {
     current: () => true,
     follow: async () => null,
-    git: { checks: [], prePush: [], repoPrePush: false },
+    git: NO_RULES,
   });
   assert.deepEqual(joined.providerOverrides, {
     mergeQueue: { checks, ...comparison },
   });
+});
+
+it('lets the hooks of a leased job reach what node and primary allow', () => {
+  /**
+   * @param {ReturnType<typeof net>} primary - The primary's setting
+   * @param {ReturnType<typeof net>} own - The satellite's
+   * @returns {unknown} What the job's project says of its hooks
+   */
+  const joined = (primary, own) =>
+    withOwnRules(
+      {
+        project: projectWith({}),
+        gitRules: {},
+        hookEgress: hookEgress(projectWith({}), primary),
+      },
+      {
+        current: () => true,
+        follow: async () => null,
+        git: { ...NO_RULES, ...own },
+      }
+    ).providerOverrides.gitPolicy;
+  const two = net('allowlist', ['a.test', 'B.test']);
+  const other = net('allowlist', ['b.test', 'c.test']);
+
+  assert.deepEqual(joined(net('all'), net('none')), net('none'));
+  assert.deepEqual(joined(net('none'), net('all')), net('none'));
+  assert.deepEqual(joined(net('all'), net('all')), net('all'));
+  assert.deepEqual(joined(two, net('all')), two);
+  assert.deepEqual(joined(net('all'), two), two);
+  assert.deepEqual(joined(two, other), net('allowlist', ['B.test']));
+
+  const project = projectWith({ gitPolicy: { hookNetwork: 'none' } });
+  assert.deepEqual(hookEgress(project, two), net('none', two.hookHosts));
 });

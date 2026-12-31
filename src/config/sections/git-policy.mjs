@@ -33,6 +33,11 @@ const hook = z.strictObject({
   failure: z.enum(['block', 'warn']).default('block'),
 });
 const hooks = z.array(hook).max(32).default([]);
+/** A host name or IPv4 address as a URL names it, without port or wildcard. */
+const host = z
+  .string()
+  .max(253)
+  .regex(/^[a-zA-Z0-9_](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9_])?$/);
 export const policyFields = z.strictObject({
   deleteMerged: z.boolean().default(true),
   ownershipMaxAgeMinutes: z.int().min(31).max(1440).default(60),
@@ -79,6 +84,8 @@ export const policyFields = z.strictObject({
   preMerge: hooks,
   postMerge: hooks,
   repoPrePush: z.boolean().default(false),
+  hookNetwork: z.enum(['none', 'allowlist', 'all']).default('none'),
+  hookHosts: z.array(host).max(64).default([]),
 });
 export const gitPolicySchema = policyFields.prefault({});
 export const projectPolicy = policyFields.partial();

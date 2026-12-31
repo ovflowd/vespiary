@@ -397,10 +397,15 @@ together with the satellite's own:
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `security.gate`                                                   | The gate is on if either has it on, with the `extraAsk` and `extraDeny` patterns of both |
 | `mergeQueue.checks`, `gitPolicy.prePush`, `gitPolicy.repoPrePush` | Those of both. A project that sets its own replaces them, as on any node                 |
+| `gitPolicy.hookNetwork`, `gitPolicy.hookHosts`                    | What both allow. Of two lists, the hosts on both                                         |
 | `swarm.jobTimeoutMin`, `messaging.approvals.timeoutSec`           | The shorter time. A satellite left at the default takes a longer one too                 |
 
 So the primary adds to what you set on a satellite and loosens none of it. Only the default times, 240
 minutes and 600 seconds, count as not set, also if you chose them.
+
+What [hooks may reach](git.md#network-for-hooks) is network access, so a satellite gives them none
+until its own setting allows it, whatever the primary says. A satellite of an older version gives them
+none unless a command says `network: true`.
 
 The rules come with each job, so a change holds from the next one. The gate and the times also come
 with the answer to each heartbeat: a new pattern reaches the running jobs that have the gate within 15

@@ -497,7 +497,9 @@ only) lets Vespiary repair red steps by itself. See [Observe GitHub CI](ci-obser
   `gitPolicy.landing.requeueOnMovedBase`, `gitPolicy.landing.maxRetries` and `gitPolicy.pullRequest.autoMerge`.
 - `gitPolicy.prePush`, `gitPolicy.preMerge` and `gitPolicy.postMerge` default to empty lists.
   Pre-push hooks require Bubblewrap with user namespaces. Each gets an empty home and scratch
-  directory. Only configured commands can opt into network access with `network: true`.
+  directory and no network. `gitPolicy.hookNetwork` (`none`, `allowlist` or `all`, default `none`)
+  and `gitPolicy.hookHosts` set [what they reach](git.md#network-for-hooks); a command's own
+  `network` wins over it.
   `gitPolicy.repoPrePush` defaults off. Pre-push hooks hold
   [on satellites](cluster.md#rules-from-the-primary) too. Landing hooks are inactive.
 
