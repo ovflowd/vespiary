@@ -42,8 +42,8 @@ async function sourceOf(store, project, row, ref) {
 /** @param {Row} row - Job with its checkout evidence
  * @returns {string|undefined} Branch identified by the checkout */
 function checkoutBranch(row) {
-  if (row.state === 'succeeded' && row.checked_out_base) {
-    return row.checked_out_base;
+  if (row.state === 'succeeded' && typeof row.checked_out_base === 'string') {
+    return row.checked_out_base || undefined;
   }
   return requestedBranch(row.base_ref ?? '');
 }
@@ -99,26 +99,31 @@ function matchesDefault(row, ref) {
  * @param {string} ref - Normalized name
  * @returns {Promise<{from?:string,base?:string}>} A branch or a unique source */
 async function namedBase(store, project, row, ref) {
+  const complete = row.state === 'succeeded';
+  const tip = complete && revision.test(row.base_commit) ? row.base_commit : '';
   const sources = await store.all(
-    "SELECT id, metadata ->> 'commit' AS tip FROM jobs WHERE project_id=? AND branch=? AND id<? AND kind='agent' AND mode='rw' AND state='succeeded' LIMIT 2",
-    [project, ref, row.id]
+    `SELECT id, metadata ->> 'commit' AS tip FROM jobs WHERE project_id=? AND branch=? AND id<? AND kind='agent' AND mode='rw' AND state='succeeded'
+     ORDER BY CASE WHEN metadata ->> 'commit' = ? THEN 0 ELSE 1 END LIMIT 2`,
+    [project, ref, row.id, tip]
   );
   if (!sources.length) {
     return branchJob(ref) ? {} : { base: ref };
   }
-  const linked = [row.follow_up, row.fix, row.rerun].includes(sources[0].id);
+  const matches = complete
+    ? sources.filter(source => tip && source.tip === tip)
+    : sources;
+  const [source] = matches;
+  const linked = [row.follow_up, row.fix, row.rerun].includes(source?.id);
   // A generated checkout needs a recorded link until its tip is known.
   // For legacy rows the link also distinguishes stacks from promoted defaults.
   if (
     (row.enqueue_default === null && !linked) ||
-    sources.length !== 1 ||
-    (row.state === 'succeeded'
-      ? !revision.test(row.base_commit) || row.base_commit !== sources[0].tip
-      : branchJob(ref) && !linked)
+    matches.length !== 1 ||
+    (!complete && branchJob(ref) && !linked)
   ) {
     return {};
   }
-  return { from: sources[0].id };
+  return { from: source.id };
 }
 
 /** @typedef {{base?:string,sources:string[]}} Evidence */

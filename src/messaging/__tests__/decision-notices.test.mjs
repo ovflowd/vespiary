@@ -239,7 +239,12 @@ for (const frequency of ['30m', 'immediate']) {
   it(`keeps decision details private in the digest at the ${timing}`, async t => {
     const h = await createHarness({
       channels: [
-        { id: 'wa', platform: 'whatsapp', group: GROUP },
+        {
+          id: 'wa',
+          platform: 'whatsapp',
+          group: GROUP,
+          groupMessages: ['approvals'],
+        },
         {
           id: 'public',
           platform: 'whatsapp',
@@ -256,9 +261,7 @@ for (const frequency of ['30m', 'immediate']) {
     });
     t.after(() => h.stop());
     await h.services.settings.update('instance', { publicUrl: DASHBOARD });
-    const titles = quiet
-      ? ['Release this week?', 'Update the guide?']
-      : ['Release this week?'];
+    const titles = ['Release this week?', 'Update the guide?'];
     const decisions = [];
     for (const title of titles) {
       const approval = await fileDecision(h, title);
@@ -278,11 +281,17 @@ for (const frequency of ['30m', 'immediate']) {
           : []
       );
     assert.equal(privateText.length, 1);
+    assert.ok(h.sent('wa').every(message => message.type === 'dm'));
     assert.deepEqual(h.sent('public'), []);
     assert.match(privateText[0], /Digest/);
     for (const [index, { ref }] of decisions.entries()) {
       const title = titles[index];
-      assert.ok(privateText[0].includes(title), privateText[0]);
+      assert.ok(
+        privateText[0]
+          .split('\n')
+          .some(line => line.includes(title) && line.includes(ref)),
+        privateText[0]
+      );
       assert.ok(
         privateText[0].includes(`${DASHBOARD}/approvals/${ref}`),
         privateText[0]

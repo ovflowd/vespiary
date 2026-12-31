@@ -575,14 +575,16 @@ it('settles quota text from a failing check without provider failover', async t 
 for (const [
   list,
   enabled,
-  { own, baseRef, literal } = {},
-] of /** @type {[string,boolean,{own?:boolean,baseRef?:string,literal?:boolean}?][]} */ ([
+  { own, baseRef, literal, qualified, tag } = {},
+] of /** @type {[string,boolean,{own?:boolean,baseRef?:string,literal?:boolean,qualified?:boolean,tag?:boolean}?][]} */ ([
   ['jobChecks', true],
   ['checks', false],
   ['jobChecks', true, { own: true }],
   ['checks', true, { baseRef: 'origin/main', literal: true }],
   ['checks', true, { baseRef: 'origin/main' }],
   ['jobChecks', true, { baseRef: 'refs/remotes/origin/main', literal: true }],
+  ['jobChecks', true, { baseRef: 'refs/heads/main', qualified: true }],
+  ['checks', true, { baseRef: 'release', tag: true }],
 ])) {
   it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'} (${baseRef ?? 'default'}, literal branch ${Boolean(literal)})${own ? ', with the checks of its node' : ''}`, async t => {
     const h = await createExecutorHarness();
@@ -590,6 +592,9 @@ for (const [
     h.track(source);
     if (literal) {
       git(source, ['branch', 'origin/main']);
+    }
+    if (tag) {
+      git(source, ['tag', 'release']);
     }
     const executor = h.executor();
     cleanupExecutors(t, h, executor);
@@ -603,7 +608,7 @@ for (const [
       name: 'demo',
       sourceKind: 'git',
       source: `file://${source}`,
-      defaultBranch: 'main',
+      defaultBranch: qualified ? 'refs/heads/main' : 'main',
       pushBranches: true,
       providerOverrides: {
         mergeQueue: {
@@ -644,6 +649,18 @@ for (const [
     assert.equal(done.metadata.gatePassed, true);
     assert.equal(done.metadata.gateChecks, list);
     assert.equal(done.metadata.gateCommit, done.metadata.commit);
+    if (qualified) {
+      const prompt = await readFile(h.paths.job(job.id).prompt, 'utf8');
+      assert.match(prompt, /Vespiary runs .*echo jobChecks/);
+      assert.doesNotMatch(prompt, /Vespiary runs .*echo checks/);
+    }
+    if (tag) {
+      const saved = await h.store.get(
+        'SELECT checked_out_base FROM jobs WHERE id=?',
+        [job.id]
+      );
+      assert.equal(saved?.checked_out_base, '');
+    }
     const { id } = await h.services.queue.enqueue(
       {
         project: 'demo',

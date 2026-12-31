@@ -28,20 +28,19 @@ export const summary = history =>
 /** @param {Job} work - Work to continue
  * @param {Policy} policy - Project review rules
  * @param {Round[]} history - Completed reviews
- * @param {string[][]} checks - Project checks
  * @returns {string} The prompt for the fixing job.
  */
-export function fixPrompt(work, policy, history, checks) {
+export function fixPrompt(work, policy, history) {
   const round = history.findLast(item => item.reviewedSha);
   if (!round) {
     throw invalid('Missing blocker report');
   }
-  const commands = checks.length ? JSON.stringify(checks) : '';
   const instructions = [
     `Continue ${work.branch} at ${work.metadata.commit}. Keep changes limited to the reported classes. Never change review policy or caps.`,
     policy.convergence === 'strict' ? triage : convergenceGuidance,
     policy.triage,
-    `Checks to run: ${policy.checks ?? (commands && commands.length < 20000 ? commands : 'the regression tests and the project’s documented checks')}.`,
+    policy.checks && `Review fix check guidance: ${policy.checks}`,
+    'Run focused regression tests and follow any check instructions in the job header.',
     `Round history:\n${summary(history.slice(-10))}`,
     'Blockers are B1, B2, ... in report order, excluding MINORs. Fix each class once at the shared helper with one parameterized regression test. Search for all other sites of that class and apply the same fix at every site.',
     'Include one separate line "Checks: passed" only if all checks passed, otherwise "Checks: failed".',

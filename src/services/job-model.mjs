@@ -367,10 +367,11 @@ const recordReviewOutcome = (row, result, metadata, reviewCommit) => {
     (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
     parsed.blockers.length > 0 ||
     Boolean(metadata.reviewCommit && !parsed.reviewedSha);
-  if (findings && parsed.reviewedSha) {
+  if (parsed.reviewedSha) {
     return {
       ...parsed,
       findings,
+      report: text,
       reviewId: row.id,
       workId: row.parent_id,
       head: parsed.reviewedSha,

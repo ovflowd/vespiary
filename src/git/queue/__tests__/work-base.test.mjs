@@ -144,6 +144,74 @@ it('shows old mismatches and warns before an explicit cross-branch add', async (
   assert.equal(updated.entries[0].state, 'waiting');
 });
 
+it('matches a stacked checkout to the exact round that produced its tip', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, work, finish, input, actor } = await enrollment(t, false);
+  const { jobs, queue } = t.services;
+  const { branch } = await jobs.get(work.id);
+  assert.ok(branch);
+  const fix = await queue.enqueue(
+    { ...input, parentId: work.id },
+    { by: 'review-autopilot' }
+  );
+  assert.equal(fix.branch, branch);
+  const fixedTip = 'b'.repeat(40);
+  await finish('Done', {
+    commit: fixedTip,
+    pushed: true,
+    mergeBranch: branch,
+  });
+  const child = await queue.enqueue(
+    { ...input, baseRef: `refs/remotes/origin/${branch}` },
+    actor
+  );
+  const commit = 'c'.repeat(40);
+  await finish('Done', {
+    baseCommit: fixedTip,
+    checkedOutBase: branch,
+    commit,
+    pushed: true,
+    mergeBranch: `vespiary/${child.id}`,
+  });
+  await queue.enqueue({ ...input, parentId: child.id, kind: 'review' }, actor);
+  await finish('APPROVED', { baseCommit: commit });
+  await discover(ctx);
+  const bases = await jobs.workBases(p, [child.id]);
+  assert.equal(bases.get(child.id), 'main');
+  const lane = await readLane(ctx, p);
+  assert.deepEqual(
+    lane.entries.map(entry => entry.id),
+    [child.id]
+  );
+});
+
+it('keeps an unverified checkout off a lane named like its requested ref', async () => {
+  await using t = await createTestServices();
+  const { ctx, p, input, actor, finish } = await enrollment(t, false);
+  const { jobs, projects, queue } = t.services;
+  const project = await projects.update(p.id, {
+    providerOverrides: {
+      land: { enabled: true, baseBranches: ['main', 'release'] },
+    },
+  });
+  const child = await queue.enqueue({ ...input, baseRef: 'release' }, actor);
+  const commit = 'c'.repeat(40);
+  await finish('Done', {
+    baseCommit: 'b'.repeat(40),
+    checkedOutBase: '',
+    commit,
+    pushed: true,
+    mergeBranch: `vespiary/${child.id}`,
+  });
+  await queue.enqueue({ ...input, parentId: child.id, kind: 'review' }, actor);
+  await finish('APPROVED', { baseCommit: commit });
+  await discover(ctx);
+  const bases = await jobs.workBases(project, [child.id]);
+  assert.equal(bases.has(child.id), false);
+  const lane = await readLane(ctx, project, 'release');
+  assert.deepEqual(lane.entries, []);
+});
+
 it('starts a follow-up on the source branch and skips a pending approval from an older leader', async () => {
   await using t = await createTestServices();
   const { ctx, work, manual, finish, head, actor, input, p } = await enrollment(

@@ -26,7 +26,12 @@ import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
 import { accountTarget } from './account.mjs';
-import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
+import {
+  followupTarget,
+  linkWork,
+  inheritContext,
+  rerunSource,
+} from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
 import { reviewRefusalTargets } from './refusal-targets.mjs';
@@ -42,7 +47,7 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 export const retryWork = Symbol('retryWork');
 export const rerunLinks = Symbol('rerunLinks');
 
-/** @typedef {z.input<typeof enqueueSchema> & {[retryWork]?: Record<string,unknown>, [rerunSource]?: string, [rerunLinks]?: JobLinks, [reviewRefusalTargets]?: ReturnType<typeof refusedTargets>}} EnqueueInput */
+/** @typedef {z.input<typeof enqueueSchema> & {[retryWork]?: Record<string,unknown>, [rerunSource]?: string, [rerunLinks]?: JobLinks, [reviewRefusalTargets]?: ReturnType<typeof refusedTargets>, [followupTarget]?: string}} EnqueueInput */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -138,14 +143,14 @@ export const enqueue = async (deps, input, actor) => {
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
-  const rerunId = input[rerunSource];
+  const { [rerunSource]: rerunId, [followupTarget]: target } = input;
   const { defaultBranch } = project;
-  const origin = { managed, rerunId, defaultBranch, by: actor.by };
+  const origin = { managed, rerunId, defaultBranch, by: actor.by, target };
   await tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
     await keepLineage(deps, data);
     const at = { project, provider, mode, id: linked.loopRoot ?? id };
-    const target = await jobTarget(deps, data, actor, at);
+    const execution = await jobTarget(deps, data, actor, at);
     await keepTarget(deps, project, data, origin);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
@@ -158,9 +163,9 @@ export const enqueue = async (deps, input, actor) => {
       data.kind,
       data.parentId ?? null,
       provider,
-      target.model,
-      target.effort,
-      target.targets,
+      execution.model,
+      execution.effort,
+      execution.targets,
       data.accountId ?? null,
       mode,
       data.baseRef ?? project.defaultBranch,

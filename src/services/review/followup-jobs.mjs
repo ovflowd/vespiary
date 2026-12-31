@@ -7,7 +7,7 @@ import { forUpdate, inProjects, whereClause } from '#store/sql.mjs';
 import { createAuditService } from '../audit.mjs';
 import { ACTIVE_STATES } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { inheritContext } from '../queue/continuation.mjs';
+import { followupTarget, inheritContext } from '../queue/continuation.mjs';
 import { markFollowupFix } from '../queue/followup-dependency.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { baseFor, workBases } from '../work-base.mjs';
@@ -183,6 +183,7 @@ async function claim(
         prompt,
         // A continued fix takes its target from the job it continues.
         baseRef: source.parentId ? undefined : baseRef,
+        [followupTarget]: source.parentId ? undefined : baseRef,
         ...source,
         mode: 'rw',
         metadata: { followups: true },

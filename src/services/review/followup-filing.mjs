@@ -226,7 +226,7 @@ const fileOutside = item =>
  * @param {Round} round - Effective review */
 export async function fileRound(ctx, round) {
   await file(ctx, round, (round.findings ?? []).filter(fileOutside));
-  const hidden = await readsPersonal(ctx);
+  const hidden = await readsPersonal(ctx, round.reviewId);
   await recordOutcomes(ctx, round, hidden);
 }
 
@@ -297,14 +297,14 @@ export async function fileAfterLoop(deps, work, fresh) {
   }
   /** @type {Series} */
   const data = fromJson(root.review_data, {});
-  if (!data.history?.length && !fresh?.findings?.length) {
+  if (!data.history?.length && !fresh) {
     return;
   }
   const project = await deps.projects.get(root.project_id, { idOnly: true });
-  const ctx = { deps, root: toJob(root), project, data };
   const history = data.history ?? [];
+  const ctx = { deps, root: toJob(root), project, data: { ...data, history } };
   if (fresh) {
-    await file(ctx, fresh, (fresh.findings ?? []).filter(fileOutside));
+    await fileRound(ctx, fresh);
   }
   for (const { item, round } of leftovers(
     fresh ? [...history, fresh] : history

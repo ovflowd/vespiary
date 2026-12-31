@@ -113,12 +113,10 @@ const baseCandidates = ({ baseRef, remote, start }) => {
   if (baseRef?.startsWith(TRACKING)) {
     return [baseRef, ...(own && own !== baseRef ? [own] : [])];
   }
-  const tracked = `${TRACKING}${baseRef ?? 'HEAD'}`;
-  if (!baseRef || own !== baseRef) {
+  const name = baseRef?.replace(/^refs\/heads\//u, '');
+  const tracked = `${TRACKING}${name ?? 'HEAD'}`;
+  if (!baseRef || own !== baseRef || name !== baseRef) {
     return [tracked, ...(own ? [own] : [])];
-  }
-  if (baseRef.startsWith('refs/heads/')) {
-    return [baseRef, `${TRACKING}${qualifiedBranchName(baseRef)}`];
   }
   if (baseRef.startsWith('origin/')) {
     // Keep Git's tag and local branch precedence before the tracking fallback.

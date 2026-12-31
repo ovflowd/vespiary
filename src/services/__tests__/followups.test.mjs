@@ -147,16 +147,18 @@ async function privately(t, person, branch, findings) {
 
 /** Approve work by hand after its loop ended.
  * @param {TestServices} t - Services
- * @param {string} parentId - Its last round */
-async function approveByHand(t, parentId) {
+ * @param {string} parentId - Its last round
+ * @param {string} [commit] - Exact reviewed head
+ * @param {string} [prose] - Follow-up outcomes */
+async function approveByHand(t, parentId, commit = head, prose = '') {
   await t.services.queue.enqueue(
     { project: 'demo', title: 'manual', prompt: 'r', kind: 'review', parentId },
     by
   );
-  await finish(t, 'APPROVED', {
-    baseCommit: head,
+  await finish(t, ['APPROVED', prose].filter(Boolean).join('\n'), {
+    baseCommit: commit,
     verdict: 'APPROVED',
-    reviewedSha: head,
+    reviewedSha: commit,
   });
 }
 
@@ -270,15 +272,45 @@ for (const driver of DRIVERS) {
 
   it(`files what an ended loop left once a manual review approves it (${driver})`, async () => {
     await using t = await services();
-    const root = await reviewed(t, [finding(), minor('left')]);
+    const fixed = minor('fixed');
+    const root = await reviewed(t, [finding(), minor('left'), fixed]);
     await t.services.reviews.control(root, 'cancel');
     await assertClosed(t, []);
-    await approveByHand(t, root);
+    await approveByHand(
+      t,
+      root,
+      head,
+      `Follow-up ${refOf(fixed.id)} fixed: covered by a regression test`
+    );
     await pass(t);
     await assertClosed(t, [['left', null]]);
     await land(t, root);
     await pass(t);
     await assertClosed(t, [['left', null]]);
+  });
+
+  it(`keeps a claimed card open when a manual review overrides the fix (${driver})`, async () => {
+    await using t = await services();
+    const { followups, reviews } = t.services;
+    const item = outside('claimed');
+    await reviewed(t, [item]);
+    const [card] = await listed(t);
+    const { jobId } = await followups.queueJob(all, [card.id], by);
+    await finish(t, `Follow-up ${refOf(item.id)} fixed: saved`, {
+      commit: next,
+    });
+    await reviews.control(jobId, 'cancel');
+    await approveByHand(
+      t,
+      jobId,
+      next,
+      `Follow-up ${refOf(item.id)} open: still reproducible`
+    );
+    await land(t, jobId);
+    await pass(t);
+    const after = await followups.get(all, card.id);
+    assert.equal(after.dismissedAt, null);
+    assert.equal(after.jobId, null);
   });
 
   it(`keeps what replaced work left while its approval by hand can land (${driver})`, async () => {
@@ -1819,6 +1851,36 @@ it('starts a review follow-up on the branch that received the review', async () 
   const { jobId } = await followups.queueJob(all, [record.id], by);
   const job = await jobs.get(jobId);
   assert.equal(job.baseRef, 'integration');
+});
+
+it('queues an independent follow-up on a promoted hosted job branch', async () => {
+  await using t = await createTestServices();
+  const { projects, followups, jobs, queue } = t.services;
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.test/owner/demo.git',
+    defaultBranch: 'main',
+    providerOverrides: { review: converge },
+  });
+  const old = await queue.enqueue(
+    { project: project.id, title: 'old', prompt: 'edit' },
+    by
+  );
+  const branch = `vespiary/${old.id}`;
+  await finish(t, 'done', { commit: head, pushed: true, mergeBranch: branch });
+  await t.services.reviews.stop(old.id);
+  await projects.update(project.id, { defaultBranch: `refs/heads/${branch}` });
+  await reviewed(t, [outside('onPromotedBranch')], {
+    branch: 'fresh',
+    commit: next,
+  });
+  const [card] = await listed(t);
+  const { jobId } = await followups.queueJob(all, [card.id], by);
+  const job = await jobs.get(jobId);
+  assert.equal(job.baseRef, branch);
+  assert.equal(job.parentId, null);
+  assert.equal(job.metadata.fixOf, undefined);
 });
 
 for (const [entry, base] of /** @type {const} */ ([

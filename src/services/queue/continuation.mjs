@@ -129,11 +129,17 @@ const recordReview = async (deps, data, work) => {
 
 /** Whichever job once made that branch.
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
- * @param {string|null|undefined} defaultBranch - The project's
+ * @param {string|null|undefined} defaultBranch - The project's default branch
+ * @param {string|undefined} target - Verified follow-up target
  * @returns {boolean} Whether its base is where the work goes, not work to
  * continue */
-const namesTarget = (data, defaultBranch) =>
-  Boolean(data.parent || data.followUpOf) || data.baseRef === defaultBranch;
+const namesTarget = (data, defaultBranch, target) =>
+  Boolean(data.parent || data.followUpOf) ||
+  data.baseRef === defaultBranch ||
+  data.baseRef === target;
+
+// Only the follow-up registry can supply a base resolved from filed work.
+export const followupTarget = Symbol('followupTarget');
 
 /**
  * Separates the branch being continued from the new job's output branch.
@@ -142,7 +148,7 @@ const namesTarget = (data, defaultBranch) =>
  * @param {QueueDeps} deps - The store
  * @param {string} projectId - The resolved project
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
- * @param {{ integration: boolean, rerunId?: string, defaultBranch?: string|null }} origin
+ * @param {{ integration: boolean, rerunId?: string, defaultBranch?: string|null, target?: string }} origin
  * - A merge queue job starts at the commit it names, never at the reviewed
  * head. A copy continues what its source did.
  * @returns {Promise<Job|null|undefined>} Source of the recorded commit
@@ -151,7 +157,7 @@ const resolveWork = async (
   deps,
   projectId,
   data,
-  { integration, rerunId, defaultBranch }
+  { integration, rerunId, defaultBranch, target }
 ) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
@@ -164,7 +170,7 @@ const resolveWork = async (
     return;
   }
   const names = [data.branch];
-  if (!rerunId && !namesTarget(data, defaultBranch)) {
+  if (!rerunId && !namesTarget(data, defaultBranch, target)) {
     names.push(data.baseRef);
   }
   for (const requested of data.parentId ? [] : names) {
@@ -294,7 +300,7 @@ async function keepLocal(deps, data, work) {
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
- * @param {{managed:boolean, rerunId?:string, defaultBranch?:string|null, by?:string}} origin - Managed continuation, verified rerun source, the project's default branch and creator
+ * @param {{managed:boolean, rerunId?:string, defaultBranch?:string|null, by?:string, target?:string}} origin - Managed continuation, verified rerun source or follow-up target, the project's default branch and creator
  * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, loopRoot: string | null }>}
  * Jobs this one continues, its review series and, for a fix of a review loop,
  * the work whose loop it is.
@@ -303,7 +309,7 @@ export const linkWork = async (
   deps,
   projectId,
   data,
-  { managed, rerunId, defaultBranch, by }
+  { managed, rerunId, defaultBranch, by, target }
 ) => {
   const requested = data.parentId;
   const integration = by === 'merge-queue' && Boolean(data.metadata.mergeHead);
@@ -314,6 +320,7 @@ export const linkWork = async (
     integration,
     rerunId,
     defaultBranch,
+    target,
   });
   const kept = await keepLocal(deps, data, work);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {

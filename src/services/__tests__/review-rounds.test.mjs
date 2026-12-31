@@ -206,7 +206,7 @@ it('uses the previous reviewed SHA when the original checkout is unknown', async
   assert.ok(verify.prompt.includes(defect));
 });
 
-it('tells the reviewer which checks ran, and a fix which ones to run', async () => {
+it('tells the reviewer which checks ran and defers fix instructions to checkout', async () => {
   await using t = await createTestServices();
   const { projects, reviews, queue } = t.services;
   const project = await projects.create({
@@ -245,9 +245,8 @@ it('tells the reviewer which checks ran, and a fix which ones to run', async () 
   await finish(t, changes);
   await reviews.tick();
   const [fix] = await queue.list({ state: 'queued' });
-  assert.ok(
-    fix.prompt.includes('Checks to run: [["npm","run","test:changed"]]')
-  );
+  assert.match(fix.prompt, /follow any check instructions in the job header/);
+  assert.doesNotMatch(fix.prompt, /test:changed/);
   await queue.cancel(fix.id, by);
   const full = await reviewOf('checks');
   assert.doesNotMatch(full, /shorter list/);
@@ -274,7 +273,7 @@ for (const [name, pinned, metadata, shorter] of /** @type {const} */ ([
     false,
   ],
 ])) {
-  it(`names the checks that a fix on a branch ${name} runs`, async () => {
+  it(`grants the checks that a fix on a branch ${name} runs`, async () => {
     await using t = await createTestServices();
     const { projects, reviews, queue } = t.services;
     const checks = [['npm', 'test']];
@@ -332,8 +331,6 @@ for (const [name, pinned, metadata, shorter] of /** @type {const} */ ([
       }
     );
     assert.deepEqual(grant.jobChecks, shorter ? jobChecks : undefined);
-    const told = JSON.stringify(shorter ? jobChecks : checks);
-    assert.ok(fix.prompt.includes(`Checks to run: ${told}`));
   });
 }
 

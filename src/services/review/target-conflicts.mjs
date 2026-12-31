@@ -51,7 +51,13 @@ function unbound({ state, metadata: { targetCommit, targetConflicts } }) {
  * @param {string|null} checkedOutBase - Exact host branch selected by checkout
  * @returns {string|null|undefined} Branch, remote HEAD, or unknown */
 function conflictTarget(baseRef, checkedOutBase) {
-  return checkedOutBase || (baseRef === null ? null : requestedBranch(baseRef));
+  if (baseRef === null) {
+    return checkedOutBase || null;
+  }
+  if (checkedOutBase !== null) {
+    return checkedOutBase || undefined;
+  }
+  return requestedBranch(baseRef);
 }
 
 /** @param {Deps} deps - Services outside the transaction

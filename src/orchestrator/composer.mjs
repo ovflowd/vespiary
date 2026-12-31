@@ -457,6 +457,36 @@ export const transcriptOf = (pane, hints) => {
   return { lines, hasComposer: Boolean(box && !answered) };
 };
 
+/** Locate the old transcript's ending when its first rows have scrolled away.
+ * @param {string[]} before - Earlier transcript
+ * @param {string[]} after - Later transcript
+ * @returns {string[]} Rows after the retained ending, or no rows without it
+ */
+const appendedRows = (before, after) => {
+  const old = before.map(line => line.trim()).filter(Boolean);
+  const first = after.findIndex(line => line.trim());
+  if (first === -1) {
+    return [];
+  }
+  const visible = after
+    .slice(first)
+    .map(line => line.trim())
+    .filter(Boolean);
+  const start = old.findIndex(
+    (line, i) =>
+      // One shared line can be a repeated provider status.
+      i + 1 < old.length &&
+      line === visible[0] &&
+      old.slice(i).every((row, j) => row === visible[j])
+  );
+  if (start === -1) {
+    return [];
+  }
+  let retained = old.length - start;
+  const end = after.findIndex(line => line.trim() && --retained === 0);
+  return after.slice(end + 1);
+};
+
 /**
  * @param {string} before - Idle snapshot
  * @param {string} after - Snapshot following Enter
@@ -465,21 +495,19 @@ export const transcriptOf = (pane, hints) => {
  * @returns {'answered'|'history'|'queued'|'failed'|null} Evidence for this new turn only
  */
 export const turnEvidence = (before, after, text, hints = NO_PANE_HINTS) => {
-  /**
-   * @param {string} pane - Captured turns
-   * @returns {("answered" | "failed" | "history" | "queued" | false)[]}
-   * Evidence for each occurrence of the submitted text.
-   */
-  const turns = pane => {
-    const { lines, hasComposer } = transcriptOf(pane, hints);
-    return recordedTurns(lines, text, hints, hasComposer);
-  };
-  const submitted = turns(after);
+  const prior = transcriptOf(before, hints);
+  const { lines, hasComposer } = transcriptOf(after, hints);
+  const submitted = recordedTurns(lines, text, hints, hasComposer);
   const newest = submitted.at(-1);
-  return newest &&
-    submitted.filter(Boolean).length > turns(before).filter(Boolean).length
-    ? newest
-    : null;
+  if (!newest) {
+    return null;
+  }
+  const old = recordedTurns(prior.lines, text, hints, prior.hasComposer);
+  if (submitted.filter(Boolean).length > old.filter(Boolean).length) {
+    return newest;
+  }
+  const appended = appendedRows(prior.lines, lines);
+  return recordedTurns(appended, text, hints, hasComposer).at(-1) || null;
 };
 
 /**

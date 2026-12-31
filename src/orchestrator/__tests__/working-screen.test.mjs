@@ -140,6 +140,27 @@ describe('the queue of Claude Code', () => {
     assert.equal(evidence('', API_ERROR, '', DONE), 'failed');
   });
 
+  it('identifies an identical submission after the previous prompt scrolls away', () => {
+    const prompt = message('one\ntwo');
+    const ending = ['● First reply.', '', DONE];
+    const before = claudeScreen([...prompt, '', ...ending]);
+    const scrolled = claudeScreen(ending, { input: 'one\ntwo' });
+    const redrawn = claudeScreen([DONE, '', ...prompt, '', ...ending]);
+    const after = claudeScreen([
+      ...ending,
+      '',
+      ...prompt,
+      '',
+      '● Second reply.',
+      '',
+      DONE,
+    ]);
+    assert.equal(turnEvidence(before, scrolled, 'one\ntwo', HINTS), null);
+    assert.equal(turnEvidence(before, before, 'one\ntwo', HINTS), null);
+    assert.equal(turnEvidence(before, redrawn, 'one\ntwo', HINTS), null);
+    assert.equal(turnEvidence(before, after, 'one\ntwo', HINTS), 'answered');
+  });
+
   it('tells a turn that scrolled out from one that was taken back', () => {
     const before = claudeScreen(['  An older reply.', '', DONE]);
     /**

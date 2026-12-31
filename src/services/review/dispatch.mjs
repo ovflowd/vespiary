@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
-import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
-import { jobChecksFor, passedChecksFor } from '#git/job-checks.mjs';
+import { passedChecksFor } from '#git/job-checks.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
@@ -13,7 +12,7 @@ import { hasPull } from '../job-push.mjs';
 import { get as getJob } from '../job-read.mjs';
 import { getValue, keys } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
-import { fixBase, inheritContext } from '../queue/continuation.mjs';
+import { inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import {
   refusedTargets,
@@ -48,7 +47,7 @@ export function declinedProviders(data) {
 }
 
 /** @param {Context['deps']} deps - Services
- * @returns {Parameters<typeof jobChecksFor>[0]} What tells the checks of a job */
+ * @returns {Parameters<typeof passedChecksFor>[0]} What tells the checks of a job */
 const checkLookup = deps => ({
   settings: deps.settings,
   kv: { get: getValue.bind(null, deps), keys: keys.bind(null, deps) },
@@ -84,21 +83,6 @@ async function queueChild(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked work
- * @returns {Promise<{ target: any, prompt: string }>} Prompt and target of a fix */
-async function fixSpec({ deps, work, policy, project, data }) {
-  const defaults = await deps.settings.get('mergeQueue');
-  const { checks } = resolveQueue(defaults, project.providerOverrides);
-  const shorter = await jobChecksFor(checkLookup(deps), project, {
-    ...work,
-    baseRef: fixBase(work) ?? null,
-  });
-  return {
-    prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
-    target: policy.fix,
-  };
-}
-
-/** @param {Context} ctx - Locked work
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
  * @param {string|null} node - Child job affinity
  * @returns {Promise<{ target: any, prompt: string, excluded?: ReturnType<typeof refusedTargets> } | null | undefined>} Prompt and
@@ -112,7 +96,10 @@ async function childSpec(ctx, kind, node) {
     };
   }
   if (kind === 'fix') {
-    return fixSpec(ctx);
+    return {
+      prompt: fixPrompt(ctx.work, ctx.policy, ctx.data.history),
+      target: ctx.policy.fix,
+    };
   }
   return reviewSpec(ctx, kind === 'triage', node);
 }

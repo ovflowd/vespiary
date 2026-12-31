@@ -146,6 +146,19 @@ const releaseGit = async (runtime, item) => {
 };
 
 /** @param {TrackedJob} item - Job
+ * @param {Record<string,unknown>} metadata - Checkout evidence */
+const recordCheckout = ({ state: { job, workspace } }, metadata) => {
+  const { baseCommit, checkedOutBase, branch, remote } = workspace ?? {};
+  metadata.baseCommit = integrationBase(job) || baseCommit;
+  // An empty string records a remote checkout whose branch could not be verified.
+  metadata.checkedOutBase = checkedOutBase ?? (remote ? '' : undefined);
+  metadata.mergeBranch = branch;
+  metadata.mergeSource = createHash('sha256')
+    .update(job.project?.source ?? '')
+    .digest('hex');
+};
+
+/** @param {TrackedJob} item - Job
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
 const recordMetadata = (item, status, metadata) => {
@@ -166,13 +179,7 @@ const recordMetadata = (item, status, metadata) => {
   }
 
   const job = item.state.job;
-  const { baseCommit, checkedOutBase, branch } = item.state.workspace ?? {};
-  metadata.baseCommit = integrationBase(job) || baseCommit;
-  metadata.checkedOutBase = checkedOutBase;
-  metadata.mergeBranch = branch;
-  metadata.mergeSource = createHash('sha256')
-    .update(item.state.job.project?.source ?? '')
-    .digest('hex');
+  recordCheckout(item, metadata);
   metadata.checkRuns = status.checkRuns;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
