@@ -251,25 +251,10 @@ const answerOf = request => {
   };
 };
 
-/** @param {ModuleContext} ctx - Daemon
- * @param {string} jobId - Work
- * @returns {Promise<Request[]>} Every answered request about it, so none drops out behind newer ones */
-const answersTo = async ({ services }, jobId) => {
-  const query = { jobId, state: /** @type {const} */ ('decided'), limit: 200 };
-  let page = await services.approvals.list(query);
-  const all = [...page];
-  while (page.length === query.limit) {
-    const before = page.at(-1)?.id;
-    page = await services.approvals.list({ ...query, before });
-    all.push(...page);
-  }
-  return all;
-};
-
 /** @param {Judged} lane - Current queue
  * @param {Entry} entry - Its work
  * @returns {Entry[]} The work and what it continues or repairs */
-const partsOf = (lane, entry) => {
+export const partsOf = (lane, entry) => {
   // A removed round is never linked to the next one, but shares its series.
   const earlier = lane.entries.filter(
     row => row.series && row.series === entry.series && row.id < entry.id
@@ -322,9 +307,10 @@ export const turnedDownBy = async (ctx, lane, entry) => {
   /** @type {Set<string>} */
   const vetoes = new Set();
   const { parts, liftedAt } = roundsOf(lane, entry);
+  const ids = [...parts].map(({ id }) => id);
+  const answers = await ctx.services.approvals.answersTo(ids);
   for (const part of parts) {
-    const answered = await answersTo(ctx, part.id);
-    for (const request of answered) {
+    for (const request of answers.filter(({ jobId }) => jobId === part.id)) {
       const { deciderPersonId, decidedBy, decidedAt } = request;
       const by = deciderPersonId
         ? `person:${deciderPersonId}`

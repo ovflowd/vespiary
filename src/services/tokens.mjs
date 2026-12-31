@@ -2,10 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { z } from 'zod';
 
-import {
-  KV as OAUTH_KV,
-  OAUTH_SCOPE_PREFIX,
-} from '#api/auth/oauth/constants.mjs';
+import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import {
   forbidden,
   notFound,
@@ -17,7 +14,7 @@ import { parseInput } from '#core/validation.mjs';
 import { fromFlag, fromJson, num } from '#store/columns.mjs';
 import { whereClause } from '#store/sql.mjs';
 
-import { personPrincipal, record, tokenPrincipal } from './audit.mjs';
+import { personPrincipal, record } from './audit.mjs';
 import {
   FORWARDS,
   JOIN_CODES,
@@ -35,6 +32,7 @@ import {
   holderOf,
   insertToken,
 } from './person-tokens.mjs';
+import { grants, peopleBehind } from './token-askers.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -344,21 +342,6 @@ const revokeScope = async (deps, scope) => {
 };
 
 /**
- * What MCP clients hold after somebody signed them in.
- *
- * @param {ServiceDeps} deps - The store
- * @returns {Promise<{ accessTokenId?: string, clientId?: string, approvedById?: string | null }[]>}
- * The grants
- */
-export const grants = async ({ store }) => {
-  const rows = await store.all('SELECT value FROM kv WHERE namespace = ?', [
-    OAUTH_KV.refresh,
-  ]);
-
-  return rows.map(row => fromJson(row.value, {}));
-};
-
-/**
  * The access tokens MCP clients hold through a grant. These follow whoever
  * approved the grant by its own rules (`followApprover`). The grant names its
  * token, which a scope anyone could once pick does not prove.
@@ -370,41 +353,6 @@ const grantedTokens = async deps => {
   const held = await grants(deps);
 
   return new Set(held.map(({ accessTokenId }) => accessTokenId));
-};
-
-/**
- * Whose programs asked for something. The tokens Vespiary gives its agents and
- * machines are nobody's.
- *
- * @param {ServiceDeps} deps - The store
- * @param {string | null} asker - Who asked, as `askerOf` tells it
- * @returns {Promise<(string | null)[] | null>} The people, null in it for
- * nobody; null when the token or client that asked is gone
- */
-export const peopleBehind = async (deps, asker) => {
-  if (asker?.startsWith(OAUTH_SCOPE_PREFIX)) {
-    const held = await grants(deps);
-    const own = held.filter(
-      ({ clientId }) => `${OAUTH_SCOPE_PREFIX}${clientId}` === asker
-    );
-
-    return own.length > 0
-      ? own.map(({ approvedById }) => approvedById ?? null)
-      : null;
-  }
-
-  const id = tokenPrincipal(asker);
-
-  if (!id) {
-    return [personPrincipal(asker)];
-  }
-
-  const row = await deps.store.get(
-    'SELECT person_id, owner_id FROM api_tokens WHERE id = ?',
-    [id]
-  );
-
-  return row ? [row.person_id ?? row.owner_id] : null;
 };
 
 /**

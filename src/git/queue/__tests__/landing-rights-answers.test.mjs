@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { mayDismissApproval } from '#api/routes/approval-batch.mjs';
+import { mayDismissApprovals } from '#api/routes/approval-batch.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import {
   addOwner,
@@ -253,8 +253,9 @@ for (const driver of DRIVERS) {
       await assertMayDismissLanding(repo.ctx, request, 'person:grace');
       /** @param {string} personId - An owner, signed in
        * @returns {Promise<boolean>} Whether they are offered Dismiss */
-      const offered = personId =>
-        mayDismissApproval(
+      const offered = async personId => {
+        const scopes = await t.services.approvals.scopesOf([request]);
+        const ids = await mayDismissApprovals(
           repo.ctx,
           {
             role: 'admin',
@@ -264,8 +265,11 @@ for (const driver of DRIVERS) {
             personId,
             personRoles: ['owner'],
           },
-          request
+          [request],
+          scopes
         );
+        return ids.has(request.id);
+      };
       const own = await offered('ada');
       assert.equal(own, false);
       const other = await offered('grace');

@@ -10,9 +10,8 @@ import { createDefaultModules } from '#src/modules.mjs';
 import { TEST_KEY } from '#test/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-/** @import { TestServicesOptions } from '#test/types.d.ts' */
+/** @import { TestServices, TestServicesOptions } from '#test/types.d.ts' */
 /** @import { ApiServer } from '#api/types.d.ts' */
-/** @import { Services } from '#services/types.d.ts' */
 
 /**
  * The API with every module's routes mounted and no module started, so no
@@ -20,8 +19,8 @@ import { createTestServices } from '#test/services.mjs';
  * `app.inject`; nothing listens.
  *
  * @param {TestServicesOptions} [options] - Service overrides
- * @returns {Promise<{ server: ApiServer, services: Services } & AsyncDisposable>}
- * The server and its services, disposable with `await using`
+ * @returns {Promise<{ server: ApiServer } & Pick<TestServices, 'services' | 'store' | 'clock'> & AsyncDisposable>}
+ * The server, its services and what they run on, disposable with `await using`
  */
 export const buildApi = async options => {
   const home = await mkdtempDisposable(join(tmpdir(), 'vsp-'));
@@ -51,6 +50,8 @@ export const buildApi = async options => {
   return {
     server,
     services: testServices.services,
+    store: testServices.store,
+    clock: testServices.clock,
     async [Symbol.asyncDispose]() {
       await server.close();
       await testServices.cleanup();

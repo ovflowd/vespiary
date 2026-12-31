@@ -487,12 +487,15 @@ it('reads an answered request without options as turned down, unless it expired'
   ])) {
     const entry = { id: 'j_1', actor: 'pe_owner', candidate: 'abc' };
     const request = {
+      jobId: 'j_1',
       state,
       detail: { landing: { base: 'main' } },
       deciderPersonId: 'pe_owner',
       decidedAt: 1,
     };
-    const ctx = { services: { approvals: { list: async () => [request] } } };
+    const ctx = {
+      services: { approvals: { answersTo: async () => [request] } },
+    };
     const { all } = await turnedDownBy(
       /** @type {Parameters<typeof turnedDownBy>[0]} */ (
         /** @type {unknown} */ (ctx)

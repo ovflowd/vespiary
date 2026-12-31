@@ -74,15 +74,15 @@ const sameSeries = async repo => {
  * @param {string} name - Entry */
 const parkOnceRead = (t, repo, name) => {
   const { approvals } = repo.ctx.services;
-  const { list } = approvals;
+  const { answersTo } = approvals;
   let waiting = true;
-  approvals.list = async query => {
-    const page = await list(query);
-    if (waiting && query?.jobId === repo.ids[name]) {
+  approvals.answersTo = async ids => {
+    const answers = await answersTo(ids);
+    if (waiting && ids.includes(String(repo.ids[name]))) {
       waiting = false;
       await park(t, repo, BEA, name);
     }
-    return page;
+    return answers;
   };
 };
 

@@ -3,7 +3,7 @@ import { actorName, nameMasked } from '#core/actors.mjs';
 import { notFound } from '#core/errors.mjs';
 import { normalizeApprovalRef } from '#core/ids.mjs';
 import { fromJson, num } from '#store/columns.mjs';
-import { whereClause } from '#store/sql.mjs';
+import { sqlList, whereClause } from '#store/sql.mjs';
 
 import {
   approvalConditions,
@@ -157,6 +157,27 @@ export const list = async ({ store }, query = {}) => {
   const rows = await store.all(
     `SELECT * FROM approvals ${where} ORDER BY ${query.fromExpiry === undefined ? 'id DESC' : 'expires_at ASC, id ASC'} LIMIT ?`,
     [...params, clampLimit(query.limit)]
+  );
+
+  return rows.map(toApproval);
+};
+
+/**
+ * Every approval about some jobs that is no longer pending, newest first, so
+ * that none drops out behind newer ones.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {readonly string[]} jobIds - The jobs
+ * @returns {Promise<Approval[]>} The approvals
+ */
+export const answersTo = async ({ store }, jobIds) => {
+  if (!jobIds.length) {
+    return [];
+  }
+
+  const rows = await store.all(
+    `SELECT * FROM approvals WHERE job_id IN ${sqlList(jobIds)} AND state <> 'pending' ORDER BY id DESC`,
+    [...jobIds]
   );
 
   return rows.map(toApproval);

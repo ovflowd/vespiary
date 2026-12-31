@@ -272,17 +272,27 @@ const laneOf = async (ctx, id, base) => {
   }
 };
 
+/** @param {Approval} approval - Any approval
+ * @returns {string|undefined} The work a landing decision asks about */
+export const landingItem = approval => {
+  if (!isDecision(approval)) {
+    return;
+  }
+  const { landing, options } = decisionDetail(approval);
+  const action = options.find(o => o.action?.type === 'land')?.action;
+  return landing && action?.type === 'land' ? action.workItem : undefined;
+};
+
 /** The queue entry that a landing decision asks about, as it is now.
  * @param {ModuleContext} ctx - Daemon
  * @param {Approval} approval - Landing decision
  * @returns {Promise<QueuePosition|undefined>} Nothing if the tested candidate changed */
 export const landingWork = async (ctx, approval) => {
-  const { landing, options } = decisionDetail(approval);
-  const action = options.find(o => o.action?.type === 'land')?.action;
-  if (!landing || action?.type !== 'land') {
+  const { landing } = decisionDetail(approval);
+  const workItem = landingItem(approval);
+  if (!landing || !workItem) {
     return;
   }
-  const { workItem } = action;
   const lane = await laneOf(ctx, workItem, landing.base);
   const entry = lane?.entries.find(e => e.id === workItem);
   if (

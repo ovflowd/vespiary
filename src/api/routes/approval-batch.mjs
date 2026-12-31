@@ -76,14 +76,11 @@ export const deciderOf = auth =>
  * Throws unless the caller may withdraw a request: who manages its project, or
  * every project where it is of none.
  *
- * @param {Pick<RouteContext, 'services'>} ctx - Services
  * @param {Auth} auth - The caller
- * @param {Approval} approval - The request
- * @returns {Promise<void>}
+ * @param {{ id: string, name: string } | null} project - The request's
+ * @returns {void}
  */
-export const assertMayWithdraw = async (ctx, auth, approval) => {
-  const project = await ctx.services.approvals.projectOf(approval);
-
+export const refuseWithdrawer = (auth, project) => {
   if (project) {
     assertMayIn(auth, 'manage', project);
   } else if (
@@ -93,6 +90,20 @@ export const assertMayWithdraw = async (ctx, auth, approval) => {
   ) {
     throw forbidden('Only who manages every project may withdraw this');
   }
+};
+
+/**
+ * `refuseWithdrawer` with the request's project as it is stored now.
+ *
+ * @param {Pick<RouteContext, 'services'>} ctx - Services
+ * @param {Auth} auth - The caller
+ * @param {Approval} approval - The request
+ * @returns {Promise<void>}
+ */
+export const assertMayWithdraw = async (ctx, auth, approval) => {
+  const project = await ctx.services.approvals.projectOf(approval);
+
+  refuseWithdrawer(auth, project);
 };
 
 /** @param {Auth} auth - Caller authenticated at the boundary */
@@ -333,28 +344,32 @@ export async function dismissApproval(ctx, auth, pending) {
 }
 
 /**
- * Whether the dismiss route would let the caller: what its guard and
- * `dismissApproval` check.
+ * Which requests the dismiss route would let the caller close: what its guard
+ * and `dismissApproval` check.
  *
  * @param {ModuleContext} ctx - Services
  * @param {Auth} auth - Caller
- * @param {Approval} pending - Visible pending request
- * @returns {Promise<boolean>} Whether they may
+ * @param {readonly Approval[]} approvals - Visible pending requests
+ * @param {Awaited<ReturnType<ModuleContext['services']['approvals']['scopesOf']>>} scopes - Their projects
+ * @returns {Promise<Set<string>>} The ids of those they may
  */
-export async function mayDismissApproval(ctx, auth, pending) {
+export async function mayDismissApprovals(ctx, auth, approvals, scopes) {
   if (!DISMISS_ACTIONS.some(action => hasAction(auth, action))) {
-    return false;
+    return new Set();
   }
-  try {
-    await assertMayCloseLanding(ctx, auth, pending);
-  } catch (error) {
-    // Dismissing would fail the same way, and the list still has to open.
-    if (!isVespiaryError(error)) {
-      throw error;
+  const closable = [];
+  for (const pending of approvals) {
+    try {
+      await assertMayCloseLanding(ctx, auth, pending);
+      closable.push(pending);
+    } catch (error) {
+      // Dismissing would fail the same way, and the list still has to open.
+      if (!isVespiaryError(error)) {
+        throw error;
+      }
     }
-    return false;
   }
-  return ctx.services.approvals.mayDismiss(pending.id, dismisserOf(auth));
+  return ctx.services.approvals.mayDismiss(closable, dismisserOf(auth), scopes);
 }
 
 /** @param {RouteContext} ctx - Services

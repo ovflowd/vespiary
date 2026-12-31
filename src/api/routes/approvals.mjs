@@ -40,7 +40,7 @@ import {
   answerDecision,
   landsMany,
 } from './approval-batch.mjs';
-import { viewLanding, viewMay } from './approval-view.mjs';
+import { viewEach } from './approval-view.mjs';
 import { optionAction } from './landing-action.mjs';
 import {
   readRules,
@@ -110,12 +110,7 @@ const listApprovals = async (ctx, request) => {
     ...query,
     projectIds,
   });
-  const approvals = [];
-  for (const approval of found) {
-    const viewed = await viewLanding(ctx, auth, approval);
-    const offered = await viewMay(ctx, auth, viewed);
-    approvals.push(offered);
-  }
+  const approvals = await viewEach(ctx, auth, found);
 
   return {
     approvals: viewApprovals(approvals, query.view),
@@ -133,9 +128,9 @@ const getApproval = async (ctx, request) => {
   const { ref } = validate(refParams, request.params, 'params');
   const auth = authOf(request);
   const approval = await visibleApproval(ctx.services, auth, ref);
-  const viewed = await viewLanding(ctx, auth, approval);
+  const [viewed] = await viewEach(ctx, auth, [approval]);
 
-  return viewMay(ctx, auth, viewed);
+  return viewed;
 };
 
 /**

@@ -1,5 +1,5 @@
 import { can } from '#access/index.mjs';
-import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
+import { conflict, forbidden } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { toJson } from '#store/columns.mjs';
 
@@ -12,18 +12,26 @@ import {
 } from './approval-answer.mjs';
 import { create } from './approval-create.mjs';
 import {
+  askersOf,
   assertAnswersSome,
   assertNotOwnProgram,
   checkSelfDecision,
   scopeOf,
+  scopesOf,
 } from './approval-decision.mjs';
+import {
+  dismisserNow,
+  mayDismiss,
+  refuseDismisser,
+} from './approval-dismissal.mjs';
 import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
 import { LACKS_CHANGE, lacksChange } from './approval-input.mjs';
-import { projectOf } from './approval-query.mjs';
+import { projectOf, projectsOf } from './approval-query.mjs';
 import {
   toApproval,
   getRow,
   get,
+  answersTo,
   list,
   pending,
   addMessage,
@@ -247,45 +255,6 @@ const approveSelected = (deps, id, batch, actor) =>
   });
 
 /**
- * Refuses whoever may not close this approval unanswered: whoever may not
- * answer it, and a program of whoever asked.
- *
- * @param {ServiceDeps} deps - The store
- * @param {Row} row - The approval, with who asked
- * @param {ApprovalDecision} actor - Who dismisses it, with the rights of now
- * @returns {Promise<void>}
- */
-const assertMayDismiss = async (deps, row, actor) => {
-  await assertMayDecide(deps, toApproval(row), actor);
-  await assertNotOwnProgram(deps, row, actor);
-};
-
-/**
- * Whether `dismiss` would let them, so that only they are offered it.
- *
- * @param {ServiceDeps} deps - The store and clock
- * @param {string} idOrRef - The id or ref
- * @param {Omit<ApprovalDecision, 'approve'>} given - Who would dismiss it
- * @returns {Promise<boolean>} Whether they may
- */
-const mayDismiss = async (deps, idOrRef, given) => {
-  try {
-    const actor = await withCurrentRights(deps, { ...given, approve: false });
-    assertAnswersSome(actor, 'dismiss');
-    const row = await getRow(deps, idOrRef);
-    await assertMayDismiss(deps, row, actor);
-  } catch (error) {
-    if (!hasErrorCode(error, 'E_FORBIDDEN')) {
-      throw error;
-    }
-
-    return false;
-  }
-
-  return true;
-};
-
-/**
  * Closes a pending approval without choosing any answer, because it no longer
  * matters. It ends as cancelled, so whatever waits on it takes it as no.
  * Whoever may answer it may dismiss it, and nobody else: one's own program may
@@ -301,13 +270,13 @@ const dismiss = async (deps, idOrRef, given) => {
   const { store, tx, clock } = deps;
 
   const dismissed = await tx.run(async () => {
-    const actor = await withCurrentRights(deps, { ...given, approve: false });
-    assertAnswersSome(actor, 'dismiss');
-
+    const actor = await dismisserNow(deps, given);
     const row = await getRow(deps, idOrRef);
     const approval = toApproval(row);
+    const scope = await scopeOf(deps, approval);
+    const behind = await askersOf(deps, [row], actor);
 
-    await assertMayDismiss(deps, row, actor);
+    refuseDismisser(approval, actor, { scope, row, behind });
 
     if (approval.state !== 'pending') {
       throw conflict(`approval ${approval.ref} is already ${approval.state}`);
@@ -417,12 +386,12 @@ export const cancel = async (deps, idOrRef, actor) => {
  * typeof create, createDecision: typeof createDecision, reviewAllowance: typeof
  * reviewAllowance, staleDecisions: typeof staleDecisions, decisionAnswers:
  * typeof decisionAnswers, recordDecisionWake: typeof recordDecisionWake, list:
- * typeof list, pending: typeof pending, scopeOf: typeof scopeOf, decide: typeof decide, approveSelected:
+ * typeof list, pending: typeof pending, scopeOf: typeof scopeOf, scopesOf: typeof scopesOf, answersTo: typeof answersTo, decide: typeof decide, approveSelected:
  * typeof approveSelected, listRules: typeof listRules, saveRule: typeof
  * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, dismiss: typeof dismiss, mayDismiss: typeof mayDismiss, expireDue:
  * typeof expireDue, waitFor: typeof waitFor, answerStands: typeof answerStands, addMessage: typeof addMessage,
  * findByMessage: typeof findByMessage, countPending: typeof countPending,
- * projectOf: typeof projectOf }>} The approval operations with their services
+ * projectOf: typeof projectOf, projectsOf: typeof projectsOf }>} The approval operations with their services
  * bound.
  */
 export const createApprovalsService = (
@@ -454,6 +423,8 @@ export const createApprovalsService = (
       list,
       pending,
       scopeOf,
+      scopesOf,
+      answersTo,
       decide,
       approveSelected,
       listRules,
@@ -469,5 +440,6 @@ export const createApprovalsService = (
       findByMessage,
       countPending,
       projectOf,
+      projectsOf,
     }
   );

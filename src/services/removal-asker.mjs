@@ -8,7 +8,8 @@ import { snapshot } from '#git/queue/removal.mjs';
 import { personPrincipal, tokenPrincipal } from './audit.mjs';
 import { personById } from './people-read.mjs';
 import { holderOf, limitTo } from './person-tokens.mjs';
-import { grants, lookup } from './tokens.mjs';
+import { grants } from './token-askers.mjs';
+import { lookup } from './tokens.mjs';
 
 /** @import { Approval, Person, ServiceDeps, Services } from './types.d.ts' */
 /** @typedef {{ tokenId?: string, personId?: string, person?: Person }} Asker */

@@ -1,5 +1,6 @@
 import { hasErrorCode, isVespiaryError } from '#core/errors.mjs';
 import { landingWork } from '#git/queue/landing-decision.mjs';
+import { landingReads } from '#git/queue/landing-reads.mjs';
 import { isForOwners, mayDecide } from '#services/approval-decision.mjs';
 import { LACKS_CHANGE, lacksChange } from '#services/approval-input.mjs';
 import { isDecision } from '#services/decision-input.mjs';
@@ -7,15 +8,16 @@ import { decisionDetail } from '#services/decisions.mjs';
 
 import { hasAction } from '../auth/rights.mjs';
 import {
-  assertMayWithdraw,
   deciderOf,
-  mayDismissApproval,
+  mayDismissApprovals,
+  refuseWithdrawer,
 } from './approval-batch.mjs';
 import { landingView } from './landing-view.mjs';
 
 /** @import {Approval} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Auth} from '../types.d.ts' */
+/** @import {ApprovalScope} from '#services/approval-decision.mjs' */
 /** @import {Viewed} from './landing-view.mjs' */
 /**
  * @typedef {object} MayDo
@@ -35,9 +37,6 @@ const GONE =
  * @param {Approval} approval - Visible approval
  * @returns {Promise<Approval & Viewed>} The approval, with the reason if this caller cannot land its work */
 export const viewLanding = async (ctx, auth, approval) => {
-  if (approval.kind === 'approval' && approval.state === 'pending') {
-    return ctx.services.approvals.reviewOffer(approval);
-  }
   if (
     approval.state !== 'pending' ||
     !isDecision(approval) ||
@@ -62,14 +61,17 @@ export const viewLanding = async (ctx, auth, approval) => {
 };
 
 /**
- * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Caller
- * @param {Approval} approval - Pending approval
- * @returns {Promise<boolean>} Whether the route would let them withdraw it
+ * @param {ApprovalScope['project']} project - Of a pending approval
+ * @returns {boolean} Whether the route would let them withdraw it
  */
-const mayWithdraw = async (ctx, auth, approval) => {
+const mayWithdraw = (auth, project) => {
+  if (!hasAction(auth, 'manage')) {
+    return false;
+  }
+
   try {
-    await assertMayWithdraw(ctx, auth, approval);
+    refuseWithdrawer(auth, project);
   } catch (error) {
     if (!hasErrorCode(error, 'E_FORBIDDEN')) {
       throw error;
@@ -86,27 +88,18 @@ const mayWithdraw = async (ctx, auth, approval) => {
  * that and nothing else: the routes' permissions and `mayDecide`. For an edit
  * that does not show its change it says why nobody may approve it.
  *
- * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Caller
- * @param {Approval} approval - Visible approval
- * @returns {Promise<Approval & { may?: MayDo, approveDenied?: string }>} The
- * approval
+ * @param {Approval} approval - Pending approval
+ * @param {ApprovalScope} scope - Its projects
+ * @param {boolean} dismiss - Whether they may dismiss it
+ * @returns {Approval & { may: MayDo, approveDenied?: string }} The approval
  */
-export const viewMay = async (ctx, auth, approval) => {
-  if (approval.state !== 'pending') {
-    return approval;
-  }
-  const scope = await ctx.services.approvals.scopeOf(approval);
+const viewMay = (auth, approval, scope, dismiss) => {
   const decider = deciderOf(auth);
   /** @type {(permission: 'approve' | 'steer', answer: { approve?: boolean, option?: string }) => boolean} */
   const decides = (permission, answer) =>
     hasAction(auth, permission) && mayDecide(decider, approval, scope, answer);
   const decision = isDecision(approval);
-  let cancel = hasAction(auth, 'manage');
-  if (cancel) {
-    cancel = await mayWithdraw(ctx, auth, approval);
-  }
-  const dismiss = await mayDismissApproval(ctx, auth, approval);
   const unshown = lacksChange(approval);
   return {
     ...approval,
@@ -114,7 +107,7 @@ export const viewMay = async (ctx, auth, approval) => {
     may: {
       approve: !decision && !unshown && decides('approve', { approve: true }),
       deny: !decision && decides('approve', { approve: false }),
-      cancel,
+      cancel: mayWithdraw(auth, scope.project),
       dismiss,
       owners: isForOwners(approval),
       options: decision
@@ -124,4 +117,45 @@ export const viewMay = async (ctx, auth, approval) => {
         : [],
     },
   };
+};
+
+/**
+ * Approvals as this caller sees them. What they need is read once for all of
+ * them, so their number does not change how many queries it takes, except for
+ * the requests of the review loop, which are asked about one by one. This only
+ * says what to offer: whoever then answers is checked again.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Caller
+ * @param {readonly Approval[]} approvals - Visible approvals
+ * @returns {Promise<(Approval & Viewed & { may?: MayDo, approveDenied?: string })[]>}
+ * The approvals, in the same order
+ */
+export const viewEach = async (ctx, auth, approvals) => {
+  const pending = approvals.filter(({ state }) => state === 'pending');
+  if (!pending.length) {
+    return [...approvals];
+  }
+  // The Git host can take seconds to answer about a review, so ask it before
+  // reading who may do what.
+  const current = [];
+  for (const approval of approvals) {
+    let shown = approval;
+    if (approval.kind === 'approval' && approval.state === 'pending') {
+      shown = await ctx.services.approvals.reviewOffer(approval);
+    }
+    current.push(shown);
+  }
+  const reads = await landingReads(ctx, pending);
+  const scopes = await ctx.services.approvals.scopesOf(pending);
+  const dismissable = await mayDismissApprovals(reads, auth, pending, scopes);
+  const viewed = [];
+  for (const approval of current) {
+    const scope = scopes.get(approval.id);
+    const view = await viewLanding(reads, auth, approval);
+    viewed.push(
+      scope ? viewMay(auth, view, scope, dismissable.has(approval.id)) : view
+    );
+  }
+  return viewed;
 };

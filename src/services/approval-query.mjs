@@ -1,4 +1,4 @@
-import { inProjects, textSearch } from '#store/sql.mjs';
+import { inProjects, sqlList, textSearch } from '#store/sql.mjs';
 
 /** @import { Approval, ServiceDeps, SqlCondition } from './types.d.ts' */
 
@@ -90,21 +90,44 @@ export const approvalConditions = query => [
 ];
 
 /**
- * The project an approval is about: the one Vespiary filed it for or its
- * job's, or null for one of no project.
+ * The projects approvals are about: the one Vespiary filed each for or its
+ * job's.
+ *
+ * @param {Pick<ServiceDeps, 'store'>} deps - The store
+ * @param {readonly Approval[]} approvals - The approvals
+ * @returns {Promise<Map<string, { id: string, name: string }>>} By approval
+ * id; one of no project has none
+ */
+export const projectsOf = async ({ store }, approvals) => {
+  if (!approvals.length) {
+    return new Map();
+  }
+
+  const ids = approvals.map(({ id }) => id);
+  const rows = await store.all(
+    `SELECT approvals.id AS approval, p.id, p.name
+     FROM approvals JOIN projects p ON p.id = ${approvalProject}
+     WHERE approvals.id IN ${sqlList(ids)}`,
+    ids
+  );
+
+  return new Map(
+    rows.map(row => [row.approval, { id: row.id, name: row.name }])
+  );
+};
+
+/**
+ * The project of one approval (`projectsOf`).
  *
  * @param {ServiceDeps} deps - The store
  * @param {Approval} approval - The approval
- * @returns {Promise<{ id: string, name: string } | null>} The project
+ * @returns {Promise<{ id: string, name: string } | null>} The project, or null
+ * for one of no project
  */
-export const projectOf = async ({ store }, approval) => {
-  const row = await store.get(
-    `SELECT p.id, p.name FROM approvals JOIN projects p ON p.id = ${approvalProject}
-     WHERE approvals.id = ?`,
-    [approval.id]
-  );
+export const projectOf = async (deps, approval) => {
+  const projects = await projectsOf(deps, [approval]);
 
-  return row ? { id: row.id, name: row.name } : null;
+  return projects.get(approval.id) ?? null;
 };
 
 /**

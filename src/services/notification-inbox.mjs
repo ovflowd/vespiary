@@ -27,7 +27,8 @@ import {
 
 /** @import {Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
-/** @import { Approval } from './types.d.ts' */
+/** @import { Approval, Person } from './types.d.ts' */
+/** @import { ApprovalScope } from './approval-decision.mjs' */
 
 /**
  * Walk source cursors with a hard work limit even if the source keeps growing.
@@ -188,18 +189,37 @@ const isOverdue = (approval, now) =>
   approval.createdAt <= now - STALE_DECISION_MS;
 
 /**
- * @param {Services} s - Live sources
  * @param {Approval} approval - Pending approval
+ * @param {ApprovalScope} scope - Its projects
  * @param {Scope['person']} person - Whose inbox, if a person's
- * @returns {Promise<boolean>} Whether that person may answer it neither way
+ * @returns {boolean} Whether that person may answer it neither way
  */
-const isHidden = async (s, approval, person) => {
-  if (!person) {
-    return false;
+const isHidden = (approval, scope, person) =>
+  Boolean(person) &&
+  [true, false].every(
+    approve =>
+      !mayDecide(/** @type {Person} */ (person), approval, scope, { approve })
+  );
+
+/**
+ * Their projects. Only what a person may answer depends on the jobs that the
+ * options of a decision name, so for anybody else nothing looks at those.
+ *
+ * @param {Services} s - Live sources
+ * @param {Approval[]} approvals - Pending approvals
+ * @param {Scope['person']} person - Whose inbox, if a person's
+ * @returns {Promise<Map<string, ApprovalScope>>} By approval id
+ */
+const placesOf = async (s, approvals, person) => {
+  if (person) {
+    return s.approvals.scopesOf(approvals);
   }
-  const scope = await s.approvals.scopeOf(approval);
-  return [true, false].every(
-    approve => !mayDecide(person, approval, scope, { approve })
+  const projects = await s.approvals.projectsOf(approvals);
+  return new Map(
+    approvals.map(({ id }) => [
+      id,
+      { project: projects.get(id) ?? null, targets: new Map() },
+    ])
   );
 };
 
@@ -215,16 +235,15 @@ const isHidden = async (s, approval, person) => {
 const approvalItems = async (s, scope, approvals, now) => {
   /** @type {Item[]} */
   const rows = [];
-  for (const approval of approvals) {
-    if (approval.expiresAt <= now) {
-      continue;
-    }
-    const hidden = await isHidden(s, approval, scope.person);
-    if (hidden) {
-      continue;
-    }
-    const project = await s.approvals.projectOf(approval);
-    if (!allows(scope, 'approval', project)) {
+  const open = approvals.filter(({ expiresAt }) => expiresAt > now);
+  const places = await placesOf(s, open, scope.person);
+  for (const approval of open) {
+    const place = /** @type {ApprovalScope} */ (places.get(approval.id));
+    const { project } = place;
+    if (
+      isHidden(approval, place, scope.person) ||
+      !allows(scope, 'approval', project)
+    ) {
       continue;
     }
     const change = changeOf(approval);
