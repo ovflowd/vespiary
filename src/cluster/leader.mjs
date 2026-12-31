@@ -94,6 +94,12 @@ class LeaderElection {
   #renewMs;
   #name;
 
+  /**
+   * On SQLite no other node can take the lead, while one long statement or
+   * disk sync holds up every renewal behind it: a late one still counts.
+   */
+  #alone;
+
   /** @type {Lease | null} */
   #lease = null;
 
@@ -130,6 +136,7 @@ class LeaderElection {
     this.#ttlMs = options.ttlMs ?? ELECTION_DEFAULTS.ttlMs;
     this.#renewMs = options.renewMs ?? ELECTION_DEFAULTS.renewMs;
     this.#name = options.name ?? LEADER_LEASE;
+    this.#alone = ctx.config.store?.driver === 'sqlite';
   }
 
   /**
@@ -377,6 +384,10 @@ class LeaderElection {
   #renewed(started) {
     this.#renewedAt = started;
     clearTimeout(this.#deadline);
+
+    if (this.#alone) {
+      return;
+    }
 
     const delay = Math.max(0, started + this.#ttlMs / 2 - this.#monotonic());
 

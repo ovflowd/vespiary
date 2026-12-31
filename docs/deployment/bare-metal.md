@@ -478,9 +478,8 @@ write-ahead log under it.
 For SQLite, `vespiary backup` asks the daemon for a copy made through its own connection (`VACUUM INTO`, a
 consistent snapshot) and checked with `PRAGMA quick_check`, and writes it atomically, owner-only
 (mode 0600). It refuses to replace a file unless you pass `--force`, and each backup is audited as
-`store.backup`. The daemon makes the copy on its main thread, so its other work waits until it is
-done: a fraction of a second for a small database, longer for one of several hundred megabytes. As
-root:
+`store.backup`. The daemon makes and checks the copy on a thread of its own, so its other work goes
+on meanwhile. As root:
 
 ```sh
 install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary

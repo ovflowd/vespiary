@@ -405,8 +405,10 @@ describe('daemon', () => {
   });
 
   it('seals the private chats of before, on a timer', async t => {
+    // The first pass comes once the row below is in: a store of its own takes
+    // the start of a thread before it can write it.
     await using test = await startTestDaemon({
-      intervals: { sealChatsMs: 20 },
+      intervals: { sealChatsMs: 2000 },
     });
     const { url } = test.daemon.config.store;
     const store = openStore({ driver: 'sqlite', url });

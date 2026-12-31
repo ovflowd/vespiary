@@ -12,7 +12,8 @@
  * Builds the query methods of a store from a router that picks the
  * connection, so the transaction-aware routing is written once per driver.
  *
- * @param {QueryRouter} route - Runs a function against the queryable to use
+ * @param {QueryRouter} route - Runs a function against the queryable to use.
+ * It also gets the statement of a query that returns rows
  * @returns {Queryable} Query methods that go through `route`
  */
 export const routeQueries = route => ({
@@ -23,7 +24,7 @@ export const routeQueries = route => ({
    * @param {SqlValue[]} [params] - Its parameters
    * @returns {Promise<Row[]>} The rows
    */
-  all: (sql, params) => route(db => db.all(sql, params)),
+  all: (sql, params) => route(db => db.all(sql, params), sql),
 
   /**
    * Reads the first row of a query.
@@ -32,7 +33,7 @@ export const routeQueries = route => ({
    * @param {SqlValue[]} [params] - Its parameters
    * @returns {Promise<Row | undefined>} The row, if any
    */
-  get: (sql, params) => route(db => db.get(sql, params)),
+  get: (sql, params) => route(db => db.get(sql, params), sql),
 
   /**
    * Runs a statement that returns no rows.

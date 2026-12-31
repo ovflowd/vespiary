@@ -197,9 +197,9 @@ it('refuses repeats of the local model one by one and stops while memory is off'
     const job = await s.queue.lease({ nodeId: 'node' });
     assert.ok(job);
     await s.queue.complete(job.id, job.leaseToken, { resultText: 'Use Node.' });
-    // Each note has its own transaction, and the store pauses between them.
+    // Each note has its own transaction, and this waits in line behind it.
     for (let i = 0; i < 20; i += 1) {
-      await setImmediate();
+      await test.store.get('SELECT 1');
     }
     const result = await memoryCommand(s, admin, {
       action: 'list',

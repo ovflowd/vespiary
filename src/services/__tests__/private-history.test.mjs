@@ -6,6 +6,9 @@ import { it } from 'node:test';
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { SQLITE_READERS } from '#store/constants.mjs';
+import { openStore } from '#store/index.mjs';
+import { readForPage } from '#store/page-reads.mjs';
 import {
   everyColumn,
   nodeWithOtherKey,
@@ -400,6 +403,59 @@ it('leaves no old plain text in the database file or its log', async () => {
   assert.equal(after, false);
   const flag = await wiped(t);
   assert.equal(flag, true);
+});
+
+it('seals and wipes beside pages that read on the threads of a daemon', async () => {
+  await using t = await plainFiles();
+  const store = openStore({
+    driver: 'sqlite',
+    path: String(t.storePath),
+    readers: SQLITE_READERS,
+  });
+  try {
+    const node = startedNode({ ...t, store });
+    await node.privateText.claim({ keyCreated: false });
+    const [person] = await node.people.list();
+    /** @returns {Promise<string[]>} The chat as a page shows it */
+    const page = () =>
+      readForPage(async () => {
+        const messages = await node.webChat.list(String(person?.id));
+
+        return messages.map(({ text }) => text);
+      });
+    const before = await page();
+    const state = { sealing: true };
+    const sealed = (async () => {
+      try {
+        const all = await node.privateText.sealHistory({ batch: 1 });
+
+        return all;
+      } finally {
+        state.sealing = false;
+      }
+    })();
+    /** @type {string[][]} */
+    const during = [];
+    while (state.sealing) {
+      const texts = await page();
+      during.push(texts);
+    }
+    const done = await sealed;
+    const after = await page();
+
+    assert.equal(done, true);
+    assert.ok(before.some(text => text.includes(CANARY)));
+    assert.ok(during.length > 1, `only ${during.length} pages meanwhile`);
+    for (const texts of [...during, after]) {
+      assert.deepEqual(texts, before);
+    }
+    const left = await filesHoldWords(t);
+    assert.equal(left, false);
+    const flag = await wiped(t);
+    assert.equal(flag, true);
+  } finally {
+    await store.close();
+  }
 });
 
 it('wipes at the next start what a failed wipe left', async () => {

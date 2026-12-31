@@ -1,252 +1,247 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-
 import { conflict, invalid } from '#core/errors.mjs';
 
 import {
-  LONGEST_TURN_MS,
-  SQLITE_BUSY_TIMEOUT_MS,
-  SQLITE_CONSTRAINT_PRIMARYKEY,
-  SQLITE_CONSTRAINT_UNIQUE,
+  IN_MEMORY,
   SQLITE_SYNCHRONOUS,
-  STATEMENT_CACHE_SIZE,
+  STUCK_CHECK_MS,
+  STUCK_CHECKS,
 } from './constants.mjs';
-import { duplicateKey } from './errors.mjs';
-import { createFairMutex } from './mutex.mjs';
-import { markTransaction } from './open-transactions.mjs';
+import { createMutex } from './mutex.mjs';
+import { isPageRead, whileWriting } from './page-reads.mjs';
 import { routeQueries } from './query-router.mjs';
-import {
-  checkSqliteCopy,
-  inspectSqliteFiles,
-  restrictSqliteFiles,
-} from './sqlite-files.mjs';
+import { isRead } from './sql.mjs';
+import { inspectSqliteFiles } from './sqlite-files.mjs';
+import { startSqliteReaders } from './sqlite-readers.mjs';
+import { createThreadQueries, startSqliteThread } from './sqlite-thread.mjs';
+import { createTransactions } from './sqlite-transactions.mjs';
 
-/** @import { StatementSync } from 'node:sqlite' */
 /**
  * @import {
  *   Queryable,
- *   Row,
- *   SqliteSynchronous,
- *   SqlValue,
+ *   SqliteReaders,
+ *   SqliteStoreOptions,
+ *   SqliteThread,
  *   Store,
  *   StoreFileHealth,
+ *   TxOptions,
  * } from './types.d.ts'
  */
 
-const IN_MEMORY = ':memory:';
+/** Kept from the start, so tests that replace timers cannot end the watch. */
+const { clearInterval, setInterval } = globalThis;
 
 /**
- * Converts booleans, which node:sqlite cannot bind, to 0 and 1.
+ * `process.exit` and the end of the event loop both wait for every thread, and
+ * one inside a statement may never come. So an exit while one owes an answer
+ * turns the process into one that only fails, and what runs the daemon starts
+ * it again.
  *
- * @param {SqlValue[]} params - The statement's parameters
- * @returns {SqlValue[]} Parameters node:sqlite accepts
+ * @param {() => boolean} owes - Whether a thread does, asked at the exit
+ * @returns {void}
  */
-const toSqliteParams = params =>
-  params.map(value => (typeof value === 'boolean' ? Number(value) : value));
-
-/**
- * Runs one statement, reporting a duplicate key as `E_CONFLICT` the way the
- * postgres store does.
- *
- * @template T
- * @param {() => T} statement - Runs the statement
- * @returns {T} What the statement returned
- */
-const execute = statement => {
-  try {
-    return statement();
-  } catch (error) {
-    const { errcode, message } =
-      /** @type {{ errcode?: number, message: string }} */ (error);
-
-    if (
-      errcode === SQLITE_CONSTRAINT_UNIQUE ||
-      errcode === SQLITE_CONSTRAINT_PRIMARYKEY
-    ) {
-      throw duplicateKey(
-        message.replace(/^UNIQUE constraint failed: /, ''),
-        error
-      );
+const exitWithoutThreads = owes => {
+  process.once('exit', () => {
+    if (!owes()) {
+      return;
     }
 
-    throw error;
-  }
+    // Windows has no execve, and there this ends the process with status 1.
+    if (process.platform === 'win32' || !process.execve) {
+      process.kill(process.pid, 'SIGKILL');
+    } else {
+      process.execve('/bin/sh', ['sh', '-c', 'exit 1'], {});
+    }
+  });
 };
 
 /**
- * Opens the database file (owner-only) in WAL mode with foreign keys on.
+ * Looks at what the threads are at, and gives up on one that stays at the same
+ * statement: nothing can end it from outside, so it counts as one that ended.
  *
- * @param {string} path - The database file, or `:memory:`
- * @param {SqliteSynchronous} synchronous - Its `synchronous` level
- * @returns {DatabaseSync} The open database
+ * @param {SqliteThread} writer - The writing thread
+ * @param {() => SqliteReaders | null} readers - The readers, once they run
+ * @param {(error: Error) => void} onStuck - Told once
+ * @param {() => void} abandon - Has the exit not wait for a thread
+ * @returns {() => void} Ends the watch
  */
-const openDatabase = (path, synchronous) => {
-  // Interpolated into a PRAGMA below, so only a known level.
+const watchThreads = (writer, readers, onStuck, abandon) => {
+  const watch = setInterval(() => {
+    const writing = writer.look() >= STUCK_CHECKS;
+    const reading = (readers()?.look() ?? 0) >= STUCK_CHECKS;
+
+    if (!writing && !reading) {
+      return;
+    }
+
+    clearInterval(watch);
+    // Now, as the event loop may run out with nobody calling exit.
+    abandon();
+
+    const error = new Error(
+      `a database thread did not answer for ${(STUCK_CHECKS * STUCK_CHECK_MS) / 60_000} minutes`
+    );
+
+    // A writer that still answers lets the daemon save what it can.
+    if (writing) {
+      writer.stop(error);
+    }
+
+    readers()?.stop(error);
+    onStuck(error);
+  }, STUCK_CHECK_MS);
+
+  watch.unref();
+
+  return () => clearInterval(watch);
+};
+
+/**
+ * Starts the writing thread, and the readers once it made the file and its
+ * journal: a read-only connection can do neither.
+ *
+ * @param {SqliteStoreOptions} options - The database and its `synchronous`
+ * level, how many threads read, and who hears of a thread that ended or is stuck
+ * @returns {{ writer: SqliteThread, opening: Promise<SqliteReaders | null>,
+ * pages: () => Queryable | undefined, unwatch: () => void,
+ * abandon: () => void }} The writer, the readers to wait for, their queries
+ * once they run, a way to stop looking for a stuck thread, and one to have the
+ * exit not wait for a thread
+ */
+const startThreads = ({
+  path,
+  synchronous = 'FULL',
+  readers = 0,
+  onFailure,
+}) => {
+  // The writer puts it into a PRAGMA, so only a known level.
   if (!SQLITE_SYNCHRONOUS.includes(synchronous)) {
     throw invalid(
       `sqlite synchronous must be one of ${SQLITE_SYNCHRONOUS.join(', ')}`
     );
   }
 
-  if (path !== IN_MEMORY) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  }
+  /** @type {SqliteReaders | null} */
+  let started = null;
+  let opened = false;
 
-  const db = new DatabaseSync(path, {
-    enableForeignKeyConstraints: true,
-    timeout: SQLITE_BUSY_TIMEOUT_MS,
-  });
+  /**
+   * Reports a thread that ended, and fails the reads that wait, as whoever
+   * stops for it would wait for them too. A writer that never opened the
+   * database fails what asks it instead, with the reason.
+   *
+   * @param {Error} error - Why
+   * @returns {void}
+   */
+  const onDeath = error => {
+    if (opened) {
+      started?.stop(error);
+      onFailure?.(error);
+    }
+  };
 
-  // SQLite gives the -wal/-shm files the main file's mode, so tighten it
-  // before WAL mode creates them, and theirs where a crash left them. By
-  // path only: a descriptor of ours on them would drop SQLite's locks.
-  if (path !== IN_MEMORY) {
-    restrictSqliteFiles(path);
-  }
-
-  db.exec('PRAGMA journal_mode = WAL');
-  db.exec(`PRAGMA synchronous = ${synchronous}`);
-  // The built-in LOWER folds ASCII only, and postgres folds every letter, so
-  // a search ignoring case would differ between the stores outside ASCII.
-  db.function('lower', { deterministic: true }, text =>
-    text === null ? null : String(text).toLowerCase()
+  const writer = startSqliteThread(
+    { path, readOnly: false, synchronous },
+    onDeath
   );
 
-  return db;
-};
+  /** @returns {boolean} Whether a thread may still be at a question */
+  const owes = () => writer.owes() || (started?.owes() ?? false);
 
-/**
- * Caches prepared statements by SQL text, evicting the least recently used.
- *
- * @param {DatabaseSync} db - The database to prepare on
- * @returns {{ prepare: (sql: string) => StatementSync, clear: () => void }}
- * The cached `prepare` and a way to drop every statement
- */
-const createStatementCache = db => {
-  /** @type {Map<string, StatementSync>} */
-  const statements = new Map();
+  /**
+   * For whoever is about to end the process.
+   *
+   * @returns {void}
+   */
+  const abandon = () => {
+    if (owes()) {
+      exitWithoutThreads(owes);
+    }
+  };
+
+  // Only for who can end the process for it: a tool waits, as for any disk.
+  const unwatch = onFailure
+    ? watchThreads(writer, () => started, onFailure, abandon)
+    : () => {};
+
+  /**
+   * Waits for the writer, then starts the readers.
+   *
+   * @returns {Promise<SqliteReaders | null>} The readers, null without any
+   */
+  const open = async () => {
+    await writer.ask({ op: 'get', sql: 'SELECT 1' });
+    opened = true;
+
+    if (readers && path !== IN_MEMORY) {
+      started = startSqliteReaders({ path, count: readers, onDeath });
+    }
+
+    return started;
+  };
 
   return {
-    /**
-     * Returns the prepared statement for `sql`, preparing it on a miss.
-     *
-     * @param {string} sql - The statement text
-     * @returns {StatementSync} The prepared statement
-     */
-    prepare: sql => {
-      const statement = statements.get(sql) ?? db.prepare(sql);
-
-      statements.delete(sql);
-
-      if (statements.size >= STATEMENT_CACHE_SIZE) {
-        const [oldest] = statements.keys();
-
-        statements.delete(/** @type {string} */ (oldest));
-      }
-
-      statements.set(sql, statement);
-
-      return statement;
-    },
+    writer,
+    opening: open(),
 
     /**
-     * Drops every cached statement.
+     * The queries of the readers.
      *
-     * @returns {void}
+     * @returns {Queryable | undefined} Undefined until they run
      */
-    clear: () => statements.clear(),
+    pages: () => started?.queries,
+
+    unwatch,
+    abandon,
   };
 };
 
 /**
- * Query methods that run straight on the database connection.
+ * Opens a SQLite store, whose statements run on threads of their own, so the
+ * daemon's main thread does not wait for them.
  *
- * @param {DatabaseSync} db - The database
- * @param {(sql: string) => StatementSync} prepare - The statement cache
- * @returns {Queryable} Methods that bypass transaction routing
- */
-const createDirectQueries = (db, prepare) => ({
-  /**
-   * Reads every row of a query.
-   *
-   * @param {string} sql - The statement
-   * @param {SqlValue[]} [params] - Its parameters
-   * @returns {Promise<Row[]>} The rows
-   */
-  async all(sql, params = []) {
-    return /** @type {Row[]} */ (
-      execute(() => prepare(sql).all(...toSqliteParams(params)))
-    );
-  },
-
-  /**
-   * Reads the first row of a query.
-   *
-   * @param {string} sql - The statement
-   * @param {SqlValue[]} [params] - Its parameters
-   * @returns {Promise<Row | undefined>} The row, if any
-   */
-  async get(sql, params = []) {
-    return /** @type {Row | undefined} */ (
-      execute(() => prepare(sql).get(...toSqliteParams(params)))
-    );
-  },
-
-  /**
-   * Runs a statement that returns no rows.
-   *
-   * @param {string} sql - The statement
-   * @param {SqlValue[]} [params] - Its parameters
-   * @returns {Promise<{ changes: number }>} How many rows changed
-   */
-  async run(sql, params = []) {
-    const result = execute(() => prepare(sql).run(...toSqliteParams(params)));
-
-    return { changes: Number(result.changes) };
-  },
-
-  /**
-   * Runs a multi-statement script.
-   *
-   * @param {string} sql - The script
-   * @returns {Promise<void>}
-   */
-  async exec(sql) {
-    db.exec(sql);
-  },
-});
-
-/**
- * Opens a SQLite store.
+ * One thread writes. It has one connection for all, so an async transaction
+ * body could interleave with unrelated statements from other requests: they
+ * wait in line, one transaction or statement at a time. Reads wait there too,
+ * and guards rely on it. Only the reads of a page (`readForPage`) go to the
+ * `readers`, which see what is saved, beside the writes.
  *
- * node:sqlite is synchronous and single-connection, so an async transaction
- * body could interleave with unrelated statements from other requests. A
- * mutex serializes transactions, and AsyncLocalStorage routes statements
- * issued inside a transaction body (even through other services) onto that
- * transaction instead of deadlocking on the mutex.
- *
- * @param {{ path: string, synchronous?: SqliteSynchronous }} options - The
- * database file, or `:memory:`, and its `synchronous` level, FULL by default
+ * @param {SqliteStoreOptions} options - The database file, or `:memory:`, its
+ * `synchronous` level, FULL by default, how many threads read, and who hears of
+ * a thread that ended
  * @returns {Store} The store
  */
-export const openSqliteStore = ({ path, synchronous = 'FULL' }) => {
-  const db = openDatabase(path, synchronous);
-  const cache = createStatementCache(db);
-  const direct = createDirectQueries(db, cache.prepare);
-  const exclusive = createFairMutex(LONGEST_TURN_MS);
-  /** @type {AsyncLocalStorage<Queryable>} */
-  const context = new AsyncLocalStorage();
+export const openSqliteStore = options => {
+  const { path } = options;
+  const { writer, opening, pages, unwatch, abandon } = startThreads(options);
+  const direct = createThreadQueries(writer.ask);
+  const exclusive = createMutex();
+  const { current, tx } = createTransactions(writer, exclusive);
+  const inLine = routeQueries(run => exclusive(() => run(direct)));
+  // Whoever asks the store gets the same error.
+  const settled = Promise.allSettled([opening]);
   let closed = false;
 
   return {
     driver: 'sqlite',
 
-    ...routeQueries(fn => {
-      const active = context.getStore();
+    /**
+     * Runs `fn` in a transaction, or inside the one already open.
+     *
+     * @template T
+     * @param {(db: Queryable) => Promise<T>} fn - The transaction body
+     * @param {TxOptions} [limits] - How long it may take
+     * @returns {Promise<T>} What `fn` returned, once committed
+     */
+    tx: (fn, limits) => whileWriting(() => tx(fn, limits)),
 
-      return active ? fn(active) : exclusive(() => fn(direct));
+    ...routeQueries((run, sql) => {
+      if (!sql || !isRead(sql)) {
+        return whileWriting(() => run(current() ?? inLine));
+      }
+
+      const page = isPageRead() ? pages() : undefined;
+
+      return run(current() ?? page ?? inLine);
     }),
 
     /**
@@ -254,61 +249,26 @@ export const openSqliteStore = ({ path, synchronous = 'FULL' }) => {
      *
      * @returns {boolean} True inside `tx`
      */
-    inTx: () => context.getStore() !== undefined,
+    inTx: () => current() !== undefined,
 
     /**
-     * Runs `fn` in a transaction, or inside the one already open.
-     *
-     * @template T
-     * @param {(db: Queryable) => Promise<T>} fn - The transaction body
-     * @returns {Promise<T>} What `fn` returned, once committed
-     */
-    async tx(fn) {
-      const active = context.getStore();
-
-      if (active) {
-        return fn(active);
-      }
-
-      return exclusive(async () => {
-        db.exec('BEGIN IMMEDIATE');
-
-        try {
-          const result = await markTransaction(() =>
-            context.run(direct, () => fn(direct))
-          );
-
-          db.exec('COMMIT');
-
-          return result;
-        } catch (error) {
-          if (db.isTransaction) {
-            db.exec('ROLLBACK');
-          }
-
-          throw error;
-        }
-      });
-    },
-
-    /**
-     * Copies the database into `file`, an empty file or none, through this
-     * connection: `VACUUM INTO` writes a consistent snapshot while other
-     * statements wait, and the copy is checked before it counts.
+     * Copies the database into `file`, an empty file or none: `VACUUM INTO`
+     * writes a consistent snapshot, and the copy is checked before it counts.
+     * A store with readers has a thread for it, so nothing else waits.
      *
      * @param {string} file - Where the copy goes
      * @returns {Promise<void>}
      */
     async backup(file) {
-      if (context.getStore()) {
+      if (current()) {
         throw conflict('a backup cannot run inside a transaction');
       }
 
-      await exclusive(async () => {
-        db.prepare('VACUUM INTO ?').run(file);
-      });
+      const readers = await opening;
 
-      checkSqliteCopy(file);
+      await (readers
+        ? readers.copy(file)
+        : exclusive(() => writer.ask({ op: 'copy', sql: file })));
     },
 
     /**
@@ -318,8 +278,15 @@ export const openSqliteStore = ({ path, synchronous = 'FULL' }) => {
      * @returns {Promise<StoreFileHealth | null>} Null for `:memory:` and
      * where the platform cannot tell
      */
-    inspectFiles: async () =>
-      path === IN_MEMORY ? null : inspectSqliteFiles(path),
+    async inspectFiles() {
+      if (path === IN_MEMORY) {
+        return null;
+      }
+
+      await opening;
+
+      return inspectSqliteFiles(path);
+    },
 
     /**
      * Nothing to shorten: no statement waits for another machine.
@@ -328,9 +295,12 @@ export const openSqliteStore = ({ path, synchronous = 'FULL' }) => {
      */
     hurry() {},
 
+    abandon,
+
     /**
      * Closes the database once running statements finish; later calls are
-     * no-ops.
+     * no-ops. The writer goes last: the last connection deletes -wal and
+     * -shm, which one that only reads cannot.
      *
      * @returns {Promise<void>}
      */
@@ -341,10 +311,15 @@ export const openSqliteStore = ({ path, synchronous = 'FULL' }) => {
 
       closed = true;
 
-      await exclusive(async () => {
-        cache.clear();
-        db.close();
-      });
+      const [readers] = await settled;
+
+      if (readers.status === 'fulfilled') {
+        await readers.value?.close();
+      }
+
+      await exclusive(() => writer.close());
+      // Only now: closing can get stuck too.
+      unwatch();
     },
   };
 };

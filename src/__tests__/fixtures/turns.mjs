@@ -33,8 +33,8 @@ export const slowReads = (store, ms) => {
 };
 
 /**
- * Counts how often the event loop came round while a task ran. SQLite answers
- * in the same turn, so a task that never pauses counts none.
+ * Counts how often the event loop came round while a task ran: once or more
+ * for each answer of the store, none for work that never pauses.
  *
  * @param {() => Promise<unknown>} task - The work
  * @returns {Promise<number>} The turns

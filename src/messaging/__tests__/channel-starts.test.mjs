@@ -149,9 +149,8 @@ describe('a channel stopped or changed while it starts', () => {
   const settle = async () => {
     openAll();
     for (let turn = 0; turn < 20; turn += 1) {
-      await new Promise(resolve => {
-        setImmediate(resolve);
-      });
+      // Behind what a start asks the store, which answers from its thread.
+      await t.store.get('SELECT 1');
     }
   };
 

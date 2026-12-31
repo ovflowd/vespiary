@@ -204,6 +204,8 @@ describe("a SQLite store's hold on its files", { skip: !LINUX }, () => {
     const again = openStore({ driver: 'sqlite', path });
 
     try {
+      await again.get('SELECT 1');
+
       for (const file of sqliteFiles(path)) {
         const info = await stat(file);
 

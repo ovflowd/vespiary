@@ -55,8 +55,8 @@ The store is SQLite (`$VESPIARY_HOME/vespiary.db`) on one node, or PostgreSQL wh
 share state. The API, MCP, chat, the CLI and the modules all go through the same services, so an
 action does the same thing wherever you start it.
 
-No other program may open a live `vespiary.db`; `vespiary backup` copies it through the daemon's
-own connection ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
+No other program may open a live `vespiary.db`; `vespiary backup` copies it through a connection of
+the daemon ([Backups](deployment/bare-metal.md#backups)). SQLite runs it in WAL mode and locks
 it with POSIX locks, which belong to a process and a file, not to a descriptor: if the daemon
 opened and closed a descriptor of its own on `vespiary.db` or `vespiary.db-shm`, it would drop
 every lock SQLite holds there, and another program would take the database for unused, rebuild
@@ -67,19 +67,58 @@ opens them. On Linux the daemon checks at start and every minute, from `/proc/se
 three files was deleted under it, and logs an error when either fails. `GET /api/v1/status` reports
 it under `store.files`, and `vespiary doctor` as `store files`.
 
-SQLite statements run on the daemon's only thread. Between statements that follow one another for
-25 ms, the store lets requests and timers in.
+The daemon opens SQLite on threads of its own, so its main thread does not wait for the database:
+
+- One thread has the only connection that writes. Transactions, single writes and most reads take
+  turns there, in the order they were asked for. Nothing goes to the front of that line: renewing a
+  lease, stopping a job and revoking access wait their turn too. Only what a transaction reads
+  inside itself still holds when it writes: after a read outside, the change of another request can
+  come first, as on PostgreSQL. A transaction that takes longer than 60 seconds is undone and fails
+  with `E_UNAVAILABLE`, because every other write waits for it. Migrations have no limit.
+- Three threads with read-only connections answer the reads of `GET` requests, from what is saved,
+  also while a transaction is open. `GET` routes that decide or change something (signing in, OAuth
+  consent, invites, backups, files on other nodes, live streams and a few more) read in turn on the
+  writing thread. `IN_LINE_GETS` in `src/api/constants.mjs` lists them; add a route there when it
+  writes what it worked out from its reads, or when somebody acts on its answer. While a write of
+  the same request is not saved yet, its reads wait in line behind it, so it never reads anything
+  older than what it wrote.
+- Heavy reads, such as searches and totals, use two of the three at most, so one is always free of
+  them for small reads. A statement counts as heavy until it has run once in less than 50 ms of
+  processor time, and for ten minutes again once it took that much.
+- A page does not wait for the note of when its sign-in was last used, which is saved in the line of
+  the writes.
+
+Nothing a transaction left running can write after it ended: the store refuses it. If one of the
+threads ends, the daemon logs why, fails the reads that wait, stops with an error and is started
+again by its service. The threads get the path of the database only: no environment and no master
+key. One more thread makes the backups. All of them start with the daemon, so an update that replaced
+the package before the restart changes nothing for them.
+
+A thread can also hang, such as on a disk that no longer answers, and nothing can end it from
+outside. So once the writing thread or a reading one has been at the same statement for 5 minutes,
+the daemon treats it like one that ended, and does not wait for it: the process is replaced by one
+that only exits with status 1, which its service or container starts again. Migrations, the one
+rewrite of the file after old private chats were encrypted, and backups take as long as they take,
+and do not count. A second stop signal ends the daemon the same way, without waiting for a statement
+under way. A disk on which not even that works, because the system cannot end the thread, needs a
+restart of the machine.
+
+SQLite starts its journal (`vespiary.db-wal`) again only when nothing reads just then, usually at
+4 MB. Under searches without a pause it grows, so the writing thread empties it at 64 MB, waiting for
+reads under way for up to 5 seconds. If one takes longer, it tries again a minute later.
 
 Database triggers keep an index of the titles, branches and prompts of jobs, so that a search does
 not read every prompt. It finds text of three letters or more. For shorter text, or among at most
 1,000 jobs that the filters leave, a search reads the prompts. On SQLite the index takes about twice
 the size of the prompts. A search no longer finds a deleted job, but the words of its prompt stay in
-the index until the janitor merges it. As that rewrites the whole index, a full pass does it only
-once 1% of the jobs are gone or one is gone for a day, and not on a critically full disk. SQLite
-does not blank the space that this or any other deletion frees in its file. It overwrites that space
-later, or `VACUUM` removes it. On PostgreSQL the log has such an index too, without the events of
-requests, whose title can come from a private chat. PostgreSQL needs its extension `pg_trgm` for
-this ([Members](cluster.md#members)).
+the index until the janitor merges it: whoever can read the file can put the prompt together from
+them. As that rewrites the whole index, a full pass does it only once 1% of the jobs are gone or one
+is gone for a day, and not on a critically full disk. SQLite overwrites with zeros most of what a
+deletion or a change frees in its file, but copies of a text can remain in unused parts of the file
+until SQLite uses them again, or `VACUUM` removes them. So a deleted prompt is not surely erased. The
+journal can also hold the old text until later writes cover it or the daemon stops. On
+PostgreSQL the log has such an index too, without the events of requests, whose title can come from
+a private chat. PostgreSQL needs its extension `pg_trgm` for this ([Members](cluster.md#members)).
 
 On PostgreSQL each daemon keeps up to ten connections. A lost one fails only the statement or
 transaction on it, and the next one opens a new connection. While the database is away the leader

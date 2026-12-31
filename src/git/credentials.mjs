@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { invalid, isVespiaryError } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { parseInput } from '#core/validation.mjs';
+import { readInLine } from '#store/page-reads.mjs';
 
 import { cliAccountToken } from './cli-tokens.mjs';
 import {
@@ -246,7 +247,8 @@ export const httpsToken = async (deps, account, scope = {}) => {
 
   if (account.method === 'oauth') {
     return refreshLocks.run(account.id, async () => {
-      const credential = await oauthCredential(deps, account);
+      // A page may ask too, and what it reads decides about a refresh.
+      const credential = await readInLine(() => oauthCredential(deps, account));
       return { apiHost: deps.host, ...credential, minted: false };
     });
   }

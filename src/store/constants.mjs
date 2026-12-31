@@ -15,11 +15,62 @@ export const STATEMENT_CACHE_SIZE = 200;
 /** How long SQLite waits on a lock held by another connection. */
 export const SQLITE_BUSY_TIMEOUT_MS = 5000;
 
+/** The size from which the journal (-wal) is emptied; SQLite starts it again
+ * at about 4 MB when nothing reads just then. */
+export const JOURNAL_MAX_BYTES = 64 * 1024 ** 2;
+
 /**
- * How long statements may follow one another before the store lets timers and
- * requests in.
+ * When emptying the journal is tried again after a read held it up. Writes wait
+ * meanwhile, up to SQLITE_BUSY_TIMEOUT_MS, and a backup may read for longer.
  */
-export const LONGEST_TURN_MS = 25;
+export const JOURNAL_RETRY_MS = 60_000;
+
+/** A database without a file, which only its one connection sees. */
+export const IN_MEMORY = ':memory:';
+
+/** Threads that answer the reads of pages, besides the one that writes. */
+export const SQLITE_READERS = 3;
+
+/**
+ * What a database thread may keep for new values, in MB. A search hands every
+ * text of the history to JavaScript, and without a limit a thread kept several
+ * hundred MB of them.
+ */
+export const SQLITE_THREAD_YOUNG_MB = 16;
+
+/**
+ * CPU time from which a read counts as heavy. Most take below 0.1 ms, searches
+ * and totals over a history of 24,000 jobs 80 to 150 ms. With a lower limit the
+ * threads for heavy reads had more to do than they could.
+ */
+export const HEAVY_READ_CPU_MS = 50;
+
+/** How long a statement stays heavy: other parameters may make it fast once. */
+export const HEAVY_READ_KEPT_MS = 10 * 60 * 1000;
+
+/**
+ * Statements a store remembers the cost of, the longest unused forgotten
+ * first. A forgotten one counts as heavy until it ran again.
+ */
+export const READS_KNOWN = 1000;
+
+/**
+ * How long a transaction may take on SQLite, where every other write waits
+ * for it. The slowest wait that is meant to be is SQLITE_BUSY_TIMEOUT_MS.
+ */
+export const LONGEST_TRANSACTION_MS = 60_000;
+
+/**
+ * How often the threads are looked at, and how many looks in a row may find one
+ * at the same statement before it counts as stuck: 5 minutes. No statement
+ * comes close but those not counted (migrations, a rewrite of the file,
+ * backups). A wrong restart would cost more than a late one.
+ */
+export const STUCK_CHECK_MS = 10_000;
+export const STUCK_CHECKS = 30;
+
+/** The statement that rewrites the file, which takes as long as the file is large. */
+export const SQLITE_REWRITE = /^\s*VACUUM\b/i;
 
 /** The mode of the database and its -wal and -shm: the daemon's alone. */
 export const SQLITE_FILE_MODE = 0o600;

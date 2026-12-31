@@ -6,6 +6,7 @@ import { ERROR_STATUS } from '#core/constants.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { asCaller } from '#services/people-basics.mjs';
 import { CommitUnknown } from '#store/errors.mjs';
+import { readForPage } from '#store/page-reads.mjs';
 
 import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
 import { accessUnchanged } from './auth/scope/stream-access.mjs';
@@ -13,6 +14,7 @@ import { readScope } from './auth/scope/visibility.mjs';
 import { dashboardSessionTtlMs } from './auth/session-lifetime.mjs';
 import {
   CONTENT_SECURITY_POLICY,
+  IN_LINE_GETS,
   RATE_LIMIT,
   RETRY_AFTER_SEC,
   SAFE_METHODS,
@@ -167,6 +169,21 @@ export const registerRequestHooks = (app, services) => {
    * @returns {Promise<number>} Lifetime in milliseconds.
    */
   const sessionTtlMs = () => dashboardSessionTtlMs(services.settings);
+
+  // Takes a callback, as below. First, so who is calling is read there too.
+  app.addHook('onRequest', (request, reply, done) => {
+    const { url = '' } = request.routeOptions;
+
+    if (request.method !== 'GET' || IN_LINE_GETS.has(url)) {
+      done();
+      return;
+    }
+
+    readForPage(end => {
+      reply.raw.once('close', end);
+      done();
+    });
+  });
 
   app.addHook('onRequest', async (request, reply) => {
     const auth = await resolveAuth(request, {

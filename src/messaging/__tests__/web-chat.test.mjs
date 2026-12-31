@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it, mock } from 'node:test';
 
+import { SQLITE_BUSY_TIMEOUT_MS } from '#store/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { storeNewerChat } from '#test/newer-chat.mjs';
 import { createProject } from '#test/services.mjs';
@@ -89,7 +90,9 @@ const signIn = async (name, person = {}) => {
  * @param {string} personId - Thread owner
  */
 const makeLegacy = personId => {
-  const db = new DatabaseSync(join(d.home, 'vespiary.db'));
+  const db = new DatabaseSync(join(d.home, 'vespiary.db'), {
+    timeout: SQLITE_BUSY_TIMEOUT_MS,
+  });
   try {
     db.prepare(
       'UPDATE web_chat_messages SET required_projects = NULL WHERE person_id = ?'
@@ -1372,7 +1375,7 @@ describe('dashboard chat with chat settings of a newer version', () => {
      * @returns {Record<string, SQLOutputValue>[]}
      */
     const query = sql => {
-      const db = new DatabaseSync(path);
+      const db = new DatabaseSync(path, { timeout: SQLITE_BUSY_TIMEOUT_MS });
       try {
         return db.prepare(sql).all();
       } finally {

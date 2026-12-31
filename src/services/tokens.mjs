@@ -24,6 +24,7 @@ import {
   TOKEN_RETENTION_MS,
   TOKEN_ROLES,
 } from './constants.mjs';
+import { noteUse } from './note-use.mjs';
 import { lockPeople, runLocked } from './people-basics.mjs';
 import {
   createFor,
@@ -50,6 +51,8 @@ import { grants, peopleBehind } from './token-askers.mjs';
 const TOKEN_FORMAT = /^vsp_([a-z]+_[0-9a-z]+)_([A-Za-z0-9_-]{20,})$/;
 const RETIRED_REFUSED =
   'this token has a role and no person, and no longer works since Vespiary 0.3.0: make a new one, with `vespiary tokens create --for <name> --allow <permissions>` on the server or under Profile → API tokens';
+
+const NOTE_USE = 'UPDATE api_tokens SET last_used_at = ? WHERE id = ?';
 
 const createSchema = z.strictObject({
   ownerId: z.string().optional(),
@@ -210,10 +213,7 @@ const verify = async (deps, token) => {
     (row.last_used_at === null ||
       now - Number(row.last_used_at) >= LAST_USED_RESOLUTION_MS)
   ) {
-    await store.run('UPDATE api_tokens SET last_used_at = ? WHERE id = ?', [
-      now,
-      id,
-    ]);
+    await noteUse(deps.log, id, () => store.run(NOTE_USE, [now, id]));
   }
 
   return identity;

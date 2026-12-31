@@ -250,3 +250,59 @@ export const BASIC_AUTH_PREFIX = /^Basic\s/i;
 /** Bound the time and concurrent lookups used to refresh issues on a job page. */
 export const ISSUE_PAGE_TIMEOUT_MS = 2000;
 export const ISSUE_PAGE_CONCURRENCY = 4;
+
+/**
+ * The GET routes that read in line with the writes, as every other method
+ * does. The rest read what is saved, on a SQLite store also while a change is
+ * under way (`readForPage`). A route belongs here when what it read decides
+ * something: it writes or acts on it, or whoever asked does. A write
+ * that happens only if the value it read is still there needs no line:
+ * `/notifications` dates its notices with `kv.compareAndSet`.
+ *
+ * @type {ReadonlySet<string>}
+ */
+export const IN_LINE_GETS = new Set([
+  // Says whether the daemon can save, too.
+  '/readyz',
+
+  // Ways in: sessions that are renewed, codes, invites and consent.
+  '/oauth/authorize',
+  '/api/v1/auth/state',
+  '/api/v1/auth/profile',
+  '/api/v1/auth/invites',
+  '/api/v1/auth/passkeys',
+  '/api/v1/auth/sessions',
+  '/api/v1/messaging/channels/:id/qr',
+  '/api/v1/login-sessions/:id',
+
+  // They stay open. An event between their read and their subscription would
+  // be lost, and an access that ended then would go on.
+  '/api/v1/live',
+  '/api/v1/events',
+  '/api/v1/audit/stream',
+  '/api/v1/orchestrator/pane/stream',
+  '/api/v1/orchestrators/:id/pane/stream',
+
+  // Shown only if no private chat of somebody else is in it.
+  '/api/v1/orchestrator/pane',
+  '/api/v1/orchestrators/:id/pane',
+  '/api/v1/orchestrator/messages',
+  '/api/v1/orchestrators/:id/messages',
+
+  // Everything there is, after a passkey.
+  '/api/v1/backup',
+
+  // Another process acts on the answer: a node, or the gate.
+  '/api/v1/cluster/info',
+  '/api/v1/cluster/leased',
+  '/api/v1/security/gate',
+
+  // They reach another machine with stored rights or logins, and note it.
+  '/api/v1/nodes/:id/files',
+  '/api/v1/nodes/:id/files/ls',
+  '/api/v1/nodes/:id/files/stat',
+  '/api/v1/nodes/:id/files/content',
+  '/api/v1/sources/git/:account/repos',
+  '/api/v1/sources/git/:account/branches',
+  '/api/v1/sources/remotes/:id/browse',
+]);

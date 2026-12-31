@@ -14,6 +14,7 @@ import {
   USER_AGENT_MAX,
 } from './constants.mjs';
 import { readMemberships } from './memberships.mjs';
+import { noteUse } from './note-use.mjs';
 import { lockPeople } from './people-checks.mjs';
 import {
   addCredential,
@@ -299,9 +300,11 @@ const verify = async (deps, sessionId, options) => {
     session.createdAt + SESSION_MAX_AGE_MS
   );
 
-  await store.run(
-    'UPDATE web_sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?',
-    [now, expiresAt, idHash]
+  await noteUse(deps.log, idHash, () =>
+    store.run(
+      'UPDATE web_sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?',
+      [now, expiresAt, idHash]
+    )
   );
 
   return { ...session, lastSeenAt: now, expiresAt };

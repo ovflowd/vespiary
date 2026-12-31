@@ -165,6 +165,7 @@ describe('messaging routes', () => {
     await waitUntil(
       () => module.hub()?.runtime('telegram')?.config.group === '-100123'
     );
+    await statusIs('telegram', 'connected');
     const test = await call('/channels/telegram/test', {
       method: 'POST',
       body: { text: 'hello from the CLI' },

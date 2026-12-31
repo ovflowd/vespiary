@@ -35,6 +35,9 @@ export const STORE_RETRY_MS = 5_000;
  */
 export const STORE_STOP_MS = 15_000;
 
+/** How long the whole stop may take once the database is out of reach. */
+export const FAILED_STOP_MS = 30_000;
+
 export const PIDFILE_MODE = 0o600;
 
 /** How long after its lease ended a job's last usage report still counts. */

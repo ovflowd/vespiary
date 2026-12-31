@@ -40,7 +40,8 @@ Standalone nodes and members elect a leader with a lease named `leader` in the s
 node always wins its own election, and satellites never lead.
 
 - The lease lasts 20 seconds, and the leader renews it every 5.
-- A leader that cannot renew for 10 seconds steps down. Its leader-only modules get 8 seconds to
+- A leader that cannot renew for 10 seconds steps down, except on SQLite, where no other node can
+  take the lead and a late renewal still counts. Its leader-only modules get 8 seconds to
   stop, so they are gone before the lease expires.
 - Another node takes the lease once it expires, so a failover takes 15 to 25 seconds.
 - A clean stop releases the lease, so a planned restart hands over at once.

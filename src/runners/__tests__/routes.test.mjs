@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
+import { SQLITE_BUSY_TIMEOUT_MS } from '#store/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { createRunnersModule } from '../index.mjs';
@@ -33,7 +34,9 @@ describe('runner routes', () => {
     });
     // As a newer member of the cluster would have stored it: the service
     // refuses a kind it does not know.
-    const db = new DatabaseSync(d.daemon.ctx.paths.db);
+    const db = new DatabaseSync(d.daemon.ctx.paths.db, {
+      timeout: SQLITE_BUSY_TIMEOUT_MS,
+    });
     db.prepare('UPDATE runner_pools SET kind = ? WHERE id = ?').run(
       'future',
       pool.id

@@ -32,8 +32,10 @@ export interface TxOptions {
   serializable?: boolean;
   /** Postgres: the retry budget for serialization failures (default 10). */
   retries?: number;
-  /** Postgres: no time limits, for a migration. */
+  /** No time limits, for a migration. */
   unlimited?: boolean;
+  /** SQLite: how long it may take before it is undone (default 60 s). */
+  limitMs?: number;
 }
 
 /** What is wrong with this process's hold on a SQLite store's files, by file name. */
@@ -54,11 +56,16 @@ export interface Store extends Queryable {
   inspectFiles(): Promise<StoreFileHealth | null>;
   /** Postgres: for a daemon that stops. Whatever still waits after `ms`, or is asked later, fails. SQLite: nothing. */
   hurry(ms: number): void;
+  /** SQLite: for whoever is about to end the process. The exit does not wait for a thread that still has a statement. */
+  abandon?(): void;
   close(): Promise<void>;
 }
 
-/** Runs `fn` against the queryable a statement should go to. */
-export type QueryRouter = <T>(fn: (db: Queryable) => Promise<T>) => Promise<T>;
+/** Runs `fn` against the queryable a statement should go to; `sql` is a query that returns rows. */
+export type QueryRouter = <T>(
+  fn: (db: Queryable) => Promise<T>,
+  sql?: string
+) => Promise<T>;
 
 /** A SQLite `synchronous` level (`SQLITE_SYNCHRONOUS`). */
 export type SqliteSynchronous = 'FULL' | 'NORMAL';
@@ -73,7 +80,85 @@ export interface OpenStoreOptions {
   synchronous?: SqliteSynchronous;
   /** Postgres: the schema to put first on the search path. */
   schema?: string;
+  /** SQLite: threads that answer the reads of pages (default none, else two or more). */
+  readers?: number;
+  /**
+   * SQLite: told when one of the store's threads ended or is stuck, so nothing
+   * works any more. The process then has to end.
+   */
+  onFailure?: (error: Error) => void;
   log?: Logger;
+}
+
+export type SqliteStoreOptions = { path: string } & Pick<
+  OpenStoreOptions,
+  'synchronous' | 'readers' | 'onFailure'
+>;
+
+/** What a thread with a connection to a SQLite store is started with. */
+export interface SqliteThreadOptions {
+  path: string;
+  readOnly: boolean;
+  /** The writer's `synchronous` level, FULL by default. */
+  synchronous?: SqliteSynchronous;
+}
+
+export interface SqliteQuestion {
+  id: number;
+  op: 'all' | 'get' | 'run' | 'exec' | 'rollback' | 'copy' | 'close';
+  /** The statement or script; for `copy` the file. */
+  sql?: string;
+  params?: SqlValue[];
+  /** Refused unless a transaction is open. */
+  inTransaction?: boolean;
+}
+
+/** A question as it is asked: its number follows. */
+export type SqliteAsk = Omit<SqliteQuestion, 'id'> & {
+  /** May take as long as it takes, so a thread at it never counts as stuck. */
+  long?: boolean;
+};
+
+/** An error as it crosses between threads. */
+export interface SqliteFailure {
+  message: string;
+  code?: string;
+  /** SQLite's extended result code, and its words. */
+  errcode?: number;
+  errstr?: string;
+}
+
+export interface SqliteAnswer {
+  id: number;
+  value?: any;
+  cpuMs?: number;
+  failure?: SqliteFailure;
+}
+
+export interface SqliteThread {
+  ask(question: SqliteAsk): Promise<SqliteAnswer>;
+  /** How many questions wait for an answer. */
+  waiting(): number;
+  /** How many looks before this one found it at the same question, 0 for none. */
+  look(): number;
+  /** Whether it may still be at a question, also after it was given up. */
+  owes(): boolean;
+  close(): Promise<void>;
+  /** Gives it up at once, whatever it still owes, without waiting for it. */
+  stop(why: Error): void;
+}
+
+/** The threads that answer the reads of pages, and the one that makes backups. */
+export interface SqliteReaders {
+  queries: Queryable;
+  copy(file: string): Promise<void>;
+  /** The most looks that found one of them at the same question. */
+  look(): number;
+  /** Whether one of them may still be at a question. */
+  owes(): boolean;
+  close(): Promise<void>;
+  /** Gives them up at once, whatever they still owe. */
+  stop(why: Error): void;
 }
 
 export interface PostgresStoreOptions {

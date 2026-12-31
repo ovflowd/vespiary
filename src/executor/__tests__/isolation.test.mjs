@@ -409,11 +409,17 @@ cat '${h.linesFile}'
       { ...input, kind: 'review', mode: 'ro', parentId: work.id },
       { by: 'test' }
     );
-    await waitForJob(h, review.id);
     const history = join(h.paths.job(review.id).dir, 'history.git');
     const pointer = join(h.paths.worktree('site', review.id), '.git');
-    const named = await readFile(pointer, 'utf8');
-    assert.equal(named, `gitdir: ${history}\n`);
+    // While it runs: once it is done, the folder gets its own back.
+    await waitUntil(
+      async () => {
+        const named = await readFile(pointer, 'utf8').catch(() => '');
+        return named === `gitdir: ${history}\n`;
+      },
+      { what: 'the repository of the review' }
+    );
+    await waitForJob(h, review.id);
     await waitUntil(async () => {
       const left = await pathExists(history);
       return !left;

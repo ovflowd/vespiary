@@ -15,6 +15,20 @@ export const INT_MAX = 2 ** 31 - 1;
 export const fitsInteger = value =>
   Number.isInteger(value) && Math.abs(Number(value)) > INT_MAX ? null : value;
 
+const SELECT = /^\s*SELECT\b/i;
+const WITH = /^\s*WITH\b/i;
+const WRITE = /\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i;
+
+/**
+ * Whether a statement surely only reads. `get` and `all` also run writes that
+ * return rows, and a WITH may stand before one.
+ *
+ * @param {string} sql - The statement
+ * @returns {boolean} False when in doubt
+ */
+export const isRead = sql =>
+  SELECT.test(sql) || (WITH.test(sql) && !WRITE.test(sql));
+
 /**
  * Appended to a SELECT whose row the transaction rewrites from what it read,
  * so a concurrent writer waits instead of being overwritten (SQLite already

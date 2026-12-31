@@ -95,6 +95,9 @@ const createSqliteStore = async options => {
 
   const store = openStore({ driver: 'sqlite', path });
 
+  // Its thread makes the files, which some tests look at.
+  await store.get('SELECT 1');
+
   return disposableStore(store, path, async () => {
     await store.close();
     await dir.remove();
