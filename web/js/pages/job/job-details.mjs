@@ -1,3 +1,4 @@
+import { CheckRuns } from '../../components/ci.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
@@ -5,6 +6,7 @@ import { JobModelButton } from '../../components/model-picker.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { RelationEvents } from '../../components/relations.mjs';
+import { ReviewCommit } from '../../components/review-rounds.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { Card } from '../../components/ui/card.mjs';
@@ -19,9 +21,11 @@ import {
   sentenceCase,
 } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { cpuRows } from '../../lib/job-cpu.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
+import { madeCommits } from './changes.mjs';
 import { JobAccount, loadAccount } from './job-account.mjs';
 import { JobReport } from './job-report.mjs';
 
@@ -115,6 +119,7 @@ const Used = ({ term, of, text }) => {
  * @returns {Markup} Resource entries
  */
 const JobResources = ({ job }) => html`
+  ${cpuRows(job).map(([term, text]) => html`<${Entry} term=${term}>${text}<//>`)}
   ${job.resources?.pausedForMemory ? html`<${Entry} term="State">Paused for memory<//>` : null}
   ${job.resources?.heldByMemoryLimit ? html`<${Entry} term="State">Held by its own memory limit<//>` : null}
   ${job.failureKind === 'memory' ? html`<${Entry} term="Failure">Memory<//>` : null}
@@ -141,8 +146,7 @@ const JobResources = ({ job }) => html`
             of=${[job.resources.tasks, job.resources.tasksMax]}
             text=${String}
           />
-          ${job.resources.limitState && job.resources.limitState !== 'unknown' && html`<${Entry} term="Limits">${job.resources.limitState}<//>`}
-          ${job.resources.cpuQuota ? html`<${Entry} term="CPU quota">${job.resources.cpuQuota}<//>` : null}
+          ${job.resources.limitState && job.resources.limitState !== 'unknown' && html`<${Entry} term="Memory and tasks">${job.resources.limitState}<//>`}
           ${job.resources.detached ? html`<${Entry} term="Limits">Process tree sample, limits unverified<//>` : null}`
       : null
   }
@@ -189,14 +193,42 @@ export const TargetNote = ({ metadata = {} }) => {
 };
 
 /**
- * Resources, branch, worktree and node of a job.
+ * The last commit of a job. For a job another node ran, its link is the way
+ * to the changes, once the commit is on the Git host.
  *
- * @param {{ job: any, nodeName: string | null }} props - The job and the name
- * of its node
+ * @param {{ job: any, commitRoot?: string | null }} props - The job, and the
+ * start of a commit's address on its project's host
+ * @returns {Markup} The entry, or nothing without commits
+ */
+const LastCommit = ({ job, commitRoot }) => {
+  if (!madeCommits(job)) {
+    return null;
+  }
+
+  const { commit, commits, pushed } = job.metadata;
+
+  return html`<${Entry} term=${commits > 1 ? 'Last commit' : 'Commit'}>
+    <span class="value-line">
+      <span class="nowrap"><${ReviewCommit} sha=${commit} /></span>
+      ${pushed && commitRoot ? html`<a href=${commitRoot + commit}>View commit</a>` : null}
+    </span>
+  <//>`;
+};
+
+/**
+ * Resources, branch, last commit, worktree and node of a job.
+ *
+ * @param {{ job: any, nodeName: string | null, commitRoot?: string | null }}
+ * props - The job, the name of its node, and the start of a commit's address
  * @returns {Markup} The key-value pairs
  */
-const WhereItRuns = ({ job, nodeName }) =>
-  html`<${JobResources} job=${job} />
+const WhereItRuns = ({ job, nodeName, commitRoot }) => {
+  const base =
+    job.baseRef &&
+    html`<span class="job-line"
+      >from <${LongValue} value=${job.baseRef} label="base reference"
+    /></span>`;
+  return html`<${JobResources} job=${job} />
     ${typeof job.metadata?.fallback?.reason === 'string' ? html`<${Entry} term="Fallback">${job.metadata.fallback.reason}<//>` : null}
     <${Entry} term="Mode"
       >${job.mode === 'ro' ? 'Read-only' : 'Read and write'}<//
@@ -207,13 +239,14 @@ const WhereItRuns = ({ job, nodeName }) =>
         job.branch
           ? html`<span class="value-line">
                 <${LongValue} value=${job.branch} label="branch" />
-                ${job.baseRef ? html`<span class="job-line">from <${LongValue} value=${job.baseRef} label="base reference" /></span>` : null}
+                ${base}
               </span>
               ${job.pushSkipped ? html`<p>Not pushed: this project keeps branches local. <a href=${href(`/projects?edit=${encodeURIComponent(job.projectId)}`)}>Turn on pushing in the project's settings</a></p>` : null}
               <${TargetNote} metadata=${job.metadata} />`
-          : DASH
+          : base || DASH
       }
     <//>
+    <${LastCommit} job=${job} commitRoot=${commitRoot} />
     ${
       job.metadata?.worktree
         ? html`<${Entry} term="Worktree">
@@ -231,6 +264,7 @@ const WhereItRuns = ({ job, nodeName }) =>
         pid=${job.pid}
       />
     <//>`;
+};
 
 /**
  * What a job is and where it runs, with the names of its project, node and
@@ -273,10 +307,15 @@ export const JobDetailsCard = ({
         ><${JobModelButton} key=${job.id} job=${job} reload=${reload}
       /><//>
       ${job.metadata?.model && job.metadata.model !== job.model ? html`<${Entry} term="Reported model">${job.metadata.model}<//>` : null}
-      <${WhereItRuns} job=${job} nodeName=${nodeName} />
+      <${WhereItRuns}
+        job=${job}
+        nodeName=${nodeName}
+        commitRoot=${project?.commitRoot}
+      />
       <${Entry} term="Priority">
         ${job.priority}${job.position ? ` · #${job.position} in queue` : ''}
       <//>
+      <${CheckRuns} runs=${job.metadata?.checkRuns} />
       <${Entry} term="Attempts">${job.attempts} of ${job.maxAttempts}<//>
       ${job.labels?.length ? html`<${Entry} term="Labels">${job.labels.join(', ')}<//>` : null}
     <//>

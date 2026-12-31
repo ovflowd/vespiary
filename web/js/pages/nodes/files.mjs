@@ -326,7 +326,9 @@ const PendingFiles = ({ node }) => {
             </td>
             <td class="small"><${AskedBy} approval=${approval} /></td>
             <${ActionsCell}>
-              ${ANSWERS.map(
+              ${ANSWERS.filter(
+                ([decision]) => approval.may?.[decision] ?? true
+              ).map(
                 ([decision, look, icon, label]) =>
                   html`<${ActionButton}
                     class=${`small ${look}`}

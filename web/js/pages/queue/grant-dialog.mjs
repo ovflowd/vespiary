@@ -3,7 +3,6 @@ import { Notice } from '../../components/notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { calendarDate, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { signIn } from '../../lib/session.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -170,7 +169,6 @@ export async function activateGrant(lane, includeWaiting, reload) {
   if (!ok) {
     return;
   }
-  await signIn();
   await api.post('/merge-queue', {
     id: target.project,
     base: target.base,

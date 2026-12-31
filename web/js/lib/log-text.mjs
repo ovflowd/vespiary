@@ -13,9 +13,10 @@ const BEARER = /\b(bearer|basic)\s+[\w.~+/=-]+/gi;
 /** `token <value>`, as GitHub's authorization header has it. */
 const TOKEN_HEADER = /\b(token)\s+(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}/gi;
 
-/** `NAME=value` where the name looks like a credential's. */
+/** `NAME=value` where the name looks like a credential's. An opening quote
+ * with no closing quote can still have spaces and line breaks in its value. */
 const SECRET_ASSIGNMENT =
-  /\b([\w-]{0,80}(?:token|secret|key|password|passwd|credential)[\w-]{0,80})["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&;,]+)/gi;
+  /\b([\w-]{0,80}(?:token|secret|key|password|passwd|credential)[\w-]{0,80})["']?\s*[:=]\s*(?:"(?:[^"\\]|\\[\s\S])*(?:"|\\?$)|'(?:[^'\\]|\\[\s\S])*(?:'|\\?$)|[^\s&;,]+)/gi;
 
 /** A Telegram bot token in a URL path. */
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;

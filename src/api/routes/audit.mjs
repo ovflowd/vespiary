@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
 import { every } from '#core/schedule.mjs';
+import { auditEntryWithoutChatIdentities } from '#services/chat-identities.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
 
 import { authOf } from '../auth/caller.mjs';
-import { requireAdmin } from '../auth/guard.mjs';
+import { requireEverywhere } from '../auth/guard.mjs';
 import { accessHolds } from '../auth/scope/stream-access.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { openSse } from '../sse.mjs';
@@ -33,7 +34,11 @@ export const listQuery = z.object({
  */
 const listAudit = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
-  return ctx.services.audit.page(query);
+  const page = await ctx.services.audit.page(query);
+
+  return authOf(request).role === 'admin'
+    ? page
+    : { ...page, entries: page.entries.map(auditEntryWithoutChatIdentities) };
 };
 
 export const auditStreamQuery = listQuery
@@ -56,6 +61,7 @@ const streamAudit = async (ctx, request, reply) => {
   const cursor = last ? validate(idCursor, last, 'header') : query.after;
   const holds = await accessHolds(ctx.services, authOf(request));
   const { audit } = ctx.services;
+  const owner = authOf(request).role === 'admin';
   let after = await audit.resumePosition(cursor, query);
   const stream = openSse(request, reply, { streams: ctx.streams });
 
@@ -78,7 +84,8 @@ const streamAudit = async (ctx, request, reply) => {
         if (!stream.ready()) {
           return;
         }
-        stream.send({ id: entry.id, event: 'audit', data: entry });
+        const data = owner ? entry : auditEntryWithoutChatIdentities(entry);
+        stream.send({ id: entry.id, event: 'audit', data });
         after = position;
       }
       if (batch.length < limit) {
@@ -95,19 +102,19 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/audit/stream',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('manage'),
     handler: streamAudit,
   },
   {
     method: 'GET',
     url: '/audit',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('manage'),
     handler: listAudit,
   },
 ];
 
 /**
- * The audit log, for admins.
+ * The audit log, for who manages every project.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context

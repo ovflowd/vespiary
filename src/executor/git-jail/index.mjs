@@ -16,7 +16,11 @@ import { keepGroupOut } from '#core/umask.mjs';
 import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
 
 import { guardList } from '../checkout-list.mjs';
-import { GIT_TIMEOUTS, SANDBOX_PROBE_STDERR_MAX } from '../constants.mjs';
+import {
+  GIT_TIMEOUTS,
+  JAIL_GIT_DEFAULTS as DEFAULTS,
+  SANDBOX_PROBE_STDERR_MAX,
+} from '../constants.mjs';
 import { gitConflict } from '../git-said.mjs';
 import { assertMayMove } from '../own-branch.mjs';
 import { userId } from '../user-id.mjs';
@@ -68,18 +72,6 @@ const REMOTE = new Set(['clone', 'fetch', 'push', 'ls-remote', 'lfs']);
 
 /** Commands that ask for the address of a remote, or for settings. */
 const ADDRESS = new Set(['remote', 'ls-remote', 'config']);
-
-/** Set for every command, before its own settings. Work in the background would
- * end with the jail. */
-const DEFAULTS = [
-  'core.hooksPath=/dev/null',
-  'core.fsmonitor=false',
-  'core.splitIndex=false',
-  'rerere.enabled=false',
-  'maintenance.auto=false',
-  'gc.auto=0',
-  'branch.autoSetupMerge=false',
-].flatMap(pair => ['-c', pair]);
 
 /** The environment every command in the jail has. */
 const BASE_ENV = Object.freeze({

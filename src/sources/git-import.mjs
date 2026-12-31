@@ -10,7 +10,7 @@ import { parseRemote, safeRemote } from '#git/remote.mjs';
 
 import { findRepo } from './account-repos.mjs';
 
-/** @import { Project } from '#services/types.d.ts' */
+/** @import { ConfirmLoosening, Project } from '#services/types.d.ts' */
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
 /** @import { GitImportDeps } from './types.d.ts' */
 
@@ -59,9 +59,11 @@ const cloneUrl = async (deps, account, repo) => {
  * @param {GitImportDeps} deps - Services and host access
  * @param {z.input<typeof importSchema>} input - The account, the repository
  * and the project's settings
+ * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - Asks an owner
+ * for their passkey, where the repository is held to a stricter landing rule
  * @returns {Promise<Project>} The project
  */
-export const importGitProject = async (deps, input) => {
+export const importGitProject = async (deps, input, options) => {
   const data = parseInput(importSchema, input, 'import');
   const account = await deps.services.git.getAccount(data.account);
   const { source, push } = await cloneUrl(deps, account, data.repo);
@@ -78,17 +80,20 @@ export const importGitProject = async (deps, input) => {
   }
   installationRepository(installationBase(account), repo, account.method);
 
-  const project = await deps.services.projects.create({
-    name: data.name,
-    sourceKind: 'git',
-    source,
-    defaultBranch: data.branch ?? null,
-    setupCommand: data.setupCommand ?? null,
-    labels: data.labels ?? [],
-    ...(push !== false && data.pushBranches === undefined
-      ? { autoPush: account.id }
-      : { pushBranches: data.pushBranches ?? false }),
-  });
+  const project = await deps.services.projects.create(
+    {
+      name: data.name,
+      sourceKind: 'git',
+      source,
+      defaultBranch: data.branch ?? null,
+      setupCommand: data.setupCommand ?? null,
+      labels: data.labels ?? [],
+      ...(push !== false && data.pushBranches === undefined
+        ? { autoPush: account.id }
+        : { pushBranches: data.pushBranches ?? false }),
+    },
+    options
+  );
 
   try {
     await deps.services.git.setMapping(project.id, {

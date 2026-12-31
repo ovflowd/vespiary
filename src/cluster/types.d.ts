@@ -16,6 +16,7 @@ import type {
 } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+import type { ForwardView } from './forward-types.d.ts';
 import type { TUNNEL_OPS } from './tunnel/protocol.mjs';
 import type {
   ClientTimings,
@@ -24,6 +25,8 @@ import type {
   LinkStats,
   TunnelInfo,
 } from './tunnel/types.d.ts';
+
+export type * from './forward-types.d.ts';
 
 export type ChangeListener = (isLeader: boolean) => void;
 
@@ -129,6 +132,8 @@ export interface JoinInfo {
 export interface PrimaryInfo {
   instance: string;
   version: string;
+  /** Its build id; null when not known, and older primaries omit it. */
+  build?: string | null;
   nodeId: string;
   mode: string;
   leader: boolean;
@@ -139,12 +144,15 @@ export interface PrimaryInfo {
 }
 
 export interface LeaseRequest {
+  rules?: import('./rules-types.d.ts').NodeRules;
   accounts?: Pick<
     import('#services/types.d.ts').AccountsService,
     'ready' | 'list' | 'resolve'
   >;
+  cpu?: import('#services/types.d.ts').LeaseRequest['cpu'];
   memory?: import('#services/types.d.ts').LeaseRequest['memory'];
   memoryBlocked?: import('#services/types.d.ts').LeaseRequest['memoryBlocked'];
+  cpuBlocked?: import('#services/types.d.ts').LeaseRequest['cpuBlocked'];
   /** Ignored: the primary uses the node the token is bound to. */
   nodeId?: string;
   capacity?: number | null;
@@ -173,6 +181,10 @@ export interface RemoteQueueClient {
     draining: boolean;
     capabilities?: NodeCapability[];
     features?: string[];
+    /** The primary's rules; older primaries omit them. */
+    rules?: unknown;
+    /** What it says of the accounts reported; older primaries omit it. */
+    accounts?: unknown;
   }>;
   /** Sends the updates report; returns the pending request and a check. */
   smokeLease(): Promise<{ smoke: boolean }>;
@@ -190,7 +202,7 @@ export interface RemoteQueueClient {
   heartbeat(
     id: string,
     leaseToken: string
-  ): Promise<{ leaseExpiresAt: number }>;
+  ): Promise<{ leaseExpiresAt: number; leaseTtlMs?: number }>;
   /** What the job waits for on the primary; null when it cannot say. */
   waits(
     id: string,
@@ -237,8 +249,19 @@ export type NodeView = NodeInfo & {
   /** The jobs it runs at once and where the number comes from. */
   jobCapacity: import('#executor/types.d.ts').JobCapacity;
   pool: ReturnType<typeof import('./pool-reading.mjs').recentPool>;
+  /** The id of the code it runs, null when it did not say. */
+  build: string | null;
+  /** Whether this node runs the same code, null when that is not known. */
+  sameBuild: boolean | null;
   /** Its tunnel to this node, for satellites (`/cluster/status` only). */
   tunnel?: TunnelInfo;
+  /** The SSH connection to it, if it cannot open this primary itself. */
+  forward?: Omit<ForwardView, 'id' | 'nodeId' | 'name'>;
+  /**
+   * On a satellite's own `/cluster/status`: the rules of its primary, null
+   * when it sent none.
+   */
+  primaryRules?: import('./rules-types.d.ts').PrimaryRules | null;
 };
 
 export interface LeaderInfo {
@@ -375,16 +398,6 @@ export interface NodeTunnel {
   stats: LinkStats;
 }
 
-export interface PendingCall {
-  started: number;
-  bytesOut: number;
-  op: TunnelOp;
-  params: Record<string, unknown>;
-  resolve(value: any): void;
-  reject(error: unknown): void;
-  timer: NodeJS.Timeout;
-}
-
 export interface CallBook {
   call(
     nodeId: string,
@@ -454,23 +467,4 @@ export interface Worker {
 
 export type ClusterLogger = Logger;
 
-export type JobFileKind = 'output' | 'log' | 'setup';
-
-export interface JobFileSource {
-  /** The satellite the file is read from, null for this node. */
-  remote: string | null;
-  tail(
-    lines: number,
-    follow?: boolean,
-    before?: number
-  ): Promise<{
-    text: string;
-    size?: number;
-    olderUnavailable?: boolean;
-    next?: number;
-  }>;
-  from(
-    offset: number,
-    final?: boolean
-  ): Promise<{ text: string; offset?: number }>;
-}
+export type { JobFileKind, JobFileSource } from './job-files.d.ts';

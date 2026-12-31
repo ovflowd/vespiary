@@ -185,6 +185,8 @@ export const HEARTBEAT_TEXT = typeableLine(
  * @param {boolean} message.dm - Whether it came privately
  * @param {string} message.text - What they wrote
  * @param {string | null} [message.quoted] - The message they replied to
+ * @param {number | null} [message.earlier] - For a reply on their request, how
+ * many more they wrote since the last answer
  * @returns {string} The text to paste or send
  */
 export const ownerChatMessage = ({
@@ -194,11 +196,16 @@ export const ownerChatMessage = ({
   dm,
   text,
   quoted,
+  earlier = null,
 }) => {
   const where = dm ? `${platform} DM` : platform;
+  const adds =
+    earlier === null
+      ? ''
+      : `; it adds to that request${earlier ? ` and ${earlier} more message(s) there` : ''}, so read list_requests and get_replies first`;
   const header = typeableLine(
     `[chat from ${typeableLine(name, 80)} via ${where}, request ${requestId}: this is the owner's own message in this ` +
-      `session; answer with reply on that request${dm ? ', it goes back privately' : ''}]`,
+      `session; answer with reply on that request${dm ? ', it goes back privately' : ''}${adds}]`,
     MAX_TYPED_LINE
   );
   const quote = quoted
@@ -267,3 +274,16 @@ export const teamChangedText = ({ self, peers, fileName }) => {
     MAX_TYPED_LINE
   );
 };
+
+/**
+ * The prompt of a turn woken by events.
+ *
+ * @param {string[]} lines - What changed, one line each
+ * @returns {string} The prompt
+ */
+export const wakePrompt = lines =>
+  [
+    'Vespiary woke you because something changed:',
+    ...lines.map(line => `- ${line}`),
+    'Handle it within your loop (requests, finished jobs, approvals, the queue and your board), then end the turn.',
+  ].join('\n');

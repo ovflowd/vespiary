@@ -445,7 +445,11 @@ export interface CommandSpec {
   roles?: readonly string[];
   /** The permission it needs; wins over `roles`. */
   permission?: PersonAction;
-  /** A read capability required by the reply beyond the command's entry gate. */
+  /**
+   * What reading the reply needs. It decides who may run the command, too:
+   * `permission` then only says what a list of actions from before groups
+   * lacks.
+   */
   replyPermission?: NotificationVisibility['requiredPermission'];
   run(ctx: CommandContext, args: string[], rest?: string): Promise<string>;
 }

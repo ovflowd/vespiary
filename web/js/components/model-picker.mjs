@@ -11,7 +11,7 @@ import {
 import { html } from '../lib/html.mjs';
 import { jobRole } from '../lib/provider-hosts.mjs';
 import { useProviderModels } from '../lib/provider-models.mjs';
-import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { deniedReason, may } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { AccountChoice } from './account-status.mjs';
@@ -253,7 +253,7 @@ export const JobModelButton = ({ job: source, reload }) => {
   >
     ${
       job.projectId &&
-      isAdmin() &&
+      may('manage', { id: job.projectId }) &&
       html`<${FilterChips}
         label="Apply to"
         value=${project ? 'project' : 'job'}

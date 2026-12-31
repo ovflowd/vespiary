@@ -1,7 +1,5 @@
 import type { ComponentChildren } from 'preact';
 
-import type { BulkReview } from './components/bulk-confirmation.d.ts';
-
 /** Whatever a component renders: htm output, text, arrays or nothing. */
 export type Markup = ComponentChildren;
 
@@ -20,6 +18,7 @@ export interface RequestOptions {
 
 /** One event of the shared `/events` stream. */
 export interface LiveEvent {
+  /** Undefined on an event that is not stored. */
   id: number;
   at: number;
   type: string;
@@ -29,9 +28,23 @@ export interface LiveEvent {
   /** The log's level and category, which the stream adds. */
   level?: string;
   category?: string;
+  /** An alert that someone who is no owner may dismiss. */
+  dismissible?: boolean;
 }
 
-/** State of the `/events` stream: `offline` once the browser gave up. */
+/**
+ * A live stream, as `api.stream` opens it: what the dashboard uses of an
+ * `EventSource`, which does not tell the `last` event id it got.
+ */
+export type LiveStream = Pick<
+  EventSource,
+  'addEventListener' | 'close' | 'readyState'
+> & { last?: string };
+
+/**
+ * State of the `/events` stream: `offline` once it was refused or did not come
+ * back at the first try.
+ */
 export type ConnectionState = 'connecting' | 'open' | 'offline';
 
 /** What a timeline entry is about, which picks its icon and colour. */
@@ -123,10 +136,15 @@ export interface Rights {
    * `GET /auth/state` names each project by both.
    */
   projects: string[] | null;
+  /**
+   * The groups those two add up. An action counts in the projects of its own
+   * group. A server from before groups does not send them.
+   */
+  groups?: import('./lib/rights.mjs').HeldGroup[];
 }
 
-/** What a control needs: an admin, or a person action. */
-export type Right = 'admin' | 'request' | 'approve' | 'queue';
+/** What a control needs: an admin, or a permission. */
+export type Right = import('./lib/rights.mjs').RightName;
 
 export interface AuthState {
   wizard?: {
@@ -324,6 +342,8 @@ export interface Resource<T> {
 export interface ResourceOptions {
   /** Live event patterns that trigger a (debounced) reload. */
   events?: string[];
+  /** A hidden tab reloads once it is shown again, not on every event. */
+  whenShown?: boolean;
   intervalMs?: number;
   debounceMs?: number;
 }
@@ -345,7 +365,7 @@ export interface ConfirmOptions {
   checkbox?: string;
   title: string;
   body?: Markup;
-  bulk?: BulkReview;
+  bulk?: import('./components/bulk-confirmation.d.ts').BulkReview;
   confirmLabel?: string;
   danger?: boolean;
   /** The user must type this text to confirm (destructive actions). */

@@ -132,3 +132,25 @@
   width: 100%;
   justify-content: flex-start;
 }
+
+/* The passkey prompt of a sensitive action (components/sudo.mjs): what is
+   about to happen is what the person has to read. */
+.sudo-dialog {
+  width: min(26rem, calc(100vw - 2rem));
+}
+.sudo-dialog p {
+  margin: 0;
+}
+.sudo-action {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sudo-action.headline {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+ul.sudo-action {
+  display: grid;
+  gap: 0.5rem;
+  padding-inline-start: 1.25rem;
+}

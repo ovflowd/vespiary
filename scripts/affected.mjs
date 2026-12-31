@@ -144,18 +144,16 @@ export function changes(base = comparisonBase()) {
   return (tracked + added).split('\0').filter(Boolean);
 }
 
-/** @returns {string} Commit shared by the change and its target */
+/** Changes on the target after this branch left it are not this branch's.
+ * @returns {string} Commit shared by the change and its target */
 export function comparisonBase() {
-  const remote = 'refs/remotes/origin/main';
-  const local = 'refs/heads/main';
-  const override = process.env.VESPIARY_TEST_BASE;
+  const remotes = ['refs/remotes/origin/main'];
+  const known = git('for-each-ref', '--format=%(refname)', ...remotes).split(
+    '\n'
+  );
   const ref =
-    override ||
-    (git('for-each-ref', '--format=%(refname)', remote)
-      .split('\n')
-      .includes(remote)
-      ? remote
-      : local);
+    process.env.VESPIARY_TEST_BASE ||
+    (remotes.find(remote => known.includes(remote)) ?? 'refs/heads/main');
   try {
     const tip = git(
       'rev-parse',
@@ -173,7 +171,7 @@ export function comparisonBase() {
     return git('merge-base', tip.trim(), ...parents).trim();
   } catch (cause) {
     throw new Error(
-      `Cannot find a comparison base with ${ref}. Make ${remote} and its history available or set VESPIARY_TEST_BASE to a target ref or commit with shared history.`,
+      `Cannot find a comparison base with ${ref}. Make ${remotes.join(' or ')} and its history available or set VESPIARY_TEST_BASE to a target ref or commit with shared history.`,
       { cause }
     );
   }

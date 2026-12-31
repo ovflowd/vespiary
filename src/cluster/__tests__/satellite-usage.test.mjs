@@ -16,7 +16,7 @@ import { finish } from '#executor/finish.mjs';
 import { newTrackedJob, readStatus } from '#executor/job-files.mjs';
 import { retryUsage, saveUsage } from '#executor/job-usage.mjs';
 import { launch } from '#executor/launch.mjs';
-import { heartbeat } from '#executor/monitor.mjs';
+import { heartbeat, monitor } from '#executor/monitor.mjs';
 import { createRuntime } from '#executor/runtime.mjs';
 import { freshState, loadState, saveState } from '#executor/state.mjs';
 import { createGitModule } from '#git/index.mjs';
@@ -600,4 +600,80 @@ describe('cancelled satellite usage', () => {
     const final = await totals();
     assert.deepEqual(final, first);
   });
+});
+
+it('keeps the lease through a two-minute outage and fences before five minutes', async t => {
+  const { h, runtime, job, primary } = await satelliteFixture(t);
+  const item = newTrackedJob(h.clock, job, freshState(job));
+  runtime.tracked.set(job.id, item);
+  h.clock.advance(120_000);
+  await monitor(runtime);
+  assert.equal(item.stopping, null);
+  await heartbeat(runtime);
+  const renewed = item.renewedAt;
+  const now = primary.daemon.ctx.clock.now();
+  t.mock.method(
+    primary.daemon.ctx.clock,
+    'now',
+    () => now + h.clock.now() - renewed
+  );
+  const down = t.mock.method(runtime.queue, 'heartbeat', async () => {
+    throw new Error('offline');
+  });
+  h.clock.advance(120_000);
+  await heartbeat(runtime);
+  await monitor(runtime);
+  const reclaimed = await primary.services.queue.reclaimExpired();
+  assert.deepEqual(reclaimed, { requeued: [], parked: [] });
+  assert.equal(item.renewedAt, renewed);
+  assert.equal(item.stopping, null);
+  down.mock.restore();
+  await heartbeat(runtime);
+  assert.equal(item.renewedAt, h.clock.now());
+  h.clock.advance(288_000);
+  await monitor(runtime);
+  assert.equal(item.stopping, 'lost');
+  const held = await primary.services.jobs.get(job.id);
+  assert.equal(held.state, 'leased');
+  h.clock.advance(12_001);
+  const due = await primary.services.queue.reclaimExpired();
+  assert.deepEqual(due.requeued, [job.id]);
+});
+
+it('uses the old one-minute fence when the primary omits the duration on renewal', async t => {
+  const { h, runtime, job } = await satelliteFixture(t);
+  const item = newTrackedJob(h.clock, job, freshState(job));
+  runtime.tracked.set(job.id, item);
+  t.mock.method(runtime.queue, 'heartbeat', async () => ({
+    leaseExpiresAt: h.clock.now() + 900_000,
+  }));
+  await heartbeat(runtime);
+  h.clock.advance(48_000);
+  await monitor(runtime);
+  assert.equal(item.stopping, 'lost');
+});
+
+it('an older node stops before a new primary can reassign its job', async t => {
+  const { h, runtime, job, client, primary } = await satelliteFixture(t);
+  assert.equal(job.leaseTtlMs, 300_000);
+  const before = primary.daemon.ctx.clock.now();
+  const beat = await client.heartbeat(job.id, job.leaseToken);
+  assert.equal(beat.leaseTtlMs, 300_000);
+  assert.ok(beat.leaseExpiresAt >= before + 300_000);
+  // Model the previous executor, which always used its own 60-second TTL.
+  const legacy = createRuntime(
+    runtime.ctx,
+    { leaseTtlMs: 60_000 },
+    { release: () => {} }
+  );
+  const item = newTrackedJob(h.clock, job, freshState(job));
+  legacy.tracked.set(job.id, item);
+  h.clock.advance(48_000);
+  await monitor(legacy);
+  assert.equal(item.stopping, 'lost');
+  t.mock.method(primary.daemon.ctx.clock, 'now', () => before + 60_001);
+  const early = await primary.services.queue.reclaimExpired();
+  assert.deepEqual(early.requeued, []);
+  const held = await primary.services.jobs.get(job.id);
+  assert.equal(held.leaseNode, job.leaseNode);
 });

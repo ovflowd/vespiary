@@ -1,4 +1,7 @@
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
+import { isPerson } from '#api/auth/rights.mjs';
+import { accessUnchanged } from '#api/auth/scope/stream-access.mjs';
+import { readScope, visibleApproval } from '#api/auth/scope/visibility.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
@@ -26,6 +29,7 @@ const ONE_SHOT_TTL_MS = 400 * DAY_MS;
  * presented again must hold (default: all of `detail`)
  * @property {string} [ref] - The approval the caller presents
  * @property {number} waitSec - How long to wait for a decision
+ * @property {string | null} [projectId] - The project it is about
  */
 
 /**
@@ -61,7 +65,9 @@ const consume = async (call, approval) => {
  */
 export const askedByCaller = async (call, approval) => {
   const asked = await call.services.approvals.askedBy(approval.id, {
-    principal: principalOf(call.auth),
+    // Not the person behind a token: a program never counts as whoever it
+    // acts for.
+    principal: askerOf(call.auth),
     scope: call.auth.scope,
   });
 
@@ -73,7 +79,8 @@ export const askedByCaller = async (call, approval) => {
 
 /**
  * Throws unless an approval is the one Vespiary filed for exactly this
- * operation, by this caller.
+ * operation, by this caller: labels do not tell, as two programs may have the
+ * same one.
  *
  * @param {Approval} approval - The approval presented
  * @param {string} kind - The kind it must be
@@ -112,7 +119,7 @@ export const approvalFor = async (call, request) => {
   let approval;
 
   if (request.ref) {
-    approval = await call.services.approvals.get(request.ref);
+    approval = await visibleApproval(call.services, call.auth, request.ref);
     const own = await askedByCaller(call, approval);
     assertMatches(approval, request.kind, request.match ?? request.detail, own);
   } else {
@@ -127,9 +134,14 @@ export const approvalFor = async (call, request) => {
         summary: scrubText(request.summary ?? request.kind, Infinity),
         detail,
         requestedBy: call.auth.actor,
-        requesterId: principalOf(call.auth),
+        requesterId: askerOf(call.auth),
       },
-      { system: true, repeatable: true, decisionKey: request.decisionKey }
+      {
+        system: true,
+        repeatable: true,
+        decisionKey: request.decisionKey,
+        projectId: request.projectId ?? undefined,
+      }
     );
 
     await audit(call, 'approval.request', approval.ref, {
@@ -147,6 +159,22 @@ export const approvalFor = async (call, request) => {
 
   return approval;
 };
+
+/**
+ * A confirmation can arrive after the person lost access.
+ * @param {ToolCall} call - Caller before the wait
+ */
+export async function assertStillAllowed({ services, auth }) {
+  if (isPerson(auth)) {
+    const scope = await readScope(services, auth);
+    const unchanged = await accessUnchanged(services, auth, scope);
+    if (!unchanged) {
+      throw forbidden(
+        'Access changed during confirmation. Reconnect and try again.'
+      );
+    }
+  }
+}
 
 /**
  * Runs an operation once its approval is granted, or answers where the
@@ -173,6 +201,7 @@ export const onceApproved = async (call, approval, next) => {
     );
   }
 
+  await assertStillAllowed(call);
   await consume(call, approval);
 
   return next.act();

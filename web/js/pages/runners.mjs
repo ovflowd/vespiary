@@ -14,15 +14,17 @@ import { api } from '../lib/api.mjs';
 import { checkStatus, splitFix } from '../lib/checks.mjs';
 import { html } from '../lib/html.mjs';
 import { useNodes } from '../lib/provider-hosts.mjs';
-import { href } from '../lib/router.mjs';
+import { isAdmin } from '../lib/rights.mjs';
+import { href, navigate } from '../lib/router.mjs';
 import { useRecords } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
+import { integrationPath } from './integrations/sections.mjs';
 import { unknownKind } from './runners/kinds/index.mjs';
 import { SelectablePool } from './runners/pool-card.mjs';
 import { PoolForm } from './runners/pool-form.mjs';
 import { usePoolActions } from './runners/selection.mjs';
 
-/** @import { CheckItem, Markup } from '../types.d.ts' */
+/** @import { CheckItem, Markup, Resource } from '../types.d.ts' */
 /** @import { RunnerKind } from './runners/types.d.ts' */
 
 /** How often pools reload besides live events. */
@@ -75,34 +77,76 @@ const DoctorCard = () => {
 const NoPools = () =>
   html`<${Card}>
     <${Empty} title="No runner pools yet">
-      Switch on the runners capability of a node on the
-      <a href=${href('/nodes')}>Nodes</a> page, install the slots there as root
-      with <code>sudo vespiary install runners</code>, then add a pool. Each
-      kind has its own slots and users.
+      ${
+        isAdmin()
+          ? html`Switch on the runners capability of a node on the
+              <a href=${href('/nodes')}>Nodes</a> page, install the slots there
+              as root with <code>sudo vespiary install runners</code>, then add
+              a pool. Each kind has its own slots and users.`
+          : 'An owner adds them.'
+      }
     <//>
   <//>`;
 
 /**
- * The add or configure dialog of a pool.
+ * The pools with their slots and the kinds that can be added, kept fresh.
  *
- * @param {{ form: { pool: any } | null, kinds: RunnerKind[], close: () =>
- * void }} props - Which pool it is for (null to add one), the kinds and how
- * to close it
+ * @returns {Resource<any>} GET /runners
+ */
+export const useRunners = () =>
+  useResource(signal => api.get('/runners', { signal }), [], {
+    events: ['runner.updated', 'integration.terms'],
+    intervalMs: RUNNERS_REFRESH_MS,
+  });
+
+/**
+ * The kind of a pool, as the API describes it.
+ *
+ * @param {RunnerKind[]} kinds - The kinds the API lists
+ * @param {string} id - The kind id
+ * @returns {RunnerKind} The kind
+ */
+export const kindOf = (kinds, id) =>
+  kinds.find(kind => kind.id === id) ?? unknownKind(id);
+
+/**
+ * The dialog that adds a pool.
+ *
+ * @param
+ * {{ open: boolean, kinds: RunnerKind[], onClose: () => void }}
+ * props - Whether it is open, the kinds to choose from, and what closes it
  * @returns {Markup} The dialog
  */
-const PoolDialog = ({ form, kinds, close }) =>
+const AddPool = ({ open, kinds, onClose }) =>
   html`<${Modal}
-    open=${form !== null}
-    title=${form?.pool ? `Configure ${form.pool.name}` : 'Add a runner pool'}
-    onClose=${close}
+    open=${open}
+    title="Add a runner pool"
+    onClose=${onClose}
     wide=${true}
   >
     ${
-      form
-        ? html`<${PoolForm} pool=${form.pool} kinds=${kinds} onDone=${close} />`
+      open
+        ? html`<${PoolForm}
+            pool=${null}
+            kinds=${kinds}
+            onDone=${onClose}
+            onCancel=${onClose}
+          />`
         : null
     }
   <//>`;
+
+/**
+ * A pool is added by an owner, as it installs on a node.
+ *
+ * @param {{ onClick: () => void }} props - Opens the form
+ * @returns {Markup | false} The button, for an owner
+ */
+const AddPoolButton = ({ onClick }) =>
+  isAdmin() &&
+  html`<button type="button" class="small primary" onClick=${onClick}>
+    <${Icon} name="plus" />Add pool
+  </button>`;
 
 /**
  * Runner pools of every kind on your nodes, each slot a user of its own: the
@@ -115,30 +159,24 @@ const PoolDialog = ({ form, kinds, close }) =>
  * @returns {Markup} The panel
  */
 export const RunnersPanel = () => {
-  const runners = useResource(signal => api.get('/runners', { signal }), [], {
-    events: ['runner.updated', 'integration.terms'],
-    intervalMs: RUNNERS_REFRESH_MS,
-  });
+  const runners = useRunners();
   const nodes = useNodes();
-  const [form, setForm] = useState(/** @type {{ pool: any } | null} */ (null));
+  const [adding, setAdding] = useState(false);
   /** @type {any[]} */
   const pools = runners.data?.pools ?? [];
   const { items, anchor, footer } = useRecords(pools, '', runners.loading);
   /** @type {RunnerKind[]} */
   const kinds = runners.data?.kinds ?? [];
 
-  /**
-   * The kind of a pool, as the API describes it.
-   *
-   * @param {string} id - The kind id
-   * @returns {RunnerKind} The kind
-   */
-  const kindOf = id => kinds.find(kind => kind.id === id) ?? unknownKind(id);
-
-  const bulk = usePoolActions(pools, items, kindOf, runners.reload);
+  const bulk = usePoolActions(
+    pools,
+    items,
+    id => kindOf(kinds, id),
+    runners.reload
+  );
   /** Closes the form and reloads. */
   const close = () => {
-    setForm(null);
+    setAdding(false);
     void runners.reload();
   };
 
@@ -149,13 +187,7 @@ export const RunnersPanel = () => {
       <${CliCommands}
         commands=${['vespiary runners doctor', 'sudo vespiary install runners --help']}
       />
-      <button
-        type="button"
-        class="small primary"
-        onClick=${() => setForm({ pool: null })}
-      >
-        <${Icon} name="plus" />Add pool
-      </button>
+      <${AddPoolButton} onClick=${() => setAdding(true)} />
     <//>
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}
@@ -173,16 +205,15 @@ export const RunnersPanel = () => {
               check=${bulk.check(pool)}
               pool=${pool}
               node=${nodes?.find(node => node.id === pool.nodeId)?.name}
-              kind=${kindOf(pool.kind)}
+              kind=${kindOf(kinds, pool.kind)}
               reload=${runners.reload}
-              configure=${(/** @type {any} */ target) =>
-                setForm({ pool: target })}
+              configure=${() => navigate(integrationPath({ group: 'ci', ref: pool.id }))}
             />`
         )}
       </div>
       ${footer}
     <//>
     <${DoctorCard} />
-    <${PoolDialog} form=${form} kinds=${kinds} close=${close} />
+    <${AddPool} open=${adding} kinds=${kinds} onClose=${close} />
   </div>`;
 };

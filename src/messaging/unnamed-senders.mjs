@@ -27,7 +27,7 @@ const UNKNOWN = Object.freeze({
   kind: 'messaging.unnamed_sender',
   alertTitle:
     'Ignored a WhatsApp message from an unknown account. If you know who wrote, create a link code for them under People',
-  text: 'As far as WhatsApp says, no phone number in People belongs to the account that wrote. They have to send /link with the code in the same chat.',
+  text: 'As far as WhatsApp says, no phone number in People belongs to the account that wrote. They have to send /link with the code in a private message.',
 });
 
 /** A longer text is no bare answer, and reading its start could take long. */

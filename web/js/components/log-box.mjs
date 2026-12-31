@@ -1,5 +1,6 @@
 import { classes, html } from '../lib/html.mjs';
 import { jobWords } from '../lib/job-references.mjs';
+import { diffLanguage, HighlightedCode } from './markdown/code.mjs';
 import { inlineReferences } from './reference-inline.mjs';
 
 /** @import { Ref } from 'preact' */
@@ -13,6 +14,7 @@ import { inlineReferences } from './reference-inline.mjs';
  * @property {string} [empty] - What to show without text, `(empty)` by default
  * @property {boolean} [literal] - Show plain text without resolving references
  * @property {boolean} [references] - Resolve URLs in job output
+ * @property {boolean} [diffs] - Highlight unified diffs
  * @property {boolean} [tall] - Grow to most of the screen before scrolling
  * @property {boolean} [terminal] - Terminal output: keep its own line breaks
  * and shrink the font to fit its widest line, down to a readable size
@@ -20,6 +22,37 @@ import { inlineReferences } from './reference-inline.mjs';
  * that scroll it
  * @property {() => void} [onScroll] - Called when the text scrolls
  */
+
+/** The most links in highlighted output, whose lines are linked one by one. */
+const MAX_LINKS = 64;
+
+/**
+ * @param {string} text - Output
+ * @param {boolean} [references] - Whether to resolve URLs too
+ * @returns {Markup} The text with its links
+ */
+const linked = (text, references) =>
+  references
+    ? inlineReferences(text, true).map(part =>
+        typeof part === 'string' ? jobWords(part) : part
+      )
+    : jobWords(text);
+
+/**
+ * @param {boolean} [references] - Whether to resolve URLs too
+ * @returns {(line: string) => Markup} Links lines until there are enough
+ */
+const lineLinks = references => {
+  let count = 0;
+  return line => {
+    if (count >= MAX_LINKS) {
+      return line;
+    }
+    const parts = linked(line, references);
+    count += [parts].flat(2).filter(part => typeof part === 'object').length;
+    return parts;
+  };
+};
 
 /**
  * Monospace text on a dark panel: logs, terminal output, raw JSON. It scrolls
@@ -40,19 +73,21 @@ export const LogBox = ({
   empty = '(empty)',
   tall,
   references,
+  diffs,
   literal,
   terminal,
   boxRef,
   onScroll,
 }) => {
-  /** @type {Markup} */
-  let content = text;
-  if (!literal) {
-    content = references
-      ? inlineReferences(text, true).map(part =>
-          typeof part === 'string' ? jobWords(part) : part
-        )
-      : jobWords(text);
+  let content = literal ? text : linked(text, references);
+  const language = diffs && !literal ? diffLanguage(text) : undefined;
+  if (language) {
+    content = html`<${HighlightedCode}
+      text=${text}
+      language=${language}
+      fallback=${content}
+      inline=${lineLinks(references)}
+    />`;
   }
   return html`<div class=${terminal ? 'terminal-fit' : undefined}>
     <pre

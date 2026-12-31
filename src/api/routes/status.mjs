@@ -5,14 +5,20 @@ import { webChatOn } from '#messaging/web-chat.mjs';
 import { loopDelays } from '#metrics/event-loop.mjs';
 import { identityOf, orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
-import { isDecision } from '#services/decision-input.mjs';
+import { isDecision, isChecksProposal } from '#services/decision-input.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
-import { readScope, requestPosterOf } from '../auth/scope/visibility.mjs';
+import { principalOf } from '../auth/rights.mjs';
+import {
+  dmReaderOf,
+  readScope,
+  requestPosterOf,
+} from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { followupScope } from './followups.mjs';
 import { inbox } from './notifications.mjs';
+import { pushRoutes } from './push.mjs';
 
 /** @import { UsageLimited } from '#orchestrator/types.d.ts' */
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
@@ -27,7 +33,7 @@ import { inbox } from './notifications.mjs';
  */
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
-/** @import { RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 /**
  * This node as the status shows it.
@@ -150,30 +156,39 @@ const storeAndChat = async (ctx, auth, projectIds) => {
     eventLoop: loopDelays.get(ctx.services) ?? null,
     chat: {
       enabled: webChatOn(messaging),
-      files: isTrusted({ roles: auth.personRoles ?? [] }),
+      files: isTrusted(principalOf(auth)),
     },
   };
 };
 
 /**
  * @param {RouteContext['services']} services - Core services
- * @param {string|undefined} personId - Restricted poster
- * @param {boolean} admin - Whether the caller can answer human requests
- * @param {string|undefined} viewerId - The caller, who owes no reply to themselves
+ * @param {Auth} auth - The caller, who owes no reply to themselves
  * @returns {Promise<{ open: number, waiting: number, waitingForHuman: number, stale: number, behind: number }>}
- * Request counts scoped to the poster, with human actions counted for admins.
+ * Request counts scoped to what the caller reads, with human actions counted
+ * for admins.
  */
-const requestStatus = async (services, personId, admin, viewerId) => {
-  const stale = await services.requests.countStale(personId);
-  const openRequests = await services.requests.countOpen({ personId });
+const requestStatus = async (services, auth) => {
+  const personId = requestPosterOf(auth);
+  const dmReader = dmReaderOf(auth);
+  const stale = await services.requests.countStale(personId, dmReader);
+  const openRequests = await services.requests.countOpen({
+    personId,
+    dmReader,
+  });
   const human = await services.requests.count({
     group: 'human',
     personId,
-    exceptPersonId: viewerId,
+    exceptPersonId: auth.personId ?? undefined,
+    dmReader,
   });
-  const waitingForHuman = admin ? human : 0;
-  const behind = await services.requests.countBehind(personId);
-  const waiting = await services.requests.count({ group: 'waiting', personId });
+  const waitingForHuman = auth.role === 'admin' ? human : 0;
+  const behind = await services.requests.countBehind(personId, dmReader);
+  const waiting = await services.requests.count({
+    group: 'waiting',
+    personId,
+    dmReader,
+  });
   return { open: openRequests, waiting, waitingForHuman, stale, behind };
 };
 
@@ -235,7 +250,9 @@ const decisionStatus = async (ctx, projectIds, admin) => {
         unfiled &&
         !pending.some(
           approval =>
-            isDecision(approval) && approval.requestedBy === identity.actor
+            isDecision(approval) &&
+            !isChecksProposal(approval) &&
+            approval.requestedBy === identity.actor
         )
       ) {
         unfiledDecisions.push(spec.id);
@@ -261,13 +278,7 @@ const getStatus = async (ctx, request) => {
   const auth = authOf(request);
   const projectIds = await readScope(services, auth);
   const counts = await services.jobs.counts({ projectIds });
-  const personId = requestPosterOf(auth);
-  const requests = await requestStatus(
-    services,
-    personId,
-    auth.role === 'admin',
-    auth.personId ?? undefined
-  );
+  const requests = await requestStatus(services, auth);
   const pendingApprovals = await services.approvals.countPending({
     projectIds,
   });
@@ -316,6 +327,7 @@ const getStatus = async (ctx, request) => {
 
 /** @type {RouteSpec[]} */
 const ROUTES = [
+  ...pushRoutes,
   {
     method: 'GET',
     url: '/notifications',

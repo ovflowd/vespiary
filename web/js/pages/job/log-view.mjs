@@ -16,7 +16,7 @@ import { requestTail, useJobFile } from './use-job-file.mjs';
 
 /** @import { JobFile } from './file-types.d.ts' */
 /** @import { Entry } from '../../lib/transcript.mjs' */
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { LiveStream, Markup } from '../../types.d.ts' */
 
 /**
  * Holds the scroll anchor while paging back through a live or finished file.
@@ -286,6 +286,7 @@ export const LogPanel = ({
         : html`<${LogBox}
             literal=${literal}
             references=${kind === 'output'}
+            diffs=${kind === 'output' && !wanted}
             label=${FILES[kind].label}
             text=${text}
             empty=${error ? '' : '(empty)'}
@@ -298,7 +299,7 @@ export const LogPanel = ({
 };
 
 /**
- * Tail of a job file. While the job is active it follows over SSE
+ * Tail of a job file. While the job is active it is followed live
  * (`?follow=1`), otherwise it is fetched once.
  *
  * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean, gateEvidence?: string }} props - The job,

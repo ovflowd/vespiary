@@ -7,7 +7,7 @@ import { FilterChips } from '../../components/filter-chips.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { html } from '../../lib/html.mjs';
 import { scrubText } from '../../lib/log-text.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { mayEverywhere } from '../../lib/rights.mjs';
 import { setQuery } from '../../lib/router.mjs';
 import { useDebounced } from '../../lib/use-poll.mjs';
 import { CATEGORY_LABELS, LEVELS } from './rows.mjs';
@@ -112,7 +112,7 @@ const LEVEL_OPTIONS = LEVELS.map(level => {
  */
 export const LogFiltersBar = ({ filters, nodes, projects }) => {
   const categories = Object.keys(CATEGORY_LABELS).filter(
-    name => name !== 'admin' || isAdmin()
+    name => name !== 'admin' || mayEverywhere('manage')
   );
 
   return html`<div class="stack log-filters">

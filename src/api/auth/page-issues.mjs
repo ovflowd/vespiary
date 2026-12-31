@@ -27,25 +27,38 @@ export const issueKey = item =>
   ]);
 
 /**
- * Share revalidation across the page. Only completed reads can supply metadata.
- * @param {Services} services - Issue service
- * @param {Job[]} jobs - Current page
+ * The page's issues the caller may see, once each.
+ * @param {Pick<Job,'links'>[]} jobs - Current page
  * @param {readonly string[]|null} scope - Readable projects
- * @returns {Promise<Map<string, IssueSummary>>}
- * Visible issue metadata indexed by issue key.
+ * @returns {{ pending: Map<string,IssueSummary>, fresh: Map<string,IssueSummary|null> }}
+ * The issues to read, and the answers so far.
  */
-export const pageIssues = async (services, jobs, scope) => {
+const readableIssues = (jobs, scope) => {
   /** @type {Map<string,IssueSummary>} */
   const pending = new Map();
-  /** @type {Map<string,IssueSummary>} */
+  /** @type {Map<string,IssueSummary|null>} */
   const fresh = new Map();
   for (const job of jobs) {
     for (const issue of job.links?.issues ?? []) {
       if (seesProject(scope, issue.projectId)) {
         pending.set(issueKey(issue), issue);
+        fresh.set(issueKey(issue), null);
       }
     }
   }
+  return { pending, fresh };
+};
+
+/**
+ * Share revalidation across the page. Only completed reads can supply metadata.
+ * @param {Services} services - Issue service
+ * @param {Pick<Job,'links'>[]} jobs - Current page
+ * @param {readonly string[]|null} scope - Readable projects
+ * @returns {Promise<Map<string,IssueSummary|null>>} The issues that are still
+ * readable, null for one the host gave no answer about
+ */
+export const pageIssues = async (services, jobs, scope) => {
+  const { pending, fresh } = readableIssues(jobs, scope);
   if (!pending.size) {
     return fresh;
   }
@@ -64,13 +77,22 @@ export const pageIssues = async (services, jobs, scope) => {
         return;
       }
       const [key, issue] = next.value;
+      let answered = true;
       const links = await services.issues.visibleLinks(
         { issues: [issue] },
-        scope
+        scope,
+        () => {
+          answered = false;
+        }
       );
       const item = links?.issues[0];
-      if (item && !expired) {
+      if (expired) {
+        return;
+      }
+      if (item) {
         fresh.set(key, item);
+      } else if (answered) {
+        fresh.delete(key);
       }
     }
   };

@@ -63,3 +63,26 @@ export async function approveReplacement(repo) {
     true
   );
 }
+
+/** Two approved commits that each conflict with the target.
+ * @param {Lab} repo - Checkout
+ * @returns {Promise<string>} Queued work */
+export async function twoConflicts(repo) {
+  const { commit, work, publish, submit, review } = repo;
+  const start = await commit('start', {
+    'one.mjs': 'one\n',
+    'two.mjs': 'two\n',
+  });
+  await publish('HEAD');
+  await commit('work on one', { 'one.mjs': 'work one\n' });
+  await commit('work on two', { 'two.mjs': 'work two\n' });
+  const item = await submit(start);
+  await review(item);
+  await work('switch', '-qC', 'target', start);
+  await commit('target renames things', {
+    'one.mjs': 'target one\n',
+    'two.mjs': 'target two\n',
+  });
+  await publish('HEAD');
+  return item.id;
+}

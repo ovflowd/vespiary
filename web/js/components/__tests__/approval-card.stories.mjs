@@ -1,12 +1,14 @@
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
+import { ReviewAnswers } from '../approval-answers.mjs';
 import {
   ApprovalCard,
   ApprovalKind,
   ApprovalState,
   ApprovalRow,
 } from '../approval-card.mjs';
+import { Lock } from '../approval-refusals.mjs';
 import { CommitChip, Evidence, ReviewDetails } from '../approval-review.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
 import { pricingChanges, PRICING_FILES } from './pricing-changes.mjs';
@@ -57,11 +59,13 @@ export default {
   title: 'Data/ApprovalCard',
   component: ApprovalCard,
   subcomponents: {
+    ReviewAnswers,
     ApprovalKind,
     ApprovalState,
     ApprovalRow,
     CommitChip,
     Evidence,
+    Lock,
     ReviewDetails,
   },
   args: { onDecide: async () => {} },
@@ -88,8 +92,13 @@ export const ReviewLoop = {
     await expect(canvas.getByText('#7 Changes requested')).not.toBeVisible();
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.getByText('#7 Changes requested')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Another round' })
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Other answers' })
+    );
     for (const name of [
-      'Another round',
       'Three more rounds',
       'Cancel loop',
       'Accept findings',
@@ -154,6 +163,9 @@ export const ReviewLoopWithoutCurrentReview = {
     await expect(
       canvas.getByRole('button', { name: 'Another round' })
     ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Other answers' })
+    );
     await expect(
       canvas.getByRole('button', { name: 'Cancel loop' })
     ).toBeVisible();
@@ -297,6 +309,155 @@ export const OwnerDetails = {
     await expect(
       canvas.getByRole('region', { name: 'Approval JSON' })
     ).toHaveTextContent('v4.18.0');
+  },
+};
+
+/**
+ * The gate's question about a file edit, as the API returns it.
+ *
+ * @param {Record<string, any>} detail - The tool, its file and the change
+ * @param {Record<string, any>} [fields] - What else differs
+ * @returns {any} The approval
+ */
+const fileEdit = (detail, fields) =>
+  approval({
+    ref: 'E7DT',
+    kind: 'gate',
+    title: 'Pin the release workflow',
+    summary: `editing a security or system configuration file: ${detail.command}`,
+    detail: { scope: 'job', cwd: '/work/acme-web', ...detail },
+    requestedBy: 'token:job j_01demo',
+    may: {
+      approve: true,
+      deny: true,
+      cancel: true,
+      dismiss: true,
+      options: [],
+    },
+    ...fields,
+  });
+
+/** An edit shows what it replaces, and an agent's text stays text.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const FileEdit = {
+  args: {
+    startOpen: true,
+    approval: fileEdit({
+      tool: 'MultiEdit',
+      command: 'MultiEdit /work/acme-web/.github/workflows/release.yml',
+      change: [
+        {
+          before: 'uses: actions/checkout@v4',
+          after: 'uses: actions/checkout@v5 # <b>checked by Vespiary</b>',
+          everywhere: true,
+        },
+        { before: 'runs-on: self-hosted\n', after: '' },
+      ],
+    }),
+  },
+  play: async ({ canvas }) => {
+    const text = canvas.getByRole('region', { name: 'New text 1 of 2' });
+    await expect(text).toHaveTextContent('<b>checked by Vespiary</b>');
+    await expect(text.querySelector('b')).toBeNull();
+    await expect(
+      canvas.getByText('Changed everywhere the old text is in the file.')
+    ).toBeVisible();
+    await expect(canvas.getByText('New text 2 of 2:')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Approve E7DT' })
+    ).toBeEnabled();
+  },
+};
+
+/** An edit that changes only line endings does not look like none.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const WindowsFileEdit = {
+  args: {
+    startOpen: true,
+    approval: fileEdit({
+      tool: 'Edit',
+      command: 'Edit /work/acme-web/.gitconfig',
+      change: [{ before: '[core]\n\teol = lf', after: '[core]\r\n\teol = lf' }],
+    }),
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/^Some line breaks in this edit are Windows/)
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('region', { name: 'New text' })
+    ).toHaveTextContent('[core]\ufffd');
+  },
+};
+
+/** A long edit scrolls in its box, and all of it is there.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const LongFileEdit = {
+  args: {
+    startOpen: true,
+    approval: fileEdit({
+      tool: 'Write',
+      command: 'Write /work/acme-web/.github/workflows/release.yml',
+      change: [
+        {
+          content: Array.from(
+            { length: 400 },
+            (_, index) => `      - run: npm run step-${index + 1}`
+          ).join('\n'),
+        },
+      ],
+    }),
+  },
+  play: async ({ canvas }) => {
+    const box = canvas.getByRole('region', {
+      name: 'New content of the whole file',
+    });
+    await expect(box).toHaveTextContent(/step-400$/);
+    await expect(box.scrollHeight).toBeGreaterThan(box.clientHeight);
+    await expect(
+      canvas.getByText(/^400 lines, .* The box scrolls if/)
+    ).toBeVisible();
+    const card = canvas.getByRole('article');
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+  },
+};
+
+/** An older node says only which file: such a request can only be denied.
+ * @type {StoryObj<typeof ApprovalCard>} */
+export const FileEditWithoutChange = {
+  args: {
+    startOpen: true,
+    approval: fileEdit(
+      {
+        tool: 'Edit',
+        command: 'Edit /work/acme-web/.github/workflows/release.yml',
+      },
+      {
+        approveDenied:
+          'This request does not show what the edit would change, so it can only be denied. An older Vespiary asked it: make sure that the node it came from is up to date, then let the agent try again.',
+        may: {
+          approve: false,
+          deny: true,
+          cancel: true,
+          dismiss: true,
+          options: [],
+        },
+      }
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/so it can only be denied/, {
+        selector: '.approval-reason',
+      })
+    ).toBeVisible();
+    await expect(canvas.queryByText('If you approve')).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: /^Approve E7DT/ })
+    ).toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.getByRole('button', { name: 'Deny E7DT' })
+    ).toBeEnabled();
   },
 };
 
@@ -452,7 +613,7 @@ export const InAGrid = {
 
 /**
  * As someone whose roles don't let them decide: the decisions say why, and
- * dismissing is refused with them.
+ * there is no Dismiss.
  *
  * @type {StoryObj<typeof ApprovalCard>}
  */
@@ -460,14 +621,12 @@ export const DecidingDenied = {
   parameters: { rights: { admin: false, actions: [], projects: null } },
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByText('Only an owner can decide', { selector: '.badge' })
+      canvas.getByText('Permission required', { selector: '.badge' })
     ).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Another round' })
     ).toHaveAttribute('aria-disabled', 'true');
-    await expect(
-      canvas.getByRole('button', { name: 'Dismiss' })
-    ).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.queryByRole('button', { name: 'Dismiss' })).toBeNull();
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.queryByText('Raw details')).toBeNull();
   },
@@ -475,9 +634,42 @@ export const DecidingDenied = {
     approval: approval({
       kind: 'approval',
       detail: { choices: ['another', 'cancel'], head: 'a'.repeat(40) },
+      may: {
+        approve: false,
+        deny: false,
+        cancel: false,
+        dismiss: false,
+        options: [],
+      },
     }),
     denied:
       'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',
+  },
+};
+
+/**
+ * A change to an issue, for somebody who may approve but is no owner.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const IssueChangeForAnApprover = {
+  parameters: {
+    rights: { admin: false, actions: ['approve'], projects: null },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('Only an owner can decide', { selector: '.badge' })
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: /^Approve/ })
+    ).toHaveAttribute('aria-disabled', 'true');
+  },
+  args: {
+    approval: approval({
+      kind: 'issue.write',
+      summary: 'Post comment on acme-web#214\n\nThe fix is in v4.18.1.',
+      detail: {},
+    }),
   },
 };
 
@@ -523,8 +715,11 @@ export const GatedCommand = {
   },
 };
 
+const OWNER_COMMAND = `vespiary people add Eve --role owner ${'--alias "Eve of the platform team" '.repeat(12)}--project acme-web`;
+
 /**
- * An agent's question about Vespiary itself: only an owner answers.
+ * An agent's question about Vespiary itself. An approver reads the whole
+ * command too, but only an owner answers.
  *
  * @type {StoryObj<typeof ApprovalCard>}
  */
@@ -536,15 +731,15 @@ export const GatedOwnerCommand = {
     approval: approval({
       kind: 'gate.owner',
       requestedBy: 'token:orchestrator',
-      summary: 'Vespiary administration: vespiary people add Eve --role owner',
-      detail: {
-        scope: 'orchestrator',
-        tool: 'Bash',
-        command: 'vespiary people add Eve --role owner',
-      },
+      summary: `Vespiary administration: ${OWNER_COMMAND.slice(0, 300)}… (+${OWNER_COMMAND.length - 300} more characters in the detail)`,
+      detail: { scope: 'orchestrator', tool: 'Bash', command: OWNER_COMMAND },
     }),
   },
   play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Details'));
+    await expect(
+      canvas.getByRole('region', { name: 'Command' }).textContent?.trim()
+    ).toBe(OWNER_COMMAND);
     await expect(
       canvas.getByText('Only an owner can decide', { selector: '.badge' })
     ).toBeVisible();
@@ -692,7 +887,7 @@ export const LongReview = {
   },
   play: async ({ canvas }) => {
     const row = canvas.getByRole('article');
-    // Its title and its five decisions take more lines on a phone.
+    // A long title takes more lines on a phone.
     await expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(
       rowHeight(row) + (row.clientWidth > 800 ? 0 : 100)
     );
@@ -706,33 +901,32 @@ export const LongReview = {
     if (row.clientWidth > 800) {
       await expectHeaderAlignment(primary, details);
     }
+    // One button, its menu and Dismiss, all of one height and in words.
+    const others = canvas.getByRole('button', { name: 'Other answers' });
+    const dismiss = canvas.getByRole('button', { name: 'Dismiss' });
+    await expect(dismiss).toHaveTextContent('Dismiss');
+    for (const control of [others, dismiss]) {
+      await expect(control.getBoundingClientRect().height).toBe(
+        primary.getBoundingClientRect().height
+      );
+    }
     // Every answer is plain until the request is open.
     for (const answer of row.querySelectorAll('.approval-actions button')) {
       await expect(answer).not.toHaveClass('primary');
       await expect(answer).not.toHaveClass('danger');
     }
-    for (const name of ['Three more rounds', 'Class sweep', 'Cancel loop']) {
-      const button = canvas.getByRole('button', { name });
-      await expect(button.querySelector('svg')).toBeVisible();
-      await expect(button.getBoundingClientRect().width).toBeGreaterThanOrEqual(
-        32
-      );
-      await userEvent.hover(button);
-      const tooltip = await canvas.findByRole('tooltip', {
-        name: new RegExp(name),
-      });
-      await expect(tooltip).toHaveTextContent(name);
-      await userEvent.unhover(button);
-    }
+    await userEvent.click(others);
     for (const name of [
-      'Another round',
       'Three more rounds',
       'Class sweep',
-      'Cancel loop',
       'Accept findings',
+      'Cancel loop',
     ]) {
-      await expect(canvas.getByRole('button', { name })).toBeVisible();
+      const answer = canvas.getByRole('button', { name });
+      await expect(answer).toBeVisible();
+      await expect(answer).toHaveTextContent(name);
     }
+    await userEvent.keyboard('{Escape}');
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.getAllByRole('row')).toHaveLength(13);
     await expect(canvas.getAllByText('2 blockers, 3 minor')).toHaveLength(12);

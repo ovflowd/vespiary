@@ -52,7 +52,9 @@ if (!detecting && env.LEAVE_PIDFILE) {
     writeFileSync(join(jobDir, 'status.new'), JSON.stringify(status));
     renameSync(join(jobDir, 'status.new'), join(jobDir, 'status.json'));
   }
-  writeFileSync(env.LEAVE_PIDFILE, String(left.pid));
+  // At once: a test that waits for the file must never read it empty.
+  writeFileSync(`${env.LEAVE_PIDFILE}.new`, String(left.pid));
+  renameSync(`${env.LEAVE_PIDFILE}.new`, env.LEAVE_PIDFILE);
   if (env.LEAVE_WRAPPER) {
     process.kill(pid, env.LEAVE_WRAPPER);
   }

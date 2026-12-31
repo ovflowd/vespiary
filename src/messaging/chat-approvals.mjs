@@ -1,13 +1,16 @@
 import { can, projectResource } from '#access/index.mjs';
+import { approvalAction, refuseElsewhere } from '#access/sensitive.mjs';
 import { forbidden, hasErrorCode } from '#core/errors.mjs';
+import { isForOwners } from '#services/approval-decision.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
-import { approvableInChat } from './approval-notices.mjs';
+import { assertChatApproves, chatBar, shownOn } from './approval-message.mjs';
 import { notClear, notOpen, stillOpen, verdictText } from './approval-text.mjs';
 import { auditChat, recordInbound } from './chat-audit.mjs';
 import { acknowledge, replyTo } from './chat-replies.mjs';
 import {
+  APPROVAL_SHOWN_NAMESPACE,
   DM_CONTEXT_NAMESPACE,
   THUMBS_DOWN,
   THUMBS_UP,
@@ -16,7 +19,7 @@ import {
 import { isBareAnswer } from './intent.mjs';
 import { mayApprove } from './model.mjs';
 
-/** @import { Approval, Person } from '#services/types.d.ts' */
+/** @import { Approval, ApprovalDecision, Person } from '#services/types.d.ts' */
 /**
  * @import {
  *   ChannelRuntime,
@@ -51,9 +54,21 @@ const firstKnown = async ({ services }, refs) => {
 };
 
 /**
- * Decides an approval for a person and records it. A write back whose change
- * list, or a command, that chat could not show in full is approved only where
- * it can be read, so a yes or a 👍 here is refused with E_FORBIDDEN.
+ * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
+ * @returns {Omit<ApprovalDecision, 'approve'>} Who answers, as the approvals
+ * service takes it
+ */
+const answererOf = ({ runtime, person }) => ({
+  by: person.name,
+  principal: person.id,
+  via: `${runtime.config.platform}:${runtime.id}`,
+  roles: person.roles,
+  permissions: person.permissions,
+});
+
+/**
+ * Decides an approval for a person and records it, with what its message said.
+ * A yes or 👍 is refused with E_FORBIDDEN as `assertChatApproves` says.
  *
  * @param {HubDeps} deps - Services
  * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and person
@@ -68,24 +83,36 @@ const decide = async (deps, who, approval, approve) => {
   if (who.runtime.id === WEB_CHANNEL_ID) {
     throw forbidden('Open the Approvals page to approve or deny this request');
   }
-  if (approve && !approvableInChat(approval)) {
-    throw forbidden(
-      `${approval.ref} holds more than a chat message shows; read it on the dashboard's Approvals page or with \`vespiary approvals show ${approval.ref}\`, then approve it there or with \`vespiary approvals approve ${approval.ref}\``
-    );
+
+  const owner = can(who.person, 'instance.owner');
+
+  if (isForOwners(approval) && !owner) {
+    throw forbidden('Only owners can decide this approval');
   }
 
+  const sensitive = approvalAction(approval, { approve, owner });
+
+  if (sensitive) {
+    await refuseElsewhere(deps.services, {
+      ...sensitive,
+      sentence: `Approve ${approval.ref}`,
+    });
+  }
+  // Read before deciding, which forgets it.
+  const record = await deps.services.kv.get(
+    APPROVAL_SHOWN_NAMESPACE,
+    approval.id
+  );
+
+  await assertChatApproves(deps.services, approval, { approve, record });
   await deps.services.approvals.decide(approval.ref, {
     approve,
-    by: who.person.name,
-    principal: who.person.id,
-    via: `${who.runtime.config.platform}:${who.runtime.id}`,
-    roles: who.person.roles,
-    permissions: who.person.permissions,
+    ...answererOf(who),
   });
   await auditChat(deps, who, {
     action: approve ? 'approval.approve' : 'approval.deny',
     target: approval.ref,
-    data: { approvalId: approval.id },
+    data: { approvalId: approval.id, shown: shownOn(record, who.runtime.id) },
   });
   who.runtime.stats.approvals += 1;
 };
@@ -135,16 +162,21 @@ const canReveal = async ({ services }, { person }, approval) => {
 };
 
 /**
- * Keep a private receipt scoped to the approval's current project.
+ * Keep a private receipt scoped to the approval's current project. Whoever
+ * decides in other projects and only looks in this one is told so; anyone
+ * who decides nowhere hears nothing of it, as ever.
  * @param {HubDeps['services']} services - Approval lookups
+ * @param {Person} person - Who answered
  * @param {Approval} approval - Decision being acknowledged
  * @returns {Promise<ReplyOptions>} Receipt visibility
  */
-const approvalReply = async (services, approval) => {
+const approvalReply = async (services, person, approval) => {
   const project = await services.approvals.projectOf(approval);
+  const elsewhere =
+    mayApprove(person) && !can(person, 'job.approve', projectResource(project));
   return {
     visibility: {
-      requiredPermission: 'job.approve',
+      requiredPermission: elsewhere ? 'job.view' : 'job.approve',
       projectId: project?.id ?? approval.jobId ?? undefined,
     },
   };
@@ -170,7 +202,7 @@ const explainMissing = async (deps, inbound, answer, more = '') => {
 
   const visible = await canReveal(deps, inbound, known);
   if (known && visible) {
-    const options = await approvalReply(deps.services, known);
+    const options = await approvalReply(deps.services, inbound.person, known);
     await replyTo(deps, inbound, notOpen(known), options);
 
     return true;
@@ -233,14 +265,14 @@ const visibleOf = async (deps, inbound, approvals) => {
 };
 
 /**
- * The approval that the quoted message announced, by its recorded binding.
+ * The approval a quoted message announced. In a group only the bot's counts.
  *
  * @param {HubDeps} deps - Services
  * @param {Inbound} inbound - Channel and message
  * @returns {Promise<Approval | null>} The approval, open or not, or null
  */
 const quotedApproval = async ({ services }, { runtime, message }) =>
-  message.quoted
+  message.quoted && (message.chatKind !== 'group' || message.quoted.fromBot)
     ? services.approvals.findByMessage(runtime.id, message.quoted.messageId)
     : null;
 
@@ -276,7 +308,7 @@ const isClear = ({ intent, bare, candidates, quoted }, [target, other]) => {
  */
 const applyAnswer = async (deps, answered, target, approve) => {
   const { runtime, message, person } = answered;
-  const options = await approvalReply(deps.services, target);
+  const options = await approvalReply(deps.services, person, target);
 
   const refused = await tryDecide(deps, { runtime, person }, target, approve);
 
@@ -313,15 +345,9 @@ const applyAnswer = async (deps, answered, target, approve) => {
  * @param {Approval} approval - What they dismiss
  * @returns {Promise<string | null>} Null once closed, else why not
  */
-const tryDismiss = async (deps, { runtime, person }, approval) => {
+const tryDismiss = async (deps, who, approval) => {
   try {
-    await deps.services.approvals.dismiss(approval.id, {
-      by: person.name,
-      principal: person.id,
-      via: `${runtime.config.platform}:${runtime.id}`,
-      roles: person.roles,
-      permissions: person.permissions,
-    });
+    await deps.services.approvals.dismiss(approval.id, answererOf(who));
   } catch (error) {
     if (hasErrorCode(error, 'E_FORBIDDEN')) {
       return `Not dismissed: ${/** @type {Error} */ (error).message}.`;
@@ -355,17 +381,19 @@ const applyDismiss = async (deps, inbound, about) => {
     );
     return;
   }
+  const options = await approvalReply(deps.services, person, target);
   if (isDecision(target) && target.detail.landing) {
     await replyTo(
       deps,
       inbound,
-      `Not dismissed: \`${target.ref}\` is a landing request. Dismiss it on the dashboard's Approvals page.`
+      `Not dismissed: \`${target.ref}\` is a landing request. Dismiss it on the dashboard's Approvals page.`,
+      options
     );
     return;
   }
   const failed = await tryDismiss(deps, { runtime, person }, target);
   if (failed) {
-    await replyTo(deps, inbound, failed);
+    await replyTo(deps, inbound, failed, options);
     return;
   }
   await auditChat(
@@ -380,7 +408,8 @@ const applyDismiss = async (deps, inbound, about) => {
   await replyTo(
     deps,
     inbound,
-    `${person.name} dismissed ref \`${target.ref}\`. Nothing was approved.`
+    `${person.name} dismissed ref \`${target.ref}\`. Nothing was approved.`,
+    options
   );
   await recordInbound(
     deps,
@@ -476,8 +505,8 @@ export const tryApproval = async (deps, inbound, parsed) => {
 
   // A decision has options, so any yes or no to it gets told where they are.
   if (!isDecision(target) && !isClear(answer, about)) {
-    const options = await approvalReply(deps.services, target);
-    const text = notClear(about, approvableInChat(target));
+    const options = await approvalReply(deps.services, inbound.person, target);
+    const text = notClear(about, !chatBar(target));
     await replyTo(deps, inbound, text, options);
 
     return true;
@@ -561,7 +590,7 @@ export const explainUnanswered = async (deps, inbound, answer, addressed) => {
   }
 
   if (target) {
-    const options = await approvalReply(deps.services, target);
+    const options = await approvalReply(deps.services, person, target);
     await replyTo(deps, inbound, stillOpen(meant), options);
   }
 };

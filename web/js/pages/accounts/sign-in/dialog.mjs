@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { FormActions } from '../../../components/fields/form-actions.mjs';
 import { Icon } from '../../../components/icons.mjs';
 import { LoginTool } from '../../../components/login-tool.mjs';
+import { InlineCode } from '../../../components/markdown.mjs';
 import { SkeletonCard } from '../../../components/skeleton.mjs';
 import { ErrorNotice } from '../../../components/ui/error-notice.mjs';
 import { FormError } from '../../../components/ui/form-error.mjs';
@@ -34,13 +35,14 @@ export const isRunningConflict = error => {
  * right away: nobody follows it, and only the answer has its id.
  *
  * @param {string} accountId - The account
+ * @param {{ id: string } | undefined} node - The other node it signs in on
  * @param {(session: any) => void} update - Takes the sign-in
  * @param {(error: Error | null) => void} fail - Takes a start's error, null
  * for a new try
  * @returns {{ busy: boolean, start: (method: string) => Promise<void> }}
  * Whether a start runs, and what starts one with a method
  */
-const useStart = (accountId, update, fail) => {
+const useStart = (accountId, node, update, fail) => {
   const [busy, setBusy] = useState(false);
   const closed = useRef(false);
   // A plain effect's cleanup runs only after the next paint.
@@ -57,7 +59,7 @@ const useStart = (accountId, update, fail) => {
     try {
       const started = await api.post(
         `/accounts/${encodeURIComponent(accountId)}/login`,
-        { method }
+        { method, node: node?.id }
       );
       if (closed.current) {
         void cancelLogin(started);
@@ -79,16 +81,20 @@ const useStart = (accountId, update, fail) => {
  * whose CLI or tab is gone would otherwise hold the account until it times
  * out.
  *
- * @param {{ accountId: string, onStopped: () => void }} props - The account
- * and what to do once it is stopped
+ * @param {{ accountId: string, node?: { id: string }, onStopped: () => void }}
+ * props - The account, the other node the sign-in runs on, and what to do once
+ * it is stopped
  * @returns {Markup} The button
  */
-const StopRunning = ({ accountId, onStopped }) => {
+const StopRunning = ({ accountId, node, onStopped }) => {
+  const id = encodeURIComponent(accountId);
   const [error, setError] = useState(/** @type {string | null} */ (null));
   /** Stops the sign-in, then lets the dialog start again. */
   const stop = async () => {
     try {
-      await api.del(`/accounts/${encodeURIComponent(accountId)}/login`);
+      await (node
+        ? api.del(`/accounts/${id}/login?node=${encodeURIComponent(node.id)}`)
+        : api.del(`/accounts/${id}/login`));
       onStopped();
     } catch (caught) {
       setError(/** @type {Error} */ (caught).message);
@@ -106,15 +112,32 @@ const StopRunning = ({ accountId, onStopped }) => {
 };
 
 /**
- * Signs an account in from the dashboard: picks a method, starts the
- * provider's login on the node, shows its link and code, takes a pasted code
- * and reports the outcome.
+ * What went wrong, with any command in it as code, and the stop of a sign-in
+ * that was already running.
  *
- * @param {{ account: any, onClose: () => void, onDone?: () => void }} props
- * - The account, the close handler and what to do once it is signed in
+ * @param
+ * {{ error: Error | null, starting: boolean, accountId: string, node?: { id: string }, onStopped: () => void }}
+ * props - The error, whether a start met it, and what its stop needs
+ * @returns {Markup} The notice and the button, or nothing without an error
+ */
+const Problem = ({ error, starting, ...stop }) =>
+  html`<${FormError}
+      message=${error && html`<${InlineCode} text=${error.message} />`}
+    />
+    ${starting && isRunningConflict(error) ? html`<${StopRunning} ...${stop} />` : null}`;
+
+/**
+ * Signs an account in from the dashboard: picks a method, starts the
+ * provider's login on this node or another, shows its link and code, takes a
+ * pasted code and reports the outcome.
+ *
+ * @param
+ * {{ account: any, node?: { id: string, name: string }, onClose: () => void, onDone?: () => void }}
+ * props - The account, the other node to sign it in on, the close handler and
+ * what to do once it is signed in
  * @returns {Markup} The dialog body
  */
-export const SignIn = ({ account, onClose, onDone }) => {
+export const SignIn = ({ account, node, onClose, onDone }) => {
   const id = encodeURIComponent(account.id);
   const info = useResource(
     signal => api.get(`/accounts/${id}/login`, { signal }),
@@ -131,31 +154,28 @@ export const SignIn = ({ account, onClose, onDone }) => {
     }
   };
   useFollow(session, update, setError);
-  const { busy, start } = useStart(account.id, update, setError);
+  const { busy, start } = useStart(account.id, node, update, setError);
   let body = html`<${SkeletonCard} shape="form" />`;
   if (session) {
     body = html`<${SessionProgress}
-      ...${{ session, update, account, onClose, info: info.data }}
+      ...${{ session, update, account, onClose }}
+      info=${node ? undefined : info.data}
       onRetry=${() => setSession(null)}
     />`;
   } else if (info.data) {
-    body = html`<${LoginTool} id=${account.provider}
-      ><${StartForm} info=${info.data} onStart=${start} busy=${busy}
-    /><//>`;
+    const form = html`<${StartForm}
+      ...${{ info: info.data, node, onStart: start, busy }}
+    />`;
+    // Which CLIs are installed is only known of this node.
+    body = node ? form : html`<${LoginTool} id=${account.provider}>${form}<//>`;
   }
 
-  const running = !session && isRunningConflict(error);
-
   return html`<div class="stack device-dialog">
-    <${ErrorNotice} error=${info.error ?? error} retry=${info.reload} />
-    ${
-      running
-        ? html`<${StopRunning}
-            accountId=${account.id}
-            onStopped=${() => setError(null)}
-          />`
-        : null
-    }
+    <${ErrorNotice} error=${info.error} retry=${info.reload} />
+    <${Problem}
+      ...${{ error, node, accountId: account.id, starting: !session }}
+      onStopped=${() => setError(null)}
+    />
     ${info.error && !session ? null : body}
     ${loginEnded(session) ? null : html`<${FormActions}><button type="button" onClick=${onClose}>${session ? 'Cancel' : 'Close'}</button><//>`}
   </div>`;

@@ -242,12 +242,11 @@ export const OwnWork = tab(
     landing[2],
   ],
   async ({ canvas, canvasElement }) => {
-    const reason = canvas.getByText(ownWork.split('. ')[0]);
+    const reason = canvas.getByText(ownWork);
     await expect(reason).toBeVisible();
     await expect(reason).toHaveClass('merge-reason');
-    await userEvent.hover(reason);
-    const tip = await canvas.findByRole('tooltip');
-    await expect(tip).toHaveTextContent(ownWork);
+    await expect(reason).not.toHaveClass('truncate');
+    await expect(reason.scrollWidth).toBeLessThanOrEqual(reason.clientWidth);
     // Only the entry without a reason of its own waits for an owner.
     await expect(
       canvas.getAllByText('Waiting for an owner to approve landing')
@@ -257,6 +256,70 @@ export const OwnWork = tab(
     await expect(
       canvas.getAllByRole('button', { name: /^Approve Land/ })
     ).toHaveLength(1);
+  }
+);
+
+const approvedAt = new Date(2026, 0, 5, 10, 42).getTime();
+/** Two approvals are needed: one is given, and somebody turned the other down. */
+export const Approvals = tab(
+  'landing',
+  [
+    entry('j_1', 'needs decision', {
+      candidate: '26dab488'.repeat(5),
+      counted: [{ name: 'Ada', at: approvedAt }],
+      needed: 2,
+    }),
+    entry('j_2', 'needs decision', {
+      candidate: '26dab488'.repeat(5),
+      needed: 2,
+      turnedDown: ['Bea'],
+      landingDenied: 'Bea turned this down. Withdraw that before you approve.',
+    }),
+  ],
+  async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(/^1 of 2 approvals \(Ada, /)).toBeVisible();
+    await expect(canvas.getByText('0 of 2 approvals')).toBeVisible();
+    await expect(
+      canvas.getAllByRole('button', { name: /^Approve Land/ })
+    ).toHaveLength(1);
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^Actions for .*navigation 2/ })
+    );
+    const withdraw = await canvas.findByRole('button', {
+      name: 'Withdraw rejection',
+    });
+    await expect(withdraw).toBeVisible();
+    await expectNoOverflow(canvasElement);
+  }
+);
+
+/** It stepped aside: the work behind it goes on, and nothing queues up behind
+ * it. */
+export const WaitingAside = tab(
+  '',
+  [
+    entry('j_1', 'needs decision', {
+      candidate: '26dab488'.repeat(5),
+      aside: true,
+      counted: [{ name: 'Ada', at: approvedAt }],
+      needed: 2,
+    }),
+    // As the queue's summary sends rebuilt work that only waits for its push.
+    entry('j_2', 'approved', {
+      candidate: '26dab488'.repeat(5),
+      ready: true,
+    }),
+    entry('j_3', 'checking'),
+  ],
+  async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(/^1 of 2 approvals \(Ada, /)).toBeVisible();
+    await expect(canvas.getByText('Approved, about to land')).toBeVisible();
+    await expect(canvas.queryAllByText('Blocked')).toHaveLength(1);
+    await expect(
+      canvas.getAllByRole('button', { name: /^Approve Land/ })
+    ).toHaveLength(1);
+    await expect(canvas.queryByText(/^Behind /)).toBeNull();
+    await expectNoOverflow(canvasElement);
   }
 );
 
@@ -501,8 +564,10 @@ export const History = tab('history', outcomes, async ({ canvasElement }) => {
   await expect(removed).toHaveTextContent('By');
   await expect(removed).toHaveTextContent('Robin');
   await expect(removed).toHaveTextContent('1 hour ago');
+  // A pointer only reaches what is on screen, and a phone shows this row
+  // further down.
   const badge = within(removed).getByText('Removed');
-  badge.scrollIntoView({ block: 'center' });
+  badge.scrollIntoView({ block: 'center', behavior: 'instant' });
   await userEvent.hover(badge);
   await waitFor(() =>
     expect(canvas.getByRole('tooltip')).toHaveTextContent(
@@ -711,8 +776,8 @@ export const SeparateQueues = {
       ...canvasElement.querySelectorAll('.merge-lane'),
     ].map(card => within(/** @type {HTMLElement} */ (card)));
     const automatic = { name: 'Queue reviewed work' };
-    await expect(first.getByRole('switch', automatic)).toBeVisible();
-    await expect(second.queryByRole('switch', automatic)).toBeNull();
+    await expect(first.getByRole('button', automatic)).toBeVisible();
+    await expect(second.queryByRole('button', automatic)).toBeNull();
     await open(first, 'History');
     await first.findByText('1–50 of 60');
     await userEvent.click(first.getByRole('button', { name: 'Next' }));
@@ -811,6 +876,12 @@ const selectedTitlesAt = width => {
 export const SelectedTitles780 = selectedTitlesAt(780);
 export const SelectedTitles800 = selectedTitlesAt(800);
 
+/** @param {ReturnType<typeof within>} canvas - Story
+ * @param {string} kind - The grant whose menu to open
+ * @returns {Promise<void>} When it is open */
+const openActions = (canvas, kind) =>
+  userEvent.click(canvas.getByRole('button', { name: `${kind} actions` }));
+
 /** @type {StoryObj<typeof MergeTable>} */
 export const AutomaticLanding = {
   render: () =>
@@ -840,14 +911,21 @@ export const AutomaticLanding = {
     ]),
   play: async ({ canvas }) => {
     await expect(canvas.getByText('Automatic landing · On')).toBeVisible();
-    await expect(canvas.getByText('1 local check')).toBeVisible();
+    await expect(canvas.getByText('1 local, 2 GitHub checks')).toBeVisible();
+    await openActions(canvas, 'Automatic landing');
     await expect(
       canvas.getByRole('button', { name: 'Include waiting work (1)' })
     ).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Revoke' })).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: /Approve all waiting/ })
+      canvas.getByRole('button', { name: 'Revoke automatic landing' })
     ).toBeVisible();
+    const approveAll = canvas.getByRole('button', {
+      name: /Approve all waiting/,
+    });
+    await expect(approveAll).toBeVisible();
+    // It is one of the menu's entries, not a row of its own inside the menu.
+    await expect(approveAll.closest('.toggletip')).not.toBeNull();
+    await expect(approveAll.querySelector('svg')).not.toBeNull();
   },
 };
 
@@ -878,6 +956,7 @@ export const ExpiredGrant = {
   },
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('Approval window expired')).toBeVisible();
+    await openActions(canvas, 'Standing approval');
     await userEvent.click(
       canvas.getByRole('button', { name: 'Approve for 8 h' })
     );
@@ -895,6 +974,75 @@ export const ExpiredGrant = {
     });
     await expect(confirm).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  },
+};
+
+/** Who operates the project can stop a grant, and only an owner can give one.
+ * @type {StoryObj<typeof MergeTable>} */
+export const GrantForOperator = {
+  parameters: {
+    rights: { admin: false, actions: ['operate'], projects: null },
+  },
+  render: () =>
+    page(
+      [{ until: Number.MAX_SAFE_INTEGER }, { until: 1 }].map((grant, i) =>
+        lane(
+          [
+            entry('j_review', 'needs decision', {
+              decisionRef: 'LAND',
+              landingDenied: 'Only an owner can approve landings here.',
+              grantReview: 'waiting',
+              grantReason: 'Reviewed before approval.',
+            }),
+          ],
+          {
+            key: `lane${i}`,
+            base: i ? 'next' : 'main',
+            approvalMode: 'automatic',
+            grant: { actor: 'person:owner', automatic: true, ...grant },
+          }
+        )
+      )
+    ),
+  play: async ({ canvas, canvasElement }) => {
+    // The expired grant has nothing left for an operator: it gets no menu.
+    await openActions(canvas, 'Automatic landing');
+    await expect(
+      canvas.getByRole('button', { name: 'Revoke automatic landing' })
+    ).toBeVisible();
+    await expect(
+      canvasElement.querySelector('.merge-approval')
+    ).toHaveTextContent(/Approved by .* until revoked/);
+    await expect(canvas.getByText('Approval window expired')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', {
+        name: /Enable automatic|Include waiting|Approve/,
+      })
+    ).toBeNull();
+    await expect(
+      canvas.getAllByText('Only an owner can approve landings here.')
+    ).toHaveLength(2);
+    await expectNoOverflow(canvasElement);
+  },
+};
+
+/** @type {StoryObj<typeof MergeTable>} */
+export const GrantForViewer = {
+  parameters: { rights: { admin: false, actions: [], projects: null } },
+  render: () =>
+    page([
+      lane([entry('j_review', 'waiting')], {
+        approvalMode: 'automatic',
+        grant: {
+          actor: 'person:owner',
+          automatic: true,
+          until: Number.MAX_SAFE_INTEGER,
+        },
+      }),
+    ]),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Automatic landing · On')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /Revoke/ })).toBeNull();
   },
 };
 
@@ -975,17 +1123,16 @@ export const StandingApproval = {
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByText('5 local checks')).toBeVisible();
     await expect(canvas.getByText(lastCheckNotice)).toBeVisible();
+    await openActions(canvas, 'Standing approval');
     const renew = canvas.getByRole('button', { name: 'Renew for 168 h' });
     const include = canvas.getByRole('button', {
       name: 'Include waiting work (9)',
     });
-    const revoke = canvas.getByRole('button', { name: 'Revoke' });
+    const revoke = canvas.getByRole('button', {
+      name: 'Revoke standing approval',
+    });
     await expect(renew.parentElement).toBe(include.parentElement);
-    await expect(revoke.parentElement).not.toBe(include.parentElement);
-    const gap = getComputedStyle(
-      /** @type {HTMLElement} */ (include.parentElement)
-    ).columnGap;
-    await expect(Number.parseFloat(gap)).toBeGreaterThan(0);
+    await expect(revoke.parentElement).toBe(include.parentElement);
     await expectNoOverflow(canvasElement);
     await userEvent.click(renew);
     const dialog = await within(canvasElement.ownerDocument.body).findByRole(
@@ -1127,6 +1274,9 @@ const includesWaiting = (approvalMode, allowBaselineFailures) => ({
       )
     ).toBeVisible();
     await expectNoOverflow(canvasElement);
+    const kind =
+      approvalMode === 'automatic' ? 'Automatic landing' : 'Standing approval';
+    await openActions(canvas, kind);
     await userEvent.click(
       canvas.getByRole('button', { name: 'Include waiting work (1)' })
     );
@@ -1254,6 +1404,10 @@ const savedCheckResult = (approvalMode, approved) => {
       await expect(spoken).not.toHaveTextContent('Add a required status check');
       await userEvent.keyboard('{Escape}');
       await expectNoOverflow(canvasElement);
+      await openActions(
+        canvas,
+        approvalMode === 'automatic' ? 'Automatic landing' : 'Standing approval'
+      );
       await userEvent.click(
         canvas.getByRole('button', { name: 'Include waiting work (1)' })
       );
@@ -1315,6 +1469,17 @@ const grantCheckState = (state, notice) => ({
       ),
     ]),
   play: async ({ canvas }) => {
+    const jump = canvas.queryByRole('button', { name: 'Show waiting entries' });
+    if (notice) {
+      await userEvent.click(/** @type {HTMLElement} */ (jump));
+      await waitFor(() =>
+        expect(
+          canvas.getByRole('button', { name: /^Waiting/ })
+        ).toHaveAttribute('aria-pressed', 'true')
+      );
+    } else {
+      await expect(jump).toBeNull();
+    }
     for (const title of [individualNotice, waitingNotice]) {
       if (title === notice) {
         await expect(canvas.getByText(title)).toBeVisible();

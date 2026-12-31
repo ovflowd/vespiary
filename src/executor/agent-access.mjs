@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { settingsInForce } from '#cluster/primary-rules.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { localUrl } from '#core/net.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
@@ -96,7 +97,7 @@ export const agentAccess = async (runtime, item, jobTimeoutMin) => {
  * @returns {Promise<string[] | null>} The hook's argv, or null without a gate
  */
 export const gateCommand = async (runtime, endpoint, provider) => {
-  const security = await runtime.ctx.services.settings.get('security');
+  const { security } = await settingsInForce(runtime.ctx);
   if (provider !== 'claude' || !security.gate.enabled || !endpoint) {
     return null;
   }

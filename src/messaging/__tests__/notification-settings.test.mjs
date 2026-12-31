@@ -742,6 +742,129 @@ for (const [limit, quietHours] of /** @type {const} */ ([
   });
 }
 
+for (const [source, channel] of /** @type {const} */ ([
+  ['job completions', 'web'],
+  ['Dashboard progress posts', 'web'],
+  ['job completions', 'discord'],
+  ['Dashboard progress posts', 'discord'],
+])) {
+  it(`delivers and retires each distinct digest entry: ${source} on ${channel}`, async t => {
+    const web = channel === 'web';
+    const h = await createHarness({
+      ...(!web && {
+        channels: [
+          { id: 'dc', platform: 'discord', secrets: { botToken: 'mock' } },
+        ],
+      }),
+      messaging: { web: { enabled: true } },
+    });
+    t.after(() => h.stop());
+    const { services, clock, hub } = h;
+    const person = await services.people.get('Alice');
+    const project = await createProject(services);
+    const owner = `person:${person.id}`;
+    const id = `${owner}:${channel}`;
+    const deps = {
+      services,
+      clock,
+      hub,
+      log: createLogger({ level: 'silent' }),
+    };
+    if (!web) {
+      await linkChat(h, person.id, 'dc', { from: '456', chatId: '123' });
+      h.sent('dc').length = 0;
+    }
+    await services.kv.set('notification-delivery', owner, {
+      action: 'delivery',
+      channels: [channel],
+      kinds: [],
+      start: 0,
+      end: 0,
+      byChannel: { [channel]: { kinds: ['activity'], intervalMinutes: 15 } },
+    });
+    const status = await deliveryStatus(services, person.id, undefined, hub);
+    assert.ok(status.connected.includes(channel));
+    const noon = new Date(clock.now());
+    noon.setHours(36, 0, 0, 0);
+    clock.advance(noon.getTime() - clock.now());
+    const firstAt = clock.now();
+    const total = 12;
+    for (let i = 0; i < total; i += 1) {
+      const title = `Digest item #${i} ${'x'.repeat(160)}`;
+      if (source === 'job completions') {
+        await services.queue.enqueue(
+          { project: project.id, title, prompt: 'work' },
+          { by: 'test' }
+        );
+        const lease = await services.queue.lease({ nodeId: 'n' });
+        assert.ok(lease?.leaseToken);
+        await services.queue.complete(lease.id, lease.leaseToken);
+      } else {
+        await services.webChat.append({
+          personId: person.id,
+          direction: 'out',
+          kind: 'progress',
+          text: `**Progress**
+${title}`,
+        });
+      }
+      await deliverInbox(deps);
+      clock.advance(MINUTE_MS);
+    }
+    const pending = await services.kv.get('notification-pending', id);
+    const keys = Object.entries(pending ?? {})
+      .toSorted(([, a], [, b]) => Number(a) - Number(b))
+      .map(([key]) => key);
+    assert.equal(keys.length, total);
+    const previouslySent = await services.kv.get('notification-sent', id);
+    assert.equal(previouslySent, undefined);
+    clock.advance(firstAt + 15 * MINUTE_MS - clock.now());
+
+    const delivered = [];
+    for (let batch = 0; batch < 2; batch += 1) {
+      await deliverInbox(deps);
+      /** @type {{text:string}[]} */
+      let messages;
+      if (web) {
+        const history = await services.webChat.list(person.id);
+        messages = history.filter(row => row.kind === 'notice');
+      } else {
+        messages = h.sent('dc').filter(row => row.type === 'dm');
+      }
+      assert.equal(messages.length, batch + 1);
+      const latest = messages.at(-1);
+      assert.ok(latest);
+      const numbers = [...latest.text.matchAll(/Digest item #(\d+)/g)].map(
+        ([, number]) => Number(number)
+      );
+      assert.ok(numbers.length > 1);
+      if (batch === 0) {
+        assert.equal(numbers[0], 0);
+        if (!web && source === 'Dashboard progress posts') {
+          assert.ok(numbers.length < 10);
+        } else {
+          assert.equal(numbers.length, 10);
+        }
+      }
+      delivered.push(...numbers);
+      assert.equal(new Set(delivered).size, delivered.length);
+      /** @type {string[]} */
+      const sent = delivered.map(i => keys[i]);
+      const sentKeys = await services.kv.get('notification-sent', id);
+      const remaining = await services.kv.get('notification-pending', id);
+      assert.deepEqual(sentKeys, sent);
+      assert.deepEqual(
+        remaining ?? {},
+        Object.fromEntries(
+          Object.entries(pending ?? {}).filter(([key]) => !sent.includes(key))
+        )
+      );
+      clock.advance(15 * MINUTE_MS);
+    }
+    assert.equal(delivered.length, total);
+  });
+}
+
 for (const change of [
   'still unread',
   'still unread on the same day',

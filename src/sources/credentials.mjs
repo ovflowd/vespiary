@@ -11,7 +11,14 @@ import { join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 
-/** @import { FileRemote, RemoteCredentials, RunFiles } from './types.d.ts' */
+/**
+ * @import {
+ *   FileRemote,
+ *   RemoteCredentials,
+ *   RunFiles,
+ *   SshServer,
+ * } from './types.d.ts'
+ */
 
 /**
  * The folder file-remote operations keep their temporary files in: only the
@@ -23,10 +30,19 @@ import { invalid } from '#core/errors.mjs';
 export const sourcesDir = home => join(home, 'sources');
 
 /**
+ * Where keys and passwords are while something uses them. A start of the
+ * daemon removes what a crash left there.
+ *
+ * @param {string} home - The Vespiary home
+ * @returns {string} The folder
+ */
+export const runFilesDir = home => join(sourcesDir(home), 'run');
+
+/**
  * The alias ssh files a remote's pinned key under, so the pin does not depend
  * on how the host or port is spelled.
  *
- * @param {FileRemote} remote - The remote
+ * @param {Pick<FileRemote, 'id'>} remote - The remote
  * @returns {string} The alias
  */
 export const hostKeyAlias = remote => `vespiary-${remote.id}`;
@@ -64,7 +80,7 @@ const privateFile = async (path, text, mode = 0o600) => {
  * The smbclient authentication file: `-A` keeps the password out of argv and
  * the environment.
  *
- * @param {FileRemote} remote - The remote
+ * @param {Pick<FileRemote, 'user' | 'domain'>} remote - The remote
  * @param {RemoteCredentials} credentials - Its password
  * @returns {string} The file's text
  */
@@ -87,10 +103,10 @@ const smbAuthText = (remote, credentials) => {
 
 /**
  * Removes what a run that ended without its `finally` (a crash, a kill)
- * left: the plaintext keys and passwords in `sources/run/op-*`, and the
- * trees in `sources/pulls/pull-*`. Only entries last changed before
- * `before`, the daemon's start, so an operation already under way keeps its
- * files.
+ * left: the plaintext keys and passwords in `sources/run/op-*`, new keys in
+ * `sources/run/vespiary-key-*`, and the trees in `sources/pulls/pull-*`. Only
+ * entries last changed before `before`, the daemon's start, so an operation
+ * already under way keeps its files.
  *
  * @param {string} home - The Vespiary home
  * @param {number} before - The daemon's start, in ms
@@ -101,6 +117,7 @@ export const wipeLeftoverRunFiles = async (home, before) => {
 
   for (const [folder, prefix] of [
     ['run', 'op-'],
+    ['run', 'vespiary-key-'],
     ['pulls', 'pull-'],
   ]) {
     const base = join(sourcesDir(home), folder);
@@ -126,12 +143,12 @@ export const wipeLeftoverRunFiles = async (home, before) => {
  * known_hosts, or the smbclient authentication file.
  *
  * @param {string} home - The Vespiary home
- * @param {FileRemote} remote - The remote
+ * @param {FileRemote | SshServer} remote - The remote
  * @param {RemoteCredentials} credentials - Its secrets, in memory
  * @returns {Promise<RunFiles>} The files, and `dispose` to remove them
  */
 export const writeRunFiles = async (home, remote, credentials) => {
-  const base = join(sourcesDir(home), 'run');
+  const base = runFilesDir(home);
   await mkdir(base, { recursive: true, mode: 0o700 });
   const dir = await mkdtemp(join(base, 'op-'));
   /** @type {RunFiles} */
@@ -146,7 +163,7 @@ export const writeRunFiles = async (home, remote, credentials) => {
   };
 
   try {
-    if (remote.kind === 'smb') {
+    if ('kind' in remote && remote.kind === 'smb') {
       files.smbAuth = await privateFile(
         join(dir, 'smb-auth'),
         smbAuthText(remote, credentials)

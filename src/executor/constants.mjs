@@ -6,7 +6,8 @@ export const EXECUTOR_DEFAULTS = Object.freeze({
   heartbeatMs: 15_000,
   monitorMs: 1000,
   cancelGraceMs: 10_000,
-  leaseTtlMs: 60_000,
+  // A primary that sends no duration still grants one minute.
+  leaseTtlMs: MINUTE_MS,
   retryMs: 1000,
   accountCooldownMs: 15 * MINUTE_MS,
 });
@@ -129,6 +130,7 @@ export const SETUP_ENV = [
 export const SIGN_PROGRAM = 'vespiary-sign';
 
 /** An isolated job's own account home, in its job directory. */
+export const FIX_ACCOUNT_DIR = 'fix-account';
 export const ACCOUNT_DIR = 'account';
 
 /** How the error of a job starts whose login was refused after a renewal. */
@@ -213,8 +215,43 @@ export const GIT_AUTH_ENV = [
 ];
 
 /**
+ * Git takes history and objects from the objects themselves, not from the
+ * indexes beside them: jobs can write those, and Git does not check them
+ * against the objects.
+ */
+export const REAL_OBJECTS = Object.freeze(
+  /** @type {[string, string][]} */ ([
+    ['core.commitGraph', 'false'],
+    ['core.multiPackIndex', 'false'],
+  ])
+);
+
+/** The same as options of a git command. */
+export const REAL_OBJECTS_ARGS = Object.freeze(
+  REAL_OBJECTS.flatMap(([key, value]) => ['-c', `${key}=${value}`])
+);
+
+/**
+ * Set for every command in Git's sandbox, before its own settings. Work in the
+ * background would end with it.
+ */
+export const JAIL_GIT_DEFAULTS = Object.freeze([
+  ...[
+    'core.hooksPath=/dev/null',
+    'core.fsmonitor=false',
+    'core.splitIndex=false',
+    'rerere.enabled=false',
+    'maintenance.auto=false',
+    'gc.auto=0',
+    'branch.autoSetupMerge=false',
+  ].flatMap(pair => ['-c', pair]),
+  ...REAL_OBJECTS_ARGS,
+]);
+
+/**
  * git options for commands the daemon runs where an agent can write: no hooks,
- * no fsmonitor command, no replaced commits, no recorded conflict resolutions.
+ * no fsmonitor command, no replaced commits, no recorded conflict resolutions,
+ * and nothing from `REAL_OBJECTS`' indexes.
  */
 export const HARDENED_GIT = [
   '-c',
@@ -233,6 +270,7 @@ export const HARDENED_GIT = [
   'core.useReplaceRefs=false',
   '-c',
   'rerere.enabled=false',
+  ...REAL_OBJECTS_ARGS,
 ];
 
 /**

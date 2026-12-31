@@ -4,11 +4,12 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { lockJob } from '../queue/rows.mjs';
+import { workBases } from '../work-base.mjs';
 import { findingJson } from './followup-rules.mjs';
 import { workStates } from './followup-work.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
-/** @import {ServiceDeps} from '../types.d.ts' */
+/** @import {Actor,Project,ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Followup} from './followups.mjs' */
 
@@ -146,10 +147,14 @@ export async function matchingReport(
   }
 }
 
-/** @param {ServiceDeps} deps - Transaction
+/** @typedef {{project:Project,bases:Map<string,string>}} Targets Project and the known branches of its work */
+
+/** A fix for another branch is no place for a case, even in the same function.
+ * @param {ServiceDeps} deps - Transaction
  * @param {Followup[]} items - Newly selected cases
+ * @param {Targets} targets - Where their work belongs
  * @returns {Promise<Map<string|undefined,Followup[]>>} Cases grouped by continuation source */
-export async function pendingFixes(deps, items) {
+export async function pendingFixes(deps, items, { project, bases }) {
   const rows = await deps.store.all(
     `SELECT f.job_id,f.finding,f.source_digest,f.private_context FROM review_followups f
      JOIN jobs j ON j.id=f.job_id AND j.project_id=f.project_id
@@ -172,6 +177,11 @@ export async function pendingFixes(deps, items) {
         ]
       : [];
   });
+  const targets = await workBases(
+    deps,
+    project,
+    active.map(row => row.jobId)
+  );
   return Map.groupBy(
     items,
     item =>
@@ -179,20 +189,36 @@ export async function pendingFixes(deps, items) {
         row =>
           item.sourceDigest === row.sourceDigest &&
           item.privateContext === row.privateContext &&
+          targets.get(row.jobId) === bases.get(item.workId) &&
           overlaps(row.prior, item.finding)
       )?.jobId
   );
+}
+
+/** Whoever adds to a job shares its private notes and counts as its author, so
+ * only the one who queued it may.
+ * @param {Row} root - Existing fix
+ * @param {Actor} actor - Who adds to it
+ * @returns {boolean} Whether they queued it */
+function queuedBy(root, { by, personId, tokenId }) {
+  const token = fromJson(root.metadata, {}).tokenId;
+  if (tokenId || token) {
+    return tokenId === token;
+  }
+  return personId
+    ? root.requester_id === personId
+    : !root.requester_id && root.created_by === by;
 }
 
 /** Only an unstarted follow-up job can take more instructions. Otherwise
  * use the queue's ordinary continuation checks and the latest review round.
  * @param {ServiceDeps} deps - Transaction
  * @param {Followup[]} items - New cases
- * @param {string} prompt - Their instructions
- * @param {boolean} append - Direct request without an enqueue hook
+ * @param {Targets} targets - Where their work belongs
+ * @param {{prompt:string,actor:Actor|undefined}} options - Their instructions, and who may add to a waiting job of theirs
  * @returns {Promise<{joined?:string,parentId?:string,dependsOn?:string[],deferFrom?:string}>} Job to reuse or continue */
-export async function continueFix(deps, items, prompt, append) {
-  const compatible = await pendingFixes(deps, items);
+export async function continueFix(deps, items, targets, { prompt, actor }) {
+  const compatible = await pendingFixes(deps, items, targets);
   if (compatible.size > 1) {
     throw conflict(
       'These findings have different continuation sources. Queue them separately.'
@@ -204,7 +230,8 @@ export async function continueFix(deps, items, prompt, append) {
   }
   const root = await lockJob(deps, id);
   if (
-    append &&
+    actor &&
+    queuedBy(root, actor) &&
     root.state === 'queued' &&
     !root.attempts &&
     Number(root.followup_fix) === 1

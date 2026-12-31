@@ -560,6 +560,23 @@ export const Parked = {
 export const Finished = header('succeeded');
 
 /** @type {StoryObj<typeof JobActions>} */
+export const StartFresh = {
+  render: () =>
+    html`<${JobActions}
+      labelled
+      job=${{ ...job, mode: 'rw', state: 'cancelled' }}
+      reload=${fn()}
+      onRerun=${fn()}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Run options' }));
+    await expect(
+      canvas.getByRole('button', { name: 'Start fresh' })
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof JobActions>} */
 export const RerunBaseOptions = {
   render: () =>
     html`<${JobActions}

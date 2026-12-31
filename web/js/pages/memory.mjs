@@ -32,6 +32,7 @@ import {
   statuses,
   writableScope,
 } from '../lib/memory-filters.mjs';
+import { useProjects } from '../lib/resources.mjs';
 import { location } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
 import { useResource } from '../lib/use-resource.mjs';
@@ -84,10 +85,11 @@ const useMemoryData = filters => {
         { action: 'list', limit: 1, facets: true },
         { signal }
       ),
-    []
+    [],
+    { events: ['changed.memory'], intervalMs: 60_000 }
   );
   const { admin, personal, facets } = summary.data ?? {};
-  const projects = useResource(signal => api.get('/projects', { signal }), []);
+  const projects = useProjects();
   const query = memoryQuery(filters);
   const list = useCursorList(
     JSON.stringify(query),
@@ -101,7 +103,8 @@ const useMemoryData = filters => {
       const end = offset + result.items.length;
       return { ...result, next: end < result.total ? String(end) : null };
     },
-    []
+    ['changed.memory'],
+    60_000
   );
   return {
     query,

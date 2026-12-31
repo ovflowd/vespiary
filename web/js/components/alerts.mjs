@@ -4,10 +4,10 @@ import { groupAlerts, needsAction, plain } from '../lib/alerts.mjs';
 import { bytes, dateTime, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
-import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { may, QUEUE_OPERATORS } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { emptyAlerts } from './alert-empty.mjs';
-import { useDismissal } from './alert-selection.mjs';
+import { mayAct, useDismissal } from './alert-selection.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
 import { SearchField } from './fields/search-field.mjs';
 import { FilterChips } from './filter-chips.mjs';
@@ -139,8 +139,8 @@ const Action = ({ group, bulk, wake }) => {
       : '/approvals';
   }
   if (bulk) {
-    destination = isAdmin() ? '/queue?view=merge' : '/queue';
-    label = isAdmin() ? 'Open merge queue' : 'Open queue';
+    destination = may(QUEUE_OPERATORS) ? '/queue?view=merge' : '/queue';
+    label = destination === '/queue' ? 'Open queue' : 'Open merge queue';
   }
   return html`<a class="button small" href=${href(destination)}>${label}</a>`;
 };
@@ -364,7 +364,7 @@ export const Alerts = ({
   const [filter, setFilter] = useState(full ? 'All' : 'Needs action');
   const [query, search] = useState('');
   const { wake, dialog } = useWake();
-  const groups = groupAlerts(events, names, query, r => !deniedReason(r));
+  const groups = groupAlerts(events, names, query, mayAct);
   const fading = useFading(events, groups);
   const history = filter === 'History';
   const visible = groups.filter(g => shows(filter, g, fading));

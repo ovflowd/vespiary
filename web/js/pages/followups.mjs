@@ -14,7 +14,7 @@ import { DOCS_URL } from '../lib/constants.mjs';
 import { DraftScope } from '../lib/draft-scope.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { pageAllowed } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import {
   selectionCheckbox,
@@ -23,7 +23,7 @@ import {
 import { toastError } from '../lib/toast.mjs';
 import { useDebounced } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
-import { FindingActions } from './followups/actions.mjs';
+import { FindingActions, maySteer } from './followups/actions.mjs';
 import { CleanUps } from './followups/cleanup.mjs';
 import { followupEvents } from './followups/events.mjs';
 import { defaults, filterFindings } from './followups/filters.mjs';
@@ -48,7 +48,9 @@ const decisionColumns = [columns[0], 'Decision', 'Location', ACTIONS_COLUMN];
  * @returns {Markup} A link to review settings
  */
 const settings = () =>
-  html`<a href=${href('/settings/swarm/review')}>Settings → Review</a>`;
+  pageAllowed('/settings')
+    ? html`<a href=${href('/settings/swarm/review')}>Settings → Review</a>`
+    : 'An owner or admin can change that in the settings.';
 
 /**
  * @param {{id?:string}} props - Optional registry record
@@ -135,7 +137,7 @@ function Header({ id, reload }) {
     title="Follow-ups"
     description="Defects that code reviews found and that no change fixed yet. Agents work through them. You decide only what they cannot."
   >
-    ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : isAdmin() && html`<a class="button" href=${href('/settings/swarm/review')}><${Icon} name="settings" />Review settings</a>`}
+    ${id ? html`<a href=${href('/followups')}>All follow-ups</a>` : pageAllowed('/settings') && html`<a class="button" href=${href('/settings/swarm/review')}><${Icon} name="settings" />Review settings</a>`}
     <${RowAction}
       labelled
       icon="refresh"
@@ -160,7 +162,7 @@ function Detail({ id }) {
     <${ErrorNotice} error=${error} />
     <${DraftScope} name="followupDismissals">
       ${loading && html`<${Placeholder} />`}
-      ${data && html`<${Results} ...${query} items=${[data]} total=${1} detail=${true} admin=${isAdmin()} refresh=${reload} selectAll=${() => []} />`}
+      ${data && html`<${Results} ...${query} items=${[data]} total=${1} detail=${true} refresh=${reload} selectAll=${() => []} />`}
     <//>`;
 }
 
@@ -219,7 +221,7 @@ function Registry({ view }) {
         ${loading && html`<${Placeholder} decide=${view === 'person'} />`}
         ${view === 'person' && html`<${WaitingLoops} count=${data?.waitingLoops} />`}
         ${empty && html`<${EmptyRegistry} waiting=${data.waitingLoops} review=${data.review} agents=${view === 'agents' ? undefined : data.open?.agents} />`}
-        ${data && !empty && search === filters.search && html`<${Results} key=${String(params)} ...${query} items=${data.items} total=${data.total} detail=${false} decide=${view === 'person'} admin=${isAdmin()} refresh=${reload} selectAll=${() => loadSelection(params)} />`}
+        ${data && !empty && search === filters.search && html`<${Results} key=${String(params)} ...${query} items=${data.items} total=${data.total} detail=${false} decide=${view === 'person'} refresh=${reload} selectAll=${() => loadSelection(params)} />`}
       <//><//
     >`;
 }
@@ -234,16 +236,10 @@ const AgentTools = ({ query, data, empty, refresh }) => html`
 `;
 
 /**
- * @param {{items:any[],detail?:any,review?:any,refresh:()=>void,admin?:boolean}} props - In-memory registry for previews
+ * @param {{items:any[],detail?:any,review?:any,refresh:()=>void}} props - In-memory registry for previews
  * @returns {Markup} The findings table or an empty state for the current view
  */
-export function FollowupsList({
-  items,
-  detail,
-  review,
-  refresh,
-  admin = isAdmin(),
-}) {
+export function FollowupsList({ items, detail, review, refresh }) {
   const query = useQuery();
   const { filters, page, size } = query;
   const { rows, counts } = filterFindings(items, filters);
@@ -272,14 +268,13 @@ export function FollowupsList({
         items=${detail ? [detail] : visible}
         total=${groups.length}
         detail=${Boolean(detail)}
-        admin=${admin}
         refresh=${refresh}
         selectAll=${() => rows}
       /></div
   ><//>`;
 }
 
-/** @typedef {ReturnType<typeof useQuery> & {items:any[],total:number,detail:boolean,decide?:boolean,admin:boolean,refresh:()=>void,selectAll:()=>any[]|Promise<any[]>}} ResultProps */
+/** @typedef {ReturnType<typeof useQuery> & {items:any[],total:number,detail:boolean,decide?:boolean,refresh:()=>void,selectAll:()=>any[]|Promise<any[]>}} ResultProps */
 
 /** A selection ended meanwhile stays ended, however late the answer is.
  * @param {ResultProps['selectAll']} load - Every match
@@ -301,6 +296,41 @@ async function loadEvery(load, session, choose) {
 }
 
 /**
+ * @param
+ * {{ selected: any[], matching: any[], range: ReturnType<typeof useSelectMode>['range'], choose: (next: any[]) => void, selectable: boolean }}
+ * state - What is chosen and can be
+ * @returns {(members: any[]) => {checked: boolean; partial: boolean; toggle:
+ * ((event:MouseEvent) => void) | null}} Full or partial selection state of a
+ * page, group or single finding, and the available toggle
+ */
+function selectionOf({ selected, matching, range, choose, selectable }) {
+  const checked = new Set(selected.map(i => i.id));
+
+  return members => {
+    const count = members.filter(i => checked.has(i.id)).length;
+    const full = count > 0 && count === members.length;
+    return {
+      checked: full,
+      partial: count > 0 && !full,
+      toggle:
+        selectable && members.length > 0 && members.every(maySteer)
+          ? event => {
+              const order = matching.map(i => i.id);
+              const span = range(order, members[0]?.id, event.shiftKey);
+              const ids = new Set([...span, ...members.map(i => i.id)]);
+              const targets =
+                span.length > 1 ? matching.filter(i => ids.has(i.id)) : members;
+              choose([
+                ...selected.filter(i => !ids.has(i.id)),
+                ...(full ? [] : targets),
+              ]);
+            }
+          : null,
+    };
+  };
+}
+
+/**
  * @param {ResultProps} props - Selection scope
  * @returns {{
  * toolbar: Markup;
@@ -311,8 +341,7 @@ async function loadEvery(load, session, choose) {
  * }} The selection toolbar and controls for marking or clearing findings
  */
 function useSelection(props) {
-  const { items, admin, detail, filters, total, size, refresh, selectAll } =
-    props;
+  const { items, detail, filters, total, size, refresh, selectAll } = props;
   const [{ selected, complete }, setSelection] = useState({
     selected: /** @type {any[]} */ ([]),
     complete: false,
@@ -328,7 +357,10 @@ function useSelection(props) {
     session.current += 1;
     choose([]);
   }, []);
-  const permitted = admin && !detail && filters.status === 'Open';
+  const matching = items
+    .filter(i => i.matches !== false && maySteer(i))
+    .flatMap(occurrences);
+  const permitted = matching.length > 0 && !detail && filters.status === 'Open';
   const selectable = permitted && active;
   /** Clear a snapshot once its actions have run. */
   const finish = () => {
@@ -337,39 +369,22 @@ function useSelection(props) {
   };
   /** Select past this page.
    * @returns {Promise<void>} Resolves once loaded */
-  const everything = () => loadEvery(selectAll, session, choose);
-  const checked = new Set(selected.map(i => i.id));
-  const matching = items.filter(i => i.matches !== false).flatMap(occurrences);
-  /**
-   * @param {any[]} members - Page, group or single finding
-   * @returns {{
-   * checked: boolean;
-   * partial: boolean;
-   * toggle: ((event:MouseEvent) => void) | null
-   * }} Full or partial selection state and the available toggle
-   */
-  function selection(members) {
-    const count = members.filter(i => checked.has(i.id)).length;
-
-    const full = count === members.length;
-    return {
-      checked: full,
-      partial: count > 0 && !full,
-      toggle: selectable
-        ? event => {
-            const order = matching.map(i => i.id);
-            const span = range(order, members[0]?.id, event.shiftKey);
-            const ids = new Set([...span, ...members.map(i => i.id)]);
-            const targets =
-              span.length > 1 ? matching.filter(i => ids.has(i.id)) : members;
-            choose([
-              ...selected.filter(i => !ids.has(i.id)),
-              ...(full ? [] : targets),
-            ]);
-          }
-        : null,
-    };
-  }
+  const everything = () =>
+    loadEvery(
+      async () => {
+        const found = await selectAll();
+        return found.filter(maySteer);
+      },
+      session,
+      choose
+    );
+  const selection = selectionOf({
+    selected,
+    matching,
+    range,
+    choose,
+    selectable,
+  });
   const scope = selection(matching);
   const page = html`<label class="check"
     >${selectionCheckbox({ checked: scope.checked, indeterminate: scope.partial, onChange: scope.toggle })}Select
@@ -391,8 +406,7 @@ function useSelection(props) {
  * state
  */
 function Results(props) {
-  const { items, total, detail, admin, filters, page, size, change, apply } =
-    props;
+  const { items, total, detail, filters, page, size, change, apply } = props;
   const shown = props.decide ? decisionColumns : columns;
   const { toolbar, selection, selectable, finish } = useSelection(props);
   const groups = Array.from(
@@ -419,7 +433,7 @@ function Results(props) {
       columns=${[selectable ? { class: 'select-cell', label: html`<span class="sr-only">Select</span>` } : null, ...shown]}
       footer=${!detail && html`<${Pagination} page=${page} size=${size} total=${total} change=${change} />`}
     >
-      ${groups.map(members => html`<${FindingGroup} key=${members[0].groupId ?? members[0].id} members=${members} filtered=${filtered} selection=${selection} columnCount=${shown.length} decide=${props.decide} admin=${admin} detail=${detail} refresh=${finish} />`)}
+      ${groups.map(members => html`<${FindingGroup} key=${members[0].groupId ?? members[0].id} members=${members} filtered=${filtered} selection=${selection} columnCount=${shown.length} decide=${props.decide} detail=${detail} selectable=${selectable} refresh=${finish} />`)}
     <//>`;
 }
 

@@ -43,6 +43,7 @@ export const selectsPerplexity = settings => {
     [
       settings.fallbacks,
       settings.repairModels,
+      [settings.firstFixModel, ...queues.map(queue => queue.firstFixModel)],
       ...queues.flatMap(({ repairModels, repair }) => [
         repairModels,
         isPlainObject(repair) && repair.models,

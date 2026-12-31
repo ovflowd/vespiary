@@ -1,7 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { collapseWhitespace } from '#core/text.mjs';
-import { parseResetsAt } from '#providers/limits.mjs';
+import { boundReset, parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { matchesAny, withoutCode } from './composer.mjs';
@@ -63,7 +63,10 @@ export const limitNotice = (lines, hints, now) => {
       .replace(/^\s*\W+\s*/u, '')
   );
 
-  return { text: notice, resetsAt: parseResetsAt(notice, now) };
+  return {
+    text: notice,
+    resetsAt: boundReset(parseResetsAt(notice, now), now),
+  };
 };
 
 /**

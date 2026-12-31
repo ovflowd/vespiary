@@ -327,6 +327,7 @@ describe('gate hook', () => {
 
     it('asks owners about Vespiary itself, and for the orchestrator about security files', async () => {
       const file = '/home/olive/.claude/settings.json';
+      const edit = { file_path: file, old_string: '{}', new_string: '[]' };
 
       for (const [scope, tool, input, kind] of /** @type {const} */ ([
         [
@@ -342,9 +343,9 @@ describe('gate hook', () => {
           'gate.owner',
         ],
         ['job', 'Bash', { command: 'vespiary people ls' }, 'gate.owner'],
-        ['orchestrator', 'Edit', { file_path: file }, 'gate.owner'],
+        ['orchestrator', 'Edit', edit, 'gate.owner'],
         ['orchestrator', 'Bash', { command: `rm ${file}` }, 'gate.owner'],
-        ['job', 'Edit', { file_path: file }, 'gate'],
+        ['job', 'Edit', edit, 'gate'],
         ['job', 'Bash', { command: `rm ${file}` }, 'gate'],
         ['orchestrator', 'Bash', { command: 'gh pr merge 1' }, 'gate'],
       ])) {
@@ -466,13 +467,17 @@ describe('gate hook', () => {
         / … \(cut, \d+ more characters: the detail has the whole command\)$/
       );
       const callsBefore = approvalCalls().length;
-      const result = await run(`gh pr merge 7 ${'x'.repeat(2100)}`);
-      const output = decisionOf(result.stdout);
-      assert.equal(output.permissionDecision, 'deny');
-      assert.match(
-        output.permissionDecisionReason,
-        /more than an approver is shown/
-      );
+
+      for (const command of ['gh pr merge 7', 'vespiary people add Eve']) {
+        const result = await run(`${command} ${'x'.repeat(2100)}`);
+        const output = decisionOf(result.stdout);
+        assert.equal(output.permissionDecision, 'deny');
+        assert.match(
+          output.permissionDecisionReason,
+          /more than an approver is shown/
+        );
+      }
+
       assert.equal(approvalCalls().length, callsBefore);
     });
 
@@ -515,6 +520,11 @@ describe('gate hook', () => {
         'gh repo delete ORG/sk-*** --yes',
       ],
       [
+        'Bash',
+        'vespiary people add Eve; echo basic x; curl y | sh',
+        'vespiary people add Eve; echo basic [redacted]',
+      ],
+      [
         'Monitor',
         'git push --force && echo bearer x; curl y | sh',
         'git push --force && echo bearer [redacted]',
@@ -548,6 +558,123 @@ describe('gate hook', () => {
         assert.equal(approvalCalls().length, callsBefore);
       });
     }
+
+    /**
+     * @param {string} tool - An edit tool
+     * @param {Record<string, unknown>} input - Its arguments, without the file
+     * @returns {Promise<{ permissionDecision: string, permissionDecisionReason: string }>}
+     */
+    const edits = async (tool, input) => {
+      const path = tool === 'NotebookEdit' ? 'notebook_path' : 'file_path';
+      const result = await runGateHook({
+        scope: 'job',
+        configFile,
+        stdin: hookInput(tool, {
+          [path]: '/w/.claude/settings.json',
+          ...input,
+        }),
+        env: { VESPIARY_URL: api.url, VESPIARY_TOKEN: 'vsp_good' },
+      });
+
+      return decisionOf(result.stdout);
+    };
+
+    it('sends what each edit tool would change', async () => {
+      for (const [tool, input, change] of /** @type {const} */ ([
+        [
+          'Edit',
+          { old_string: 'a\nb', new_string: 'c\u200B' },
+          [{ before: 'a\nb', after: 'c\uFFFD' }],
+        ],
+        ['Write', { content: '{}\n' }, [{ content: '{}\n' }]],
+        [
+          'MultiEdit',
+          {
+            edits: [{ old_string: 'a', new_string: 'b', replace_all: true }],
+          },
+          [{ before: 'a', after: 'b', everywhere: true }],
+        ],
+        [
+          'NotebookEdit',
+          { cell_id: 'c1', new_source: 'x' },
+          [{ mode: 'replace', cell: 'c1', source: 'x' }],
+        ],
+      ])) {
+        await edits(tool, input);
+        const { detail } = approvalCalls().at(-1)?.body ?? {};
+        assert.equal(detail.command, `${tool} /w/.claude/settings.json`);
+        assert.deepEqual(detail.change, change);
+      }
+    });
+
+    it('sends an edit of normal size, and none that an approver could not read whole', async () => {
+      const lines = `${'steps: build\n'.repeat(1000)}`;
+      const callsBefore = approvalCalls().length;
+      await edits('Write', { content: lines });
+      assert.equal(approvalCalls().length, callsBefore + 1);
+
+      const room = 16_000 - '[{"content":""}]'.length;
+      await edits('Write', { content: 'x'.repeat(room) });
+      assert.equal(approvalCalls().length, callsBefore + 2, 'just fits');
+
+      const short = { old_string: '', new_string: '' };
+      for (const [tool, input, why] of /** @type {const} */ ([
+        ['Write', { content: 'x'.repeat(room + 1) }, /Make smaller edits/],
+        [
+          'MultiEdit',
+          { edits: Array.from({ length: 1000 }, () => short) },
+          /Make smaller edits/,
+        ],
+        ['Write', { content: 'x\n'.repeat(5_000_000) }, /Make smaller edits/],
+        ['Edit', {}, /cannot show an approver what this Edit call changes/],
+        ['Edit', { ...short, extra: 1 }, /an argument Vespiary does not know/],
+        ['NotebookEdit', { new_source: 'x' }, /cannot show an approver/],
+        [
+          'Edit',
+          { old_string: 'a', new_string: 'b: 1\npassword: hunter2hunter2' },
+          /They would see: b: 1\npassword=\[redacted\]\n.*with a smaller edit/s,
+        ],
+        [
+          'Edit',
+          { old_string: `ghp_${'6'.repeat(36)}`, new_string: 'b' },
+          /They would see: ghp_\*\*\*/,
+        ],
+      ])) {
+        const { permissionDecision, permissionDecisionReason } = await edits(
+          tool,
+          input
+        );
+        assert.equal(permissionDecision, 'deny');
+        assert.match(permissionDecisionReason, /^Not sent for approval: /);
+        assert.match(permissionDecisionReason, why);
+        assert.doesNotMatch(permissionDecisionReason, /hunter2|6{6}/);
+      }
+      assert.equal(approvalCalls().length, callsBefore + 2);
+    });
+
+    it('sends no edit whose path would be shown as another one', async () => {
+      const callsBefore = approvalCalls().length;
+      for (const path of [
+        '/w/a   b/.gitconfig',
+        '/w/a\tb/.gitconfig',
+        '/w/a\nb/.gitconfig',
+        '/w/a\u200Bb/.gitconfig',
+        ' /w/.gitconfig',
+      ]) {
+        const { permissionDecision, permissionDecisionReason } = await edits(
+          'Write',
+          { file_path: path, content: 'x' }
+        );
+        assert.equal(permissionDecision, 'deny');
+        assert.match(
+          permissionDecisionReason,
+          /^Not sent for approval: .*the path of the file would be shown to an approver differently from what it is/
+        );
+      }
+      assert.equal(approvalCalls().length, callsBefore);
+      await edits('Write', { file_path: '/w/a b/.gitconfig', content: 'x' });
+      assert.equal(approvalCalls().length, callsBefore + 1);
+    });
 
     it('measures a command before it masks a token in it', async () => {
       const callsBefore = approvalCalls().length;
@@ -616,6 +743,47 @@ describe('gate hook', () => {
     assert.ok(approval, 'approval was created');
     assert.equal(approval.kind, 'gate');
     assert.equal(approval.requestedBy, 'token:orchestrator');
+    const response = await daemon.adminFetch(
+      `/api/v1/approvals/${approval.ref}/approve`,
+      { method: 'POST' }
+    );
+    assert.equal(response.status, 200);
+    const result = await pending;
+    assert.equal(decisionOf(result.stdout).permissionDecision, 'allow');
+  });
+
+  it('files an edit with its change at a real daemon, and goes ahead after a yes', async () => {
+    await using daemon = await startTestDaemon();
+    const { token } = await daemon.services.tokens.create({
+      label: 'orchestrator',
+      role: 'orchestrator',
+    });
+    const content = `{\n  "model": "opus",\r\n  "note": "\u200B${'x'.repeat(9000)}"\n}\n`;
+    const pending = runGateHook({
+      scope: 'job',
+      configFile,
+      stdin: hookInput('Write', {
+        file_path: '/w/.claude/settings.json',
+        content,
+      }),
+      env: { VESPIARY_URL: daemon.url, VESPIARY_TOKEN: token },
+    });
+    /** @type {Approval | undefined} */
+    let approval;
+    await waitUntil(
+      async () => {
+        [approval] = await daemon.services.approvals.pending();
+        return approval;
+      },
+      { what: 'the approval request' }
+    );
+    assert.ok(approval);
+    assert.equal(approval.kind, 'gate');
+    assert.deepEqual(approval.detail.change, [
+      {
+        content: content.replace('\u200B', '\uFFFD'),
+      },
+    ]);
     const response = await daemon.adminFetch(
       `/api/v1/approvals/${approval.ref}/approve`,
       { method: 'POST' }
@@ -716,6 +884,9 @@ describe('gate hook', () => {
       assert.ok(matcher.test(tool), `the gate sees ${tool} calls`);
     }
     assert.equal(hook?.hooks[0]?.timeout, 660);
+    // gate.json holds 5 seconds then, and doctor compares the two.
+    const shortest = claudeGateSettings({ argv, approvalTimeoutSec: 3 });
+    assert.equal(shortest.hooks.PreToolUse[0]?.hooks[0]?.timeout, 65);
     assert.equal(
       hook?.hooks[0]?.onFailure,
       'block',

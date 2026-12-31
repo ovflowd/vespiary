@@ -34,6 +34,35 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('commits as a person only if they say so, or it did before', async () => {
+      const { settings, people, git } = t.services;
+      const { id } = await people.create({ name: 'Alice', roles: ['owner'] });
+      const mine = git.of(id);
+      const account = await mine.createAccount({
+        label: 'work',
+        host: 'github.com',
+        hostType: 'github',
+        method: 'token',
+        secret: 'fake-login',
+      });
+      await mine.recordAccountCheck(account.id, {
+        check: { status: 'ok', at: 1, detail: 'ok' },
+        emails: ['alice@example.org'],
+      });
+      const patch = { gitUser: { email: 'Alice@example.org' } };
+      for (const options of [{}, { by: `person:${id}` }, { person: 'p_bob' }]) {
+        await assert.rejects(
+          settings.update('executor', patch, options),
+          /signed in to the dashboard/
+        );
+      }
+      await settings.update('executor', patch, { person: id });
+      const kept = await settings.updateMany({
+        executor: { ...patch, launcher: 'detached' },
+      });
+      assert.equal(kept[0].value.launcher, 'detached');
+    });
+
     it('keeps Perplexity opt-in separate from saving a project key', async () => {
       const { accounts, settings } = t.services;
       await accounts.create({
@@ -515,6 +544,7 @@ for (const driver of DRIVERS) {
         secrets,
         options: { apiRoot: 'https://api.telegram.org/', issueBase: 'x' },
       });
+      await save({ secrets, options: { apiRoot: '' } });
       const moved = await save({
         secrets: { botToken: '456:new' },
         options: { apiRoot },
@@ -714,13 +744,13 @@ for (const driver of DRIVERS) {
       const changed = await projects.update(
         project.id,
         { setupCommand: 'npm ci' },
-        project.revision
+        { revision: project.revision }
       );
       await assert.rejects(
         projects.update(
           project.id,
           { defaultBranch: 'trunk' },
-          project.revision
+          { revision: project.revision }
         ),
         {
           code: 'E_CONFLICT',
@@ -730,7 +760,7 @@ for (const driver of DRIVERS) {
       const retried = await projects.update(
         project.id,
         { defaultBranch: 'trunk' },
-        changed.revision
+        { revision: changed.revision }
       );
       assert.equal(retried.defaultBranch, 'trunk');
       assert.equal(retried.setupCommand, 'npm ci');
@@ -805,6 +835,10 @@ for (const driver of DRIVERS) {
         refused
       );
       await assert.rejects(
+        settings.preview('messaging', { channels: [] }),
+        refused
+      );
+      await assert.rejects(
         settings.updateMany({
           instance: { name: 'lab' },
           messaging: { progress: { level: 'verbose' } },
@@ -839,6 +873,35 @@ for (const driver of DRIVERS) {
         progress: { level: 'normal' },
       });
       assert.equal(saved.value.progress.level, 'normal');
+    });
+
+    it('tells the check of a change that it replaces settings it cannot read', async () => {
+      const { settings } = t.services;
+      const stored = { enabled: true, brandNew: 'x' };
+      await t.store.run(
+        'INSERT INTO settings (key, value, version, updated_at) VALUES (?, ?, 1, 1)',
+        ['mergeQueue', JSON.stringify(stored)]
+      );
+      /** @type {unknown[]} */
+      const olds = [];
+      const change = await settings.preview(
+        'mergeQueue',
+        {},
+        { replace: true }
+      );
+      await settings.update(
+        'mergeQueue',
+        {},
+        {
+          replace: true,
+          check: changes => {
+            olds.push(...changes.map(({ before }) => before));
+          },
+        }
+      );
+      assert.deepEqual([change.before, ...olds], [stored, stored]);
+      const next = await settings.preview('mergeQueue', {}, { replace: true });
+      assert.deepEqual(next.before, settings.defaults().mergeQueue);
     });
 
     it('resets messaging settings of a newer version, checked or not', async () => {

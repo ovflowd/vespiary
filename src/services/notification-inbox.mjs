@@ -1,15 +1,15 @@
-import { can, recipientsFor } from '#access/index.mjs';
+import { can, matchesRoles, recipientsFor } from '#access/index.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { gitHostNotices } from '#src/githosts/notices.mjs';
+import { gitHostNotices, ownGitNotices } from '#src/githosts/notices.mjs';
 import { senderText } from '#web/lib/actors.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
-import { isForOwners } from './approval-decision.mjs';
+import { mayDecide } from './approval-decision.mjs';
 import { DECISION_KIND } from './constants.mjs';
 import {
   DECISION_OVERDUE,
-  mayChoose,
+  isChecksProposal,
   STALE_DECISION_MS,
 } from './decision-input.mjs';
 import { changeNotice } from './landing-notice.mjs';
@@ -23,10 +23,12 @@ import {
   approvalsInDmNotice,
   storeNotices,
   termsNotices,
+  tokenNotices,
 } from './notification-sources.mjs';
 
 /** @import {Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
+/** @import { Approval } from './types.d.ts' */
 
 /**
  * Walk source cursors with a hard work limit even if the source keeps growing.
@@ -55,14 +57,16 @@ const collect = async fetch => {
  * @returns {Promise<Awaited<ReturnType<Services['requests']['notices']>>>} The
  * open requests
  */
-const requestRows = (s, { personId, recipientId, person }) =>
-  collect(before =>
-    s.requests.notices({
-      personId,
-      viewerId: recipientId ?? person?.id,
-      before,
-    })
+const requestRows = (s, { personId, recipientId, person, admin }) => {
+  const viewerId = recipientId ?? person?.id;
+  // `admin` covers more people than the owners who read private chats.
+  const owner = person ? matchesRoles(person, ['owner']) : admin;
+  const dmReader = owner ? undefined : (viewerId ?? null);
+
+  return collect(before =>
+    s.requests.notices({ personId, viewerId, dmReader, before })
   );
+};
 
 /**
  * Apply visibility before merging, ordering or counting.
@@ -214,13 +218,30 @@ const allows = (scope, kind, project) =>
   ).length > 0;
 
 /**
- * @param {Awaited<ReturnType<Services['approvals']['list']>>[number]} approval - Pending approval
- * @param {NonNullable<Scope['person']>} person - Whose inbox
- * @returns {boolean} Whether that person may not answer it
+ * @param {Approval} approval - Pending approval
+ * @param {number} now - Snapshot time
+ * @returns {boolean} Whether the decision is overdue.
  */
-const isHidden = (approval, person) =>
-  (approval.kind === DECISION_KIND && !mayChoose(person)) ||
-  (isForOwners(approval) && !can(person, 'instance.owner'));
+const isOverdue = (approval, now) =>
+  approval.kind === DECISION_KIND &&
+  !isChecksProposal(approval) &&
+  approval.createdAt <= now - STALE_DECISION_MS;
+
+/**
+ * @param {Services} s - Live sources
+ * @param {Approval} approval - Pending approval
+ * @param {Scope['person']} person - Whose inbox, if a person's
+ * @returns {Promise<boolean>} Whether that person may answer it neither way
+ */
+const isHidden = async (s, approval, person) => {
+  if (!person) {
+    return false;
+  }
+  const scope = await s.approvals.scopeOf(approval);
+  return [true, false].every(
+    approve => !mayDecide(person, approval, scope, { approve })
+  );
+};
 
 /**
  * Builds the inbox entries of the pending approvals.
@@ -238,7 +259,8 @@ const approvalItems = async (s, scope, approvals, now) => {
     if (approval.expiresAt <= now) {
       continue;
     }
-    if (scope.person && isHidden(approval, scope.person)) {
+    const hidden = await isHidden(s, approval, scope.person);
+    if (hidden) {
       continue;
     }
     const project = await s.approvals.projectOf(approval);
@@ -249,10 +271,7 @@ const approvalItems = async (s, scope, approvals, now) => {
     rows.push({
       ...item('approval', approval.id, [
         approval.summary,
-        approval.kind === DECISION_KIND &&
-        approval.createdAt <= now - STALE_DECISION_MS
-          ? DECISION_OVERDUE
-          : approval.kind,
+        isOverdue(approval, now) ? DECISION_OVERDUE : approval.kind,
         approval.createdAt,
         `/approvals?ref=${encodeURIComponent(approval.ref)}`,
         'warning',
@@ -294,16 +313,25 @@ const otherSources = async (s, scope, now, { rows, keep, pending }) => {
         await gitHostNotices(s, now, rows);
       }
     }
-    await fleet(s, now, rows);
-    await accountNotices(s, now, rows);
+    /** @type {Item[]} */
+    const machines = [];
+    await fleet(s, now, machines);
+    rows.push(...machines.filter(({ kind }) => allows(scope, kind)));
+    if (allows(scope, 'account')) {
+      await accountNotices(s, now, rows);
+    }
     await storeNotices(s, scope, now, rows);
     if (scope.person && can(scope.person, 'instance.owner')) {
       await approvalsInDmNotice(s, now, rows);
     }
   }
   await alertNotices(s, now, rows, { recovered, scope, keep, pending });
+  if (scope.person) {
+    await ownGitNotices(s, scope.person.id, now, rows);
+  }
   if (scope.recipientId) {
     await webNotices(s, scope.recipientId, rows, { recovered, pending });
+    await tokenNotices(s, scope.recipientId, now, rows);
   }
 };
 

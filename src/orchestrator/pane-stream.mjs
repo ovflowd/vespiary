@@ -1,5 +1,9 @@
 import { authOf } from '#api/auth/caller.mjs';
-import { authOfSession } from '#api/auth/rights.mjs';
+import {
+  authOfSession,
+  authOfToken,
+  revocationKeys,
+} from '#api/auth/rights.mjs';
 import { accessHolds } from '#api/auth/scope/stream-access.mjs';
 import { closeWhenAccessEnds, openSse } from '#api/sse.mjs';
 import { VespiaryError } from '#core/errors.mjs';
@@ -24,7 +28,7 @@ const servers = new WeakMap();
  */
 const watchAdmin = async (ctx, auth, stream) => {
   const { services, events, clock } = ctx;
-  const keys = new Set();
+  const keys = revocationKeys(auth);
   stream.onClose(
     events.onRevocation(key => {
       if (keys.has(key)) {
@@ -34,10 +38,6 @@ const watchAdmin = async (ctx, auth, stream) => {
   );
   let expires = Infinity;
   if (auth.via === 'web') {
-    keys.add('sessions');
-    keys.add(`session:${auth.sessionHash}`);
-    keys.add(`credential:${auth.credentialId}`);
-    keys.add(`person:${auth.personId}`);
     const session = await services.webSessions.lookup(auth.sessionHash ?? '');
     if (
       !session ||
@@ -48,12 +48,8 @@ const watchAdmin = async (ctx, auth, stream) => {
     }
     expires = session.expiresAt;
   } else if (auth.via === 'token') {
-    keys.add(`token:${auth.tokenId}`);
-    if (auth.scope) {
-      keys.add(`scope:${auth.scope}`);
-    }
-    const token = await services.tokens.get(auth.tokenId ?? '');
-    if (token.revoked || token.role !== 'admin') {
+    const token = await services.tokens.lookup(auth.tokenId ?? '');
+    if (!token || authOfToken(token).role !== 'admin') {
       return () => false;
     }
     expires = token.expiresAt ?? Infinity;
@@ -148,7 +144,9 @@ const follow = (feed, capture, resize) => {
       if (resize) {
         attached = await negotiate(feed, resize);
       }
+      const began = performance.now();
       const snapshot = await capture();
+      const took = performance.now() - began;
       const frame = { ...snapshot, attached };
       const { text } = frame;
       const changed = differs(last, frame);
@@ -165,6 +163,11 @@ const follow = (feed, capture, resize) => {
       }
       publish(feed, frame, { changed, version, keep, previous });
       delay = changed ? 800 : Math.min(delay * 2, 5000);
+      if (frame.mode === 'headless') {
+        // Here the time went into masking, which blocks the daemon. A terminal
+        // capture mostly waits for tmux.
+        delay = Math.max(delay, 10 * took);
+      }
       if (feed.readers.size) {
         feed.timer = setTimeout(update, delay);
       }

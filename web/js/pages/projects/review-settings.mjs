@@ -1,11 +1,13 @@
 import { AccountChoice } from '../../components/account-status.mjs';
 import { CheckField } from '../../components/fields/check-field.mjs';
+import { Locked } from '../../components/fields/form-lock.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { queueDefaults } from '../../lib/default-model.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -15,8 +17,13 @@ import { html } from '../../lib/html.mjs';
  * @param {{label:string,value:any,change:(value:any)=>void}} props - Override one role
  * @returns {Markup} The model and effort fields for a review target
  */
-const Target = ({ label, value = {}, change }) =>
-  html`<fieldset class="form">
+const Target = ({ label, value = {}, change }) => {
+  // An account is the server's, so only a role in every project picks one.
+  const everywhere = mayEverywhere('manage');
+  const locked =
+    !everywhere && Boolean(value.accountId || value.accountFailover);
+
+  return html`<fieldset class="form" disabled=${locked}>
     <legend>${label}</legend>
     <${ModelPicker}
       label=${`${label} · Model and effort`}
@@ -31,8 +38,9 @@ const Target = ({ label, value = {}, change }) =>
       summary
       apply=${(/** @type {Selection} */ { model, effort }) => change({ ...value, provider: value.provider, model: model || undefined, effort: effort || undefined })}
     />
-    ${value.provider && html`<${AccountChoice} inherit target=${{ provider: value.provider, account: value.accountId, accountFailover: value.accountFailover }} onChange=${(/** @type {any} */ next) => change({ ...value, accountId: next.account, accountFailover: next.accountFailover })} />`}
+    ${value.provider && html`<${Locked} locked=${!everywhere}><${AccountChoice} inherit target=${{ provider: value.provider, account: value.accountId, accountFailover: value.accountFailover }} onChange=${(/** @type {any} */ next) => change({ ...value, accountId: next.account, accountFailover: next.accountFailover })} /><//>`}
   </fieldset>`;
+};
 
 /**
  * @param {{values:any,onChange:(values:any)=>void}} props - Project overrides
@@ -40,6 +48,7 @@ const Target = ({ label, value = {}, change }) =>
  */
 export function ReviewSettings({ values, onChange }) {
   const review = values.review ?? {};
+  const locked = !isAdmin();
   /**
    * @param {string} key - Policy field
    * @returns {(value: unknown) => void} A setter that changes one review
@@ -50,17 +59,19 @@ export function ReviewSettings({ values, onChange }) {
   return html`<details>
     <summary>Review</summary>
     <div class="form">
-      <${SelectField}
-        label="Review autopilot"
-        options=${[
-          { value: '', label: 'Use swarm settings' },
-          { value: 'true', label: 'On' },
-          { value: 'false', label: 'Paused' },
-        ]}
-        value=${String(review.enabled ?? '')}
-        onChange=${(/** @type {string} */ v) => set('enabled')(v ? v === 'true' : undefined)}
-        hint="Pausing prevents new rounds. Jobs already queued can still run."
-      />
+      <${Locked} locked=${locked}>
+        <${SelectField}
+          label="Review autopilot"
+          options=${[
+            { value: '', label: 'Use swarm settings' },
+            { value: 'true', label: 'On' },
+            { value: 'false', label: 'Paused' },
+          ]}
+          value=${String(review.enabled ?? '')}
+          onChange=${(/** @type {string} */ v) => set('enabled')(v ? v === 'true' : undefined)}
+          hint="Pausing prevents new rounds. Jobs already queued can still run."
+        />
+      <//>
       <${TextField}
         label="Maximum rounds"
         type="number"
@@ -71,16 +82,18 @@ export function ReviewSettings({ values, onChange }) {
         onInput=${(/** @type {string} */ v) => set('maxRounds')(v ? Number(v) : undefined)}
       />
       <${ConvergenceSettings} review=${review} set=${set} />
-      <${CheckField}
-        label="Automatically fix release blockers"
-        checked=${review.autoFix ?? true}
-        onChange=${set('autoFix')}
-      />
-      <${CheckField}
-        label="Queue approved work when the merge queue allows automatic enrollment"
-        checked=${review.autoQueue ?? true}
-        onChange=${set('autoQueue')}
-      />
+      <${Locked} locked=${locked}>
+        <${CheckField}
+          label="Automatically fix release blockers"
+          checked=${review.autoFix ?? true}
+          onChange=${set('autoFix')}
+        />
+        <${CheckField}
+          label="Queue approved work when the merge queue allows automatic enrollment"
+          checked=${review.autoQueue ?? true}
+          onChange=${set('autoQueue')}
+        />
+      <//>
       <${Target}
         label="Reviewer"
         value=${review.reviewer}
@@ -91,7 +104,9 @@ export function ReviewSettings({ values, onChange }) {
         value=${review.fix}
         change=${set('fix')}
       />
-      <${Guidance} review=${review} set=${set} />
+      <${Locked} locked=${locked}>
+        <${Guidance} review=${review} set=${set} />
+      <//>
     </div>
   </details>`;
 }
@@ -121,16 +136,18 @@ const Guidance = ({ review, set }) =>
  * @returns {Markup} Fields for the project's review convergence policy
  */
 const ConvergenceSettings = ({ review, set }) => html`
-  <${SelectField}
-    label="Convergence policy"
-    value=${review.convergence ?? ''}
-    options=${[
-      { value: '', label: 'Use swarm settings' },
-      { value: 'converge', label: 'Converge' },
-      { value: 'strict', label: 'Strict' },
-    ]}
-    onChange=${(/** @type {string} */ v) => set('convergence')(v || undefined)}
-  />
+  <${Locked} locked=${!isAdmin()}>
+    <${SelectField}
+      label="Convergence policy"
+      value=${review.convergence ?? ''}
+      options=${[
+        { value: '', label: 'Use swarm settings' },
+        { value: 'converge', label: 'Converge' },
+        { value: 'strict', label: 'Strict' },
+      ]}
+      onChange=${(/** @type {string} */ v) => set('convergence')(v || undefined)}
+    />
+  <//>
   <${TextField}
     label="Triage round limit"
     type="number"
@@ -140,14 +157,16 @@ const ConvergenceSettings = ({ review, set }) => html`
     value=${String(review.softLimit ?? '')}
     onInput=${(/** @type {string} */ v) => set('softLimit')(v ? Number(v) : undefined)}
   />
-  <${SelectField}
-    label="Approve when triage recommends shipping"
-    value=${String(review.autoShipWhenTriaged ?? '')}
-    options=${[
-      { value: '', label: 'Use swarm settings' },
-      { value: 'true', label: 'Approve automatically' },
-      { value: 'false', label: 'Ask the owner' },
-    ]}
-    onChange=${(/** @type {string} */ v) => set('autoShipWhenTriaged')(v ? v === 'true' : undefined)}
-  />
+  <${Locked} locked=${!isAdmin()}>
+    <${SelectField}
+      label="Approve when triage recommends shipping"
+      value=${String(review.autoShipWhenTriaged ?? '')}
+      options=${[
+        { value: '', label: 'Use swarm settings' },
+        { value: 'true', label: 'Approve automatically' },
+        { value: 'false', label: 'Ask the owner' },
+      ]}
+      onChange=${(/** @type {string} */ v) => set('autoShipWhenTriaged')(v ? v === 'true' : undefined)}
+    />
+  <//>
 `;

@@ -23,10 +23,12 @@ export async function saveOutcome(ctx, old, lane, outcome) {
   const [entry] = entries;
   if (entry?.state === 'landed') {
     // Other candidates were bound to the old target. This move was
-    // ours, so rebuilding them costs no external rebase retry.
+    // ours, so rebuilding them costs no external rebase retry. Work that
+    // stands aside is only built again once people approved it.
     for (const peer of lane.entries) {
       if (
         !peer.stackedOn &&
+        !peer.aside &&
         peer.base === entry.base &&
         ['rebasing', 'checking', 'needs decision', 'approved'].includes(
           peer.state

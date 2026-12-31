@@ -94,6 +94,26 @@ export const NeedsOwner = {
       reload=${() => {}}
     />`,
 };
+
+/** Who may only close the request sees no choice of its own.
+ * @type {StoryObj} */
+export const DismissOnly = {
+  parameters: {
+    rights: { admin: false, actions: ['steer'], projects: null },
+  },
+  render: () =>
+    html`<${ReviewHistory}
+      approval=${{ detail: { choices: ['another', 'land', 'cancel'] }, may: { approve: false, dismiss: true } }}
+      job=${{ id: 'j_work', autopilot: { root: 'j_work', round: 3, limit: 3, status: 'needs owner', history: [round] } }}
+      reload=${() => {}}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Dismiss' })).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: /another round|Accept findings/ })
+    ).toBeNull();
+  },
+};
 export const Automatic = {
   render: () =>
     html`<div class="stack">
@@ -802,7 +822,7 @@ export const OwnerAccepted = {
     }),
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByText(/The owner accepted the findings/)
+      canvas.getByText(/The findings were accepted for this commit/)
     ).toBeVisible();
     await expect(
       canvas.queryByRole('button', { name: 'Request a fresh review' })

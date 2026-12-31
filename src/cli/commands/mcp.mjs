@@ -33,9 +33,13 @@ const TOOL_COLUMNS = [
  * @returns {string} The roles, or `none`
  */
 const grantsCell = row =>
-  [...new Set(row.grants.map((/** @type {any} */ grant) => grant.role))].join(
-    ', '
-  ) || 'none';
+  [
+    ...new Set(
+      row.grants.map(
+        (/** @type {any} */ grant) => grant.permissions?.join('+') || grant.role
+      )
+    ),
+  ].join(', ') || 'none';
 
 /** @type {Column[]} */
 const CLIENT_COLUMNS = [

@@ -10,7 +10,10 @@ The card's **All review loops** link opens the full list.
 The daemon gives each reviewed work item the original job ID as its chain ID.
 The first review covers the whole branch. Later reviews verify prior blockers
 and inspect the fix diff. Every completed round records the policy, checkout,
-findings and effective verdict.
+findings and effective verdict. The review metrics endpoint, `GET /api/v1/review/metrics`,
+reports `refusedPer100` for visible projects. It counts refusals and missing inspection
+evidence per 100 finished review reports, excluding runner failures and independent
+triage. It returns `null` without reports. Older failed attempts lack this classification.
 
 On the job page, rounds scroll inside the **Review loop** card. Each round shows up to four
 findings, with blockers first. Choose **Show more** on a round to open its remaining findings.
@@ -29,6 +32,7 @@ The daemon applies the first matching rule.
 | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------- |
 | Finding is out of scope                                                                                                                      | Follow-up                                            | `out-of-scope`              |
 | Finding requires concurrent actors, such as two tabs or a concurrent refresh and save                                                        | Follow-up                                            | `concurrent-actors`         |
+| Reproducible failing check with demonstrated reachability                                                                                    | Block                                                | `reproduced-release-class`  |
 | First review, missing test coverage alone (`test-gap` with origin `pre-existing-in-branch`)                                                  | Follow-up                                            | `missing-coverage`          |
 | First review, wrong result or violation of a recorded decision                                                                               | Block even when the reviewer marked it non-blocking  | `release-correctness`       |
 | First review                                                                                                                                 | Use the reviewer's blocker flag across the full diff | `full-review`               |
@@ -61,12 +65,12 @@ The daemon prefers another provider or model, then another account on the
 original provider. The daemon checks the executed targets and asks the owner to
 decide when independent evidence is unavailable. Triage returns severity, reachability and a justified ship
 decision for each remaining blocker. When every answer recommends shipping,
-the owner can accept the findings, run another fix round, request a class sweep
+somebody with `manage` in the project can accept the findings, run another fix round, request a class sweep
 or cancel. `swarm.review.autoShipWhenTriaged` defaults to false. Enabling it
 records the triage outcome and files follow-ups on the exact triaged commit. Automatic triage
-cannot put changes-requested work in the queue. An owner’s passkey acceptance or a new approving
-review is required. The merge queue still applies its landing policy and required checks. Set
-`providerOverrides.review.autoQueue` to false for manual queue enrollment.
+cannot put changes-requested work in the queue. Somebody who may answer the review loop has to accept the
+findings with a passkey, or a new review has to approve the commit. The merge queue still applies its landing policy and required checks. To add
+approved work yourself, turn off [its switch](merge-queue.md#queue-and-review).
 
 The daemon retries failed fixes and reviews twice with backoff and marks the work
 item stuck if recovery fails. A finished fix that could not be committed, for
@@ -143,7 +147,10 @@ Report every finding and use an empty array after completing a review with no
 findings. Set `status` to `complete` only after inspecting the code and
 finishing the review. Use `incomplete` if you cannot finish. Triage uses the
 same completion status. Keep the report within 64 KiB and its JSON within
-56 KiB. Missing, invalid and wrong-head review reports follow the retry schedule below.
+56 KiB. If the JSON is complete and matches the checkout and changed paths, a
+reviewer with session support gets one turn to correct a `json` fence tag or
+missing closing fence. Vespiary rejects a correction that changes any other text.
+An incomplete inspection cannot be corrected this way.
 
 ## Follow-ups
 
@@ -221,7 +228,7 @@ fix's own review still reports the defect, the same card returns to the open
 list when the branch lands.
 
 **Fix with an agent** adds a separate case in the same function to a fix that
-has yet to start. Once the job is running, the next job waits for it and
+has yet to start, if you queued that fix. If somebody else did, try again once it runs. Once the job is running, the next job waits for it and
 continues from its branch. A waiting job uses the final commit once automatic
 review releases the branch. If you request a continuation while an automatic
 review controls the branch, try again after it finishes. Queue cases with
@@ -274,12 +281,37 @@ effective approval.
 Writable author jobs run the argument vectors in `mergeQueue.checks` in their worktrees.
 Project overrides take precedence over instance settings. With `mergeQueue.jobChecks` set, a job
 whose work can land through the merge queue alone runs that [shorter
-list](merge-queue.md#run-fewer-checks-in-jobs) instead. Configure lint, type checking,
+list](merge-queue.md#run-fewer-checks-in-jobs) instead. You can add checks yourself or let
+[agents propose them](merge-queue.md#let-agents-propose-checks). Configure lint, type checking,
 formatting, and your project's test and Storybook commands there. Test commands can use
 a project script to select affected tests. The executor runs checks with the setup
-environment and keeps their output in the job log. It sends failing output back to the
-same provider session for up to two repair turns. A job that exhausts the gate ends with
-`blocked: gate failing` and the failing command's diagnostics.
+environment and keeps their output in the job log. By default it sends the end of a failing
+output back to the same provider session for up to two repair turns.
+
+Set `mergeQueue.firstFixModel` to a different `provider:model` to spend the first turn on a
+fresh session in the same Git checkout. It gets a masked failure summary and a bounded diff,
+and can inspect relevant files. It gets half the remaining job time, capped at three minutes. An
+unavailable model or login, a timeout, no change or another failure leaves one turn for
+the author. Inherited failures stay with the author. The executor runs the same checks
+and the resulting commit follows the usual review and landing rules.
+
+A job that exhausts the gate
+ends with `blocked: gate failing` and the failing command's diagnostics. The job's prompt
+names the commands and asks the agent to leave its changes uncommitted, because Vespiary
+commits them only after they pass. [Pre-push hooks](git.md#hooks-and-landing) run after the
+checks and share the repair turns.
+
+For [checks with readers](merge-queue.md#compare-individual-tests), a fresh Git job
+also runs the configured test commands after setup before the agent starts. Keep these
+commands independent of other checks, free of changes to the checkout and of build output
+that a later run would read. The job
+compares its final run with that clean starting point. A check that hangs or leaves no
+readable report there is judged by its exit code and output instead. The agent reads the failing tests
+and their context, ignores unrelated failures and decides whether to ignore related ones
+or defer the job. It records `Known check 1: ignore REASON` or `Known check 1: defer REASON`
+in its result, using the command's position. Deferral stops the job. The result and the
+review prompt include the reason and any flaky tests. Job details show the duration,
+exit code and stop reason for each command attempt.
 
 Before a writable job starts, the executor merges any newer target into the checkout,
 keeping the job's edits. It fetches the target again before publishing the branch.
@@ -312,7 +344,16 @@ error from the active job and keeps the reason in its event history.
 Jobs never push to the target itself. Integration jobs follow the
 [merge queue's own rules](merge-queue.md#failure-handling).
 
-A review starts with the same check. It keeps the pinned commit, and its diff has only the
+For pushed work that joins the merge queue automatically, the prompt names any
+checks the reviewer may skip. Only commands the executor recorded as passing on
+the reviewed commit qualify. The reviewer still inspects the diff, reports skips
+and supplies inspection evidence. The queue checks the integrated result.
+
+When the finished job already lists conflicts with the target, the daemon
+requests a base refresh before starting a review. If the refresh still has
+conflicts or automatic fixes are off, the loop blocks.
+
+A review starts with the same base check. It keeps the pinned commit, and its diff has only the
 work's own changes: what the target gained later is left out, and so is what a fix took in
 from the target between two rounds. Real conflicts trigger a branch refresh when automatic
 fixes are enabled. The refresh merges the target without rewriting commits and hands
@@ -325,17 +366,27 @@ supports resuming it. This turn shares the job deadline. Vespiary accepts the
 correction only if it preserves the original JSON values, then validates the
 original prose and corrected block against the pinned commit and changed paths.
 An unverifiable correction or other malformed JSON triggers a fresh review.
+A job gets one correction, either of its JSON or of its fence.
 
 [Provider policy refusals](review-autopilot.md#follow-a-work-item) get at most one
 alternate model. Other failed reviewer jobs and invalid reports get up to two
-retries, with delays of 15 and 30 seconds. A refused report sends the reason and the
+retries, with delays of 15 and 30 seconds. A reviewer that declines the inspection or
+leaves out its evidence requires another provider. Explicitly incomplete reports,
+insufficient diff coverage and fence corrections that change the report leave the
+series stuck without a retry, and so do exhausted retries.
+
+A refused report sends the reason and the
 changed paths back to the reviewer. If the list is unavailable or too large for the
 prompt, the reviewer uses the checkout diff. After two refused reports the final
 retry prefers another configured reviewer model when available. Account pins and
 independent tie-break rules still apply. If the last report is refused, the alert
 explains why and links to the work. Choose **Request a fresh review** on the review
 loop to try again.
-Only valid reviews spend rounds. A fix limited to tests or snapshots calls for owner
-review. In convergence mode the first blocking review beyond the soft limit asks
+
+Only valid reviews spend rounds. A reproducible new test failure triggers the
+usual automatic fix within those limits. If every blocker is in a test, a fix
+limited to tests or snapshots that removes none goes straight to verification
+after the usual fix report checks. Other test-only fixes require an owner
+decision. A loosened test is a release blocker. In convergence mode the first blocking review beyond the soft limit asks
 for an owner decision with a blocker summary and recommended action. Existing
 round grants and strict-mode round limits still apply.

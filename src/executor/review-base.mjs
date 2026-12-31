@@ -59,6 +59,57 @@ const ownChanges = async (context, options, start, merged) => {
   return commit.trim();
 };
 
+/** Lines of commits a stacked review compares with besides its start. */
+const TAKEN_IN_MAX = 5;
+
+/** What stacked work has to show. Jobs push to the branch below it without a
+ * review, so what that branch shares with the work is no reason to leave
+ * anything out: all since the start of the work counts. The work can also take
+ * in a change of that branch and drop it again, which only shows against the
+ * commit it came from.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {GitOptions} options - Detached review
+ * @param {string} start - Where the work started
+ * @param {string} target - Tip of the branch below
+ * @returns {Promise<{files:string[]|undefined,notes:string[]}>} Changed files,
+ * those since the start first, and what to compare with */
+const stackedChanges = async (context, options, start, target) => {
+  /** @type {(args:string[])=>Promise<string>} */
+  const run = args => context.run(args, options);
+  const shared = await run(['merge-base', '--all', target, 'HEAD']);
+  const own = await reviewPaths(start, 'HEAD', run);
+  const files = new Set(own);
+  const bases = [];
+  for (const base of shared.split('\n').filter(Boolean)) {
+    const ancestry = ['merge-base', '--is-ancestor', base, start];
+    const below = await context.probe(ancestry, options);
+    if (below !== null) {
+      continue;
+    }
+    const changed = await reviewPaths(base, 'HEAD', run);
+    if (changed) {
+      bases.push(base);
+      changed.forEach(file => files.add(file));
+    }
+  }
+  if (bases.length > TAKEN_IN_MAX) {
+    throw new PermanentJobError(
+      `the work and the branch below it share ${bases.length} separate lines of commits, too many to review together. Rebase the work and request a review of the new commit.`
+    );
+  }
+  const notes = bases.map(
+    base =>
+      `Also read the diff from ${base} to HEAD: the work took that commit in and can undo changes of it, which the first diff does not show.`
+  );
+  if (bases.length) {
+    notes.unshift(`Use ${start} as the base of the diff.`);
+    notes.push(
+      'Count the files of all these diffs as changed, and report the inspected ones as paths, not as indices.'
+    );
+  }
+  return { files: files.size ? [...files] : undefined, notes };
+};
+
 /** Check mergeability without changing the commit named by the verdict.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Detached review
@@ -93,7 +144,17 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
       `The work was checked on ${merged}. The target has moved to ${target} since. What changed there is not part of this work.`
     );
   }
-  const { reviewBase } = job.metadata;
+  const { reviewBase, reviewStacked } = job.metadata;
+  if (reviewStacked && objectId.test(reviewBase)) {
+    await loadMerge(context, workspace, [reviewBase, merged], auth);
+    const own = await stackedChanges(context, options, reviewBase, target);
+    notes.push(...own.notes);
+    return {
+      ...workspace,
+      reviewFiles: own.files,
+      baseUpdate: notes.join(' '),
+    };
+  }
   let start = merged;
   if (objectId.test(reviewBase)) {
     // After a force push, the host may have dropped this commit. Nobody can

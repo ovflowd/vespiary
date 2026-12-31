@@ -3,7 +3,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { countPending, toApproval } from './approval-read.mjs';
 import { DECISION_KIND } from './constants.mjs';
-import { STALE_DECISION_MS } from './decision-input.mjs';
+import { isChecksProposal, STALE_DECISION_MS } from './decision-input.mjs';
 
 /** @import { ApprovalsDeps, Approval, ServiceDeps } from './types.d.ts' */
 /** @import { DecisionDetail } from './decision-types.d.ts' */
@@ -151,6 +151,9 @@ export const remindDecisions = async deps => {
     );
     for (const row of rows) {
       const approval = toApproval(row);
+      if (isChecksProposal(approval)) {
+        continue;
+      }
       await deps.store.run(
         'UPDATE approvals SET reminded_at = ? WHERE id = ?',
         [now, approval.id]

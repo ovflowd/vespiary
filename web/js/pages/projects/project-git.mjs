@@ -38,15 +38,18 @@ import { useResource } from '../../lib/use-resource.mjs';
 export const useProjectGit = () => {
   const accounts = useResource(
     signal => api.get('/git/accounts', { signal }),
-    []
+    [],
+    { events: ['git.updated'] }
   );
   const mappings = useResource(
     signal => api.get('/git/mappings', { signal }),
-    []
+    [],
+    { events: ['git.updated', 'changed.project'] }
   );
   const remotes = useResource(
     signal => api.get('/sources/remotes', { signal }),
-    []
+    [],
+    { events: ['source.updated'] }
   );
   /** Retry loading the account choices and existing mappings. */
   const retryAccounts = () => {

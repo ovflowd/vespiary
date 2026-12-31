@@ -94,12 +94,14 @@ const causeOf = async ({ services, paths }, requestId) => {
  * @param {{ services: Services, paths: Paths, clock: Clock }} deps - Requests,
  * orchestrator state and clock
  * @param {Pick<Person, 'id'>} person - Whose thread
+ * @param {string} [conversationId] - Selected chat
  * @returns {Promise<ChatWait | null>} The wait, or null when nothing is owed
  */
-export const chatWait = async (deps, person) => {
+export const chatWait = async (deps, person, conversationId) => {
   const owed = await deps.services.requests.owedInChat({
     personId: person.id,
     channelId: WEB_CHANNEL_ID,
+    conversationId,
   });
 
   if (!owed) {

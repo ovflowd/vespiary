@@ -1,13 +1,12 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { onOneLine } from '#core/text.mjs';
 
-import { qualifiedBranchName } from '../branches/work-target.mjs';
 import {
   MessageCheckFailure,
   NoRequiredChecks,
   RequiredCIFailed,
 } from '../required-ci.mjs';
-import { requiredCheckReader } from '../required-reader.mjs';
+import { checkReader } from '../required-reader.mjs';
 import { resetCheckWait } from './edit-entry.mjs';
 import { digest } from './policy.mjs';
 import { transient } from './retry.mjs';
@@ -148,19 +147,6 @@ export async function warnUnseen(ctx, project, lane, selected = []) {
     });
   }
 }
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {string} base - Protected branch
- * @returns {Promise<CheckReader>}
- * The check reader scoped to the selected project and base.
- */
-export const checkReader = (ctx, project, base) =>
-  (ctx.requiredChecks ?? requiredCheckReader)(
-    ctx,
-    project,
-    qualifiedBranchName(base)
-  );
 
 const waits = 'The standing approval waits for the required checks of';
 const selectedWait = 'Waiting for successful GitHub checks';

@@ -80,18 +80,19 @@ const subscriptionFrequency = (settings, channel, row) => {
 };
 
 /** @typedef {Awaited<ReturnType<typeof inboxOf>>['items'][number]} DigestRow */
-/** @typedef {{row:DigestRow, keys:string[], at:number}} DigestGroup */
+/** @typedef {{row:Item, keys:string[], at:number}} DigestGroup */
 
 /**
  * Open each frequency when a notice is due. Put due groups before any fillers
  * so a count or text limit cannot hand the batch to newer notices.
+ * @template {{row:Parameters<typeof inboxCategory>[0],at:number}} T
  * @param {HubDeps} deps - Settings and time
  * @param {string} channel - Channel id
- * @param {DigestGroup[]} groups - Entries the person chose and has not had
- * @param {number} interval - Personal batch interval in milliseconds
- * @returns {DigestGroup[]} A batch in delivery order when one is due
+ * @param {T[]} groups - Entries the person chose and has not had
+ * @param {number} [interval] - Personal batch interval in milliseconds, omitted for browser push
+ * @returns {T[]} A batch in delivery order when one is due
  */
-const scheduled = (deps, channel, groups, interval) => {
+export const scheduled = (deps, channel, groups, interval) => {
   if (silent(deps)) {
     return [];
   }
@@ -107,24 +108,27 @@ const scheduled = (deps, channel, groups, interval) => {
         createdAt: at,
         message: { category: inboxCategory(row) },
       });
-    const personal = now - at >= interval;
+    const personal = interval === undefined || now - at >= interval;
     return { group, frequency, ready, personal };
   });
   const open = new Set(
-    ruled.filter(item => item.ready).map(item => item.frequency)
+    ruled
+      .filter(item => item.ready && item.frequency !== 'never')
+      .map(item => item.frequency)
   );
   const available = ruled.filter(item => open.has(item.frequency));
   if (!available.some(item => item.personal)) {
     return [];
   }
-  return available
-    .toSorted(
+  if (interval !== undefined) {
+    available.sort(
       (a, b) =>
         Number(b.personal) - Number(a.personal) ||
         Number(b.ready) - Number(a.ready) ||
         (a.personal ? a.group.at - b.group.at : 0)
-    )
-    .map(item => item.group);
+    );
+  }
+  return available.map(item => item.group);
 };
 
 /** Apply quiet hours and category restrictions independently.
@@ -176,6 +180,7 @@ const revalidate = async (deps, { person, projectIds, preferences }) => {
   ]);
   if (
     isDeepStrictEqual(latest.roles, person.roles) &&
+    isDeepStrictEqual(latest.groups, person.groups) &&
     isDeepStrictEqual(
       effectivePermissions(latest),
       effectivePermissions(person)
@@ -252,6 +257,12 @@ const sendBatch = async (deps, prepared, prefs, unsent) => {
   return outcome === 'sent' ? pending : [];
 };
 
+/** @param {Item} row - An unread occurrence or its headline
+ * @returns {boolean} Whether a summary gives the occurrence its own line */
+const individualActivity = row =>
+  row.activity === 'finished' ||
+  (row.kind === 'activity' && row.initiallyRead !== undefined);
+
 /**
  * Track each eligible occurrence so clearing it also retires its timestamp.
  * @param {DigestRow[]} items - Group headlines in inbox order
@@ -267,30 +278,35 @@ const pendingGroups = (
 ) => {
   /** @type {Record<string,number>} */
   const queue = {};
-  const groups = items.flatMap(row => {
-    if (!eligible(row) || seen.has(row.key)) {
-      return [];
-    }
-    const keys = [];
-    let at = now;
-    let headline = row;
+  /** @type {DigestGroup[]} */
+  const groups = [];
+  for (const row of items) {
+    /** @type {DigestGroup | undefined} */
+    let shared;
     for (const occurrence of unreadGroups.get(row.key) ?? []) {
-      if (!seen.has(occurrence.key) && eligible(occurrence)) {
-        const time = waiting?.[occurrence.key] ?? Math.min(now, occurrence.at);
-        queue[occurrence.key] = time;
-        keys.push(occurrence.key);
-        const individual =
-          occurrence.activity === 'finished' ||
-          (occurrence.kind === 'activity' &&
-            occurrence.initiallyRead !== undefined);
-        if (individual && time < at) {
-          headline = { ...row, ...occurrence };
-        }
-        at = Math.min(at, time);
+      if (seen.has(occurrence.key) || !eligible(occurrence)) {
+        continue;
       }
+      const at = waiting?.[occurrence.key] ?? Math.min(now, occurrence.at);
+      if (individualActivity(occurrence)) {
+        queue[occurrence.key] = at;
+        groups.push({ row: occurrence, keys: [occurrence.key], at });
+        continue;
+      }
+      const headline =
+        shared?.row ?? (individualActivity(row) ? occurrence : row);
+      if (!eligible(headline) || seen.has(headline.key)) {
+        continue;
+      }
+      queue[occurrence.key] = at;
+      if (!shared) {
+        shared = { row: headline, keys: [], at };
+        groups.push(shared);
+      }
+      shared.keys.push(occurrence.key);
+      shared.at = Math.min(shared.at, at);
     }
-    return keys.length ? [{ row: headline, keys, at }] : [];
-  });
+  }
   return { groups, queue };
 };
 

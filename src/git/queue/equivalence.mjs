@@ -6,6 +6,7 @@ import { isContained } from '#executor/landing-rule.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { coverage } from './containment.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import {
   linkRemoved,
   live,
@@ -37,7 +38,7 @@ const BATCH = 10;
  * @param {string} base - Target branch */
 export function equivalent(e, tip, base) {
   delete e.retryAt;
-  delete e.approved;
+  unapprove(e);
   delete e.overlap;
   e.state = 'landed-equivalent';
   e.observedBase = tip;

@@ -210,6 +210,7 @@ export const issueTools = [
         {
           tool: 'issue_comment',
           ownerOnly: Boolean(sender),
+          owner: true,
           args: {
             project: project.id,
             source: project.source,
@@ -219,6 +220,7 @@ export const issueTools = [
           },
           target: posted.target,
           summary: `Post comment on ${project.name}#${args.number}\n\n${change.body}`,
+          whole: true,
           ref: args.approval_ref,
           waitSec: args.wait_sec,
           /**
@@ -258,7 +260,9 @@ export const issueTools = [
       return confirm(call, {
         tool: 'issue_update',
         ownerOnly: Boolean(sender),
+        owner: true,
         target: `${project.id}#${args.number}`,
+        whole: true,
         summary: `Update issue ${project.name}#${args.number} with ${JSON.stringify(args.patch)}`,
         args: {
           project: project.id,

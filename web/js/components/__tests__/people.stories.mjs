@@ -1,9 +1,15 @@
-import { expect, spyOn, waitFor, within } from 'storybook/test';
+import { expect, mocked, spyOn, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { MessagingPage } from '../../pages/messaging.mjs';
+import { ConfirmHost } from '../dialog.mjs';
+import { Roles } from '../forms/person-roles.mjs';
+import { RolePicker } from '../forms/role-picker.mjs';
+import { PersonActions } from '../people/actions.mjs';
+import { PersonGit } from '../people/git.mjs';
+import { GroupList } from '../people/groups.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
 import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
 
@@ -14,13 +20,57 @@ const person = {
   name: 'Rae Kim',
   roles: ['owner'],
   identities: {},
+  groups: [
+    { group: 'owner', name: 'Owner', permissions: ['ask'], projects: null },
+  ],
+};
+
+/** The roles of `GET /groups`, as far as the picker reads them. */
+const GROUPS = [
+  'Owner',
+  'Admin',
+  'Developer',
+  'Write',
+  'SRE',
+  'Triage',
+  'Read',
+  'Ops',
+].map(name => ({
+  id: name === 'Ops' ? 'gr_ops' : name.toLowerCase(),
+  name,
+  builtIn: name !== 'Ops',
+  permissions: name === 'SRE' ? ['ask', 'operate'] : ['ask'],
+}));
+
+/**
+ * Answers every read of the page.
+ *
+ * @param {Record<string, unknown>} body - The people, channels, passkeys and
+ * invites
+ * @returns {(path: string) => Promise<any>} The `api.get` of the stories
+ */
+const answer = body => async path => {
+  if (path === '/groups') {
+    return { groups: GROUPS };
+  }
+
+  return path === '/projects'
+    ? { projects: [{ id: 'p_web', name: 'web' }] }
+    : body;
 };
 
 /** @type {Meta<typeof MessagingPage>} */
 export default {
   title: 'Pages/People',
   component: MessagingPage,
-  subcomponents: { ProfileIdentities },
+  subcomponents: {
+    ProfileIdentities,
+    PersonActions,
+    PersonGit,
+    GroupList,
+    Roles,
+    RolePicker,
+  },
 };
 
 /**
@@ -39,19 +89,21 @@ const showPeople = (query, platforms = [], count = 0) => {
     { length: query.startsWith('person=') ? 60 : count },
     (_, i) => ({ ...person, id: String(i), name: `Another person ${i}` })
   );
-  const get = spyOn(api, 'get').mockResolvedValue({
-    people: [
-      ...people,
-      platforms.length
-        ? { ...person, identities: { telegram: ['123'] } }
-        : person,
-    ],
-    channels: platforms.map(platform => ({ platform })),
-    passkeys: [],
-    invites: [
-      { person, idHash: 'invite_story', expiresAt: Date.UTC(2027, 0, 1) },
-    ],
-  });
+  const get = spyOn(api, 'get').mockImplementation(
+    answer({
+      people: [
+        ...people,
+        platforms.length
+          ? { ...person, identities: { telegram: ['123'] } }
+          : person,
+      ],
+      channels: platforms.map(platform => ({ platform })),
+      passkeys: [],
+      invites: [
+        { person, idHash: 'invite_story', expiresAt: Date.UTC(2027, 0, 1) },
+      ],
+    })
+  );
   const post = spyOn(api, 'post').mockResolvedValue({ learned: 0 });
   return () => {
     window.history.replaceState(window.history.state, '', url);
@@ -59,6 +111,86 @@ const showPeople = (query, platforms = [], count = 0) => {
     get.mockRestore();
     post.mockRestore();
   };
+};
+
+/**
+ * What an owner sees of the Git accounts somebody else connected.
+ *
+ * @type {StoryObj<typeof MessagingPage>}
+ */
+export const OwnGitAccounts = {
+  beforeEach: () => {
+    const previous = location.value;
+    const other = {
+      ...person,
+      id: 'person_other',
+      roles: ['member'],
+      groups: [
+        {
+          group: 'triage',
+          name: 'Triage',
+          permissions: ['ask', 'request'],
+          projects: null,
+        },
+      ],
+    };
+    location.value = {
+      path: '/people',
+      query: new URLSearchParams(`person=${other.id}`),
+    };
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === `/people/${other.id}`
+        ? {
+            ...other,
+            git: [
+              { id: 'ga_1', host: 'github.com', login: 'raekim' },
+              { id: 'ga_2', host: 'git.example.com', login: null },
+            ],
+          }
+        : {
+            people: [other],
+            channels: [{ platform: 'telegram' }],
+            passkeys: [],
+            invites: [],
+          }
+    );
+    const del = spyOn(api, 'del').mockResolvedValue(null);
+    return () => {
+      location.value = previous;
+      get.mockRestore();
+      del.mockRestore();
+    };
+  },
+  render: () => html`<${MessagingPage} /><${ConfirmHost} />`,
+  play: async ({ canvas, userEvent }) => {
+    const list = await canvas.findByRole('region', {
+      name: 'Git accounts of Rae Kim',
+    });
+    await expect(list).toHaveTextContent('raekim');
+    await userEvent.click(
+      within(list).getByRole('button', {
+        name: 'Remove the github.com account of Rae Kim',
+      })
+    );
+    const dialog = await canvas.findByRole('alertdialog');
+    await expect(dialog).toHaveTextContent('Only Rae Kim can connect it again');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Remove' })
+    );
+    await waitFor(() =>
+      expect(api.del).toHaveBeenCalledWith('/people/person_other/git/ga_1')
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^Remove person/ })
+    );
+    const removal = await canvas.findByRole('alertdialog');
+    await expect(removal).toHaveTextContent(
+      'deletes the Git accounts they connected'
+    );
+    await userEvent.click(
+      within(removal).getByRole('button', { name: 'Cancel' })
+    );
+  },
 };
 
 /** @type {StoryObj<typeof MessagingPage>} */
@@ -120,6 +252,176 @@ export const Directory = {
   },
 };
 
+/**
+ * Changes the person in their dialog. Saving reads the session again, which
+ * the stub ends, so a story saves once.
+ *
+ * @param {Parameters<NonNullable<StoryObj<typeof MessagingPage>['play']>>[0]} context - The story
+ * @param {(dialog: ReturnType<typeof within>) => Promise<void>} change - What
+ * to do in the dialog
+ * @returns {Promise<any>} The body that was sent
+ */
+const edit = async ({ canvas, userEvent }, change) => {
+  const button = await canvas.findByRole('button', {
+    name: `Edit person ${person.name}`,
+  });
+  await userEvent.click(button);
+  const dialog = await canvas.findByRole('dialog', {
+    name: `Edit ${person.name}`,
+  });
+  const form = within(dialog);
+  await change(form);
+  await userEvent.click(form.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.patch).toHaveBeenCalledOnce());
+  return mocked(api.patch).mock.calls[0]?.[1];
+};
+
+/**
+ * Shows the person's page, where an edit is saved to nowhere.
+ *
+ * @returns {() => void} Restores the route and API
+ */
+const showEdited = () => {
+  const restore = showPeople(`person=${person.id}`);
+  const patch = spyOn(api, 'patch').mockResolvedValue(person);
+  return () => {
+    restore();
+    patch.mockRestore();
+  };
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const EditedName = {
+  beforeEach: showEdited,
+  render: Directory.render,
+  play: async context => {
+    const sent = await edit(context, form =>
+      context.userEvent.type(form.getByLabelText(/^Name/), ' Jr')
+    );
+    await expect(sent.name).toBe(`${person.name} Jr`);
+    // Sent back, the roles would replace groups this form does not show.
+    await expect(sent).not.toHaveProperty('roles');
+    await expect(sent).not.toHaveProperty('permissions');
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const EditedRoles = {
+  beforeEach: showEdited,
+  render: Directory.render,
+  play: async context => {
+    const sent = await edit(context, async form => {
+      const triage = await form.findByRole('checkbox', { name: /^Triage/ });
+      await context.userEvent.click(triage);
+    });
+    await expect(sent.groups).toEqual([
+      { group: 'owner', projects: null },
+      { group: 'triage', projects: null },
+    ]);
+    await expect(sent).not.toHaveProperty('roles');
+    await expect(sent).not.toHaveProperty('permissions');
+  },
+};
+
+/** Reads everywhere, and works in one project. */
+const inGroups = {
+  ...person,
+  roles: ['observer'],
+  permissions: {
+    actions: ['ask'],
+    projects: null,
+    chats: ['dm', 'group'],
+    channels: null,
+  },
+  groups: [
+    { group: 'read', name: 'Read', permissions: ['ask'], projects: null },
+    {
+      group: 'gr_ops',
+      name: 'Ops',
+      permissions: ['approve', 'queue'],
+      projects: ['p_web'],
+      projectNames: ['web'],
+    },
+  ],
+};
+
+/**
+ * Shows the page of somebody in groups, where an edit is saved to nowhere.
+ *
+ * @param {any} member - The person
+ * @returns {() => void} Restores the route and API
+ */
+const showInGroups = member => {
+  const restore = showEdited();
+  mocked(api.get).mockImplementation(
+    answer({ people: [member], channels: [], passkeys: [], invites: [] })
+  );
+  return restore;
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const EditedChats = {
+  beforeEach: () => showInGroups(inGroups),
+  render: Directory.render,
+  play: async context => {
+    await context.canvas.findByText(
+      'Can ask questions in every project; decide approvals and steer the queue for the project web.'
+    );
+    const sent = await edit(context, async form => {
+      // Groups that say more than roles can take no list of their own.
+      await expect(
+        form.queryByRole('checkbox', { name: /^Set permissions/ })
+      ).toBeNull();
+      await context.userEvent.click(
+        form.getByRole('checkbox', { name: /^Group chats/ })
+      );
+    });
+    await expect(sent.permissions).toEqual({ chats: ['dm'], channels: null });
+    await expect(sent).not.toHaveProperty('roles');
+    await expect(sent).not.toHaveProperty('groups');
+  },
+};
+
+/** Reads one project only. */
+const limited = {
+  ...inGroups,
+  permissions: { ...inGroups.permissions, projects: ['p_web'] },
+  groups: [
+    {
+      group: 'read',
+      name: 'Read',
+      permissions: ['ask'],
+      projects: ['p_web'],
+      projectNames: ['web'],
+    },
+  ],
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const RoleForLimitedPerson = {
+  beforeEach: () => showInGroups(limited),
+  render: Directory.render,
+  play: async context => {
+    const sent = await edit(context, async form => {
+      const list = await form.findByRole('list', { name: 'Projects for Read' });
+      const projects = within(list);
+      await expect(projects.getByText('web')).toBeVisible();
+      await expect(
+        projects.getByRole('button', { name: 'Remove web' })
+      ).toBeVisible();
+      await context.userEvent.click(
+        form.getByRole('checkbox', { name: /^Triage/ })
+      );
+    });
+    await expect(sent.groups).toEqual([
+      { group: 'read', projects: ['p_web'] },
+      { group: 'triage', projects: null },
+    ]);
+    await expect(sent).not.toHaveProperty('roles');
+    await expect(sent).not.toHaveProperty('permissions');
+  },
+};
+
 /** @type {StoryObj<typeof MessagingPage>} */
 export const MemberDirectory = {
   parameters: { rights: { admin: false, actions: ['ask'], projects: null } },
@@ -128,10 +430,77 @@ export const MemberDirectory = {
   play: async ({ canvas }) => {
     await canvas.findByRole('link', { name: person.name });
     await expect(
+      canvas.queryByRole('button', { name: 'Manage groups' })
+    ).toBeNull();
+    await expect(
       canvas.queryByRole('button', { name: 'Invite person' })
     ).toBeNull();
     await expect(
       canvas.queryByRole('button', { name: 'Add person' })
+    ).toBeNull();
+  },
+};
+
+/**
+ * Who manages every project and is no owner adds people and gives roles, and
+ * changes nothing else of them.
+ *
+ * @type {StoryObj<typeof MessagingPage>}
+ */
+export const AdminDirectory = {
+  parameters: {
+    rights: {
+      admin: false,
+      actions: ['ask', 'request', 'approve', 'queue'],
+      projects: null,
+      groups: [
+        {
+          group: 'admin',
+          permissions: ['ask', 'request', 'approve', 'queue', 'manage'],
+          projects: null,
+        },
+      ],
+    },
+  },
+  beforeEach: () => {
+    const restore = showInGroups({
+      ...limited,
+      id: person.id,
+      identities: undefined,
+    });
+    location.value = { path: '/people', query: new URLSearchParams() };
+    const put = spyOn(api, 'put').mockResolvedValue({});
+    return () => {
+      restore();
+      put.mockRestore();
+    };
+  },
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByRole('link', { name: person.name });
+    await expect(
+      canvas.queryByRole('button', { name: 'Manage groups' })
+    ).toBeNull();
+    const button = await canvas.findByRole('button', {
+      name: `Edit person ${person.name}`,
+    });
+    await userEvent.click(button);
+    const opened = await canvas.findByRole('dialog', {
+      name: `Roles of ${person.name}`,
+    });
+    const dialog = within(opened);
+    await expect(dialog.queryByLabelText(/^Name/)).toBeNull();
+    const triage = await dialog.findByRole('checkbox', { name: /^Triage/ });
+    await userEvent.click(triage);
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith(`/people/${person.id}/groups`, {
+        project: null,
+        groups: ['triage'],
+      })
+    );
+    await expect(
+      canvas.queryByRole('button', { name: 'Invite person' })
     ).toBeNull();
   },
 };
@@ -215,10 +584,10 @@ export const EditPerson = {
   render: Directory.render,
   play: async ({ canvas, userEvent }) => {
     const patch = spyOn(api, 'patch').mockResolvedValue(person);
-    const edit = await canvas.findByRole('button', {
+    const button = await canvas.findByRole('button', {
       name: `Edit person ${person.name}`,
     });
-    await userEvent.click(edit);
+    await userEvent.click(button);
     const shown = await canvas.findByRole('dialog');
     const dialog = within(shown);
     await userEvent.type(dialog.getByLabelText(/^Name/), ' Jr');
@@ -231,7 +600,6 @@ export const EditPerson = {
       'description',
       'identities',
       'name',
-      'roles',
     ]);
     patch.mockRestore();
   },
@@ -248,5 +616,192 @@ export const CardSpacing = {
     await expect(cards).toHaveLength(5);
     await expectCardGaps(cards, 1);
     await expectPagePadding(cards[4]);
+  },
+};
+
+/**
+ * Serve snapshots so a write cannot silently change an earlier GET result.
+ * @param {typeof GROUPS} initial - Starting groups
+ * @returns {() => void} Restores the page and API
+ */
+const showGroups = initial => {
+  const restore = showPeople('');
+  const read = mocked(api.get).getMockImplementation();
+  const groups = [...initial];
+  mocked(api.get).mockImplementation(async path =>
+    path === '/groups' ? { groups: [...groups] } : read?.(path)
+  );
+  mocked(api.post).mockImplementation(async (path, body) => {
+    if (path !== '/groups') {
+      return { learned: 0 };
+    }
+    const group = {
+      id: `gr_${groups.length}`,
+      builtIn: false,
+      .../** @type {{name:string, permissions:string[]}} */ (body),
+    };
+    groups.push(group);
+    return group;
+  });
+  const patch = spyOn(api, 'patch').mockImplementation(async (path, body) => {
+    const index = groups.findIndex(group => path === `/groups/${group.id}`);
+    groups[index] = { ...groups[index], .../** @type {object} */ (body) };
+    return groups[index];
+  });
+  const del = spyOn(api, 'del').mockImplementation(async path => {
+    const index = groups.findIndex(group => path === `/groups/${group.id}`);
+    groups.splice(index, 1);
+    return null;
+  });
+  return () => {
+    restore();
+    patch.mockRestore();
+    del.mockRestore();
+  };
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const Groups = {
+  beforeEach: () => showGroups(GROUPS),
+  render: () => html`<${MessagingPage} /><${ConfirmHost} />`,
+  play: async ({ canvas, userEvent }) => {
+    const manage = await canvas.findByRole('button', { name: 'Manage groups' });
+    await userEvent.click(manage);
+    await canvas.findByText('SRE');
+    await expect(
+      canvas.queryByRole('button', { name: /^(Edit|Delete) SRE$/ })
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'New group' }));
+    const create = within(canvas.getByRole('dialog'));
+    await userEvent.type(create.getByRole('textbox'), 'Guests');
+    await userEvent.click(create.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/groups', {
+        name: 'Guests',
+        permissions: [],
+      })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Copy SRE' }));
+    const copy = within(canvas.getByRole('dialog'));
+    await expect(copy.getByRole('checkbox', { name: 'Ask' })).toBeChecked();
+    await userEvent.type(copy.getByRole('textbox'), 'Support');
+    await userEvent.click(copy.getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/groups', {
+        name: 'Support',
+        permissions: ['ask'],
+      })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Edit Ops' }));
+    const editor = within(canvas.getByRole('dialog'));
+    await userEvent.type(editor.getByRole('textbox'), ' team');
+    await userEvent.click(editor.getByRole('checkbox', { name: 'Queue' }));
+    await userEvent.click(editor.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/groups/gr_ops', {
+        name: 'Ops team',
+        permissions: ['ask', 'queue'],
+      })
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Delete Ops team' })
+    );
+    const confirm = within(canvas.getByRole('alertdialog'));
+    await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.del).toHaveBeenCalledWith('/groups/gr_ops'));
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const CopyGroup = {
+  beforeEach: Directory.beforeEach,
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const manage = await canvas.findByRole('button', { name: 'Manage groups' });
+    await userEvent.click(manage);
+    const copy = await canvas.findByRole('button', { name: 'Copy SRE' });
+    await userEvent.click(copy);
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Approve' }));
+    await canvas.findByText(/approve server actions/);
+  },
+};
+
+const revocations = [
+  { name: 'Ops', permission: 'Approve' },
+  { name: 'Support', permission: 'Request' },
+];
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const GroupEditsAfterFailedRefresh = {
+  beforeEach: () =>
+    showGroups(
+      revocations.map(({ name, permission }) => ({
+        id: name.toLowerCase(),
+        name,
+        builtIn: false,
+        permissions: ['ask', permission.toLowerCase()],
+      }))
+    ),
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const manage = await canvas.findByRole('button', { name: 'Manage groups' });
+    await userEvent.click(manage);
+    for (const { name, permission } of revocations) {
+      const editGroup = await canvas.findByRole('button', {
+        name: `Edit ${name}`,
+      });
+      await userEvent.click(editGroup);
+      await userEvent.click(canvas.getByRole('checkbox', { name: permission }));
+      mocked(api.get).mockRejectedValueOnce(new Error('Groups unavailable'));
+      await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+      await canvas.findByText('Groups unavailable');
+      const path = `/groups/${name.toLowerCase()}`;
+      await expect(api.patch).toHaveBeenLastCalledWith(path, {
+        permissions: ['ask'],
+      });
+
+      await userEvent.click(editGroup);
+      await userEvent.click(canvas.getByRole('checkbox', { name: 'Queue' }));
+      await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+      await waitFor(() =>
+        expect(api.patch).toHaveBeenLastCalledWith(path, {
+          permissions: ['ask', 'queue'],
+        })
+      );
+    }
+  },
+};
+
+/** @type {StoryObj<typeof MessagingPage>} */
+export const GroupEditDuringSlowDelete = {
+  beforeEach: () =>
+    showGroups([
+      { id: 'ops', name: 'Ops', builtIn: false, permissions: ['approve'] },
+      { id: 'old', name: 'Old', builtIn: false, permissions: [] },
+    ]),
+  render: Groups.render,
+  play: async ({ canvas, userEvent }) => {
+    const manage = await canvas.findByRole('button', { name: 'Manage groups' });
+    await userEvent.click(manage);
+    const deleted = Promise.withResolvers();
+    mocked(api.del).mockReturnValueOnce(deleted.promise);
+    const remove = await canvas.findByRole('button', { name: 'Delete Old' });
+    await userEvent.click(remove);
+    const confirm = within(canvas.getByRole('alertdialog'));
+    await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
+
+    const change = canvas.getByRole('button', { name: 'Edit Ops' });
+    await userEvent.click(change);
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Approve' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await canvas.findByText('Read only', { selector: 'li:first-child *' });
+
+    mocked(api.get).mockRejectedValueOnce(new Error('Groups unavailable'));
+    deleted.resolve(null);
+    await canvas.findByText('Groups unavailable');
+    await userEvent.click(change);
+    await expect(
+      canvas.getByRole('checkbox', { name: 'Approve' })
+    ).not.toBeChecked();
   },
 };

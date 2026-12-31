@@ -9,8 +9,9 @@ import { createKeyedLocks, every } from '#core/schedule.mjs';
 import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
 import { GROK_CONFIG_FILE } from '#providers/grok/constants.mjs';
 import { loginKey, parseLogin } from '#providers/login-files.mjs';
+import { getProvider } from '#providers/registry.mjs';
 
-import { ACCOUNT_DIR, STOP_POLL_MS } from './constants.mjs';
+import { ACCOUNT_DIR, FIX_ACCOUNT_DIR, STOP_POLL_MS } from './constants.mjs';
 import { shareFile } from './files.mjs';
 import { levelLogins } from './login-copies.mjs';
 
@@ -121,10 +122,16 @@ export const tendLogin = async run => {
     return undefined;
   }
 
+  const fix = spec.gate?.firstFix?.invocation;
+  const fixLogins = fix ? getProvider(fix.provider).loginFiles : [];
+  const shared = [
+    ...(adapter?.loginFiles ?? []).map(name => join(ACCOUNT_DIR, name)),
+    ...fixLogins.map(name => join(FIX_ACCOUNT_DIR, name)),
+  ];
   /** @type {(ended: boolean) => Promise<void>} */
   let pass = async () => {
-    for (const name of adapter?.loginFiles ?? []) {
-      await shareFile(join(files.dir, ACCOUNT_DIR, name));
+    for (const path of shared) {
+      await shareFile(join(files.dir, path));
     }
   };
   if (spec.review?.account) {

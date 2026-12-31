@@ -22,7 +22,11 @@ export const CLI_SESSION_HINT =
   'If the CLI needs a desktop keyring, refresh stops when that session ends. For unattended jobs use a GitHub App or a stored access token.';
 
 /** @typedef {{dir:string,at:number,delay:number}} Retry */
-/** @type {WeakMap<Services['git'], Map<string,Retry>>} */
+/**
+ * By the secrets service: a person's accounts come with a Git service of their
+ * own, made for every request.
+ * @type {WeakMap<Services['secrets'], Map<string,Retry>>}
+ */
 const retries = new WeakMap();
 const passes = new WeakSet();
 const logins = createKeyedLocks();
@@ -286,13 +290,13 @@ export const cliAccountToken = ({ services, host }, account) =>
     const access = guardedAccess({ services, host }, account, login.dir);
     const local = await owns(host, login);
     if (!local) {
-      retries.get(services.git)?.delete(account.id);
+      retries.get(services.secrets)?.delete(account.id);
       return { ...sharedToken(login, host.now()), ...access };
     }
 
     await access.checkCurrent();
-    const pending = retries.get(services.git) ?? new Map();
-    retries.set(services.git, pending);
+    const pending = retries.get(services.secrets) ?? new Map();
+    retries.set(services.secrets, pending);
     const previous = pending.get(account.id);
     const retry = previous?.dir === login.dir ? previous : undefined;
     if (retry && host.now() < retry.at) {
@@ -324,7 +328,7 @@ export const cliAccountToken = ({ services, host }, account) =>
  * @returns {Promise<void>}
  */
 export const refreshCliAccounts = async (deps, retryOnly = false) => {
-  const pending = retries.get(deps.services.git);
+  const pending = retries.get(deps.services.secrets);
   if (retryOnly && !pending?.size) {
     return;
   }
@@ -333,7 +337,7 @@ export const refreshCliAccounts = async (deps, retryOnly = false) => {
   }
   passes.add(deps.services.git);
   try {
-    const list = await deps.services.git.listAccounts();
+    const list = await deps.services.git.listAllAccounts();
     const accounts = list
       .filter(
         account =>

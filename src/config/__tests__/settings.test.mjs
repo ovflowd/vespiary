@@ -72,6 +72,7 @@ describe('settings schema', () => {
       'executor',
       'gitPolicy',
       'mergeQueue',
+      'landing',
       'security',
       'janitor',
       'runners',
@@ -79,6 +80,10 @@ describe('settings schema', () => {
       'cluster',
       'requests',
     ]);
+    assert.deepEqual(settings.landing, {
+      minApprovals: 1,
+      countOwnApprovals: false,
+    });
     assert.deepEqual(settings.updates, {
       advisories: true,
       cluster: { auto: 'off', window: '00:00-00:00' },

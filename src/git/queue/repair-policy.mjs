@@ -1,4 +1,4 @@
-import { landPolicy } from '#config/sections/merge-queue.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 
@@ -139,11 +139,7 @@ function matches(requested, actual) {
  * @param {Project} project - Latest project
  * @param {Settings} settings - Current defaults */
 export function checkWorker(job, project, settings) {
-  const policy = landPolicy.parse({
-    ...settings.mergeQueue,
-    .../** @type {object} */ (project.providerOverrides.land),
-    .../** @type {object} */ (project.providerOverrides.mergeQueue),
-  });
+  const policy = resolveQueue(settings.mergeQueue, project.providerOverrides);
   if (
     !policy.enabled ||
     !policy.conflicts ||
@@ -157,7 +153,7 @@ export function checkWorker(job, project, settings) {
 /** Attempts whose answers are not in the result. */
 const UNUSED = new Set(['invalid', 'unavailable', 'rejected', 'discarded']);
 /** Attempts that do not count against `maxRepairAttempts`. */
-const FREE = new Set(['unavailable', 'accepted', 'discarded']);
+const FREE = new Set(['unavailable', 'accepted', 'discarded', 'recalled']);
 
 /** Models that could not run are skipped. After the list ends its last model
  * gets the remaining tries, and it also gets the last try of a longer list, so
@@ -263,9 +259,10 @@ export function reviewTarget(
   effective,
   reported
 ) {
-  const authors = prefix?.length
-    ? attempts.filter(a => !UNUSED.has(a.status))
-    : attempts.slice(-1);
+  const authors =
+    prefix?.length || attempts.some(a => a.status === 'recalled')
+      ? attempts.filter(a => !UNUSED.has(a.status))
+      : attempts.slice(-1);
   const actual = effective && execution(effective, reported);
   return models.find(target => {
     const choice = identity(target);

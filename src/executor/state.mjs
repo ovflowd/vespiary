@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { readJson } from '#core/fs.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
@@ -98,4 +100,46 @@ export const readJobSummary = async (paths, jobId) => {
     wrapper: state.wrapper ?? null,
     worktree: state.workspace?.cwd ?? null,
   };
+};
+
+/**
+ * Whether a job on this node may still use an account's login. Read from the
+ * saved states, which a restarted daemon has before it found its jobs again,
+ * and which go only once a job is over. A job being prepared may have picked
+ * the account without a word of it in its state yet.
+ *
+ * @param {Paths} paths - The daemon's paths
+ * @param {{ id: string, provider?: string }} account - The account, and its
+ * provider if that is still known
+ * @returns {Promise<boolean>} True while one may use it
+ */
+export const usesAccount = async (paths, { id, provider }) => {
+  /** @type {string[]} */
+  let names = [];
+  try {
+    names = await readdir(stateDir(paths));
+  } catch (error) {
+    if (!isNotFound(error)) {
+      throw error;
+    }
+  }
+
+  for (const name of names.filter(file => file.endsWith('.json'))) {
+    const state = await loadState(paths, name.slice(0, -'.json'.length));
+    if (!state) {
+      continue;
+    }
+
+    const { job, phase, accountId, fixAccountId } = state;
+    const picking =
+      phase !== 'launched' &&
+      (provider === undefined ||
+        job.provider === provider ||
+        job.firstFixModel?.startsWith(`${provider}:`));
+    if (picking || accountId === id || fixAccountId === id) {
+      return true;
+    }
+  }
+
+  return false;
 };

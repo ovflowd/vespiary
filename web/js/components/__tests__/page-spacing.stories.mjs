@@ -153,9 +153,12 @@ export const Profile = {
   render: () => html`<${ProfilePage} notifications />`,
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByRole('heading', { name: 'Quiet hours' });
+    await canvas.findByRole('heading', { name: 'This browser' });
     const cards = [...canvasElement.querySelectorAll('.preference-card')];
-    await expect(cards).toHaveLength(3);
-    await expectCardGaps(cards, 2);
-    await expectPagePadding(cards[2]);
+    await expect(
+      cards.map(card => card.querySelector('h2, h3')?.textContent)
+    ).toEqual(['This browser', 'Channels', 'Categories', 'Quiet hours']);
+    await expectCardGaps(cards, 3);
+    await expectPagePadding(cards[3]);
   },
 };

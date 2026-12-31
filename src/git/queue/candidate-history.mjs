@@ -133,7 +133,7 @@ const rebased = async (options, range, inspect) => {
 
 /** The one commit of a candidate that is no rebase: two parents for a kept
  * history. With conflict repair on, the executor copies the reviewed head.
- * Otherwise it writes a squash itself, as the project's profile.
+ * Otherwise it writes the squash message but keeps the reviewed author.
  * @param {GitOptions} options - The queue's own repository
  * @param {Work} work - Target, reviewed range and history policy
  * @param {string} tree - Content of the merged change
@@ -146,14 +146,18 @@ const single = async (options, work, tree) => {
   if (tree === current.trim()) {
     return { commits: [], first };
   }
-  if (!keep && !replays) {
-    return { commits: [{ tree, author: null }], first, title: title ?? '' };
-  }
   const source = await copied(
     options,
     head,
     keep ? undefined : work.subjects?.[head]
   );
+  if (source && !keep && !replays) {
+    return {
+      commits: [{ tree, author: source.author }],
+      first,
+      title: title ?? '',
+    };
+  }
 
   return source && { commits: [{ tree, ...source }], first };
 };

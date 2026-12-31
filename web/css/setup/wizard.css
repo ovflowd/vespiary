@@ -182,6 +182,10 @@
   min-width: 0;
   max-width: 100%;
 }
+/* Also below a line too long to have them beside it. */
+.setup-list > .between > .row-actions {
+  margin-inline-start: auto;
+}
 .setup-body .stack > p {
   margin: 0;
 }

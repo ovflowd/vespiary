@@ -34,7 +34,8 @@ async function prepare(ctx, id, target) {
   if (!entry) {
     throw conflict('No editable entry');
   }
-  edit(lane.entries, { action: 'remove', id }, 'merge-queue');
+  const caller = { by: 'merge-queue', at: ctx.clock.now() };
+  edit(lane.entries, { action: 'remove', id }, caller);
   const { base, key, terms } = old;
   return {
     old,
@@ -54,8 +55,10 @@ export async function removalFor(ctx, id, base) {
 
 /** Never follow a replaced job or a changed default base on confirmation.
  * @param {LaneContext} ctx - Queue services
- * @param {Pick<Approval,'detail'|'requestedBy'>} approval - Confirmed operation */
-export async function applyRemoval(ctx, approval) {
+ * @param {Pick<Approval,'detail'|'requestedBy'>} approval - Confirmed operation
+ * @param {{actorPersonId?:string|null,tokenId?:string}} [behind] - The person
+ * and token that asked, for the audit log */
+export async function applyRemoval(ctx, approval, behind) {
   const expected = snapshot.parse(approval.detail.removal);
   const { old, lane, removal } = await prepare(ctx, expected.id, expected.base);
   if (
@@ -71,6 +74,7 @@ export async function applyRemoval(ctx, approval) {
   await saveLane(ctx, old, lane);
   await ctx.services.audit.record({
     actor: approval.requestedBy,
+    ...behind,
     via: 'merge-queue',
     action: 'merge.remove',
     target: expected.id,

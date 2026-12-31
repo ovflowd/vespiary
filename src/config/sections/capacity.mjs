@@ -30,3 +30,39 @@ export const memoryOutcomeSchema = z.strictObject({
   peak: bytes,
   oom: z.boolean(),
 });
+
+export const cpuCores = z.number().min(0.01).max(9999.99).multipleOf(0.01);
+export const cpuAffinity = z
+  .string()
+  .max(256)
+  .regex(/^\d{1,5}(-\d{1,5})?(,\d{1,5}(-\d{1,5})?)*$/)
+  .refine(
+    value =>
+      value.split(',').every(range => {
+        const [first, last = first] = range.split('-').map(Number);
+        return first <= last;
+      }),
+    'Use CPU numbers or ascending ranges, such as 0-3,6'
+  );
+export const jobCpuSchema = z.strictObject({
+  cores: cpuCores.optional(),
+  affinity: cpuAffinity.optional(),
+});
+export const projectCpuSchema = jobCpuSchema.extend({
+  checkCores: cpuCores.optional(),
+});
+export const cpuOfferSchema = z.strictObject({
+  free: z.number().nonnegative(),
+  defaultCores: cpuCores.nullable(),
+  ceiling: cpuCores,
+});
+
+/** Resolve the same reservation at lease and launch.
+ * @param {unknown} input - Stored request
+ * @param {{defaultCores:number|null,ceiling:number}} node - Local bounds
+ * @returns {number|null} Capped cores or no quota
+ */
+export function requestedCores(input, node) {
+  const cores = jobCpuSchema.safeParse(input).data?.cores ?? node.defaultCores;
+  return cores === null ? null : Math.min(cores, node.ceiling);
+}

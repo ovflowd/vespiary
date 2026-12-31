@@ -9,6 +9,7 @@ import {
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
+import { isPersonToken, readerOf } from '../auth/rights.mjs';
 import { readScope, requestPosterOf } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 
@@ -27,6 +28,11 @@ function inboxAction(request) {
     request.method === 'POST'
       ? validate(notificationChange, request.body, 'body')
       : undefined;
+  if (change && isPersonToken(authOf(request))) {
+    throw forbidden(
+      'a token may not change what its person is told: do it on the dashboard'
+    );
+  }
   if (change?.action === 'test' && !authOf(request).personId) {
     throw forbidden('Sign in with a linked profile to test delivery.');
   }
@@ -44,7 +50,7 @@ export const inbox = async (ctx, request) => {
   const auth = authOf(request);
   const personId = auth.personId;
   const person = await (personId
-    ? ctx.services.people.get(personId, { idOnly: true })
+    ? readerOf(ctx.services, auth)
     : Promise.resolve(undefined));
   const projectIds = await readScope(ctx.services, auth);
   const change = inboxAction(request);

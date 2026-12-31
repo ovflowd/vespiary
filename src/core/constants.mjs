@@ -69,6 +69,8 @@ export const ERROR_STATUS = Object.freeze({
   E_INVALID_CONTINUATION: 400,
   E_UNAUTHENTICATED: 401,
   E_FORBIDDEN: 403,
+  // After E_FORBIDDEN: a client reads a bare 403 as the first code with it.
+  E_CONFIRM: 403,
   E_NOT_FOUND: 404,
   E_CONFLICT: 409,
   E_RATE_LIMITED: 429,
@@ -81,6 +83,7 @@ export const EVENT_TYPES = Object.freeze([
   'job.review',
   'job.leased',
   'job.started',
+  'job.limits',
   'job.progress',
   'job.succeeded',
   'job.failed',
@@ -117,6 +120,7 @@ export const EVENT_TYPES = Object.freeze([
   'ci.updated',
   'source.updated',
   'settings.changed',
+  'data.changed',
   'messaging.status',
   'messaging.inbound',
   'messaging.notify',
@@ -136,7 +140,9 @@ export const ID_PREFIX = Object.freeze({
   account: 'ac',
   project: 'p',
   person: 'pe',
+  group: 'gr',
   secret: 's',
+  pushDevice: 'pd',
   token: 't',
   node: 'n',
   usage: 'u',
@@ -150,6 +156,7 @@ export const ID_PREFIX = Object.freeze({
   fileRemote: 'fr',
   sourceWrite: 'sw',
   webUpload: 'wu',
+  conversation: 'wc',
 });
 
 /** Crockford base32, lower case: the alphabet of time-sortable ids. */

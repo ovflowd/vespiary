@@ -15,6 +15,7 @@ import { Loaded } from '../../components/ui/loaded.mjs';
 import { api } from '../../lib/api.mjs';
 import { ago, bytes } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { useProjects } from '../../lib/resources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { modelsOn } from './families.mjs';
@@ -30,13 +31,13 @@ import { modelsOn } from './families.mjs';
  */
 const Assign = ({ row, project, close }) => {
   const path = project ? 'projects' : 'orchestrators';
-  const answer = useResource(
+  const projects = useProjects(project);
+  const orchestrators = useResource(
     signal =>
-      project
-        ? api.get('/projects', { signal })
-        : api.get('/orchestrators', { signal }),
-    [path]
+      project ? Promise.resolve(null) : api.get('/orchestrators', { signal }),
+    [project]
   );
+  const answer = project ? projects : orchestrators;
   const [id, setId] = useState('');
   /** @type {any[]} */
   const items = answer.data?.[path] ?? [];

@@ -18,6 +18,7 @@ import {
   showJob,
 } from '../jobs.mjs';
 import { prettyLogs } from '../transcript.mjs';
+import { registerJobDiff } from './job-changes.mjs';
 import { registerReviewControls } from './job-review.mjs';
 import { registerMerge } from './merge-queue.mjs';
 import { JOB_ID } from './queue-changes.mjs';
@@ -398,5 +399,6 @@ export const registerJobCommands = (io, program) => {
   registerJobDiscussion(io, jobs);
   registerDelete(io, jobs);
   registerOutput(io, jobs);
+  registerJobDiff(io, jobs);
   registerResources(io, jobs);
 };

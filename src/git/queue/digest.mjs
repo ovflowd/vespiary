@@ -116,6 +116,7 @@ export function stamp(lane, now) {
       delete e.failedAt;
     }
     if (group(e) === 'Retired') {
+      delete e.accepted;
       e.leftAt ??= e.finishedAt ?? now;
     } else {
       delete e.leftAt;

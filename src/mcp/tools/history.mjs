@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+import {
+  listProjectScope,
+  visibleProject,
+  withVisibleParents,
+} from '#api/auth/scope/visibility.mjs';
+import { managedOnly } from '#api/routes/jobs.mjs';
 import { invalid } from '#core/errors.mjs';
 import {
   HISTORY_STATES,
@@ -27,6 +33,9 @@ export const searchInput = z
 
 /** The most jobs one page of `jobs_list` holds. */
 const MAX_PAGE = 200;
+
+/** The ids the summary of a delete names at most. */
+const LISTED_IDS = 10;
 
 /** The ids an audit entry lists at most. */
 const AUDITED_IDS = 100;
@@ -62,7 +71,7 @@ const deleteInput = args => {
  */
 const describeDelete = input => {
   if ('ids' in input) {
-    const listed = input.ids.slice(0, 10);
+    const listed = input.ids.slice(0, LISTED_IDS);
     const remaining = input.ids.length - listed.length;
     const suffix = remaining > 0 ? ` and ${remaining} more` : '';
 
@@ -133,7 +142,13 @@ export const historyTools = [
         throw invalid('pass before or after, not both');
       }
 
+      const projectIds = await listProjectScope(
+        call.services,
+        call.auth,
+        args.project
+      );
       const page = await call.services.jobs.page({
+        projectIds,
         state: args.state,
         project: args.project,
         parentId: args.parent,
@@ -143,6 +158,13 @@ export const historyTools = [
         after: args.after,
         limit: args.limit,
       });
+      if (projectIds) {
+        page.jobs = await withVisibleParents(
+          call.services,
+          call.auth,
+          page.jobs
+        );
+      }
       const names = await projectNames(call.services);
       const lines = page.jobs.map(job => jobLine(job, names));
       const span = page.jobs.length
@@ -180,17 +202,35 @@ export const historyTools = [
       const input = deleteInput(args);
       let label = '';
       if ('project' in input && input.project) {
-        const project = await call.services.projects.get(input.project);
+        const project = await visibleProject(
+          call.services,
+          call.auth,
+          input.project
+        );
         input.project = project.id;
         label = ` (${project.name})`;
       }
-      const snapshot = await call.services.jobs.preview(input);
+      const check = await managedOnly(call.ctx, call.auth);
+      const touched = new Set();
+      const snapshot = await call.services.jobs.preview(input, {
+        /** @param {string[]} ids - The projects of the jobs named */
+        check: ids => {
+          check?.(ids);
+          for (const id of ids) {
+            touched.add(id);
+          }
+        },
+      });
+      const [only] = touched;
 
       return confirmThen(call, {
+        projectId: touched.size === 1 ? only : null,
         tool: 'job_delete',
         target: 'project' in input ? (input.project ?? null) : null,
         snapshot,
         summary: `${describeDelete(input)}${label} — ${snapshot.count} matching`,
+        // A long list of ids is named in part.
+        whole: !('ids' in input) || input.ids.length <= LISTED_IDS,
         args: deleteArgs(input),
         ref: args.approval_ref,
         waitSec: args.wait_sec,
@@ -204,7 +244,7 @@ export const historyTools = [
           const deleted = await call.services.jobs.remove(
             { ...input, expected },
             call.actor,
-            { idOnly: true }
+            { idOnly: true, check }
           );
           await audit(call, 'jobs.delete', null, {
             ...('ids' in input ? {} : input),

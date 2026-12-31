@@ -53,6 +53,37 @@ td .change-list:not(dialog *) {
   background: var(--surface-2);
 }
 
+/* The commits of a job, each subject beside who wrote it and when. A long
+   list scrolls in a box of its own, so the files stay in reach. */
+.commit-list {
+  position: relative;
+  max-height: 18rem;
+  margin: 0;
+  /* Room for the focus ring of the copy buttons. */
+  padding: 0 0.3rem 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.commit-list > li {
+  flex-wrap: nowrap;
+  padding-block: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.commit-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.commit-subject {
+  flex: 1 0 50%;
+}
+@container page (max-width: 40rem) {
+  .commit-list > li {
+    flex-wrap: wrap;
+  }
+  .commit-subject {
+    flex-basis: 100%;
+  }
+}
+
 /* A write back's changes (components/changes-dialog.mjs): its counts and a
    button in a table cell or an approval, and the dialog with the file tree
    beside the selected file's diff. */
@@ -94,6 +125,7 @@ dialog.wide.full {
   flex-direction: column;
 }
 .changes-files > summary {
+  margin-inline: 0;
   padding: 0.5rem 0.75rem;
 }
 .changes-files > .disclosure-body {
@@ -336,6 +368,55 @@ dialog.wide.full {
     height: auto;
   }
   .changes-files > .disclosure-body {
+    max-height: 18rem;
+  }
+}
+/* A skill's files (components/skill-browser.mjs): the same tree above a
+   file's source, or beside it when the page leaves room for both. */
+.skill-browser {
+  container-type: inline-size;
+}
+.skill-files {
+  --files-height: min(40rem, calc(100vh - 12rem));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+.skill-files pre {
+  max-height: var(--files-height);
+}
+.skill-file > :last-child {
+  margin: 0;
+}
+/* Any `pre` wraps by default, which would leave Wrap lines without effect. */
+.skill-file pre:not(.md-wrap) {
+  white-space: pre;
+}
+.skill-files .changes-files > .disclosure-body {
+  max-height: 18rem;
+}
+.skill-files .tree-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@container (min-width: 39rem) {
+  .skill-files {
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+  .skill-files .changes-files > .disclosure-body {
+    max-height: var(--files-height);
+  }
+}
+/* On a page the sidebar and the docked chat take their width first, so a wide
+   window can leave no room for both. */
+@container page (max-width: 50rem) {
+  .changes:not(dialog *) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(20rem, 1fr);
+    height: auto;
+  }
+  .changes:not(dialog *) > .changes-files > .disclosure-body {
     max-height: 18rem;
   }
 }

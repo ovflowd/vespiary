@@ -220,7 +220,7 @@ it('shows batch members, the job at work and used tries next to each entry', () 
 
 it('says why a landing cannot be approved from here', () => {
   const landingDenied =
-    'Only an owner can approve landing, on the dashboard with a passkey.';
+    'Only an owner, or an admin or developer of the project, can approve landing, on the dashboard with a passkey.';
   const [, line] = compact([
     {
       name: 'demo',

@@ -14,13 +14,14 @@ import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { parseChangelog, releaseOrder } from '../../lib/release-notes.mjs';
+import { useCatalog } from '../../lib/resources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
-import { useResource } from '../../lib/use-resource.mjs';
 import { visibleText } from '../../lib/visible-text.mjs';
 import { Activity } from './activity.mjs';
+import { useReview } from './catalog-review.mjs';
 import { confirmRemovals, download, sourceLink } from './hubs.mjs';
-import { declaration, InstallCard } from './install-card.mjs';
+import { declaration, InstallCard, review } from './install-card.mjs';
 import { actionFor, listings } from './listings.mjs';
 import { policyText } from './policies.mjs';
 import { publicationInfo } from './publication-info.mjs';
@@ -89,14 +90,15 @@ function ToolAccess({ item }) {
     }`;
 }
 
-/**
- * @param {{item:any,apply:(input:any)=>void}} props - Selected item
+/** @param {{item:any,apply:(input:any)=>void,changed:boolean,onShow:()=>void}} props - Item under review, whether another version was saved since, and how to show that one
  * @returns {Markup} The listing's metadata, version history, and installation
  * controls
  */
-const Detail = ({ item, apply }) => {
+const Detail = ({ item, apply, changed, onShow }) => {
   const server = item.category === 'servers';
   const initial = actionFor(item);
+  const launch =
+    server && visibleText(JSON.stringify(declaration(item, initial), null, 2));
   const rows = [item, ...(item.related ?? [])];
 
   return html`<${MarketplaceDetail}
@@ -122,10 +124,16 @@ const Detail = ({ item, apply }) => {
     requirements=${html`<p>
         ${server ? 'Review the launch command, endpoints and secret references on each execution host.' : 'Requires a job with the skill enabled at installation or project scope.'}
       </p>
-      ${server && html`<pre>${visibleText(JSON.stringify(declaration(item, initial), null, 2))}</pre>`}`}
+      ${server && html`<pre>${launch}</pre>`}`}
     permissions=${html`<${ToolAccess} item=${item} />`}
     releases=${html`<${Versions} item=${item} />`}
-    review=${html`<${InstallCard} item=${item} initial=${initial} apply=${apply} />`}
+    review=${html`<${InstallCard}
+      item=${item}
+      initial=${initial}
+      apply=${apply}
+      changed=${changed}
+      onShow=${onShow}
+    />`}
   /> `;
 };
 
@@ -138,15 +146,15 @@ export const CatalogPanel = ({ id }) =>
     ? html`<${Catalog} id=${id} key=${id} />`
     : html`Owner access required.`;
 
-/**
- * @param {()=>Promise<void>} reload - Refresh declarations after a write
+/** @param {()=>Promise<void>} reload - Refresh declarations after a write
+ * @param {()=>void} saved - Hears of a declaration this page wrote itself
  * @returns {{
  * message: string;
  * pending: string;
- * apply: (input: unknown) => Promise<void>
+ * apply: (input: unknown) => Promise<void | false>
  * }} The feedback, pending action, and confirmed submission handler
  */
-function useCatalogAction(reload) {
+function useCatalogAction(reload, saved) {
   const [message, set] = useState('');
   const [pending, setPending] = useState('');
   /** @param {any} input - Owner action */
@@ -170,6 +178,9 @@ function useCatalogAction(reload) {
         }
       }
       await reload();
+      if (input.action !== 'approve') {
+        saved();
+      }
       set('Catalog updated');
     } catch (error) {
       set(String(error));
@@ -181,15 +192,18 @@ function useCatalogAction(reload) {
 }
 
 /**
+ * @param {any} [item] - Server, or a new version that compares itself with it
+ * @returns {any} The revision, if the item has one.
+ */
+const revisionOf = item => (item?.entry ?? item?.update)?.revision;
+
+/**
  * @param {{id?:string}} props - Optional detail
  * @returns {Markup} The marketplace result or listing detail with loading and
  * error feedback
  */
 const Catalog = ({ id }) => {
-  const resource = useResource(
-    signal => api.get('/mcp-servers', { signal }),
-    []
-  );
+  const resource = useCatalog();
   const data = resource.data ?? {};
   const items = listings(data);
   const item = items.find(row => row.id === id);
@@ -206,7 +220,16 @@ const Catalog = ({ id }) => {
       Object.assign(row, publicationInfo(row, data));
     }
   }
-  const { message, pending, apply } = useCatalogAction(resource.reload);
+  const { shown, changed, accept, restart } = useReview(item, revisionOf(item));
+  const { message, pending, apply } = useCatalogAction(
+    resource.reload,
+    restart
+  );
+  /** Goes on with the new declaration, from its top. */
+  const show = () => {
+    accept();
+    review();
+  };
   return html`<div class="stack">
     <${MarketBack} />
     ${!item && resource.loading && html`<${SkeletonCard} label="Loading marketplace item" />`}
@@ -214,9 +237,14 @@ const Catalog = ({ id }) => {
     <div role="status">${pending || message}</div>
     ${data.warning ? html`<strong>Potential instruction override or data exfiltration in catalog content.</strong>` : null}
     ${
-      item
+      shown
         ? html`<fieldset class="form-lock" disabled=${Boolean(pending)}>
-            <${Detail} item=${item} apply=${apply} />
+            <${Detail}
+              item=${shown}
+              apply=${apply}
+              changed=${changed && !pending}
+              onShow=${show}
+            />
           </fieldset>`
         : !resource.loading &&
           html`<${Empty} title="Listing unavailable"
@@ -230,10 +258,7 @@ const Catalog = ({ id }) => {
  * @returns {Markup} Links to other installed skill versions when available
  */
 export const SkillUpdates = () => {
-  const { data } = useResource(
-    signal => api.get('/mcp-servers', { signal }),
-    []
-  );
+  const { data } = useCatalog();
   const updates = listings(data ?? {}).filter(
     row =>
       row.category === 'skills' &&

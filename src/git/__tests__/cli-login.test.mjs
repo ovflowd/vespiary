@@ -14,8 +14,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { testAccount } from '#git/checks.mjs';
+import { cliLoginFlow } from '#git/cli-flows.mjs';
 import {
-  cliLoginFlow,
   cliLoginDir,
   readCliToken,
   startCliLogin,
@@ -1108,8 +1108,8 @@ it('rejects a stale refresh list after same-member sign-in changes the API', asy
     });
     const git = {
       ...t.services.git,
-      listAccounts: async () => {
-        const list = await t.services.git.listAccounts();
+      listAllAccounts: async () => {
+        const list = await t.services.git.listAllAccounts();
         assert.equal(list[0]?.apiUrl, old.apiUrl);
         // Simulate an endpoint migration while a refresh holds the old list.
         await t.store.run(
@@ -1224,6 +1224,11 @@ it('backs off after keyring, network, timeout, host and throttle errors without 
     },
   };
   const deps = { services, host };
+  // A person's accounts come with a Git service made for each request.
+  const anew = () => ({
+    services: { ...services, git: { ...services.git } },
+    host,
+  });
   const cached = await httpsToken(deps, account);
   assert.equal(cached.token, login.accessToken);
   host.gh = FAKE_CLI;
@@ -1236,7 +1241,7 @@ it('backs off after keyring, network, timeout, host and throttle errors without 
     status = code;
     const before = calls;
     now += delay - 1;
-    await httpsToken(deps, account);
+    await httpsToken(anew(), account);
     assert.equal(calls, before);
     now++;
     const shared = await httpsToken(deps, account);

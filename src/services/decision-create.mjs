@@ -1,4 +1,4 @@
-import { invalid, notFound } from '#core/errors.mjs';
+import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 import { parseInput } from '#core/validation.mjs';
@@ -6,8 +6,13 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { create } from './approval-create.mjs';
 import { DECISION_KIND } from './constants.mjs';
-import { decisionInput, isReviewAction } from './decision-input.mjs';
+import {
+  decisionInput,
+  isReviewAction,
+  proposalDecision,
+} from './decision-input.mjs';
 import { workRoot } from './decisions.mjs';
+import { MISSED, missedFollowUp } from './request-follow-up.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { ApprovalsDeps, Approval } from './types.d.ts' */
@@ -32,7 +37,7 @@ const linkedRequest = async (deps, ref) => {
     return null;
   }
   const request = await deps.store.get(
-    `SELECT job_id, status, approval_ref, requester_id, from_label FROM requests WHERE id = ?${forUpdate(deps.store)}`,
+    `SELECT id, job_id, status, waiting_on, wake_at, approval_ref, requester_id, from_label FROM requests WHERE id = ?${forUpdate(deps.store)}`,
     [ref]
   );
   if (!request) {
@@ -94,64 +99,84 @@ const validateChoices = (data, origin) => {
 const escalationReason = context =>
   cutText(context, 2000, { where: 'the approval has the whole text' });
 
+/** Files a validated decision, inside the caller's transaction.
+ * @param {ApprovalsDeps} deps - Approval store
+ * @param {{ title: string, expiresIn: number | undefined, detail: Omit<z.output<typeof proposalDecision>, 'title' | 'expires_in'> }} data - The decision
+ * @param {DecisionOrigin} origin - Trusted filing context
+ * @returns {Promise<Approval | null>} Recorded decision, or null when its
+ * request holds words the orchestrator has not heard
+ */
+const fileDecision = async (deps, { title, expiresIn, detail }, origin) => {
+  const work = detail.work_ref;
+  const request = await linkedRequest(deps, work);
+  const untold = await missedFollowUp(deps, request, { agentOnly: true });
+  if (untold) {
+    return null;
+  }
+  const jobId = request ? request.job_id : work;
+  const reviewAction = detail.options.find(option =>
+    isReviewAction(option.action)
+  )?.action;
+  let reviewSeriesId;
+  if (isReviewAction(reviewAction)) {
+    reviewSeriesId = await workRoot(deps, reviewAction.workItem);
+  }
+  const approval = await create(
+    deps,
+    {
+      kind: DECISION_KIND,
+      summary: title,
+      detail: {
+        ...detail,
+        detected: origin.detected ?? false,
+        landing: origin.landing,
+      },
+      requestedBy: request?.from_label ?? origin.by,
+      requesterId: request?.requester_id ?? origin.principal,
+      timeoutSec: expiresIn,
+      jobId,
+    },
+    {
+      system: true,
+      repeatable: true,
+      decisionKey: origin.key,
+      reviewSeriesId,
+      escalatedBy: request ? (origin.principal ?? origin.by) : undefined,
+      decisionRecipient: origin.by,
+    }
+  );
+  if (request && work && approval.state === 'pending') {
+    await deps.store.run(
+      "UPDATE requests SET kind = 'approval', waiting_on = 'human', approval_ref = ?, escalation_reason = ?, updated_at = ? WHERE id = ?",
+      [approval.ref, escalationReason(detail.context), deps.clock.now(), work]
+    );
+    await deps.tx.append(
+      'request.escalated',
+      { kind: 'request', id: work },
+      { requestId: work, ref: approval.ref }
+    );
+  }
+  return approval;
+};
+
 /** @param {ApprovalsDeps} deps - Approval store
- * @param {z.input<typeof decisionInput>} input - Decision, without trusted metadata
+ * @param {z.input<typeof proposalDecision>} input - Decision, without trusted metadata
  * @param {DecisionOrigin} origin - Trusted filing context
  * @returns {Promise<Approval>} Recorded decision
  */
 export const createDecision = async (deps, input, origin) => {
   const { title, expires_in, ...detail } = parseInput(
-    decisionInput,
+    origin.proposal ? proposalDecision : decisionInput,
     scrubRecord(input),
     'decision'
   );
   validateChoices({ title, expires_in, ...detail }, origin);
-  return deps.tx.run(async () => {
-    const work = detail.work_ref;
-    const request = await linkedRequest(deps, work);
-    const jobId = request ? request.job_id : work;
-    const reviewAction = detail.options.find(option =>
-      isReviewAction(option.action)
-    )?.action;
-    let reviewSeriesId;
-    if (isReviewAction(reviewAction)) {
-      reviewSeriesId = await workRoot(deps, reviewAction.workItem);
-    }
-    const approval = await create(
-      deps,
-      {
-        kind: DECISION_KIND,
-        summary: title,
-        detail: {
-          ...detail,
-          detected: origin.detected ?? false,
-          landing: origin.landing,
-        },
-        requestedBy: request?.from_label ?? origin.by,
-        requesterId: request?.requester_id ?? origin.principal,
-        timeoutSec: expires_in,
-        jobId,
-      },
-      {
-        system: true,
-        repeatable: true,
-        decisionKey: origin.key,
-        reviewSeriesId,
-        escalatedBy: request ? (origin.principal ?? origin.by) : undefined,
-        decisionRecipient: origin.by,
-      }
-    );
-    if (request && work && approval.state === 'pending') {
-      await deps.store.run(
-        "UPDATE requests SET kind = 'approval', waiting_on = 'human', approval_ref = ?, escalation_reason = ?, updated_at = ? WHERE id = ?",
-        [approval.ref, escalationReason(detail.context), deps.clock.now(), work]
-      );
-      await deps.tx.append(
-        'request.escalated',
-        { kind: 'request', id: work },
-        { requestId: work, ref: approval.ref }
-      );
-    }
-    return approval;
-  });
+  const filed = await deps.tx.run(() =>
+    fileDecision(deps, { title, expiresIn: expires_in, detail }, origin)
+  );
+  if (!filed) {
+    throw conflict(MISSED);
+  }
+
+  return filed;
 };

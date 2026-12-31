@@ -9,12 +9,15 @@ import { createBoardService } from './board.mjs';
 import { createCiService } from './ci.mjs';
 import { createEventsLogService } from './events-log.mjs';
 import { createFileRemotesService } from './file-remotes.mjs';
+import { createForwardsService } from './forwards.mjs';
 import { createGitService } from './git.mjs';
+import { createGroupsService } from './groups.mjs';
 import { createIntegrationCacheService } from './integration-cache.mjs';
 import { forgeProviders } from './issues/forge.mjs';
 import { createIssuesService } from './issues/index.mjs';
 import { createJobComments } from './issues/job-comments.mjs';
 import { createJobsService } from './jobs.mjs';
+import { createJoinCodesService } from './join-codes.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
 import { createLogsService } from './logs/index.mjs';
@@ -25,7 +28,9 @@ import { createNotificationLock } from './notification-lock.mjs';
 import { withAccessFeed } from './people-access.mjs';
 import { createPeopleService } from './people.mjs';
 import { createProjectsService } from './projects.mjs';
+import { createPushDevices } from './push-devices.mjs';
 import { createQueueService } from './queue.mjs';
+import { assertMayStillRemove } from './removal-asker.mjs';
 import { createRequestsService } from './requests.mjs';
 import { createReviewService } from './review/autopilot.mjs';
 import { createFollowupsService } from './review/followups.mjs';
@@ -48,7 +53,6 @@ import { createWebSessionsService } from './web-sessions.mjs';
  * @import {
  *   ApprovalsDeps,
  *   CreateServicesOptions,
- *   Person,
  *   ServiceDeps,
  *   Services,
  *   Job,
@@ -72,8 +76,10 @@ export const createServices = options => {
     verifyTerms: (...args) => verifyDecisionTerms(result, ...args),
     /** @param {Parameters<ApprovalsDeps['removeEntry']>[0]} approval - Confirmed removal
      * @returns {Promise<void>} */
-    removeEntry: approval =>
-      applyRemoval({ services: result, clock }, approval),
+    removeEntry: async approval => {
+      const behind = await assertMayStillRemove(deps, result, approval);
+      await applyRemoval({ services: result, clock }, approval, behind);
+    },
   });
   const {
     secrets: secretsService,
@@ -84,16 +90,17 @@ export const createServices = options => {
   } = services;
   const kv = createKvService(deps);
   const { audit, people } = services;
-  const requestServices = { paths, projects, settings, approvals, audit };
 
   /** @type {Services} */
   const result = {
     ...services,
-    secrets: secretsService,
     ci: createCiService(deps),
     jobComments: createJobComments(deps),
     jobs: createJobsService({ ...deps, paths }, { projects }),
-    requests: createRequestsService({ ...deps, ...requestServices, people }),
+    ...createConversations(deps, services, {
+      paths,
+      inbox: digestInbox(kv, clock, () => result),
+    }),
     board: createBoardService(deps),
     memories: createMemoriesService(deps, settings),
     runners: createRunnersService(deps, {
@@ -104,22 +111,20 @@ export const createServices = options => {
     fileRemotes: createFileRemotesService({ ...deps, secretsService }),
     sourceWrites: createSourceWritesService(deps),
     integrationCache: createIntegrationCacheService(deps),
-    webChat: createWebChatService({
-      ...deps,
-      people,
-      inbox: digestInbox(kv, clock, () => result),
-    }),
     usage: createUsageService(deps),
     usageWindows: createUsageWindowsService(deps),
     samples: createSamplesService(deps),
     nodes: createNodesService(deps),
     tunnelSessions: createTunnelSessions(deps),
     tokens: createTokensService(deps),
+    joinCodes: createJoinCodesService(deps),
+    forwards: createForwardsService(deps),
     terms: createTermsService(deps, { kv, audit }),
     eventsLog: createEventsLogService(deps),
     logs: createLogsService(deps),
     webSessions: createWebSessionsService(deps, { people }),
     kv,
+    pushDevices: createPushDevices(deps, kv),
     withNotificationLock: createNotificationLock(deps),
     leases: createLeasesService(deps),
     health: storeHealth(store),
@@ -134,8 +139,8 @@ export const createServices = options => {
  * @param {CreateServicesOptions} options - Paths and workflow tuning
  * @param {Pick<ApprovalsDeps,'verifyTerms'|'removeEntry'>} actions - Decisions needing the assembled services
  * @returns {Pick<Services, 'settings' | 'projects' | 'accounts' | 'issues' |
- * 'audit' | 'people' | 'secrets' | 'git' | 'approvals' | 'queue' | 'followups'
- * | 'reviews'>} The services that depend on one another.
+ * 'audit' | 'people' | 'groups' | 'secrets' | 'git' | 'approvals' | 'queue' |
+ * 'followups' | 'reviews'>} The services that depend on one another.
  */
 const createWorkflowServices = (deps, options, actions) => {
   const { paths } = options;
@@ -179,7 +184,7 @@ const createWorkflowServices = (deps, options, actions) => {
       paths,
       log,
     });
-  const issues = createIssuesService({ ...deps, projects, audit, provider });
+  const issues = createIssuesService({ ...deps, ...services, audit, provider });
   const kv = createKvService(deps);
   const approvals = createApprovalsService(
     projectDeps,
@@ -196,6 +201,7 @@ const createWorkflowServices = (deps, options, actions) => {
     issues,
     audit,
     people,
+    groups: createGroupsService(deps, { people }),
     secrets: secretsService,
     git,
     approvals,
@@ -208,6 +214,22 @@ const createWorkflowServices = (deps, options, actions) => {
       approvals,
       queue,
     }),
+  };
+};
+
+/** Requests and the dashboard chat, which shows what its people write on theirs.
+ * @param {ServiceDeps} deps - Shared service dependencies
+ * @param {ReturnType<typeof createWorkflowServices>} services - What requests use
+ * @param {{ paths: CreateServicesOptions['paths'], inbox: Parameters<typeof createWebChatService>[0]['inbox'] }} chat - Paths and inbox
+ * @returns {Pick<Services,'requests'|'webChat'>} The services */
+const createConversations = (deps, services, { paths, inbox }) => {
+  const { projects, settings, approvals, audit, people } = services;
+  const webChat = createWebChatService({ ...deps, people, inbox });
+  const requestDeps = { paths, projects, settings, approvals, audit, people };
+
+  return {
+    requests: createRequestsService({ ...deps, ...requestDeps, webChat }),
+    webChat,
   };
 };
 

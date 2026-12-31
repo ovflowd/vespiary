@@ -21,7 +21,8 @@ export const rolloutBody = z.strictObject({
 });
 /** @typedef {z.infer<typeof rolloutBody>} Control */
 /** @typedef {{id:string,name:string,from:string,channel:string,attempt:string,state:string,steps:string[],since:number,restore:boolean,detail?:string}} Step */
-/** @typedef {{primary:string,version:string,status:string,actor:string,nodes:Step[],automatic:boolean}} Plan */
+/** @typedef {{actorPersonId?:string|null,tokenId?:string}} Behind */
+/** @typedef {{primary:string,version:string,status:string,actor:string,behind?:Behind,nodes:Step[],automatic:boolean}} Plan */
 /**
  * Provides exact actions for both dry runs and execution.
  * @param {string} kind - Update channel

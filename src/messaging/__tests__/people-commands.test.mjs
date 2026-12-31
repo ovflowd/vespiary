@@ -59,28 +59,9 @@ describe('people chat commands', () => {
     const refused = await run('mel', '/people');
     assert.match(refused, /needs the owner role/);
     const help = await run('mel', '/help');
-    assert.doesNotMatch(help, /\/trust/);
+    assert.doesNotMatch(help, /\/allow/);
     const ownerHelp = await run('olga', '/help');
-    assert.match(ownerHelp, /\/trust/);
-  });
-
-  it('trusts a phone number as a new person, then links another to them', async () => {
-    const added = await run('olga', '/trust +49 1511 bob');
-    assert.match(added, /Usage|Unknown role/);
-    const created = await run('olga', '/trust +491511 Bob');
-    assert.match(created, /Added \*\*Bob\*\* on WhatsApp: member/);
-    const bob = await t.services.people.findByIdentity('whatsapp', '491511');
-    assert.equal(bob?.name, 'Bob');
-    const linked = await run('olga', '/trust 491512 bob');
-    assert.match(linked, /Linked \*\*Bob\*\*/);
-    const taken = await run('olga', '/trust 491512 Mel');
-    assert.match(taken, /Could not do that: .*already belongs to Bob/);
-    const approver = await run('olga', '/trust 491513 Ann approver');
-    assert.match(approver, /Ann\*\* on WhatsApp: approver/);
-    const usage = await run('olga', '/trust 4915');
-    assert.match(usage, /Usage/);
-    const badRole = await run('olga', '/trust 4915 Cy emperor');
-    assert.match(badRole, /Unknown role `emperor`/);
+    assert.match(ownerHelp, /\/allow/);
   });
 
   it('manages aliases and a description, and shows them without ids', async () => {
@@ -113,7 +94,9 @@ describe('people chat commands', () => {
     assert.match(nobody, /Usage/);
   });
 
-  it('sets and clears permissions', async () => {
+  it('takes permissions away, and gives none back without the passkey', async () => {
+    const badProject = await run('olga', '/allow Mel ask projects=nope');
+    assert.match(badProject, /unknown project nope/);
     const set = await run(
       'olga',
       '/allow Mel ask,request projects=web chats=group'
@@ -126,21 +109,26 @@ describe('people chat commands', () => {
       chats: ['group'],
       channels: null,
     });
-    const none = await run('olga', '/allow Mel none channels=wa');
-    assert.match(
-      none,
-      /may nothing; every project; DMs and groups; channels wa/
-    );
-    const reset = await run('olga', '/allow Mel default');
-    assert.match(reset, /may ask, request; every project/);
+    for (const [text, sentence] of /** @type {const} */ ([
+      ['/allow Mel default', 'in every project'],
+      ['/allow Mel ask projects=all chats=group', 'in every project'],
+      ['/allow Mel ask,approve projects=web', 'decide approvals in web'],
+    ])) {
+      const refused = await run('olga', text);
+      assert.ok(refused.includes(sentence), refused);
+      assert.match(refused, /this needs your passkey/);
+    }
+
+    const same = await t.services.people.get('Mel');
+    assert.deepEqual(same.permissions, mel.permissions);
+    const none = await run('olga', '/allow Mel none');
+    assert.match(none, /may nothing; projects web; DMs and groups/);
     const owner = await run('olga', '/allow Olga none');
     assert.match(owner, /an owner may always do everything/);
     const badAction = await run('olga', '/allow Mel fly');
     assert.match(badAction, /Unknown permission `fly`/);
     const badOption = await run('olga', '/allow Mel ask colour=red');
     assert.match(badOption, /Unknown option/);
-    const badProject = await run('olga', '/allow Mel ask projects=nope');
-    assert.match(badProject, /unknown project nope/);
     const usage = await run('olga', '/allow Mel');
     assert.match(usage, /Usage/);
   });

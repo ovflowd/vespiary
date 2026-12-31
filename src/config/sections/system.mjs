@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { httpUrl, origin, positiveInt, timezone } from '../fields.mjs';
-import { memorySize } from './capacity.mjs';
+import { cpuCores, memorySize } from './capacity.mjs';
 
 export const instanceSchema = z
   .strictObject({
@@ -66,6 +66,7 @@ const signingSchema = z
 export const limitsSchema = z.strictObject({
   memoryMax: memorySize.nullable().default(null),
   tasksMax: positiveInt.max(4_194_304).default(2048),
+  cpuCores: cpuCores.nullish(),
   cpuQuota: z
     .string()
     .regex(/^[1-9]\d{0,5}%$/)

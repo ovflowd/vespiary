@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { pathExists } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
@@ -14,8 +14,9 @@ import {
 import { mergeBases, resolveCommit } from './branches.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
+import { startOf } from './final-commits.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
-import { isIntegration } from './integration-job.mjs';
+import { isCheckRun, isIntegration } from './integration-job.mjs';
 import { loadMerge } from './merge-work.mjs';
 import { plainWorkspace } from './repair-workspace.mjs';
 import {
@@ -27,6 +28,7 @@ import {
 } from './repo-guard.mjs';
 import { readsHistory, shareHistory } from './review-history.mjs';
 import { TRACKING } from './tracking-refs.mjs';
+import { recover, saveUnfinished } from './unfinished.mjs';
 import { createWorkspaceContext } from './workspace-context.mjs';
 import {
   addWorktree,
@@ -41,6 +43,7 @@ import {
  * @import {
  *   FinalizeInput,
  *   FinalizeResult,
+ *   FinalNote,
  *   GuardSnapshot,
  *   RepairInput,
  *   Workspace,
@@ -187,9 +190,11 @@ const folderWorkspace = async (context, job, project) => {
     if (job.kind === 'review' && job.parentId) {
       throw new PermanentJobError('review commit unavailable outside Git');
     }
-    if (job.mode === 'rw') {
+    const checks = isCheckRun(job);
+    // Checks and their setup may change files, here the owner's own.
+    if (job.mode === 'rw' || checks) {
       throw new PermanentJobError(
-        `project ${project.name} is a plain folder, not a git repository: only read-only jobs can run there`
+        `project ${project.name} is a plain folder, not a git repository: ${checks ? 'checks need one' : 'only read-only jobs can run there'}`
       );
     }
 
@@ -219,12 +224,6 @@ const folderWorkspace = async (context, job, project) => {
     commonDir,
   });
   const cwd = subdir ? join(worktree, subdir) : worktree;
-  const cwdExists = await pathExists(cwd);
-  if (!cwdExists) {
-    throw new PermanentJobError(
-      `${subdir} does not exist at ${job.baseRef ?? 'HEAD'}`
-    );
-  }
 
   return {
     cwd,
@@ -267,17 +266,29 @@ export const createWorkspaceManager = deps => {
       return locks.run(project.id, async () => {
         await before?.();
 
-        if (project.sourceKind === 'git') {
-          const workspace = await gitWorkspace(context, job, project, auth);
-          return integrateBase(context, workspace, job, { auth });
-        }
-
-        if (isFileProject(project)) {
-          return snapshotWorkspace(context, job, project);
-        }
-        const workspace = await folderWorkspace(context, job, project);
-        return integrateBase(context, workspace, job);
+        return prepareWorkspace(context, job, project, auth);
       });
+    },
+
+    /** Keep stopped edits separate from the final commit.
+     * @param {Workspace} workspace - Stopped checkout
+     * @param {Job} job - Attempt
+     * @param {Project} project - Source
+     * @returns {Promise<void>} */
+    saveUnfinished(workspace, job, project) {
+      return locks.run(project.id, () =>
+        saveUnfinished(context, workspace, job, project)
+      );
+    },
+
+    /**
+     * What a checkout has before its job's agent starts.
+     *
+     * @param {Workspace} workspace - Prepared checkout
+     * @returns {Promise<FinalNote>} Commits that are not the job's
+     */
+    start(workspace) {
+      return startOf(context, workspace);
     },
 
     /** Check the target after fetching remote changes, and load what
@@ -370,3 +381,29 @@ export const createWorkspaceManager = deps => {
     },
   };
 };
+
+/** Recover before integrating a newer base so retained edits are included.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {Job} job - Current job
+ * @param {Project} project - Source
+ * @param {Record<string,string>} auth - Transport credentials
+ * @returns {Promise<Workspace>} Checkout for the agent */
+async function prepareWorkspace(context, job, project, auth) {
+  if (isFileProject(project)) {
+    const workspace = await snapshotWorkspace(context, job, project);
+    await recover(context, workspace, job, project);
+    return workspace;
+  }
+  const prepare = project.sourceKind === 'git' ? gitWorkspace : folderWorkspace;
+  const workspace = await prepare(context, job, project, auth);
+  await recover(context, workspace, job, project);
+  if (workspace.cwd !== workspace.root) {
+    const cwdExists = await pathExists(workspace.cwd);
+    if (!cwdExists) {
+      throw new PermanentJobError(
+        `${relative(workspace.root, workspace.cwd)} does not exist at ${job.baseRef ?? 'HEAD'}`
+      );
+    }
+  }
+  return integrateBase(context, workspace, job, { auth });
+}

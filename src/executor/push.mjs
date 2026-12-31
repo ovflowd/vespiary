@@ -50,7 +50,7 @@ const unadvertised = error => {
  * @param {VerifiedRef} target - Verified destination
  * @param {GitOptions} pushOptions - Private transport
  * @param {string[]} args - Hardened Git options
- * @returns {Promise<string | { destination: string; expected: string; advertise: () => Promise<string>; isProtected: (ref: string) => boolean; protectedRefs: Set<string>; prove?: Awaited<ReturnType<NonNullable<VerifiedRef['landings']>>>; }>}
+ * @returns {Promise<string | { refs:string, destination: string; expected: string; advertise: () => Promise<string>; isProtected: (ref: string) => boolean; protectedRefs: Set<string>; prove?: Awaited<ReturnType<NonNullable<VerifiedRef['landings']>>>; }>}
  * A verified push target, or the reason the push must be skipped.
  */
 export const inspectBranch = async (target, pushOptions, args) => {
@@ -92,13 +92,13 @@ export const inspectBranch = async (target, pushOptions, args) => {
   if (tips.error) {
     return tips.error;
   }
-  const { expected, protectedTip } = tips;
-  if (expected && protectedTip) {
-    throw conflict(SHARED_TIP, { tip: expected });
+  if (tips.expected && tips.protectedTip) {
+    throw conflict(SHARED_TIP, { tip: tips.expected });
   }
   return {
+    refs,
     destination,
-    expected,
+    expected: tips.expected,
     advertise,
     isProtected,
     prove,

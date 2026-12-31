@@ -35,6 +35,11 @@ export const Defaults = {
     });
     await expect(web).not.toBeChecked();
     await expect(jobs).toHaveValue('Off');
+    for (const name of ['Approvals', 'Requests']) {
+      await expect(
+        canvas.getByRole('combobox', { name: `${name} for Dashboard chat` })
+      ).toHaveValue('All');
+    }
     await expect(
       canvas.getByRole('link', { name: 'Connect Telegram' })
     ).toHaveAttribute('href', '#/profile/notifications?connect=telegram');
@@ -45,7 +50,12 @@ export const Defaults = {
       '/notifications',
       expect.objectContaining({
         channels: ['web'],
-        byChannel: { web: expect.objectContaining({ onlyCritical: ['job'] }) },
+        byChannel: {
+          web: expect.objectContaining({
+            kinds: ['approval', 'request', 'job'],
+            onlyCritical: ['job'],
+          }),
+        },
         action: 'delivery',
       })
     );

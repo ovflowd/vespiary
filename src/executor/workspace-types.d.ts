@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { Settings } from '#config/types.d.ts';
 import type { Paths } from '#core/types.d.ts';
 import type { Observer } from '#git/branches/ownership.mjs';
+import type { Names } from '#git/commit-names.mjs';
 import type { PushProject, Transport } from '#git/types.d.ts';
 import type { FailureKind, Job, Project } from '#services/types.d.ts';
 
@@ -18,6 +19,10 @@ export interface InstructionFile {
 }
 
 export interface Workspace {
+  /** Whether earlier edits are here, on a retry. */
+  recovered?: boolean;
+  /** Whether the branch has commits of an earlier attempt, on a retry. */
+  earlierCommits?: boolean;
   repositoryIdentity?: string | null;
   /** Where the agent runs. */
   cwd: string;
@@ -95,6 +100,7 @@ type BranchOwner = ReturnType<
   typeof import('#git/branches/ownership.mjs').jobBranchOwner
 >;
 export interface FinalizeInput {
+  names?: Names;
   landings?: LandingWatcher;
   owner?: BranchOwner;
   observe?: Observer;
@@ -118,6 +124,26 @@ export interface FinalizeInput {
   pushEnv: Record<string, string>;
   /** Added to the commit's environment (the signing shim's API access). */
   commitEnv?: Record<string, string>;
+  /** Set when Vespiary writes the final commits itself. */
+  seal?: SealPlan;
+}
+
+export interface FinalNote {
+  /** Up to here a job's branch is final. */
+  commit: string;
+  /** In a folder: what its other branches had before the agent started. */
+  others?: string[];
+}
+
+export interface SealPlan {
+  /** Makes the armored signature of a commit, or null for none. */
+  sign: ((data: Buffer) => Promise<string>) | null;
+  /** The daemon fetched from the Git host after the agent was done. */
+  fetched: boolean;
+  /** Throws once the job was stopped. */
+  check(): void;
+  /** Notes the newest final commit before it is pushed. */
+  record(commit: string): Promise<void>;
 }
 
 export interface FinalizeResult {
@@ -143,6 +169,8 @@ export interface FinalizeResult {
   commits: number;
   diffStat?: string;
   testsOnlyFix?: boolean;
+  /** Only tests changed, and none was removed. */
+  testsKept?: boolean;
   committed: boolean;
   pushed: boolean;
   error: string | null;
@@ -162,6 +190,11 @@ export interface WorkspaceManagerDeps {
 }
 
 export interface WorkspaceManager {
+  saveUnfinished(
+    workspace: Workspace,
+    job: Job,
+    project: Project
+  ): Promise<void>;
   refreshBase?(
     workspace: Workspace,
     job: Job,
@@ -192,13 +225,15 @@ export interface WorkspaceManager {
   snapshot(commonDir: string | null): Promise<GuardSnapshot | null>;
   repair(input: RepairInput): Promise<string[]>;
   finalize(input: FinalizeInput): Promise<FinalizeResult>;
+  start(workspace: Workspace): Promise<FinalNote>;
 }
 
 export interface GitOptions {
   /** The branch of the job, for a commit in its checkout. */
   branch?: string | null;
   allowNoMatch?: boolean;
-  input?: string;
+  input?: string | Uint8Array;
+  encoding?: 'utf8' | 'latin1';
   cwd?: string;
   env: Record<string, string>;
   timeoutMs?: number;
@@ -284,6 +319,7 @@ export interface WorkspaceContext {
 
 /** Saved object and the conditions under which it can be sent. */
 export interface SavedCommit {
+  names?: Names;
   /** Exact object to publish. */
   commit: string;
   /** Require a new branch or allow recovery of an earlier attempt. */

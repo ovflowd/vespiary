@@ -10,7 +10,6 @@ import { MergeBadge } from '../merge-badge.mjs';
 import { Tabs, TabPanel } from '../tabs.mjs';
 import { Badge } from '../ui/badge.mjs';
 import { StateBadge } from '../ui/state-badge.mjs';
-import { expectHeaderAlignment } from './header-alignment.mjs';
 import { openQueue } from './merge-fixtures.mjs';
 import { policySettings } from './policy-settings.mjs';
 
@@ -155,10 +154,11 @@ export const Several = {
     if (!heading || !badge) {
       throw new Error('Missing merge queue header');
     }
+    // The status starts its own line, at the same inset as the name.
+    const [name, status] = [heading, badge].map(e => e.getBoundingClientRect());
+    await expect(Math.abs(status.left - name.left)).toBeLessThan(1);
+    await expect(status.top).toBeGreaterThanOrEqual(name.bottom);
     const narrow = matchMedia('(width < 720px)').matches;
-    if (!narrow) {
-      await expectHeaderAlignment(heading, badge);
-    }
     const original = card.style.width;
     try {
       const widths = narrow ? [320, 390] : [720, 820, 940];

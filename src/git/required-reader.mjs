@@ -1,15 +1,17 @@
 import { z } from 'zod';
 
+import { qualifiedBranchName } from './branches/work-target.mjs';
 import { githubRepository } from './github-repository.mjs';
 import { hostDeps } from './host-deps.mjs';
 import {
+  namesChecks,
   NoRequiredChecks,
   requiredChecks,
   requiredContexts,
 } from './required-ci.mjs';
 
 /** @import { Observation, Requirement } from './required-ci.mjs' */
-/** @typedef {((sha:string,named?:boolean,selected?:string[],options?:{observe?:(result:Observation)=>void,presenceOnly?:boolean,protectedCI?:boolean})=>Promise<boolean>) & {requirements?:()=>Promise<Requirement[]>}} CheckReader */
+/** @typedef {((sha:string,named?:boolean|'configured',selected?:string[],options?:{observe?:(result:Observation)=>void,presenceOnly?:boolean,protectedCI?:boolean,advisory?:boolean})=>Promise<boolean>) & {requirements?:()=>Promise<Requirement[]>}} CheckReader */
 /** @import { HostDeps } from './types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -20,7 +22,8 @@ import {
  * @param {Project} project - Repository
  * @param {string} base - Protected branch
  * @param {HostDeps} [host] - Reaches GitHub
- * @returns {Promise<CheckReader>} Required checks reader
+ * @returns {Promise<CheckReader>} Required checks reader. With 'configured', it
+ * only looks whether the branch names any check
  */
 export const requiredCheckReader = async (
   ctx,
@@ -34,7 +37,9 @@ export const requiredCheckReader = async (
   const read = path => get(`/${path}`);
   /** @type {CheckReader} */
   const ready = (sha, named, selected, options) =>
-    requiredContexts(read, base, sha, { named, selected, ...options });
+    named === 'configured'
+      ? namesChecks(read, base)
+      : requiredContexts(read, base, sha, { named, selected, ...options });
   /** @returns {Promise<Requirement[]>} Current base requirements */
   ready.requirements = async () => {
     const rule = await requiredChecks(read, base, true);
@@ -42,6 +47,19 @@ export const requiredCheckReader = async (
   };
   return ready;
 };
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned remote
+ * @param {string} base - Protected branch
+ * @returns {Promise<CheckReader>}
+ * The check reader scoped to the selected project and base.
+ */
+export const checkReader = (ctx, project, base) =>
+  (ctx.requiredChecks ?? requiredCheckReader)(
+    ctx,
+    project,
+    qualifiedBranchName(base)
+  );
 
 const tip = z.object({
   object: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }),
