@@ -4,7 +4,7 @@ import { fromJson } from '#store/columns.mjs';
 import { assignments, forUpdate } from '#store/sql.mjs';
 
 import { matchingReport } from './followup-match.mjs';
-import { followupOutcomes, refOf } from './followup-rules.mjs';
+import { followupOutcomes, LEARNED, refOf } from './followup-rules.mjs';
 import { reportersOf } from './followup-work.mjs';
 
 /** @import {Context} from './followup-filing.mjs' */
@@ -127,8 +127,9 @@ export async function saveDecision({ store, clock }, row, change) {
  * @returns {Promise<Row[]>} Cards the reference could name */
 function outcomeCards({ deps: { store }, root }, source, ref) {
   return store.all(
+    // Only numbers say whether a test is repaired, so no review closes it.
     `SELECT f.* FROM review_followups f WHERE f.project_id=? AND f.source_digest=? AND f.duplicate=0
-     AND (f.fingerprint LIKE ? OR EXISTS (SELECT 1 FROM review_followup_aliases a
+     AND f.reason<>'${LEARNED}' AND (f.fingerprint LIKE ? OR EXISTS (SELECT 1 FROM review_followup_aliases a
        WHERE a.followup_id=f.id AND a.project_id=f.project_id AND a.source_digest=f.source_digest AND a.fingerprint LIKE ?))
      AND ((f.landed=1 AND f.private_context=0) OR f.job_id=? OR
        ',' || f.works || ',' LIKE ?) ${forUpdate(store)}`,

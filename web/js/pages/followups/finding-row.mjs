@@ -24,7 +24,12 @@ import { classLabel, siteOf, statusOf } from './filters.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /** Rules of bugs that no review filed, so there is no review to open. */
-const NOTICED = new Set(['noticed', 'noticed-by-job', 'outside-report']);
+const NOTICED = new Set([
+  'learned',
+  'noticed',
+  'noticed-by-job',
+  'outside-report',
+]);
 /**
  * @typedef {{id: string; groupId?: string; site?: string; project: string; projectId: string;
  * privateContext?: boolean; canExport?: boolean}} FindingSelection
@@ -206,6 +211,19 @@ const Summary = ({ item, decide }) =>
   </td>`;
 
 /**
+ * @param {string} rule - Why the finding was filed
+ * @returns {Markup | string} Where it is from
+ */
+const filedBy = rule => {
+  if (rule === 'learned') {
+    return 'Learned from the checks';
+  }
+  return NOTICED.has(rule)
+    ? 'Noticed outside a review'
+    : html`Filed by <${UserLink} actor="review-autopilot" />`;
+};
+
+/**
  * @param {{id:string,expanded:boolean,item:any,file:string,colspan:number}} props - Evidence and history
  * @returns {Markup} The expandable row with the finding's context
  */
@@ -234,7 +252,7 @@ function FindingDetail({ id, expanded, item, file, colspan }) {
           ${!NOTICED.has(item.rule) && html`<a href=${href(jobPath(item.reviewId))}>Review report</a><${RelatedRunAgain} id=${item.reviewId} />`}
         </div>
         <div class="row">
-          ${NOTICED.has(item.rule) ? 'Noticed outside a review' : html`Filed by <${UserLink} actor="review-autopilot" />`}
+          ${filedBy(item.rule)}
           <${Time} at=${item.createdAt} />
           ${item.reports > 1 && html`<span>Reported ${item.reports} times, last <${Time} at=${item.seenAt} /></span>`}
           ${item.dismissedAt && html`Closed by <${UserLink} actor=${item.dismissedBy || 'Unknown'} /> <${Time} at=${item.dismissedAt} />`}

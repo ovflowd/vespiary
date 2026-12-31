@@ -14,6 +14,9 @@ export const KNOWN_CHECK = 'known-check';
 /** Rule of a blocker that triage or the owner let through. */
 export const TRIAGED = 'triaged-release';
 
+/** Rule of a flaky or slow test, as landed work showed it. */
+export const LEARNED = 'learned';
+
 /** Rules of a bug noticed outside a review, by how far it may be acted on.
  * One reported by somebody who may not start work waits for a person, one
  * from a job waits for somebody to queue it, and the daemon takes the rest. */

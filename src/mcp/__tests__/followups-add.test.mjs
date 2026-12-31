@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { contributors } from '#git/contributors.mjs';
+import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
@@ -535,3 +536,41 @@ for (const [whose, asked] of /** @type {const} */ ([
     );
   });
 }
+
+it('leaves a repair of tests to the daemon and to people', async t => {
+  const env = await setup(t, { git: true });
+  const { d, services, project, orchestrator, records } = env;
+  // Looked at today, so that the upkeep keeps the record made by hand.
+  await services.followups.tick();
+  const id = 'a'.repeat(64);
+  const finding = {
+    class: 'other',
+    severity: 'medium',
+    suggestion: 'Flaky test "pays twice"',
+    location: { file: 'tests on main', symbol: 'flaky aaaaaaaa', line: 1 },
+    learned: { kind: 'flaky', branch: 'main' },
+  };
+  const now = Date.now();
+  const store = openStore(d.daemon.ctx.config.store);
+  t.after(() => store.close());
+  await store.run(
+    `INSERT INTO review_followups (id,project_id,fingerprint,work_id,review_id,head,source_digest,finding,reason,private_context,works,created_at,seen_at,checked_at)
+     VALUES (?,?,?,'','','HEAD','',?,'learned',0,'',?,?,?)`,
+    [id, project.id, id, JSON.stringify(finding), now, now, now]
+  );
+
+  const listed = await ok(orchestrator, 'followups_list');
+  const named = await call(orchestrator, 'followups_clean_up', {
+    project: 'demo',
+    include: [id],
+  });
+  const all = await call(orchestrator, 'followups_clean_up', {
+    project: 'demo',
+  });
+
+  assert.match(listed.text, /followups_clean_up does not take it/);
+  assert.match(named.text, /Not open for a clean-up/);
+  assert.match(all.text, /Nothing to clean up in demo$/);
+  const [record] = await records();
+  assert.equal(record.jobId, null);
+});

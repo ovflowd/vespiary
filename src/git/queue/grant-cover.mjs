@@ -1,4 +1,5 @@
-import { onOneLine, truncate } from '#core/text.mjs';
+import { cutText, onOneLine, truncate } from '#core/text.mjs';
+import { repairedTests } from '#services/queue/self-started.mjs';
 
 import { ownPart } from '../contributors.mjs';
 import { ORCHESTRATOR } from './constants.mjs';
@@ -7,6 +8,7 @@ import { inherited, ofThisVersion } from './entry-approvals.mjs';
 import { replaced } from './range-approval.mjs';
 import { vetted } from './repair-policy.mjs';
 
+/** @import { DecisionInput } from '#services/decision-types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @import { policyFor } from './policy.mjs' */
 /** @typedef {Pick<Lane,'entries'|'grant'>} Granted */
@@ -89,8 +91,22 @@ function outsideGrant(parts, grant) {
   }
 }
 
-/** Longest path a person is shown. */
+/** Longest path or test name a person is shown. */
 const SHOWN = 200;
+
+/** As many tests as can wait in a project. */
+const TESTS_NAMED = 20;
+
+/** Nothing tells whether a repaired test still runs, so a person is told.
+ * @param {Entry[]} parts - Work that would land
+ * @returns {string} That, with the names of the tests */
+function unchecked(parts) {
+  const names = repairedTests(parts).filter(name => onOneLine(name));
+  const more = names.length - TESTS_NAMED;
+  const listed = names.slice(0, TESTS_NAMED).map(shownPath).join(', ');
+  const list = listed && `: ${listed}${more > 0 ? ` and ${more} more` : ''}`;
+  return `Vespiary did not check that ${listed ? 'these' : 'the repaired'} tests ran, so a removed or renamed one would look repaired${list}.`;
+}
 
 /** @param {Entry} entry - Work to land
  * @param {Entry[]} [parts] - It and the earlier work that lands with it
@@ -100,12 +116,30 @@ const SHOWN = 200;
 export function unaskedChange(entry, parts = [entry]) {
   const { candidate, head, reviewedBase, protectedChange: note } = entry;
   // Work without a candidate cannot land, and is read while it gets one.
-  const unasked = parts.some(part => part.selfStarted || part.ciRepairWork);
-  if (!candidate || !unasked) {
+  if (!candidate) {
     return;
   }
   const current = note?.head === head && note.base === reviewedBase;
   const path = current ? note.path : null;
+  // Nobody can tell from its output whether a test still asks the same.
+  if (parts.some(part => part.testRepair)) {
+    // A protected file is never left out for what a test file may do.
+    const look = [
+      path && `it changes ${shownPath(path)}`,
+      path === null && 'which files it changes could not be checked',
+      current && note.eased,
+    ]
+      .filter(Boolean)
+      .join('; ');
+    // One test file can be both what is named and what the guess is about.
+    const once = path
+      ? look.replace(`; ${shownPath(path)} `, ', which ')
+      : look;
+    return `Needs you: this work repairs flaky or slow tests, and a person approves each such landing.${once && ` Look first: ${once}.`} ${unchecked(parts)}`;
+  }
+  if (!parts.some(part => part.selfStarted || part.ciRepairWork)) {
+    return;
+  }
   if (path === '') {
     return;
   }
@@ -116,7 +150,23 @@ export function unaskedChange(entry, parts = [entry]) {
   return `${why}, and it changes ${shownPath(path)}.`;
 }
 
-/** @param {string} path - A changed file
+/** Longest context a decision takes. */
+const CONTEXT_MAX = 12_000;
+
+/** An agent words its own request to land, so the warning goes on that too.
+ * @param {DecisionInput} input - What the agent asks
+ * @param {Entry} entry - Work it asks about
+ * @returns {DecisionInput} It, saying first what a repair of tests leaves open */
+export function withWarning(input, entry) {
+  const warned = entry.testRepair && unaskedChange(entry);
+  if (!warned) {
+    return input;
+  }
+  const context = cutText(`${warned} ${input.context}`, CONTEXT_MAX);
+  return { ...input, context };
+}
+
+/** @param {string} path - A changed file, or another name from the project
  * @returns {string} It in a sentence */
 export const shownPath = path =>
   `\`${truncate(onOneLine(path).replaceAll('`', "'"), SHOWN)}\``;

@@ -9,9 +9,11 @@ import { DRIVERS } from '#test/stores.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { unaskedChange } from '../grant-cover.mjs';
+import { fileDecision } from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
 import { noteReviewedChange } from '../protected-change.mjs';
 import { readLane, saveLane } from '../state.mjs';
+import { orchestrated } from './orchestrator-approval-lab.mjs';
 import { entriesOf, filesAt, lab, settle, shown } from './queue-lab.mjs';
 import { policy, repairs, script } from './repair-lab.mjs';
 
@@ -93,16 +95,35 @@ async function seed(repo) {
 
 /** Reviewed work on its own branch, put in the queue.
  * @param {Lab} repo - Fixture
- * @param {{start:string,name:string,files:Record<string,string|null>,by?:string}} change - What it does, and who queued its job
+ * @param {{start:string,name:string,files:Record<string,string|null>,by?:string,metadata?:any}} change - What it does, who queued its job and how
  * @returns {Promise<string>} Its job */
-async function offer(repo, { start, name, files, by = VESPIARY }) {
+async function offer(repo, { start, name, files, by = VESPIARY, metadata }) {
   await repo.work('switch', '-qC', name, start);
   await put(repo, files);
   await repo.commit(name, {});
   repo.hooks.queuedBy = by;
-  const item = await repo.submit(start);
+  const item = await repo.submit(start, undefined, metadata);
   await repo.review(item);
   return item.id;
+}
+
+/** How a repair of tests is queued. */
+const testRepair = /** @type {any} */ ({
+  testRepair: true,
+  repairedTests: ['adds', 'takes'],
+});
+
+const repairNeeds =
+  'Needs you: this work repairs flaky or slow tests, and a person approves each such landing. Vespiary did not check that these tests ran, so a removed or renamed one would look repaired: `adds`, `takes`.';
+
+/** @param {Lab} repo - Fixture
+ * @param {string} id - Waiting repair
+ * @returns {Promise<any>} Its request, which names the tests */
+async function namesTests(repo, id) {
+  const entry = await shown(repo, id);
+  const request = await repo.t.services.approvals.get(entry.decisionRef);
+  assert.ok(JSON.stringify(request).includes(repairNeeds));
+  return entry;
 }
 
 /** @param {string} path - Protected path
@@ -281,6 +302,69 @@ for (const driver of DRIVERS) {
       for (const [index, { path }] of takenTests.entries()) {
         await asks(repo, waiting[index], path);
       }
+    });
+
+    for (const approvalMode of /** @type {const} */ ([
+      'standing',
+      'automatic',
+    ])) {
+      it(`names the tests of a repair under ${approvalMode} approval`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await lab(t, { ...settings, approvalMode });
+        const start = await seed(repo);
+        repo.hooks.queuedBy = PERSON;
+        const first = await repo.submit(start, undefined, testRepair);
+        await repo.work('switch', '-qC', 'fix', start);
+        await put(repo, { 'code.mjs': 'export const one = 1;\n' });
+        await repo.commit('fix', {});
+        // A job that continues the repair, which nothing else marks.
+        const fix = await repo.submit(start, first.id);
+        await repo.review(fix);
+
+        await settled(repo, [], [fix.id]);
+
+        const entry = await namesTests(repo, fix.id);
+        assert.equal(entry.grantReason, repairNeeds);
+      });
+    }
+
+    it('names the tests where the orchestrator may approve and asks', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await orchestrated(t);
+      const start = await seed(repo);
+      const files = { 'code.mjs': 'export const one = 1;\n' };
+      const change = { start, name: 'repair', files, metadata: testRepair };
+      const id = await offer(repo, { ...change, by: PERSON });
+
+      await settled(repo, [], [id]);
+
+      const { candidate = '', decisionRef } = await namesTests(repo, id);
+      // With that request gone, an agent asks in its own words.
+      const { approvals } = t.services;
+      const own = await approvals.get(String(decisionRef));
+      await approvals.cancel(own.id, { by: 'person:operator' });
+      const filed = await fileDecision(
+        repo.ctx,
+        {
+          title: 'Land it',
+          context: 'All good.',
+          options: [
+            {
+              label: 'Land tested commit',
+              consequence: 'Lands.',
+              action: { type: 'land', workItem: id, sha: candidate },
+            },
+            { label: 'Keep parked', consequence: 'Waits.' },
+          ],
+          work_ref: id,
+          expires_in: 3600,
+          default: 'Keep parked',
+        },
+        { by: `job:${id}` }
+      );
+      const asked = await approvals.get(filed.ref);
+      assert.notEqual(filed.ref, decisionRef);
+      assert.ok(JSON.stringify(asked).includes(`${repairNeeds} All good.`));
     });
 
     it('asks about work built before the queue noted its changes', async () => {
@@ -554,6 +638,38 @@ describe('a note of the change', () => {
     });
 
     assert.equal(work.protectedChange?.path, 'vendored');
+  });
+
+  it('names a protected file before a weakened test ahead of it', async () => {
+    await using repo = await tempDirectory('vsp-order-');
+    const options = { cwd: repo.path, env: { PATH: process.env.PATH ?? '' } };
+    await git(['init', '--quiet'], options);
+    /** @param {string} test - Text of a test file
+     * @param {string} gate - What the checks of `package.json` run
+     * @returns {Promise<string>} A tree with both */
+    const tree = async (test, gate) => {
+      await writeFile(join(repo.path, '0.test.mjs'), test);
+      const scripts = { scripts: { test: gate } };
+      await writeFile(join(repo.path, 'package.json'), JSON.stringify(scripts));
+      await git(['add', '--all'], options);
+      const written = await git(['write-tree'], options);
+      return written.trim();
+    };
+    const reviewedBase = await tree("test('a', run);\n", 'node --test');
+    const head = await tree('\n', 'true');
+    const lane = /** @type {any} */ ({ entries: [] });
+    const source = /** @type {Job} */ (
+      /** @type {unknown} */ ({ createdBy: VESPIARY, metadata: {} })
+    );
+    const p = /** @type {any} */ ({ setupCommand: null });
+    const rules = { checks: [], regenerate: [] };
+    const work = /** @type {Entry} */ ({ ...entry, head, reviewedBase });
+
+    const noted = { lane, entry: work, source, p, policy: rules };
+
+    await noteReviewedChange(options, noted);
+
+    assert.equal(work.protectedChange?.path, 'package.json');
   });
 
   it('keeps a path from ending its quotes', () => {
