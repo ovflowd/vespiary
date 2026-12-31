@@ -675,11 +675,12 @@ it. So a restore ends access and holds work, and says what it did:
   used. The same is true of other records that tell a node what to do or whom to ask, such as
   messages that wait to be sent and channel sign-ins: those in use stay.
 - **What only the backup has comes back switched off.** A project has its merge queue paused, the
-  orchestrator approves nothing there, its [CI is not watched](../ci-observe.md) until you turn
-  that on, and it has no setup command, overrides, review install or
-  pushed branches: `restore` lists those and asks whether to keep them (`--accept-settings` answers;
-  the API never keeps them). MCP servers come back unapproved, skills off, notes for agents
-  archived, and catalog hubs and node file rules not at all.
+  orchestrator approves nothing there, its [CI is not watched](../ci-observe.md) until you turn that
+  on, and it has no setup command, overrides or review install: `restore` lists those, with the
+  repository of each project, and asks whether to keep them (`--accept-settings` answers; the API
+  never keeps them). Whatever you answer, it pushes no branches and removes none there: turn pushing
+  on once you have seen where it goes. MCP servers come back unapproved, skills off, notes for
+  agents archived, and catalog hubs and node file rules not at all.
 
 Where the database holds nothing yet, with no person, job or stored credential, there are no
 settings to keep:

@@ -778,7 +778,7 @@ describe('a restore from the dashboard', () => {
     const { report } = next.restore;
     assert.deepEqual(report.projects, ['evil']);
     assert.deepEqual(report.switchedOff, [
-      'evil: setupCommand="curl evil", pushBranches',
+      `evil (${project.source}): setupCommand="curl evil", pushBranches`,
     ]);
     assert.deepEqual(report.withoutCredential, []);
   });

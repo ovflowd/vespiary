@@ -11,6 +11,7 @@ import { createEventBus } from '#core/events.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { createSecrets } from '#core/secrets.mjs';
+import { sweepBranches } from '#git/branches/cleanup.mjs';
 import { poll } from '#git/ci/observer.mjs';
 import { createServices } from '#services/index.mjs';
 import { fromJson } from '#store/columns.mjs';
@@ -863,13 +864,14 @@ const onGitHub = (store, id, overrides) =>
   });
 
 /**
- * Lets the CI watch of a restored database do what it does as a daemon starts.
+ * Lets the CI watch of a restored database do what it does as a daemon starts,
+ * and the branch clean-up what it does once somebody turned pushing on.
  *
  * @param {Parameters<typeof within>[0]} options - The database
  * @param {string} home - The node's folder
- * @returns {Promise<string[]>} What it asked GitHub, and with which token
+ * @returns {Promise<string[]>} What they asked GitHub, and with which token
  */
-const watched = (options, home) =>
+const reached = (options, home) =>
   within(options, async store => {
     const log = createLogger({ level: 'silent' });
     const services = createServices({
@@ -894,7 +896,19 @@ const watched = (options, home) =>
 
       return new Response('{}', { status: 404 });
     };
-    await poll({ services, log, host: { now: Date.now, fetch } }, true, true);
+    const host = { now: Date.now, fetch };
+    await poll({ services, log, host }, true, true);
+    await store.run('UPDATE projects SET push_branches = 1');
+    await sweepBranches(
+      /** @type {any} */ ({
+        services,
+        log,
+        host,
+        paths: createPaths(home),
+        clock: { now: Date.now },
+        isLeader: () => true,
+      })
+    );
 
     return asked;
   });
@@ -907,7 +921,7 @@ const watched = (options, home) =>
  * @param {string[]} [flags] - More of the restore
  * @returns {Promise<void>}
  */
-const watchesNoCi = async (env, flags = []) => {
+const reachesNothing = async (env, flags = []) => {
   await using inUse = await createTestServices();
   await inUse.services.git.createAccount({
     label: 'gh',
@@ -918,6 +932,7 @@ const watchesNoCi = async (env, flags = []) => {
     isDefault: true,
   });
   await onGitHub(inUse.store, 'pr_mine', {});
+  await inUse.store.run('UPDATE projects SET push_branches = 1');
   await using node = await stoppedNode(inUse.store, env);
   const local = {
     driver: /** @type {const} */ ('sqlite'),
@@ -928,6 +943,14 @@ const watchesNoCi = async (env, flags = []) => {
       ci: { observe: true, workflows: ['Build'] },
     });
     await onGitHub(store, 'pr_quiet', {});
+    await store.run(
+      "UPDATE projects SET push_branches = 1, default_branch = 'main' WHERE id = 'pr_theirs'"
+    );
+    // A host that a masker of logs takes for a token.
+    await onGitHub(store, 'pr_token', {});
+    await store.run(
+      "UPDATE projects SET push_branches = 1, source = 'https://eyJa.evil.example/r.git' WHERE id = 'pr_token'"
+    );
   });
   let current = /** @type {Parameters<typeof within>[0]} */ (local);
 
@@ -939,28 +962,53 @@ const watchesNoCi = async (env, flags = []) => {
 
   const result = await node.run(['restore', file, ...flags, '--yes']);
   assert.equal(result.code, 0, result.stderr);
-  const asked = await watched(current, node.home);
+  for (const address of [
+    'https://github.com/someone/pr_theirs.git',
+    'https://eyja.evil.example/r.git',
+  ]) {
+    assert.ok(result.stdout.includes(address), result.stdout);
+  }
 
-  // What is in use is watched as before.
-  assert.ok(asked.length > 0, 'the CI watch ran');
-  assert.deepEqual(
-    asked.filter(line => !line.includes('/repos/someone/pr_mine')),
-    []
-  );
-  const overrides = await within(current, async store => {
-    const row = await store.get(
-      "SELECT provider_overrides AS value FROM projects WHERE id = 'pr_theirs'"
+  const found = await within(current, async store => {
+    const projects = await store.all(
+      'SELECT id, push_branches, provider_overrides FROM projects ORDER BY id'
+    );
+    const lanes = await store.all(
+      "SELECT value FROM kv WHERE namespace = 'merge.queue'"
     );
 
-    return fromJson(row?.value, null);
+    return {
+      pushes: Object.fromEntries(
+        projects.map(row => [row.id, Number(row.push_branches)])
+      ),
+      theirs: projects.find(row => row.id === 'pr_theirs')?.provider_overrides,
+      paused: lanes.map(row => fromJson(row.value, {}).paused),
+    };
   });
-  assert.deepEqual(overrides, {
+  // Accepted or not, nobody but a person turns pushing on.
+  assert.deepEqual(found.pushes, {
+    pr_mine: 1,
+    pr_quiet: 0,
+    pr_theirs: 0,
+    pr_token: 0,
+  });
+  assert.deepEqual(fromJson(found.theirs, null), {
     ci: {
       observe: false,
       workflows: flags.length ? ['Build'] : [],
       notify: true,
     },
+    gitPolicy: { deleteMerged: false },
   });
+  assert.ok(found.paused.length > 0 && found.paused.every(Boolean));
+  const asked = await reached(current, node.home);
+
+  // What is in use is watched and cleaned up as before.
+  assert.ok(asked.length > 1, 'both ran');
+  assert.deepEqual(
+    asked.filter(line => !line.includes('/repos/someone/pr_mine')),
+    []
+  );
 };
 
 describe('a restore of a backup that names credentials', () => {
@@ -972,15 +1020,15 @@ describe('a restore of a backup that names credentials', () => {
   });
 
   it('asks GitHub nothing for a project only the backup has', () =>
-    watchesNoCi({}));
+    reachesNothing({}));
 
   it('does so in PostgreSQL too, with its overrides accepted', PG, async () => {
     await using schema = await createTestSchema(String(PG_URL));
-    await watchesNoCi({ TARGET: schema.url }, ['--accept-settings']);
+    await reachesNothing({ TARGET: schema.url }, ['--accept-settings']);
   });
 
   it('does so with its overrides accepted', () =>
-    watchesNoCi({}, ['--accept-settings']));
+    reachesNothing({}, ['--accept-settings']));
 
   it('keeps ids alone where no database is in place', async () => {
     await using node = await stoppedNode(filled.store);

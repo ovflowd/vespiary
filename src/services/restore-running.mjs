@@ -5,14 +5,12 @@
  */
 import { KV } from '#api/auth/oauth/constants.mjs';
 import { storedLanding } from '#config/sections/landing.mjs';
-import { scrubText } from '#core/scrub.mjs';
 import { qualifiedBranchName } from '#git/branches/work-target.mjs';
 import { QUEUE_NAMESPACE } from '#git/queue/constants.mjs';
 import { laneKey } from '#git/queue/policy.mjs';
 import { asColumn, fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
-import { settingsFor } from './ci.mjs';
 import {
   CATALOG_NAMESPACE,
   CHAT_KEY,
@@ -27,6 +25,7 @@ import {
 import { SWITCH_NAMESPACE } from './orchestrator-switch.mjs';
 import { toProject } from './project-model.mjs';
 import { keepCredentials, readCredentials } from './restore-credentials.mjs';
+import { keepUnreached, lineOf, runs } from './restore-new-projects.mjs';
 import { keepRefusals } from './restore-queues.mjs';
 import { keepState, readState } from './restore-state.mjs';
 
@@ -170,29 +169,6 @@ const setColumns = async (db, id, values) => {
 };
 
 /**
- * What a project would run, as the confirm question names it.
- *
- * @param {Project} project - A project only the backup has
- * @returns {string | null} E.g. `web: setupCommand="npm ci"`, or null when it
- * would run nothing
- */
-const runs = project => {
-  const overrides = project.providerOverrides;
-  const parts = [
-    project.setupCommand &&
-      `setupCommand=${JSON.stringify(project.setupCommand)}`,
-    Object.keys(overrides).length > 0 &&
-      `providerOverrides=${JSON.stringify(overrides)}`,
-    project.reviewInstall && 'reviewInstall',
-    project.pushBranches && 'pushBranches',
-  ].filter(Boolean);
-
-  return parts.length
-    ? scrubText(`${project.name}: ${parts.join(', ')}`, Infinity)
-    : null;
-};
-
-/**
  * The branches a merge queue of a project could be on.
  *
  * @param {Queryable} db - The restored database
@@ -253,32 +229,6 @@ const pauseQueues = async (db, project, now) => {
 };
 
 /**
- * Switches the CI watch of projects off. It is on unless a project says
- * otherwise, and asks GitHub by itself, with the host's default account, about
- * the repository that the backup named.
- *
- * @param {Queryable} db - The restored database
- * @param {Project[]} projects - Those only the backup has
- * @param {boolean} accepted - Whether their overrides stay
- * @returns {Promise<void>}
- */
-const stopCiWatch = async (db, projects, accepted) => {
-  for (const project of projects) {
-    const providerOverrides = accepted ? project.providerOverrides : {};
-    const ci = settingsFor({ ...project, providerOverrides });
-
-    if (ci) {
-      await setColumns(db, project.id, {
-        provider_overrides: toJson({
-          ...providerOverrides,
-          ci: { ...ci, observe: false },
-        }),
-      });
-    }
-  }
-};
-
-/**
  * Gives projects the columns they have now, and switches off what runs for
  * those only the backup has, unless a person accepts it.
  *
@@ -296,6 +246,9 @@ const keepProjects = async (db, current, accept) => {
   );
   /** @type {Project[]} */
   const added = [];
+  // As the backup stores them: a project is shown with what looks like a token
+  // masked, also where that is its host.
+  const sources = new Map();
 
   // Out of the way first: two projects may have swapped names since.
   await db.run('UPDATE projects SET name = id');
@@ -309,14 +262,24 @@ const keepProjects = async (db, current, accept) => {
       const name = names.has(row.name) ? `${row.name}-from-backup` : row.name;
       await db.run('UPDATE projects SET name = ? WHERE id = ?', [name, row.id]);
       added.push(toProject({ ...row, name }));
+      sources.set(row.id, String(row.source));
     }
   }
 
-  const lines = added.flatMap(project => runs(project) ?? []);
+  /**
+   * @param {Project} project - One only the backup has
+   * @param {string[]} parts - What is said of it
+   * @returns {string | never[]} Its line, or nothing for `flatMap`
+   */
+  const said = (project, parts) =>
+    lineOf(project, sources.get(project.id), parts) ?? [];
   let accepted = false;
 
-  if (lines.length > 0) {
-    accepted = await accept(lines);
+  // Pushing is not asked about, as it stays off either way.
+  if (added.some(project => runs(project).length > 0)) {
+    accepted = await accept(
+      added.flatMap(project => said(project, runs(project)))
+    );
   }
 
   if (!accepted) {
@@ -325,10 +288,12 @@ const keepProjects = async (db, current, accept) => {
     }
   }
 
-  // Also when accepted: the question does not name it.
-  await stopCiWatch(db, added, accepted);
+  await keepUnreached(db, added, accepted);
+  const left = added.flatMap(project =>
+    said(project, accepted ? [] : runs(project))
+  );
 
-  return { added, left: accepted ? [] : lines };
+  return { added, left };
 };
 
 /**

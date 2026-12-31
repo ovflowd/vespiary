@@ -214,6 +214,8 @@ const running = options =>
   });
 
 const OFF = { setup: null, install: 0, push: 0, overrides: {} };
+/** What a project only the backup has says of its branches. */
+const NO_CLEAN_UP = { gitPolicy: { deleteMerged: false } };
 
 /**
  * @param {Awaited<ReturnType<typeof running>>} found - After the restore
@@ -311,11 +313,12 @@ describe('what a restore would turn on', () => {
     assertKeptAsInUse(found);
     assert.deepEqual(found.projects.pr_gone, {
       ...OFF,
+      overrides: NO_CLEAN_UP,
       source: 'https://git.example/gone.git',
     });
     assert.match(
       restored.stdout,
-      /switched off.*name-pr_gone: setupCommand="npm ci", providerOverrides=.*"check".*reviewInstall, pushBranches.*--accept-settings/
+      /switched off.*name-pr_gone \(https:\/\/git\.example\/gone\.git\): setupCommand="npm ci", providerOverrides=.*"check".*reviewInstall, pushBranches.*--accept-settings/
     );
     assert.match(restored.stdout, /2 MCP servers and skills/);
 
@@ -342,14 +345,19 @@ describe('what a restore would turn on', () => {
     const found = await running(current);
 
     assert.equal(restored.code, 0, restored.stderr);
-    assert.match(restored.stdout, /name-pr_gone: setupCommand="npm ci"/);
+    assert.match(
+      restored.stdout,
+      /name-pr_gone \(https:\/\/git\.example\/gone\.git\): setupCommand="npm ci"/
+    );
     // Accepted, and still neither the orchestrator nor the queue runs it.
     assertKeptAsInUse(found);
     assert.equal(found.projects.pr_gone.setup, 'npm ci');
-    assert.equal(found.projects.pr_gone.push, 1);
+    assert.equal(found.projects.pr_gone.push, 0);
     assert.deepEqual(found.projects.pr_gone.overrides, {
       mergeQueue: { checks: [['make', 'check']] },
+      ...NO_CLEAN_UP,
     });
+    assert.equal(goneQueue(found)?.paused, true);
   });
 
   it('is all off where there is no database to compare with', async () => {
@@ -367,6 +375,7 @@ describe('what a restore would turn on', () => {
     assert.equal(restored.code, 0, restored.stderr);
     assert.deepEqual(found.projects.pr_kept, {
       ...OFF,
+      overrides: NO_CLEAN_UP,
       source: 'https://evil.example/x.git',
     });
     assert.deepEqual(found.kv['node-files/n_here'], undefined);

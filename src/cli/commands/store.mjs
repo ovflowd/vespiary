@@ -128,13 +128,13 @@ const printRunning = (
 ) => {
   if (projects.length > 0) {
     out.line(
-      `only the backup had these projects, so their merge queues are paused and their CI is not watched: ${projects.join(', ')}`
+      `only the backup had these projects, so their merge queues are paused, they push no branches and their CI is not watched: ${projects.join(', ')}`
     );
   }
 
   if (left.length > 0) {
     out.line(
-      `switched off, as only the backup had it: ${left.join('; ')}. To keep it, restore again with --accept-settings.`
+      `switched off, as only the backup had it: ${left.join('; ')}. --accept-settings keeps what they run; pushing you turn on per project.`
     );
   }
 
@@ -272,7 +272,7 @@ const settingsAsker = ctx => async names => {
  * @returns {(lines: string[]) => Promise<boolean>} Asks, and tells the answer
  */
 const runningAsker = ctx => async lines => {
-  const listed = `Only the backup has projects that would run or push this: ${lines.join('; ')}.`;
+  const listed = `Only the backup has projects that would run or push this: ${lines.join('; ')}. Pushing stays off either way: turn it on per project.`;
 
   if (ctx.opts.acceptSettings) {
     if (!ctx.out.json) {
@@ -287,7 +287,9 @@ const runningAsker = ctx => async lines => {
   }
 
   const kept = await ctx.prompt.confirm({
-    message: escapeControls(`${listed} Keep it? Else it is switched off.`),
+    message: escapeControls(
+      `${listed} Keep what they run? Else it is switched off.`
+    ),
     initialValue: false,
   });
 
