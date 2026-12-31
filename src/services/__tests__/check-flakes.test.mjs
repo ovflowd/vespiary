@@ -10,11 +10,13 @@ import { hash } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { compactTests } from '#executor/check-report.mjs';
+import { seenTests } from '#executor/seen-tests.mjs';
 import { countChecks } from '#git/queue/check-jobs.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { flakesIn } from '../check-flakes.mjs';
+import { resultsOf } from '../check-results.mjs';
 import { saveResults } from '../check-rows.mjs';
 import { completionOutcome } from '../job-model.mjs';
 
@@ -135,6 +137,140 @@ it('dates a flake by its newest failure, in whatever order jobs come', () => {
  * @param {number|string} n - Commit
  * @returns {string} A flake as the rows are listed */
 const on = (name, n) => `${name} ${commit(n).slice(0, 6)}`;
+
+/** How the second test of a run went, if not by passing.
+ * @typedef {'failed'|'skipped'|'expected'|'todo'} How */
+/** What each runner prints of a suite of two tests.
+ * @type {Record<string,(how?:How,name?:string)=>[string,string]>} */
+const PRINTED = {
+  node: (how, name = 'pays') => {
+    const failed = how === 'failed';
+    const skipped = how === 'skipped';
+    const line = {
+      failed: `✖ ${name} (1ms)`,
+      skipped: `﹣ ${name} (1ms) # SKIP`,
+      // It threw, as it was expected to, or is a todo that did not throw.
+      expected: `✔ ${name} (1ms) # EXPECTED FAILURE`,
+      todo: `✔ ${name} (1ms) # no bank yet`,
+    };
+    const lines = [
+      '✔ adds (1ms)',
+      how ? line[how] : `✔ ${name} (1ms)`,
+      'ℹ tests 2',
+      'ℹ suites 0',
+      `ℹ pass ${failed || skipped || how === 'todo' ? 1 : 2}`,
+      `ℹ fail ${Number(failed)}`,
+      'ℹ cancelled 0',
+      `ℹ skipped ${Number(skipped)}`,
+      `ℹ todo ${Number(how === 'todo')}`,
+      'ℹ duration_ms 1',
+    ];
+    const list = [
+      '',
+      '✖ failing tests:',
+      '',
+      'test at a.test.mjs:1:1',
+      `✖ ${name} (1ms)`,
+      '  Error: no',
+    ];
+    return [`${[...lines, ...(failed ? list : [])].join('\n')}\n`, ''];
+  },
+  playwright: (how, name = 'pays') => {
+    const failed = how === 'failed';
+    const skipped = how === 'skipped';
+    /** @type {Partial<Record<How,string>>} */
+    const lines = {
+      failed: `  ✘  2 a.spec.mjs:4:1 › ${name} (1ms)`,
+      skipped: `  -  2 a.spec.mjs:4:1 › ${name}`,
+    };
+    const out = [
+      'Running 2 tests using 1 worker',
+      '',
+      '  ✓  1 a.spec.mjs:3:1 › adds (1ms)',
+      (how && lines[how]) ?? `  ✓  2 a.spec.mjs:4:1 › ${name} (1ms)`,
+      '',
+      ...(failed ? ['  1 failed', `    a.spec.mjs:4:1 › ${name} ───`] : []),
+      ...(skipped ? ['  1 skipped'] : []),
+      `  ${failed || skipped ? 1 : 2} passed (4ms)`,
+      '',
+    ];
+    return [out.join('\n'), ''];
+  },
+  vitest: (how, name = 'pays') => {
+    const failed = how === 'failed';
+    const out = [
+      ' RUN  v5.1.2 /work/shop',
+      '',
+      ` ${failed ? '❯' : '✓'} a.test.mjs (2 tests${failed ? ' | 1 failed' : ''}) 6ms`,
+      ...(failed ? ['   ✓ adds 1ms', `   × ${name} 1ms`] : []),
+      '',
+      ` Test Files  1 ${failed ? 'failed' : 'passed'} (1)`,
+      `      Tests  ${failed ? '1 failed | 1 passed' : '2 passed'} (2)`,
+      '   Start at  05:59:59',
+      '   Duration  2ms',
+      '',
+    ];
+    const err = failed
+      ? `⎯⎯ Failed Tests 1 ⎯⎯\n FAIL  a.test.mjs > ${name}\n`
+      : '';
+    return [out.join('\n'), err];
+  },
+};
+
+/** @param {string} runner - Whose output
+ * @param {{finishedAt:number,how?:How,name?:string}} ran - When it ran, and what its second test did
+ * @returns {Observed} A job of it, as its output is read */
+function jobOf(runner, { finishedAt, how, name }) {
+  const [out, err] = PRINTED[runner](how, name);
+  const reader = seenTests();
+  reader.output(Buffer.from(out));
+  reader.error(Buffer.from(err));
+  const code = Number(how === 'failed');
+  const seen = reader.end(code, { cwd: '/work/shop', mask: text => text });
+  assert.ok(seen, out);
+  return {
+    job: /** @type {Job} */ ({ finishedAt }),
+    results: resultsOf([{ ...printed(), code, seen }], () => unit),
+  };
+}
+/** @param {Observed[]} jobs
+ * @returns {string[]} The tests that are flaky by them */
+const flakyIn = jobs => flakesIn(jobs).map(flake => flake.test.name);
+
+/** @type {[string,How[]][]} */
+const PROVING = [
+  ['node', ['skipped', 'expected', 'todo']],
+  ['playwright', ['skipped']],
+];
+for (const [runner, others] of PROVING) {
+  it(`proves a pass from what ${runner} prints, and none from ${others.join(' or ')}`, () => {
+    const red = jobOf(runner, { finishedAt: 1, how: 'failed' });
+    const green = jobOf(runner, { finishedAt: 2 });
+    assert.deepEqual(flakyIn([green, red]), ['pays']);
+    for (const how of others) {
+      assert.deepEqual(
+        flakyIn([jobOf(runner, { finishedAt: 2, how }), red]),
+        [],
+        how
+      );
+    }
+    // Broken in both runs, under a name that another run writes differently.
+    const [a, b] = ['pays 17', 'pays 42'].map((name, i) =>
+      jobOf(runner, { finishedAt: i, how: 'failed', name })
+    );
+    assert.deepEqual(flakyIn([a, b]), []);
+  });
+}
+
+it('learns nothing from what Vitest prints, which names no test that passed', () => {
+  const red = jobOf('vitest', { finishedAt: 1, how: 'failed' });
+  const green = jobOf('vitest', { finishedAt: 2 });
+  assert.deepEqual(flakyIn([green, red]), []);
+  const [a, b] = ['pays 17', 'pays 42'].map((name, i) =>
+    jobOf('vitest', { finishedAt: i, how: 'failed', name })
+  );
+  assert.deepEqual(flakyIn([a, b]), []);
+});
 
 for (const driver of DRIVERS) {
   describe(`what is remembered of flaky tests (${driver})`, () => {

@@ -5,16 +5,24 @@
 import { DAY_MS } from '#core/constants.mjs';
 
 import { SLOW_MS } from './check-evidence.mjs';
-import { LINES_MAX, numberOf, readError, requireProof } from './seen-node.mjs';
+import {
+  alone,
+  LINES_MAX,
+  numberOf,
+  ranNames,
+  readError,
+  requireProof,
+} from './seen-node.mjs';
 
-/** @import { Failed, Failure, Read } from './seen-node.mjs' */
+/** @import { Failed, Failure, Ran, Read } from './seen-node.mjs' */
 /** `after` is the title of the failed test whose error follows, if one does.
  * @typedef {{title:string,mark:string,ms:number,after?:string}} Slow */
 /** `places` has a bit for each number before a test, as there can be many, and
- * `printed` counts them. `names` has a number for each name.
+ * `printed` counts them. `names` has a number for each name, `ran` each title
+ * that passed or failed once, and `marks` which of both it did.
  * `wasSlow` says that the name of the last slow test can go on. Of the totals, `list`
  * still lacks `owed` names.
- * @typedef {{started:number,places:number[],printed:number,last:number,names:number[],slow:Slow[],wasSlow:boolean,failure?:Failure,folders:Set<string>,totals:Map<string,number>,failed:string[],flaky:string[],list:string[],owed:number}} Run */
+ * @typedef {{started:number,places:number[],printed:number,last:number,names:number[],ran:Ran,marks:Map<string,number>,slow:Slow[],wasSlow:boolean,failure?:Failure,folders:Set<string>,totals:Map<string,number>,failed:string[],flaky:string[],list:string[],owed:number}} Run */
 
 const STARTED = /^Running (\d+) tests? using \d+ workers?(?:, |$)/;
 const ITEM = /^ {2}([✓✘-]) {2} *(\d+) (.+)$/;
@@ -23,6 +31,13 @@ const ITEM = /^ {2}([✓✘-]) {2} *(\d+) (.+)$/;
 const SIGN = / {2}[✓✘-] {2} *\d+ /;
 const RESULT = /^(.*?)( \(retry #\d+\))?(?: \((\d+(?:\.\d+)?)(ms|[smhd])\))?$/;
 const UNITS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: DAY_MS };
+/** A skipped test has a mark of neither. */
+const PASSED = 1;
+const FAILED = 2;
+const MARKS = new Map([
+  ['✓', PASSED],
+  ['✘', FAILED],
+]);
 /** Between the tests and the totals, if a file took over five minutes. */
 const HINT =
   /^ {2}(?:Slow test file: |Consider running tests from slow files in parallel)/;
@@ -68,13 +83,35 @@ function countNames(names, titles) {
   );
 }
 
+/** Keep that a test passed or failed. A line without a time has a title that
+ * goes on in the next one, so no digest comes of this run.
+ * @param {Run} run - What came before
+ * @param {{mark:string,title:string,timed:boolean}} line - Of a test */
+function note({ ran, marks }, { mark, title, timed }) {
+  const bit = MARKS.get(mark);
+  if (!bit) {
+    return;
+  }
+  const own = alone(title);
+  const before = marks.get(own);
+  if (!timed) {
+    ran.doubt();
+  }
+  if (before === undefined) {
+    ran.add(own);
+  }
+  if (ran.names()) {
+    marks.set(own, Number(before) | bit);
+  }
+}
+
 /** @param {Run} run - What came before
  * @param {string[]} item - Mark, place and title with what follows it */
 function addItem(run, [mark, place, text]) {
   const { places, names, slow } = run;
-  const [, title = '', again, time = '0', unit = 'ms'] =
-    RESULT.exec(text) ?? [];
-  const ms = Number(time) * UNITS[/** @type {keyof typeof UNITS} */ (unit)];
+  const [, title = '', again, time, unit = 'ms'] = RESULT.exec(text) ?? [];
+  const ms =
+    Number(time ?? 0) * UNITS[/** @type {keyof typeof UNITS} */ (unit)];
   requireProof(!SIGN.test(text));
   const at = Number(place);
   const bit = 1 << (at & 31);
@@ -85,6 +122,7 @@ function addItem(run, [mark, place, text]) {
   if (!again) {
     names.push(numberOf(title));
   }
+  note(run, { mark, title, timed: time !== undefined });
   if (ms > SLOW_MS) {
     slow.push({ title, mark, ms });
     requireProof(slow.length <= LINES_MAX);
@@ -186,8 +224,12 @@ function agreed({ started, owed, totals, printed, names, slow, ...run }) {
   const total = name => totals.get(name) ?? 0;
   const sum = [...totals.values()].reduce((all, count) => all + count, 0);
   requireProof(owed === 0 && sum === started);
-  const titles = new Set([...failed, ...slow.map(own => own.title)]);
+  const titles = new Set([...failed, ...flaky, ...slow.map(own => own.title)]);
   const counts = countNames(names, titles);
+  /** Two projects without a name print their tests alike.
+   * @param {string} title - Of a test
+   * @returns {boolean} Whether more than one test has it */
+  const isShared = title => Number(counts.get(title)) > 1;
   if (printed) {
     // Else a line is missing or invented, maybe that of a slow test.
     requireProof(printed === run.last);
@@ -214,14 +256,23 @@ function agreed({ started, owed, totals, printed, names, slow, ...run }) {
     ms,
     folders,
   });
+  // Playwright also counts a test as flaky that failed and was then skipped, so
+  // only one with a line for both is named.
+  const mended = flaky.filter(
+    title => run.marks.get(title) === (PASSED | FAILED) && !isShared(title)
+  );
   return {
     ran: sum - total('skipped') - total('did not run'),
-    // A part of the sum. It is shown nowhere, as not each of them passed.
+    // A part of the sum.
     flaky: total('flaky'),
+    mended: mended.map(title => shown(title, 0)),
+    // Without a line for each test, nothing tells which ran.
+    names: printed ? run.ran.names() : undefined,
     untimed: !printed,
     failed: failed.map(title => {
       const times = slow.filter(own => own.title === title);
-      return shown(title, Math.max(0, ...times.map(own => own.ms)));
+      const test = shown(title, Math.max(0, ...times.map(own => own.ms)));
+      return { ...test, ...(isShared(title) && { shared: true }) };
     }),
     slow: slow
       .filter(
@@ -245,6 +296,8 @@ export function playwrightReader() {
     printed: 0,
     last: 0,
     names: [],
+    ran: ranNames(),
+    marks: new Map(),
     slow: [],
     wasSlow: false,
     folders: new Set(),

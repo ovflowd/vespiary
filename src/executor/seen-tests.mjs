@@ -26,7 +26,7 @@ import { vitestReader } from './seen-vitest.mjs';
 /** @import { Read } from './seen-node.mjs' */
 /** @typedef {{cwd:string,mask:(text:string)=>string}} Place Where the check ran, and what hides secrets */
 /** `file` is the one below the check's own folder, if it is known.
- * @typedef {{id:string,path:string,ms:number,file:string,result:'failed'|'passed',shared?:boolean}} Known */
+ * @typedef {{id:string,path:string,ms:number,file:string,result:'failed'|'flaky'|'passed',shared?:boolean}} Known */
 
 /** Of one run. */
 const BYTES_MAX = 64 * 1024 * 1024;
@@ -215,7 +215,7 @@ const idOf = (format, file, path) =>
  * @param {Place} place - Of the check
  * @returns {{sums:Omit<Seen,'tests'>,tests:Known[]}} What to keep, before anybody looked at the names */
 function summarize(format, read, code, { cwd }) {
-  const { ran, failed, flaky = 0, slow, untimed, names } = read;
+  const { ran, failed, flaky = 0, mended = [], slow, untimed, names } = read;
   requireProof(code === Number(failed.length > 0));
   // A file that cannot load is no test.
   requireProof(
@@ -223,13 +223,19 @@ function summarize(format, read, code, { cwd }) {
       ({ file, path }) => file && !`/${file}`.endsWith(`/${path ?? '/'}`)
     )
   );
-  const folders = [...failed, ...slow].flatMap(test => test.folders ?? []);
+  const folders = [...failed, ...mended, ...slow].flatMap(
+    test => test.folders ?? []
+  );
   const find = fileFinder(new Set(folders), cwd);
   /** @type {Known[]} */
   const tests = [
     ...failed.map(test => ({
       ...test,
       result: /** @type {const} */ ('failed'),
+    })),
+    ...mended.map(test => ({
+      ...test,
+      result: /** @type {const} */ ('flaky'),
     })),
     ...slow.map(test => ({ ...test, result: /** @type {const} */ ('passed') })),
   ].flatMap(({ path, ms, file = '', result, shared }) =>
@@ -244,6 +250,10 @@ function summarize(format, read, code, { cwd }) {
     tests.filter(
       test => test.result === result && same.get(test.id)?.length === 1
     );
+  /** @param {Known['result']} result - How they went
+   * @returns {Known[]} Them in an order that no other run changes */
+  const inOrder = result =>
+    alone(result).toSorted((a, b) => (a.id < b.id ? -1 : 1));
   return {
     sums: {
       format,
@@ -256,9 +266,7 @@ function summarize(format, read, code, { cwd }) {
       }),
     },
     tests: [
-      ...alone('failed')
-        .toSorted((a, b) => (a.id < b.id ? -1 : 1))
-        .slice(0, FAILED_KEPT),
+      ...[...inOrder('failed'), ...inOrder('flaky')].slice(0, FAILED_KEPT),
       ...alone('passed')
         .toSorted((a, b) => b.ms - a.ms)
         .slice(0, SLOW_KEPT),

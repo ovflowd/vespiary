@@ -206,7 +206,7 @@ which took more than 30 seconds. There is nothing to set. It reads:
 
 Such a test can be **Slow**, and, as [below](#tests-that-failed-by-chance) says, **Known flaky**. Being
 counted as flaky by Playwright is not enough for that: a test that failed and was then skipped is among
-them. The names are for people: the exit code and the output of a check decide
+them, so it needs a line that passed too. The names are for people: the exit code and the output of a check decide
 as before, and no token without a person gets them. Vespiary says nothing about the tests of a run if
 the exit code, the totals and the list of failed tests do not agree, for example if:
 
@@ -234,12 +234,24 @@ is updated. When a commit is on the branch,
 Vespiary compares what its checks said on one node, and keeps each test that failed in one run and
 passed in another:
 
-- With a reader, the report says that the test passed.
-- With Node's own test runner and no reader, the output names no test that passed. So both runs must
-  have run tests of the same names, the other run must name all of its failures, and the test must not
-  be one of them. A skipped test, a `todo` and an expected failure do not count as passed. A test whose name another
-  test has, or that a skipped suite could hold, is never proven this way, and a run with a name of several
-  lines, or with more than 50,000 tests, proves nothing. Vitest and Playwright prove no pass yet.
+- With a reader, the report says that the test passed. This works with every runner a reader reads.
+- Without one, only Node's own test runner and Playwright with `list` can learn it: Vitest, and
+  Playwright with `line`, `dot` or `github`, name no test that passed. Both runs must have run tests of
+  the same names, the other run must name all of its failures, and the test must not be one of them.
+  A skipped test, a `todo` and an expected failure of Node do not count as passed.
+
+So nothing is proven for a test whose name another test has, or that a skipped suite of Node could
+hold, and a run with a test name of several lines, or with more than 50,000 names, proves nothing. A
+test that Playwright counts as flaky in one run is kept too, if `list` has a line on which it passed
+and one on which it failed.
+
+Without a reader, a test is its name, as the runner prints it. So these can give a wrong badge:
+
+- Two tests of one full name in two files of Node, of which each run has only one, because a condition
+  registers it or picks the file. Node names no file of a test that passed.
+- A name that stands for other data in each run, such as `case 1` of a list in a random order.
+- What decides what passing means: Playwright's `test.fail()` under a condition, or two projects without
+  a name that a condition chooses between, print alike.
 
 This is remembered for 90 days, the newest 1,000 of a project. A test is **Known flaky** if it did so
 on two commits or more, the last time within 30 days, and its check has five results. **Projects →

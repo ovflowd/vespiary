@@ -575,14 +575,21 @@ describe('Playwright', () => {
     ['failed', 'red/mail.spec.mjs', 'sends'],
   ];
 
-  it('reads the output of its reporters, and names nothing flaky', () => {
+  const back = ['flaky', 'red/cart.spec.mjs', 'cart › totals › comes back'];
+
+  it('reads the output of its reporters, and names a test flaky only if it passed too', () => {
     const said = read(playwright('red'));
     assert.deepEqual(sums(said), ['playwright', 6, 3, 2]);
-    assert.deepEqual(named(said), red);
+    // The other one that Playwright counts was skipped when it ran again.
+    assert.deepEqual(named(said), [...red, back]);
     assert.deepEqual(seenSchema.parse(said), said);
+    assert.ok(said);
+    const { names, tests, ...rest } = said;
+    assert.match(String(names), /^[a-f0-9]{64}$/);
     for (const name of ['dot', 'line', 'github']) {
-      // They print no times.
-      const other = { ...said, untimed: true };
+      // They print no times, and no line for each test.
+      const failed = tests.filter(test => test.result === 'failed');
+      const other = { ...rest, tests: failed, untimed: true };
       assert.deepEqual(read(playwright(name)), other, name);
     }
     for (const size of [1, 7]) {
@@ -591,10 +598,9 @@ describe('Playwright', () => {
     for (const code of [0, 2, null]) {
       assert.equal(read(playwright('red'), code), undefined);
     }
-    // One of them never passed: it was skipped when it ran again.
     const flaky = read(playwright('flaky'), 0);
     assert.deepEqual(sums(flaky), ['playwright', 2, 0, 1]);
-    assert.deepEqual(flaky?.tests, []);
+    assert.deepEqual(named(flaky), [back]);
   });
 
   it('names the project, with colors too', () => {
@@ -604,7 +610,11 @@ describe('Playwright', () => {
       named(said),
       ['desk top', 'phone']
         .flatMap(name =>
-          red.map(([result, file, path]) => [result, file, `[${name}] ${path}`])
+          [...red, back].map(([result, file, path]) => [
+            result,
+            file,
+            `[${name}] ${path}`,
+          ])
         )
         .toSorted((a, b) => a.join(' ').localeCompare(b.join(' ')))
     );
@@ -635,7 +645,11 @@ describe('Playwright', () => {
     // One that passed only when it ran again is no usual pass.
     const flaky = playwright('flaky').out;
     const late = swap(flaky, /(?<=#1\) \()\d+ms/, '50.0s');
-    assert.deepEqual(read({ out: late, err }, 0)?.tests, []);
+    assert.deepEqual(
+      read({ out: late, err }, 0)?.tests.map(test => test.result),
+      ['flaky'],
+      'and no slow one'
+    );
     // What follows can belong to its name.
     assert.deepEqual(names('(31.0s)', '(31.0s)\n x (1ms)'), []);
     assert.deepEqual(names('(31.0s)', '(31.0s)\n\n x (1ms)'), []);
@@ -876,4 +890,63 @@ it('compares many long names without a stop', () => {
   assert.deepEqual([said?.failed, said?.tests], [200, []]);
   // It took half a second.
   assert.ok(performance.now() - begun < 250);
+});
+
+/** @param {string[]} names
+ * @returns {string} */
+const digestOf = names => hash('sha256', JSON.stringify(names.toSorted()));
+
+describe('what tells that two runs ran the same tests', () => {
+  it('is none for Vitest, which prints no name of a test that passed', () => {
+    for (const name of ['4-red', '5-red', '5-green', '5-projects']) {
+      const said = read(vitest(name), name.endsWith('green') ? 0 : 1);
+      assert.ok(said, name);
+      assert.equal(said.names, undefined, name);
+      assert.ok(said.tests.every(test => !test.shared));
+    }
+  });
+
+  it('is for Playwright each title that passed or failed, once', () => {
+    const file = 'red/cart.spec.mjs';
+    const ran = [
+      `${file}:3:3 › cart › is empty`,
+      `${file}:5:5 › cart › totals › shows the discount`,
+      `${file}:6:5 › cart › totals › comes back`,
+      `${file}:7:5 › cart › totals › gives up`,
+      `${file}:14:1 › sends @mail`,
+      'red/mail.spec.mjs:3:1 › sends',
+    ];
+    assert.equal(read(playwright('red'))?.names, digestOf(ran));
+    assert.ok(read(playwright('red'))?.tests.every(test => !test.shared));
+    // As two projects without a name print the same test.
+    const red = playwright('red');
+    const skip = '  -  14 red/mail.spec.mjs:6:1 › is told (retry #1)\n';
+    /** @param {string} title - Printed once more, as a test that was skipped
+     * @returns {ReturnType<typeof read>} What the run says then */
+    const twice = title =>
+      read({
+        out: [
+          [skip, `${skip}  -  15 ${title}\n`],
+          ['Running 8', 'Running 9'],
+          ['  1 skipped', '  2 skipped'],
+        ].reduce((out, [part, by]) => swap(out, part, by), red.out),
+        err: red.err,
+      });
+    const shared = twice('red/mail.spec.mjs:3:1 › sends')?.tests;
+    assert.deepEqual(
+      shared?.filter(test => test.shared).map(test => test.name),
+      ['sends']
+    );
+    const back = 'red/cart.spec.mjs:6:5 › cart › totals › comes back';
+    assert.ok(twice(back)?.tests.every(test => test.result !== 'flaky'));
+    for (const name of ['dot', 'line', 'github']) {
+      assert.equal(read(playwright(name))?.names, undefined, name);
+    }
+    // A title with a line break has its time in the next line.
+    const { out, err } = playwright('green');
+    const cut = swap(out, 'says a word (0ms)', 'says a\nword (0ms)');
+    const broken = read({ out: cut, err }, 0);
+    assert.ok(broken);
+    assert.equal(broken.names, undefined);
+  });
 });

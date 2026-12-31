@@ -22,9 +22,10 @@ import { SLOW_MS } from './check-evidence.mjs';
 /** Not every runner prints the file of a test that passed.
  * @typedef {Pick<Failed,'path'|'ms'> & Partial<Failed>} Slow */
 /** What a run says, if all of it agrees. `flaky` counts what the runner itself repeated,
+ * `mended` has those of them that are printed to have passed and failed,
  * `untimed` says that it prints no times, `names` has what passed or failed, if
  * all of it is known.
- * @typedef {{ran:number,failed:Failed[],flaky?:number,slow:Slow[],untimed?:boolean,names?:string[]}} Read */
+ * @typedef {{ran:number,failed:Failed[],flaky?:number,mended?:Failed[],slow:Slow[],untimed?:boolean,names?:string[]}} Read */
 
 /** Characters of a line, and of a name with those of the suites around it. */
 export const LINE_MAX = 4096;
