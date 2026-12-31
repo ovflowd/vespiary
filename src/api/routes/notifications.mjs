@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 import { inboxOwner } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { deliveryStatus } from '#messaging/notification-delivery.mjs';
@@ -16,7 +18,9 @@ import { validate } from '../validation.mjs';
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
 
-/** @import { z } from 'zod' */
+export const inboxQuery = notificationQuery.extend({
+  readiness: z.literal('1').optional(),
+});
 
 /**
  * @param {FastifyRequest} request - Caller and notification change
@@ -41,7 +45,7 @@ function inboxAction(request) {
 
 /**
  * Resolve visibility before reading personal state.
- * @param {RouteContext} ctx - Daemon
+ * @param {Pick<RouteContext, 'services' | 'clock' | 'messagingHub'>} ctx - Daemon
  * @param {FastifyRequest} request - Caller
  * @returns {Promise<Awaited<ReturnType<typeof notifications>> & Partial<Awaited<ReturnType<typeof deliveryStatus>>>>}
  * Delivery preferences are included only for a linked profile.
@@ -54,6 +58,7 @@ export const inbox = async (ctx, request) => {
     : Promise.resolve(undefined));
   const projectIds = await readScope(ctx.services, auth);
   const change = inboxAction(request);
+  const query = validate(inboxQuery, request.query, 'query');
   const page = await notifications(
     ctx.services,
     {
@@ -69,7 +74,7 @@ export const inbox = async (ctx, request) => {
     },
     ctx.clock.now(),
     {
-      ...validate(notificationQuery, request.query, 'query'),
+      ...query,
       change: change?.action === 'test' ? undefined : change,
     }
   );
@@ -80,16 +85,28 @@ export const inbox = async (ctx, request) => {
       data: { scope: 'selected', ids, count: ids.length },
     });
   }
-  if (!auth.personId) {
-    return page;
+  const test = change?.action === 'test' ? change.channel : undefined;
+  const status = await connectionStatus(ctx, request, query.readiness, test);
+  return { ...page, ...status };
+};
+
+/**
+ * Fetch live connection status only on explicit readiness requests and tests.
+ * @param {Pick<RouteContext, 'services' | 'clock' | 'messagingHub'>} ctx - Daemon
+ * @param {FastifyRequest} request - Caller and method
+ * @param {'1' | undefined} readiness - Explicit read of live status
+ * @param {NonNullable<Parameters<typeof deliveryStatus>[2]>['channel']} [test] - Channel to test
+ * @returns {Promise<Partial<Awaited<ReturnType<typeof deliveryStatus>>>>} Requested live status
+ */
+const connectionStatus = async (ctx, request, readiness, test) => {
+  const { personId } = authOf(request);
+  if (!personId || (!test && (request.method !== 'GET' || !readiness))) {
+    return {};
   }
-  const status = await deliveryStatus(
+  return deliveryStatus(
     ctx.services,
-    auth.personId,
-    change?.action === 'test'
-      ? { channel: change.channel, now: ctx.clock.now() }
-      : undefined,
+    personId,
+    test ? { channel: test, now: ctx.clock.now() } : undefined,
     ctx.messagingHub?.()
   );
-  return { ...page, ...status };
 };

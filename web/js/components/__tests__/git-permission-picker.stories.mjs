@@ -19,12 +19,17 @@ export default {
 /**
  * Editable permission selection for each preset.
  * @param {boolean} write - Whether to start with write access
+ * @param {boolean} [github] - Whether Actions cancellation is available
  * @returns {VNode} Picker
  */
-const Picker = write => {
+const Picker = (write, github = false) => {
   const [value, setValue] = useState(permissionPreset(write));
   return /** @type {VNode} */ (
-    html`<${GitPermissionPicker} value=${value} onChange=${setValue} />`
+    html`<${GitPermissionPicker}
+      github=${github}
+      value=${value}
+      onChange=${setValue}
+    />`
   );
 };
 
@@ -46,3 +51,19 @@ export const FullLifecycle = {
   },
 };
 export const ReadOnly = { render: () => Picker(false) };
+
+/** @type {StoryObj<typeof GitPermissionPicker>} */
+export const GitHub = {
+  render: () => Picker(true, true),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const cancel = canvas.getByRole('checkbox', {
+      name: 'Allow write access for CI',
+    });
+    await expect(cancel).not.toBeChecked();
+    await userEvent.click(cancel);
+    await expect(cancel).toBeChecked();
+    await userEvent.click(canvas.getByRole('button', { name: 'Read only' }));
+    await expect(cancel).not.toBeChecked();
+  },
+};

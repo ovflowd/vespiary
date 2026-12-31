@@ -5,6 +5,7 @@ import {
 import { boardBody } from '#api/routes/board.mjs';
 import { dismissBody, recentQuery, streamQuery } from '#api/routes/events.mjs';
 import { logsQuery } from '#api/routes/logs.mjs';
+import { inboxQuery } from '#api/routes/notifications.mjs';
 import { usageQuery } from '#api/routes/usage.mjs';
 import { idParams } from '#api/validation.mjs';
 import { checkBody, enrollBody } from '#messaging/push/sender.mjs';
@@ -123,10 +124,10 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'List personal notifications and action counts',
     description:
-      'Admins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.',
+      'Admins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded. Use readiness=1 to include live private chat connection status.',
     roles: READ,
     projects: 'scoped',
-    query: notificationQuery,
+    query: inboxQuery,
   },
   {
     method: 'POST',

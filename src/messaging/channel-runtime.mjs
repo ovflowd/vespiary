@@ -107,6 +107,7 @@ export const createRuntime = (config, now, replaced) => ({
   manualDown: replaced?.manualDown ?? false,
   chain: Promise.resolve(),
   forwards: Promise.resolve(),
+  links: Promise.resolve(),
   restarts: 0,
   restartAt: null,
 });
@@ -162,10 +163,10 @@ export const stopAdapter = async (platform, channel, log) => {
 
 /**
  * Queues a task on one of a channel's ordered lanes (`chain` for inbound
- * events, `forwards` for the orchestrator).
+ * events, `forwards` for the orchestrator, `links` for account verification).
  *
  * @param {ChannelRuntime} runtime - The channel
- * @param {'chain' | 'forwards'} lane - Which lane
+ * @param {'chain' | 'forwards' | 'links'} lane - Which lane
  * @param {() => Promise<void>} task - The task
  * @param {(error: unknown) => void} onError - Receives the task's failure
  * @returns {void}

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-import { MINUTE_MS, NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
 import { DECISION_KIND } from '#services/constants.mjs';
 import { DECISION_OVERDUE } from '#services/decision-input.mjs';
 import { recordBatch, savePending } from '#services/notification-digests.mjs';
@@ -8,7 +8,6 @@ import {
   DIGEST_PENDING,
   DIGEST_SENT,
   deliverySchema,
-  digestBatch,
   digestLine,
   inboxOf,
 } from '#services/notifications.mjs';
@@ -18,7 +17,7 @@ import { ATTENTION_WARNING_INTERVAL } from '#web/lib/notification-defaults.mjs';
 
 import { decisionTitle } from './approval-notices.mjs';
 import { dmOn, guardDispatch, lookupRecipient } from './direct-message.mjs';
-import { BODY_LIMITS } from './format.mjs';
+import { formatDigestBatch } from './notification-digest-format.mjs';
 import { internalNotifySchema } from './outbox.mjs';
 import { privateRuntime } from './personal-channel.mjs';
 import { due, frequencyFor, quiet, silent } from './schedule.mjs';
@@ -223,15 +222,12 @@ const digestDispatch = (deps, prepared, allowedNow) =>
  */
 const sendBatch = async (deps, prepared, prefs, unsent) => {
   const { channel } = prepared;
-  const { text, count } = digestBatch(
-    // The dashboard rebuilds its copy from the entries themselves.
-    unsent
-      .slice(0, 10)
-      .map(({ row }) =>
-        channel === 'web' ? digestLine(row) : chatDigestLine(row)
-      ),
-    Math.min(BODY_LIMITS[channel], NOTIFICATION_TEXT_LIMIT)
-  );
+  const lines = unsent
+    .slice(0, 10)
+    .map(({ row }) =>
+      channel === 'web' ? digestLine(row) : chatDigestLine(row)
+    );
+  const { text, count } = formatDigestBatch(deps.hub, prepared.runtime, lines);
   const pending = unsent.slice(0, count);
   const keys = pending.map(({ row }) => row.key);
 
@@ -240,7 +236,7 @@ const sendBatch = async (deps, prepared, prefs, unsent) => {
       kind: 'info',
       text,
       dm: true,
-      notificationKeys: prepared.channel === 'web' ? keys : undefined,
+      notificationKeys: channel === 'web' ? keys : undefined,
     }),
     digest: true,
     inbox: true,

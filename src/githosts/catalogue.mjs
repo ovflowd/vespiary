@@ -65,7 +65,7 @@ export const catalogue = {
   ci: {
     label: 'CI',
     read: 'Read checks, workflow runs and pipelines.',
-    write: null,
+    write: 'Cancel queued runs for replaced Vespiary commits on GitHub.',
     github: ['repo', ['actions', 'checks', 'statuses', 'administration']],
     gitlab: ['read_api', null],
     gitea: ['read:repository', null],
@@ -128,6 +128,15 @@ export const permissions = (kind, auth, group, access) => {
       }
       return [/** @type {string} */ (scope)];
     }
+    if (group === 'ci' && access === 'write') {
+      return [
+        'actions=write',
+        'contents=read',
+        'checks=read',
+        'statuses=read',
+        'administration=read',
+      ];
+    }
     return /** @type {string[]} */ (keys).map(key => `${key}=${access}`);
   }
   return (entry[kind][access === 'read' ? 0 : 1] ?? '')
@@ -189,6 +198,9 @@ export const requestedPermissions = (kind, auth, selected) => {
     for (const name of required) {
       combined.add(name);
     }
+  }
+  if (kind === 'github' && combined.has('contents=write')) {
+    combined.delete('contents=read');
   }
   simplifyScopes(kind, combined);
   if (

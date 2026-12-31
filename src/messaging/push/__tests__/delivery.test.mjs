@@ -5,11 +5,19 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { testSession } from '#api/auth/__tests__/session-case.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { inboxOf, notifications } from '#services/notifications.mjs';
+import {
+  inboxOf,
+  notificationChange,
+  notifications,
+} from '#services/notifications.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
-import { localDelivery } from '#web/lib/delivery.mjs';
+import {
+  categoryEdit,
+  localDelivery,
+  utcDelivery,
+} from '#web/lib/delivery.mjs';
 
 import { deliverPush, testDevice } from '../delivery.mjs';
 
@@ -224,6 +232,65 @@ for (const driver of DRIVERS) {
       assert.deepEqual(calls, [endpoint]);
     });
   }
+  for (const [choice, delivered] of /** @type {const} */ ([
+    ['legacy', true],
+    ['Off', false],
+    ['Only critical', false],
+    ['All', true],
+  ])) {
+    it(`${driver} applies browser approval categories: ${choice}`, async () => {
+      await using t = await createTestServices({ driver });
+      const { s, owner, sweep, calls, person } = await setup(t);
+      const previous = {
+        channels: ['discord'],
+        kinds: ['approval', 'request'],
+        onlyCritical: ['request'],
+        byChannel: { discord: { kinds: ['job'], intervalMinutes: 60 } },
+        start: 0,
+        end: 0,
+      };
+      await s.kv.set('notification-delivery', owner, {
+        action: 'delivery',
+        ...previous,
+      });
+      if (choice !== 'legacy') {
+        const draft = localDelivery(previous);
+        const edit = categoryEdit(draft, ['web', 'discord'], 'push', {
+          kind: 'approval',
+          value: choice,
+        });
+        const change = notificationChange.parse(
+          utcDelivery({ ...draft, ...edit })
+        );
+        assert.equal(change.action, 'delivery');
+        const { delivery } = await notifications(
+          s,
+          {
+            owner,
+            person,
+            projectIds: null,
+            recipientId: person.id,
+            admin: true,
+          },
+          t.clock.now(),
+          { cursor: 0, limit: 1, change }
+        );
+        assert.deepEqual(delivery?.byChannel, {
+          web: { kinds: previous.kinds, onlyCritical: previous.onlyCritical },
+          ...previous.byChannel,
+        });
+      }
+      await s.approvals.create({
+        kind: 'git.push',
+        summary: 'push',
+        requestedBy: 'test',
+        timeoutSec: 600,
+      });
+      await sweep();
+      assert.deepEqual(calls, delivered ? [endpoint] : []);
+    });
+  }
+
   it(`${
     driver
   } enforces ten, preserves preferences and deduplicates per endpoint`, async () => {

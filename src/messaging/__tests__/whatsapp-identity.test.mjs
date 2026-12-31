@@ -6,12 +6,17 @@ import { deflateSync } from 'node:zlib';
 import * as baileys from '@whiskeysockets/baileys';
 import { WebSocketServer } from 'ws';
 
+import { inbox } from '#api/routes/notifications.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
-import { CHANNEL_KV_PREFIX, OUTBOX_NAMESPACE } from '../constants.mjs';
+import {
+  CHANNEL_KV_PREFIX,
+  LINK_ATTEMPTS_PER_HOUR,
+  OUTBOX_NAMESPACE,
+} from '../constants.mjs';
 import { createHub } from '../hub.mjs';
 import { deliverInbox, deliveryStatus } from '../notification-delivery.mjs';
 import { tick } from '../platforms/__tests__/fixtures/fakes.mjs';
@@ -19,11 +24,13 @@ import { useKvAuthState } from '../platforms/whatsapp-auth.mjs';
 import { createScopedKv } from '../scoped-kv.mjs';
 import { GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { createPlatform } from '../platforms/whatsapp.mjs' */
 /** @import { ChannelStats } from '../types.d.ts' */
 /** @import { ManualClock, TestServices } from '../../__tests__/fixtures/types.d.ts' */
 /** @import { Paths, VespiaryEvent } from '../../core/types.d.ts' */
 /** @import { Services } from '../../services/types.d.ts' */
 /** @import { Store } from '../../store/types.d.ts' */
+/** @import { FastifyRequest } from 'fastify' */
 /** @import { AddressInfo } from 'node:net' */
 /** @import { TestContext } from 'node:test' */
 /** @typedef {ReturnType<typeof baileys.makeWASocket>} Socket */
@@ -117,6 +124,8 @@ const setup = async (
     accounts: { [PHONES.alice]: ALICE_LID, [PHONES.carol]: CAROL_LID },
     /** @type {string[][]} The numbers of every question */
     questions: [],
+    /** @type {(() => Promise<void>) | null} */
+    beforeAnswer: null,
   };
   /** @type {Socket[]} */
   const sockets = [];
@@ -326,6 +335,7 @@ const setup = async (
       deliver(text, { from: LID, notify: 'Alice', ...attrs }, tag);
       await waitUntil(() => runtime().stats.received === received);
       await runtime().chain;
+      await runtime().links;
     },
     /** Drops the connection, so that the channel makes a new socket. */
     reconnect: async () => {
@@ -758,6 +768,126 @@ for (const evidence of ['phone-addressed', 'LID-addressed alias']) {
     whatsapp.accounts[PHONES.alice] = ALICE_LID;
     await receive(`/link ${code}`, { from: jid(PHONES.alice) });
     assert.match(sent.at(-1)?.content.text ?? '', /Linked:.*Alice/);
+  });
+}
+
+for (const admission of ['allowed', 'group only', 'rate limited']) {
+  it(`keeps WhatsApp ingress moving during a private link: ${admission}`, async t => {
+    const { services, hub, deliver, stats } = await setup(t, {
+      group: GROUP,
+    });
+    const runtime = hub.runtime('wa');
+    assert.ok(runtime);
+    const { code } = await services.people.createLinkCode('Carol');
+    if (admission === 'group only') {
+      await services.people.update('Carol', {
+        permissions: { chats: ['group'] },
+      });
+    } else if (admission === 'rate limited') {
+      for (let i = 0; i < LINK_ATTEMPTS_PER_HOUR; i += 1) {
+        assert.ok(
+          hub.limiter.take(`link:wa:${PHONES.carol}`, LINK_ATTEMPTS_PER_HOUR)
+        );
+      }
+    }
+    const directory = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const adapter = /** @type {ReturnType<typeof createPlatform>} */ (
+      runtime.platform
+    );
+    assert.ok(adapter);
+    const verify = t.mock.method(adapter, 'resolveDmAccount', async () => {
+      started.resolve(undefined);
+      await directory.promise;
+      return CAROL_LID;
+    });
+    try {
+      deliver(`/link ${code}`, { from: jid(PHONES.carol), notify: 'Carol' });
+      if (admission === 'allowed') {
+        await started.promise;
+      }
+      deliver('/help', {
+        from: GROUP,
+        participant: ALICE_LID,
+        addressing_mode: 'lid',
+      });
+      await waitUntil(() => stats().commands === 1, {
+        what: 'the group help command',
+        timeoutMs: 2000,
+      });
+      assert.equal(verify.mock.callCount(), admission === 'allowed' ? 1 : 0);
+      assert.equal(stats().links, 0);
+    } finally {
+      directory.resolve(undefined);
+    }
+    await runtime.links;
+    assert.equal(stats().links, admission === 'allowed' ? 1 : 0);
+  });
+}
+
+for (const action of ['list', 'readAll', 'delivery']) {
+  it(`serves the inbox during WhatsApp readiness: ${action}`, async t => {
+    const { services, hub, clock, receive, socket } = await setup(t, {
+      group: GROUP,
+    });
+    const { code, personId } = await services.people.createLinkCode('Alice');
+    await receive(`/link ${code}`, { from: ALICE_LID });
+    const metadata = await socket().groupMetadata(GROUP);
+    socket().ev.emit('groups.update', [{ id: GROUP }]);
+    const membership = Promise.withResolvers();
+    const unexpected = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const held = t.mock.method(socket(), 'groupMetadata', async () => {
+      started.resolve(undefined);
+      if (held.mock.callCount() > 0) {
+        unexpected.resolve(undefined);
+      }
+      await membership.promise;
+      return metadata;
+    });
+    const ctx = { services, clock, messagingHub: () => hub };
+    const request = /** @type {FastifyRequest} */ (
+      /** @type {unknown} */ ({
+        auth: { role: 'admin', via: 'web', actor: 'Alice', personId },
+        method: 'GET',
+        query: { limit: '1' },
+      })
+    );
+    const readiness = inbox(ctx, {
+      ...request,
+      query: { limit: '1', readiness: '1' },
+    });
+    try {
+      await Promise.race([started.promise, readiness]);
+      assert.equal(held.mock.callCount(), 1);
+      /** Fail as soon as the ordinary request consults the live adapter. */
+      const unexpectedCheck = async () => {
+        await unexpected.promise;
+        assert.fail('Inbox performed another live membership check');
+      };
+      const page = await Promise.race([
+        action === 'list'
+          ? inbox(ctx, request)
+          : inbox(ctx, {
+              ...request,
+              method: 'POST',
+              body:
+                action === 'delivery'
+                  ? { action, kinds: ['approval'] }
+                  : { action },
+            }),
+        unexpectedCheck(),
+      ]);
+      assert.equal(typeof page.unread, 'number');
+      assert.equal(page.connected, undefined);
+      if (action === 'delivery') {
+        assert.deepEqual(page.delivery?.kinds, ['approval']);
+      }
+    } finally {
+      membership.resolve(undefined);
+      const status = await readiness;
+      assert.ok(status.connected?.includes('whatsapp'));
+    }
   });
 }
 

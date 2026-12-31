@@ -55,7 +55,6 @@ const whatsapp = async message => {
       self: () => ({ user: '15555550000', lid: '1' }),
       identify: async () => PHONES.alice,
       lidFor: () => '',
-      resolveDmAccount: async () => undefined,
       isChecked: () => true,
       isSent: () => false,
       download: async () => assert.fail('nothing to download'),

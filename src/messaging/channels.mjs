@@ -281,7 +281,7 @@ export class ChannelSet {
   async #stopAndDrain(runtime) {
     await this.stopPlatform(runtime);
     await withTimeout(
-      Promise.all([runtime.chain, runtime.forwards]),
+      Promise.all([runtime.chain, runtime.forwards, runtime.links]),
       PLATFORM_STOP_MS
     );
   }

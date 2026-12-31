@@ -1,9 +1,7 @@
-import { parseCommand } from '../intent.mjs';
 import { readLimited } from './download.mjs';
 import {
   contextOf,
   isDmJid,
-  isPhoneJid,
   lidOf,
   textOf,
   unwrap,
@@ -31,8 +29,6 @@ import {
  * Says who an address belongs to
  * @property {(phone: string) => string} lidFor - Cached alias for detecting
  * conflicting sender identities
- * @property {(chatId: string) => Promise<string | undefined>} resolveDmAccount -
- * Current account for a phone-addressed private link
  * @property {() => boolean} isChecked - Whether WhatsApp was asked about the
  * numbers in People, so that an unknown LID is none of them
  * @property {(messageId: string) => boolean} isSent - Whether the bot sent a
@@ -313,27 +309,6 @@ const senderOf = async (msg, context, isDm) => {
 };
 
 /**
- * Use one fresh answer for both the ownership check and the saved proof.
- * @param {PlatformMessage} message - Normalized message with forwarded text separated
- * @param {InboundContext} context - WhatsApp account directory
- * @returns {Promise<Sender>} The sender with current account evidence, when available
- */
-const privateLinkSender = async (
-  { chatId, chatKind, text, sender },
-  context
-) => {
-  if (chatKind !== 'dm' || !isPhoneJid(chatId)) {
-    return sender;
-  }
-  const command = parseCommand(text);
-  if (command?.name !== 'link' || !command.args[0]) {
-    return sender;
-  }
-  const phoneLid = await context.resolveDmAccount(chatId);
-  return phoneLid ? { ...sender, lid: phoneLid, phoneLid } : sender;
-};
-
-/**
  * Normalizes an inbound message from a person in the group or a private chat.
  *
  * @param {WAMessage} msg - The message
@@ -376,6 +351,5 @@ export const normalizeInbound = async (msg, context) => {
     return null;
   }
 
-  payload.sender = await privateLinkSender(payload, context);
   return { event: 'message', payload };
 };

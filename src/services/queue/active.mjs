@@ -7,7 +7,7 @@ import { boundResultText } from '#src/review/contract.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
-import { published } from '../ci.mjs';
+import { publishedJob } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
 import { completionOutcome, toJob } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
@@ -241,12 +241,11 @@ export const complete = async (deps, id, token, result = {}) => {
     await startUsage(deps, row, result.attempt);
 
     const now = deps.clock.now();
-    const { issueText, checkedOutBase, ...rest } = result.metadata ?? {};
+    const fields = await publishedJob(deps, row, result.metadata ?? {});
+    const { issueText, checkedOutBase, ...rest } = fields;
     const input = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, round, ...push } = completionOutcome(row, input);
     await fileKnownChecks(deps, row, metadata.checkRuns);
-
-    await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
     const completed = { ...result, metadata, round };
     await onCompletion(deps, { ...row, branch }, completed, now);

@@ -71,8 +71,6 @@ export interface Sender {
   displayName: string | null;
   /** WhatsApp account resolved to this number by its directory. */
   lid?: string;
-  /** Current account from the server for a phone-addressed private link. */
-  phoneLid?: string;
   /** The sender's handle, without `@`, where the platform has one. */
   username?: string | null;
 }
@@ -221,6 +219,8 @@ export interface Platform {
   listGroups(): Promise<GroupInfo[]>;
   listMembers(): Promise<MemberInfo[]>;
   canDm?(id: string): Promise<boolean>;
+  /** Resolve the current account for a private phone link. */
+  resolveDmAccount?(chatId: string): Promise<string | undefined>;
   /** Refresh sender resolution after a verified private phone link. */
   rememberPrivateAccount?(chatId: string, account: string): void;
   /** Looks a user up in the platform's directory; null when it cannot. */
@@ -331,6 +331,8 @@ export interface ChannelRuntime {
    * but off `chain`, so an approval answer never waits behind a voice note.
    */
   forwards: Promise<void>;
+  /** Private link verification can wait on the platform directory. */
+  links: Promise<void>;
   /** Restarts since the channel last connected. */
   restarts: number;
   /** When the supervisor restarts a channel in error. */

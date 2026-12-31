@@ -742,18 +742,28 @@ for (const [limit, quietHours] of /** @type {const} */ ([
   });
 }
 
-for (const [source, channel] of /** @type {const} */ ([
-  ['job completions', 'web'],
-  ['Dashboard progress posts', 'web'],
-  ['job completions', 'discord'],
-  ['Dashboard progress posts', 'discord'],
+for (const [source, channel, links] of /** @type {const} */ ([
+  ['job completions', 'web', 0],
+  ['Dashboard progress posts', 'web', 0],
+  ['job completions', 'discord', 0],
+  ['Dashboard progress posts', 'discord', 0],
+  ['Dashboard progress posts', 'discord', 4],
 ])) {
-  it(`delivers and retires each distinct digest entry: ${source} on ${channel}`, async t => {
+  const capped = channel === 'discord' && source === 'Dashboard progress posts';
+  const options = links
+    ? { issueBase: `https://example.test/${'project/'.repeat(20)}issues/` }
+    : {};
+  it(`delivers and retires each distinct digest entry: ${source} on ${channel} with ${links} issue links per entry`, async t => {
     const web = channel === 'web';
     const h = await createHarness({
       ...(!web && {
         channels: [
-          { id: 'dc', platform: 'discord', secrets: { botToken: 'mock' } },
+          {
+            id: 'dc',
+            platform: 'discord',
+            secrets: { botToken: 'mock' },
+            options,
+          },
         ],
       }),
       messaging: { web: { enabled: true } },
@@ -789,8 +799,11 @@ for (const [source, channel] of /** @type {const} */ ([
     clock.advance(noon.getTime() - clock.now());
     const firstAt = clock.now();
     const total = 12;
+    const refs = Array.from({ length: links }, (_, i) => ` #${100 + i}`).join(
+      ''
+    );
     for (let i = 0; i < total; i += 1) {
-      const title = `Digest item #${i} ${'x'.repeat(160)}`;
+      const title = `Digest item #${i} ${'x'.repeat(160)}${refs} end of item`;
       if (source === 'job completions') {
         await services.queue.enqueue(
           { project: project.id, title, prompt: 'work' },
@@ -821,7 +834,7 @@ ${title}`,
     clock.advance(firstAt + 15 * MINUTE_MS - clock.now());
 
     const delivered = [];
-    for (let batch = 0; batch < 2; batch += 1) {
+    for (let batch = 0; batch < total && delivered.length < total; batch += 1) {
       await deliverInbox(deps);
       /** @type {{text:string}[]} */
       let messages;
@@ -837,10 +850,16 @@ ${title}`,
       const numbers = [...latest.text.matchAll(/Digest item #(\d+)/g)].map(
         ([, number]) => Number(number)
       );
-      assert.ok(numbers.length > 1);
+      if (links) {
+        assert.equal(
+          [...latest.text.matchAll(/end of item/g)].length,
+          numbers.length
+        );
+        assert.match(latest.text, /https:\/\/example.test\//);
+      }
       if (batch === 0) {
         assert.equal(numbers[0], 0);
-        if (!web && source === 'Dashboard progress posts') {
+        if (capped) {
           assert.ok(numbers.length < 10);
         } else {
           assert.equal(numbers.length, 10);

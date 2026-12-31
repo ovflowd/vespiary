@@ -254,7 +254,7 @@ class WhatsAppPlatform extends PlatformBase {
    * @param {string} chatId - The authenticated private address
    * @returns {Promise<string | undefined>} The current LID, if available
    */
-  async #resolveDmAccount(chatId) {
+  async resolveDmAccount(chatId) {
     const phone = userOf(chatId);
     if (isPhoneJid(chatId) && PHONE_NUMBER.test(phone)) {
       const accounts = await this.#numbers.currentAccounts([phone]);
@@ -402,12 +402,6 @@ class WhatsAppPlatform extends PlatformBase {
        * @returns {string} Cached account from WhatsApp's directory answer
        */
       lidFor: phone => this.#numbers.lidFor(phone),
-      /**
-       * Look up the current account for a phone-addressed private link.
-       * @param {string} chatId - The authenticated private address
-       * @returns {Promise<string | undefined>} The current LID, if available
-       */
-      resolveDmAccount: chatId => this.#resolveDmAccount(chatId),
       /**
        * Whether a LID that belongs to nobody in People was checked.
        *

@@ -38,6 +38,10 @@ import { TokensPanel } from './security/tokens-panel.mjs';
 const NotificationsTab = () => {
   const { data, error, reload } = useResource(
     signal => api.get('/notifications?limit=1', { signal }),
+    []
+  );
+  const readiness = useResource(
+    signal => api.get('/notifications?limit=1&readiness=1', { signal }),
     [],
     { events: ['messaging.status', 'settings.changed'] }
   );
@@ -52,7 +56,8 @@ const NotificationsTab = () => {
     ? browser
     : html`<${SkeletonCard} shape="form" label="Loading delivery settings" />`;
   return html`<${ErrorNotice} error=${error} retry=${reload} />
-    ${data ? html`<${DeliverySettings} ...${data} refresh=${reload}>${browser}<//>` : waiting}`;
+    <${ErrorNotice} error=${readiness.error} retry=${readiness.reload} />
+    ${data ? html`<${DeliverySettings} ...${readiness.data} delivery=${data.delivery} checking=${!readiness.data && !readiness.error} refresh=${readiness.reload}>${browser}<//>` : waiting}`;
 };
 
 /** @returns {Markup} Theme setting for this browser */

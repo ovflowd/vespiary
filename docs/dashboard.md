@@ -77,8 +77,8 @@ the app from there and sign in again. If permission is blocked, allow notificati
 the browser’s site settings and reload.
 
 These notifications work with the dashboard closed. They follow your current access,
-categories and quiet hours. Until you change **Categories**, only approvals and requests
-arrive. Anyone who can see your lock screen can read the kind of news. Tap to open the
+categories and quiet hours. Set the **Browser notifications** choices under **Categories**.
+By default, browsers receive approvals and requests. Anyone who can see your lock screen can read the kind of news. Tap to open the
 dashboard or, for an approval, the Approvals page. Sign in if asked. The bell has the
 details. Use **Allow** or **Deny** on the Approvals page.
 

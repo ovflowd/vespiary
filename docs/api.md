@@ -24,6 +24,7 @@ counts the `files` of a change and how many the target already holds (`contained
 the number `critical` and the next offset in `next` (null at the end). Pages reflect current
 state and may shift when a condition changes. Restart at zero on source events.
 Use `vespiary notifications` or MCP `list_notifications` for the same read.
+Profile clients can request live private chat connection status with `readiness=1`.
 
 POST to the same path with `{"action":"1h","key":"…"}` to snooze one item. Other
 operations are `1d`, `read`, `unread`, `dismiss` and `readAll` (omit the key). Use `mute` or
@@ -35,6 +36,8 @@ job's `state`, and its `detail` is the recorded error once it failed. Filter wit
 The `start` and `end` hours are UTC. Optional `startMinute` and `endMinute` default to zero.
 Equal times disable quiet hours. Use `onlyCritical` for an array of categories that should
 deliver only critical messages and `allowCritical: true` to let them through quiet hours.
+Browser push reads the shared `kinds` and `onlyCritical` fields. Chat channels use
+their `byChannel` overrides when present and inherit the shared choices otherwise.
 Use `{"action":"test","channel":"web"}` to queue a test on a connected private channel.
 The personal `notification.read` event tells clients to refresh their counts and lists.
 Delivery uses the signed-in person. Token and socket inboxes have separate state.
@@ -589,7 +592,7 @@ Git accounts, commit profiles and signing keys, per-project mappings, and signin
 | `POST /git/hosts/discover`             | admin | Check a git host before sign-in                |
 | `POST /git/hosts/permissions`          | admin | Prepare git host permissions                   |
 | `POST /git/accounts/:id/verify-grants` | admin | Refresh git host grants                        |
-| `PATCH /git/accounts/:id/permissions`  | admin | Verify and replace a git host token            |
+| `PATCH /git/accounts/:id/permissions`  | admin | Replace a credential or change GitHub CI write |
 
 ### Nodes
 

@@ -21,6 +21,45 @@ export const categories = {
 /** @typedef {{channels:string[],byChannel:Record<string,Subscription>,kinds:string[],onlyCritical:string[],allowCritical:boolean,quiet:boolean,start:string,end:string}} Preferences */
 /** @typedef {{channels:string[],byChannel?:Record<string,Subscription>,kinds:string[],onlyCritical?:string[],allowCritical?:boolean,start:number,end:number,startMinute?:number,endMinute?:number}} Stored */
 
+/**
+ * Save browser choices in the shared fields that push delivery already reads.
+ * Capture inherited chat choices before editing those fields.
+ * @param {Preferences} draft - Current local settings
+ * @param {string[]} channels - Supported private chat platforms
+ * @param {string} platform - Channel being edited
+ * @param {{kind:string,value:string}} selection - Notification category and new choice
+ * @returns {Partial<Preferences>} Settings to save
+ */
+export const categoryEdit = (draft, channels, platform, { kind, value }) => {
+  const { byChannel, kinds, onlyCritical } = draft;
+  const previous = byChannel[platform] ?? { kinds, onlyCritical };
+  /** @param {string[]} list - Selected categories
+   * @param {boolean} include - Keep this category
+   * @returns {string[]} Updated list
+   */
+  const set = (list, include) =>
+    include
+      ? [...new Set([...list, kind])]
+      : list.filter(item => item !== kind);
+  const next = {
+    ...previous,
+    kinds: set(previous.kinds, value !== 'Off'),
+    onlyCritical: set(previous.onlyCritical ?? [], value === 'Only critical'),
+  };
+  if (platform !== 'push') {
+    return { byChannel: { ...byChannel, [platform]: next } };
+  }
+  return {
+    ...next,
+    byChannel: {
+      ...Object.fromEntries(
+        channels.map(channel => [channel, { kinds, onlyCritical }])
+      ),
+      ...byChannel,
+    },
+  };
+};
+
 const day = 1440;
 /**
  * @param {number} minutes - Time since midnight

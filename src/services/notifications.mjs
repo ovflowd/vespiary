@@ -164,9 +164,14 @@ export const digestLine = ({
  * cannot strand that item's delivery or everyone further down the sweep.
  * @param {ReturnType<typeof digestLine>[]} lines - Eligible lines in order
  * @param {number} [limit] - Destination text budget
+ * @param {(text:string) => boolean} [fits] - Whether transport formatting carries the full batch
  * @returns {{text: string, count: number}} The count includes a clipped first item.
  */
-export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
+export const digestBatch = (
+  lines,
+  limit = NOTIFICATION_TEXT_LIMIT,
+  fits = () => true
+) => {
   let text = '';
   let count = 0;
   for (const line of lines) {
@@ -175,6 +180,10 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
     }
     text = count ? `${text}\n${line}` : cutText(line, limit);
     count += 1;
+  }
+  while (count > 1 && !fits(text)) {
+    count -= 1;
+    text = text.slice(0, -(lines[count].length + 1));
   }
   return { text, count };
 };

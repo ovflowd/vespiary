@@ -70,6 +70,30 @@ export const Defaults = {
 };
 
 /** @type {StoryObj<typeof DeliverySettings>} */
+export const BrowserCategories = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const browser = canvas.getByLabelText(
+      'Approvals for Browser notifications'
+    );
+    const dashboard = canvas.getByLabelText('Approvals for Dashboard chat');
+    await expect(browser).toHaveValue('All');
+    await userEvent.selectOptions(browser, 'Off');
+    await canvas.findByText('Saved');
+    await expect(dashboard).toHaveValue('All');
+    await expect(api.post).toHaveBeenLastCalledWith(
+      '/notifications',
+      expect.objectContaining({
+        kinds: ['request'],
+        byChannel: expect.objectContaining({
+          web: { kinds: ['approval', 'request'], onlyCritical: [] },
+        }),
+      })
+    );
+  },
+};
+
+/** @type {StoryObj<typeof DeliverySettings>} */
 export const Overnight = {
   args: {
     connected: ['web', 'discord'],

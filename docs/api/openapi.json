@@ -851,7 +851,7 @@
           "Status"
         ],
         "summary": "List personal notifications and action counts",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAdmins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAdmins receive `requestedBy` and, when available, `requesterPersonId` for pending approvals. Owners who can acknowledge terms receive all pending integrations in `reviews` on every page. Terms notices stay unread until a current receipt is recorded. Use readiness=1 to include live private chat connection status.",
         "parameters": [
           {
             "name": "kind",
@@ -924,6 +924,15 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 500
+            }
+          },
+          {
+            "name": "readiness",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "1"
             }
           }
         ],
@@ -21360,8 +21369,8 @@
         "tags": [
           "Git"
         ],
-        "summary": "Verify and replace a git host token",
-        "description": "Roles: `admin`.",
+        "summary": "Replace a credential or change GitHub CI write",
+        "description": "Roles: `admin`.\n\nCredential replacement and CI-write opt-in require a recent passkey in browser sessions. Opt-out takes effect immediately.",
         "parameters": [
           {
             "name": "id",
@@ -21379,45 +21388,61 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "confirmWrites": {
-                    "type": "boolean"
-                  },
-                  "selection": {
+                "anyOf": [
+                  {
                     "type": "object",
-                    "propertyNames": {
-                      "type": "string",
-                      "enum": [
-                        "code",
-                        "issues",
-                        "projects",
-                        "pulls",
-                        "ci",
-                        "webhooks",
-                        "profile",
-                        "packages"
-                      ]
+                    "properties": {
+                      "confirmWrites": {
+                        "type": "boolean"
+                      },
+                      "selection": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "enum": [
+                            "code",
+                            "issues",
+                            "projects",
+                            "pulls",
+                            "ci",
+                            "webhooks",
+                            "profile",
+                            "packages"
+                          ]
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "write"
+                          ]
+                        }
+                      },
+                      "token": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32768
+                      }
                     },
-                    "additionalProperties": {
-                      "type": "string",
-                      "enum": [
-                        "read",
-                        "write"
-                      ]
-                    }
+                    "required": [
+                      "selection",
+                      "token"
+                    ],
+                    "additionalProperties": false
                   },
-                  "token": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 32768
+                  {
+                    "type": "object",
+                    "properties": {
+                      "enableCiWrite": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "enableCiWrite"
+                    ],
+                    "additionalProperties": false
                   }
-                },
-                "required": [
-                  "selection",
-                  "token"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }

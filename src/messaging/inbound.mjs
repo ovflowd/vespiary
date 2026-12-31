@@ -1,4 +1,5 @@
 import { queueOn } from './channel-runtime.mjs';
+import { phoneLinkAttempt } from './chat-link.mjs';
 import { reportUnnamedSender, settleSender } from './unnamed-senders.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -49,7 +50,10 @@ const handle = async (deps, { runtime, event, raw: received }) => {
     return undefined;
   }
 
-  const raw = await settleSender(ctx, runtime, received);
+  const phoneLink = event === 'message' && phoneLinkAttempt(runtime, received);
+  const raw = await (phoneLink
+    ? received
+    : settleSender(ctx, runtime, received));
 
   if (!raw) {
     runtime.stats.received += Number(event === 'message');

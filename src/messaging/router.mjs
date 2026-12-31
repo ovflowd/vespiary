@@ -6,7 +6,7 @@ import { listensTo, may } from '#services/permissions.mjs';
 import { explainUnanswered, tryApproval } from './chat-approvals.mjs';
 import { recordInbound } from './chat-audit.mjs';
 import { forwardToOrchestrator } from './chat-forward.mjs';
-import { linkAccount } from './chat-link.mjs';
+import { linkAccount, phoneLinkAttempt } from './chat-link.mjs';
 import { handleReaction } from './chat-reactions.mjs';
 import { replyTo } from './chat-replies.mjs';
 import { dispatchChatCommand } from './commands.mjs';
@@ -14,6 +14,7 @@ import { WEB_CHANNEL_ID } from './constants.mjs';
 import { isBareAnswer, parseApprovalAnswer, parseCommand } from './intent.mjs';
 import { notifyMentions } from './mentions.mjs';
 import { platformMessageSchema } from './model.mjs';
+import { settleSender } from './unnamed-senders.mjs';
 
 /** @import { CommandContext } from './types.d.ts' */
 
@@ -93,7 +94,7 @@ const senderOf = async ({ services }, runtime, message) => {
 /**
  * @param {Command | null} command - The parsed command, if any
  * @param {PlatformMessage} message - What arrived
- * @returns {boolean} Whether a link command was sent to the group
+ * @returns {command is Command & {name:'link'}} Whether a link command was sent to the group
  */
 const isGroupLink = (command, message) =>
   command?.name === 'link' && message.chatKind !== 'dm';
@@ -282,6 +283,28 @@ const learnName = async (deps, person, runtime, sender) => {
 };
 
 /**
+ * A phone link carries an unverified alias until its directory answer arrives.
+ * When commands are disabled, settle it like any other chat message.
+ * @param {RouterDeps} deps - Services and logger
+ * @param {Inbound & {person:Person}} inbound - Known sender
+ * @returns {Promise<boolean>} Whether this sender can be handled
+ */
+const learnMessageName = async (deps, { runtime, message, person }) => {
+  if (phoneLinkAttempt(runtime, message)) {
+    if (runtime.config.commands) {
+      return true;
+    }
+    const settled = await settleSender(deps, runtime, message);
+    if (!settled) {
+      runtime.stats.droppedUnknown += 1;
+      return false;
+    }
+  }
+  await learnName(deps, person, runtime, message.sender);
+  return true;
+};
+
+/**
  * Handles one platform message. Answers, commands and links are handled at
  * once; a message for the orchestrator comes back as the work still to do
  * (downloads, transcription, the request), which the hub runs off the channel's
@@ -307,7 +330,7 @@ const handleMessage = async (deps, runtime, raw) => {
 
   // Whoever sends it to the group, and whatever they may do there.
   if (isGroupLink(command, message)) {
-    await linkAccount(deps, { runtime, message }, command?.args[0]);
+    await linkAccount(deps, { runtime, message }, command.args[0]);
 
     return undefined;
   }
@@ -318,7 +341,11 @@ const handleMessage = async (deps, runtime, raw) => {
     return undefined;
   }
 
-  await learnName(deps, person, runtime, message.sender);
+  const sent = { runtime, message, person };
+  const named = await learnMessageName(deps, sent);
+  if (!named) {
+    return undefined;
+  }
 
   if (message.chatKind === 'dm' && !runtime.config.dm) {
     return undefined;
@@ -332,7 +359,6 @@ const handleMessage = async (deps, runtime, raw) => {
     return undefined;
   }
 
-  const sent = { runtime, message, person };
   const answer = parseApprovalAnswer(message.text, command);
   const answered = await tryApproval(deps, sent, answer);
 

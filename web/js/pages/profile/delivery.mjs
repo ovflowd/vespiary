@@ -8,10 +8,16 @@ import {
   PreferenceCard,
   PreferenceRow,
 } from '../../components/preference-card.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { DataTable } from '../../components/ui/data-table.mjs';
 import { api } from '../../lib/api.mjs';
-import { categories, localDelivery, utcDelivery } from '../../lib/delivery.mjs';
+import {
+  categories,
+  categoryEdit,
+  localDelivery,
+  utcDelivery,
+} from '../../lib/delivery.mjs';
 import { useMedia } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin, pageAllowed } from '../../lib/rights.mjs';
@@ -92,7 +98,7 @@ const usePreferences = delivery => {
 };
 
 /** @typedef {ReturnType<typeof usePreferences>} Editor */
-/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],dmDisabled?:string[],ineligible?:string[],unconfirmedChats?:string[],refresh:()=>Promise<void>,children?:Markup}} Props */
+/** @typedef {{delivery?:Stored|null,connected?:string[],offline?:string[],dmDisabled?:string[],ineligible?:string[],unconfirmedChats?:string[],checking?:boolean,refresh:()=>Promise<void>,children?:Markup}} Props */
 
 /** @param {{platform:string,name:string,refresh:Props['refresh']}} props - Private channel setup
  * @returns {Markup} Help for the signed-in person */
@@ -213,23 +219,20 @@ const Choice = ({ editor: { draft, edit }, platform, name, kind, label }) => {
   const frequency = kind === 'interval';
   const enabled = onlyCritical.includes(kind) ? 'Only critical' : 'All';
   const mode = kinds.includes(kind) ? enabled : 'Off';
-  /** @param {string[]} list - Selected categories
-   * @param {boolean} include - Keep this category
-   * @returns {string[]} Updated list */
-  const set = (list, include) =>
-    include
-      ? [...new Set([...list, kind])]
-      : list.filter(item => item !== kind);
   /** @param {string} value - New selection */
   const change = value => {
-    const next = frequency
-      ? { kinds, onlyCritical, intervalMinutes: Number(value) }
-      : {
-          kinds: set(kinds, value !== 'Off'),
-          onlyCritical: set(onlyCritical, value === 'Only critical'),
-          intervalMinutes,
-        };
-    edit({ byChannel: { ...draft.byChannel, [platform]: next } });
+    if (frequency) {
+      edit({
+        byChannel: {
+          ...draft.byChannel,
+          [platform]: { kinds, onlyCritical, intervalMinutes: Number(value) },
+        },
+      });
+    } else {
+      edit(
+        categoryEdit(draft, Object.keys(channels), platform, { kind, value })
+      );
+    }
   };
   return html`<${SelectField}
     label=${html`<span class="sr-only">${label} for ${name}</span>`}
@@ -243,9 +246,10 @@ const Choice = ({ editor: { draft, edit }, platform, name, kind, label }) => {
  * @returns {Markup} One column per connected platform, stacked on phones */
 const Categories = ({ editor, connected }) => {
   const phone = useMedia('(width < 760px)');
-  const available = Object.entries(channels).filter(([id]) =>
-    connected.includes(id)
-  );
+  const available = [
+    ['push', 'Browser notifications'],
+    ...Object.entries(channels).filter(([id]) => connected.includes(id)),
+  ];
   const groups = phone ? available.map(entry => [entry]) : [available];
   const rows = {
     interval: [
@@ -256,31 +260,32 @@ const Categories = ({ editor, connected }) => {
   };
   return html`<${PreferenceCard}
     title="Categories"
-    description="Choose what each connected channel receives. Turn the channel on above to start delivery."
+    description="Choose what each channel receives. Turn on delivery for the channels you use."
   >
-    ${!available.length && html`<p>Connect a private channel to choose categories.</p>`}
-    ${
-      available.length > 0 &&
-      groups.map(
-        group =>
-          html` <${DataTable}
-            class="table-wrap delivery-categories"
-            caption=${`Categories for ${group.map(([, name]) => name).join(', ')}`}
-            columns=${['Category', ...group.map(([, name]) => name)]}
-          >
-            ${Object.entries(rows).map(
+    ${groups.map(
+      group =>
+        html` <${DataTable}
+          class="table-wrap delivery-categories"
+          caption=${`Categories for ${group.map(([, name]) => name).join(', ')}`}
+          columns=${['Category', ...group.map(([, name]) => name)]}
+        >
+          ${Object.entries(rows)
+            .filter(
+              ([kind]) =>
+                kind !== 'interval' || group.some(([id]) => id !== 'push')
+            )
+            .map(
               ([kind, [label, hint]]) =>
                 html`<tr key=${kind}>
                   <th scope="row">
                     ${label}
                     <div class="small muted">${hint}</div>
                   </th>
-                  ${group.map(([platform, name]) => html`<td key=${platform}><${Choice} editor=${editor} platform=${platform} name=${name} kind=${kind} label=${label} /></td>`)}
+                  ${group.map(([platform, name]) => html`<td key=${platform}>${platform !== 'push' || kind !== 'interval' ? html`<${Choice} editor=${editor} platform=${platform} name=${name} kind=${kind} label=${label} />` : null}</td>`)}
                 </tr>`
             )}
-          <//>`
-      )
-    }
+        <//>`
+    )}
     <p>
       Group chats have separate settings under
       ${isAdmin() ? html`<a href=${href('/settings/messaging')}>Settings → Messaging → Notifications</a>` : 'Settings → Messaging → Notifications. Ask an owner to change them'}.
@@ -334,7 +339,11 @@ export const DeliverySettings = settings => {
       ><strong role="status">${editor.status}</strong>
     </div>
     ${settings.children}
-    <${Channels} editor=${editor} settings=${settings} />
+    ${
+      settings.checking
+        ? html`<${SkeletonCard} shape="form" label="Checking chat channels" />`
+        : html`<${Channels} editor=${editor} settings=${settings} />`
+    }
     <${Categories} editor=${editor} connected=${settings.connected ?? []} />
     <${QuietHours} editor=${editor} />
   </div>`;

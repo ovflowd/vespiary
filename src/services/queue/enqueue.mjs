@@ -17,6 +17,9 @@ import { linkInput } from '../issues/references.mjs';
 import {
   allowsJobBranch,
   checkRequestedBranch,
+  inSeries,
+  isRoundBranch,
+  publicationLineage,
   projectJobBranches,
   publishableBranch,
 } from '../job-branch.mjs';
@@ -90,14 +93,33 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Job
  * @param {Actor} actor - Creator
- * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string}} options - Publication owner and routing
+ * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string,linked:Awaited<ReturnType<typeof linkWork>>}} options - Publication owner and routing
  * @returns {ReturnType<typeof resolveTarget>} Model choices
  */
-async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
+async function jobTarget(
+  deps,
+  data,
+  actor,
+  { project, provider, mode, id, linked }
+) {
+  const owner = linked.loopRoot ?? id;
+  if (mode === 'rw' && data.branch && isRoundBranch(data.branch)) {
+    const sourceIds = await publicationLineage(
+      deps,
+      project.id,
+      linked.publicationSources
+    );
+    if (!inSeries([owner, ...sourceIds], data.branch)) {
+      throw invalid(
+        'Cannot publish a reserved round branch outside this job’s lineage'
+      );
+    }
+  }
+
   if (
     mode === 'rw' &&
     data.branch &&
-    !publishableBranch(id, data.branch, data.branch) &&
+    !publishableBranch(owner, data.branch, data.branch) &&
     !(
       project.defaultBranch &&
       allowsJobBranch(data.branch, projectJobBranches(project))
@@ -131,9 +153,9 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
  * @returns {Promise<Job>} The queued job
  */
 export const enqueue = async (deps, input, actor) => {
-  const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
-  const { project, swarm, provider, mode } = await prepare(deps, data);
+  const route = await prepare(deps, data);
+  const { project, swarm, provider, mode } = route;
   applyCpu(data, project, actor.by, mode);
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
@@ -141,16 +163,14 @@ export const enqueue = async (deps, input, actor) => {
   const rerunId = input[rerunSource];
   const { defaultBranch } = project;
   const origin = { managed, rerunId, defaultBranch, by: actor.by };
-  await tx.run(async () => {
+  await deps.tx.run(async () => {
     const linked = await linkWork(deps, project.id, data, origin);
     await keepLineage(deps, data);
-    const at = { project, provider, mode, id: linked.loopRoot ?? id };
-    const target = await jobTarget(deps, data, actor, at);
+    const target = await jobTarget(deps, data, actor, { ...route, id, linked });
     await keepTarget(deps, project, data, origin);
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
-
-    await store.run(INSERT_JOB, [
+    await deps.store.run(INSERT_JOB, [
       id,
       project.id,
       data.title,
@@ -181,7 +201,7 @@ export const enqueue = async (deps, input, actor) => {
     ]);
     await recordIssueRequest(deps, id, actor);
     await lineage(deps, data, { id, project, actor, managed }, linked.sources);
-    await tx.append('job.queued', jobSubject({ id }), {
+    await deps.tx.append('job.queued', jobSubject({ id }), {
       jobId: id,
       projectId: project.id,
       title: data.title,

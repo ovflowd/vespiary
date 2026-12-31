@@ -37,7 +37,7 @@ const ANSWER_CHARS = 100;
  * Tells the owners that a WhatsApp message was ignored, at most once a day for
  * each channel and kind of alert.
  *
- * @param {ModuleContext} ctx - The event log and the time
+ * @param {Pick<ModuleContext, 'services' | 'clock'>} ctx - The event log and the time
  * @param {ChannelRuntime} runtime - The channel
  * @param {{ kind: string, alertTitle: string, text: string }} alert - What to
  * say; chat only gets the title
@@ -68,7 +68,7 @@ const tellOwners = async ({ services, clock }, { id, config }, alert) => {
  * person. If each is linked to somebody else, one of the links is out of date
  * and nobody is recognized: the owners are told, and the event is dropped.
  *
- * @param {ModuleContext} ctx - People, the event log and the time
+ * @param {Pick<ModuleContext, 'services' | 'clock'>} ctx - People, the event log and the time
  * @param {ChannelRuntime} runtime - The channel
  * @param {unknown} raw - What the platform emitted
  * @returns {Promise<unknown>} The event as the router takes it, with one id for
@@ -143,7 +143,7 @@ const isForBot = ({ config }, inbound) => {
  * linked, and that is no number's in People, or was not checked yet. It can be
  * a person they know.
  *
- * @param {ModuleContext} ctx - People, the event log and the time
+ * @param {Pick<ModuleContext, 'services' | 'clock'>} ctx - People, the event log and the time
  * @param {ChannelRuntime} runtime - The channel
  * @param {unknown} raw - What the platform emitted, once it was handled
  * @returns {Promise<void>}
