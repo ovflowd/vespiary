@@ -87,6 +87,10 @@ export type ExecJob = LeasedJob & {
   firstFixModel?: string;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
+  /** From the same grant: what its gate may leave out. */
+  jobSteps?: import('#git/types.d.ts').JobSteps;
+  /** Names of the checks that the gate left out on the author's word. */
+  leftOut?: string[];
   /** A satellite's own checks, which its gate runs next to `jobChecks`. */
   ownChecks?: string[][];
 };

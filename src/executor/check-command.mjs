@@ -172,6 +172,18 @@ function captureOutput({ run, output }, reader) {
 /** @import { Slow } from './check-evidence.mjs' */
 /** @typedef {{record:CheckRun,exit:ChildExit,report:ReturnType<typeof checkOutput>,tail:string,cut:boolean}} Attempt */
 
+/** @param {CheckRun} record - Check evidence
+ * @param {ChildExit} result - Process outcome
+ * @param {Supervisor} supervisor - Run controls
+ * @returns {string} Reason for the failure */
+export function checkOutcome(record, result, supervisor) {
+  return record.state === 'blocked'
+    ? 'new failure or incomplete test report'
+    : String(
+        result.spawnError ?? result.code ?? result.signal ?? supervisor.reason
+      );
+}
+
 /** @param {CheckRun[]} runs - Attempts of the job
  * @returns {boolean} Whether the wrapper's status has room for them */
 const fits = runs => Buffer.byteLength(JSON.stringify(runs)) <= 950000;

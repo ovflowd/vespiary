@@ -12,6 +12,7 @@ import {
 import { checkName } from '../check-name.mjs';
 import { forPerson, passing } from './failure-cause.mjs';
 import { fingerprintsOf, unrun } from './fingerprints.mjs';
+import { entryPolicy } from './planned-checks.mjs';
 import { rawReport, unconfirmed } from './summary.mjs';
 import { assertJudged, withoutReport } from './unjudged.mjs';
 
@@ -42,8 +43,12 @@ const problemTexts = z.array(z.string().max(300)).max(64);
  * code of the shell.
  * @param {string[][]} reports - Candidate and target
  * @param {unknown} problems - What the node of the candidate says about each check
- * @param {string[][]} checks - Commands */
-function assertRan([results = [], baseline = []], problems, checks) {
+ * @param {{checks:string[][],called:(index:number)=>number|string}} of - The commands, and what a message calls each */
+function assertRan(
+  [results = [], baseline = []],
+  problems,
+  { checks, called }
+) {
   const texts = problemTexts.safeParse(problems).data ?? [];
   const lost = results.flatMap((result, i) => (unrun(result) ? [i] : []));
   /**
@@ -67,7 +72,7 @@ function assertRan([results = [], baseline = []], problems, checks) {
       lost.map(i => explain(i).replace(/\. Add an? .*$/s, ''))
     );
     throw gateFailure(
-      `The target can run checks ${lost.map(i => i + 1).join(', ')}, but this change cannot. ${[...reasons].join('. ')}`,
+      `The target can run checks ${lost.map(called).join(', ')}, but this change cannot. ${[...reasons].join('. ')}`,
       'regression'
     );
   }
@@ -218,10 +223,11 @@ async function withoutTarget(ctx, e, policy, { job, sourceHash }) {
  * before it, once somebody needs it.
  * @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Work
- * @param {Awaited<ReturnType<typeof policyFor>>} policy - Checks
+ * @param {Awaited<ReturnType<typeof policyFor>>} queue - Checks
  * @param {string} sourceHash - Original remote
  * @returns {Promise<boolean>} Whether nobody can judge the candidate before the target is tested too */
-export async function compare(ctx, e, policy, sourceHash) {
+export async function compare(ctx, e, queue, sourceHash) {
+  const policy = entryPolicy(queue, e);
   const count = policy.checks.length;
   const { jobs } = ctx.services;
   const ids = e.checks ?? [];
@@ -254,6 +260,9 @@ export async function compare(ctx, e, policy, sourceHash) {
       }
       throw unfinished(job, part);
     }
+    if (part === 'change') {
+      await doubtSatellite(ctx, e, job);
+    }
     const ref = part === 'change' ? e.candidate : e.base;
     const report = reportOf(job, { ref, count, sourceHash });
     if (!report) {
@@ -271,6 +280,21 @@ export async function compare(ctx, e, policy, sourceHash) {
   evaluate(e, reports, policy, { runs, problems });
   return false;
 }
+/** A shortened list leaves more weight on each check that ran, so a satellite's
+ * word alone lands nothing without a person.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Entry} e - Work
+ * @param {Job} job - Checks of its candidate */
+async function doubtSatellite(ctx, e, job) {
+  if (!e.ran || e.needsLook) {
+    return;
+  }
+  const trusted = await ctx.services.checkHistory.trustedNodes();
+  if (!job.leaseNode || !trusted.has(job.leaseNode)) {
+    e.needsLook =
+      'Needs you: a satellite ran the checks of a shortened list of steps.';
+  }
+}
 /** @param {Entry} e - Candidate
  * @param {string[][]} reports - Candidate, and target unless the candidate passed without it
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements
@@ -282,12 +306,20 @@ function evaluate(e, reports, policy, { runs, problems }) {
   e.checkedBase = e.base;
   e.results = results;
   e.baseline = policy.checks.length ? reports[1] : [];
-  assertRan(reports, problems, policy.checks);
+  // A person counts along the project's checks, which other ones than those
+  // that ran would not match.
+  const called = /** @type {(index:number)=>number|string} */ (
+    index => (e.ran ? checkName(policy.checks[index]) : index + 1)
+  );
+  const list = /** @type {(positions:number[])=>string} */ (
+    positions => positions.map(i => called(i - 1)).join(', ')
+  );
+  assertRan(reports, problems, { checks: policy.checks, called });
   for (const [index, argv] of policy.checks.entries()) {
     if (!readerFor(argv, policy.checkReaders)) {
       continue;
     }
-    compareItems(index, runs, reports);
+    compareItems(runs, reports, { index, called: called(index) });
   }
   if (policy.pauseOnRedBase && baseline.some(v => v !== 'ok')) {
     throw forPerson('Base checks failed');
@@ -299,9 +331,9 @@ function evaluate(e, reports, policy, { runs, problems }) {
     i => !inherited.includes(i)
   );
   const reasons = [
-    failures.length && `New failures in checks ${failures.join(', ')}`,
+    failures.length && `New failures in checks ${list(failures)}`,
     inherited.length &&
-      `The target itself fails checks ${inherited.join(', ')}, which this queue does not allow. Fix the target first`,
+      `The target itself fails checks ${list(inherited)}, which this queue does not allow. Fix the target first`,
   ].filter(Boolean);
   if (reasons.length) {
     const reason = reasons.join('. ');
@@ -356,10 +388,10 @@ function commandRuns(value, readers) {
 
 /** @import { CheckRun } from '#executor/check-report.mjs' */
 /** Apply the same item comparison again on the leader before the push.
- * @param {number} index - Command under review
  * @param {CheckRun[][]} runs - Target and candidate
- * @param {string[][]} reports - Candidate and target fingerprints */
-function compareItems(index, runs, reports) {
+ * @param {string[][]} reports - Candidate and target fingerprints
+ * @param {{index:number,called:number|string}} check - Command under review */
+function compareItems(runs, reports, { index, called }) {
   const base = runs[0].find(r => r.index === index);
   const attempts = runs[1]?.filter(r => r.index === index) ?? [];
   const [first, retry] = attempts;
@@ -368,7 +400,7 @@ function compareItems(index, runs, reports) {
   }
   if (!consistent(attempts.at(-1), reports[0][index]) || attempts.length > 2) {
     throw gateFailure(
-      `Missing or inconsistent test results in check ${index + 1}`,
+      `Missing or inconsistent test results in check ${called}`,
       'regression'
     );
   }
@@ -384,7 +416,7 @@ function compareItems(index, runs, reports) {
     (retry && verdict.state !== 'flaky')
   ) {
     throw gateFailure(
-      `New failure or incomplete test report in check ${index + 1}`,
+      `New failure or incomplete test report in check ${called}`,
       'regression'
     );
   }

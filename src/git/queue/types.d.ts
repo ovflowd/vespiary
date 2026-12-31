@@ -192,9 +192,20 @@ export type Entry = {
   /** Git was stopped while it fetched this together with others. */
   unshared?: boolean;
   overlap?: Coverage;
-  /** What the checks of `candidate` could do without. It is only shown. */
+  /** Commands of the check jobs in `checks`, unless they are every check. */
+  ran?: string[][];
+  /** Why only a person may approve on what those jobs found. */
+  needsLook?: string;
+  /** What the checks of `candidate` can do without. */
   plan?: Choice & {
     candidate: string;
+    /** The part of the code that the change is in. */
+    folder: string;
+    /** What the plan has the queue run, unless it stopped following plans. */
+    run?: string[][];
+    /** Whether the check jobs left something out or ran another command. */
+    followed?: boolean;
+    off?: boolean;
     sure: number | null;
     /** Earlier choices with a result, and how many of them held. */
     held: number;

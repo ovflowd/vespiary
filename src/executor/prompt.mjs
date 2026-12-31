@@ -28,6 +28,8 @@ import { readsHistory } from './review-history.mjs';
  * @property {string[][]} [advisory] - Hooks that only warn
  * @property {string[][]} [checks] - Commands its work must pass before
  * Vespiary commits it
+ * @property {{name:string,command:string[]}[]} [optional] - Those of them that
+ * its author may leave out
  * @property {GpuGrant | null} [gpu] - The GPU found for a job that asked
  * for one, null when the node shows none; left out when it asked for none
  */
@@ -169,6 +171,24 @@ const checkRules = checks => {
   ];
 };
 
+/** @param {{name:string,command:string[]}[]} optional - Checks of that run
+ * that the author may leave out
+ * @returns {string[]} How, if there are any */
+const leaveOutRules = (optional = []) => {
+  if (!optional.length) {
+    return [];
+  }
+  const names = optional
+    .map(
+      ({ name, command }) =>
+        `${name} (\`${scrubText(shellJoin(command), 200)}\`)`
+    )
+    .join(', ');
+  return [
+    `- You may leave out of that run what your change cannot make fail, of: ${names}. To do so, end your final message with a \`\`\`vespiary-plan block with one line \`<name>: skip <0-100, how sure you are> <why>\` each. Without the block every check runs. The merge queue decides again for itself.`,
+  ];
+};
+
 /** Instructions are only a hope. A check holds for every agent, so whoever
  * reads them passes on what they ask for.
  * @param {boolean} checked - Whether the project has checks
@@ -181,11 +201,15 @@ const proposalRule = checked =>
 /** How a job's work is saved, and what it has to pass first.
  * @param {LeasedJob} job - The job
  * @param {Workspace} workspace - Its workspace
- * @param {{ push: boolean, commits: boolean, checks: string[][], closed: boolean }} saving - Whether
+ * @param {{ push: boolean, commits: boolean, checks: string[][], optional?: {name:string,command:string[]}[], closed: boolean }} saving - Whether
  * Vespiary pushes the branch, whether the agent can commit, what runs before,
  * and whether only Vespiary can open the repository
  * @returns {string[]} The rules, none for a job without a branch */
-const savingRules = (job, workspace, { push, commits, checks, closed }) => {
+const savingRules = (
+  job,
+  workspace,
+  { push, commits, checks, optional, closed }
+) => {
   const checked = checks.length > 0;
   const branch = branchRule(job, workspace, {
     push,
@@ -200,6 +224,7 @@ const savingRules = (job, workspace, { push, commits, checks, closed }) => {
   return [
     branch,
     ...checkRules(checks),
+    ...leaveOutRules(optional),
 
     ...(proposes ? [proposalRule(checked)] : []),
   ];
@@ -298,6 +323,7 @@ export const promptText = (
     commits = true,
     isolated,
     checks = [],
+    optional,
     advisory = [],
     gpu,
     issueData,
@@ -307,7 +333,7 @@ export const promptText = (
 ) => {
   const review = parentReview(job) && workspace.isGit;
   const closed = isClosed({ isolated, project, job });
-  const saving = { push, commits, checks, closed };
+  const saving = { push, commits, checks, optional, closed };
   const lines = [
     // One quoted line: a title can hold text that reads as the prompt's own.
     `You are running Vespiary job ${job.id} (${JSON.stringify(String(job.title).replaceAll(/[\s\p{Cc}]+/gu, ' '))}) in project ${project.name}.`,

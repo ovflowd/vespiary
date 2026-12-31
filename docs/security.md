@@ -993,6 +993,13 @@ check. Over chat, who asked for work is known only with the `request_id` of a me
 open. A failure that the target shows too asks a person, which is stricter than for your own
 approval.
 
+**This loosens a default** where an owner lists
+[check steps](merge-queue.md#leave-out-what-a-change-does-not-need) as `when-it-matters` or
+`after-landing`: the merge queue can then land a change before all its checks ran, and runs the rest
+afterwards. A reviewer's word chooses among what the settings and the history allow, and can be
+wrong. Without a person only steps with `skipAlone` are left out. In a job's own run its author's
+word chooses, among steps with `skipAlone`, and the queue checks the work again.
+
 A project's own [landing approval rule](merge-queue.md#authorize-landing) cannot be left behind by
 way of the project or its repository. These need the same passkey confirmation on the dashboard as
 loosening the rule:

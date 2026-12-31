@@ -14,13 +14,14 @@ const TRIED_MIN = 10;
 const SURE_MIN = 90;
 
 /** @param {CheckPlanShown['left'][number]} item - A check that could be left out
+ * @param {boolean} [followed] - Whether the check jobs went by the plan
  * @returns {string} How, and on whose word */
-const leftLine = ({ name, how, files, sure, text, stopped }) =>
+const leftLine = ({ name, how, files, sure, text, stopped }, followed) =>
   [
     `${name}: ${
       {
         skip: 'left out',
-        only: `only ${plural(files?.length ?? 0, 'test file')}`,
+        only: `${followed ? 'runs whole, though it needs ' : ''}only ${plural(files?.length ?? 0, 'test file')}`,
         later: 'after landing, as set',
       }[how]
     }${sure === null ? '' : `, reviewer ${sure} % sure`}`,
@@ -46,15 +47,28 @@ const basis = ({ sure, held, tried }) =>
     : `${held} of ${tried} earlier plans held`);
 
 /** @param {CheckPlanShown} plan - Of one candidate
+ * @returns {string} What the badge starts with */
+function countOf({ left, of, followed }) {
+  if (!followed) {
+    return `Would leave out ${left.length} of ${of} checks`;
+  }
+  const out = left.filter(item => item.how !== 'only');
+  return out.length
+    ? `Left out ${out.length} of ${of} checks`
+    : 'Ran every check';
+}
+
+/** @param {CheckPlanShown} plan - Of one candidate
  * @returns {{label:string,tone:Tone}|undefined} What the badge says */
-function summaryOf({ left, kept, of, sure, wrong }) {
+function summaryOf(plan) {
+  const { left, kept, sure, wrong } = plan;
   if (wrong?.length) {
     return { label: 'Left-out check failed', tone: 'danger' };
   }
   if (left.length) {
     const estimate = sure === null ? '' : ` · ${sure} %`;
     return {
-      label: `Would leave out ${left.length} of ${of} checks${estimate}`,
+      label: `${countOf(plan)}${estimate}`,
       tone: sure !== null && sure < SURE_MIN ? 'warn' : 'neutral',
     };
   }
@@ -63,8 +77,18 @@ function summaryOf({ left, kept, of, sure, wrong }) {
     : undefined;
 }
 
-/** What the queue could do without for one change. It is information: every
- * check runs.
+/** @param {CheckPlanShown} plan - Of one candidate
+ * @returns {string} What the queue did with the plan */
+function doneWith({ followed, off }) {
+  if (followed) {
+    return 'What was left out runs after landing';
+  }
+  return off
+    ? 'Two left-out checks failed, so the queue runs every check until the list of steps changes'
+    : 'Only shown: the queue runs every check';
+}
+
+/** What the queue did without for one change, or could have.
  * @param {{plan?:CheckPlanShown,candidate?:string}} props - Of a queue entry; a
  * plan of another candidate says nothing
  * @returns {Markup} A badge with its reasons, or nothing */
@@ -79,10 +103,10 @@ export const CheckPlan = ({ plan, candidate }) => {
   const lines = [
     plan.wrong?.length &&
       `Failed although the plan left it out: ${plan.wrong.join(', ')}`,
-    ...first(plan.left.map(leftLine)),
+    ...first(plan.left.map(item => leftLine(item, plan.followed))),
     ...first(plan.kept.map(({ name, why }) => `${name} runs: ${why}`)),
     plan.left.length > 0 && basis(plan),
-    'Only shown: the queue runs every check',
+    doneWith(plan),
   ].filter(Boolean);
   return html`<div class="check-plan small">
     <${Badge}

@@ -183,6 +183,21 @@ export interface GitGrant {
   rebaseQueue?: boolean;
   /** For `job` grants: the shorter list of checks, when only the merge queue can land the work. */
   jobChecks?: string[][];
+  /** For `job` grants: what its gate does without if its author says so. */
+  jobSteps?: JobSteps;
+}
+
+/** Checks of the list that a job may leave out of its own run. */
+export interface JobSteps {
+  everything: string[];
+  /** A file that one of these names counts like settings of a check. */
+  named: string[];
+  steps: {
+    name: string;
+    command: string[];
+    when: string[];
+    tests: string[];
+  }[];
 }
 
 /** A token minted for one job, revoked when it ends. */

@@ -48,6 +48,7 @@ export const initialMetadata = input => {
   delete metadata.byOrchestrator;
   delete metadata.requeuedBy;
   delete metadata.gateChecks;
+  delete metadata.checksLeftOut;
   delete metadata.checkedOutBase;
   delete metadata.agentTries;
   return metadata;

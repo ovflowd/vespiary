@@ -447,10 +447,12 @@ export const reportPreview = async (
  */
 export const readResult = async (deps, id, aggregate = false) => {
   const job = await get(deps, id);
-  const { gateChecks, targetConflicts } = job.metadata;
+  const { gateChecks, targetConflicts, checksLeftOut } = job.metadata;
   const note = [
     checkNote(job.metadata.checkRuns),
     gateChecks === 'jobChecks' && `${SHORTER_CHECKS}\n\n`,
+    Array.isArray(checksLeftOut) &&
+      `The job left out these checks of its own run: ${checksLeftOut.join(', ')}. The merge queue decides again.\n\n`,
     job.pushSkipped &&
       "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n",
     Array.isArray(targetConflicts) &&

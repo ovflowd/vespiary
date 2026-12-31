@@ -47,6 +47,7 @@ export async function writePrompt(
     commits,
     isolated: runtime.isolated,
     checks,
+    optional: item.state.job.jobSteps?.steps,
     advisory,
     gpu,
     issueData,

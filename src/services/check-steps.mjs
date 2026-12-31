@@ -156,6 +156,11 @@ export async function assertCheckSteps(settings, previous, next) {
   }
 }
 
+/** @param {Pick<Project,'providerOverrides'>} project - Its stored settings
+ * @returns {string} Which list of steps it has */
+export const listMark = ({ providerOverrides }) =>
+  hash('sha256', JSON.stringify(providerOverrides.checkSteps) ?? '', 'hex');
+
 const UNREADABLE = 'check-steps.unreadable';
 
 /**

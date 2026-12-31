@@ -7,6 +7,7 @@ import { posix } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
 import { gaveNoAnswer, git } from '#executor/git.mjs';
+import { stepsOf } from '#services/check-steps.mjs';
 import {
   repairedTests,
   startedByItself,
@@ -29,13 +30,20 @@ import { easedBy, mayHoldTests, weakensTests } from './weakened-tests.mjs';
 /** @typedef {{checks:string[][],regenerate:{command:string[]}[]}} Commands */
 /** @typedef {{from:string,to:string,commands:string[],unasked:boolean}} Range */
 
-/** @param {Pick<Project,'setupCommand'>} project - Project
+/** @param {Pick<Project,'setupCommand'|'providerOverrides'>} project - Project
  * @param {Commands} policy - Queue requirements
- * @returns {string[]} What runs the project's code to check and land it */
-const commandsOf = ({ setupCommand }, { checks, regenerate }) => [
+ * @returns {string[]} What runs the project's code to check and land it, the
+ * commands of its list of steps for a part or all of a check too */
+const commandsOf = (project, { checks, regenerate }) => [
   ...checks.map(command => command.join(' ')),
+  ...stepsOf(
+    { checks },
+    { providerOverrides: project.providerOverrides ?? {} }
+  ).steps.flatMap(({ subset, whole }) =>
+    [subset, whole].flatMap(argv => (argv ? [argv.join(' ')] : []))
+  ),
   ...regenerate.map(rule => rule.command.join(' ')),
-  setupCommand ?? '',
+  project.setupCommand ?? '',
 ];
 
 /** @param {GitOptions} options - Private repo

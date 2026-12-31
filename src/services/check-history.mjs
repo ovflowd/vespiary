@@ -18,13 +18,15 @@ import {
 } from './check-flakes.mjs';
 import { statsOf, testRuns } from './check-labels.mjs';
 import {
+  followPlans,
   forgetPlans,
   notePlan,
   planFacts,
   planLanded,
   planRan,
+  trustedNodes,
 } from './check-plan-records.mjs';
-import { settlePlans } from './check-plan-verdicts.mjs';
+import { settlePlans, silentChecks } from './check-plan-verdicts.mjs';
 import {
   brokenOff,
   knownSteps,
@@ -438,7 +440,7 @@ export async function forgetResults(deps, project) {
 }
 
 /** @param {ServiceDeps} deps - Database
- * @returns {BoundOperations<{countLanded:typeof countLanded,waitingJobs:typeof waitingJobs,countWaiting:typeof countWaiting,runsOf:typeof runsOf,summary:typeof summary,prune:typeof prune,planFacts:typeof planFacts,notePlan:typeof notePlan,planLanded:typeof planLanded,settlePlans:typeof settlePlans,planRan:typeof planRan}>}
+ * @returns {BoundOperations<{countLanded:typeof countLanded,waitingJobs:typeof waitingJobs,countWaiting:typeof countWaiting,runsOf:typeof runsOf,summary:typeof summary,prune:typeof prune,planFacts:typeof planFacts,notePlan:typeof notePlan,planLanded:typeof planLanded,settlePlans:typeof settlePlans,planRan:typeof planRan,silentChecks:typeof silentChecks,followPlans:typeof followPlans,trustedNodes:typeof trustedNodes}>}
  * The results of checks */
 export const createCheckHistoryService = deps =>
   bindOperations(deps, {
@@ -453,4 +455,7 @@ export const createCheckHistoryService = deps =>
     planLanded,
     settlePlans,
     planRan,
+    silentChecks,
+    followPlans,
+    trustedNodes,
   });

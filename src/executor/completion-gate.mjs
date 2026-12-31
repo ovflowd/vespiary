@@ -13,6 +13,7 @@ import { isIntegration } from './integration-job.mjs';
 
 /** @import {Settings} from '#config/types.d.ts' */
 /** @import {CollectedOutput, ExecJob, LaunchSpecInput, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
+/** @import {JobStatus} from './wrapper-types.d.ts' */
 
 /** Integration jobs have their own baseline-aware checks after integration. An
  * agent that repairs one runs those that the queue saw pass on the target. Other
@@ -82,12 +83,44 @@ function pushHooks({ state: { job, push } }, workspace, defaults) {
   return hooks.map(hook => withReach(hook, policy));
 }
 
+/** Only a checkout that this job made tells what it changed. A satellite's own
+ * checks always run.
+ * @param {TrackedJob['state']['job']} job - The job
+ * @param {Workspace} workspace - Its workspace
+ * @param {string[][]} commands - What its gate runs
+ * @returns {NonNullable<LaunchSpec['gate']>['optional']} What it may leave out */
+function optionalOf(job, workspace, commands) {
+  const { jobSteps, ownChecks = [] } = job;
+  if (
+    !jobSteps ||
+    job.mode !== 'rw' ||
+    job.kind !== 'agent' ||
+    isIntegration(job) ||
+    !workspace.created ||
+    !workspace.baseCommit
+  ) {
+    return;
+  }
+  const at = commands.map(command => JSON.stringify(command));
+  const own = new Set(ownChecks.map(command => JSON.stringify(command)));
+  const steps = jobSteps.steps.flatMap(step => {
+    const key = JSON.stringify(step.command);
+    const index = at.indexOf(key);
+    return index < 0 || own.has(key) ? [] : [{ ...step, index }];
+  });
+  const { everything, named } = jobSteps;
+  return steps.length
+    ? { base: workspace.baseCommit, everything, named, steps }
+    : undefined;
+}
+
 /** What an agent's work must pass before Vespiary commits and pushes it.
  * @param {TrackedJob} item - The job
  * @param {Workspace} workspace - Its workspace
  * @param {Settings} all - Instance settings
- * @returns {{commands:string[][],prePush:NonNullable<LaunchSpec['prePush']>,blocking:string[][]}}
- * The checks, the hooks after them, and every command that can stop the commit */
+ * @returns {{commands:string[][],prePush:NonNullable<LaunchSpec['prePush']>,blocking:string[][],optional?:NonNullable<LaunchSpec['gate']>['optional']}}
+ * The checks, the hooks after them, every command that can stop the commit,
+ * and which checks the author may leave out */
 export function requirements(item, workspace, all) {
   const { job } = item.state;
   // The queue of another branch may never run the full list on this work.
@@ -97,11 +130,18 @@ export function requirements(item, workspace, all) {
     workspace.checkedOutBase !== requestedBranch(ref)
   ) {
     job.jobChecks = undefined;
+    job.jobSteps = undefined;
   }
   const commands = completionChecks(job, all);
   const prePush = pushHooks(item, workspace, all.gitPolicy);
   const strict = prePush.filter(hook => hook.failure === 'block');
+  const optional = optionalOf(job, workspace, commands);
+  // The prompt names what the author may leave out, and nothing else.
+  if (job.jobSteps) {
+    job.jobSteps = optional;
+  }
   return {
+    ...(optional && { optional }),
     commands,
     prePush,
     blocking: [...commands, ...strict.map(hook => hook.command)],
@@ -137,6 +177,30 @@ export function gateSpec(commands, continuation, env, root) {
     resumeArgs: continuation,
     env: [...Object.keys(minimalEnv(env)), ...SETUP_ENV, 'HOME'],
   };
+}
+
+/** @param {ReturnType<typeof requirements>} required - What the work must pass
+ * @param {string[]} continuation - Provider continuation template
+ * @param {NodeJS.ProcessEnv} env - Executor environment
+ * @param {string} root - Trusted worktree root
+ * @returns {NonNullable<LaunchSpec['gate']>} The gate of a job, with what its
+ * author may leave out */
+export function gateFor({ commands, optional }, continuation, env, root) {
+  const spec = gateSpec(commands, continuation, env, root);
+  return optional ? { ...spec, optional } : spec;
+}
+
+/** Keeps what a job's delivery and its reviewer ask about its gate.
+ * @param {TrackedJob['state']['job']} job - Finished job
+ * @param {JobStatus} status - Wrapper result
+ * @param {Record<string,unknown>} metadata - Completion evidence */
+export function noteGate(job, status, metadata) {
+  metadata.gatePassed = status.gatePassed ?? false;
+  if (status.gatePassed !== undefined) {
+    metadata.gateChecks = job.jobChecks ? 'jobChecks' : 'checks';
+    job.leftOut = status.checksLeftOut;
+    metadata.checksLeftOut = status.checksLeftOut ?? null;
+  }
 }
 
 /** Avoid treating a session identifier as a command-line option.

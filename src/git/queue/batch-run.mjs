@@ -310,6 +310,9 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
     Object.assign(item, {
       state: 'needs decision',
       checks: e.checks,
+      // What these checks ran, and what that means for who may approve.
+      ran: e.ran,
+      needsLook: e.needsLook,
       results: view.results,
       baseline: view.baseline,
       // The evidence is the tested commit of the batch, which contains this one.

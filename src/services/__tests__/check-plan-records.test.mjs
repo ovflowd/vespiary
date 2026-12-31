@@ -293,6 +293,56 @@ for (const driver of DRIVERS) {
     assert.deepEqual(now, ['wrong']);
   });
 
+  it(`is red from a failure until a pass that says enough (${driver})`, async () => {
+    await using project = await setup(driver);
+    const { t, p } = project;
+    await t.store.run(
+      "INSERT INTO nodes(id,name,role,version,started_at,last_seen_at) VALUES('sat','sat','satellite','0.3.0',1,1)"
+    );
+    // Its own command picks tests, `lint` stands for all of them.
+    const step = {
+      name: 'e2e',
+      command: e2e,
+      whole: lint,
+      selects: true,
+      ci: 'e2e',
+      when: [],
+      tests: [],
+    };
+    const red = async (branch = 'main') => {
+      const about = { steps: [step], folder: '', branch };
+      const { facts } = await t.services.checkHistory.planFacts(
+        p,
+        /** @type {any} */ (about)
+      );
+      return facts[0].red;
+    };
+    let commit = 0;
+    /** @type {(one:Omit<Parameters<typeof result>[2],'commit'>)=>Promise<boolean|undefined>} */
+    const then = async one => {
+      await result(t, p, { ...one, commit: ++commit });
+      return red();
+    };
+    let now = await then({ result: 'passed', command: lint });
+    assert.equal(now, false);
+    now = await then({ result: 'failed', node: 'sat' });
+    assert.equal(now, true);
+    const elsewhere = await red('release');
+    assert.equal(elsewhere, false);
+    now = await then({ result: 'passed' });
+    assert.equal(now, true);
+    now = await then({ result: 'passed', command: lint, node: 'sat' });
+    assert.equal(now, true);
+    now = await then({ result: 'passed', command: lint });
+    assert.equal(now, false);
+    now = await then({ result: 'failed', github: 'CI / e2e' });
+    assert.equal(now, true);
+    now = await then({ result: 'passed', command: lint });
+    assert.equal(now, true);
+    now = await then({ result: 'passed', github: 'CI / e2e' });
+    assert.equal(now, false);
+  });
+
   it(`takes as run only what ran to its end on a landed commit (${driver})`, async () => {
     await using project = await setup(driver);
     const { t, p } = project;

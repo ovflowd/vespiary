@@ -13,7 +13,7 @@ import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, doubt, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { judgeAlone } from './check-jobs.mjs';
-import { settleChecks } from './check-plan.mjs';
+import { keepPlan } from './check-plan.mjs';
 import { findCauses, markRed } from './ci-cause.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
@@ -30,8 +30,10 @@ import { check, integrate } from './integration.mjs';
 import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { leaseKey, leased } from './lease.mjs';
+import { settleChecks } from './left-out-checks.mjs';
 import { nextEntry } from './merge.mjs';
 import { announce, notify } from './notify.mjs';
+import { entryPolicy } from './planned-checks.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { retryRepair } from './repair-dispatch.mjs';
 import { assertPolicy, verifyRepair } from './repair.mjs';
@@ -88,6 +90,7 @@ async function land(ctx, p, work, policy) {
   for (const item of units) {
     delete item.reason;
   }
+  await keepPlan(ctx, p, { lane, entry: e, policy });
   const sha = await remote(ctx, p, work);
   if (sha !== tip.candidate) {
     return { candidate: sha === e.base };
@@ -377,7 +380,7 @@ async function decide(ctx, p, work, { source, policy }) {
       if (failedGate(error) !== 'regression') {
         throw error;
       }
-      if (retryMessages(lane, e, policy.checks)) {
+      if (retryMessages(lane, e, entryPolicy(policy, e).checks)) {
         return;
       }
       if (e.repair?.pending) {

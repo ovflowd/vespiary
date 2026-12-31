@@ -79,9 +79,8 @@ vespiary merge-queue settings --project demo '{"jobChecks":null}'
 ### Say when each check is needed
 
 A project can describe the checks in `checks` in its `checkSteps` setting, one
-step for each. Vespiary does not leave a check out yet: every check in `checks`
-still runs before anything lands. It
-[shows what it could leave out](#see-what-a-change-could-do-without).
+step for each. With it the queue can
+[leave checks out](#leave-out-what-a-change-does-not-need) of a change.
 
 ```json
 {
@@ -123,11 +122,13 @@ can change it, and a change starts the checks and the approval of waiting work
 over. Set it as `checkSteps` in the project's `providerOverrides`; `null`
 removes it.
 
-### See what a change could do without
+### Leave out what a change does not need
 
-Once a step is `when-it-matters` or `after-landing`, the queue shows for each
-candidate which checks it could leave out, such as **Would leave out 1 of 3
-checks · 97 %**. It only shows this: every check still runs.
+Once a step is `when-it-matters` or `after-landing`, the queue plans for each
+candidate which checks it can do without, runs the others, and shows what it did,
+such as **Left out 1 of 3 checks · 97 %**. What it left out runs on the leader
+after the landing. A project without a list, and one whose steps are all
+`always`, behaves as before.
 
 The reviewer of an autopilot review with `converge` convergence says which
 checks the change cannot make fail, and how sure it is. `after-landing` steps
@@ -136,10 +137,16 @@ need no word of the reviewer. A step is never counted as left out when:
 - the change touches a manifest, a lock file, pipeline files, settings or setup
   files of tests, linters or builds, a file a command names, or `everything`, or
   the queue could not read it;
+- the change can land without a person looking at it, by a standing approval,
+  the orchestrator or an approval of an earlier candidate, and the step has no
+  `skipAlone`;
 - the change touches its `when`, or a pattern of its `when` matches no file;
 - it has a `ci` name and the queue waits for required GitHub checks;
 - it failed earlier in this work, or was wrongly left out for this part of the
   code in the last 30 days, 90 after a second time;
+- it failed on the target branch and has not passed there since. Any node's
+  failure counts, also a GitHub one of its `ci` name. For a step with `selects`
+  and `whole` only a pass of `whole` ends this, and the queue then runs `whole`;
 - the change removes one of its test files, or edits one and the reviewer wants
   to skip it;
 - it has results for fewer than 10 landed commits, ended without a result since
@@ -147,8 +154,8 @@ need no word of the reviewer. A step is never counted as left out when:
 - it usually takes less than a minute, or picks its own tests without a `whole`
   command.
 
-With `shorten`, the reviewer can still name some of its test files for a step
-that is met by `when`, by GitHub or by an earlier failure. Results that a
+The queue runs no part of a check: a step for which the reviewer names some test
+files runs whole. Results that a
 satellite reported do not count for leaving a step out, nor do those of a node
 that was removed since. The risks of what is left out add up to at most 10 %,
 and at least one check runs.
@@ -165,10 +172,54 @@ landing runs on the leader afterwards. It was wrong when it failed the change, o
 failed there although it passed before the landing. A failure of a later commit
 counts against a landing only if the check has no result of its own, none is still
 to come, and nothing passed in between. A failure found after the queue did not
-run the check raises an alert.
+run the check raises an alert, and so does a run after the landing that ends
+without a result. Until that run reports, the next change can still leave the
+check out.
+
+The queue decides once for each candidate, and the check, the approval and the
+push read the same choice. The target runs the same checks as the candidate. These
+always run every check:
+
+- a batch of more than one job;
+- work of a queue that stopped following plans: two left-out checks in the last 20
+  landings were wrong. An alert says so, and it holds until the list of steps
+  changes;
+- work for which no plan could be made. Without a reviewer's plan, such as after
+  an agent repaired the work, only `after-landing` steps are left out.
+
+The request to approve a landing names what was left out. A grant or the
+orchestrator never approves a candidate where a step without `skipAlone` was left
+out, a check that picks its own tests did not run whole, or a satellite ran the
+checks of a shortened list: a person does, and an approval of an earlier
+candidate does not carry over to it.
+
+A step with `selects` runs its `whole` command wherever no person looks. Without
+`whole`, a person approves every landing of the project.
+
+Required GitHub checks are waited for as before: a step with a `ci` name does not
+move to GitHub, and the queue runs its command whenever it keeps the step.
 
 The queue keeps 200 plans of a project that landed or proved wrong, and 100 that
 have not landed yet.
+
+### Leave checks out of a job's own run
+
+Where the queue checks the work again, the author of a job can leave checks out of
+the run after its turn. It ends its last message with a block that names them:
+
+````text
+```vespiary-plan
+e2e: skip 97 No page reads the changed model.
+```
+````
+
+Vespiary offers only steps that are not `always`, have `skipAlone` and pass the
+rules above from the history of checks, and tells the author their names. A step
+runs all the same when the change touches its `when` or its tests, `everything`,
+a manifest, settings of a check or a file a command names, or when it ran before
+in the same run. Without the block, or with one line that cannot be read, every
+check runs. The job records what it left out, its reviewer is told, and the queue
+decides again for itself.
 
 ### Sign candidates
 

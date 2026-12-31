@@ -1,6 +1,5 @@
 /** What a change can probably do without: the reviewer's block, the floor that
- * no agent can go below, and how sure Vespiary can be. Nothing here leaves a
- * check out: the queue only shows the plan. */
+ * no agent can go below, and how sure Vespiary can be. */
 
 import { scrubText } from '#core/scrub.mjs';
 import { onOneLine, truncate } from '#core/text.mjs';
@@ -9,7 +8,7 @@ import { onOneLine, truncate } from '#core/text.mjs';
 /** `sure` is the reviewer's number, that nothing left out would fail.
  * @typedef {{how:'skip'|'only',sure:number,text:string}} Proposal */
 /** What code knows about one step for one change.
- * @typedef {{when:boolean,editsTests:string[],deletesTest:boolean,files?:string[],required:boolean,failedHere:boolean,wrongHere:boolean,runs:number,unclear:boolean,waiting:boolean,usualMs:number|null,failed:number,stopped:number}} StepFacts */
+ * @typedef {{when:boolean,editsTests:string[],deletesTest:boolean,files?:string[],required:boolean,red?:boolean,failedHere:boolean,wrongHere:boolean,runs:number,unclear:boolean,waiting:boolean,usualMs:number|null,failed:number,stopped:number}} StepFacts */
 /** `later` is left to after landing by the project's own setting.
  * @typedef {{name:string,how:'skip'|'only'|'later',sure:number|null,text:string,files?:string[],stopped:number}} Left */
 /** @typedef {{left:Left[],kept:{name:string,why:string}[],of:number}} Choice */
@@ -70,6 +69,24 @@ export function withoutPlan(report, prompt) {
   return formed ? lines.toSpliced(start, end - start + 1).join('\n') : report;
 }
 
+/** Folders that name a part of the code, at most. */
+const PART_DEPTH = 4;
+
+/** @param {string[]} paths - Changed files
+ * @returns {string} The deepest folder that holds all of them, empty for the top */
+export function partOf(paths) {
+  const [first = [], ...rest] = paths.map(path => path.split('/').slice(0, -1));
+  let depth = Math.min(first.length, PART_DEPTH);
+  for (const folders of rest) {
+    let same = 0;
+    while (same < depth && folders[same] === first[same]) {
+      same++;
+    }
+    depth = same;
+  }
+  return first.slice(0, depth).join('/');
+}
+
 /** Manifests, lock files and what sets up a test run, beside the protected
  * paths of the queue. Here a file too many only means that more is checked. */
 const BUILD_FILES = [
@@ -107,15 +124,35 @@ export function parsePlan(report, names) {
   if (lines[next] !== REVIEW || lines.lastIndexOf(REVIEW) !== next) {
     return none;
   }
+  return proposalsIn(lines.slice(start + 1, end), names);
+}
+
+/** The author of a job names what its own run does without. Only a block that
+ * ends its last message counts, so that a quoted one says nothing.
+ * @param {string} report - Of the author
+ * @param {Set<string>} names - Steps that it may leave out
+ * @returns {Map<string,Proposal>} What it would not run, by step */
+export function parseJobPlan(report, names) {
+  const lines = report.trimEnd().split(/\r?\n/);
+  const block = blockOf(lines);
+  return block && block[1] === lines.length - 1
+    ? proposalsIn(lines.slice(block[0] + 1, block[1]), names)
+    : new Map();
+}
+
+/** @param {string[]} lines - Inside a plan block
+ * @param {Set<string>} names - Steps that may be named
+ * @returns {Map<string,Proposal>} Them, none if one line is wrong */
+function proposalsIn(lines, names) {
   /** @type {Map<string,Proposal>} */
   const plan = new Map();
-  for (const line of lines.slice(start + 1, end)) {
+  for (const line of lines) {
     if (!line.trim()) {
       continue;
     }
     const [, name, how, sure, text = ''] = LINE.exec(line.trim()) ?? [];
     if (!names.has(name) || plan.has(name) || Number(sure) > 100) {
-      return none;
+      return new Map();
     }
     plan.set(name, {
       how: /** @type {Proposal['how']} */ (how),
@@ -125,6 +162,16 @@ export function parsePlan(report, names) {
   }
   return plan;
 }
+
+/** @param {{setupCommand?:string|null}} project - Its setup
+ * @param {Step[]} steps - All steps
+ * @returns {string[]} The commands whose files count like settings of a check */
+export const commandsOf = ({ setupCommand }, steps) => [
+  ...steps.flatMap(({ command, subset, whole }) =>
+    [command, subset, whole].flatMap(argv => (argv ? [argv.join(' ')] : []))
+  ),
+  setupCommand ?? '',
+];
 
 /** @param {Step} step - One step
  * @returns {boolean} Whether a plan or the project's settings can leave it out */
@@ -138,21 +185,28 @@ const shown = text => truncate(onOneLine(scrubText(text, Infinity)), TEXT_MAX);
  * `whole` also forbids to run only some of its test files.
  * @param {StepFacts} facts - What code knows
  * @param {Step} step - The step
- * @param {{how:Left['how'],all:string|undefined}} asked - What would be done, and
- * why every check runs if so
+ * @param {{how:Left['how'],all:string|undefined,alone?:boolean}} asked - What
+ * would be done, why every check runs if so, and whether it can land without a
+ * person
  * @returns {{why:string,whole:boolean}[]} Those that apply */
-function floorsOf(facts, step, { how, all }) {
+function floorsOf(facts, step, { how, all, alone }) {
   /** @type {[unknown,string,boolean?][]} */
   const rules = [
     [all, shown(String(all)), true],
     [facts.when, 'the change touches what it watches'],
     [facts.required, 'GitHub may require it'],
+    [
+      alone && !step.skipAlone,
+      'it can land without a person, and the list keeps the check for that',
+      true,
+    ],
     [facts.failedHere, 'it failed in this work before'],
     [
       facts.wrongHere,
       'it was wrongly left out for this part of the code',
       true,
     ],
+    [facts.red, 'it failed on the target and has not passed there since', true],
     [
       step.selects && !step.whole,
       'it picks its own tests and no command runs all of them',
@@ -181,15 +235,16 @@ function floorsOf(facts, step, { how, all }) {
 /** @param {Step} step - A step that is not set to always
  * @param {StepFacts} facts - What code knows
  * @param {Proposal|undefined} proposal - What the reviewer said
- * @param {string|undefined} all - Why every check runs, if so
+ * @param {{all?:string,alone?:boolean}} change - Why every check runs, if so,
+ * and whether it can land without a person
  * @returns {{left?:Left,why?:string}} Whether it is left out, or why not */
-function judged(step, facts, proposal, all) {
+function judged(step, facts, proposal, { all, alone }) {
   const how = proposal?.how ?? 'later';
   const only = how === 'only';
   if (only && !(step.subset && facts.files)) {
     return { why: 'the files to run are not all tests of it' };
   }
-  const floors = floorsOf(facts, step, { how, all });
+  const floors = floorsOf(facts, step, { how, all, alone });
   // Some reasons allow a part of the step, if the project says so.
   const floor =
     only && step.shorten ? floors.find(rule => rule.whole) : floors[0];
@@ -219,10 +274,11 @@ const riskOf = item => (item.sure === null ? 0 : 100 - item.sure);
  * project itself set to after landing.
  * @param {Step[]} steps - All steps of the project
  * @param {StepFacts[]} facts - In their order
- * @param {{proposals:Map<string,Proposal>,all?:string}} change - What the reviewer
- * said, and why every check runs if so
+ * @param {{proposals:Map<string,Proposal>,all?:string,alone?:boolean}} change
+ * What the reviewer said, why every check runs if so, and whether it can land
+ * without a person
  * @returns {Choice} What would be left out, and why the rest is not */
-export function choose(steps, facts, { proposals, all }) {
+export function choose(steps, facts, { proposals, all, alone }) {
   /** @type {Left[]} */
   const left = [];
   /** @type {Choice['kept']} */
@@ -232,7 +288,7 @@ export function choose(steps, facts, { proposals, all }) {
     if (!plannable(step) || (!proposal && step.run !== 'after-landing')) {
       continue;
     }
-    const result = judged(step, facts[index], proposal, all);
+    const result = judged(step, facts[index], proposal, { all, alone });
     if (result.left) {
       left.push(result.left);
     } else {
@@ -315,7 +371,7 @@ export function planNote(steps, facts) {
     return;
   }
   return [
-    'Also say which of the checks below this change cannot make fail. Vespiary only records it: every check still runs.',
+    'Also say which of the checks below this change cannot make fail. The merge queue may leave those out before it lands and run them only afterwards, so name a check only if you are sure.',
     `Put one block directly before the ${REVIEW.slice(3)} block, with one line for each check that is not needed, or only in part, and no line for one that has to run:`,
     `${OPEN}\n<name>: skip <0-100> <one sentence why>\n<name>: only <0-100> <test files, separated by spaces>\n\`\`\``,
     'The number is how sure you are that nothing left out would fail. Leave the block out if you are not sure.',
