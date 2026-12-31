@@ -1,3 +1,4 @@
+import { withoutSeenTests } from '#api/auth/scope/visibility.mjs';
 import { namesById, quoteData } from '#core/text.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
@@ -50,7 +51,8 @@ export const jobLine = (job, names) => {
 export const jobSummary = job => {
   const { prompt: _prompt, links: _links, ...rest } = job;
 
-  return rest;
+  // Whoever lists jobs over MCP is a program.
+  return withoutSeenTests(null, rest);
 };
 
 /**

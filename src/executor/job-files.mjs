@@ -6,7 +6,7 @@ import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { isNotFound } from '#core/file-entry.mjs';
 import { lstatOrNull, readJsonFile, readTextFile } from '#core/fs.mjs';
 
-import { withoutReports } from './check-report.mjs';
+import { withoutReports, withoutSeen } from './check-report.mjs';
 import {
   ACCOUNT_DIR,
   FIX_ACCOUNT_DIR,
@@ -164,6 +164,14 @@ const statusDigest = (status, key) =>
   createHmac('sha256', key).update(JSON.stringify(status)).digest('hex');
 
 /**
+ * @param {JobStatus} status - The status
+ * @returns {boolean} Whether the file or the request of its result has no room
+ * for it
+ */
+const isTooLong = status =>
+  Buffer.byteLength(JSON.stringify(status)) > STATUS_MAX_BYTES - 32 * 1024;
+
+/**
  * A status as the wrapper writes it: signed when the daemon gave it a key.
  *
  * @param {JobStatus} status - The status
@@ -173,12 +181,13 @@ const statusDigest = (status, key) =>
 export function signStatus(status, key) {
   let bounded = status;
   // The result text and usage are only known now. Leave room for the
-  // signature, lease and result summary. Drop whole reports before signing.
-  if (
-    status.checkRuns?.some(run => run.compact) &&
-    Buffer.byteLength(JSON.stringify(status)) > STATUS_MAX_BYTES - 32 * 1024
-  ) {
-    bounded = { ...status, checkRuns: withoutReports(status.checkRuns) };
+  // signature, lease and result summary. Drop whole reports before signing, and
+  // before them what was only seen.
+  if (status.checkRuns?.some(run => run.seen) && isTooLong(bounded)) {
+    bounded = { ...status, checkRuns: withoutSeen(status.checkRuns) };
+  }
+  if (bounded.checkRuns?.some(run => run.compact) && isTooLong(bounded)) {
+    bounded = { ...bounded, checkRuns: withoutReports(bounded.checkRuns) };
   }
   return key ? { ...bounded, signature: statusDigest(bounded, key) } : bounded;
 }

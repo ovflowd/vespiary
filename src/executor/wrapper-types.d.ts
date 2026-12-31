@@ -208,6 +208,8 @@ export interface WrapperRun {
   liveFix?: () => GateUsage[];
   beforeFallback?: UsageEntry[];
   fallbackMs?: number;
+  /** What reading along with the checks took so far. */
+  seenMs?: number;
   checkRuns?: import('./check-report.mjs').CheckRun[];
   mergeReport?: string[];
   checkProblems?: string[];

@@ -12,6 +12,7 @@ import {
   compactSchema,
   digest,
   failuresOf,
+  seenSchema,
   slowestTests,
   slowSchema,
   testsSchema,
@@ -26,51 +27,88 @@ export {
   testsSchema,
 } from './check-evidence.mjs';
 
-export const checkRunsSchema = z
+const runShape = z.object({
+  base: z
+    .string()
+    .regex(/^[a-f0-9]{40,64}$/)
+    .optional(),
+  commandId: digest.optional(),
+  gateRound: z.int().positive().optional(),
+  index: z.int().nonnegative(),
+  command: z.string().max(250),
+  durationMs: z.int().nonnegative(),
+  code: z.int().nullable(),
+  reason: z.string().max(64),
+  tests: testsSchema.max(10000).optional(),
+  compact: compactSchema.optional(),
+  // Only for the history, so it never costs a job its report.
+  slow: z.preprocess(
+    slow => slowSchema.safeParse(slow).data,
+    slowSchema.optional()
+  ),
+  oversize: z.boolean().optional(),
+  state: z
+    .enum(['blocked', 'flaky', 'passed', 'inherited', 'retry', 'target'])
+    .optional(),
+  decision: z.string().max(500).optional(),
+});
+/** @param {z.output<typeof runShape>} run - One attempt
+ * @returns {boolean} Whether its report agrees with how it ended */
+const agreesWithEnd = run =>
+  !run.compact ||
+  (!run.tests &&
+    !run.oversize &&
+    run.reason === 'exit' &&
+    run.code === Number(run.compact.failures.length > 0));
+
+/** All that a decision may go by. What was only seen is not in it. */
+export const checkRunsSchema = z.array(runShape.refine(agreesWithEnd)).max(512);
+/** The same runs, for who stores, sends or shows them. A bad `seen` is dropped
+ * alone, and so is one beside a report or against the exit code. */
+export const seenRunsSchema = z
   .array(
-    z
-      .object({
-        base: z
-          .string()
-          .regex(/^[a-f0-9]{40,64}$/)
-          .optional(),
-        commandId: digest.optional(),
-        gateRound: z.int().positive().optional(),
-        index: z.int().nonnegative(),
-        command: z.string().max(250),
-        durationMs: z.int().nonnegative(),
-        code: z.int().nullable(),
-        reason: z.string().max(64),
-        tests: testsSchema.max(10000).optional(),
-        compact: compactSchema.optional(),
-        // Only for the history, so it never costs a job its report.
-        slow: z.preprocess(
-          slow => slowSchema.safeParse(slow).data,
-          slowSchema.optional()
+    runShape
+      .extend({
+        seen: z.preprocess(
+          seen => seenSchema.safeParse(seen).data,
+          seenSchema.optional()
         ),
-        oversize: z.boolean().optional(),
-        state: z
-          .enum(['blocked', 'flaky', 'passed', 'inherited', 'retry', 'target'])
-          .optional(),
-        decision: z.string().max(500).optional(),
       })
-      .refine(
-        r =>
-          !r.compact ||
-          (!r.tests &&
-            !r.oversize &&
-            r.reason === 'exit' &&
-            r.code === Number(r.compact.failures.length > 0))
-      )
+      .refine(agreesWithEnd)
+      .transform(({ seen, ...run }) => {
+        const fits =
+          seen &&
+          !evidenceOf(run) &&
+          !run.oversize &&
+          run.reason === 'exit' &&
+          run.code === Number(seen.failed > 0);
+        return /** @type {typeof run & {seen?:Seen}} */ (
+          fits ? { ...run, seen } : run
+        );
+      })
   )
   .max(512);
 /** @typedef {z.output<typeof testsSchema>} Tests */
-/** @typedef {z.output<typeof checkRunsSchema>[number]} CheckRun */
+/** @typedef {z.output<typeof checkRunsSchema>[number] & {seen?:Seen}} CheckRun */
 
 /** An old node strips the unknown compact field and sees no test array.
  * @param {CheckRun|undefined} run - One command
  * @returns {CheckRun['compact']|Tests} Available comparison evidence */
 export const evidenceOf = run => run?.compact ?? run?.tests;
+
+/** What was only seen goes first wherever runs do not fit, and that is no
+ * `oversize`: the reports that decide stay as they are without it.
+ * @param {CheckRun[]} runs - Attempts
+ * @returns {CheckRun[]} The attempts without what was seen */
+export const withoutSeen = runs =>
+  runs.map(run => {
+    // Not checked if a satellite sent it.
+    if (run?.seen === undefined) {
+      return run;
+    }
+    const { seen: _seen, ...others } = run;
+    return others;
+  });
 
 /** Whole reports are dropped to fit a limit, so exit codes decide as without
  * them.
@@ -110,7 +148,7 @@ const descendants = tests => ({
 /** @typedef {{tests:number,failures:number,skipped:number}} Counts */
 /** @typedef {{name:string,a:Record<string,string>,start:number,body:string,direct:Counts,failed?:boolean,skipped?:boolean,todo?:boolean}} Tag */
 /** @typedef {{cwd:string,tmp?:string,mask:(text:string)=>string,overLimit?:()=>void,slow?:(tests:Slow)=>void}} Place */
-/** @import { Slow } from './check-evidence.mjs' */
+/** @import { Seen, Slow } from './check-evidence.mjs' */
 /** @typedef {{tests:Tests,times:(number|undefined)[],stack:Tag[],place:Place,reader:string}} Report */
 
 /** Reject incomplete evidence instead of guessing at the result.

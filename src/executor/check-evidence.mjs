@@ -2,11 +2,15 @@ import { hash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { DAY_MS } from '#core/constants.mjs';
+
 export const XML_LIMIT = 16 * 1024 * 1024;
 export const CASE_LIMIT = 50000;
 export const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const fileSchema = z.string().min(1).max(400);
-const nameSchema = z.string().min(1).max(300);
+export const FILE_MAX = 400;
+export const NAME_MAX = 300;
+const fileSchema = z.string().min(1).max(FILE_MAX);
+const nameSchema = z.string().min(1).max(NAME_MAX);
 export const testsSchema = z
   .array(
     z.object({
@@ -21,8 +25,8 @@ export const testsSchema = z
   .max(CASE_LIMIT);
 /** @typedef {z.output<typeof testsSchema>} Tests */
 
-const SLOW_MS = 30_000;
-const SLOW_KEPT = 5;
+export const SLOW_MS = 30_000;
+export const SLOW_KEPT = 5;
 /** Beside the report, so that what is compared stays the same. */
 export const slowSchema = z
   .array(
@@ -35,6 +39,42 @@ export const slowSchema = z
   )
   .max(SLOW_KEPT);
 /** @typedef {z.output<typeof slowSchema>} Slow */
+
+export const FAILED_KEPT = 20;
+/** Stored while a job settles, in a column of 32 bits. */
+const smallCount = z.int().min(0).max(1_000_000_000);
+/** What a check without a report printed about its tests. It is no evidence:
+ * only the history and the pages for people use it. */
+export const seenSchema = z
+  .object({
+    format: z.enum(['node']),
+    ran: smallCount,
+    failed: smallCount,
+    flaky: smallCount,
+    tests: z
+      .array(
+        z.object({
+          id: digest,
+          // Not every runner prints the file of a test that passed.
+          file: z.string().max(FILE_MAX),
+          name: nameSchema,
+          result: z.enum(['failed', 'flaky', 'passed']),
+          durationMs: z.int().positive().max(DAY_MS).optional(),
+        })
+      )
+      .max(FAILED_KEPT + SLOW_KEPT),
+  })
+  .refine(({ failed, flaky, tests }) => {
+    /** @param {string} result - How a test went
+     * @returns {number} How many are named */
+    const named = result => tests.filter(test => test.result === result).length;
+    return (
+      new Set(tests.map(test => test.id)).size === tests.length &&
+      named('failed') <= failed &&
+      named('flaky') <= flaky
+    );
+  });
+/** @typedef {z.output<typeof seenSchema>} Seen */
 
 /** @param {Tests} tests - Complete local report
  * @param {(number|undefined)[]} times - Milliseconds of each, if known

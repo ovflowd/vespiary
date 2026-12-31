@@ -3,7 +3,8 @@
 import { DAY_MS } from '#core/constants.mjs';
 
 /** @import { Result, TestResult } from './check-results.mjs' */
-/** @typedef {{run:string,jobId:string|null,node:string,sha:string|null,branch:string,event:string,at:number,durationMs:number|null,result:Result,failures:number|null,tests:TestResult[]}} Run */
+/** `seen` says that the runner printed what is known of the tests, and no report has it.
+ * @typedef {{run:string,seen?:boolean,jobId:string|null,node:string,sha:string|null,branch:string,event:string,at:number,durationMs:number|null,result:Result,failures:number|null,tests:TestResult[]}} Run */
 /** One result counts for each commit on each branch, however often it ran.
  * @typedef {{runs:number,passed:number,failed:number,flaky:number,medianMs:number|null,longestMs:number|null}} Stats `flaky` counts commits, `medianMs` is of what passed */
 /** @typedef {'flaky'|'slow'|'breaks'} Label */
@@ -48,12 +49,16 @@ function verdictOf(runs) {
   return both || runs.some(run => run.result === 'flaky') ? 'flaky' : 'failed';
 }
 
+/** @param {Run} run - Counted run
+ * @returns {string} Its commit on its branch */
+const commitOf = run => `${run.branch} ${run.sha}`;
+
 /** Somebody can repeat a check as often as they like, so all runs of a commit on
  * a branch are one result: the newest run, with the worst that is known.
  * @param {Run[]} runs - Counted runs, newest first
  * @returns {Run[]} One for each commit and branch */
 export function perCommit(runs) {
-  const commits = Map.groupBy(runs, run => `${run.branch} ${run.sha}`);
+  const commits = Map.groupBy(runs, commitOf);
   return Array.from(commits.values(), own => ({
     ...own[0],
     result: verdictOf(own),
@@ -185,12 +190,14 @@ export function labelsOf(runs, { now, slowMs, tried }, timed = runs) {
   if (isSlow(perCommit(timed), slowMs)) {
     labels.push('slow');
   }
+  // Each break has a commit that failed, and most tests have none.
+  if (results.filter(run => run.result === 'failed').length < BREAKS) {
+    return labels;
+  }
   const flakes = new Set(
-    results
-      .filter(run => run.result === 'flaky')
-      .map(run => `${run.branch} ${run.sha}`)
+    results.filter(run => run.result === 'flaky').map(commitOf)
   );
-  const steady = runs.filter(run => !flakes.has(`${run.branch} ${run.sha}`));
+  const steady = runs.filter(run => !flakes.has(commitOf(run)));
   // Beside a green branch, one that stays red would look like many breaks. The
   // same goes for a nightly run beside each push.
   const lines = Map.groupBy(steady, run => `${run.branch} ${run.event}`);

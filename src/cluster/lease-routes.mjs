@@ -1,3 +1,4 @@
+import { withoutSeenTests } from '#api/auth/scope/visibility.mjs';
 import { validate } from '#api/validation.mjs';
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
@@ -369,7 +370,8 @@ const leaseJob = async (ctx, request) => {
 
   const reading = await readingOf(ctx, job, project);
   return {
-    job,
+    // An earlier attempt left it, and a node has no use for it.
+    job: withoutSeenTests(null, job),
     ...reviews,
     ...withRules(project),
     agent: { ...agent.access, ...reading },
@@ -387,7 +389,8 @@ const leaseJob = async (ctx, request) => {
  */
 const leasedJobs = async (ctx, request) => {
   const nodeId = await nodeOf(ctx.services, request);
-  const jobs = await ctx.services.queue.leasedBy(nodeId);
+  const held = await ctx.services.queue.leasedBy(nodeId);
+  const jobs = held.map(job => withoutSeenTests(null, job));
 
   return { jobs, features: [...PRIMARY_FEATURES] };
 };
@@ -473,10 +476,11 @@ const markRunning = async (ctx, request) => {
 
   const branch = await jobBranchName(ctx, jobId, info.branch);
 
-  return ctx.services.queue.markRunning(jobId, leaseToken, {
+  const job = await ctx.services.queue.markRunning(jobId, leaseToken, {
     ...info,
     branch,
   });
+  return withoutSeenTests(null, job);
 };
 
 /**
@@ -501,10 +505,11 @@ const complete = async (ctx, request) => {
   } = result.metadata ?? {};
   const mergeBranch = await jobBranchName(ctx, jobId, metadata.mergeBranch);
 
-  return ctx.services.queue.complete(jobId, leaseToken, {
+  const job = await ctx.services.queue.complete(jobId, leaseToken, {
     ...result,
     metadata: { ...metadata, mergeBranch },
   });
+  return withoutSeenTests(null, job);
 };
 
 /**
@@ -520,7 +525,8 @@ const fail = async (ctx, request) => {
     request,
     failBody
   );
-  return ctx.services.queue.fail(jobId, leaseToken, failure);
+  const job = await ctx.services.queue.fail(jobId, leaseToken, failure);
+  return withoutSeenTests(null, job);
 };
 
 /**

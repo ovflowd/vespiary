@@ -1,0 +1,16 @@
+✖ hangs (51.430089ms)
+✔ fine (1.152688ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 1
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5144.615254
+
+✖ failing tests:
+
+test at cancel/a.test.mjs:2:1
+✖ hangs (51.430089ms)
+  'test timed out after 50ms'

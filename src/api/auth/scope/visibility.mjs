@@ -1,4 +1,5 @@
 import { forbidden, notFound } from '#core/errors.mjs';
+import { withoutSeen } from '#executor/check-report.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import { issueKey, pageIssues } from '../page-issues.mjs';
@@ -298,6 +299,30 @@ export const visibleJobItems = async (services, auth, items) => {
 };
 
 /**
+ * What a runner printed about its tests is for people. An agent that reads it
+ * could take a failure for a known one and wave it through. So no token gets
+ * it but one of a person, over REST and MCP alike.
+ *
+ * @template {{ metadata?: Record<string, any>, tests?: { seen?: boolean }[] }} T
+ * @param {Auth | null} auth - The caller, or null for a program in any case
+ * @param {T} item - A job, or how a check of a project does
+ * @returns {T} It as the caller may read it
+ */
+export const withoutSeenTests = (auth, item) => {
+  if (auth && isPerson(auth)) {
+    return item;
+  }
+  const { metadata, tests } = item;
+  return {
+    ...item,
+    ...(tests && { tests: tests.filter(test => !test.seen) }),
+    ...(Array.isArray(metadata?.checkRuns) && {
+      metadata: { ...metadata, checkRuns: withoutSeen(metadata.checkRuns) },
+    }),
+  };
+};
+
+/**
  * Jobs as a caller may read them: a parent out of its projects is left out
  * (`parentId: null`), so its id is not told either.
  *
@@ -338,6 +363,6 @@ export const withVisibleParents = async (services, auth, jobs) => {
         return item ? [{ ...item, authorized: saved.authorized === true }] : [];
       }),
     };
-    return { ...job, links, parentId };
+    return withoutSeenTests(auth, { ...job, links, parentId });
   });
 };

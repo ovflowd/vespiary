@@ -7,7 +7,7 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { onOneLine, truncate } from '#core/text.mjs';
-import { checkRunsSchema } from '#executor/check-report.mjs';
+import { seenRunsSchema } from '#executor/check-report.mjs';
 import { isCheckRun, isProofRun } from '#executor/integration-job.mjs';
 import { INT_MAX, sqlList } from '#store/sql.mjs';
 
@@ -84,13 +84,15 @@ const stored = (value, max) =>
  * @returns {SqlValue[][]} Rows of the steps, then of their tests */
 export function rowsOf(source, results, passes = []) {
   const { project, run, job, node, sha, branch, event, landed, at } = source;
+  // What a runner only printed is no evidence. So the rows of such a run have a
+  // kind of their own, and whoever reads them has to ask for it.
   /** @type {(step:StepResult,row:Partial<TestResult> & {failures?:number|null})=>SqlValue[]} */
   const values = (step, row) => [
     project,
     step.item,
     run,
     row.test ?? '',
-    step.kind,
+    step.seen ? 'seen' : step.kind,
     displayName(row.name ?? step.name),
     displayName(row.folder ?? ''),
     job,
@@ -107,9 +109,12 @@ export function rowsOf(source, results, passes = []) {
   const steps = results.map(step =>
     values(step, { durationMs: step.durationMs, failures: step.failures })
   );
-  const tests = results
-    .flatMap(step => step.tests.map(test => ({ step, test })))
-    .concat(passes)
+  const [printed, reported] = [true, false].map(seen =>
+    results
+      .filter(step => Boolean(step.seen) === seen)
+      .flatMap(step => step.tests.map(test => ({ step, test })))
+  );
+  const tests = [...reported, ...passes, ...printed]
     .slice(0, JOB_TESTS_MAX)
     .map(({ step, test }) => values(step, test));
   return [...steps, ...tests];
@@ -158,7 +163,7 @@ async function passesOf({ store }, project, results) {
     FROM check_history s${indexedBy(store, 'check_history_counted')} CROSS JOIN check_history h
     WHERE s.project_id=? AND s.item IN ${sqlList(items)} AND s.test='' AND s.landed=1
     AND h.project_id=s.project_id AND h.item=s.item AND h.run=s.run AND h.test<>'' AND h.landed=1
-    AND (h.result<>'passed' OR h.duration_ms IS NOT NULL)
+    AND h.kind<>'seen' AND (h.result<>'passed' OR h.duration_ms IS NOT NULL)
     GROUP BY h.item,h.test ORDER BY MAX(h.at) DESC,h.item,h.test`,
     [project, ...items]
   );
@@ -262,7 +267,9 @@ async function isOfOldRepository(deps, { projectId, createdAt }) {
  * @param {Row} row - Locked job
  * @param {Report & {failed?:boolean,kind?:FailureKind}} report - What the node sent, and whether and why the job did not succeed */
 export async function recordFailures(deps, row, report) {
-  const { evidence, runs, failed, kind } = report;
+  const { evidence, failed, kind } = report;
+  // Those who decide read the runs without what was only seen.
+  const runs = report.runs && seenRunsSchema.safeParse(evidence).data;
   if (!runs && evidence !== undefined && evidence !== null) {
     deps.log.warn({ jobId: row.id }, 'Could not read the results of checks');
   }
@@ -278,7 +285,7 @@ export async function recordFailures(deps, row, report) {
     known = knownSteps(job, runs);
     results = failed
       ? brokenOff(job, runs ?? [], kind)
-      : queueResults(job, report, false);
+      : queueResults(job, { ...report, runs }, false);
   } else if (runs && !kind) {
     // A full disk or a lost machine can fail a command too.
     results = await ownFailures(deps, job, runs);
@@ -344,7 +351,7 @@ async function countLanded(deps, job, branch, commits) {
     return;
   }
   const { checkRuns: evidence, baseCommit: tested, mergeReport } = metadata;
-  const runs = checkRunsSchema.safeParse(evidence).data;
+  const runs = seenRunsSchema.safeParse(evidence).data;
   const report = { evidence, runs, tested, verdicts: mergeReport };
   const results = queueResults(job, report, true);
   const source = sourceOf(job, { branch, at: finishedAt });

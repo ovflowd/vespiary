@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BODY_LIMIT } from '#api/constants.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { withoutReports } from '#executor/check-report.mjs';
+import { withoutReports, withoutSeen } from '#executor/check-report.mjs';
 
 import {
   ACCOUNT_USE_FEATURE,
@@ -13,6 +13,7 @@ import {
   CHECK_RUNS_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
+  SEEN_TESTS_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
@@ -44,27 +45,50 @@ import { createPrimaryClient } from './primary.mjs';
  */
 
 /** @param {Record<string, unknown>} body - A request to the primary
- * @returns {Record<string, unknown>} The request, without test reports when the
- * primary would refuse it for its size */
-const fitted = body => {
-  if (Buffer.byteLength(JSON.stringify(body)) <= BODY_LIMIT) {
-    return body;
-  }
+ * @param {(runs: CheckRun[]) => CheckRun[]} change - What to do with its check runs
+ * @returns {Record<string, unknown>} The request with the others */
+const withRuns = (body, change) => {
   const { checkRuns, metadata } =
     /** @type {{ checkRuns?: CheckRun[], metadata?: { checkRuns?: CheckRun[] } }} */ (
       body
     );
   return {
     ...body,
-    ...(checkRuns && { checkRuns: withoutReports(checkRuns) }),
+    ...(checkRuns && { checkRuns: change(checkRuns) }),
     ...(metadata?.checkRuns && {
-      metadata: {
-        ...metadata,
-        checkRuns: withoutReports(metadata.checkRuns),
-      },
+      metadata: { ...metadata, checkRuns: change(metadata.checkRuns) },
     }),
   };
 };
+
+/** @param {Record<string, unknown>} body - A request to the primary
+ * @returns {boolean} Whether the primary takes one of its size */
+const fits = body => Buffer.byteLength(JSON.stringify(body)) <= BODY_LIMIT;
+
+/** @param {Record<string, unknown>} body - A request to the primary
+ * @returns {Record<string, unknown>} The request, without test reports when the
+ * primary would refuse it for its size, and before that without what was only
+ * seen of tests */
+const fitted = body => {
+  if (fits(body)) {
+    return body;
+  }
+  const unseen = withRuns(body, withoutSeen);
+  return fits(unseen) ? unseen : withRuns(unseen, withoutReports);
+};
+
+/** An older primary would store what was only seen, and show it to agents.
+ * @template {object} T
+ * @param {T} result - How a job ended
+ * @param {(feature: string) => boolean} serves - Whether the primary accepts
+ * what a feature adds
+ * @returns {T} What the primary may get of it */
+const forPeople = (result, serves) =>
+  serves(SEEN_TESTS_FEATURE)
+    ? result
+    : /** @type {T} */ (
+        withRuns(/** @type {Record<string, unknown>} */ (result), withoutSeen)
+      );
 
 /**
  * The body of a fenced call on a leased job.
@@ -184,7 +208,7 @@ const leaseCalls = (primary, serves) => ({
       'POST',
       '/cluster/complete',
       leaseBody(id, leaseToken, {
-        ...result,
+        ...forPeople(result, serves),
         memory: serves(MEMORY_POOL_FEATURE) ? result.memory : undefined,
         ...(serves(USAGE_SETTLEMENT_FEATURE) && { attempt }),
       })
@@ -205,7 +229,9 @@ const leaseCalls = (primary, serves) => ({
       '/cluster/fail',
       leaseBody(id, leaseToken, {
         ...failure,
-        checkRuns: serves(CHECK_RUNS_FEATURE) ? failure.checkRuns : undefined,
+        checkRuns: serves(CHECK_RUNS_FEATURE)
+          ? forPeople(failure, serves).checkRuns
+          : undefined,
         gateFailureSummary: serves(GATE_FAILURE_SUMMARY_FEATURE)
           ? failure.gateFailureSummary
           : undefined,
