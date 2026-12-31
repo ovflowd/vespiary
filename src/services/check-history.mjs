@@ -242,6 +242,10 @@ function landedResults(job) {
   return queueResults(job, report, true);
 }
 
+/** @param {SqlValue[]} row - To be written
+ * @returns {string} Its key */
+const byKey = row => JSON.stringify(row.slice(0, KEY_COLUMNS));
+
 /** Keep which tests passed and failed on this commit, as this job and earlier
  * ones of it tell together.
  * @param {ServiceDeps} deps - Database
@@ -285,7 +289,9 @@ async function rememberFlakes(deps, job, branch, results) {
     }
     // A later failure on the same commit moves the date.
     const at = COLUMNS.indexOf('at');
-    for (const row of rows) {
+    // In the order of the keys, as the rows are written: two landings of one
+    // commit would else wait for each other.
+    for (const row of rows.toSorted((a, b) => (byKey(a) < byKey(b) ? -1 : 1))) {
       await deps.store.run(
         'DELETE FROM check_history WHERE project_id=? AND item=? AND run=? AND test=? AND at<?',
         [...row.slice(0, KEY_COLUMNS), row[at]]

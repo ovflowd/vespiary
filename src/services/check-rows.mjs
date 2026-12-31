@@ -102,11 +102,16 @@ export function rowsOf(source, results, passes = []) {
  * @param {SqlValue[][]} rows - From any number of runs */
 export async function saveResults({ store }, rows) {
   // PostgreSQL refuses a statement that would write one row twice.
-  const seen = new Set();
-  const unique = rows.filter(row => {
+  const byKey = new Map();
+  for (const row of rows) {
     const key = JSON.stringify(row.slice(0, KEY_COLUMNS));
-    return !seen.has(key) && seen.add(key);
-  });
+    if (!byKey.has(key)) {
+      byKey.set(key, row);
+    }
+  }
+  // Two writers of the same rows in another order each hold a row that the
+  // other waits for, so all write them in the order of their keys.
+  const unique = [...byKey.keys()].toSorted().map(key => byKey.get(key));
   for (let start = 0; start < unique.length; start += ROWS_MAX) {
     const part = unique.slice(start, start + ROWS_MAX);
     await store.run(
