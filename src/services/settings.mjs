@@ -18,6 +18,7 @@ import {
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { dropGoneLeaves } from './check-steps.mjs';
 import { assertGitUser } from './git-addresses.mjs';
 import { recordRuleChanges, ruleRevisions } from './landing-revisions.mjs';
 import { assertRuleChange, loosensDefaults } from './landing-rules.mjs';
@@ -312,6 +313,28 @@ const prepare = async (deps, section, patch, options) => {
   return { current, old, value: parseSection(section, merged) };
 };
 
+/** @param {SettingsSection} section - About to be written
+ * @returns {boolean} Whether no other write may run beside it: one of the queue
+ * also writes projects */
+const writesBeside = section =>
+  affectsTargets(section) || section === 'mergeQueue';
+
+/**
+ * What a saved section also changes elsewhere.
+ *
+ * @param {SettingsDeps} deps - Inside the write
+ * @param {SettingsEntry} current - The section as it was
+ * @param {{ value: any, version: number }} saved - As it is now
+ */
+const changeWith = async (deps, current, { value, version }) => {
+  if (current.section === 'mergeQueue') {
+    await dropGoneLeaves(deps, value);
+  }
+  if (current.section === 'swarm') {
+    await recordRuleChanges(deps, current.value, value, version);
+  }
+};
+
 /**
  * Resolves every patch before running cross-section validation and writing.
  *
@@ -377,9 +400,7 @@ const write = async (deps, names, patches, options) => {
       value,
       by: options.by ?? null,
     });
-    if (current.section === 'swarm') {
-      await recordRuleChanges(deps, current.value, value, entry.version);
-    }
+    await changeWith(deps, current, { value, version: entry.version });
     entries.push(entry);
   }
   return entries;
@@ -486,7 +507,7 @@ const update = async (deps, section, patch, options = {}) => {
   const name = assertSection(section);
   const [written] = await deps.tx.run(
     () => write(deps, [name], { [name]: patch }, options),
-    { serializable: affectsTargets(name) }
+    { serializable: writesBeside(name) }
   );
 
   return structuredClone(written);
@@ -505,7 +526,7 @@ const updateMany = async (deps, patches, options = {}) => {
   const names = Object.keys(patches).map(assertSection);
   const written = await deps.tx.run(
     () => write(deps, names, patches, options),
-    { serializable: names.some(affectsTargets) }
+    { serializable: names.some(writesBeside) }
   );
 
   return structuredClone(written);

@@ -7,13 +7,22 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { z } from 'zod';
 
-import { landPolicy, resolveQueue } from '#config/sections/merge-queue.mjs';
+import { listed as oneList, shown } from '#access/sensitive.mjs';
+import {
+  landPolicy,
+  resolveQueue,
+  storedPolicy,
+} from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { parseInput } from '#core/validation.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { commandText } from '#web/lib/policy-draft.mjs';
 
 import { validGlob } from './check-step-globs.mjs';
 
-/** @import { Project, Services, SettingsService } from './types.d.ts' */
+/** @import { Project, ServiceDeps, Services, SettingsService } from './types.d.ts' */
+/** @typedef {Parameters<typeof resolveQueue>[0]} QueueDefaults */
 
 const argv = landPolicy.shape.checks.unwrap().element;
 const globs = z
@@ -159,6 +168,136 @@ export async function assertCheckSteps(settings, previous, next) {
     );
   }
 }
+
+/** @param {unknown} stored - A project's `checkSteps`
+ * @returns {string[]} The steps that work may land without, unseen. A leave is
+ * for a name and a command, so a step that gets another of either asks again */
+const leftOutAlone = stored => {
+  const list = checkStepsSchema.safeParse(stored).data;
+  return list && !list.checkAll
+    ? list.steps
+        .filter(value => value.skipAlone && value.run !== 'always')
+        .map(value => JSON.stringify([value.name, value.command]))
+    : [];
+};
+
+/** @param {string} key - A step, as `leftOutAlone` gives it
+ * @returns {string} Its name and all of its command: what a prompt cuts, its
+ * reader has not seen */
+const inFull = key => {
+  const [name, command] = JSON.parse(key);
+  const [called, text] = [name, commandText(command)].map(value =>
+    scrubText(value, Infinity).replaceAll(/[“”\p{C}]/gu, '\ufffd')
+  );
+  return called === text ? `“${text}”` : `“${called}” (“${text}”)`;
+};
+
+/**
+ * Letting a check be left out of work that lands without a person loosens how
+ * work lands, so a write that does it is confirmed with these words.
+ *
+ * @param {string} project - Its name
+ * @param {Record<string, any>|undefined} before - Its overrides, none for a new
+ * project
+ * @param {Record<string, any>|undefined} after - The ones to store
+ * @returns {string|undefined} What the write newly allows, nothing if nothing
+ */
+export function leaveOutAloneWords(project, before, after) {
+  const had = new Set(leftOutAlone(before?.checkSteps));
+  const gained = leftOutAlone(after?.checkSteps).filter(key => !had.has(key));
+  if (!gained.length) {
+    return undefined;
+  }
+  const names = gained.map(inFull);
+  return `let the ${names.length > 1 ? 'checks' : 'check'} ${oneList(names)} be left out of work that lands without a person in the project ${shown(project)}`;
+}
+
+/**
+ * A leave is for a check that the queue runs. A step whose command is no longer
+ * one loses it, so that adding the command again asks again.
+ *
+ * @param {QueueDefaults} defaults - The queue's defaults
+ * @param {Record<string, any>|undefined} overrides - A project's
+ * @returns {Record<string, any>|undefined} They, without such a leave
+ */
+function withoutGoneLeaves(defaults, overrides) {
+  const stored = overrides?.checkSteps;
+  const steps = checkStepsSchema.safeParse(stored).data?.steps;
+  if (!overrides || !steps?.some(value => value.skipAlone)) {
+    return overrides;
+  }
+  let run = new Set();
+  try {
+    const { checks } = resolveQueue(defaults, {
+      land: storedPolicy(overrides.land),
+      mergeQueue: storedPolicy(overrides.mergeQueue),
+    });
+    run = new Set(checks.map(command => JSON.stringify(command)));
+  } catch {
+    // Settings that nobody can read keep no leave.
+  }
+  const gone = steps.map(
+    value => value.skipAlone && !run.has(JSON.stringify(value.command))
+  );
+  if (!gone.includes(true)) {
+    return overrides;
+  }
+  const kept = stored.steps.map(
+    (/** @type {object} */ value, /** @type {number} */ i) =>
+      gone[i] ? { ...value, skipAlone: false } : value
+  );
+  return { ...overrides, checkSteps: { ...stored, steps: kept } };
+}
+
+/** @param {SettingsService} settings - For the queue's defaults
+ * @param {{ providerOverrides?: Record<string, any> }} data - About to be
+ * stored for a project */
+export async function dropGoneLeavesOf(settings, data) {
+  if (data.providerOverrides) {
+    const defaults = await settings.get('mergeQueue');
+    data.providerOverrides = withoutGoneLeaves(
+      defaults,
+      data.providerOverrides
+    );
+  }
+}
+
+/** The queue's defaults can drop a check of projects that list none themselves.
+ *
+ * @param {Pick<ServiceDeps,'store'|'tx'>} deps - Inside the write
+ * @param {QueueDefaults} defaults - The queue's defaults from now on */
+export async function dropGoneLeaves({ store, tx }, defaults) {
+  const rows = await store.all('SELECT id, provider_overrides FROM projects');
+  for (const row of rows) {
+    const stored = /** @type {Record<string, any>} */ (
+      fromJson(row.provider_overrides, {})
+    );
+    const next = withoutGoneLeaves(defaults, stored);
+    if (next !== stored) {
+      await store.run(
+        'UPDATE projects SET provider_overrides = ?, revision = revision + 1 WHERE id = ?',
+        [toJson(next), row.id]
+      );
+      await tx.changed('project');
+    }
+  }
+}
+
+/** @param {unknown} before - A project's `checkSteps`
+ * @param {unknown} after - The ones to store
+ * @returns {boolean} Whether they differ at most in `skipAlone` */
+export const sameButAlone = (before, after) => {
+  const [old, next] = [before, after].map(stored => {
+    const list = checkStepsSchema.safeParse(stored).data;
+    return (
+      list && {
+        ...list,
+        steps: list.steps.map(value => ({ ...value, skipAlone: false })),
+      }
+    );
+  });
+  return Boolean(old) && isDeepStrictEqual(old, next);
+};
 
 /** @param {Pick<Project,'providerOverrides'>} project - Its stored settings
  * @returns {string} Which list of steps it has */

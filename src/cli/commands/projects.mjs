@@ -412,6 +412,10 @@ function registerCi(io, projects) {
     .option(
       '--set <check=when...>',
       'when one check runs: always, when-it-matters or after-landing'
+    )
+    .option(
+      '--without-you <check=yes|no...>',
+      'whether one check may be left out of work that lands without you; yes only on the dashboard'
     );
   bind(io, clientOptions(checks), checksOfProject);
   const ci = projects

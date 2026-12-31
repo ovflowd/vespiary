@@ -97,10 +97,26 @@ Vespiary does not know which files a check covers, unless the list names them in
 change. [Leave out what a change does not need](#leave-out-what-a-change-does-not-need)
 says when such a check runs all the same.
 
-Neither the page nor the command lets a check be left out of work that can land
-without a person; only `skipAlone` in the list itself does. A check that ran
-before every landing loses it when you choose another time here. Only an owner
-can change what a project checks.
+Work that can land without a person, by a standing approval, the orchestrator or
+an approval of an earlier candidate, runs every check until you allow one to be
+left out then. That is off for every check, and neither a level nor a time turns
+it on for the first time. Under a check that does not run before every landing,
+tick **Also leave out when work lands without you** (`skipAlone` in the list).
+The dashboard asks for your passkey and shows the check with its whole command,
+and the project. Only the dashboard can turn it on: the command on the server and
+API tokens are refused. Both can turn it off, the command like this:
+
+```sh
+vespiary projects checks demo --without-you 'npm test=no'
+```
+
+With `=yes` the command says where on the dashboard to do it. A check that ran
+before every landing loses the leave when you choose another time for it.
+**Check everything** keeps it for later, so going back from there asks for the
+passkey again. It is for a step with this name and this command: another name or
+command asks again. A check whose command leaves `checks` loses it, also when the
+defaults of all projects drop the command. Only an owner can change what a
+project checks.
 
 The choice writes the `checkSteps` setting of the project. A project can describe the checks in `checks` in its `checkSteps` setting, one
 step for each. With it the queue can

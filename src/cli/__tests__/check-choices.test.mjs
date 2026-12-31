@@ -62,6 +62,15 @@ it('chooses what a project checks', async () => {
   const one = await json([...checks, '--set', 'npm test=after-landing']);
   assert.deepEqual(runs(one), ['when-it-matters', 'after-landing']);
 
+  // The command on the server takes the leave back, and cannot give it.
+  const taken = await json([...checks, '--without-you', 'npm test=no']);
+  assert.equal(taken.steps[1].alone, false);
+  const given = await fails([...checks, '--without-you', 'npm test=yes']);
+  assert.match(given, /“npm test” be left out of work that lands without a/);
+  assert.match(given, /needs your passkey\. Do it on the dashboard/);
+  const word = await fails([...checks, '--without-you', 'npm test=maybe']);
+  assert.match(word, /say yes or no/);
+
   const off = await json([...checks, '--everything']);
   assert.equal(off.mode, 'everything');
 

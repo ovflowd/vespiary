@@ -11,6 +11,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { proposeChecks } from '#git/check-proposal.mjs';
 import { landingDecision } from '#git/queue/landing-decision.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
+import { localItem } from '#services/check-results.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { ageSessions, withStore } from '#test/sessions.mjs';
@@ -24,7 +25,7 @@ import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
 /** @import { TestBrowser } from '../auth/__tests__/fixtures/browser.mjs' */
 
 /** @typedef {{ status: number, body: any }} Answer */
-/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, person?: boolean, elsewhere?: RegExp, landing?: boolean, tokenLands?: boolean }} Case */
+/** @typedef {{ route: string, sentence?: string | RegExp, path?: string, body?: unknown, terms?: string, token?: boolean, person?: boolean, elsewhere?: RegExp, landing?: boolean, tokenLands?: boolean, unseen?: boolean }} Case */
 
 /** @type {TestDaemon} */
 let d;
@@ -393,6 +394,12 @@ const seed = async () => {
     source: 'https://github.com/example/stepped.git',
     providerOverrides: { mergeQueue: { checks: [['npm', 'test']] } },
   });
+  const listed = await projects.create({
+    name: 'listed',
+    sourceKind: 'git',
+    source: 'https://github.com/example/listed.git',
+    providerOverrides: /** @type {any} */ (listing()),
+  });
   await mkdir(join(d.home, 'folder'));
   const pinned = await projects.create({
     name: 'pinned',
@@ -521,6 +528,7 @@ const seed = async () => {
     reviewers: reviewers.id,
     web: web.id,
     stepped: stepped.id,
+    listed: listed.id,
     pinned: pinned.id,
     local: local.id,
     account: account.id,
@@ -1042,6 +1050,35 @@ const cases = () => [
     sentence: /in the project stepped/,
     token: true,
   },
+  // Leaving a check out of work that lands without a person, by every way to
+  // write the list: a passkey on the dashboard only.
+  {
+    route: 'PUT /api/v1/projects/:id/check-steps',
+    path: `/projects/${ids.listed}/check-steps`,
+    body: { alone: { [NPM_TEST_ID]: true } },
+    sentence: `${UNSEEN}listed`,
+    unseen: true,
+  },
+  {
+    route: 'PATCH /api/v1/projects/:id',
+    path: `/projects/${ids.listed}`,
+    body: { providerOverrides: listing(true) },
+    sentence: `${UNSEEN}listed`,
+    unseen: true,
+  },
+  {
+    route: 'POST /api/v1/projects',
+    body: {
+      name: 'born',
+      sourceKind: 'git',
+      source: 'https://github.com/example/born.git',
+      providerOverrides: listing(true),
+    },
+    sentence: new RegExp(
+      `^${UNSEEN.replaceAll(/[()]/g, '\\$&')}born and add the project born `
+    ),
+    unseen: true,
+  },
   {
     route: 'PUT /api/v1/projects/:id/orchestrator-approval',
     path: `/projects/${ids.web}/orchestrator-approval`,
@@ -1336,9 +1373,29 @@ const inBrowser = target => async (method, path, body) => {
   };
 };
 
+/** The check of the projects whose lists the cases change, and its id. */
+const NPM_TEST = ['npm', 'test'];
+const NPM_TEST_ID = localItem(NPM_TEST);
+
+/** @param {boolean} [skipAlone] - Whether it may be left out unseen
+ * @returns {Record<string, unknown>} A project's overrides that list it */
+const listing = skipAlone => ({
+  mergeQueue: { checks: [NPM_TEST] },
+  checkSteps: {
+    steps: [
+      { name: 'unit', command: NPM_TEST, run: 'when-it-matters', skipAlone },
+    ],
+  },
+});
+
+/** What is asked before a check is left out of work nobody looks at. */
+const UNSEEN =
+  'Let the check “unit” (“npm test”) be left out of work that lands without a person in the project ';
+
 /**
- * Whether a case is a landing itself, takes a project's landing rule away or
- * adds checks, which even the CLI on the server may not do.
+ * Whether a case is a landing itself, takes a project's landing rule away,
+ * adds checks or lets one be left out unseen, which even the CLI on the server
+ * may not do.
  *
  * @param {Case} item - The case
  * @returns {boolean} True for one
@@ -1347,7 +1404,8 @@ const lands = item =>
   item.route === 'POST /api/v1/merge-queue' ||
   item.route === 'DELETE /api/v1/projects/:id' ||
   item.route === 'PUT /api/v1/projects/:id/orchestrator-approval' ||
-  [LAND, ADD].includes(/** @type {any} */ (item.body)?.option);
+  [LAND, ADD].includes(/** @type {any} */ (item.body)?.option) ||
+  Boolean(item.unseen);
 
 /**
  * The command that approves landing a tested candidate of `testedCandidate`.
@@ -1707,6 +1765,26 @@ describe('sudo mode: actions on the list', () => {
         /E_CONFIRM|needs your passkey/,
         item.route
       );
+    }
+
+    // Nor allow a check to be left out unseen, which it can only take back.
+    const steps = `/projects/${ids.listed}/check-steps`;
+    const off = await bySocket('PUT', steps, {
+      alone: { [NPM_TEST_ID]: false },
+    });
+    assert.equal(off.status, 200, off.body);
+    for (const [method, path, body] of /** @type {const} */ ([
+      ['PUT', steps, { alone: { [NPM_TEST_ID]: true } }],
+      [
+        'PATCH',
+        `/projects/${ids.listed}`,
+        { providerOverrides: listing(true) },
+      ],
+    ])) {
+      const refused = await bySocket(method, path, body);
+      assert.equal(refused.status, 403, refused.body);
+      assert.ok(refused.body.includes(`${UNSEEN}listed`), refused.body);
+      assert.match(refused.body, /: this needs your passkey/);
     }
 
     const { job, decision } = await testedCandidate('Fix the socket');

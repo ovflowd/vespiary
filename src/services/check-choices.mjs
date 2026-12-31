@@ -22,7 +22,8 @@ import { policyFor as reviewPolicyFor } from './review/policy.mjs';
 /** @typedef {Step['run']} Run */
 /** `everything` if no check is ever left out.
  * @typedef {'everything'|'needed'} Level */
-/** @typedef {{mode?:Level,runs?:Record<string,Run>}} Choice */
+/** `alone` allows leaving a check out also of work that lands unseen.
+ * @typedef {{mode?:Level,runs?:Record<string,Run>,alone?:Record<string,boolean>}} Choice */
 /** `skipped` counts landings that did not run it before, `wrong` the times it
  * failed although it was left out.
  * @typedef {{id:string,name:string,command:string,run:Run,alone:boolean,skipped:number,wrong:number}} CheckChoice */
@@ -114,27 +115,58 @@ function readList({ providerOverrides }) {
   return parsed.data;
 }
 
+/**
+ * @param {Choice} choice - What somebody chose
+ * @param {Map<string,string[]>} known - The checks of the queue, by their id
+ * @param {z.output<typeof checkStepsSchema>} list - The list it changes
+ * @throws When it names a check that is gone, or leaves one out while the
+ * project checks everything. Taking the leave away is allowed at any time.
+ */
+function assertChoosable({ mode, runs = {}, alone = {} }, known, list) {
+  if (Object.keys({ ...runs, ...alone }).some(id => !known.has(id))) {
+    throw conflict('The checks of this project changed. Load them again.');
+  }
+  const leaves =
+    Object.keys(runs).length || Object.values(alone).includes(true);
+  if (list.checkAll && !mode && leaves) {
+    throw invalid(
+      'This project checks everything. Choose to leave checks out first.'
+    );
+  }
+}
+
+/** @param {Map<string,Step>} listed - The steps, by the id of their check
+ * @param {Record<string,boolean>} alone - What somebody chose
+ * @param {boolean} all - Whether every check runs */
+function setAlone(listed, alone, all) {
+  for (const [id, on] of Object.entries(alone)) {
+    const step = listed.get(id);
+    if (on && (all || !step || step.run === 'always')) {
+      throw invalid(
+        'This check runs before every landing. Choose another time for it first.'
+      );
+    }
+    if (step) {
+      listed.set(id, { ...step, skipAlone: on });
+    }
+  }
+}
+
 /** The settings that a choice stores. Choosing to leave checks out lets every
- * check go when it matters, unless some were chosen one by one before.
+ * check go when it matters, unless some were chosen one by one before. Only
+ * `alone` sets `skipAlone`, never a time or the level.
  * @param {Pick<Services,'settings'>} services - Queue defaults
  * @param {Project} project - Its stored settings
  * @param {Choice} choice - The level, and checks by their id
  * @returns {Promise<Record<string,unknown>|undefined>} New overrides, nothing if
  * the choice changes nothing */
 export async function chosenOverrides({ settings }, project, choice) {
-  const { mode, runs = {} } = choice;
+  const { mode, runs = {}, alone = {} } = choice;
   const before = readList(project);
   const defaults = await settings.get('mergeQueue');
   const { checks } = resolveQueue(defaults, project.providerOverrides);
   const known = new Map(checks.map(command => [localItem(command), command]));
-  if (Object.keys(runs).some(id => !known.has(id))) {
-    throw conflict('The checks of this project changed. Load them again.');
-  }
-  if (before.checkAll && !mode && Object.keys(runs).length) {
-    throw invalid(
-      'This project checks everything. Choose to leave checks out first.'
-    );
-  }
+  assertChoosable(choice, known, before);
   // A step whose check is gone would make the list unwritable.
   const listed = new Map(
     before.steps.flatMap(step => {
@@ -166,20 +198,22 @@ export async function chosenOverrides({ settings }, project, choice) {
     }
   };
   const some = [...listed.values()].some(step => step.run !== 'always');
-  if (mode === 'needed' && !some) {
-    for (const id of known.keys()) {
-      set(id, 'when-it-matters');
-    }
-  }
-  for (const [id, run] of Object.entries(runs)) {
+  const every =
+    mode === 'needed' && !some
+      ? [...known.keys()].map(
+          id => /** @type {const} */ ([id, 'when-it-matters'])
+        )
+      : [];
+  for (const [id, run] of [...every, ...Object.entries(runs)]) {
     set(id, run);
   }
   const { checkAll: was, ...list } = before;
-  const steps = [...listed.values()];
   const all =
     mode === 'everything'
-      ? steps.some(step => step.run !== 'always')
+      ? [...listed.values()].some(step => step.run !== 'always')
       : mode !== 'needed' && was;
+  setAlone(listed, alone, Boolean(all));
+  const steps = [...listed.values()];
   const next = { ...list, steps, ...(all && { checkAll: true }) };
   return isDeepStrictEqual(next, before)
     ? undefined

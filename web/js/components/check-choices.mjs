@@ -4,6 +4,7 @@ import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { useSubmit } from '../lib/use-submit.mjs';
+import { CheckField } from './fields/check-field.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { Notice } from './notice.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
@@ -14,7 +15,7 @@ import { Loaded } from './ui/loaded.mjs';
 /** @import { Markup } from '../types.d.ts' */
 /** @import { CheckChoices as Choices, CheckRunsWhen } from '../check-types.d.ts' */
 
-/** @typedef {{mode?:Choices['mode'],runs?:Record<string,CheckRunsWhen>}} Change */
+/** @typedef {{mode?:Choices['mode'],runs?:Record<string,CheckRunsWhen>,alone?:Record<string,boolean>}} Change */
 
 /** Checks shown before somebody asks for more. */
 const STEPS_SHOWN = 10;
@@ -86,12 +87,11 @@ function missing({ mode, queue, reviewer, stopped }) {
 
 /** @param {Choices['steps'][number]} step - One check
  * @returns {string} What came of it, beside its name */
-const about = ({ name, command, skipped, wrong, alone }) =>
+const about = ({ name, command, skipped, wrong }) =>
   [
     name !== command && command,
     skipped > 0 && `Left out of ${plural(skipped, 'landing')}`,
     wrong > 0 && `Failed ${plural(wrong, 'time')} although left out`,
-    alone && 'Can also be left out of work that lands without you',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -117,6 +117,17 @@ const Steps = ({ steps, leaving, disabled, onChange }) => {
                   />`
                 : html`<span>${step.name}</span
                     ><span class="small muted">${about(step)}</span>`
+            }
+            ${
+              leaving &&
+              step.run !== 'always' &&
+              html`<${CheckField}
+                label="Also leave out when work lands without you"
+                aria-label=${`Also leave out when work lands without you: ${step.name}`}
+                checked=${step.alone}
+                disabled=${disabled}
+                onChange=${(/** @type {boolean} */ on) => onChange({ alone: { [step.id]: on } })}
+              />`
             }
           </li>`
       )}
@@ -164,8 +175,8 @@ export const CheckChoiceList = ({ choices, onChange, busy, locked }) => {
         change touches what sets up the tests or a file a command names, when
         the check is failing on the target branch, failed earlier in this work
         or was lately wrongly left out, has too few results or usually takes
-        under a minute. Work that can land without you runs every check, unless
-        a check says otherwise above.
+        under a minute. Work that can land without you runs every check, except
+        those you allow above to be left out then.
       </p>`
     }
     <p class="small muted">
