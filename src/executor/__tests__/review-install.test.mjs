@@ -461,6 +461,10 @@ for (const [command, lockfile, directory] of [
   ['npm --prefix=app ci', 'package-lock.json', 'app'],
   ['npm --prefix . --prefix=app ci', 'package-lock.json', 'app'],
   ['npm --prefix="./my app/" ci', 'package-lock.json', 'my app'],
+  ['npm --prefix=my\\ app ci', 'package-lock.json', 'my app'],
+  ['npm --prefix my\\ app ci', 'package-lock.json', 'my app'],
+  ['npm --prefix \\\n  app ci', 'package-lock.json', 'app'],
+  ['npm --prefix="team\'s app" ci', 'package-lock.json', "team's app"],
   ['pnpm --dir app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
   ['pnpm --dir=app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
   ['pnpm -C app install --frozen-lockfile', 'pnpm-lock.yaml', 'app'],
@@ -470,7 +474,7 @@ for (const [command, lockfile, directory] of [
   ['bun --cwd app install --frozen-lockfile', 'bun.lock', 'app'],
   ['bun --cwd=app install --frozen-lockfile', 'bun.lock', 'app'],
 ]) {
-  it(`selects ${directory}/${lockfile} for ${command}`, async t => {
+  it(`selects ${directory}/${lockfile} for ${command.replaceAll('\n', '\\n')}`, async t => {
     const h = await createExecutorHarness();
     t.after(() => h.cleanup());
     const cwd = h.paths.worktree('local', 'j_lock');
@@ -518,6 +522,16 @@ for (const [command, lockfile, directory] of [
     const fix = await setupSpec(runtime, { job, project, workspace });
     const expected = `${shellJoin(rules.at(-1)?.command ?? [])} || exit; ${command}`;
     assert.equal(fix?.command, expected);
+    const copy = await setupSpec(runtime, {
+      job: {
+        ...job,
+        createdBy: 'operator',
+        metadata: { ...job.metadata, recoveryCopy: job.id },
+      },
+      project,
+      workspace,
+    });
+    assert.equal(copy?.command, expected);
     const retry = await setupSpec(runtime, {
       job: {
         ...job,

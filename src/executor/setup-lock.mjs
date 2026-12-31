@@ -119,8 +119,11 @@ const directoryFlags = new Map([
 function lockfileScopes(command) {
   /** @type {Map<string, Set<string>>} */
   const scopes = new Map();
-  const tokens =
-    command.match(/(?:[^\s'";&|]+|'[^']*'|"[^"]*")+|[\n;&|]/g) ?? [];
+  const tokens = (
+    command.match(
+      /(?:[^\s'"\\;&|]+|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")+|[\n;&|]/g
+    ) ?? []
+  ).filter(token => !/^(?:\\\n)+$/.test(token));
   let flags;
   let manager = '';
   let directory;
@@ -135,7 +138,7 @@ function lockfileScopes(command) {
       flags = undefined;
       continue;
     }
-    const word = token.replaceAll(/['"]/g, '');
+    const word = literalWord(token);
     if (!flags) {
       manager = basename(word);
       flags = directoryFlags.get(manager);
@@ -146,16 +149,30 @@ function lockfileScopes(command) {
     if (!flags.includes(flag)) {
       continue;
     }
+    const next = tokens[index + 1];
     const value =
-      equal < 0
-        ? tokens[index + 1]?.replaceAll(/['"]/g, '')
-        : word.slice(equal + 1);
-    if (value && !/^[\n;&|]$/.test(value)) {
+      equal >= 0
+        ? word.slice(equal + 1)
+        : next && !/^[\n;&|]$/.test(next) && literalWord(next);
+    if (value) {
       // Repeating a directory option changes the scope of this invocation.
       directory = normalize(value).replace(/\/$/, '');
     }
   }
   return scopes;
+}
+
+/** Decode literal shell quoting without expanding substitutions.
+ * @param {string} token - One shell word
+ * @returns {string} Unquoted word */
+function literalWord(token) {
+  return token.replaceAll(
+    /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])/g,
+    (_, single, double, escaped) =>
+      single ??
+      double?.replaceAll(/\\(?:([$`"\\])|\n)/g, '$1') ??
+      (escaped === '\n' ? '' : escaped)
+  );
 }
 
 /** @param {string} path - Configured generation output
